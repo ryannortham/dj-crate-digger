@@ -1,0 +1,392 @@
+from __future__ import annotations
+
+import warnings
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
+from rapidfuzz import fuzz
+
+from crate_digger.candidates import extract_title_credits
+from crate_digger.config import TidalConfig
+from crate_digger.db import Database
+from crate_digger.normalise import canonical_key
+from crate_digger.presentation import print_line
+
+warnings.filterwarnings("ignore", category=DeprecationWarning, module="tidalapi.*")
+
+
+class TidalLoader:
+    def __init__(self, config: TidalConfig, db: Database):
+        self.config = config
+        self.db = db
+
+    def authenticate(self) -> None:
+        import tidalapi
+
+        self.config.session_path.parent.mkdir(parents=True, exist_ok=True)
+        session = tidalapi.Session()
+        session.login_oauth_simple(fn_print=self._print_auth_link)
+        self._save_session(session)
+
+    @staticmethod
+    def _print_auth_link(message: str) -> None:
+        url = next((part for part in message.split() if part.startswith("https://")), "")
+        if url:
+            print_line(message.replace(url, f"[link={url}]{url}[/link]"))
+            return
+        print_line(message)
+
+    def sync(self, dry_run: bool = False) -> int:
+        import tidalapi
+
+        if dry_run:
+            return len(self.db.approved_unsynced())
+        session = tidalapi.Session()
+        if not self._load_session(session):
+            raise RuntimeError("Tidal session missing or expired. Run crate-digger tidal-auth.")
+        user = session.user
+        playlist = self._playlist(session, user)
+        added = 0
+        for row in self.db.approved_unsynced():
+            result = self._best_match(session, row["artist"], row["title"])
+            if not result:
+                continue
+            tidal_track, score = result
+            if score < self.config.match_threshold:
+                continue
+            playlist.add([tidal_track.id])
+            tidal_artist = ", ".join(self._track_artist_names(tidal_track))
+            tidal_title = getattr(tidal_track, "name", "")
+            album = getattr(tidal_track, "album", None)
+            album_art_url = album.image(320) if album else None
+            self.db.save_tidal_match(
+                row["id"],
+                str(tidal_track.id),
+                tidal_artist,
+                tidal_title,
+                self._track_url(tidal_track),
+                album_art_url,
+                score,
+            )
+            self.db.save_playlist_entry(row["id"], str(tidal_track.id), str(playlist.id))
+            added += 1
+        self._prune_playlist(playlist)
+        return added
+
+    def lookup_candidates(
+        self,
+        candidate_ids: list[int],
+        dry_run: bool = False,
+        progress: Callable[[str, dict[str, object]], None] | None = None,
+        force: bool = False,
+    ) -> int:
+        import tidalapi
+
+        rows = self._lookup_rows(candidate_ids, force=force)
+        if dry_run:
+            return len(rows)
+        if not rows:
+            return 0
+        session = tidalapi.Session()
+        if not self._load_session(session):
+            raise RuntimeError("Tidal session missing or expired. Run crate-digger tidal-auth.")
+        matched = 0
+        for index, row in enumerate(rows, start=1):
+            if not force and not self.db.can_search_tidal(
+                row["id"], self.config.tidal_search_cooldown_days
+            ):
+                self._progress(
+                    progress,
+                    "candidate_skipped",
+                    index=index,
+                    total=len(rows),
+                    artist=row["artist"],
+                    title=row["title"],
+                )
+                continue
+
+            self._progress(
+                progress,
+                "candidate_start",
+                index=index,
+                total=len(rows),
+                artist=row["artist"],
+                title=row["title"],
+            )
+            try:
+                result = self._best_match(session, row["artist"], row["title"])
+            except Exception as error:
+                self._progress(
+                    progress,
+                    "candidate_error",
+                    index=index,
+                    total=len(rows),
+                    artist=row["artist"],
+                    title=row["title"],
+                    error=str(error),
+                )
+                raise RuntimeError(
+                    f"Tidal lookup failed for {row['artist']} - {row['title']}: {error}"
+                ) from error
+            if not result:
+                self.db.save_tidal_search_attempt(row["id"])
+                self._progress(
+                    progress,
+                    "candidate_miss",
+                    index=index,
+                    total=len(rows),
+                    artist=row["artist"],
+                    title=row["title"],
+                )
+                continue
+            tidal_track, score = result
+            if score < self.config.match_threshold:
+                self.db.save_tidal_search_attempt(row["id"])
+                self._progress(
+                    progress,
+                    "candidate_rejected",
+                    index=index,
+                    total=len(rows),
+                    artist=row["artist"],
+                    title=row["title"],
+                    score=score,
+                )
+                continue
+            
+            self.db.clear_tidal_search_attempts(row["id"])
+            tidal_artist = ", ".join(self._track_artist_names(tidal_track))
+            tidal_title = getattr(tidal_track, "name", "")
+            album = getattr(tidal_track, "album", None)
+            album_art_url = album.image(320) if album else None
+            self.db.save_tidal_match(
+                row["id"],
+                str(tidal_track.id),
+                tidal_artist,
+                tidal_title,
+                self._track_url(tidal_track),
+                album_art_url,
+                score,
+            )
+            matched += 1
+            self._progress(
+                progress,
+                "candidate_matched",
+                index=index,
+                total=len(rows),
+                artist=row["artist"],
+                title=row["title"],
+                tidal_artist=tidal_artist,
+                tidal_title=tidal_title,
+                score=score,
+            )
+        return matched
+
+    def _lookup_rows(self, candidate_ids: list[int], force: bool = False) -> list[object]:
+        rows: list[object] = []
+        for row in self.db.candidate_rows_by_ids(candidate_ids):
+            if not row["tidal_track_id"]:
+                rows.append(row)
+                continue
+            
+            if force:
+                self.db.delete_tidal_match(row["id"])
+                rows.append(row)
+                continue
+
+            # Pass existing artist names for accurate re-verification
+            tidal_artists = (row["tidal_artist"] or "").split(", ")
+            if self._version_credits_match(row["title"], row["tidal_title"] or "", tidal_artists):
+                continue
+            
+            self.db.delete_tidal_match(row["id"])
+            rows.append(row)
+        return rows
+
+
+    @staticmethod
+    def _progress(
+        progress: Callable[[str, dict[str, object]], None] | None,
+        event: str,
+        **payload: object,
+    ) -> None:
+        if progress:
+            progress(event, payload)
+
+    def _playlist(self, session: object, user: object) -> object:
+        playlists = user.playlists()  # type: ignore[attr-defined]
+        for playlist in playlists:
+            if playlist.name == self.config.playlist_name:
+                return playlist
+        return user.create_playlist(
+            self.config.playlist_name, "Automated crate digging review queue"
+        )  # type: ignore[attr-defined]
+
+    def _load_session(self, session: object) -> bool:
+        legacy_method = getattr(session, "load_session_file", None)
+        if legacy_method:
+            return bool(legacy_method(str(self.config.session_path)))
+        path_method = getattr(session, "load_session_from_file", None)
+        if path_method:
+            return bool(path_method(self.config.session_path))
+        return False
+
+    def _save_session(self, session: object) -> None:
+        legacy_method = getattr(session, "save_session_file", None)
+        if legacy_method:
+            legacy_method(str(self.config.session_path))
+            return
+        path_method = getattr(session, "save_session_to_file", None)
+        if path_method:
+            path_method(self.config.session_path)
+            return
+        raise RuntimeError("Installed tidalapi version cannot save sessions to file")
+
+    def _best_match(self, session: object, artist: str, title: str) -> tuple[object, int] | None:
+        import tidalapi
+
+        _, _, target = canonical_key(artist, title)
+        track_model = self._track_model_class(tidalapi)
+        
+        seen: dict[object, object] = {}
+        for query in self._search_queries(artist, title):
+            results = session.search(query, models=[track_model], limit=10)  # type: ignore[attr-defined]
+            tracks = results.get("tracks", []) if isinstance(results, dict) else []
+            
+            for track in tracks:
+                track_id = getattr(track, "id", None)
+                if track_id is not None and track_id not in seen:
+                    seen[track_id] = track
+
+        best: tuple[object, int] | None = None
+        for track in seen.values():
+            track_title = getattr(track, "name", "")
+            track_version = getattr(track, "version", "") or ""
+            full_tidal_title = f"{track_title} - {track_version}".strip()
+            
+            all_artists = self._track_artist_names(track)
+            
+            if not self._version_credits_match(title, full_tidal_title, all_artists):
+                continue
+            
+            joined = ", ".join(all_artists)
+            _, _, candidate = canonical_key(joined, full_tidal_title)
+            score = int(fuzz.token_set_ratio(target, candidate))
+
+            if best is None or score > best[1]:
+                best = (track, score)
+            
+        return best
+
+    @staticmethod
+    def _track_model_class(tidalapi: object) -> object:
+        media = getattr(tidalapi, "media", None)
+        if media is not None:
+            track_model = getattr(media, "Track", None)
+            if track_model is not None:
+                return track_model
+        track_model = getattr(tidalapi, "Track", None)
+        if track_model is not None:
+            return track_model
+        return type("Track", (), {})
+
+
+    @staticmethod
+    def _search_queries(artist: str, title: str) -> list[str]:
+        """Return search query variants that improve Tidal recall."""
+        import re
+
+        queries = []
+        # Main artist
+        # Generate primary artist + title, then adding featured artists separately
+        main_artist = re.split(r"\s*[&,]\s*| ft\. | feat\. ", artist, flags=re.I)[0].strip()
+
+        # Helper to clean artist name
+        def clean(a: str) -> str:
+            return re.sub(r"\s*&\s*", " ", a).strip()
+
+        queries = [
+            f"{artist} {title}",
+            f"{main_artist} {title}",
+            f"{clean(artist)} {title}",
+            f"{clean(main_artist)} {title}",
+            f"{main_artist} {re.sub(r'\(.*?\)', '', title).strip()}" # Query without bracketed text
+        ]
+
+        # Deduplicate
+        unique_queries = []
+        for q in queries:
+            if q not in unique_queries:
+                unique_queries.append(q)
+
+        return unique_queries
+
+
+
+    @staticmethod
+    def _track_artist_names(track: object) -> list[str]:
+        """Return all artist names for a Tidal track object."""
+        artists_list = getattr(track, "artists", None)
+        if artists_list:
+            names = [getattr(a, "name", "") for a in artists_list]
+            names = [n for n in names if n]
+            if names:
+                return names
+        primary = getattr(track, "artist", None)
+        name = getattr(primary, "name", "") if primary else ""
+        return [name] if name else []
+
+    @staticmethod
+    def _version_credits_match(
+        target_title: str, tidal_title: str, tidal_artists: list[str] | None = None
+    ) -> bool:
+        target_credits = extract_title_credits(target_title)
+        if not target_credits:
+            return True
+
+        tidal_credits = extract_title_credits(tidal_title)
+
+        target_terms = {
+            (canonical_key(artist, "", split_artist_joiners=False)[0], credit_type)
+            for artist, credit_type in target_credits
+        }
+
+        tidal_terms = {
+            (canonical_key(artist, "", split_artist_joiners=False)[0], credit_type)
+            for artist, credit_type in tidal_credits
+        }
+
+        if target_terms & tidal_terms:
+            return True
+
+        for artist in tidal_artists or []:
+            for target_artist, credit_type in target_credits:
+                if credit_type in ["remix", "edit", "rework", "flip", "refix"] and (
+                    fuzz.token_set_ratio(
+                        canonical_key(artist, "", split_artist_joiners=False)[0],
+                        canonical_key(target_artist, "", split_artist_joiners=False)[0],
+                    )
+                    > 90
+                ):
+                    return True
+
+        return False
+
+    @staticmethod
+    def _track_url(track: object) -> str:
+        for attribute in ("url", "share_url", "tidal_url"):
+            value = getattr(track, attribute, None)
+            if value:
+                return str(value)
+        return f"https://tidal.com/browse/track/{track.id}"  # type: ignore[attr-defined]
+
+    def _prune_playlist(self, playlist: object) -> None:
+        cutoff = datetime.now(UTC) - timedelta(days=self.config.playlist_retention_days)
+        tracks = list(playlist.tracks())  # type: ignore[attr-defined]
+        overflow = max(0, len(tracks) - self.config.playlist_max_tracks)
+        remove_indexes: list[int] = list(range(overflow))
+        for index, item in enumerate(tracks):
+            added_at = getattr(item, "date_added", None)
+            if added_at and added_at < cutoff and index not in remove_indexes:
+                remove_indexes.append(index)
+        if remove_indexes:
+            playlist.remove_by_index(remove_indexes)  # type: ignore[attr-defined]
