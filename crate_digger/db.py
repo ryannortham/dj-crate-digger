@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -130,6 +130,26 @@ CREATE TABLE IF NOT EXISTS evaluations (
     risk_flags_json TEXT NOT NULL,
     evaluated_at TEXT NOT NULL,
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id)
+);
+CREATE TABLE IF NOT EXISTS entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    canonical_name TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS candidate_artists (
+    candidate_id INTEGER NOT NULL,
+    entity_id INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE,
+    FOREIGN KEY(entity_id) REFERENCES entities(id) ON DELETE CASCADE,
+    UNIQUE(candidate_id, entity_id, role)
+);
+CREATE TABLE IF NOT EXISTS discovery_selectors (
+    discovery_id INTEGER NOT NULL,
+    entity_id INTEGER NOT NULL,
+    FOREIGN KEY(discovery_id) REFERENCES discoveries(id) ON DELETE CASCADE,
+    FOREIGN KEY(entity_id) REFERENCES entities(id) ON DELETE CASCADE,
+    UNIQUE(discovery_id, entity_id)
 );
 CREATE TABLE IF NOT EXISTS tidal_matches (
     candidate_id INTEGER PRIMARY KEY,
@@ -295,17 +315,56 @@ class Database:
             row["name"] for row in conn.execute("PRAGMA table_info(tidal_matches)").fetchall()
         }
         if "tidal_url" not in tidal_columns:
-            try:
+            with suppress(sqlite3.OperationalError):
                 conn.execute("ALTER TABLE tidal_matches ADD COLUMN tidal_url TEXT")
-            except sqlite3.OperationalError as error:
-                if "duplicate column name" not in str(error).lower():
-                    raise
         if "album_art_url" not in tidal_columns:
-            try:
+            with suppress(sqlite3.OperationalError):
                 conn.execute("ALTER TABLE tidal_matches ADD COLUMN album_art_url TEXT")
-            except sqlite3.OperationalError as error:
-                if "duplicate column name" not in str(error).lower():
-                    raise
+        
+        # Backfill entities if empty
+        has_entities = conn.execute("SELECT 1 FROM entities LIMIT 1").fetchone()
+        has_candidates = conn.execute("SELECT 1 FROM candidate_tracks LIMIT 1").fetchone()
+        if has_candidates and not has_entities:
+            from crate_digger.candidates import extract_title_credits
+            from crate_digger.normalise import ARTIST_SPLIT_RE
+
+            candidates = conn.execute("SELECT id, artist, title FROM candidate_tracks").fetchall()
+            for cand in candidates:
+                for part in ARTIST_SPLIT_RE.split(cand["artist"]):
+                    if part.strip():
+                        ent_id = self._get_or_create_entity(conn, part.strip())
+                        if ent_id:
+                            conn.execute(
+                                "INSERT OR IGNORE INTO candidate_artists "
+                                "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
+                                (cand["id"], ent_id, "primary")
+                            )
+                for part, kind in extract_title_credits(cand["title"]):
+                    if part.strip():
+                        ent_id = self._get_or_create_entity(conn, part.strip())
+                        if ent_id:
+                            conn.execute(
+                                "INSERT OR IGNORE INTO candidate_artists "
+                                "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
+                                (cand["id"], ent_id, kind)
+                            )
+                            
+            discoveries = conn.execute("SELECT id, context_json FROM discoveries").fetchall()
+            for disc in discoveries:
+                ctx = json.loads(disc["context_json"])
+                tl_title = ctx.get("tracklist_title")
+                if tl_title:
+                    raw_selector = selector_from_tracklist_title(str(tl_title))
+                    if raw_selector:
+                        for part in ARTIST_SPLIT_RE.split(raw_selector):
+                            if part.strip():
+                                ent_id = self._get_or_create_entity(conn, part.strip())
+                                if ent_id:
+                                    conn.execute(
+                                        "INSERT OR IGNORE INTO discovery_selectors "
+                                        "(discovery_id, entity_id) VALUES (?, ?)",
+                                        (disc["id"], ent_id)
+                                    )
         conn.execute(
             """
             DELETE FROM discoveries
@@ -914,6 +973,24 @@ class Database:
                 )
             )
 
+    def _get_or_create_entity(self, conn: sqlite3.Connection, name: str) -> int:
+        from crate_digger.normalise import clean_token
+        canonical_name = clean_token(name)
+        if not canonical_name:
+            return 0
+        conn.execute(
+            """
+            INSERT INTO entities (name, canonical_name)
+            VALUES (?, ?)
+            ON CONFLICT(canonical_name) DO NOTHING
+            """,
+            (name, canonical_name),
+        )
+        row = conn.execute(
+            "SELECT id FROM entities WHERE canonical_name = ?", (canonical_name,)
+        ).fetchone()
+        return row["id"] if row else 0
+
     def upsert_discovery(self, discovery: Discovery, key_override: str | None = None) -> bool:
         if is_unknown_track(discovery.artist, discovery.title):
             return False
@@ -950,6 +1027,37 @@ class Database:
             row = conn.execute(
                 "SELECT id FROM candidate_tracks WHERE canonical_key = ?", (key,)
             ).fetchone()
+            candidate_id = row["id"]
+            
+            # Extract and save artist entities
+            from crate_digger.candidates import extract_title_credits
+            from crate_digger.normalise import ARTIST_SPLIT_RE
+            
+            primary_artists = ARTIST_SPLIT_RE.split(discovery.artist)
+            for part in primary_artists:
+                part = part.strip()
+                if not part:
+                    continue
+                entity_id = self._get_or_create_entity(conn, part)
+                if entity_id:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO candidate_artists "
+                        "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
+                        (candidate_id, entity_id, "primary")
+                    )
+            
+            for part, kind in extract_title_credits(discovery.title):
+                part = part.strip()
+                if not part:
+                    continue
+                entity_id = self._get_or_create_entity(conn, part)
+                if entity_id:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO candidate_artists "
+                        "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
+                        (candidate_id, entity_id, kind)
+                    )
+
             try:
                 conn.execute(
                     """
@@ -958,7 +1066,7 @@ class Database:
                     ) VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        row["id"],
+                        candidate_id,
                         discovery.source,
                         discovery.source_url,
                         context_json,
@@ -966,6 +1074,26 @@ class Database:
                         discovery.discovered_at.isoformat(),
                     ),
                 )
+                discovery_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+                
+                # Extract and save selectors
+                tracklist_title = discovery.context.get("tracklist_title")
+                if tracklist_title:
+                    raw_selector = selector_from_tracklist_title(str(tracklist_title))
+                    if raw_selector:
+                        selector_parts = ARTIST_SPLIT_RE.split(raw_selector)
+                        for part in selector_parts:
+                            part = part.strip()
+                            if not part:
+                                continue
+                            entity_id = self._get_or_create_entity(conn, part)
+                            if entity_id:
+                                conn.execute(
+                                    "INSERT OR IGNORE INTO discovery_selectors "
+                                    "(discovery_id, entity_id) VALUES (?, ?)",
+                                    (discovery_id, entity_id)
+                                )
+                                
                 return True
             except sqlite3.IntegrityError:
                 return False
