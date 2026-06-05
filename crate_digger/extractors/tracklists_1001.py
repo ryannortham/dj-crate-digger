@@ -301,11 +301,13 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             page.goto("https://www.1001tracklists.com/", wait_until="domcontentloaded")
             self._detect_block(page, f"search-start-{artist}")
             page.locator("#sBoxSel").select_option("9")
-            page.locator("#sBoxInput").press_sequentially(artist, delay=random.randint(50, 150))
-            page.keyboard.press("Enter")
-            page.wait_for_load_state(
-                "networkidle", timeout=int(self.config.page_timeout_seconds * 1000)
-            )
+            page.locator("#sBoxInput").press_sequentially(artist, delay=random.randint(30, 80))
+            timeout_ms = int(self.config.page_timeout_seconds * 1000)
+            with (
+                suppress(TimeoutError),
+                page.expect_navigation(wait_until="domcontentloaded", timeout=timeout_ms),
+            ):
+                page.keyboard.press("Enter")
             self._detect_block(page, f"search-results-{artist}")
             content = page.content()
             if 'returns nothing!' in content.lower():
