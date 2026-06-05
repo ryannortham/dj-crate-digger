@@ -284,8 +284,8 @@ def dig(
         20,
         help="Show this many pending candidates in the preview table before curation.",
     ),
-    report_limit: int = typer.Option(
-        50,
+    report_limit: int | None = typer.Option(
+        None,
         help="Cap the final investigation report to this many approved or pending tracks.",
     ),
     extract_anchors: int = typer.Option(
@@ -448,16 +448,20 @@ def dig(
         summary["curated"] = 0
         emit_success("Skipped curation")
     else:
-        existing_investigation_rows = _investigation_rows(db, cfg, report_limit)
+        # Resolve the effective report limit, falling back to config if not explicitly provided
+        effective_report_limit = (
+            report_limit if report_limit is not None else cfg.reports.investigation_limit
+        )
+        existing_investigation_rows = _investigation_rows(db, cfg, effective_report_limit)
         approved_count = sum(
             1 for row in existing_investigation_rows if row.get("decision") == "approved"
         )
         
-        if approved_count >= report_limit:
+        if approved_count >= effective_report_limit:
             summary["curated"] = 0
             emit_success(
                 f"Already have {approved_count} approved tracks for report limit "
-                f"{report_limit}; skipped curation"
+                f"{effective_report_limit}; skipped curation"
             )
         else:
             actual_curate_limit = curate_limit or cfg.curation.max_candidates_per_run
@@ -475,7 +479,7 @@ def dig(
             _emit_curation_summary(results)
 
     emit_section(8, "Looking up Tidal URLs")
-    investigation_rows = _investigation_rows(db, cfg, report_limit, details=True)
+    investigation_rows = _investigation_rows(db, cfg, effective_report_limit, details=True)
     tidal_matches = 0
     if skip_tidal_lookup or not cfg.tidal.lookup_during_dig:
         emit_success("Skipped Tidal lookup")
@@ -488,7 +492,7 @@ def dig(
                 force=force_tidal,
             )
             emit_success(f"Matched {tidal_matches} Tidal URLs")
-            investigation_rows = _investigation_rows(db, cfg, report_limit, details=True)
+            investigation_rows = _investigation_rows(db, cfg, effective_report_limit, details=True)
         except Exception as error:
             if not cfg.tidal.continue_on_error:
                 raise
@@ -506,7 +510,7 @@ def dig(
             "title": "Tracks To Investigate",
             "output_format": "table",
             "parameters": {
-                "limit": report_limit,
+                "limit": effective_report_limit,
                 "window_days": cfg.curation.discovery_recent_days,
             },
             "payload": {"rows": investigation_rows},
@@ -517,7 +521,7 @@ def dig(
             "investigation-list",
             "Tracks To Investigate",
             "table",
-            {"limit": report_limit, "window_days": cfg.curation.discovery_recent_days},
+            {"limit": effective_report_limit, "window_days": cfg.curation.discovery_recent_days},
             {"rows": investigation_rows},
         )
         investigation_snapshot = db.report_snapshot(investigation_report_id)
@@ -799,10 +803,11 @@ def _report_card_hidden_fields(report_type: str) -> tuple[str, ...]:
 
 def _curation_progress(index: int, total: int, status: str, message: str) -> None:
     if status == "start":
-        print_line(f"[cyan][{index}/{total}][/cyan] Evaluating {message}...")
+        if index == 0:
+            print_line(f"   {message}...")
         return
     style = "green" if status == "approved" else "yellow" if status == "failed" else "red"
-    print_line(f"[cyan][{index}/{total}][/cyan] [{style}]{status}[/] {message}")
+    print_line(f"   [cyan][{index}/{total}][/cyan] [{style}]{status}[/] {message}")
 
 
 def _tidal_lookup_progress(event: str, payload: dict[str, object]) -> None:

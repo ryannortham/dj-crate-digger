@@ -230,21 +230,27 @@ class Pipeline:
             )
 
         failed = False
-        try:
-            decisions = curator.evaluate_batch(payloads)
-        except Exception as error:
-            if not self.config.curation.continue_on_error:
-                raise
-            failed = True
-            decisions = {}
-            if isinstance(curator, BifrostCurator):
-                fallback_curator = HeuristicCurator(
-                    self.config.curation.fallback_weights.model_dump()
-                )
-                decisions = fallback_curator.evaluate_batch(payloads)
-            else:
-                for payload in payloads:
-                    decisions[payload.candidate_id] = curation_error_decision(error)
+        decisions: dict[int, CurationDecision] = {}
+        chunk_size = self.config.curation.batch_chunk_size
+        
+        for i in range(0, len(payloads), chunk_size):
+            chunk = payloads[i:i + chunk_size]
+            try:
+                chunk_decisions = curator.evaluate_batch(chunk)
+                decisions.update(chunk_decisions)
+            except Exception as error:
+                if not self.config.curation.continue_on_error:
+                    raise
+                failed = True
+                if isinstance(curator, BifrostCurator):
+                    fallback_curator = HeuristicCurator(
+                        self.config.curation.fallback_weights.model_dump()
+                    )
+                    chunk_decisions = fallback_curator.evaluate_batch(chunk)
+                    decisions.update(chunk_decisions)
+                else:
+                    for payload in chunk:
+                        decisions[payload.candidate_id] = curation_error_decision(error)
 
         for index, payload in enumerate(payloads, start=1):
             row = row_map[payload.candidate_id]

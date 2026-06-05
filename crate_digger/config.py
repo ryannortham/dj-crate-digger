@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, Field, model_validator
+
+
+class LibraryConfig(BaseModel):
+    music_path: Path = Path("/Users/Ryan/Music/Collection")
+    rekordbox_ignored_artists: list[str] = Field(
+        default_factory=lambda: ["Loopmasters", "rekordbox"]
+    )
+    rekordbox_ignored_genres: list[str] = Field(default_factory=lambda: ["Loop Samples"])
+    extensions: list[str] = Field(default_factory=lambda: [".m4a", ".mp4", ".flac", ".mp3"])
+
+
+class RekordboxConfig(BaseModel):
+    source: str = "master_db"
+    master_db_path: Path = Path("/Users/Ryan/Library/Pioneer/rekordbox/master.db")
+    master_db_dir: Path = Path("/Users/Ryan/Library/Pioneer/rekordbox")
+    local_copy_path: Path = Path("./.local/rekordbox/master.db")
+    copy_before_read: bool = True
+    xml_path: Path = Path("/Users/Ryan/Music/rekordbox/export.xml")
+
+    @model_validator(mode="after")
+    def validate_source(self) -> RekordboxConfig:
+        if self.source not in {"master_db", "xml"}:
+            raise ValueError("rekordbox.source must be master_db or xml")
+        return self
+
+
+class DatabaseConfig(BaseModel):
+    path: Path = Path("./.local/crate_digger.db")
+
+
+class BifrostConfig(BaseModel):
+    base_url: str = "https://gw.prod.genai.aws.mantel.cloud/openai"
+    model: str = "azure/gpt-5.4-mini"
+    api_key_env: str = "BIFROST_API_KEY"
+
+
+class Tracklists1001Config(BaseModel):
+    enabled: bool = False
+    mode: str = "playwright"
+    max_anchor_artists: int = 25
+    max_anchor_backfill_artists: int = 5
+    max_tracklists_per_search: int = 2
+    max_tracks_per_tracklist: int = 100
+    max_tracklist_age_days: int = 92
+    skip_undated_tracklists: bool = False
+    skip_known_tracklists: bool = True
+    respect_anchor_cooldown: bool = True
+    anchor_cooldown_productive_hours: int = 12
+    anchor_cooldown_empty_hours: int = 72
+    anchor_cooldown_error_hours: int = 24
+    delay_between_artists_seconds: float = 4.0
+    delay_between_tracklists_seconds: float = 2.0
+    page_timeout_seconds: float = 45.0
+    pause_for_captcha: bool = True
+    captcha_wait_timeout_seconds: float = 300.0
+    user_data_dir: Path | None = Path("./.local/browser/1001tracklists")
+    save_debug_artifacts: bool = True
+    debug_dir: Path = Path("./.local/debug/1001tracklists")
+    user_agent: str = (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
+    )
+
+
+class PlaywrightConfig(BaseModel):
+    browser: str = "chromium"
+    headless: bool = True
+    slow_mo_ms: int = 0
+
+
+class FallbackWeightsConfig(BaseModel):
+    sets: float = 30.0
+    selectors: float = 30.0
+    discovery: float = 10.0
+    affinity: float = 30.0
+
+
+class CurationConfig(BaseModel):
+    max_candidates_per_run: int = 100
+    batch_chunk_size: int = 20
+    fuzzy_threshold: int = 92
+    use_run_context: bool = True
+    continue_on_error: bool = True
+    save_error_evaluations: bool = True
+    context_top_trends: int = 30
+    context_top_selectors: int = 25
+    context_top_artists: int = 50
+    context_top_played_tracks: int = 25
+    context_recent_examples: int = 10
+    discovery_recent_days: int = 120
+    candidate_recent_days: int = 90
+    examples_recent_days: int = 180
+    fallback_weights: FallbackWeightsConfig = Field(default_factory=FallbackWeightsConfig)
+
+
+class ReportsConfig(BaseModel):
+    suppress_recently_reported_days: int = 14
+    investigation_limit: int = 50
+
+
+class PriorityWeightsConfig(BaseModel):
+    track_count: float = 55.0
+    play_count: float = 25.0
+    rating: float = 10.0
+    lifetime: float = 10.0
+    recency: float = 0.0
+
+
+class PriorityCapsConfig(BaseModel):
+    track_count: int = 10
+    play_count: int = 20
+    rated_tracks: int = 3
+
+
+class PriorityConfig(BaseModel):
+    recent_track_window: int = 100
+    weights: PriorityWeightsConfig = Field(default_factory=PriorityWeightsConfig)
+    caps: PriorityCapsConfig = Field(default_factory=PriorityCapsConfig)
+
+
+class TidalConfig(BaseModel):
+    playlist_name: str = "Crate Digger Review"
+    playlist_max_tracks: int = 50
+    playlist_retention_days: int = 14
+    session_path: Path = Path("./.local/tidal-session.json")
+    match_threshold: int = 90
+    lookup_during_dig: bool = True
+    continue_on_error: bool = True
+    tidal_search_cooldown_days: int = 1
+
+
+class AppConfig(BaseModel):
+    library: LibraryConfig = Field(default_factory=LibraryConfig)
+    rekordbox: RekordboxConfig = Field(default_factory=RekordboxConfig)
+    database: DatabaseConfig = Field(default_factory=DatabaseConfig)
+    bifrost: BifrostConfig = Field(default_factory=BifrostConfig)
+    tracklists_1001: Tracklists1001Config = Field(default_factory=Tracklists1001Config)
+    playwright: PlaywrightConfig = Field(default_factory=PlaywrightConfig)
+    curation: CurationConfig = Field(default_factory=CurationConfig)
+    reports: ReportsConfig = Field(default_factory=ReportsConfig)
+    priority: PriorityConfig = Field(default_factory=PriorityConfig)
+    tidal: TidalConfig = Field(default_factory=TidalConfig)
+
+
+def load_config(path: Path | None = None) -> AppConfig:
+    if path:
+        config_path = path
+    elif os.environ.get("CRATE_DIGGER_CONFIG"):
+        config_path = Path(os.environ["CRATE_DIGGER_CONFIG"])
+    elif Path("config.yaml").exists():
+        config_path = Path("config.yaml")
+    else:
+        config_path = Path("config.yaml")
+    if not config_path.exists():
+        return AppConfig()
+
+    with config_path.open("r", encoding="utf-8") as handle:
+        raw: dict[str, Any] = yaml.safe_load(handle) or {}
+    return AppConfig.model_validate(raw)
