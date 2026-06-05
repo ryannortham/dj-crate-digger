@@ -193,13 +193,9 @@ def generate_report(
         title_raw = str(row.get('title', ''))
         from crate_digger.candidates import extract_title_credits
         title_linked = title_raw
-        for credit_artist, _ in extract_title_credits(title_raw):
-            link = (
-                f'<a href="https://listen.tidal.com/search/artists?q={quote(credit_artist)}" '
-                f'target="_blank" style="border: none; padding: 0; text-transform: none; '
-                f'font-size: 1em;">{credit_artist}</a>'
-            )
-            title_linked = title_linked.replace(credit_artist, link)
+        for credit_artist_raw, _ in extract_title_credits(title_raw):
+            credit_artist_linked = format_search_links(credit_artist_raw)
+            title_linked = title_linked.replace(credit_artist_raw, credit_artist_linked)
             
         title = f"#{row.get('rank', '')}: {artist_linked} - {title_linked}"
         

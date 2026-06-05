@@ -339,15 +339,16 @@ class Database:
                                 "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
                                 (cand["id"], ent_id, "primary")
                             )
-                for part, kind in extract_title_credits(cand["title"]):
-                    if part.strip():
-                        ent_id = self._get_or_create_entity(conn, part.strip())
-                        if ent_id:
-                            conn.execute(
-                                "INSERT OR IGNORE INTO candidate_artists "
-                                "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
-                                (cand["id"], ent_id, kind)
-                            )
+                for credit_artist, kind in extract_title_credits(cand["title"]):
+                    for part in ARTIST_SPLIT_RE.split(credit_artist):
+                        if part.strip():
+                            ent_id = self._get_or_create_entity(conn, part.strip())
+                            if ent_id:
+                                conn.execute(
+                                    "INSERT OR IGNORE INTO candidate_artists "
+                                    "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
+                                    (cand["id"], ent_id, kind)
+                                )
                             
             discoveries = conn.execute("SELECT id, context_json FROM discoveries").fetchall()
             for disc in discoveries:
@@ -1046,17 +1047,18 @@ class Database:
                         (candidate_id, entity_id, "primary")
                     )
             
-            for part, kind in extract_title_credits(discovery.title):
-                part = part.strip()
-                if not part:
-                    continue
-                entity_id = self._get_or_create_entity(conn, part)
-                if entity_id:
-                    conn.execute(
-                        "INSERT OR IGNORE INTO candidate_artists "
-                        "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
-                        (candidate_id, entity_id, kind)
-                    )
+            for credit_artist, kind in extract_title_credits(discovery.title):
+                for part in ARTIST_SPLIT_RE.split(credit_artist):
+                    part = part.strip()
+                    if not part:
+                        continue
+                    entity_id = self._get_or_create_entity(conn, part)
+                    if entity_id:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO candidate_artists "
+                            "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
+                            (candidate_id, entity_id, kind)
+                        )
 
             try:
                 conn.execute(
