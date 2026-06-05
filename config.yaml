@@ -93,6 +93,6 @@ tidal:
   playlist_max_tracks: 50
   playlist_retention_days: 14
   session_path: ./.local/tidal-session.json
-  match_threshold: 90
+  match_threshold: 80
   lookup_during_dig: true
   continue_on_error: true

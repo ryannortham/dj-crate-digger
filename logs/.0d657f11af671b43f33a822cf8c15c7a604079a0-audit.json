@@ -1,0 +1,20 @@
+{
+    "keep": {
+        "days": true,
+        "amount": 14
+    },
+    "auditLog": "/Users/Ryan/Code/dj-crate-digger/logs/.0d657f11af671b43f33a822cf8c15c7a604079a0-audit.json",
+    "files": [
+        {
+            "date": 1780557659960,
+            "name": "/Users/Ryan/Code/dj-crate-digger/logs/mcp-puppeteer-2026-06-04.log",
+            "hash": "44a08f48721671af5432ff76961cc08065e898b16f7b387622311f0b0504dc4f"
+        },
+        {
+            "date": 1780616048370,
+            "name": "/Users/Ryan/Code/dj-crate-digger/logs/mcp-puppeteer-2026-06-05.log",
+            "hash": "097b65eb6ef5b4818843955a8deab7f488a245de92543d87c2b85dab4381d71d"
+        }
+    ],
+    "hashType": "sha256"
+}

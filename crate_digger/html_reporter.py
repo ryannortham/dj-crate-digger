@@ -102,7 +102,7 @@ def get_album_art(row: dict[str, Any]) -> str:
     if not image_url:
         return ""
     return (
-        f'<img src="{image_url}" alt="Album Art" width="50" height="50" '
+        f'<img src="{image_url}" alt="Album Art" width="75" height="75" '
         'style="margin-right: 15px;">'
     )
 
