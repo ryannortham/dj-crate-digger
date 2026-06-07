@@ -390,7 +390,7 @@ class TidalLoader:
             raise RuntimeError("Tidal session missing or expired. Run crate-digger tidal-auth.")
 
         # Search for artist
-        results = session.search(entity_name, models=[tidalapi.media.Artist], limit=1)
+        results = session.search(entity_name, models=[tidalapi.Artist], limit=1)
         artists = results.get("artists", []) if isinstance(results, dict) else []
         if not artists:
             return None, None
