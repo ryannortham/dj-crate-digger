@@ -94,8 +94,9 @@ class Pipeline:
                 url, img = loader.sync_entity_metadata(entity["name"])
                 self.db.update_entity_metadata(entity["id"], url, img)
                 synced += 1
+                print_line(f"      [green]Successfully synced {entity['name']}[/]")
             except Exception as e:
-                print_line(f"   [yellow]Failed to sync {entity['name']}: {e}[/]")
+                print_line(f"      [yellow]Failed to sync {entity['name']}: {e}[/]")
         return synced
 
     def extract_1001tracklists_with_stats(
