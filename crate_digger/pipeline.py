@@ -84,15 +84,18 @@ class Pipeline:
         if not stale:
             return 0
         
+        from crate_digger.presentation import print_line
+        
         loader = TidalLoader(self.config.tidal, self.db)
         synced = 0
-        for entity in stale:
+        for index, entity in enumerate(stale, start=1):
+            print_line(f"   [{index}/{len(stale)}] Syncing {entity['name']}...")
             try:
                 url, img = loader.sync_entity_metadata(entity["name"])
                 self.db.update_entity_metadata(entity["id"], url, img)
                 synced += 1
             except Exception as e:
-                print(f"Failed to sync {entity['name']}: {e}")
+                print_line(f"   [yellow]Failed to sync {entity['name']}: {e}[/]")
         return synced
 
     def extract_1001tracklists_with_stats(
