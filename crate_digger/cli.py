@@ -562,7 +562,7 @@ def tidal_auth(config: Path | None = None) -> None:
 @app.command("sync-entities")
 def sync_entities(
     config: Path | None = None,
-    limit: int = typer.Option(50, help="Number of entities to sync."),
+    limit: int = typer.Option(0, help="Number of entities to sync (0 for all)."),
 ) -> None:
     """Sync artist/selector metadata (URLs, photos) from Tidal."""
     cfg = load_config(config)

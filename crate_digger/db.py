@@ -1010,21 +1010,23 @@ class Database:
         ).fetchone()
         return row["id"] if row else 0
 
-    def stale_entities(self, limit: int = 50) -> list[sqlite3.Row]:
+    def stale_entities(self, limit: int = 0) -> list[sqlite3.Row]:
         cutoff = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+        
+        query = """
+            SELECT id, name
+            FROM entities
+            WHERE last_updated_at IS NULL OR last_updated_at < ?
+            ORDER BY last_updated_at ASC NULLS FIRST
+        """
+        params: list[object] = [cutoff]
+        
+        if limit > 0:
+            query += " LIMIT ?"
+            params.append(limit)
+            
         with self.connect() as conn:
-            return list(
-                conn.execute(
-                    """
-                    SELECT id, name
-                    FROM entities
-                    WHERE last_updated_at IS NULL OR last_updated_at < ?
-                    ORDER BY last_updated_at ASC NULLS FIRST
-                    LIMIT ?
-                    """,
-                    (cutoff, limit),
-                )
-            )
+            return list(conn.execute(query, params))
 
     def update_entity_metadata(
         self, entity_id: int, tidal_url: str | None, image_url: str | None
