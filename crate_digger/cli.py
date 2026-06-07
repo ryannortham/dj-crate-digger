@@ -559,6 +559,18 @@ def tidal_auth(config: Path | None = None) -> None:
     typer.echo("Saved Tidal session")
 
 
+@app.command("sync-entities")
+def sync_entities(
+    config: Path | None = None,
+    limit: int = typer.Option(50, help="Number of entities to sync."),
+) -> None:
+    """Sync artist/selector metadata (URLs, photos) from Tidal."""
+    cfg = load_config(config)
+    pipeline = Pipeline(cfg)
+    synced = pipeline.sync_stale_entities(limit=limit)
+    typer.echo(f"Synced {synced} entities.")
+
+
 @app.command("sync-tidal")
 def sync_tidal(config: Path | None = None, dry_run: bool = False) -> None:
     """Sync approved tracks into the configured Tidal review playlist."""

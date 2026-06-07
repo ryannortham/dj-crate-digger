@@ -17,6 +17,7 @@ from crate_digger.extractors.tracklists_1001 import (
     OneThousandOneTracklistsExtractor,
 )
 from crate_digger.library import scan_library
+from crate_digger.loaders.tidal import TidalLoader
 from crate_digger.models import (
     CandidatePayload,
     CurationDecision,
@@ -78,9 +79,21 @@ class Pipeline:
         )
         return len(tracks)
 
-    def extract_1001tracklists(self) -> int:
-        inserted, _stats = self.extract_1001tracklists_with_stats()
-        return inserted
+    def sync_stale_entities(self, limit: int = 20) -> int:
+        stale = self.db.stale_entities(limit=limit)
+        if not stale:
+            return 0
+        
+        loader = TidalLoader(self.config.tidal, self.db)
+        synced = 0
+        for entity in stale:
+            try:
+                url, img = loader.sync_entity_metadata(entity["name"])
+                self.db.update_entity_metadata(entity["id"], url, img)
+                synced += 1
+            except Exception as e:
+                print(f"Failed to sync {entity['name']}: {e}")
+        return synced
 
     def extract_1001tracklists_with_stats(
         self, progress: Callable[[str, dict[str, object]], None] | None = None
