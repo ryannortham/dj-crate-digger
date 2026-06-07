@@ -63,7 +63,7 @@ def extract_title_credits(title: str) -> list[tuple[str, str]]:
         if not credit:
             continue
         artist = credit.group("artist").strip()
-        if is_unknown_track("", artist):
+        if is_unknown_track("", artist) or artist.isdigit():
             continue
         credits.append((artist, credit.group("kind").lower()))
 

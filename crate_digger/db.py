@@ -629,6 +629,7 @@ class Database:
         limit: int | None = None,
         backfill_cap: int = 0,
         respect_cooldown: bool = True,
+        min_priority_score: float = 0.0,
     ) -> tuple[list[str], int]:
         return self._get_eligible_with_priority(
             source,
@@ -636,6 +637,7 @@ class Database:
             limit,
             backfill_cap,
             respect_cooldown,
+            min_priority_score,
         )
 
     def _get_eligible_with_priority(
@@ -645,6 +647,7 @@ class Database:
         limit: int | None,
         backfill_cap: int,
         respect_cooldown: bool,
+        min_priority_score: float,
     ) -> tuple[list[str], int]:
         with self.connect() as conn:
             candidates = list(
@@ -675,6 +678,10 @@ class Database:
         cooled_down = 0
 
         for cand in candidates:
+            # Apply priority threshold filter
+            if cand["priority_score"] < min_priority_score:
+                continue
+                
             canonical, _, _ = canonical_key(cand["display_artist"], "")
             check = checks.get(canonical)
             if (

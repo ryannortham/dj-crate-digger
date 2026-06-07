@@ -1,5 +1,5 @@
 .PHONY: help venv install init init-db reset-db reset-local scan import status \
-	rekordbox-summary artist-priority tracks dig demo test lint format
+	rekordbox-summary artist-priority tracks dig demo test lint format shell
 
 VENV := .venv
 PYTHON := $(VENV)/bin/python
@@ -25,7 +25,8 @@ help:
 		'  make demo              Seed and run the local demo flow' \
 		'  make test              Run pytest via the venv Python module' \
 		'  make lint              Run Ruff checks' \
-		'  make format            Format with Ruff'
+		'  make format            Format with Ruff' \
+		'  make shell             Enter a shell with the venv activated'
 
 $(PYTHON):
 	python3 -m venv $(VENV)
@@ -79,3 +80,6 @@ lint: $(PYTHON)
 
 format: $(PYTHON)
 	$(RUFF) format .
+
+shell: $(PYTHON)
+	. $(VENV)/bin/activate && exec $$SHELL

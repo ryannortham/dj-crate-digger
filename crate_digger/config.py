@@ -53,11 +53,13 @@ class Tracklists1001Config(BaseModel):
     skip_undated_tracklists: bool = False
     skip_known_tracklists: bool = True
     respect_anchor_cooldown: bool = True
+    min_anchor_priority: float = 8.5
+    max_cooled_down_anchors: int = 50
     anchor_cooldown_productive_hours: int = 12
     anchor_cooldown_empty_hours: int = 72
     anchor_cooldown_error_hours: int = 24
-    delay_between_artists_seconds: float = 4.0
-    delay_between_tracklists_seconds: float = 2.0
+    delay_between_artists_seconds: float = 6.0
+    delay_between_tracklists_seconds: float = 3.0
     page_timeout_seconds: float = 45.0
     pause_for_captcha: bool = True
     captcha_wait_timeout_seconds: float = 300.0

@@ -32,6 +32,13 @@ HTML_TEMPLATE = """
             border-bottom: 2px solid #333;
             padding-bottom: 10px;
         }}
+        h2 {{
+            color: #b3b3b3;
+            font-weight: 400;
+            text-transform: uppercase;
+            font-size: 1.2em;
+            margin-top: 10px;
+        }}
         .card {{
             background-color: #1e1e1e;
             border: 1px solid #333;
@@ -46,7 +53,11 @@ HTML_TEMPLATE = """
             padding-bottom: 10px;
             margin-bottom: 10px;
         }}
-        .card-title {{ font-weight: 600; color: #fff; }}
+        .card-title {{ 
+            font-weight: 600; 
+            font-size: 1em; 
+            color: #fff;
+        }}
         .card-body {{
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -56,7 +67,7 @@ HTML_TEMPLATE = """
         .card-field-label {{
             color: #b3b3b3;
             text-transform: uppercase;
-            font-size: 0.8em;
+            font-size: 0.9em;
             margin-right: 5px;
         }}
         .card-footer {{
@@ -69,16 +80,26 @@ HTML_TEMPLATE = """
         a {{ 
             color: #1db954; 
             text-decoration: none; 
-            border: 1px solid #1db954;
+            border: 0px solid #1db954;
             padding: 2px 6px;
-            text-transform: uppercase;
-            font-size: 0.7em;
+            font-size: 0.9em;
+        }}
+        .btn {{
+            border: 1px solid #1db954;
+        }}
+        .a-title {{ 
+            color: #1db954; 
+            text-decoration: none; 
+            border: 0px solid #1db954;
+            padding: 2px 6px;
+            font-size: 1em;
         }}
         a:hover {{ background-color: #1db954; color: #121212; }}
     </style>
 </head>
 <body>
-    <h1>Investigation Report - {timestamp}</h1>
+    <h1>Crate Digger</h1>
+    <h2>New Tunes: {timestamp}</h2>
     <div id="report-container">
         {cards}
     </div>
@@ -108,15 +129,22 @@ def get_album_art(row: dict[str, Any]) -> str:
 
 
 def format_search_links(value: str) -> str:
-    from crate_digger.normalise import ARTIST_SPLIT_RE
     if not value:
         return ""
+    
+    # Local regex to include '/' as a delimiter
+    import re
+    regex_pattern = (
+        r"\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|x)\s+"
+        r"|\s*&\s*|\s*,\s*|\s*/\s*"
+    )
+    SPLIT_RE = re.compile(regex_pattern, re.I)
     
     parts = []
     last_end = 0
     
     # Replace each matched artist component with a link, but keep the joiners (like ' ft. ')
-    for match in ARTIST_SPLIT_RE.finditer(value):
+    for match in SPLIT_RE.finditer(value):
         start, end = match.span()
         
         # The actual artist text before the joiner
@@ -124,8 +152,7 @@ def format_search_links(value: str) -> str:
         if artist_text:
             link = (
                 f'<a href="https://listen.tidal.com/search/artists?q={quote(artist_text)}" '
-                f'target="_blank" style="border: none; padding: 0; text-transform: none; '
-                f'font-size: 1em;">{artist_text}</a>'
+                f'class="a-title">{artist_text}</a>'
             )
             parts.append(link)
             
@@ -140,8 +167,7 @@ def format_search_links(value: str) -> str:
     if final_artist_text:
         link = (
             f'<a href="https://listen.tidal.com/search/artists?q={quote(final_artist_text)}" '
-            f'target="_blank" style="border: none; padding: 0; text-transform: none; '
-            f'font-size: 1em;">{final_artist_text}</a>'
+            f'class="a-title">{final_artist_text}</a>'
         )
         parts.append(link)
         
@@ -151,8 +177,11 @@ def format_search_links(value: str) -> str:
 def format_multiline_selectors(value: Any) -> str:
     if not value:
         return ""
-    # Value is usually a semicolon separated string
-    selectors = [s.strip() for s in str(value).split(";") if s.strip()]
+    # If it's already a list, use it; otherwise, assume semicolon-separated string
+    if isinstance(value, list):
+        selectors = [str(s).strip() for s in value if str(s).strip()]
+    else:
+        selectors = [s.strip() for s in str(value).split(";") if s.strip()]
     linked_selectors = [format_search_links(s) for s in selectors]
     return "<br>".join(linked_selectors)
 
@@ -179,8 +208,9 @@ def generate_report(
     rows: list[dict[str, Any]], output_dir: Path = Path(".local/reports")
 ) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    report_path = output_dir / f"investigation_{timestamp}.html"
+    timestamp = datetime.now().strftime("%d/%m/%Y %H:%M")
+    timestamp_file = datetime.now().strftime("%Y%m%d_%H%M%S")
+    report_path = output_dir / f"investigation_{timestamp_file}.html"
 
     cards = ""
     for row in rows:
@@ -207,7 +237,7 @@ def generate_report(
                 <div class="card-header" style="justify-content: flex-start;">
                     {album_art}
                     <span class="card-title" style="flex-grow: 1;">{title}</span>
-                    <a href="{tidal_url}" target="_blank">{tidal_text}</a>
+                    <a href="{tidal_url}" target="_blank" class="btn">{tidal_text}</a>
                 </div>
                 <div class="card-body">
                     <div class="card-field">

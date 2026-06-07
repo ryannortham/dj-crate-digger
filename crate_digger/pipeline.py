@@ -96,6 +96,7 @@ class Pipeline:
             limit=anchor_limit,
             backfill_cap=self.config.tracklists_1001.max_anchor_backfill_artists,
             respect_cooldown=self.config.tracklists_1001.respect_anchor_cooldown,
+            min_priority_score=self.config.tracklists_1001.min_anchor_priority,
         )
         if progress:
             progress(
@@ -106,6 +107,21 @@ class Pipeline:
                     "backfill_allowance": self.config.tracklists_1001.max_anchor_backfill_artists,
                 },
             )
+
+        if cooled_down >= self.config.tracklists_1001.max_cooled_down_anchors:
+            if progress:
+                progress(
+                    "aborted",
+                    {
+                        "reason": (
+                            f"Too many cooled-down anchors "
+                            f"({cooled_down} >= "
+                            f"{self.config.tracklists_1001.max_cooled_down_anchors})"
+                        )
+                    },
+                )
+            return 0, None
+
         extractor = OneThousandOneTracklistsExtractor(
             self.config.tracklists_1001,
             anchor_artists,

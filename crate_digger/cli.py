@@ -118,6 +118,11 @@ def extract(
         "--anchor-backfill",
         help="Try this many extra ranked artists when target anchors have no eligible new sets.",
     ),
+    min_anchor_priority: float | None = typer.Option(
+        None,
+        "--min-anchor-priority",
+        help="Minimum priority score to consider an artist as an anchor.",
+    ),
     sets_per_anchor: int | None = typer.Option(
         None,
         help="Maximum new tracklist pages to load for each productive anchor artist.",
@@ -162,6 +167,8 @@ def extract(
         cfg.tracklists_1001.max_anchor_artists = anchors
     if anchor_backfill is not None:
         cfg.tracklists_1001.max_anchor_backfill_artists = anchor_backfill
+    if min_anchor_priority is not None:
+        cfg.tracklists_1001.min_anchor_priority = min_anchor_priority
     if sets_per_anchor is not None:
         cfg.tracklists_1001.max_tracklists_per_search = sets_per_anchor
     if max_age_days is not None:
@@ -993,7 +1000,7 @@ def _investigation_row(
 ) -> dict[str, Any]:
     score = _row_value(row, "score")
     sets = int(signal["set_count"])
-    selectors = str(signal["selectors_summary"])
+    selectors = signal["selectors"]
     reason = _row_value(row, "reason") or ""
     why = _investigation_why(
         score, sets, selectors, str(signal["matched_remixers_summary"]), reason
