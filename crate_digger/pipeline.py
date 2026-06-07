@@ -92,9 +92,12 @@ class Pipeline:
             print_line(f"   [{index}/{len(stale)}] Syncing {entity['name']}...")
             try:
                 url, img = loader.sync_entity_metadata(entity["name"])
-                self.db.update_entity_metadata(entity["id"], url, img)
-                synced += 1
-                print_line(f"      [green]Successfully synced {entity['name']}[/]")
+                if url:
+                    self.db.update_entity_metadata(entity["id"], url, img)
+                    synced += 1
+                    print_line(f"      [green]Successfully synced {entity['name']}[/]")
+                else:
+                    print_line(f"      [yellow]No match found for {entity['name']}[/]")
             except Exception as e:
                 print_line(f"      [yellow]Failed to sync {entity['name']}: {e}[/]")
         return synced
