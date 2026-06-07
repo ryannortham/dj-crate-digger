@@ -862,17 +862,20 @@ def _extract_progress(event: str, payload: dict[str, object]) -> None:
 
 
 def _emit_extract_summary(inserted: int, stats: Any) -> None:
+    if stats is None:
+        emit_success("Extraction stopped: No stats generated")
+        return
     if getattr(stats, "aborted", False):
         emit_success(f"Extraction stopped: {stats.abort_reason}")
     emit_rows(
         [
-            {"metric": "cooled_down_artists", "value": stats.cooled_down_artists},
-            {"metric": "searched_artists", "value": stats.searched_artists},
-            {"metric": "productive_artists", "value": stats.productive_artists},
-            {"metric": "loaded_sets", "value": stats.loaded_sets},
-            {"metric": "known_sets_skipped", "value": stats.skipped_known_sets},
-            {"metric": "old_sets_skipped", "value": stats.skipped_old_sets},
-            {"metric": "undated_sets_skipped", "value": stats.skipped_undated_sets},
+            {"metric": "cooled_down_artists", "value": getattr(stats, "cooled_down_artists", 0)},
+            {"metric": "searched_artists", "value": getattr(stats, "searched_artists", 0)},
+            {"metric": "productive_artists", "value": getattr(stats, "productive_artists", 0)},
+            {"metric": "loaded_sets", "value": getattr(stats, "loaded_sets", 0)},
+            {"metric": "known_sets_skipped", "value": getattr(stats, "skipped_known_sets", 0)},
+            {"metric": "old_sets_skipped", "value": getattr(stats, "skipped_old_sets", 0)},
+            {"metric": "undated_sets_skipped", "value": getattr(stats, "skipped_undated_sets", 0)},
             {"metric": "inserted_discoveries", "value": inserted},
         ],
         "table",

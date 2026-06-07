@@ -11,7 +11,11 @@ from crate_digger.curation.bifrost import (
     curation_error_decision,
 )
 from crate_digger.db import Database
-from crate_digger.extractors.tracklists_1001 import OneThousandOneTracklistsExtractor
+from crate_digger.extractors.tracklists_1001 import (
+    ExtractionResult,
+    ExtractionStats,
+    OneThousandOneTracklistsExtractor,
+)
 from crate_digger.library import scan_library
 from crate_digger.models import (
     CandidatePayload,
@@ -120,7 +124,15 @@ class Pipeline:
                         )
                     },
                 )
-            return 0, None
+            
+            stats = ExtractionStats(
+                aborted=True,
+                abort_reason=(
+                    f"Too many cooled-down anchors "
+                    f"({cooled_down} >= {self.config.tracklists_1001.max_cooled_down_anchors})"
+                ),
+            )
+            return 0, ExtractionResult(discoveries=[], stats=stats)
 
         extractor = OneThousandOneTracklistsExtractor(
             self.config.tracklists_1001,
