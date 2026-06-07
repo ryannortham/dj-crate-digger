@@ -393,10 +393,13 @@ class TidalLoader:
         results = session.search(entity_name, models=[tidalapi.Artist], limit=1)
         artists = results.get("artists", []) if isinstance(results, dict) else []
         if not artists:
+            from crate_digger.presentation import print_line
+            print_line(f"      [red]DEBUG: Tidal search returned no artists for: {entity_name}[/]")
             return None, None
-        
+
         artist = artists[0]
-        
+        # ... (rest of function)
+
         # Get artist details for photo
         # tidalapi might not have a direct .artist() method on session, need to check structure
         # Assuming typical tidalapi structure where we can get image from artist object
