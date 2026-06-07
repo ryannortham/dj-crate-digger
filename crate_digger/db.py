@@ -134,7 +134,10 @@ CREATE TABLE IF NOT EXISTS evaluations (
 CREATE TABLE IF NOT EXISTS entities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
-    canonical_name TEXT NOT NULL UNIQUE
+    canonical_name TEXT NOT NULL UNIQUE,
+    tidal_url TEXT,
+    image_url TEXT,
+    last_updated_at TEXT
 );
 CREATE TABLE IF NOT EXISTS candidate_artists (
     candidate_id INTEGER NOT NULL,
@@ -311,6 +314,14 @@ class Database:
                 except sqlite3.OperationalError as error:
                     if "duplicate column name" not in str(error).lower():
                         raise
+
+        entity_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(entities)").fetchall()
+        }
+        for column in ("tidal_url", "image_url", "last_updated_at"):
+            if column not in entity_columns:
+                with suppress(sqlite3.OperationalError):
+                    conn.execute(f"ALTER TABLE entities ADD COLUMN {column} TEXT")
         tidal_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(tidal_matches)").fetchall()
         }
@@ -998,6 +1009,36 @@ class Database:
             "SELECT id FROM entities WHERE canonical_name = ?", (canonical_name,)
         ).fetchone()
         return row["id"] if row else 0
+
+    def stale_entities(self, limit: int = 50) -> list[sqlite3.Row]:
+        cutoff = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+        with self.connect() as conn:
+            return list(
+                conn.execute(
+                    """
+                    SELECT id, name
+                    FROM entities
+                    WHERE last_updated_at IS NULL OR last_updated_at < ?
+                    ORDER BY last_updated_at ASC NULLS FIRST
+                    LIMIT ?
+                    """,
+                    (cutoff, limit),
+                )
+            )
+
+    def update_entity_metadata(
+        self, entity_id: int, tidal_url: str | None, image_url: str | None
+    ) -> None:
+        now = datetime.now(UTC).isoformat()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                UPDATE entities
+                SET tidal_url = ?, image_url = ?, last_updated_at = ?
+                WHERE id = ?
+                """,
+                (tidal_url, image_url, now, entity_id),
+            )
 
     def upsert_discovery(self, discovery: Discovery, key_override: str | None = None) -> bool:
         if is_unknown_track(discovery.artist, discovery.title):

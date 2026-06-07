@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from crate_digger.db import Database
+
 # Define the HTML template with modern dark terminal-inspired card layout
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -128,7 +130,7 @@ def get_album_art(row: dict[str, Any]) -> str:
     )
 
 
-def format_search_links(value: str) -> str:
+def format_search_links(value: str, db: Database | None = None) -> str:
     if not value:
         return ""
     
@@ -150,10 +152,7 @@ def format_search_links(value: str) -> str:
         # The actual artist text before the joiner
         artist_text = value[last_end:start].strip()
         if artist_text:
-            link = (
-                f'<a href="https://listen.tidal.com/search/artists?q={quote(artist_text)}" '
-                f'class="a-title">{artist_text}</a>'
-            )
+            link = _get_artist_link(artist_text, db)
             parts.append(link)
             
         # The joiner text
@@ -165,16 +164,44 @@ def format_search_links(value: str) -> str:
     # The last artist text after the final joiner
     final_artist_text = value[last_end:].strip()
     if final_artist_text:
-        link = (
-            f'<a href="https://listen.tidal.com/search/artists?q={quote(final_artist_text)}" '
-            f'class="a-title">{final_artist_text}</a>'
-        )
+        link = _get_artist_link(final_artist_text, db)
         parts.append(link)
         
     return "".join(parts)
 
 
-def format_multiline_selectors(value: Any) -> str:
+def _get_artist_link(artist_name: str, db: Database | None) -> str:
+    tidal_url = None
+    image_url = None
+    
+    if db:
+        with db.connect() as conn:
+            row = conn.execute(
+                "SELECT tidal_url, image_url FROM entities WHERE name = ?", (artist_name,)
+            ).fetchone()
+            if row:
+                tidal_url = row["tidal_url"]
+                image_url = row["image_url"]
+                
+    if tidal_url:
+        img_tag = (
+            f'<img src="{image_url}" width="20" height="20" '
+            f'style="border-radius: 50%; vertical-align: middle; '
+            f'margin-right: 5px;">'
+        ) if image_url else ""
+        return (
+            f'<a href="{tidal_url}" target="_blank" class="a-title">'
+            f'{img_tag}{artist_name}</a>'
+        )
+
+    # Fallback to naive search
+    return (
+        f'<a href="https://listen.tidal.com/search/artists?q={quote(artist_name)}" '
+        f'class="a-title">{artist_name}</a>'
+    )
+
+
+def format_multiline_selectors(value: Any, db: Database | None = None) -> str:
     if not value:
         return ""
     # If it's already a list, use it; otherwise, assume semicolon-separated string
@@ -182,7 +209,7 @@ def format_multiline_selectors(value: Any) -> str:
         selectors = [str(s).strip() for s in value if str(s).strip()]
     else:
         selectors = [s.strip() for s in str(value).split(";") if s.strip()]
-    linked_selectors = [format_search_links(s) for s in selectors]
+    linked_selectors = [format_search_links(s, db) for s in selectors]
     return "<br>".join(linked_selectors)
 
 
@@ -205,7 +232,9 @@ def format_tracklists(value: Any) -> str:
 
 
 def generate_report(
-    rows: list[dict[str, Any]], output_dir: Path = Path(".local/reports")
+    rows: list[dict[str, Any]],
+    output_dir: Path = Path(".local/reports"),
+    db: Database | None = None,
 ) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%d/%m/%Y %H:%M")
@@ -218,13 +247,13 @@ def generate_report(
         album_art = get_album_art(row)
         
         artist_raw = str(row.get('artist', ''))
-        artist_linked = format_search_links(artist_raw)
+        artist_linked = format_search_links(artist_raw, db)
         
         title_raw = str(row.get('title', ''))
         from crate_digger.candidates import extract_title_credits
         title_linked = title_raw
         for credit_artist_raw, _ in extract_title_credits(title_raw):
-            credit_artist_linked = format_search_links(credit_artist_raw)
+            credit_artist_linked = format_search_links(credit_artist_raw, db)
             title_linked = title_linked.replace(credit_artist_raw, credit_artist_linked)
             
         title = f"#{row.get('rank', '')}: {artist_linked} - {title_linked}"
@@ -258,7 +287,7 @@ def generate_report(
                         </div>
                         <div>
                             <span class="card-field-label">Selectors:</span><br>
-                            {format_multiline_selectors(row.get('selectors', ''))}
+                            {format_multiline_selectors(row.get('selectors', ''), db)}
                         </div>
                     </div>
                     <br>

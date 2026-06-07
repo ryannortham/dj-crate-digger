@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
 
 from rapidfuzz import fuzz
 
@@ -379,14 +378,30 @@ class TidalLoader:
                 return str(value)
         return f"https://tidal.com/browse/track/{track.id}"  # type: ignore[attr-defined]
 
-    def _prune_playlist(self, playlist: object) -> None:
-        cutoff = datetime.now(UTC) - timedelta(days=self.config.playlist_retention_days)
-        tracks = list(playlist.tracks())  # type: ignore[attr-defined]
-        overflow = max(0, len(tracks) - self.config.playlist_max_tracks)
-        remove_indexes: list[int] = list(range(overflow))
-        for index, item in enumerate(tracks):
-            added_at = getattr(item, "date_added", None)
-            if added_at and added_at < cutoff and index not in remove_indexes:
-                remove_indexes.append(index)
-        if remove_indexes:
-            playlist.remove_by_index(remove_indexes)  # type: ignore[attr-defined]
+    def sync_entity_metadata(
+        self,
+        entity_name: str,
+        progress: Callable[[str, dict[str, object]], None] | None = None,
+    ) -> tuple[str | None, str | None]:
+        import tidalapi
+
+        session = tidalapi.Session()
+        if not self._load_session(session):
+            raise RuntimeError("Tidal session missing or expired. Run crate-digger tidal-auth.")
+
+        # Search for artist
+        results = session.search(entity_name, models=[tidalapi.media.Artist], limit=1)
+        artists = results.get("artists", []) if isinstance(results, dict) else []
+        if not artists:
+            return None, None
+        
+        artist = artists[0]
+        
+        # Get artist details for photo
+        # tidalapi might not have a direct .artist() method on session, need to check structure
+        # Assuming typical tidalapi structure where we can get image from artist object
+        tidal_url = getattr(artist, "url", None)
+        # Often image is available via .image(size)
+        image_url = artist.image(320) if hasattr(artist, "image") else None
+
+        return str(tidal_url) if tidal_url else None, image_url

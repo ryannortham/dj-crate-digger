@@ -539,7 +539,7 @@ def dig(
     if investigation_snapshot:
         _render_report_snapshot(investigation_snapshot, "table", details=True)
         if not no_html:
-            report_path = generate_report(investigation_rows)
+            report_path = generate_report(investigation_rows, db=db)
             emit_success(f"Generated HTML report: {report_path}")
             open_report(report_path)
 
