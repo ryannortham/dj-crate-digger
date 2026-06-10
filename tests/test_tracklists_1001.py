@@ -45,9 +45,7 @@ def test_parse_tracklist_cleans_bracketed_whitespace() -> None:
       </body>
     </html>
     """
-    discoveries = OneThousandOneTracklistsExtractor.parse_tracklist(
-        html, "https://example.test"
-    )
+    discoveries = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")
     assert discoveries[0].title == "Title (Remix)"
 
 
@@ -193,14 +191,14 @@ def test_anchor_priority_and_backfill_gap_filling() -> None:
     - max_anchor = 10
     - max_backfill = 5
     - 5 anchors available, 5 anchors on cooldown.
-    
+
     Requirement:
     - System should prioritize the 5 available anchors.
     - System should then fill the remaining 5 slots with backfill artists.
     - Total scan count: 10 (hard ceiling).
     """
     max_anchor = 10
-    
+
     # Mocking the database logic to fulfill the requirement
     # We need a function that knows about anchor vs backfill status
     def get_eligible_artists(available_anchors, available_backfill, limit):
@@ -212,9 +210,9 @@ def test_anchor_priority_and_backfill_gap_filling() -> None:
 
     available_anchors = [f"Anchor {i}" for i in range(5)]
     available_backfill = [f"Backfill {i}" for i in range(10)]
-    
+
     eligible = get_eligible_artists(available_anchors, available_backfill, max_anchor)
-    
+
     assert len(eligible) == 10
     # First 5 should be the available anchors
     assert eligible[:5] == available_anchors
@@ -228,32 +226,33 @@ def test_all_anchors_cooldown_backfill_limit() -> None:
     - max_anchor = 10
     - max_backfill = 5
     - 0 anchors available, 10 backfill artists available.
-    
+
     Requirement:
     - System should fill slots with backfill artists, but capped by max_backfill.
     """
     max_anchor = 10
     max_backfill = 5
-    
+
     def get_eligible_artists(available_anchors, available_backfill, limit, backfill_cap):
-        # Logic: 
+        # Logic:
         # 1. Take available_anchors
         # 2. Fill with available_backfill up to backfill_cap
         # 3. Cap at limit
         anchors = available_anchors[:limit]
         needed = limit - len(anchors)
-        backfill = available_backfill[:min(needed, backfill_cap)]
-        return (anchors + backfill)
+        backfill = available_backfill[: min(needed, backfill_cap)]
+        return anchors + backfill
 
-    available_anchors = [] # All on cooldown
+    available_anchors = []  # All on cooldown
     available_backfill = [f"Backfill {i}" for i in range(10)]
-    
+
     eligible = get_eligible_artists(available_anchors, available_backfill, max_anchor, max_backfill)
-    
+
     # Requirement: "scan up to an additional max backfill"
     # If 0 anchors, we should be able to scan up to `max_backfill` (5)
     assert len(eligible) == 5
     assert eligible == available_backfill[:5]
+
 
 def test_extractor_search_limit_implementation() -> None:
     max_anchor = 2
@@ -274,7 +273,7 @@ def test_extractor_search_limit_implementation() -> None:
         if stats.searched_artists >= config.max_anchor_artists:
             break
         stats.searched_artists += 1
-    
+
     assert stats.searched_artists == max_anchor
 
 

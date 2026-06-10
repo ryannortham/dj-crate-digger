@@ -331,7 +331,7 @@ class Database:
         if "album_art_url" not in tidal_columns:
             with suppress(sqlite3.OperationalError):
                 conn.execute("ALTER TABLE tidal_matches ADD COLUMN album_art_url TEXT")
-        
+
         # Backfill entities if empty
         has_entities = conn.execute("SELECT 1 FROM entities LIMIT 1").fetchone()
         has_candidates = conn.execute("SELECT 1 FROM candidate_tracks LIMIT 1").fetchone()
@@ -348,7 +348,7 @@ class Database:
                             conn.execute(
                                 "INSERT OR IGNORE INTO candidate_artists "
                                 "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
-                                (cand["id"], ent_id, "primary")
+                                (cand["id"], ent_id, "primary"),
                             )
                 for credit_artist, kind in extract_title_credits(cand["title"]):
                     for part in ARTIST_SPLIT_RE.split(credit_artist):
@@ -358,9 +358,9 @@ class Database:
                                 conn.execute(
                                     "INSERT OR IGNORE INTO candidate_artists "
                                     "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
-                                    (cand["id"], ent_id, kind)
+                                    (cand["id"], ent_id, kind),
                                 )
-                            
+
             discoveries = conn.execute("SELECT id, context_json FROM discoveries").fetchall()
             for disc in discoveries:
                 ctx = json.loads(disc["context_json"])
@@ -375,7 +375,7 @@ class Database:
                                     conn.execute(
                                         "INSERT OR IGNORE INTO discovery_selectors "
                                         "(discovery_id, entity_id) VALUES (?, ?)",
-                                        (disc["id"], ent_id)
+                                        (disc["id"], ent_id),
                                     )
         conn.execute(
             """
@@ -546,7 +546,7 @@ class Database:
 
     def get_artist_priority(self, artist: str) -> float:
         from crate_digger.rekordbox import canonical_rekordbox_artist
-        
+
         canonical = canonical_rekordbox_artist(artist)
         with self.connect() as conn:
             row = conn.execute(
@@ -692,7 +692,7 @@ class Database:
             # Apply priority threshold filter
             if cand["priority_score"] < min_priority_score:
                 continue
-                
+
             canonical, _, _ = canonical_key(cand["display_artist"], "")
             check = checks.get(canonical)
             if (
@@ -994,6 +994,7 @@ class Database:
 
     def _get_or_create_entity(self, conn: sqlite3.Connection, name: str) -> int:
         from crate_digger.normalise import clean_token
+
         canonical_name = clean_token(name)
         if not canonical_name:
             return 0
@@ -1012,19 +1013,19 @@ class Database:
 
     def stale_entities(self, limit: int = 0) -> list[sqlite3.Row]:
         cutoff = (datetime.now(UTC) - timedelta(days=7)).isoformat()
-        
+
         query = """
             SELECT id, name
             FROM entities
-            WHERE last_updated_at IS NULL OR last_updated_at < ?
+            WHERE tidal_url IS NULL OR last_updated_at IS NULL OR last_updated_at < ?
             ORDER BY last_updated_at ASC NULLS FIRST
         """
         params: list[object] = [cutoff]
-        
+
         if limit > 0:
             query += " LIMIT ?"
             params.append(limit)
-            
+
         with self.connect() as conn:
             return list(conn.execute(query, params))
 
@@ -1079,26 +1080,20 @@ class Database:
                 "SELECT id FROM candidate_tracks WHERE canonical_key = ?", (key,)
             ).fetchone()
             candidate_id = row["id"]
-            
+
             # Extract and save artist entities
             from crate_digger.candidates import extract_title_credits
-            from crate_digger.normalise import ARTIST_SPLIT_RE
-            
-            primary_artists = ARTIST_SPLIT_RE.split(discovery.artist)
-            for part in primary_artists:
-                part = part.strip()
-                if not part:
-                    continue
-                entity_id = self._get_or_create_entity(conn, part)
-                if entity_id:
-                    conn.execute(
-                        "INSERT OR IGNORE INTO candidate_artists "
-                        "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
-                        (candidate_id, entity_id, "primary")
-                    )
-            
-            for credit_artist, kind in extract_title_credits(discovery.title):
-                for part in ARTIST_SPLIT_RE.split(credit_artist):
+            from crate_digger.normalise import ARTIST_SPLIT_RE, split_artist_presentation
+
+            # Use original artist presentation string for splitting
+            primary_artist, project_name = split_artist_presentation(discovery.artist)
+
+            # Helper to split by joiners (feat, &, etc) and create entities
+            def _create_artist_entities(artist_str, role="primary"):
+                # Ensure artist_str is a valid string before splitting
+                if not artist_str:
+                    return
+                for part in ARTIST_SPLIT_RE.split(artist_str):
                     part = part.strip()
                     if not part:
                         continue
@@ -1107,8 +1102,16 @@ class Database:
                         conn.execute(
                             "INSERT OR IGNORE INTO candidate_artists "
                             "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
-                            (candidate_id, entity_id, kind)
+                            (candidate_id, entity_id, role),
                         )
+
+            # Create entities for both primary artist AND project
+            _create_artist_entities(primary_artist)
+            if project_name:
+                _create_artist_entities(project_name)
+
+            for credit_artist, kind in extract_title_credits(discovery.title):
+                _create_artist_entities(credit_artist, role=kind)
 
             try:
                 conn.execute(
@@ -1127,7 +1130,7 @@ class Database:
                     ),
                 )
                 discovery_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-                
+
                 # Extract and save selectors
                 tracklist_title = discovery.context.get("tracklist_title")
                 if tracklist_title:
@@ -1143,9 +1146,9 @@ class Database:
                                 conn.execute(
                                     "INSERT OR IGNORE INTO discovery_selectors "
                                     "(discovery_id, entity_id) VALUES (?, ?)",
-                                    (discovery_id, entity_id)
+                                    (discovery_id, entity_id),
                                 )
-                                
+
                 return True
             except sqlite3.IntegrityError:
                 return False
@@ -1191,7 +1194,7 @@ class Database:
                     SELECT 1
                     FROM report_snapshots rs,
                          json_each(rs.payload_json, '$.rows') reported
-                    WHERE rs.report_type = 'candidates'
+                    WHERE rs.report_type IN ('candidates', 'investigation-list')
                       AND rs.generated_at >= ?
                       AND (
                           json_extract(reported.value, '$.canonical_key') = c.canonical_key
@@ -1352,12 +1355,44 @@ class Database:
             )
 
     def candidate_report_rows(
-        self, status: str, limit: int, recent_days: int | None = None
+        self,
+        status: str,
+        limit: int,
+        recent_days: int | None = None,
+        suppress_reported_days: int | None = None,
     ) -> list[sqlite3.Row]:
         where = "e.id IS NULL"
         cutoff = _cutoff_iso(recent_days)
         recent_join_filter = "AND d.discovered_at >= ?" if cutoff else ""
-        params: tuple[object, ...] = (cutoff, limit) if cutoff else (limit,)
+
+        reported_cutoff = _cutoff_iso(suppress_reported_days)
+        reported_filter = ""
+        if reported_cutoff:
+            reported_filter = """
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM report_snapshots rs,
+                         json_each(rs.payload_json, '$.rows') reported
+                    WHERE rs.report_type IN ('candidates', 'investigation-list')
+                      AND rs.generated_at >= ?
+                      AND (
+                          json_extract(reported.value, '$.canonical_key') = c.canonical_key
+                          OR (
+                              json_extract(reported.value, '$.canonical_key') IS NULL
+                              AND json_extract(reported.value, '$.artist') = c.artist
+                              AND json_extract(reported.value, '$.title') = c.title
+                          )
+                      )
+                )
+            """
+
+        params_list: list[object] = []
+        if cutoff:
+            params_list.append(cutoff)
+        if reported_cutoff:
+            params_list.append(reported_cutoff)
+        params_list.append(limit)
+
         if status == "approved":
             where = "e.approved = 1"
         elif status == "rejected":
@@ -1366,6 +1401,7 @@ class Database:
             where = "e.id IS NOT NULL"
         elif status != "pending":
             raise ValueError(f"Unsupported candidate status: {status}")
+
         with self.connect() as conn:
             return list(
                 conn.execute(
@@ -1383,13 +1419,13 @@ class Database:
                     LEFT JOIN evaluations e ON e.candidate_id = c.id
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
                     LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
-                    WHERE {where} AND l.id IS NULL AND LOWER(TRIM(c.title)) != 'id'
+                    WHERE {where} {reported_filter} AND l.id IS NULL AND LOWER(TRIM(c.title)) != 'id'
                     GROUP BY c.id
                     ORDER BY COALESCE(e.score, 0) DESC, sets DESC, discoveries DESC,
                              last_discovered_at DESC, c.updated_at DESC
                     LIMIT ?
                     """,
-                    params,
+                    tuple(params_list),
                 )
             )
 

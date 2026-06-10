@@ -216,7 +216,7 @@ def _label_cell(key: str) -> Text:
 
 def _render_cell(value: Any, *, header: str | None = None) -> Text:
     raw = _cell(value, header=header)
-    
+
     # Handle direct Tidal URL
     if header == "tidal_url" and raw and raw.startswith("http"):
         text = Text(raw)
@@ -237,7 +237,7 @@ def _render_cell(value: Any, *, header: str | None = None) -> Text:
             if i < len(value) - 1:
                 text.append("\n")
         return text
-            
+
     text = Text(raw)
     style = _cell_style(value, header=header)
     if style:

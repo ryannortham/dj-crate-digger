@@ -455,10 +455,10 @@ def test_curation_continues_after_provider_error(tmp_path: Path) -> None:
     evaluated = db.candidate_report_rows("evaluated", 10)
 
     assert len(results) == 2
-    
+
     assert results[0].decision.score == 0
     assert "provider-error" in results[0].decision.risk_flags
-    
+
     assert results[1].decision.score == 0
     assert "provider-error" in results[1].decision.risk_flags
     assert len(evaluated) == 2

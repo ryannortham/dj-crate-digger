@@ -6,8 +6,9 @@ import unicodedata
 from rapidfuzz import fuzz
 
 ARTIST_SPLIT_RE = re.compile(
-    r"\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|x)\s+|\s*&\s*|\s*,\s*", re.I
+    r"\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|x|pres\.?|presents)\s+|\s*&\s*|\s*,\s*", re.I
 )
+ARTIST_PRES_RE = re.compile(r"^(.*?)\s+pres\.?\s+(.*)$", re.I)
 ARTIST_SPLIT_NO_JOINERS_RE = re.compile(r"\s*,\s*", re.I)
 BRACKET_RE = re.compile(r"[\[(]([^\])]+)[\])]")
 PUNCT_RE = re.compile(r"[^a-z0-9\s]")
@@ -38,6 +39,14 @@ def clean_token(value: str) -> str:
     value = value.replace("’", "'")
     value = PUNCT_RE.sub(" ", value)
     return SPACE_RE.sub(" ", value).strip()
+
+
+def split_artist_presentation(artist: str) -> tuple[str, str | None]:
+    """Split 'Artist pres. Project' into (Artist, Project). Returns (original, None) if no match."""
+    match = ARTIST_PRES_RE.match(artist.strip())
+    if match:
+        return match.group(1).strip(), match.group(2).strip()
+    return artist, None
 
 
 def normalise_artist(artist: str, split_on_joiners: bool = True) -> str:

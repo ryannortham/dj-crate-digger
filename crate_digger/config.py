@@ -36,10 +36,22 @@ class DatabaseConfig(BaseModel):
     path: Path = Path("./.local/crate_digger.db")
 
 
-class BifrostConfig(BaseModel):
+class LLMProviderConfig(BaseModel):
+    base_url: str
+    model: str
+    api_key_env: str
+
+
+class BifrostConfig(LLMProviderConfig):
     base_url: str = "https://gw.prod.genai.aws.mantel.cloud/openai"
     model: str = "azure/gpt-5.4-mini"
     api_key_env: str = "BIFROST_API_KEY"
+
+
+class GoogleAIConfig(LLMProviderConfig):
+    base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    model: str = "gemini-1.5-pro"
+    api_key_env: str = "GEMINI_API_KEY"
 
 
 class Tracklists1001Config(BaseModel):
@@ -86,6 +98,7 @@ class FallbackWeightsConfig(BaseModel):
 
 
 class CurationConfig(BaseModel):
+    provider: str = "bifrost"
     max_candidates_per_run: int = 100
     batch_chunk_size: int = 20
     fuzzy_threshold: int = 92
@@ -144,6 +157,7 @@ class AppConfig(BaseModel):
     rekordbox: RekordboxConfig = Field(default_factory=RekordboxConfig)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     bifrost: BifrostConfig = Field(default_factory=BifrostConfig)
+    google_ai: GoogleAIConfig = Field(default_factory=GoogleAIConfig)
     tracklists_1001: Tracklists1001Config = Field(default_factory=Tracklists1001Config)
     playwright: PlaywrightConfig = Field(default_factory=PlaywrightConfig)
     curation: CurationConfig = Field(default_factory=CurationConfig)

@@ -151,7 +151,7 @@ class TidalLoader:
                     score=score,
                 )
                 continue
-            
+
             self.db.clear_tidal_search_attempts(row["id"])
             tidal_artist = ", ".join(self._track_artist_names(tidal_track))
             tidal_title = getattr(tidal_track, "name", "")
@@ -186,7 +186,7 @@ class TidalLoader:
             if not row["tidal_track_id"]:
                 rows.append(row)
                 continue
-            
+
             if force:
                 self.db.delete_tidal_match(row["id"])
                 rows.append(row)
@@ -196,11 +196,10 @@ class TidalLoader:
             tidal_artists = (row["tidal_artist"] or "").split(", ")
             if self._version_credits_match(row["title"], row["tidal_title"] or "", tidal_artists):
                 continue
-            
+
             self.db.delete_tidal_match(row["id"])
             rows.append(row)
         return rows
-
 
     @staticmethod
     def _progress(
@@ -245,12 +244,12 @@ class TidalLoader:
 
         _, _, target = canonical_key(artist, title)
         track_model = self._track_model_class(tidalapi)
-        
+
         seen: dict[object, object] = {}
         for query in self._search_queries(artist, title):
             results = session.search(query, models=[track_model], limit=10)  # type: ignore[attr-defined]
             tracks = results.get("tracks", []) if isinstance(results, dict) else []
-            
+
             for track in tracks:
                 track_id = getattr(track, "id", None)
                 if track_id is not None and track_id not in seen:
@@ -261,19 +260,19 @@ class TidalLoader:
             track_title = getattr(track, "name", "")
             track_version = getattr(track, "version", "") or ""
             full_tidal_title = f"{track_title} - {track_version}".strip()
-            
+
             all_artists = self._track_artist_names(track)
-            
+
             if not self._version_credits_match(title, full_tidal_title, all_artists):
                 continue
-            
+
             joined = ", ".join(all_artists)
             _, _, candidate = canonical_key(joined, full_tidal_title)
             score = int(fuzz.token_set_ratio(target, candidate))
 
             if best is None or score > best[1]:
                 best = (track, score)
-            
+
         return best
 
     @staticmethod
@@ -287,7 +286,6 @@ class TidalLoader:
         if track_model is not None:
             return track_model
         return type("Track", (), {})
-
 
     @staticmethod
     def _search_queries(artist: str, title: str) -> list[str]:
@@ -308,7 +306,7 @@ class TidalLoader:
             f"{main_artist} {title}",
             f"{clean(artist)} {title}",
             f"{clean(main_artist)} {title}",
-            f"{main_artist} {re.sub(r'\(.*?\)', '', title).strip()}" # Query without bracketed text
+            f"{main_artist} {re.sub(r'\(.*?\)', '', title).strip()}",  # Query without bracketed text
         ]
 
         # Deduplicate
@@ -318,8 +316,6 @@ class TidalLoader:
                 unique_queries.append(q)
 
         return unique_queries
-
-
 
     @staticmethod
     def _track_artist_names(track: object) -> list[str]:
@@ -383,27 +379,49 @@ class TidalLoader:
         entity_name: str,
         progress: Callable[[str, dict[str, object]], None] | None = None,
     ) -> tuple[str | None, str | None]:
+        import re
+
         import tidalapi
 
         session = tidalapi.Session()
         if not self._load_session(session):
             raise RuntimeError("Tidal session missing or expired. Run crate-digger tidal-auth.")
 
-        # Search for artist
-        results = session.search(entity_name, models=[tidalapi.Artist], limit=1)
-        artists = results.get("artists", []) if isinstance(results, dict) else []
-        if not artists:
+        # Search for artist - try multiple variations
+        queries = [
+            entity_name,
+            entity_name.split()[0],  # Just the first word
+            re.sub(r"\s*&\s*", " ", entity_name).strip(),
+        ]
+        # Deduplicate
+        queries = list(dict.fromkeys(queries))
+
+        artist = None
+        best_score = 0
+
+        for query in queries:
+            results = session.search(query, models=[tidalapi.Artist], limit=5)
+            artists = results.get("artists", []) if isinstance(results, dict) else []
+            for candidate in artists:
+                # Use rapidfuzz to find best match name similarity
+                score = int(fuzz.token_set_ratio(entity_name.lower(), candidate.name.lower()))
+                if score > best_score:
+                    best_score = score
+                    artist = candidate
+
+        if artist and best_score < 80:
+            artist = None
+
+        if not artist:
             from crate_digger.presentation import print_line
+
             print_line(f"      [red]DEBUG: Tidal search returned no artists for: {entity_name}[/]")
             return None, None
-
-        artist = artists[0]
-        # ... (rest of function)
 
         # Get artist details for photo
         # tidalapi might not have a direct .artist() method on session, need to check structure
         # Assuming typical tidalapi structure where we can get image from artist object
-        tidal_url = getattr(artist, "url", None)
+        tidal_url = getattr(artist, "share_url", getattr(artist, "listen_url", None))
         # Often image is available via .image(size)
         image_url = artist.image(320) if hasattr(artist, "image") else None
 

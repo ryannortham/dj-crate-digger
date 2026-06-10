@@ -92,7 +92,7 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
         stats = ExtractionStats(artist_checks=[])
         if not self.anchor_artists:
             return ExtractionResult(discoveries=discoveries, stats=stats)
-        
+
         with sync_playwright() as playwright:
             browser_or_context = self._launch_browser(playwright)
             page = browser_or_context.new_page()
@@ -102,11 +102,11 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             try:
                 for artist in self.anchor_artists:
                     current_artist = artist
-                    
+
                     # Stop if we've reached our productivity goal
                     if stats.productive_artists >= self.config.max_anchor_artists:
                         break
-                    
+
                     self._raise_if_closed(page)
                     stats.searched_artists += 1
                     self._progress(progress, "artist_start", artist=artist, stats=stats)
@@ -310,9 +310,9 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                 page.keyboard.press("Enter")
             self._detect_block(page, f"search-results-{artist}")
             content = page.content()
-            if 'returns nothing!' in content.lower():
+            if "returns nothing!" in content.lower():
                 return []
-            
+
             soup = BeautifulSoup(content, "lxml")
             main_content = soup.find(id="csMiddle")
             results = self._tracklist_links(main_content) if main_content else []
@@ -557,6 +557,7 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             if " - " not in full_title:
                 continue
             artist, track_title = full_title.split(" - ", maxsplit=1)
+
             # Remove extra whitespace inside brackets
             track_title = re.sub(r"\(\s+", "(", track_title)
             track_title = re.sub(r"\s+\)", ")", track_title)
@@ -566,7 +567,7 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                 cue = cue_node.get_text(" ", strip=True)
             discoveries.append(
                 Discovery(
-                    artist=artist,
+                    artist=artist,  # Original for presentation
                     title=track_title,
                     source="1001tracklists",
                     source_url=url,

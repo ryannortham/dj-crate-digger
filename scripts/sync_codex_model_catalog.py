@@ -58,8 +58,7 @@ def apply_overrides(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Generate a Codex model_catalog.json from the configured Bifrost "
-            "model endpoint."
+            "Generate a Codex model_catalog.json from the configured Bifrost model endpoint."
         )
     )
     parser.add_argument(

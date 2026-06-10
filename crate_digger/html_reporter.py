@@ -1,3 +1,4 @@
+import re
 import webbrowser
 from datetime import datetime
 from pathlib import Path
@@ -109,6 +110,7 @@ HTML_TEMPLATE = """
 </html>
 """
 
+
 def get_tidal_link(row: dict[str, Any]) -> tuple[str, str]:
     url = row.get("tidal_url")
     if url:
@@ -133,47 +135,56 @@ def get_album_art(row: dict[str, Any]) -> str:
 def format_search_links(value: str, db: Database | None = None) -> str:
     if not value:
         return ""
-    
-    # Local regex to include '/' as a delimiter
+
+    # Local regex to include '/' and 'pres.'/'presents' as delimiters
     import re
+
     regex_pattern = (
-        r"\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|x)\s+"
+        r"\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|x|pres\.?|presents)\s+"
         r"|\s*&\s*|\s*,\s*|\s*/\s*"
     )
     SPLIT_RE = re.compile(regex_pattern, re.I)
-    
+
+    # Signal terms to clean from artist names
+    SIGNAL_TERMS = ["remix", "edit", "bootleg", "vip", "dub", "rework", "flip", "refix"]
+    SIGNAL_RE = re.compile(r"\s+(?:" + "|".join(SIGNAL_TERMS) + r")$", re.I)
+
     parts = []
     last_end = 0
-    
+
     # Replace each matched artist component with a link, but keep the joiners (like ' ft. ')
     for match in SPLIT_RE.finditer(value):
         start, end = match.span()
-        
+
         # The actual artist text before the joiner
         artist_text = value[last_end:start].strip()
         if artist_text:
-            link = _get_artist_link(artist_text, db)
+            # Clean signal terms
+            clean_artist_text = SIGNAL_RE.sub("", artist_text)
+            link = _get_artist_link(clean_artist_text, db)
             parts.append(link)
-            
+
         # The joiner text
         joiner_text = match.group(0)
         parts.append(joiner_text)
-        
+
         last_end = end
-        
+
     # The last artist text after the final joiner
     final_artist_text = value[last_end:].strip()
     if final_artist_text:
-        link = _get_artist_link(final_artist_text, db)
+        # Clean signal terms
+        clean_final_artist_text = SIGNAL_RE.sub("", final_artist_text)
+        link = _get_artist_link(clean_final_artist_text, db)
         parts.append(link)
-        
+
     return "".join(parts)
 
 
 def _get_artist_link(artist_name: str, db: Database | None) -> str:
     tidal_url = None
     image_url = None
-    
+
     if db:
         with db.connect() as conn:
             row = conn.execute(
@@ -182,17 +193,18 @@ def _get_artist_link(artist_name: str, db: Database | None) -> str:
             if row:
                 tidal_url = row["tidal_url"]
                 image_url = row["image_url"]
-                
+
     if tidal_url:
         img_tag = (
-            f'<img src="{image_url}" width="20" height="20" '
-            f'style="border-radius: 50%; vertical-align: middle; '
-            f'margin-right: 5px;">'
-        ) if image_url else ""
-        return (
-            f'<a href="{tidal_url}" target="_blank" class="a-title">'
-            f'{img_tag}{artist_name}</a>'
+            (
+                f'<img src="{image_url}" width="20" height="20" '
+                f'style="border-radius: 50%; vertical-align: middle; '
+                f'margin-right: 5px;">'
+            )
+            if image_url
+            else ""
         )
+        return f'<a href="{tidal_url}" target="_blank" class="a-title">{img_tag}{artist_name}</a>'
 
     # Fallback to naive search
     return (
@@ -213,22 +225,113 @@ def format_multiline_selectors(value: Any, db: Database | None = None) -> str:
     return "<br>".join(linked_selectors)
 
 
-def format_multiline(value: Any) -> str:
-    if not value:
-        return ""
-    # Convert string representation of list/multiline to HTML breaks
-    text = str(value)
-    return text.replace("; ", "<br>").replace("\n", "<br>")
+def format_artist_list(artist_str: str, title_str: str, db: Database | None) -> str:
+    import re
+
+    from crate_digger.candidates import extract_title_credits
+    from crate_digger.normalise import ARTIST_SPLIT_RE
+
+    unique_artists = set()
+
+    # Extend global split regex to also split on '/'
+    split_re = re.compile(ARTIST_SPLIT_RE.pattern + r"|\s*/\s*", re.I)
+
+    def clean_artist(a: str) -> str:
+        a = a.strip()
+        # Remove postfixes like remix, edit, etc.
+        return re.sub(
+            r"(?i)\s+(remix|vip|bootleg|edit|dub|rework|mashup|flip|refix)$", "", a
+        ).strip()
+
+    # Process primary artists using the extended split regex
+    for part in split_re.split(artist_str):
+        cleaned = clean_artist(part)
+        if cleaned:
+            unique_artists.add(cleaned)
+
+    # Process credit artists
+    for credit_artist, _ in extract_title_credits(title_str):
+        for part in split_re.split(credit_artist):
+            cleaned = clean_artist(part)
+            if cleaned:
+                unique_artists.add(cleaned)
+
+    links = []
+    for artist in sorted(unique_artists):
+        links.append(_get_artist_link(artist, db))
+
+    return " ".join(links)
 
 
-def format_tracklists(value: Any) -> str:
+def parse_tracklist_title(title: str) -> tuple[str, str, str]:
+    # Defensive parsing: try to extract date from the end first to anchor our split
+    date_match = re.search(r"(\d{4}-\d{2}-\d{2})$", title)
+    date = date_match.group(1) if date_match else ""
+    content = title[: date_match.start()].rstrip(" -") if date_match else title
+
+    # Try parsing based on typical delimiters.
+    # Prioritize ' @ ' as it's less likely to appear in artist names.
+    if " @ " in content:
+        parts = content.split(" @ ", 1)
+        selector = parts[0]
+        venue = parts[1]
+    elif " - " in content:
+        # Split on the *last* occurrence if we have more than one,
+        # to leave potential artist-internal hyphens alone?
+        # Actually, let's just split on the first occurrence as a best guess,
+        # but maybe limit to 1 split?
+        parts = content.split(" - ", 1)
+        selector = parts[0]
+        venue = parts[1]
+    else:
+        selector = content
+        venue = ""
+
+    return selector, venue, date
+
+
+def format_sets_table(value: Any, db: Database | None = None) -> str:
     if not value or not isinstance(value, list):
         return ""
 
-    links = []
+    parsed_items = []
     for item in value:
-        links.append(f'<a href="{item["url"]}" target="_blank">{item["title"]}</a>')
-    return "<br>".join(links)
+        selector_raw, venue, date_str = parse_tracklist_title(item["title"])
+        parsed_items.append(
+            {"selector": selector_raw, "venue": venue, "date_str": date_str, "url": item["url"]}
+        )
+
+    parsed_items.sort(key=lambda x: x["date_str"], reverse=True)
+
+    table_rows = []
+    for item in parsed_items:
+        selector_html = format_search_links(item["selector"], db)
+        venue_html = f'<a href="{item["url"]}" target="_blank">{item["venue"]}</a>'
+
+        date_formatted = item["date_str"]
+        if item["date_str"]:
+            try:
+                dt = datetime.strptime(item["date_str"], "%Y-%m-%d")
+                date_formatted = dt.strftime("%d/%m/%Y")
+            except ValueError:
+                pass
+
+        table_rows.append(
+            f"<tr><td>{selector_html}</td><td>{venue_html}</td><td>{date_formatted}</td></tr>"
+        )
+
+    return f"""
+    <table style="width:100%; border-collapse: collapse; font-size: 0.9em;">
+        <thead>
+            <tr style="border-bottom: 1px solid #333; text-align: left;">
+                <th>Selectors</th><th>Venue</th><th>Date</th>
+            </tr>
+        </thead>
+        <tbody>
+            {"".join(table_rows)}
+        </tbody>
+    </table>
+    """
 
 
 def generate_report(
@@ -245,49 +348,66 @@ def generate_report(
     for row in rows:
         tidal_url, tidal_text = get_tidal_link(row)
         album_art = get_album_art(row)
-        
-        artist_raw = str(row.get('artist', ''))
-        artist_linked = format_search_links(artist_raw, db)
-        
-        title_raw = str(row.get('title', ''))
-        from crate_digger.candidates import extract_title_credits
-        title_linked = title_raw
-        for credit_artist_raw, _ in extract_title_credits(title_raw):
-            credit_artist_linked = format_search_links(credit_artist_raw, db)
-            title_linked = title_linked.replace(credit_artist_raw, credit_artist_linked)
-            
-        title = f"#{row.get('rank', '')}: {artist_linked} - {title_linked}"
-        
+
+        tidal_track_id = row.get("tidal_track_id")
+        tidal_header_embed = ""
+        header_content = ""
+        tidal_button = f'<a href="{tidal_url}" target="_blank" class="btn" style="margin-left: 10px;">{tidal_text}</a>'
+
+        if tidal_track_id:
+            tidal_header_embed = f"""
+            <iframe 
+                src="https://embed.tidal.com/tracks/{tidal_track_id}" 
+                width="100%" 
+                height="120" 
+                frameborder="0"
+                allow="encrypted-media; fullscreen; clipboard-write https://embed.tidal.com; web-share" 
+                sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox" 
+                style="color-scheme: light dark; border: none; vertical-align: middle; margin-left: 10px; flex-grow: 1;" 
+                title="TIDAL Embed Player">
+            </iframe>
+            """
+            header_content = f"""
+                <span class="card-title">#{row.get("rank", "")}</span>
+                {tidal_header_embed}
+            """
+            # Hide the button if player is available
+            tidal_button = ""
+        else:
+            # Fallback to original layout
+            header_content = f"""
+                {album_art}
+                <span class="card-title" style="flex-grow: 1;">#{row.get("rank", "")}: {row.get("artist", "")} - {row.get("title", "")}</span>
+            """
+
+        f"#{row.get('rank', '')}: {row.get('artist', '')} - {row.get('title', '')}"
+
         reason = ""
         if row.get("reason"):
             reason = f'<span class="card-field-label">Reason:</span><br> {row["reason"]}'
+
         cards += f"""
             <div class="card">
-                <div class="card-header" style="justify-content: flex-start;">
-                    {album_art}
-                    <span class="card-title" style="flex-grow: 1;">{title}</span>
-                    <a href="{tidal_url}" target="_blank" class="btn">{tidal_text}</a>
+                <div class="card-header" style="justify-content: flex-start; gap: 15px;">
+                    {header_content}
+                    {tidal_button}
                 </div>
                 <div class="card-body">
                     <div class="card-field">
-                        <span class="card-field-label">Score:</span>{row.get('score', '')}
+                        <span class="card-field-label">Score:</span>{row.get("score", "")}
                     </div>
                     <div class="card-field">
-                        <span class="card-field-label">Sets:</span>{row.get('sets', '')}
+                        <span class="card-field-label">Sets:</span>{row.get("sets", "")}
                     </div>
                     <div class="card-field">
-                        <span class="card-field-label">Affinity:</span>{row.get('affinity', '')}
+                        <span class="card-field-label">Artists:</span>{format_artist_list(str(row.get("artist", "")), str(row.get("title", "")), db)}
                     </div>
                 </div>
                 <div class="card-footer">
                     <div style="display: flex; gap: 20px;">
-                        <div>
-                            <span class="card-field-label">Tracklists:</span><br>
-                            {format_tracklists(row.get('tracklists', ''))}
-                        </div>
-                        <div>
-                            <span class="card-field-label">Selectors:</span><br>
-                            {format_multiline_selectors(row.get('selectors', ''), db)}
+                        <div style="flex-grow: 1;">
+                            <span class="card-field-label">Sets:</span><br>
+                            {format_sets_table(row.get("tracklists", ""), db)}
                         </div>
                     </div>
                     <br>
