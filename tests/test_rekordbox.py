@@ -35,9 +35,10 @@ def _track(
     )
 
 
-def test_rekordbox_artist_split_uses_commas_only() -> None:
+def test_rekordbox_artist_split_handles_various_joiners() -> None:
     assert split_rekordbox_artists("Anti Up, Chris Lake") == ["Anti Up", "Chris Lake"]
-    assert split_rekordbox_artists("Chase & Status") == ["Chase & Status"]
+    assert split_rekordbox_artists("Chase & Status") == ["Chase", "Status"]
+    assert split_rekordbox_artists("Dom Dolla & Tiga") == ["Dom Dolla", "Tiga"]
 
 
 def test_parse_rekordbox_xml_extracts_track_metadata() -> None:

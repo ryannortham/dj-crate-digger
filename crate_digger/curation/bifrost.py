@@ -7,7 +7,7 @@ from typing import Any
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
-from crate_digger.config import BifrostConfig
+from crate_digger.config import LLMProviderConfig
 from crate_digger.curation.prompts import SYSTEM_PROMPT
 from crate_digger.models import CandidatePayload, CurationDecision
 
@@ -19,15 +19,17 @@ class CurationOutput(BaseModel):
     tags: list[str] = Field(default_factory=list)
     risk_flags: list[str] = Field(default_factory=list)
 
+
 class BatchCurationOutputItem(CurationOutput):
     candidate_id: int
+
 
 class BatchCurationOutput(BaseModel):
     results: list[BatchCurationOutputItem]
 
 
-class BifrostCurator:
-    def __init__(self, config: BifrostConfig, run_context_json: str | None = None):
+class OpenAICurator:
+    def __init__(self, config: LLMProviderConfig, run_context_json: str | None = None):
         api_key = os.environ.get(config.api_key_env)
         if not api_key:
             raise RuntimeError(f"Missing required environment variable: {config.api_key_env}")
@@ -39,33 +41,32 @@ class BifrostCurator:
     def evaluate_batch(self, candidates: list[CandidatePayload]) -> dict[int, CurationDecision]:
         if not candidates:
             return {}
-            
+
         payloads = []
         for candidate in candidates:
-            payloads.append({
-                "candidate_id": candidate.candidate_id,
-                "artist": candidate.artist,
-                "title": candidate.title,
-                "discovery_count": candidate.discovery_count,
-                "set_count": candidate.set_count,
-                "selectors": candidate.selectors,
-                "tracklist_titles": candidate.tracklist_titles,
-                "genres": candidate.genres,
-                "matched_remixers": candidate.matched_remixers,
-                "recent_contexts": candidate.recent_contexts,
-                "artist_priority_score": candidate.artist_priority_score,
-            })
-            
+            payloads.append(
+                {
+                    "candidate_id": candidate.candidate_id,
+                    "artist": candidate.artist,
+                    "title": candidate.title,
+                    "set_count": candidate.set_count,
+                    "selectors": candidate.selectors,
+                    "tracklist_titles": candidate.tracklist_titles,
+                    "matched_remixers": candidate.matched_remixers,
+                    "artist_priority_score": candidate.artist_priority_score,
+                }
+            )
+
         messages = [("system", SYSTEM_PROMPT)]
         if self.run_context_json:
             messages.append(("system", f"Stable curation run context:\n{self.run_context_json}"))
-        
+
         batch_json = json.dumps(payloads, sort_keys=True, separators=(",", ":"))
         messages.append(("human", f"Evaluate this batch of candidates:\n{batch_json}"))
-        
+
         result = self.structured_batch.invoke(messages)
         output = BatchCurationOutput.model_validate(result) if isinstance(result, dict) else result
-        
+
         decisions = {}
         for item in output.results:
             approved = item.approved or item.score >= 65
@@ -164,17 +165,13 @@ class HeuristicCurator:
         # Caps for normalization:
         set_cap = 10
         selector_cap = 5
-        discovery_cap = 20
         # Priority score is 0-100, so we normalize to 0-1.
 
         score = (
-            self._normalised_score(candidate.set_count, set_cap)
-            * self.weights.get("sets", 30.0)
+            self._normalised_score(candidate.set_count, set_cap) * self.weights.get("sets", 30.0)
             + self._normalised_score(len(candidate.selectors), selector_cap)
             * self.weights.get("selectors", 30.0)
-            + self._normalised_score(candidate.discovery_count, discovery_cap)
-            * self.weights.get("discovery", 10.0)
-            + self._normalised_score(candidate.artist_priority_score, 100.0) 
+            + self._normalised_score(candidate.artist_priority_score, 100.0)
             * self.weights.get("affinity", 30.0)
         )
         score = min(int(round(score)), 100)

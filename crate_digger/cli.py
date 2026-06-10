@@ -324,8 +324,7 @@ def dig(
         False,
         "--no-save-reports",
         help=(
-            "Skip saving the final investigation snapshot for later review in "
-            "reports/report-view."
+            "Skip saving the final investigation snapshot for later review in reports/report-view."
         ),
     ),
     skip_tidal_lookup: bool = typer.Option(
@@ -350,8 +349,7 @@ def dig(
         False,
         "--no-captcha-pause",
         help=(
-            "Do not pause for manual browser checks if 1001tracklists triggers "
-            "CAPTCHA protection."
+            "Do not pause for manual browser checks if 1001tracklists triggers CAPTCHA protection."
         ),
     ),
     ignore_anchor_cooldown: bool = typer.Option(
@@ -463,7 +461,7 @@ def dig(
         approved_count = sum(
             1 for row in existing_investigation_rows if row.get("decision") == "approved"
         )
-        
+
         if approved_count >= effective_report_limit:
             summary["curated"] = 0
             emit_success(
@@ -585,8 +583,7 @@ def lookup_tidal(
     limit: int = typer.Option(
         50,
         help=(
-            "Look up Tidal matches for up to this many tracks from the current "
-            "investigation list."
+            "Look up Tidal matches for up to this many tracks from the current investigation list."
         ),
     ),
     dry_run: bool = False,
@@ -663,6 +660,8 @@ def context_preview(
     ),
 ) -> None:
     """Preview the stable curation context that can be sent before each candidate evaluation."""
+    from crate_digger.curation.prompts import SYSTEM_PROMPT
+
     cfg = load_config(config)
     pipeline = _pipeline(config)
     context = pipeline.curation_context()
@@ -685,6 +684,46 @@ def context_preview(
         return
     if output_format != "table":
         raise typer.BadParameter("context-preview supports table, pretty, or json")
+    if output_format == "table":
+        emit_section(1, "System Prompt & Core Rules")
+        typer.echo(SYSTEM_PROMPT)
+
+        emit_section(2, "Candidate Payload Structure")
+        typer.echo("For every individual track in the batch, the agent receives:")
+        typer.echo(" - candidate_id, artist, title")
+        typer.echo(" - set_count")
+        typer.echo(" - selectors (list of DJs who played it)")
+        typer.echo(" - tracklist_titles (names of the sets)")
+        typer.echo(" - matched_remixers (if any remixer exists in your library)")
+        typer.echo(" - artist_priority_score (0-100)\n")
+
+        db = Database(cfg.database.path)
+        db.init()
+        # Fetch a full batch to show what is actually sent to the agent
+        candidate_rows = db.unevaluated_candidates(
+            cfg.curation.batch_chunk_size, recent_days=cfg.curation.candidate_recent_days
+        )
+        if candidate_rows:
+            from crate_digger.models import CandidatePayload
+
+            payloads = []
+            for row in candidate_rows:
+                signal = db.candidate_signal(
+                    row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
+                )
+                payload = CandidatePayload.from_db_row(
+                    row,
+                    signal,
+                    db.get_artist_priority(row["artist"]),
+                )
+                payloads.append(payload.__dict__)
+
+            typer.echo(f"Full Batch Candidate Payload (Size: {len(payloads)}):")
+            emit_pretty_json(payloads)
+            typer.echo("\n")
+
+        emit_section(3, "Dynamic Library Context (Appended to prompt)")
+
     rows = [
         {"section": "source_summary", "items": len(context["source_summary"])},
         {"section": "top_selectors", "items": len(context["top_selectors"])},
@@ -706,7 +745,7 @@ def context_preview(
             "items": len(context["recent_examples"]["rejected"]),
         },
     ]
-    emit_rows(rows, output_format, title="Curation Context")
+    emit_rows(rows, output_format, title="Dynamic Context Data")
 
 
 @app.command("reports")
@@ -987,7 +1026,10 @@ def _investigation_rows(
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     approved_rows = db.candidate_report_rows(
-        "approved", limit, recent_days=cfg.curation.discovery_recent_days
+        "approved",
+        limit,
+        recent_days=cfg.curation.discovery_recent_days,
+        suppress_reported_days=cfg.reports.suppress_recently_reported_days,
     )
     for row in approved_rows:
         signal = db.candidate_signal(
@@ -1031,6 +1073,7 @@ def _investigation_row(
         "decision": decision,
         "selectors": selectors,
         "album_art_url": _row_value(row, "album_art_url"),
+        "tidal_track_id": _row_value(row, "tidal_track_id"),
         "tracklists": signal["tracklists"],
     }
     tidal_url = _row_value(row, "tidal_url")

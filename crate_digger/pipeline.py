@@ -5,9 +5,9 @@ from collections.abc import Callable
 
 from crate_digger.config import AppConfig
 from crate_digger.curation.bifrost import (
-    BifrostCurator,
     DryRunCurator,
     HeuristicCurator,
+    OpenAICurator,
     curation_error_decision,
 )
 from crate_digger.db import Database
@@ -83,9 +83,9 @@ class Pipeline:
         stale = self.db.stale_entities(limit=limit)
         if not stale:
             return 0
-        
+
         from crate_digger.presentation import print_line
-        
+
         loader = TidalLoader(self.config.tidal, self.db)
         synced = 0
         for index, entity in enumerate(stale, start=1):
@@ -108,7 +108,7 @@ class Pipeline:
         self.init_db()
         # The limit is the hard ceiling for total artist scans
         anchor_limit = self.config.tracklists_1001.max_anchor_artists
-        
+
         anchor_artists, cooled_down = self.db.eligible_anchor_artists(
             "1001tracklists",
             {
@@ -144,7 +144,7 @@ class Pipeline:
                         )
                     },
                 )
-            
+
             stats = ExtractionStats(
                 aborted=True,
                 abort_reason=(
@@ -223,11 +223,15 @@ class Pipeline:
             self.curation_context_json() if self.config.curation.use_run_context else None
         )
         if curator is None:
-            curator = (
-                DryRunCurator()
-                if dry_run
-                else BifrostCurator(self.config.bifrost, run_context_json=run_context_json)
-            )
+            if dry_run:
+                curator = DryRunCurator()
+            else:
+                provider_config = (
+                    self.config.google_ai
+                    if self.config.curation.provider == "google_ai"
+                    else self.config.bifrost
+                )
+                curator = OpenAICurator(provider_config, run_context_json=run_context_json)
         batch_limit = limit or self.config.curation.max_candidates_per_run
         rows = (
             self.db.rejected_candidates(batch_limit)
@@ -244,10 +248,10 @@ class Pipeline:
         )
         results: list[CurationResult] = []
         total = len(rows)
-        
+
         if total == 0:
             return results
-            
+
         if progress:
             progress(0, total, "start", f"Evaluating batch of {total} candidates")
 
@@ -259,30 +263,19 @@ class Pipeline:
                 row["id"], row["title"], recent_days=self.config.curation.discovery_recent_days
             )
             payloads.append(
-                CandidatePayload(
-                    candidate_id=row["id"],
-                    artist=row["artist"],
-                    title=row["title"],
-                    canonical_key=row["canonical_key"],
-                    discovery_count=row["discovery_count"],
-                    recent_contexts=self.db.candidate_contexts(
-                        row["id"], recent_days=self.config.curation.discovery_recent_days
-                    ),
-                    set_count=int(signal["set_count"]),
-                    selectors=list(signal["selectors"]),
-                    tracklist_titles=list(signal["tracklist_titles"]),
-                    genres=list(signal["genres"]),
-                    matched_remixers=list(signal["matched_remixers"]),
-                    artist_priority_score=self.db.get_artist_priority(row["artist"]),
+                CandidatePayload.from_db_row(
+                    row,
+                    signal,
+                    self.db.get_artist_priority(row["artist"]),
                 )
             )
 
         failed = False
         decisions: dict[int, CurationDecision] = {}
         chunk_size = self.config.curation.batch_chunk_size
-        
+
         for i in range(0, len(payloads), chunk_size):
-            chunk = payloads[i:i + chunk_size]
+            chunk = payloads[i : i + chunk_size]
             try:
                 chunk_decisions = curator.evaluate_batch(chunk)
                 decisions.update(chunk_decisions)
@@ -290,7 +283,7 @@ class Pipeline:
                 if not self.config.curation.continue_on_error:
                     raise
                 failed = True
-                if isinstance(curator, BifrostCurator):
+                if isinstance(curator, OpenAICurator):
                     fallback_curator = HeuristicCurator(
                         self.config.curation.fallback_weights.model_dump()
                     )
@@ -303,7 +296,7 @@ class Pipeline:
         for index, payload in enumerate(payloads, start=1):
             row = row_map[payload.candidate_id]
             decision = decisions.get(payload.candidate_id)
-            
+
             if not decision:
                 # Should not happen, but fallback if agent missed one
                 decision = CurationDecision(
@@ -317,7 +310,7 @@ class Pipeline:
 
             if not dry_run and (not failed or self.config.curation.save_error_evaluations):
                 self.db.save_evaluation(row["id"], decision)
-            
+
             result = CurationResult(
                 candidate_id=row["id"],
                 artist=row["artist"],
@@ -329,12 +322,12 @@ class Pipeline:
             if progress:
                 outcome = "failed" if failed else "approved" if decision.approved else "rejected"
                 progress(
-                    index, 
-                    total, 
-                    outcome, 
-                    f"{row['artist']} - {row['title']}: score={decision.score} {decision.reason}"
+                    index,
+                    total,
+                    outcome,
+                    f"{row['artist']} - {row['title']}: score={decision.score} {decision.reason}",
                 )
-                
+
         return results
 
     def curation_context(self) -> dict[str, object]:

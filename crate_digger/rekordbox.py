@@ -9,11 +9,27 @@ from urllib.parse import unquote, urlparse
 from xml.etree import ElementTree
 
 from crate_digger.models import RekordboxTrack
-from crate_digger.normalise import canonical_key, clean_token, normalise_artist
+from crate_digger.normalise import (
+    ARTIST_SPLIT_RE,
+    canonical_key,
+    clean_token,
+    normalise_artist,
+    split_artist_presentation,
+)
 
 
 def split_rekordbox_artists(artist: str) -> list[str]:
-    return [part.strip() for part in artist.split(",") if part.strip()]
+    # First, handle "pres." split
+    primary, project = split_artist_presentation(artist)
+    artists = [primary]
+    if project:
+        artists.append(project)
+
+    # Then split by regex for multiple artists
+    result = []
+    for a in artists:
+        result.extend([part.strip() for part in ARTIST_SPLIT_RE.split(a) if part.strip()])
+    return result
 
 
 def canonical_rekordbox_artist(artist: str) -> str:

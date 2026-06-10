@@ -55,15 +55,26 @@ class CandidatePayload:
     candidate_id: int
     artist: str
     title: str
-    canonical_key: str
-    discovery_count: int
-    recent_contexts: list[dict[str, Any]]
     set_count: int = 0
     selectors: list[str] = field(default_factory=list)
     tracklist_titles: list[str] = field(default_factory=list)
-    genres: list[str] = field(default_factory=list)
     matched_remixers: list[dict[str, Any]] = field(default_factory=list)
     artist_priority_score: float = 0.0
+
+    @classmethod
+    def from_db_row(
+        cls, row: dict[str, Any], signal: dict[str, Any], artist_priority: float
+    ) -> CandidatePayload:
+        return cls(
+            candidate_id=row["id"],
+            artist=row["artist"],
+            title=row["title"],
+            set_count=int(signal["set_count"]),
+            selectors=list(signal["selectors"]),
+            tracklist_titles=list(signal["tracklist_titles"]),
+            matched_remixers=list(signal["matched_remixers"]),
+            artist_priority_score=artist_priority,
+        )
 
 
 @dataclass(frozen=True)

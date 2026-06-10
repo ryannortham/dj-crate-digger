@@ -27,6 +27,11 @@ bifrost:
   model: azure/gpt-5.4-mini
   api_key_env: BIFROST_API_KEY
 
+google_ai:
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  model: gemini-3.1-flash-lite
+  api_key_env: GEMINI_API_KEY
+
 tracklists_1001:
   enabled: false
   mode: playwright
@@ -56,6 +61,7 @@ playwright:
   slow_mo_ms: 0
 
 curation:
+  provider: google_ai
   max_candidates_per_run: 100
   batch_chunk_size: 20
   fuzzy_threshold: 92
