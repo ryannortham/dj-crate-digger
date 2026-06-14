@@ -448,6 +448,7 @@ def dig(
 
     print_line("[bold]DJ Crate Digger[/bold]")
     summary = runner.run_dig(options)
+    report_path = summary.pop("report_path", None)
 
     emit_section(10, "Done")
     emit_rows(
@@ -455,6 +456,11 @@ def dig(
         "table",
         title="Run Summary",
     )
+
+    if report_path:
+        from crate_digger.html_reporter import open_report
+
+        open_report(Path(report_path))
 
 
 @app.command("tidal-auth")

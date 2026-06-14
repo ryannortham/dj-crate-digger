@@ -1,3 +1,5 @@
+from typing import Any
+
 from crate_digger.config import AppConfig
 from crate_digger.events import WorkflowObserver
 from crate_digger.html_reporter import generate_report
@@ -29,8 +31,8 @@ class WorkflowRunner:
         self.db = pipeline.db
         self.observer = observer
 
-    def run_dig(self, options: DigOptions) -> dict[str, int]:
-        summary: dict[str, int] = {}
+    def run_dig(self, options: DigOptions) -> dict[str, Any]:
+        summary: dict[str, Any] = {}
         cfg = self.config
 
         # 1. Scanning library
@@ -193,5 +195,6 @@ class WorkflowRunner:
             if not options.no_html:
                 report_path = generate_report(inv_rows, db=self.db)
                 self.observer.on_success(f"Generated HTML report: {report_path}")
+                summary["report_path"] = str(report_path)
 
         return summary
