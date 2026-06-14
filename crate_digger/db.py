@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 
-from crate_digger.candidates import (
+from crate_digger.track_utils import (
     AffinityArtist,
     compact_unique,
     context_list_value,
@@ -336,7 +336,7 @@ class Database:
         has_entities = conn.execute("SELECT 1 FROM entities LIMIT 1").fetchone()
         has_candidates = conn.execute("SELECT 1 FROM candidate_tracks LIMIT 1").fetchone()
         if has_candidates and not has_entities:
-            from crate_digger.candidates import extract_title_credits
+            from crate_digger.track_utils import extract_title_credits
             from crate_digger.normalise import ARTIST_SPLIT_RE
 
             candidates = conn.execute("SELECT id, artist, title FROM candidate_tracks").fetchall()
@@ -1082,7 +1082,7 @@ class Database:
             candidate_id = row["id"]
 
             # Extract and save artist entities
-            from crate_digger.candidates import extract_title_credits
+            from crate_digger.track_utils import extract_title_credits
             from crate_digger.normalise import ARTIST_SPLIT_RE, split_artist_presentation
 
             # Use original artist presentation string for splitting

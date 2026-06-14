@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from crate_digger.candidates import (
+from crate_digger.track_utils import (
     AffinityArtist,
     extract_title_credits,
     is_unknown_track,

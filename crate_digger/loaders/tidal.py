@@ -5,7 +5,7 @@ from collections.abc import Callable
 
 from rapidfuzz import fuzz
 
-from crate_digger.candidates import extract_title_credits
+from crate_digger.track_utils import extract_title_credits
 from crate_digger.config import TidalConfig
 from crate_digger.db import Database
 from crate_digger.normalise import canonical_key
