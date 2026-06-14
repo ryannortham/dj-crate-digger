@@ -2,7 +2,7 @@ from crate_digger.config import AppConfig
 from crate_digger.events import WorkflowObserver
 from crate_digger.html_reporter import generate_report
 from crate_digger.pipeline import Pipeline
-from crate_digger.reporting import candidate_report_rows, investigation_rows
+from crate_digger.reporting import investigation_rows
 
 
 class DigOptions:
@@ -106,24 +106,8 @@ class WorkflowRunner:
             f"Window: last {cfg.curation.discovery_recent_days} discovery days",
         )
 
-        # 6. Candidate preview
-        self.observer.on_section_start(6, "Candidate preview")
-        candidate_rows = candidate_report_rows(
-            self.db,
-            cfg,
-            "pending",
-            options.candidate_preview,
-            "table",
-            False,
-        )
-        self.observer.on_table_output(
-            candidate_rows,
-            "Pending",
-            f"Window: last {cfg.curation.discovery_recent_days} discovery days",
-        )
-
-        # 7. Curating
-        self.observer.on_section_start(7, "Curating")
+        # 6. Curating
+        self.observer.on_section_start(6, "Curating")
         effective_report_limit = (
             options.report_limit
             if options.report_limit is not None
@@ -143,8 +127,8 @@ class WorkflowRunner:
             summary["curated"] = len(results)
             self.observer.on_curation_summary(results)
 
-        # 8. Looking up Tidal URLs
-        self.observer.on_section_start(8, "Looking up Tidal URLs")
+        # 7. Looking up Tidal URLs
+        self.observer.on_section_start(7, "Looking up Tidal URLs")
         inv_rows = investigation_rows(self.db, cfg, effective_report_limit, details=True)
         tidal_matches = 0
         if options.skip_tidal_lookup or not cfg.tidal.lookup_during_dig:
@@ -167,8 +151,8 @@ class WorkflowRunner:
                 self.observer.on_success(f"Skipped Tidal lookup: {error}")
         summary["tidal_matched"] = tidal_matches
 
-        # 9. Saving reports
-        self.observer.on_section_start(9, "Saving reports")
+        # 8. Saving reports
+        self.observer.on_section_start(8, "Saving reports")
         summary["report_tracks"] = len(inv_rows)
         investigation_snapshot = None
         if options.no_save_reports:
@@ -202,8 +186,8 @@ class WorkflowRunner:
                 f"View later: crate-digger report-view {investigation_report_id} --details"
             )
 
-        # 10. Tracks to investigate
-        self.observer.on_section_start(10, "Tracks to investigate")
+        # 9. Tracks to investigate
+        self.observer.on_section_start(9, "Tracks to investigate")
         if investigation_snapshot:
             self.observer.on_report_snapshot(investigation_snapshot)
             if not options.no_html:

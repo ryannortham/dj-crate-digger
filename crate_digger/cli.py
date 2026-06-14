@@ -449,7 +449,7 @@ def dig(
     print_line("[bold]DJ Crate Digger[/bold]")
     summary = runner.run_dig(options)
 
-    emit_section(11, "Done")
+    emit_section(10, "Done")
     emit_rows(
         [{"metric": key, "value": value} for key, value in summary.items()],
         "table",

@@ -74,7 +74,6 @@ class LibraryRepository(BaseRepository):
 
         canonical = canonical_rekordbox_artist(artist)
         with self.connect() as conn:
-            print("CONN:", type(conn), conn.row_factory)
             row = conn.execute(
                 "SELECT priority_score FROM artist_scores WHERE canonical_artist = ?",
                 (canonical,),
@@ -406,7 +405,6 @@ class LibraryRepository(BaseRepository):
 
     def rekordbox_summary(self) -> dict[str, int]:
         with self.connect() as conn:
-            print("CONN:", type(conn), conn.row_factory)
             row = conn.execute(
                 """
                 SELECT
