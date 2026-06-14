@@ -4,6 +4,19 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
+interface ParsedEntity {
+  name: string;
+  url: string;
+  image_url: string | null;
+}
+
+interface ParsedTracklist {
+  selector: ParsedEntity;
+  venue: string;
+  date: string;
+  url: string;
+}
+
 interface QueueItem {
   id: number;
   artist: string;
@@ -15,6 +28,8 @@ interface QueueItem {
   album_art_url?: string;
   sets: number;
   tracklists: Array<{ title: string; url: string }>;
+  parsed_artists: ParsedEntity[];
+  parsed_tracklists: ParsedTracklist[];
 }
 
 export function QueueView() {
@@ -113,7 +128,14 @@ export function QueueView() {
                 <div className="flex-1 flex items-center gap-4 py-2">
                     {item.album_art_url && <img src={item.album_art_url} alt="Album Art" className="w-16 h-16 rounded" />}
                     <div>
-                        <CardTitle className="text-xl">{item.artist}</CardTitle>
+                        <CardTitle className="text-xl flex flex-wrap gap-2 items-center">
+                            {item.parsed_artists && item.parsed_artists.length > 0 ? item.parsed_artists.map((pa, i) => (
+                                <a key={i} href={pa.url} target="_blank" rel="noreferrer" className="text-primary hover:underline flex items-center gap-1">
+                                    {pa.image_url && <img src={pa.image_url} alt="" className="w-5 h-5 rounded-full object-cover" />}
+                                    {pa.name}
+                                </a>
+                            )) : item.artist}
+                        </CardTitle>
                         <p className="text-lg text-muted-foreground">{item.title}</p>
                     </div>
                     {item.tidal_url && (
@@ -141,16 +163,30 @@ export function QueueView() {
                </div>
                <div>
                   <span className="text-sm text-muted-foreground uppercase font-semibold">Selectors:</span>
-                  <div className="mt-1 text-sm max-h-32 overflow-y-auto space-y-1">
-                    {item.tracklists?.slice(0, 5).map((tl, i) => (
-                        <div key={i} className="truncate">
-                           <a href={tl.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                             {tl.title.split(' - ')[0] || tl.title}
+                  <div className="mt-1 text-sm max-h-32 overflow-y-auto space-y-2">
+                    {item.parsed_tracklists?.slice(0, 5).map((tl, i) => (
+                        <div key={i} className="flex items-center gap-2 truncate">
+                           <a href={tl.selector.url} target="_blank" rel="noreferrer" className="text-primary hover:underline font-semibold flex items-center gap-1">
+                               {tl.selector.image_url && <img src={tl.selector.image_url} alt="" className="w-4 h-4 rounded-full object-cover" />}
+                               {tl.selector.name}
                            </a>
+                           {tl.venue && (
+                               <>
+                                   <span className="text-muted-foreground">@</span>
+                                   <a href={tl.url} target="_blank" rel="noreferrer" className="hover:underline text-muted-foreground">
+                                       {tl.venue}
+                                   </a>
+                               </>
+                           )}
+                           {!tl.venue && (
+                               <a href={tl.url} target="_blank" rel="noreferrer" className="hover:underline text-muted-foreground ml-1">
+                                   [Tracklist]
+                               </a>
+                           )}
                         </div>
                     ))}
-                    {item.tracklists?.length > 5 && (
-                        <div className="text-muted-foreground italic">+{item.tracklists.length - 5} more...</div>
+                    {item.parsed_tracklists?.length > 5 && (
+                        <div className="text-muted-foreground italic">+{item.parsed_tracklists.length - 5} more sets...</div>
                     )}
                   </div>
                </div>

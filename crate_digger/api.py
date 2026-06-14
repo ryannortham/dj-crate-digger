@@ -1,7 +1,9 @@
 import asyncio
 import json
+import re
 import threading
 import yaml
+from urllib.parse import quote
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,8 @@ from crate_digger.api_models import (
     ErrorEvent,
 )
 from crate_digger.extractors.tracklists_1001 import TracklistsBlockedError
+from crate_digger.normalise import ARTIST_SPLIT_RE
+from crate_digger.track_utils import extract_title_credits
 
 app = FastAPI(title="DJ Crate Digger API")
 
@@ -141,18 +145,103 @@ class DigManager:
 dig_manager = DigManager()
 
 
+def _get_parsed_artists(artist_str: str, title_str: str) -> list[str]:
+    unique_artists = set()
+    split_re = re.compile(ARTIST_SPLIT_RE.pattern + r"|\s*/\s*", re.I)
+
+    def clean_artist(a: str) -> str:
+        a = a.strip()
+        return re.sub(
+            r"(?i)\s+(remix|vip|bootleg|edit|dub|rework|mashup|flip|refix)$", "", a
+        ).strip()
+
+    for part in split_re.split(artist_str):
+        cleaned = clean_artist(part)
+        if cleaned:
+            unique_artists.add(cleaned)
+
+    for credit_artist, _ in extract_title_credits(title_str):
+        for part in split_re.split(credit_artist):
+            cleaned = clean_artist(part)
+            if cleaned:
+                unique_artists.add(cleaned)
+
+    return sorted(unique_artists)
+
+
+def _parse_tracklist_title(title: str) -> tuple[str, str, str]:
+    date_match = re.search(r"(\d{4}-\d{2}-\d{2})$", title)
+    date = date_match.group(1) if date_match else ""
+    content = title[: date_match.start()].rstrip(" -") if date_match else title
+
+    if " @ " in content:
+        parts = content.split(" @ ", 1)
+        return parts[0], parts[1], date
+    elif " - " in content:
+        parts = content.split(" - ", 1)
+        return parts[0], parts[1], date
+    return content, "", date
+
+
 @app.get("/api/v1/queue")
 async def get_queue():
     config = load_config()
     db = Database(config.database.path)
     db.init()
-    # Fetch current queue from candidates table
+
+    # Load all entities into a dict to attach URLs without N+1 queries
+    entity_map = {}
+    with db.connect() as conn:
+        for row in conn.execute("SELECT name, tidal_url, image_url FROM entities").fetchall():
+            entity_map[row["name"]] = {"url": row["tidal_url"], "image_url": row["image_url"]}
+
+    def _enrich_entity(name: str):
+        data = entity_map.get(name)
+        if data and data["url"]:
+            return {"name": name, "url": data["url"], "image_url": data["image_url"]}
+        return {
+            "name": name,
+            "url": f"https://listen.tidal.com/search/artists?q={quote(name)}",
+            "image_url": None,
+        }
+
     rows = db.candidates.candidate_report_rows(
         status="approved",
         limit=config.reports.investigation_limit,
         decay_rate=config.reports.queue_decay_points_per_day,
     )
-    return [dict(r) for r in rows]
+
+    results = []
+    for r in rows:
+        item = dict(r)
+
+        # Enrich Artists
+        parsed_names = _get_parsed_artists(str(item.get("artist", "")), str(item.get("title", "")))
+        item["parsed_artists"] = [_enrich_entity(name) for name in parsed_names]
+
+        # Enrich Tracklists (Selectors)
+        tracklists = item.get("tracklists") or []
+        parsed_tls = []
+        for tl in tracklists:
+            selector, venue, date = _parse_tracklist_title(tl["title"])
+            # The selector might contain multiple names separated by commas/vs, similar to html_reporter.py
+            # But the html_reporter used `format_search_links` which split it inside.
+            # To keep it simple, we will just link the raw selector string or treat it as a single entity for lookup.
+            # The HTML reporter used SPLIT_RE on selector string.
+            # Let's just do a naive enrich on the whole selector string or split it.
+            # For UI, keeping it simple: just enrich the raw selector name as one entity.
+            parsed_tls.append(
+                {
+                    "selector": _enrich_entity(selector),
+                    "venue": venue,
+                    "date": date,
+                    "url": tl["url"],
+                }
+            )
+        item["parsed_tracklists"] = parsed_tls
+        results.append(item)
+
+    return results
 
 
 @app.get("/api/v1/entities")
@@ -162,11 +251,42 @@ async def get_entities():
     db.init()
     with db.connect() as conn:
         rows = conn.execute("""
-            SELECT id, name, role, net_feedback, tidal_url, image_url, created_at, updated_at
-            FROM entities
-            ORDER BY net_feedback DESC, name ASC
+            WITH producer_feedback AS (
+                SELECT ca.entity_id, SUM(f.direction) as net
+                FROM feedback_events f
+                JOIN candidate_artists ca ON f.candidate_id = ca.candidate_id
+                GROUP BY ca.entity_id
+            ),
+            selector_feedback AS (
+                SELECT ds.entity_id, SUM(f.direction) as net
+                FROM feedback_events f
+                JOIN discoveries d ON f.candidate_id = d.candidate_id
+                JOIN discovery_selectors ds ON d.id = ds.discovery_id
+                GROUP BY ds.entity_id
+            )
+            SELECT e.id, e.name, 
+                   COALESCE(pf.net, 0) as producer_feedback, 
+                   COALESCE(sf.net, 0) as selector_feedback,
+                   COALESCE(pf.net, 0) + COALESCE(sf.net, 0) as net_feedback
+            FROM entities e
+            LEFT JOIN producer_feedback pf ON e.id = pf.entity_id
+            LEFT JOIN selector_feedback sf ON e.id = sf.entity_id
+            ORDER BY net_feedback DESC, e.id DESC
+            LIMIT 100
         """).fetchall()
-    return [dict(r) for r in rows]
+
+    # Format role depending on where feedback came from
+    results = []
+    for r in rows:
+        d = dict(r)
+        roles = []
+        if d["producer_feedback"] != 0:
+            roles.append("Producer")
+        if d["selector_feedback"] != 0:
+            roles.append("Selector")
+        d["role"] = " & ".join(roles) if roles else "Unknown"
+        results.append(d)
+    return results
 
 
 @app.get("/api/v1/config")
