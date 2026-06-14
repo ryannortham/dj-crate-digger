@@ -823,7 +823,7 @@ def _extract_progress(event: str, payload: dict[str, object]) -> None:
         if payload.get("loaded") == 0:
             print_line("      no eligible new sets")
     elif event == "aborted":
-        print_line(f"      extraction stopped: {payload.get('reason')}")
+        print_line(f"      [yellow]extraction stopped: {payload.get('reason')}[/]")
 
 
 def _emit_extract_summary(inserted: int, stats: Any) -> None:

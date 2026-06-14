@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 import re
+import sys
 import time
 from collections.abc import Callable
 from contextlib import suppress
@@ -319,9 +320,9 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             if not results:
                 self._save_debug(page, f"empty-search-{artist}")
             return results
-        except (TimeoutError, TracklistsBlockedError, Error):
+        except (TimeoutError, TracklistsBlockedError, Error) as error:
             self._save_debug(page, f"failed-search-{artist}")
-            return []
+            raise TracklistsAbortedError("Browser timed out or was blocked by bot detection") from error
 
     def _load_tracklist(self, page: Page, url: str) -> str | None:
         try:
@@ -333,9 +334,9 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                 self._save_debug(page, f"no-tracks-{self._safe_name(url)}")
                 return None
             return page.content()
-        except (TimeoutError, TracklistsBlockedError, Error):
+        except (TimeoutError, TracklistsBlockedError, Error) as error:
             self._save_debug(page, f"blocked-tracklist-{self._safe_name(url)}")
-            return None
+            raise TracklistsAbortedError("Browser timed out or was blocked by bot detection") from error
 
     def _detect_block(self, page: Page, name: str) -> None:
         content, title, url = self._page_state(page)
@@ -351,13 +352,19 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
         raise TracklistsBlockedError(f"1001tracklists blocked browser page: {page.url}")
 
     def _wait_for_manual_captcha(self, page: Page, name: str) -> None:
+        if not sys.stdin.isatty():
+            raise TracklistsBlockedError("Cannot pause for CAPTCHA in non-interactive environment")
+
         deadline = time.monotonic() + self.config.captcha_wait_timeout_seconds
         while time.monotonic() < deadline:
-            print(
-                "1001tracklists needs a manual browser check or redirect click. "
-                "Complete it in the opened browser, then press Enter here to continue."
-            )
-            input()
+            print("\n🚨 1001tracklists bot detection triggered! 🚨")
+            print("1. Please complete the captcha/check in the opened browser.")
+            print("2. Press [Enter] here once the page loads, OR type 's' to skip extraction.")
+            
+            choice = input("> ").strip().lower()
+            if choice == "s":
+                raise TracklistsAbortedError("Manual extraction skip requested by user")
+
             if page.is_closed():
                 raise TracklistsBlockedError("Browser page was closed during manual check")
             with suppress(TimeoutError, Error):
