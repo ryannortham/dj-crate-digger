@@ -4,20 +4,9 @@ import json
 from collections.abc import Callable
 
 from crate_digger.config import AppConfig
-from crate_digger.curation.bifrost import (
-    DryRunCurator,
-    HeuristicCurator,
-    OpenAICurator,
-    curation_error_decision,
-)
+from crate_digger.interfaces import Curator, Extractor, Loader
 from crate_digger.db import Database
-from crate_digger.extractors.tracklists_1001 import (
-    ExtractionResult,
-    ExtractionStats,
-    OneThousandOneTracklistsExtractor,
-)
 from crate_digger.library import scan_library
-from crate_digger.loaders.tidal import TidalLoader
 from crate_digger.models import (
     CandidatePayload,
     CurationDecision,
@@ -35,9 +24,18 @@ from crate_digger.rekordbox import (
 
 
 class Pipeline:
-    def __init__(self, config: AppConfig):
+    def __init__(
+        self,
+        config: AppConfig,
+        extractor: Extractor | None = None,
+        loader: Loader | None = None,
+        curator: Curator | None = None,
+    ):
         self.config = config
         self.db = Database(config.database.path)
+        self.extractor = extractor
+        self.loader = loader
+        self.curator = curator
 
     def init_db(self) -> None:
         self.db.init()
@@ -86,7 +84,9 @@ class Pipeline:
 
         from crate_digger.presentation import print_line
 
-        loader = TidalLoader(self.config.tidal, self.db)
+        if not self.loader:
+            raise RuntimeError("Loader not injected")
+        loader = self.loader
         synced = 0
         for index, entity in enumerate(stale, start=1):
             print_line(f"   [{index}/{len(stale)}] Syncing {entity['name']}...")
@@ -222,16 +222,9 @@ class Pipeline:
         run_context_json = (
             self.curation_context_json() if self.config.curation.use_run_context else None
         )
+        curator = curator or self.curator
         if curator is None:
-            if dry_run:
-                curator = DryRunCurator()
-            else:
-                provider_config = (
-                    self.config.google_ai
-                    if self.config.curation.provider == "google_ai"
-                    else self.config.bifrost
-                )
-                curator = OpenAICurator(provider_config, run_context_json=run_context_json)
+            raise RuntimeError("Curator not injected")
         batch_limit = limit or self.config.curation.max_candidates_per_run
         rows = (
             self.db.rejected_candidates(batch_limit)
@@ -283,15 +276,10 @@ class Pipeline:
                 if not self.config.curation.continue_on_error:
                     raise
                 failed = True
-                if isinstance(curator, OpenAICurator):
-                    fallback_curator = HeuristicCurator(
-                        self.config.curation.fallback_weights.model_dump()
-                    )
-                    chunk_decisions = fallback_curator.evaluate_batch(chunk)
-                    decisions.update(chunk_decisions)
-                else:
+                if self.config.curation.save_error_evaluations:
                     for payload in chunk:
-                        decisions[payload.candidate_id] = curation_error_decision(error)
+                        from crate_digger.curation.bifrost import curation_error_decision
+                        decisions[payload.candidate_id] = curation_error_decision(str(error))
 
         for index, payload in enumerate(payloads, start=1):
             row = row_map[payload.candidate_id]

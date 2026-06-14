@@ -13,6 +13,9 @@ from crate_digger.db import Database
 from crate_digger.enums import OutputFormatEnum, TrackSortEnum
 from crate_digger.html_reporter import generate_report, open_report
 from crate_digger.loaders.tidal import TidalLoader
+from crate_digger.extractors.tracklists_1001 import OneThousandOneTracklistsExtractor
+from crate_digger.curation.bifrost import OpenAICurator, DryRunCurator, HeuristicCurator
+
 from crate_digger.pipeline import Pipeline
 from crate_digger.presentation import (
     emit_cards,
@@ -43,8 +46,35 @@ ContextOutputFormat = typer.Option(
 )
 
 
-def _pipeline(config_path: Path | None) -> Pipeline:
-    return Pipeline(load_config(config_path))
+def _pipeline(config_path: Path | None, dry_run: bool = False) -> Pipeline:
+    config = load_config(config_path)
+    db = Database(config.database.path)
+    loader = TidalLoader(config.tidal, db)
+    
+    run_context_json = None
+    if config.curation.use_run_context:
+        # We need db for run context, but it's simpler to let Pipeline handle context or pass it
+        pass
+        
+    if dry_run:
+        curator = DryRunCurator()
+    else:
+        provider_config = (
+            config.google_ai
+            if config.curation.provider == "google_ai"
+            else config.bifrost
+        )
+        # Context is loaded dynamically in pipeline, so we pass None here and let pipeline update it? 
+        # Actually OpenAICurator takes it in init, so we must load it.
+        from crate_digger.pipeline import Pipeline
+        # Workaround: just instantiate pipeline, get context, then set curator
+        p = Pipeline(config, loader=loader)
+        run_context_json = p.curation_context_json() if config.curation.use_run_context else None
+        curator = OpenAICurator(provider_config, run_context_json=run_context_json)
+        p.curator = curator
+        return p
+        
+    return Pipeline(config, loader=loader, curator=curator)
 
 
 @app.command("init-db")
