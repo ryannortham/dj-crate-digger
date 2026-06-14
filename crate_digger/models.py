@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field
 
-@dataclass(frozen=True)
-class LibraryTrack:
+
+class LibraryTrack(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     artist: str
     title: str
     canonical_artist: str
@@ -20,8 +22,9 @@ class LibraryTrack:
     size: int | None = None
 
 
-@dataclass(frozen=True)
-class RekordboxTrack:
+class RekordboxTrack(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     artist: str
     title: str
     canonical_artist: str
@@ -39,26 +42,28 @@ class RekordboxTrack:
     location: str | None = None
 
 
-@dataclass(frozen=True)
-class Discovery:
+class Discovery(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     artist: str
     title: str
     source: str
     source_url: str
-    context: dict[str, Any] = field(default_factory=dict)
+    context: dict[str, Any] = Field(default_factory=dict)
     release_date: str | None = None
-    discovered_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    discovered_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
-@dataclass(frozen=True)
-class CandidatePayload:
+class CandidatePayload(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     candidate_id: int
     artist: str
     title: str
     set_count: int = 0
-    selectors: list[str] = field(default_factory=list)
-    tracklist_titles: list[str] = field(default_factory=list)
-    matched_remixers: list[dict[str, Any]] = field(default_factory=list)
+    selectors: list[str] = Field(default_factory=list)
+    tracklist_titles: list[str] = Field(default_factory=list)
+    matched_remixers: list[dict[str, Any]] = Field(default_factory=list)
     artist_priority_score: float = 0.0
 
     @classmethod
@@ -77,8 +82,9 @@ class CandidatePayload:
         )
 
 
-@dataclass(frozen=True)
-class CurationDecision:
+class CurationDecision(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     approved: bool
     score: int
     reason: str
@@ -86,8 +92,9 @@ class CurationDecision:
     risk_flags: list[str]
 
 
-@dataclass(frozen=True)
-class CurationResult:
+class CurationResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     candidate_id: int
     artist: str
     title: str
