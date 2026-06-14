@@ -350,7 +350,7 @@ def generate_report(
         header_content = ""
         tidal_button = (
             f'<a href="{tidal_url}" target="_blank" class="btn" style="margin-left: 10px;">'
-            f'{tidal_text}</a>'
+            f"{tidal_text}</a>"
         )
 
         if tidal_track_id:

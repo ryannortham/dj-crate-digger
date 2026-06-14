@@ -108,11 +108,29 @@ class Pipeline:
         return synced
 
     def extract_1001tracklists_with_stats(
-        self, progress: Callable[[str, dict[str, object]], None] | None = None
+        self,
+        progress: Callable[[str, dict[str, object]], None] | None = None,
+        extract_anchors: int | None = None,
+        extract_backfill: int | None = None,
+        sets_per_anchor: int | None = None,
     ) -> tuple[int, object]:
         self.init_db()
-        # The limit is the hard ceiling for total artist scans
-        anchor_limit = self.config.tracklists_1001.max_anchor_artists
+        # Use overrides if provided, otherwise fallback to config
+        anchor_limit = (
+            extract_anchors
+            if extract_anchors is not None
+            else self.config.tracklists_1001.max_anchor_artists
+        )
+        backfill_limit = (
+            extract_backfill
+            if extract_backfill is not None
+            else self.config.tracklists_1001.max_anchor_backfill_artists
+        )
+        sets_limit = (
+            sets_per_anchor
+            if sets_per_anchor is not None
+            else self.config.tracklists_1001.max_tracklists_per_search
+        )
 
         anchor_artists, cooled_down = self.db.library.eligible_anchor_artists(
             "1001tracklists",
@@ -123,7 +141,7 @@ class Pipeline:
                 "aborted": self.config.tracklists_1001.anchor_cooldown_error_hours,
             },
             limit=anchor_limit,
-            backfill_cap=self.config.tracklists_1001.max_anchor_backfill_artists,
+            backfill_cap=backfill_limit,
             respect_cooldown=self.config.tracklists_1001.respect_anchor_cooldown,
             min_priority_score=self.config.tracklists_1001.min_anchor_priority,
         )
@@ -159,8 +177,16 @@ class Pipeline:
             )
             return 0, ExtractionResult(discoveries=[], stats=stats)
 
+        extractor_config = self.config.tracklists_1001.model_copy(
+            update={
+                "max_anchor_artists": anchor_limit,
+                "max_anchor_backfill_artists": backfill_limit,
+                "max_tracklists_per_search": sets_limit,
+            }
+        )
+
         extractor = OneThousandOneTracklistsExtractor(
-            self.config.tracklists_1001,
+            extractor_config,
             anchor_artists,
             self.config.playwright,
             known_source_urls=self.db.discovery_source_urls("1001tracklists"),

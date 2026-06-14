@@ -63,10 +63,11 @@ class WorkflowRunner:
                     f"(empty {cfg.tracklists_1001.anchor_cooldown_empty_hours}h, "
                     f"productive {cfg.tracklists_1001.anchor_cooldown_productive_hours}h)"
                 )
-            if not self.pipeline.extractor:
-                raise RuntimeError("Extractor not injected")
             extracted, extract_stats = self.pipeline.extract_1001tracklists_with_stats(
-                progress=self.observer.on_extract_progress
+                progress=self.observer.on_extract_progress,
+                extract_anchors=options.extract_anchors,
+                extract_backfill=options.extract_backfill,
+                sets_per_anchor=options.sets_per_anchor,
             )
             summary["extracted"] = extracted
             self.observer.on_extract_summary(extracted, extract_stats)
@@ -77,6 +78,16 @@ class WorkflowRunner:
         pruned = self.db.candidates.prune_unknown_candidates()
         summary["pruned_unknowns"] = pruned
         self.observer.on_success(f"Pruned {pruned} unknown candidates")
+
+        pruned_stale = self.db.candidates.prune_stale_candidates(
+            decay_rate=cfg.reports.queue_decay_points_per_day,
+            threshold=cfg.reports.queue_auto_dismiss_threshold,
+        )
+        if pruned_stale > 0:
+            summary["pruned_stale"] = pruned_stale
+            self.observer.on_success(
+                f"Auto-dismissed {pruned_stale} stale candidates below score threshold {cfg.reports.queue_auto_dismiss_threshold}"
+            )
 
         # 5. Source summary
         self.observer.on_section_start(5, "Source summary")
@@ -122,30 +133,15 @@ class WorkflowRunner:
             summary["curated"] = 0
             self.observer.on_success("Skipped curation")
         else:
-            existing_investigation_rows = investigation_rows(self.db, cfg, effective_report_limit)
-            approved_count = sum(
-                1 for row in existing_investigation_rows if row.get("decision") == "approved"
+            actual_curate_limit = options.curate_limit or cfg.curation.max_candidates_per_run
+            self.observer.on_success(f"Curating up to {actual_curate_limit} candidates")
+            results = self.pipeline.curate(
+                dry_run=options.dry_run,
+                limit=actual_curate_limit,
+                progress=self.observer.on_curation_progress,
             )
-
-            if approved_count >= effective_report_limit:
-                summary["curated"] = 0
-                self.observer.on_success(
-                    f"Already have {approved_count} approved tracks for report limit "
-                    f"{effective_report_limit}; skipped curation"
-                )
-            else:
-                actual_curate_limit = options.curate_limit or cfg.curation.max_candidates_per_run
-                self.observer.on_success(
-                    f"Existing approved tracks: {approved_count}; "
-                    f"curating up to {actual_curate_limit} candidates"
-                )
-                results = self.pipeline.curate(
-                    dry_run=options.dry_run,
-                    limit=actual_curate_limit,
-                    progress=self.observer.on_curation_progress,
-                )
-                summary["curated"] = len(results)
-                self.observer.on_curation_summary(results)
+            summary["curated"] = len(results)
+            self.observer.on_curation_summary(results)
 
         # 8. Looking up Tidal URLs
         self.observer.on_section_start(8, "Looking up Tidal URLs")

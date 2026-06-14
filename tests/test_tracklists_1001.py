@@ -305,3 +305,59 @@ def test_empty_anchor_list_returns_without_browser() -> None:
 
     assert result.discoveries == []
     assert result.stats.searched_artists == 0
+
+
+def test_pipeline_extract_respects_overrides(tmp_path) -> None:
+    from crate_digger.config import AppConfig
+    from crate_digger.pipeline import Pipeline
+
+    config = AppConfig()
+    config.database.path = tmp_path / "crate_digger.db"
+    config.tracklists_1001.enabled = True
+    config.tracklists_1001.max_anchor_artists = 25
+    config.tracklists_1001.max_anchor_backfill_artists = 5
+    config.tracklists_1001.max_tracklists_per_search = 2
+
+    pipeline = Pipeline(config)
+    pipeline.init_db()
+
+    # Create dummy records in DB so eligible_anchor_artists has something to return
+    with pipeline.db.connect() as conn:
+        conn.execute(
+            "INSERT INTO artist_scores (canonical_artist, display_artist, track_count, total_plays, rated_tracks, in_recent_window, priority_score, updated_at) VALUES ('artist a', 'Artist A', 1, 1, 1, 1, 100.0, '2020-01-01')"
+        )
+        conn.execute(
+            "INSERT INTO artist_scores (canonical_artist, display_artist, track_count, total_plays, rated_tracks, in_recent_window, priority_score, updated_at) VALUES ('artist b', 'Artist B', 1, 1, 1, 1, 100.0, '2020-01-01')"
+        )
+        conn.execute(
+            "INSERT INTO artist_scores (canonical_artist, display_artist, track_count, total_plays, rated_tracks, in_recent_window, priority_score, updated_at) VALUES ('artist c', 'Artist C', 1, 1, 1, 0, 100.0, '2020-01-01')"
+        )
+
+    # Mock extract_with_stats of OneThousandOneTracklistsExtractor to prevent real browser launch and to inspect config
+    called_config = None
+
+    class MockExtractor:
+        def __init__(self, cfg, anchors, *args, **kwargs):
+            nonlocal called_config
+            called_config = cfg
+
+        def extract_with_stats(self, progress=None):
+            from crate_digger.extractors.tracklists_1001 import ExtractionResult, ExtractionStats
+
+            return ExtractionResult(discoveries=[], stats=ExtractionStats())
+
+    import crate_digger.pipeline
+
+    original_extractor = crate_digger.pipeline.OneThousandOneTracklistsExtractor
+    crate_digger.pipeline.OneThousandOneTracklistsExtractor = MockExtractor
+
+    try:
+        pipeline.extract_1001tracklists_with_stats(
+            extract_anchors=1, extract_backfill=0, sets_per_anchor=1
+        )
+        assert called_config is not None
+        assert called_config.max_anchor_artists == 1
+        assert called_config.max_anchor_backfill_artists == 0
+        assert called_config.max_tracklists_per_search == 1
+    finally:
+        crate_digger.pipeline.OneThousandOneTracklistsExtractor = original_extractor

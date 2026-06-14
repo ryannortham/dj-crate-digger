@@ -127,9 +127,50 @@ class CandidatesRepository(BaseRepository):
                                     (discovery_id, entity_id),
                                 )
 
+                # Reset decay for existing approved evaluations on new discovery
+                conn.execute(
+                    """
+                    UPDATE evaluations 
+                    SET evaluated_at = ? 
+                    WHERE candidate_id = ? AND approved = 1
+                    """,
+                    (now, candidate_id),
+                )
+
                 return True
             except sqlite3.IntegrityError:
                 return False
+
+    def prune_stale_candidates(self, decay_rate: float, threshold: int) -> int:
+        """Auto-dismisses tracks that have decayed below the score threshold."""
+        now = datetime.now(UTC).isoformat()
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.id 
+                FROM candidate_tracks c
+                JOIN evaluations e ON e.candidate_id = c.id
+                LEFT JOIN feedback_events f ON f.candidate_id = c.id
+                WHERE e.approved = 1 AND f.id IS NULL
+                  AND (e.score - (julianday('now') - julianday(e.evaluated_at)) * ?) < ?
+                """,
+                (decay_rate, threshold),
+            ).fetchall()
+
+            candidate_ids = [row["id"] for row in rows]
+            if not candidate_ids:
+                return 0
+
+            placeholders = ",".join("?" for _ in candidate_ids)
+            # Dismiss them with direction 0
+            conn.execute(
+                f"""
+                INSERT INTO feedback_events (candidate_id, direction, created_at)
+                SELECT id, 0, ? FROM candidate_tracks WHERE id IN ({placeholders})
+                """,
+                (now, *candidate_ids),
+            )
+            return len(candidate_ids)
 
     def prune_unknown_candidates(self) -> int:
         with self.connect() as conn:
