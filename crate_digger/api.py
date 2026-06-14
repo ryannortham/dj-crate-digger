@@ -32,9 +32,11 @@ from crate_digger.api_models import (
     CompleteEvent,
     ErrorEvent,
 )
+from crate_digger.reporting import investigation_rows
 from crate_digger.extractors.tracklists_1001 import TracklistsBlockedError
 from crate_digger.normalise import ARTIST_SPLIT_RE
 from crate_digger.track_utils import extract_title_credits
+from crate_digger.reporting import investigation_rows
 
 app = FastAPI(title="DJ Crate Digger API")
 
@@ -183,12 +185,7 @@ def _parse_tracklist_title(title: str) -> tuple[str, str, str]:
     return content, "", date
 
 
-@app.get("/api/v1/queue")
-async def get_queue():
-    config = load_config()
-    db = Database(config.database.path)
-    db.init()
-
+def _enrich_tracks(rows: list[dict[str, Any]], db: Database) -> list[dict[str, Any]]:
     # Load all entities into a dict to attach URLs without N+1 queries
     entity_map = {}
     with db.connect() as conn:
@@ -205,15 +202,10 @@ async def get_queue():
             "image_url": None,
         }
 
-    rows = db.candidates.candidate_report_rows(
-        status="approved",
-        limit=config.reports.investigation_limit,
-        decay_rate=config.reports.queue_decay_points_per_day,
-    )
-
     results = []
-    for r in rows:
-        item = dict(r)
+    for base_item in rows:
+        # Convert to dict in case it's a sqlite3.Row
+        item = dict(base_item)
 
         # Enrich Artists
         parsed_names = _get_parsed_artists(str(item.get("artist", "")), str(item.get("title", "")))
@@ -224,12 +216,6 @@ async def get_queue():
         parsed_tls = []
         for tl in tracklists:
             selector, venue, date = _parse_tracklist_title(tl["title"])
-            # The selector might contain multiple names separated by commas/vs, similar to html_reporter.py
-            # But the html_reporter used `format_search_links` which split it inside.
-            # To keep it simple, we will just link the raw selector string or treat it as a single entity for lookup.
-            # The HTML reporter used SPLIT_RE on selector string.
-            # Let's just do a naive enrich on the whole selector string or split it.
-            # For UI, keeping it simple: just enrich the raw selector name as one entity.
             parsed_tls.append(
                 {
                     "selector": _enrich_entity(selector),
@@ -239,9 +225,21 @@ async def get_queue():
                 }
             )
         item["parsed_tracklists"] = parsed_tls
+        # Remap the candidate ID to match frontend expectations
+        item["id"] = item.get("candidate_id", item.get("id"))
         results.append(item)
 
     return results
+
+@app.get("/api/v1/queue")
+async def get_queue():
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+
+    # Fetch investigation rows to match the CLI snapshot format
+    inv_rows = investigation_rows(db, config, config.reports.investigation_limit, details=True)
+    return _enrich_tracks(inv_rows, db)
 
 
 @app.get("/api/v1/entities")
@@ -420,4 +418,10 @@ async def get_report(report_id: int):
     snapshot = db.reports.report_snapshot(report_id)
     if not snapshot:
         raise HTTPException(status_code=404, detail="Report not found")
+    
+    # Enrich the payload rows with the same artist/selector linking as the live queue
+    payload = snapshot.get("payload", {})
+    if isinstance(payload, dict) and "rows" in payload:
+        payload["rows"] = _enrich_tracks(payload["rows"], db)
+        
     return snapshot
