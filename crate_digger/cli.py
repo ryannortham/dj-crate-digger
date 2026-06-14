@@ -10,6 +10,7 @@ import typer
 
 from crate_digger.config import load_config
 from crate_digger.db import Database
+from crate_digger.enums import OutputFormatEnum, TrackSortEnum
 from crate_digger.html_reporter import generate_report, open_report
 from crate_digger.loaders.tidal import TidalLoader
 from crate_digger.pipeline import Pipeline

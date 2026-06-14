@@ -971,11 +971,13 @@ class Database:
             )
 
     def rekordbox_track_rows(self, sort: str, limit: int) -> list[sqlite3.Row]:
+        from crate_digger.enums import TrackSortEnum
+        
         order_by = {
-            "date-added": "date_added DESC, year DESC, artist, title",
-            "year": "year DESC, date_added DESC, artist, title",
-            "plays": "play_count DESC, date_added DESC, artist, title",
-            "artist": "artist, title",
+            TrackSortEnum.DATE_ADDED.value: "date_added DESC, year DESC, artist, title",
+            TrackSortEnum.YEAR.value: "year DESC, date_added DESC, artist, title",
+            TrackSortEnum.PLAYS.value: "play_count DESC, date_added DESC, artist, title",
+            TrackSortEnum.ARTIST.value: "artist, title",
         }.get(sort)
         if order_by is None:
             raise ValueError(f"Unsupported sort: {sort}")
