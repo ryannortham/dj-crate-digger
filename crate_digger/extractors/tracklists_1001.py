@@ -301,7 +301,16 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
         try:
             page.goto("https://www.1001tracklists.com/", wait_until="domcontentloaded")
             self._detect_block(page, f"search-start-{artist}")
-            page.locator("#sBoxSel").select_option("9")
+
+            # Fail fast if the search box is still not present (e.g. undetected block)
+            try:
+                page.locator("#sBoxSel").select_option("9", timeout=5000)
+            except TimeoutError:
+                self._save_debug(page, f"search-start-timeout-{artist}")
+                self._detect_block(page, f"search-start-timeout-{artist}")
+                # If detect_block didn't raise, the page changed or loaded late. Try again.
+                page.locator("#sBoxSel").select_option("9", timeout=5000)
+
             page.locator("#sBoxInput").press_sequentially(artist, delay=random.randint(30, 80))
             timeout_ms = int(self.config.page_timeout_seconds * 1000)
             with (
@@ -322,7 +331,9 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             return results
         except (TimeoutError, TracklistsBlockedError, Error) as error:
             self._save_debug(page, f"failed-search-{artist}")
-            raise TracklistsAbortedError("Browser timed out or was blocked by bot detection") from error
+            raise TracklistsAbortedError(
+                "Browser timed out or was blocked by bot detection"
+            ) from error
 
     def _load_tracklist(self, page: Page, url: str) -> str | None:
         try:
@@ -336,17 +347,24 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             return page.content()
         except (TimeoutError, TracklistsBlockedError, Error) as error:
             self._save_debug(page, f"blocked-tracklist-{self._safe_name(url)}")
-            raise TracklistsAbortedError("Browser timed out or was blocked by bot detection") from error
+            raise TracklistsAbortedError(
+                "Browser timed out or was blocked by bot detection"
+            ) from error
 
     def _detect_block(self, page: Page, name: str) -> None:
         content, title, url = self._page_state(page)
-        if self._looks_usable(content) or not self._looks_blocked(content, title, url):
+
+        is_blocked = self._looks_blocked(content, title, url)
+        is_usable = self._looks_usable(content)
+
+        if not is_blocked and is_usable:
             return
+
         self._save_debug(page, f"blocked-{name}")
         if self.config.pause_for_captcha:
             self._wait_for_manual_captcha(page, name)
             content, title, url = self._page_state(page)
-            if self._looks_usable(content) or not self._looks_blocked(content, title, url):
+            if not self._looks_blocked(content, title, url) and self._looks_usable(content):
                 return
             self._save_debug(page, f"still-blocked-{name}")
         raise TracklistsBlockedError(f"1001tracklists blocked browser page: {page.url}")
@@ -360,7 +378,7 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             print("\n🚨 1001tracklists bot detection triggered! 🚨")
             print("1. Please complete the captcha/check in the opened browser.")
             print("2. Press [Enter] here once the page loads, OR type 's' to skip extraction.")
-            
+
             choice = input("> ").strip().lower()
             if choice == "s":
                 raise TracklistsAbortedError("Manual extraction skip requested by user")
@@ -407,6 +425,11 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             "challenges.cloudflare.com",
             "cf-turnstile",
             "captcha=1",
+            "just a moment",
+            "verify you are human",
+            "attention required",
+            "cloudflare",
+            "security check",
         )
         return any(term in content or term in title or term in url for term in blocked_terms)
 
