@@ -13,7 +13,8 @@ from sse_starlette.sse import EventSourceResponse
 from crate_digger.config import load_config, AppConfig
 from crate_digger.db import Database
 from crate_digger.events import WorkflowObserver
-from crate_digger.pipeline import _pipeline
+from crate_digger.pipeline import Pipeline
+from crate_digger.cli import _pipeline
 from crate_digger.workflow import DigOptions, WorkflowRunner
 from crate_digger.api_models import (
     SectionStartEvent,
@@ -224,7 +225,7 @@ async def start_dig(request: DigRequest) -> dict[str, Any]:
         observer = None
         try:
             config = load_config()
-            pipeline = _pipeline(config)
+            pipeline = _pipeline(None, dry_run=request.dry_run)
             observer = AsyncQueueObserver(dig_manager.queue, loop)
             runner = WorkflowRunner(config, pipeline, observer)
 
