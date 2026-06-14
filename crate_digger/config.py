@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class LibraryConfig(BaseModel):
-    music_path: Path = Path("/Users/Ryan/Music/Collection")
+    music_path: Path = Field(default_factory=lambda: Path.home() / "Music" / "Collection")
     rekordbox_ignored_artists: list[str] = Field(
         default_factory=lambda: ["Loopmasters", "rekordbox"]
     )
@@ -19,11 +19,17 @@ class LibraryConfig(BaseModel):
 
 class RekordboxConfig(BaseModel):
     source: str = "master_db"
-    master_db_path: Path = Path("/Users/Ryan/Library/Pioneer/rekordbox/master.db")
-    master_db_dir: Path = Path("/Users/Ryan/Library/Pioneer/rekordbox")
+    master_db_path: Path = Field(
+        default_factory=lambda: Path.home() / "Library" / "Pioneer" / "rekordbox" / "master.db"
+    )
+    master_db_dir: Path = Field(
+        default_factory=lambda: Path.home() / "Library" / "Pioneer" / "rekordbox"
+    )
     local_copy_path: Path = Path("./.local/rekordbox/master.db")
     copy_before_read: bool = True
-    xml_path: Path = Path("/Users/Ryan/Music/rekordbox/export.xml")
+    xml_path: Path = Field(
+        default_factory=lambda: Path.home() / "Music" / "rekordbox" / "export.xml"
+    )
 
     @model_validator(mode="after")
     def validate_source(self) -> RekordboxConfig:
