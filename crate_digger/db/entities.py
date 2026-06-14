@@ -59,4 +59,3 @@ class EntitiesRepository(BaseRepository):
                 """,
                 (tidal_url, image_url, now, entity_id),
             )
-

@@ -160,35 +160,13 @@ class CandidatesRepository(BaseRepository):
         self,
         limit: int,
         recent_days: int | None = None,
-        suppress_reported_days: int | None = None,
     ) -> list[sqlite3.Row]:
         cutoff = _cutoff_iso(recent_days)
         recent_filter = "AND d.discovered_at >= ?" if cutoff else ""
-        reported_cutoff = _cutoff_iso(suppress_reported_days)
-        reported_filter = ""
-        if reported_cutoff:
-            reported_filter = """
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM report_snapshots rs,
-                         json_each(rs.payload_json, '$.rows') reported
-                    WHERE rs.report_type IN ('candidates', 'investigation-list')
-                      AND rs.generated_at >= ?
-                      AND (
-                          json_extract(reported.value, '$.canonical_key') = c.canonical_key
-                          OR (
-                              json_extract(reported.value, '$.canonical_key') IS NULL
-                              AND json_extract(reported.value, '$.artist') = c.artist
-                              AND json_extract(reported.value, '$.title') = c.title
-                          )
-                      )
-                )
-            """
+        
         params_list: list[object] = []
         if cutoff:
             params_list.append(cutoff)
-        if reported_cutoff:
-            params_list.append(reported_cutoff)
         params_list.append(limit)
         with self.connect() as conn:
             return list(
@@ -203,10 +181,10 @@ class CandidatesRepository(BaseRepository):
                     JOIN discoveries d ON d.candidate_id = c.id
                     LEFT JOIN evaluations e ON e.candidate_id = c.id
                     LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
+                    LEFT JOIN feedback_events f ON f.candidate_id = c.id
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
-                    WHERE e.id IS NULL AND l.id IS NULL AND LOWER(TRIM(c.title)) != 'id'
+                    WHERE e.id IS NULL AND l.id IS NULL AND f.id IS NULL AND LOWER(TRIM(c.title)) != 'id'
                           {recent_filter}
-                          {reported_filter}
                     GROUP BY c.id
                     ORDER BY recent_sets DESC, discovery_count DESC, last_discovered_at DESC,
                              c.updated_at DESC
@@ -337,38 +315,18 @@ class CandidatesRepository(BaseRepository):
         status: str,
         limit: int,
         recent_days: int | None = None,
-        suppress_reported_days: int | None = None,
+        decay_rate: float = 0.0,
     ) -> list[sqlite3.Row]:
         where = "e.id IS NULL"
         cutoff = _cutoff_iso(recent_days)
         recent_join_filter = "AND d.discovered_at >= ?" if cutoff else ""
 
-        reported_cutoff = _cutoff_iso(suppress_reported_days)
-        reported_filter = ""
-        if reported_cutoff:
-            reported_filter = """
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM report_snapshots rs,
-                         json_each(rs.payload_json, '$.rows') reported
-                    WHERE rs.report_type IN ('candidates', 'investigation-list')
-                      AND rs.generated_at >= ?
-                      AND (
-                          json_extract(reported.value, '$.canonical_key') = c.canonical_key
-                          OR (
-                              json_extract(reported.value, '$.canonical_key') IS NULL
-                              AND json_extract(reported.value, '$.artist') = c.artist
-                              AND json_extract(reported.value, '$.title') = c.title
-                          )
-                      )
-                )
-            """
-
         params_list: list[object] = []
         if cutoff:
             params_list.append(cutoff)
-        if reported_cutoff:
-            params_list.append(reported_cutoff)
+        
+        # Add decay_rate parameter to the ORDER BY clause
+        params_list.append(decay_rate)
         params_list.append(limit)
 
         if status == "approved":
@@ -397,9 +355,11 @@ class CandidatesRepository(BaseRepository):
                     LEFT JOIN evaluations e ON e.candidate_id = c.id
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
                     LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
-                    WHERE {where} {reported_filter} AND l.id IS NULL AND LOWER(TRIM(c.title)) != 'id'
+                    LEFT JOIN feedback_events f ON f.candidate_id = c.id
+                    WHERE {where} AND l.id IS NULL AND f.id IS NULL AND LOWER(TRIM(c.title)) != 'id'
                     GROUP BY c.id
-                    ORDER BY COALESCE(e.score, 0) DESC, sets DESC, discoveries DESC,
+                    ORDER BY (COALESCE(e.score, 0) - (julianday('now') - julianday(COALESCE(e.evaluated_at, 'now'))) * ?) DESC,
+                             sets DESC, discoveries DESC,
                              last_discovered_at DESC, c.updated_at DESC
                     LIMIT ?
                     """,
@@ -452,4 +412,3 @@ class CandidatesRepository(BaseRepository):
                     tuple(candidate_ids),
                 )
             )
-

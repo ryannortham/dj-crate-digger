@@ -2,29 +2,16 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from crate_digger.db.candidates import CandidatesRepository
 from crate_digger.db.entities import EntitiesRepository
+from crate_digger.db.feedback import FeedbackRepository
 from crate_digger.db.library import LibraryRepository
 from crate_digger.db.reports import ReportsRepository
 from crate_digger.db.schema import SCHEMA
 from crate_digger.db.tidal import TidalRepository
-from crate_digger.db.utils import _cutoff_iso, _normalised_score
-from crate_digger.models import CurationDecision, Discovery, LibraryTrack, RekordboxTrack
-from crate_digger.normalise import canonical_key, clean_token
-from crate_digger.scoring import calculate_artist_scores
-from crate_digger.track_utils import (
-    AffinityArtist,
-    compact_unique,
-    context_list_value,
-    is_unknown_track,
-    match_title_credits,
-    selector_from_tracklist_title,
-)
+from crate_digger.track_utils import selector_from_tracklist_title
 
 
 class Database:
@@ -35,6 +22,7 @@ class Database:
         self.reports = ReportsRepository(self)
         self.tidal = TidalRepository(self)
         self.entities = EntitiesRepository(self)
+        self.feedback = FeedbackRepository(self)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -260,4 +248,3 @@ class Database:
             params = (source,)
         with self.connect() as conn:
             return {row["source_url"] for row in conn.execute(sql, params)}
-

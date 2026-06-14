@@ -460,4 +460,3 @@ class LibraryRepository(BaseRepository):
                     (limit,),
                 )
             )
-

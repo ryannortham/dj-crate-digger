@@ -7,8 +7,9 @@ from typing import Any
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
-from crate_digger.config import LLMProviderConfig
+from crate_digger.config import LLMProviderConfig, RuleEngineConfig
 from crate_digger.curation.prompts import SYSTEM_PROMPT
+from crate_digger.curation.rules import RuleEngine
 from crate_digger.models import CandidatePayload, CurationDecision
 
 
@@ -29,11 +30,17 @@ class BatchCurationOutput(BaseModel):
 
 
 class OpenAICurator:
-    def __init__(self, config: LLMProviderConfig, run_context_json: str | None = None):
+    def __init__(
+        self,
+        config: LLMProviderConfig,
+        rule_config: RuleEngineConfig,
+        run_context_json: str | None = None,
+    ):
         api_key = os.environ.get(config.api_key_env)
         if not api_key:
             raise RuntimeError(f"Missing required environment variable: {config.api_key_env}")
         self.run_context_json = run_context_json
+        self.rule_engine = RuleEngine(rule_config)
         self.llm = ChatOpenAI(base_url=config.base_url, api_key=api_key, model=config.model)
         self.structured = self.llm.with_structured_output(CurationOutput)
         self.structured_batch = self.llm.with_structured_output(BatchCurationOutput)
@@ -44,6 +51,12 @@ class OpenAICurator:
 
         payloads = []
         for candidate in candidates:
+            math_score = self.rule_engine.calculate_score(
+                candidate,
+                candidate.producer_net_feedback,
+                candidate.selector_net_feedback,
+                candidate.track_net_feedback,
+            )
             payloads.append(
                 {
                     "candidate_id": candidate.candidate_id,
@@ -54,6 +67,7 @@ class OpenAICurator:
                     "tracklist_titles": candidate.tracklist_titles,
                     "matched_remixers": candidate.matched_remixers,
                     "artist_priority_score": candidate.artist_priority_score,
+                    "baseline_math_score": math_score,
                 }
             )
 
@@ -80,6 +94,12 @@ class OpenAICurator:
         return decisions
 
     def evaluate(self, candidate: CandidatePayload) -> CurationDecision:
+        math_score = self.rule_engine.calculate_score(
+            candidate,
+            candidate.producer_net_feedback,
+            candidate.selector_net_feedback,
+            candidate.track_net_feedback,
+        )
         payload: dict[str, Any] = {
             "artist": candidate.artist,
             "title": candidate.title,
@@ -91,6 +111,7 @@ class OpenAICurator:
             "matched_remixers": candidate.matched_remixers,
             "recent_contexts": candidate.recent_contexts,
             "artist_priority_score": candidate.artist_priority_score,
+            "baseline_math_score": math_score,
         }
         messages = [("system", SYSTEM_PROMPT)]
         if self.run_context_json:

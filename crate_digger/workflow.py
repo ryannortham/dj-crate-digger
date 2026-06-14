@@ -16,7 +16,6 @@ class DigOptions:
         self.extract_anchors = kwargs.get("extract_anchors", 10)
         self.extract_backfill = kwargs.get("extract_backfill", 5)
         self.sets_per_anchor = kwargs.get("sets_per_anchor", 1)
-        self.include_reported = kwargs.get("include_reported", False)
         self.no_save_reports = kwargs.get("no_save_reports", False)
         self.skip_tidal_lookup = kwargs.get("skip_tidal_lookup", False)
         self.force_tidal = kwargs.get("force_tidal", False)
@@ -105,7 +104,6 @@ class WorkflowRunner:
             options.candidate_preview,
             "table",
             False,
-            options.include_reported,
         )
         self.observer.on_table_output(
             candidate_rows,
@@ -144,7 +142,6 @@ class WorkflowRunner:
                 results = self.pipeline.curate(
                     dry_run=options.dry_run,
                     limit=actual_curate_limit,
-                    include_reported=options.include_reported,
                     progress=self.observer.on_curation_progress,
                 )
                 summary["curated"] = len(results)

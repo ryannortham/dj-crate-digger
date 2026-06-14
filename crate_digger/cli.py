@@ -58,7 +58,9 @@ def _pipeline(config_path: Path | None, dry_run: bool = False) -> Pipeline:
         )
         p = Pipeline(config, loader=loader)
         run_context_json = p.curation_context_json() if config.curation.use_run_context else None
-        curator = OpenAICurator(provider_config, run_context_json=run_context_json)
+        curator = OpenAICurator(
+            provider_config, rule_config=config.curation.rules, run_context_json=run_context_json
+        )
         p.curator = curator
         return p
 
@@ -355,14 +357,6 @@ def dig(
         1,
         help="Maximum new set pages to load per productive anchor artist.",
     ),
-    include_reported: bool = typer.Option(
-        False,
-        "--include-reported",
-        help=(
-            "Include pending tracks that were recently suppressed because they "
-            "appeared in saved candidate reports."
-        ),
-    ),
     no_run_context: bool = typer.Option(
         False,
         "--no-run-context",
@@ -446,7 +440,6 @@ def dig(
         extract_anchors=extract_anchors,
         extract_backfill=extract_backfill,
         sets_per_anchor=sets_per_anchor,
-        include_reported=include_reported,
         no_save_reports=no_save_reports,
         skip_tidal_lookup=skip_tidal_lookup,
         force_tidal=force_tidal,
@@ -867,7 +860,9 @@ def anchor_checks(
     """Show recent per-artist anchor search outcomes and cooldown history."""
     db = Database(load_config(config).database.path)
     db.init()
-    emit_rows(db.library.anchor_search_check_rows(source, limit), output_format, title="Anchor Checks")
+    emit_rows(
+        db.library.anchor_search_check_rows(source, limit), output_format, title="Anchor Checks"
+    )
 
 
 def _emit_curation_summary(results: list[Any]) -> None:
@@ -906,15 +901,14 @@ def _candidate_report(
     output_format: str,
     details: bool,
     save: bool,
-    include_reported: bool = False,
 ) -> None:
     cfg = load_config(config)
     db = Database(cfg.database.path)
     db.init()
-    rows = candidate_report_rows(db, cfg, status, limit, output_format, details, include_reported)
+    rows = candidate_report_rows(db, cfg, status, limit, output_format, details)
     if save:
         snapshot_rows = candidate_report_rows(
-            db, cfg, status, limit, "json", True, include_reported
+            db, cfg, status, limit, "json", True
         )
         report_id = db.reports.save_report_snapshot(
             "candidates",
@@ -925,7 +919,6 @@ def _candidate_report(
                 "limit": limit,
                 "details": details,
                 "window_days": cfg.curation.discovery_recent_days,
-                "include_reported": include_reported,
             },
             {"rows": snapshot_rows},
         )

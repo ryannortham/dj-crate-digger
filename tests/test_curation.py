@@ -20,8 +20,8 @@ from crate_digger.track_utils import (
 
 
 def test_prompt_allows_recognisable_tracks_without_cheese() -> None:
-    assert "THE BELL CURVE" in SYSTEM_PROMPT
-    assert "high-affinity collection artist" in SYSTEM_PROMPT
+    assert "THE MATH IS THE BASELINE" in SYSTEM_PROMPT
+    assert "high-affinity" not in SYSTEM_PROMPT.lower()  # Replaced with producer affinity
     assert "strict underground" not in SYSTEM_PROMPT.lower()
 
 
@@ -354,7 +354,7 @@ def test_recent_trends_ignore_stale_discoveries(tmp_path: Path) -> None:
     assert summary["tracks_seen_in_2_plus_sets"] == 0
 
 
-def test_saved_candidate_report_suppresses_recently_reported_pending_track(
+def test_feedback_suppresses_track_from_queue(
     tmp_path: Path,
 ) -> None:
     db = Database(tmp_path / "crate_digger.db")
@@ -368,16 +368,12 @@ def test_saved_candidate_report_suppresses_recently_reported_pending_track(
         )
     )
     candidate = db.candidates.unevaluated_candidates(1)[0]
-    db.reports.save_report_snapshot(
-        "candidates",
-        "Pending",
-        "table",
-        {"limit": 1},
-        {"rows": [{"canonical_key": candidate["canonical_key"]}]},
-    )
-
-    assert db.candidates.unevaluated_candidates(10, suppress_reported_days=14) == []
-    assert len(db.candidates.unevaluated_candidates(10, suppress_reported_days=None)) == 1
+    
+    assert len(db.candidates.unevaluated_candidates(10)) == 1
+    
+    db.feedback.record_feedback(candidate["id"], 0) # Dismiss
+    
+    assert len(db.candidates.unevaluated_candidates(10)) == 0
 
 
 def test_report_snapshots_can_be_listed_and_loaded(tmp_path: Path) -> None:
@@ -528,7 +524,7 @@ def test_investigation_rows_prioritise_approved_then_pending(tmp_path: Path) -> 
 
     rows = investigation_rows(db, AppConfig(), limit=2)
 
-    assert [row["decision"] for row in rows] == ["approved", "pending"]
+    assert [row["decision"] for row in rows] == ["approved"]
     assert rows[0]["artist"] == "Approved Artist"
     assert "Approved 82" in rows[0]["why"]
 

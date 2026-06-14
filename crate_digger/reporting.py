@@ -77,30 +77,20 @@ def investigation_rows(
     db: Database, cfg: Any, limit: int, details: bool = False
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
+    decay_rate = getattr(cfg.reports, "queue_decay_points_per_day", 2.0)
     approved_rows = db.candidates.candidate_report_rows(
         "approved",
         limit,
         recent_days=cfg.curation.discovery_recent_days,
-        suppress_reported_days=cfg.reports.suppress_recently_reported_days,
+        decay_rate=decay_rate,
     )
-    for row in approved_rows:
+    for index, row in enumerate(approved_rows, start=1):
         signal = db.candidates.candidate_signal(
             row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
         )
-        rows.append(investigation_row(row, signal, "approved", details))
-    if len(rows) < limit:
-        pending_rows = db.candidates.unevaluated_candidates(
-            limit - len(rows),
-            recent_days=cfg.curation.discovery_recent_days,
-            suppress_reported_days=cfg.reports.suppress_recently_reported_days,
-        )
-        for row in pending_rows:
-            signal = db.candidates.candidate_signal(
-                row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
-            )
-            rows.append(investigation_row(row, signal, "pending", details))
-    for index, row in enumerate(rows[:limit], start=1):
-        row["rank"] = index
+        investigation = investigation_row(row, signal, "approved", details)
+        investigation["rank"] = index
+        rows.append(investigation)
     return rows[:limit]
 
 
@@ -111,20 +101,19 @@ def candidate_report_rows(
     limit: int,
     output_format: str,
     details: bool,
-    include_reported: bool = False,
 ) -> list[dict[str, Any]]:
     import typer
 
+    decay_rate = getattr(cfg.reports, "queue_decay_points_per_day", 2.0)
     try:
         source_rows = (
-            db.candidates.candidate_report_rows(status, limit, recent_days=cfg.curation.discovery_recent_days)
+            db.candidates.candidate_report_rows(
+                status, limit, recent_days=cfg.curation.discovery_recent_days, decay_rate=decay_rate
+            )
             if status != "pending"
             else db.candidates.unevaluated_candidates(
                 limit,
                 recent_days=cfg.curation.discovery_recent_days,
-                suppress_reported_days=(
-                    None if include_reported else cfg.reports.suppress_recently_reported_days
-                ),
             )
         )
     except ValueError as error:
@@ -175,6 +164,7 @@ def candidate_report_rows(
             }
         rows.append(detail_row)
     return rows
+
 
 def report_caption(cfg: Any) -> str:
     return f"Window: last {cfg.curation.discovery_recent_days} discovery days"

@@ -26,7 +26,6 @@ class DigRequest(BaseModel):
     extract_anchors: int = 10
     extract_backfill: int = 5
     sets_per_anchor: int = 1
-    include_reported: bool = False
     no_save_reports: bool = False
     skip_tidal_lookup: bool = False
     force_tidal: bool = False
@@ -48,36 +47,65 @@ class AsyncQueueObserver(WorkflowObserver):
     def on_success(self, message: str) -> None:
         self._push({"type": "success", "message": message})
 
-    def on_table_output(self, rows: list[dict[str, Any]], title: str, subtitle: str | None = None) -> None:
+    def on_table_output(
+        self, rows: list[dict[str, Any]], title: str, subtitle: str | None = None
+    ) -> None:
         self._push({"type": "table_output", "rows": rows, "title": title, "subtitle": subtitle})
 
-    def on_extract_progress(self, current: int, total: int, prefix: str, artist: str, status: str) -> None:
-        self._push({"type": "extract_progress", "current": current, "total": total, "prefix": prefix, "artist": artist, "status": status})
+    def on_extract_progress(
+        self, current: int, total: int, prefix: str, artist: str, status: str
+    ) -> None:
+        self._push(
+            {
+                "type": "extract_progress",
+                "current": current,
+                "total": total,
+                "prefix": prefix,
+                "artist": artist,
+                "status": status,
+            }
+        )
 
     def on_extract_summary(self, extracted: int, stats: Any) -> None:
         self._push({"type": "extract_summary", "extracted": extracted, "stats": stats.__dict__})
 
-    def on_curation_progress(self, current: int, total: int, prefix: str, candidate: str, decision: Any) -> None:
-        self._push({
-            "type": "curation_progress",
-            "current": current,
-            "total": total,
-            "prefix": prefix,
-            "candidate": candidate,
-            "decision": {
-                "approved": decision.approved,
-                "score": decision.score,
-                "reason": decision.reason,
-                "tags": decision.tags,
-                "risk_flags": decision.risk_flags
+    def on_curation_progress(
+        self, current: int, total: int, prefix: str, candidate: str, decision: Any
+    ) -> None:
+        self._push(
+            {
+                "type": "curation_progress",
+                "current": current,
+                "total": total,
+                "prefix": prefix,
+                "candidate": candidate,
+                "decision": {
+                    "approved": decision.approved,
+                    "score": decision.score,
+                    "reason": decision.reason,
+                    "tags": decision.tags,
+                    "risk_flags": decision.risk_flags,
+                },
             }
-        })
+        )
 
     def on_curation_summary(self, results: dict[int, Any]) -> None:
         self._push({"type": "curation_summary", "count": len(results)})
 
-    def on_tidal_lookup_progress(self, current: int, total: int, prefix: str, candidate: str, url: str | None, status: str) -> None:
-        self._push({"type": "tidal_lookup_progress", "current": current, "total": total, "prefix": prefix, "candidate": candidate, "url": url, "status": status})
+    def on_tidal_lookup_progress(
+        self, current: int, total: int, prefix: str, candidate: str, url: str | None, status: str
+    ) -> None:
+        self._push(
+            {
+                "type": "tidal_lookup_progress",
+                "current": current,
+                "total": total,
+                "prefix": prefix,
+                "candidate": candidate,
+                "url": url,
+                "status": status,
+            }
+        )
 
     def on_report_snapshot(self, snapshot: dict[str, Any]) -> None:
         self._push({"type": "report_snapshot", "snapshot": snapshot})
@@ -91,6 +119,18 @@ class DigManager:
 
 
 dig_manager = DigManager()
+
+
+@app.post("/api/v1/candidates/{candidate_id}/feedback")
+async def add_feedback(candidate_id: int, request: dict[str, Any]):
+    config = get_config()
+    db = Database(config.database.path)
+    direction = request.get("direction", 1)
+    if direction not in (1, 0, -1):
+        raise HTTPException(status_code=400, detail="Direction must be 1, 0, or -1")
+    db.init()
+    db.feedback.record_feedback(candidate_id, direction)
+    return {"status": "ok", "candidate_id": candidate_id, "direction": direction}
 
 
 @app.post("/api/v1/dig")
@@ -110,10 +150,10 @@ async def start_dig(request: DigRequest) -> dict[str, Any]:
             pipeline = _pipeline(config)
             observer = AsyncQueueObserver(dig_manager.queue, loop)
             runner = WorkflowRunner(config, pipeline, observer)
-            
+
             options = DigOptions(**request.model_dump())
             summary = runner.run_dig(options)
-            
+
             observer._push({"type": "complete", "summary": summary})
         except Exception as e:
             if observer:
@@ -139,7 +179,7 @@ async def dig_stream():
         if dig_manager.queue is None:
             yield {"event": "error", "data": json.dumps({"message": "No dig running"})}
             return
-            
+
         while True:
             event = await dig_manager.queue.get()
             yield {"event": event["type"], "data": json.dumps(event)}
@@ -171,4 +211,3 @@ async def get_report(report_id: int):
     if not snapshot:
         raise HTTPException(status_code=404, detail="Report not found")
     return snapshot
-

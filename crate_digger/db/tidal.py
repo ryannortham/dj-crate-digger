@@ -11,7 +11,9 @@ if TYPE_CHECKING:
 class TidalRepository(BaseRepository):
     def tidal_lookup_rows(self, candidate_ids: list[int]) -> list[sqlite3.Row]:
         return [
-            row for row in self.db.candidates.candidate_rows_by_ids(candidate_ids) if not row["tidal_track_id"]
+            row
+            for row in self.db.candidates.candidate_rows_by_ids(candidate_ids)
+            if not row["tidal_track_id"]
         ]
 
     def delete_tidal_match(self, candidate_id: int) -> None:
@@ -119,4 +121,3 @@ class TidalRepository(BaseRepository):
                     """
                 )
             )
-

@@ -103,8 +103,19 @@ class FallbackWeightsConfig(BaseModel):
     affinity: float = 30.0
 
 
+class RuleEngineConfig(BaseModel):
+    producer_weight: float = 40.0
+    selector_weight: float = 40.0
+    set_count_weight: float = 20.0
+    sweet_spot_min_sets: int = 2
+    sweet_spot_max_sets: int = 4
+    overexposed_threshold: int = 5
+    max_nudge_percent: float = 0.25
+    nudge_step_percent: float = 0.05
+
+
 class CurationConfig(BaseModel):
-    provider: str = "bifrost"
+    provider: str = "rules_llm"
     max_candidates_per_run: int = 100
     batch_chunk_size: int = 20
     fuzzy_threshold: int = 92
@@ -119,11 +130,12 @@ class CurationConfig(BaseModel):
     discovery_recent_days: int = 120
     candidate_recent_days: int = 90
     examples_recent_days: int = 180
+    rules: RuleEngineConfig = Field(default_factory=RuleEngineConfig)
     fallback_weights: FallbackWeightsConfig = Field(default_factory=FallbackWeightsConfig)
 
 
 class ReportsConfig(BaseModel):
-    suppress_recently_reported_days: int = 14
+    queue_decay_points_per_day: float = 2.0
     investigation_limit: int = 50
 
 

@@ -219,7 +219,6 @@ class Pipeline:
         dry_run: bool = False,
         limit: int | None = None,
         recurate_rejected: bool = False,
-        include_reported: bool = False,
         curator: object | None = None,
         progress: Callable[[int, int, str, str], None] | None = None,
     ) -> list[CurationResult]:
@@ -234,11 +233,6 @@ class Pipeline:
             else self.db.candidates.unevaluated_candidates(
                 batch_limit,
                 recent_days=self.config.curation.candidate_recent_days,
-                suppress_reported_days=(
-                    None
-                    if include_reported
-                    else self.config.reports.suppress_recently_reported_days
-                ),
             )
         )
         results: list[CurationResult] = []
@@ -257,11 +251,47 @@ class Pipeline:
             signal = self.db.candidates.candidate_signal(
                 row["id"], row["title"], recent_days=self.config.curation.discovery_recent_days
             )
+
+            # Fetch feedback
+            cand_id = row["id"]
+            track_fb = self.db.feedback.get_candidate_feedback(cand_id)
+
+            # Producer net feedback
+            # Aggregate across all entities linked as 'primary' or 'remixer'
+            with self.db.connect() as conn:
+                prod_row = conn.execute(
+                    """
+                    SELECT SUM(f.direction) as net 
+                    FROM feedback_events f
+                    JOIN candidate_artists ca ON f.candidate_id = ca.candidate_id
+                    JOIN candidate_artists my_ca ON ca.entity_id = my_ca.entity_id
+                    WHERE my_ca.candidate_id = ?
+                    """,
+                    (cand_id,),
+                ).fetchone()
+                producer_fb = prod_row["net"] if prod_row and prod_row["net"] is not None else 0
+
+                sel_row = conn.execute(
+                    """
+                    SELECT SUM(f.direction) as net 
+                    FROM feedback_events f
+                    JOIN discoveries d ON f.candidate_id = d.candidate_id
+                    JOIN discovery_selectors ds ON d.id = ds.discovery_id
+                    
+                    JOIN discoveries my_d ON my_d.candidate_id = ?
+                    JOIN discovery_selectors my_ds ON my_d.id = my_ds.discovery_id
+                    WHERE ds.entity_id = my_ds.entity_id
+                    """,
+                    (cand_id,),
+                ).fetchone()
+                selector_fb = sel_row["net"] if sel_row and sel_row["net"] is not None else 0
+
             payloads.append(
                 CandidatePayload.from_db_row(
                     row,
                     signal,
                     self.db.library.get_artist_priority(row["artist"]),
+                    feedback={"track": track_fb, "producer": producer_fb, "selector": selector_fb},
                 )
             )
 

@@ -213,6 +213,19 @@ class ReportsRepository(BaseRepository):
                     "matched_remixers": signal["matched_remixers"],
                 }
             )
+
+        recent_obsessions = []
+        for cand_id in self.db.feedback.recent_feedback_candidates(10, direction=1):
+            cand_rows = self.db.candidates.candidate_rows_by_ids([cand_id])
+            if cand_rows:
+                recent_obsessions.append(f"{cand_rows[0]['artist']} - {cand_rows[0]['title']}")
+
+        recent_vetoes = []
+        for cand_id in self.db.feedback.recent_feedback_candidates(10, direction=-1):
+            cand_rows = self.db.candidates.candidate_rows_by_ids([cand_id])
+            if cand_rows:
+                recent_vetoes.append(f"{cand_rows[0]['artist']} - {cand_rows[0]['title']}")
+
         return {
             "source_summary": self.source_summary(recent_days=discovery_recent_days),
             "windowing": {
@@ -220,6 +233,8 @@ class ReportsRepository(BaseRepository):
                 "examples_recent_days": examples_recent_days,
                 "collection_profile": "recent rekordbox window with a small lifetime prior",
             },
+            "recent_obsessions": recent_obsessions,
+            "recent_vetoes": recent_vetoes,
             "top_selectors": self.top_selector_rows(
                 top_selectors, recent_days=discovery_recent_days
             ),
@@ -258,4 +273,3 @@ class ReportsRepository(BaseRepository):
             "score": row["score"],
             "reason": row["reason"],
         }
-

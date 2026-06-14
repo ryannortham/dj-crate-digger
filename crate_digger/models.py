@@ -60,25 +60,44 @@ class CandidatePayload(BaseModel):
     candidate_id: int
     artist: str
     title: str
+    discovery_count: int = 0
     set_count: int = 0
     selectors: list[str] = Field(default_factory=list)
     tracklist_titles: list[str] = Field(default_factory=list)
+    genres: list[str] = Field(default_factory=list)
     matched_remixers: list[dict[str, Any]] = Field(default_factory=list)
+    recent_contexts: list[dict[str, Any]] = Field(default_factory=list)
     artist_priority_score: float = 0.0
+
+    # Feedback data
+    track_net_feedback: int = 0
+    producer_net_feedback: int = 0
+    selector_net_feedback: int = 0
 
     @classmethod
     def from_db_row(
-        cls, row: dict[str, Any], signal: dict[str, Any], artist_priority: float
+        cls,
+        row: dict[str, Any],
+        signal: dict[str, Any],
+        artist_priority: float,
+        feedback: dict[str, int] | None = None,
     ) -> CandidatePayload:
+        feedback = feedback or {}
         return cls(
             candidate_id=row["id"],
             artist=row["artist"],
             title=row["title"],
             set_count=int(signal["set_count"]),
-            selectors=list(signal["selectors"]),
-            tracklist_titles=list(signal["tracklist_titles"]),
-            matched_remixers=list(signal["matched_remixers"]),
+            selectors=signal["selectors"],
+            tracklist_titles=signal["tracklist_titles"],
+            matched_remixers=signal["matched_remixers"],
             artist_priority_score=artist_priority,
+            track_net_feedback=feedback.get("track", 0),
+            producer_net_feedback=feedback.get("producer", 0),
+            selector_net_feedback=feedback.get("selector", 0),
+            discovery_count=row["discovery_count"],
+            genres=signal["genres"],
+            recent_contexts=signal.get("recent_contexts", []),
         )
 
 
