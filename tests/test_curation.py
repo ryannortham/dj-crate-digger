@@ -9,7 +9,7 @@ from crate_digger.track_utils import (
     match_title_credits,
     selector_from_tracklist_title,
 )
-from crate_digger.cli import _investigation_rows
+from crate_digger.reporting import investigation_rows
 from crate_digger.config import AppConfig
 from crate_digger.curation.bifrost import curation_error_decision
 from crate_digger.curation.prompts import SYSTEM_PROMPT
@@ -526,7 +526,7 @@ def test_investigation_rows_prioritise_approved_then_pending(tmp_path: Path) -> 
         )
     )
 
-    rows = _investigation_rows(db, AppConfig(), limit=2)
+    rows = investigation_rows(db, AppConfig(), limit=2)
 
     assert [row["decision"] for row in rows] == ["approved", "pending"]
     assert rows[0]["artist"] == "Approved Artist"
@@ -565,7 +565,7 @@ def test_investigation_rows_include_tidal_url(tmp_path: Path) -> None:
         97,
     )
 
-    rows = _investigation_rows(db, AppConfig(), limit=1, details=True)
+    rows = investigation_rows(db, AppConfig(), limit=1, details=True)
 
     assert rows[0]["tidal_url"] == "https://tidal.com/browse/track/12345"
     assert rows[0]["tidal_match"] == "Tidal Artist - Tidal Track"
@@ -761,7 +761,7 @@ def test_demand_driven_curation_can_skip_when_report_is_full(tmp_path: Path) -> 
         ),
     )
 
-    rows = _investigation_rows(db, AppConfig(), limit=1)
+    rows = investigation_rows(db, AppConfig(), limit=1)
     remaining_slots = max(0, 1 - len(rows))
 
     assert remaining_slots == 0

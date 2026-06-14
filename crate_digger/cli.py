@@ -11,6 +11,7 @@ import typer
 from crate_digger.config import load_config
 from crate_digger.db import Database
 from crate_digger.enums import OutputFormatEnum, TrackSortEnum
+from crate_digger.reporting import investigation_rows, candidate_report_rows
 from crate_digger.html_reporter import generate_report, open_report
 from crate_digger.loaders.tidal import TidalLoader
 from crate_digger.extractors.tracklists_1001 import OneThousandOneTracklistsExtractor
@@ -414,172 +415,37 @@ def dig(
         cfg.tracklists_1001.pause_for_captcha = False
     if ignore_anchor_cooldown:
         cfg.tracklists_1001.respect_anchor_cooldown = False
-    pipeline = Pipeline(cfg)
-    db = Database(cfg.database.path)
-    summary: dict[str, int] = {}
-
-    print_line("[bold]DJ Crate Digger[/bold]")
-
-    emit_section(1, "Scanning library")
-    scanned = pipeline.scan_library()
-    summary["scanned"] = scanned
-    emit_success(f"Scanned {scanned} local tracks")
-
-    emit_section(2, "Importing rekordbox")
-    imported = pipeline.import_rekordbox()
-    summary["rekordbox_imported"] = imported
-    emit_success(f"Imported {imported} rekordbox tracks")
-
-    emit_section(3, "Extracting 1001tracklists")
-    if skip_extract:
-        summary["extracted"] = 0
-        emit_success("Skipped extraction")
-    else:
-        emit_success("Browser: headed")
-        emit_success(
-            f"Productive anchors: {extract_anchors}; backfill: {extract_backfill}; "
-            f"max searched artists: {extract_anchors + extract_backfill}; "
-            f"sets per anchor: {sets_per_anchor}"
-        )
-        if cfg.tracklists_1001.respect_anchor_cooldown:
-            emit_success(
-                "Anchor cooldown: enabled "
-                f"(empty {cfg.tracklists_1001.anchor_cooldown_empty_hours}h, "
-                f"productive {cfg.tracklists_1001.anchor_cooldown_productive_hours}h)"
-            )
-        extracted, extract_stats = pipeline.extract_1001tracklists_with_stats(
-            progress=_extract_progress
-        )
-        summary["extracted"] = extracted
-        _emit_extract_summary(extracted, extract_stats)
-
-    emit_section(4, "Pruning unknown IDs")
-    db.init()
-    pruned = db.prune_unknown_candidates()
-    summary["pruned_unknowns"] = pruned
-    emit_success(f"Pruned {pruned} unknown candidates")
-
-    emit_section(5, "Source summary")
-    source_rows = [
-        {"metric": key, "value": value}
-        for key, value in db.source_summary(recent_days=cfg.curation.discovery_recent_days).items()
-    ]
-    source_rows.insert(0, {"metric": "window_days", "value": cfg.curation.discovery_recent_days})
-    emit_rows(source_rows, "table", title="Source Summary", caption=_report_caption(cfg))
-
-    emit_section(6, "Candidate preview")
-    candidate_rows = _candidate_report_rows(
-        db,
-        cfg,
-        "pending",
-        candidate_preview,
-        "table",
-        False,
-        include_reported,
+        
+    pipeline = _pipeline(config, dry_run)
+    observer = CliWorkflowObserver()
+    runner = WorkflowRunner(cfg, pipeline, observer)
+    
+    options = DigOptions(
+        dry_run=dry_run,
+        skip_extract=skip_extract,
+        skip_curate=skip_curate,
+        curate_limit=curate_limit,
+        candidate_preview=candidate_preview,
+        report_limit=report_limit,
+        extract_anchors=extract_anchors,
+        extract_backfill=extract_backfill,
+        sets_per_anchor=sets_per_anchor,
+        include_reported=include_reported,
+        no_save_reports=no_save_reports,
+        skip_tidal_lookup=skip_tidal_lookup,
+        force_tidal=force_tidal,
+        no_html=no_html
     )
-    emit_rows(candidate_rows, "table", title="Pending", caption=_report_caption(cfg))
-
-    emit_section(7, "Curating")
-    if skip_curate:
-        summary["curated"] = 0
-        emit_success("Skipped curation")
-    else:
-        # Resolve the effective report limit, falling back to config if not explicitly provided
-        effective_report_limit = (
-            report_limit if report_limit is not None else cfg.reports.investigation_limit
-        )
-        existing_investigation_rows = _investigation_rows(db, cfg, effective_report_limit)
-        approved_count = sum(
-            1 for row in existing_investigation_rows if row.get("decision") == "approved"
-        )
-
-        if approved_count >= effective_report_limit:
-            summary["curated"] = 0
-            emit_success(
-                f"Already have {approved_count} approved tracks for report limit "
-                f"{effective_report_limit}; skipped curation"
-            )
-        else:
-            actual_curate_limit = curate_limit or cfg.curation.max_candidates_per_run
-            emit_success(
-                f"Existing approved tracks: {approved_count}; "
-                f"curating up to {actual_curate_limit} candidates"
-            )
-            results = pipeline.curate(
-                dry_run=dry_run,
-                limit=actual_curate_limit,
-                include_reported=include_reported,
-                progress=_curation_progress,
-            )
-            summary["curated"] = len(results)
-            _emit_curation_summary(results)
-
-    emit_section(8, "Looking up Tidal URLs")
-    investigation_rows = _investigation_rows(db, cfg, effective_report_limit, details=True)
-    tidal_matches = 0
-    if skip_tidal_lookup or not cfg.tidal.lookup_during_dig:
-        emit_success("Skipped Tidal lookup")
-    else:
-        candidate_ids = [int(row["candidate_id"]) for row in investigation_rows]
-        try:
-            tidal_matches = TidalLoader(cfg.tidal, db).lookup_candidates(
-                candidate_ids,
-                progress=_tidal_lookup_progress,
-                force=force_tidal,
-            )
-            emit_success(f"Matched {tidal_matches} Tidal URLs")
-            investigation_rows = _investigation_rows(db, cfg, effective_report_limit, details=True)
-        except Exception as error:
-            if not cfg.tidal.continue_on_error:
-                raise
-            emit_success(f"Skipped Tidal lookup: {error}")
-    summary["tidal_matched"] = tidal_matches
-
-    emit_section(9, "Saving reports")
-    summary["report_tracks"] = len(investigation_rows)
-    investigation_report_id: int | None = None
-    if no_save_reports:
-        emit_success("Skipped report snapshots")
-        investigation_snapshot = {
-            "id": None,
-            "report_type": "investigation-list",
-            "title": "Tracks To Investigate",
-            "output_format": "table",
-            "parameters": {
-                "limit": effective_report_limit,
-                "window_days": cfg.curation.discovery_recent_days,
-            },
-            "payload": {"rows": investigation_rows},
-            "generated_at": "not saved",
-        }
-    else:
-        investigation_report_id = db.save_report_snapshot(
-            "investigation-list",
-            "Tracks To Investigate",
-            "table",
-            {"limit": effective_report_limit, "window_days": cfg.curation.discovery_recent_days},
-            {"rows": investigation_rows},
-        )
-        investigation_snapshot = db.report_snapshot(investigation_report_id)
-        emit_success(f"Saved investigation report {investigation_report_id}")
-        print_line(f"   View later: crate-digger report-view {investigation_report_id} --details")
-
-    emit_section(10, "Tracks to investigate")
-    if investigation_snapshot:
-        _render_report_snapshot(investigation_snapshot, "table", details=True)
-        if not no_html:
-            report_path = generate_report(investigation_rows, db=db)
-            emit_success(f"Generated HTML report: {report_path}")
-            open_report(report_path)
-
+    
+    print_line("[bold]DJ Crate Digger[/bold]")
+    summary = runner.run_dig(options)
+    
     emit_section(11, "Done")
     emit_rows(
         [{"metric": key, "value": value} for key, value in summary.items()],
         "table",
         title="Run Summary",
     )
-
-
 @app.command("tidal-auth")
 def tidal_auth(config: Path | None = None) -> None:
     """Authenticate with Tidal and save a reusable local session file."""
@@ -634,7 +500,7 @@ def lookup_tidal(
     cfg = load_config(config)
     db = Database(cfg.database.path)
     db.init()
-    rows = _investigation_rows(db, cfg, limit, details=True)
+    rows = investigation_rows(db, cfg, limit, details=True)
     candidate_ids = [int(row["candidate_id"]) for row in rows]
     count = TidalLoader(cfg.tidal, db).lookup_candidates(
         candidate_ids,
@@ -1027,9 +893,9 @@ def _candidate_report(
     cfg = load_config(config)
     db = Database(cfg.database.path)
     db.init()
-    rows = _candidate_report_rows(db, cfg, status, limit, output_format, details, include_reported)
+    rows = candidate_report_rows(db, cfg, status, limit, output_format, details, include_reported)
     if save:
-        snapshot_rows = _candidate_report_rows(
+        snapshot_rows = candidate_report_rows(
             db, cfg, status, limit, "json", True, include_reported
         )
         report_id = db.save_report_snapshot(
@@ -1052,7 +918,7 @@ def _candidate_report(
     emit_rows(rows, output_format, title=status.title(), caption=_report_caption(cfg))
 
 
-def _investigation_rows(
+def investigation_rows(
     db: Database, cfg: Any, limit: int, details: bool = False
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
@@ -1128,20 +994,9 @@ def _investigation_row(
     return output
 
 
-def _investigation_why(score: Any, sets: int, selectors: str, affinity: str, reason: str) -> str:
-    parts: list[str] = []
-    if score is not None:
-        parts.append(f"Approved {score}")
-    if sets:
-        parts.append(f"{sets} sets")
-    if affinity:
-        parts.append(f"affinity: {affinity}")
-    if selectors:
-        parts.append(f"selectors: {selectors}")
-    return "; ".join(parts)
 
 
-def _candidate_report_rows(
+def candidate_report_rows(
     db: Database,
     cfg: Any,
     status: str,
@@ -1212,11 +1067,6 @@ def _candidate_report_rows(
     return rows
 
 
-def _row_value(row: Any, key: str) -> Any:
-    try:
-        return row[key]
-    except (IndexError, KeyError):
-        return None
 
 
 def _trend_report(
