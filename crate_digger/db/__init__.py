@@ -8,6 +8,10 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 
+from crate_digger.models import CurationDecision, Discovery, LibraryTrack, RekordboxTrack
+from crate_digger.normalise import canonical_key
+from crate_digger.rekordbox import canonical_rekordbox_artist, split_rekordbox_artists
+from crate_digger.scoring import calculate_artist_scores
 from crate_digger.track_utils import (
     AffinityArtist,
     compact_unique,
@@ -16,10 +20,6 @@ from crate_digger.track_utils import (
     match_title_credits,
     selector_from_tracklist_title,
 )
-from crate_digger.scoring import calculate_artist_scores
-from crate_digger.models import CurationDecision, Discovery, LibraryTrack, RekordboxTrack
-from crate_digger.normalise import canonical_key
-from crate_digger.rekordbox import canonical_rekordbox_artist, split_rekordbox_artists
 
 
 def _normalised_score(value: int | float, cap: int | float) -> float:
@@ -337,8 +337,8 @@ class Database:
         has_entities = conn.execute("SELECT 1 FROM entities LIMIT 1").fetchone()
         has_candidates = conn.execute("SELECT 1 FROM candidate_tracks LIMIT 1").fetchone()
         if has_candidates and not has_entities:
-            from crate_digger.track_utils import extract_title_credits
             from crate_digger.normalise import ARTIST_SPLIT_RE
+            from crate_digger.track_utils import extract_title_credits
 
             candidates = conn.execute("SELECT id, artist, title FROM candidate_tracks").fetchall()
             for cand in candidates:
@@ -810,9 +810,7 @@ class Database:
             key=lambda track: (track.date_added or "", track.year or 0, track.artist, track.title),
             reverse=True,
         )[:recent_track_window]
-        recent_track_ids = {id(track) for track in recent_tracks}
         recent_artists: set[str] = set()
-        newest_recent_date = recent_tracks[0].date_added if recent_tracks else None
         for track in recent_tracks:
             for artist in split_rekordbox_artists(track.artist):
                 canonical_artist = canonical_rekordbox_artist(artist)
@@ -915,7 +913,7 @@ class Database:
 
     def rekordbox_track_rows(self, sort: str, limit: int) -> list[sqlite3.Row]:
         from crate_digger.enums import TrackSortEnum
-        
+
         order_by = {
             TrackSortEnum.DATE_ADDED.value: "date_added DESC, year DESC, artist, title",
             TrackSortEnum.YEAR.value: "year DESC, date_added DESC, artist, title",
@@ -1027,8 +1025,8 @@ class Database:
             candidate_id = row["id"]
 
             # Extract and save artist entities
-            from crate_digger.track_utils import extract_title_credits
             from crate_digger.normalise import ARTIST_SPLIT_RE, split_artist_presentation
+            from crate_digger.track_utils import extract_title_credits
 
             # Use original artist presentation string for splitting
             primary_artist, project_name = split_artist_presentation(discovery.artist)

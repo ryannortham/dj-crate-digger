@@ -9,14 +9,10 @@ from typing import Any
 import typer
 
 from crate_digger.config import load_config
+from crate_digger.curation.bifrost import DryRunCurator, OpenAICurator
 from crate_digger.db import Database
-from crate_digger.enums import OutputFormatEnum, TrackSortEnum
-from crate_digger.reporting import investigation_rows, candidate_report_rows
-from crate_digger.html_reporter import generate_report, open_report
+from crate_digger.events import WorkflowObserver
 from crate_digger.loaders.tidal import TidalLoader
-from crate_digger.extractors.tracklists_1001 import OneThousandOneTracklistsExtractor
-from crate_digger.curation.bifrost import OpenAICurator, DryRunCurator, HeuristicCurator
-
 from crate_digger.pipeline import Pipeline
 from crate_digger.presentation import (
     emit_cards,
@@ -27,6 +23,8 @@ from crate_digger.presentation import (
     emit_success,
     print_line,
 )
+from crate_digger.reporting import candidate_report_rows, investigation_rows, report_caption
+from crate_digger.workflow import DigOptions, WorkflowRunner
 
 # Suppress DeprecationWarning from tidalapi
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="tidalapi")
@@ -51,30 +49,19 @@ def _pipeline(config_path: Path | None, dry_run: bool = False) -> Pipeline:
     config = load_config(config_path)
     db = Database(config.database.path)
     loader = TidalLoader(config.tidal, db)
-    
-    run_context_json = None
-    if config.curation.use_run_context:
-        # We need db for run context, but it's simpler to let Pipeline handle context or pass it
-        pass
-        
+
     if dry_run:
         curator = DryRunCurator()
     else:
         provider_config = (
-            config.google_ai
-            if config.curation.provider == "google_ai"
-            else config.bifrost
+            config.google_ai if config.curation.provider == "google_ai" else config.bifrost
         )
-        # Context is loaded dynamically in pipeline, so we pass None here and let pipeline update it? 
-        # Actually OpenAICurator takes it in init, so we must load it.
-        from crate_digger.pipeline import Pipeline
-        # Workaround: just instantiate pipeline, get context, then set curator
         p = Pipeline(config, loader=loader)
         run_context_json = p.curation_context_json() if config.curation.use_run_context else None
         curator = OpenAICurator(provider_config, run_context_json=run_context_json)
         p.curator = curator
         return p
-        
+
     return Pipeline(config, loader=loader, curator=curator)
 
 
@@ -298,6 +285,35 @@ def recurate(
     _emit_curation_summary(results)
 
 
+class CliWorkflowObserver(WorkflowObserver):
+    def on_section_start(self, index: int, title: str) -> None:
+        emit_section(index, title)
+
+    def on_success(self, message: str) -> None:
+        emit_success(message)
+
+    def on_extract_summary(self, extracted: int, stats: Any) -> None:
+        _emit_extract_summary(extracted, stats)
+
+    def on_table_output(self, rows: list[dict[str, Any]], title: str, caption: str) -> None:
+        emit_rows(rows, "table", title=title, caption=caption)
+
+    def on_curation_summary(self, results: list[Any]) -> None:
+        _emit_curation_summary(results)
+
+    def on_report_snapshot(self, snapshot: dict[str, Any]) -> None:
+        _render_report_snapshot(snapshot, "table", details=True)
+
+    def on_curation_progress(self, index: int, total: int, status: str, message: str) -> None:
+        _curation_progress(index, total, status, message)
+
+    def on_tidal_lookup_progress(self, event: str, payload: dict[str, Any]) -> None:
+        _tidal_lookup_progress(event, payload)
+
+    def on_extract_progress(self, event: str, payload: dict[str, Any]) -> None:
+        _extract_progress(event, payload)
+
+
 @app.command("dig")
 def dig(
     config: Path | None = None,
@@ -415,11 +431,11 @@ def dig(
         cfg.tracklists_1001.pause_for_captcha = False
     if ignore_anchor_cooldown:
         cfg.tracklists_1001.respect_anchor_cooldown = False
-        
+
     pipeline = _pipeline(config, dry_run)
     observer = CliWorkflowObserver()
     runner = WorkflowRunner(cfg, pipeline, observer)
-    
+
     options = DigOptions(
         dry_run=dry_run,
         skip_extract=skip_extract,
@@ -434,18 +450,20 @@ def dig(
         no_save_reports=no_save_reports,
         skip_tidal_lookup=skip_tidal_lookup,
         force_tidal=force_tidal,
-        no_html=no_html
+        no_html=no_html,
     )
-    
+
     print_line("[bold]DJ Crate Digger[/bold]")
     summary = runner.run_dig(options)
-    
+
     emit_section(11, "Done")
     emit_rows(
         [{"metric": key, "value": value} for key, value in summary.items()],
         "table",
         title="Run Summary",
     )
+
+
 @app.command("tidal-auth")
 def tidal_auth(config: Path | None = None) -> None:
     """Authenticate with Tidal and save a reusable local session file."""
@@ -915,456 +933,4 @@ def _candidate_report(
     if output_format == "table" and details:
         emit_cards(rows, label=status)
         return
-    emit_rows(rows, output_format, title=status.title(), caption=_report_caption(cfg))
-
-
-def investigation_rows(
-    db: Database, cfg: Any, limit: int, details: bool = False
-) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    approved_rows = db.candidate_report_rows(
-        "approved",
-        limit,
-        recent_days=cfg.curation.discovery_recent_days,
-        suppress_reported_days=cfg.reports.suppress_recently_reported_days,
-    )
-    for row in approved_rows:
-        signal = db.candidate_signal(
-            row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
-        )
-        rows.append(_investigation_row(row, signal, "approved", details))
-    if len(rows) < limit:
-        pending_rows = db.unevaluated_candidates(
-            limit - len(rows),
-            recent_days=cfg.curation.discovery_recent_days,
-            suppress_reported_days=cfg.reports.suppress_recently_reported_days,
-        )
-        for row in pending_rows:
-            signal = db.candidate_signal(
-                row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
-            )
-            rows.append(_investigation_row(row, signal, "pending", details))
-    for index, row in enumerate(rows[:limit], start=1):
-        row["rank"] = index
-    return rows[:limit]
-
-
-def _investigation_row(
-    row: Any, signal: dict[str, object], decision: str, details: bool
-) -> dict[str, Any]:
-    score = _row_value(row, "score")
-    sets = int(signal["set_count"])
-    selectors = signal["selectors"]
-    reason = _row_value(row, "reason") or ""
-    why = _investigation_why(
-        score, sets, selectors, str(signal["matched_remixers_summary"]), reason
-    )
-    output = {
-        "rank": 0,
-        "candidate_id": row["id"],
-        "score": score,
-        "sets": sets,
-        "artist": row["artist"],
-        "title": row["title"],
-        "why": why,
-        "decision": decision,
-        "selectors": selectors,
-        "album_art_url": _row_value(row, "album_art_url"),
-        "tidal_track_id": _row_value(row, "tidal_track_id"),
-        "tracklists": signal["tracklists"],
-    }
-    tidal_url = _row_value(row, "tidal_url")
-    tidal_artist = _row_value(row, "tidal_artist")
-    tidal_title = _row_value(row, "tidal_title")
-    tidal_match = " - ".join(str(part) for part in [tidal_artist, tidal_title] if part)
-    tidal_match_score = _row_value(row, "tidal_match_score")
-    if details:
-        output.update(
-            {
-                "canonical_key": row["canonical_key"],
-                "tidal_url": tidal_url,
-                "tidal_match": tidal_match,
-                "tidal_match_score": tidal_match_score,
-                "selectors": selectors,
-                "affinity": signal["matched_remixers_summary"],
-                "genres": signal["genres_summary"],
-                "reason": reason,
-            }
-        )
-    return output
-
-
-
-
-def candidate_report_rows(
-    db: Database,
-    cfg: Any,
-    status: str,
-    limit: int,
-    output_format: str,
-    details: bool,
-    include_reported: bool = False,
-) -> list[dict[str, Any]]:
-    try:
-        source_rows = (
-            db.candidate_report_rows(status, limit, recent_days=cfg.curation.discovery_recent_days)
-            if status != "pending"
-            else db.unevaluated_candidates(
-                limit,
-                recent_days=cfg.curation.discovery_recent_days,
-                suppress_reported_days=(
-                    None if include_reported else cfg.reports.suppress_recently_reported_days
-                ),
-            )
-        )
-    except ValueError as error:
-        raise typer.BadParameter(str(error)) from error
-    rows = []
-    for index, row in enumerate(source_rows, start=1):
-        signal = db.candidate_signal(
-            row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
-        )
-        decision = "pending"
-        approved = _row_value(row, "approved")
-        if approved is not None:
-            decision = "approved" if approved else "rejected"
-        tidal_url = _row_value(row, "tidal_url")
-        tidal_artist = _row_value(row, "tidal_artist")
-        tidal_title = _row_value(row, "tidal_title")
-        tidal_match = " - ".join(str(p) for p in [tidal_artist, tidal_title] if p)
-        tidal_match_score = _row_value(row, "tidal_match_score")
-        detail_row = {
-            "rank": index,
-            "canonical_key": row["canonical_key"],
-            "decision": decision,
-            "score": _row_value(row, "score"),
-            "sets": signal["set_count"],
-            "discoveries": _row_value(row, "discoveries") or row["discovery_count"],
-            "tidal_url": tidal_url,
-            "tidal_match": tidal_match,
-            "tidal_match_score": tidal_match_score,
-            "selectors": signal["selectors_summary"],
-            "affinity": signal["matched_remixers_summary"],
-            "artist": row["artist"],
-            "title": row["title"],
-            "reason": _row_value(row, "reason"),
-            "tracklists": signal["tracklists"],
-            "genres": signal["genres_summary"],
-            "album_art_url": _row_value(row, "album_art_url"),
-        }
-        if output_format == "table" and not details:
-            detail_row = {
-                "rank": detail_row["rank"],
-                "score": detail_row["score"],
-                "sets": detail_row["sets"],
-                "artist": detail_row["artist"],
-                "title": detail_row["title"],
-                "tidal_url": detail_row["tidal_url"],
-                "selectors": detail_row["selectors"],
-                "affinity": detail_row["affinity"],
-            }
-        rows.append(detail_row)
-    return rows
-
-
-
-
-def _trend_report(
-    config: Path | None, limit: int, output_format: str, details: bool, save: bool
-) -> None:
-    cfg = load_config(config)
-    db = Database(cfg.database.path)
-    db.init()
-    rows = _trend_report_rows(db, cfg, limit, output_format, details)
-    if save:
-        snapshot_rows = _trend_report_rows(db, cfg, limit, "json", True)
-        report_id = db.save_report_snapshot(
-            "trends",
-            "Trends",
-            output_format,
-            {"limit": limit, "details": details, "window_days": cfg.curation.discovery_recent_days},
-            {"rows": snapshot_rows},
-        )
-        print_line(f"Saved report snapshot {report_id}")
-    if output_format == "table" and details:
-        emit_cards(rows, label="trend")
-        return
-    emit_rows(rows, output_format, title="Trends", caption=_report_caption(cfg))
-
-
-def _trend_report_rows(
-    db: Database, cfg: Any, limit: int, output_format: str, details: bool
-) -> list[dict[str, Any]]:
-    rows = []
-    for index, row in enumerate(
-        db.trend_rows(limit, recent_days=cfg.curation.discovery_recent_days), start=1
-    ):
-        signal = db.candidate_signal(
-            row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
-        )
-        decision = "pending"
-        if row["approved"] is not None:
-            decision = "approved" if row["approved"] else "rejected"
-        detail_row = {
-            "rank": index,
-            "canonical_key": row["canonical_key"],
-            "sets": row["sets"],
-            "discoveries": row["discoveries"],
-            "decision": decision,
-            "score": row["score"],
-            "selectors": signal["selectors_summary"],
-            "affinity": signal["matched_remixers_summary"],
-            "artist": row["artist"],
-            "title": row["title"],
-            "reason": row["reason"],
-            "tracklists": signal["tracklists"],
-            "genres": signal["genres_summary"],
-        }
-        if output_format == "table" and not details:
-            detail_row = {
-                "rank": detail_row["rank"],
-                "score": detail_row["score"],
-                "sets": detail_row["sets"],
-                "artist": detail_row["artist"],
-                "title": detail_row["title"],
-                "selectors": detail_row["selectors"],
-                "affinity": detail_row["affinity"],
-            }
-        rows.append(detail_row)
-    return rows
-
-
-def _report_caption(cfg: Any) -> str:
-    return f"Window: last {cfg.curation.discovery_recent_days} discovery days"
-
-
-@app.command("source-summary")
-def source_summary(
-    config: Path | None = None,
-    output_format: str = OutputFormat,
-    save: bool = typer.Option(
-        False,
-        "--save",
-        help="Save this summary as a report snapshot for later review.",
-    ),
-) -> None:
-    """Summarise discovery volume, set coverage, and recent-window counts."""
-    cfg = load_config(config)
-    db = Database(cfg.database.path)
-    db.init()
-    rows = [
-        {"metric": key, "value": value}
-        for key, value in db.source_summary(recent_days=cfg.curation.discovery_recent_days).items()
-    ]
-    rows.insert(0, {"metric": "window_days", "value": cfg.curation.discovery_recent_days})
-    if save:
-        report_id = db.save_report_snapshot(
-            "source-summary",
-            "Source Summary",
-            output_format,
-            {"window_days": cfg.curation.discovery_recent_days},
-            {"rows": rows},
-        )
-        print_line(f"Saved report snapshot {report_id}")
-    emit_rows(rows, output_format, title="Source Summary", caption=_report_caption(cfg))
-
-
-@app.command("trends")
-def trends(
-    config: Path | None = None,
-    limit: int = 50,
-    output_format: str = OutputFormat,
-    details: bool = typer.Option(
-        False,
-        "--details",
-        help="Show each trend as an expanded card instead of a compact table row.",
-    ),
-    save: bool = typer.Option(
-        False,
-        "--save",
-        help="Save this trend report as a snapshot for later review.",
-    ),
-) -> None:
-    """Show the strongest recent discovery trends within the configured discovery window."""
-    _trend_report(config, limit, output_format, details, save)
-
-
-@app.command("candidates")
-def candidates(
-    config: Path | None = None,
-    limit: int = 50,
-    output_format: str = OutputFormat,
-    details: bool = typer.Option(
-        False,
-        "--details",
-        help="Show each pending candidate as an expanded card instead of a compact table row.",
-    ),
-    save: bool = typer.Option(
-        False,
-        "--save",
-        help="Save this pending-candidate report as a snapshot for later review.",
-    ),
-    include_reported: bool = typer.Option(
-        False,
-        "--include-reported",
-        help=(
-            "Include pending tracks that were recently suppressed because they "
-            "appeared in saved candidate reports."
-        ),
-    ),
-) -> None:
-    """List pending candidates that have not yet been curated."""
-    _candidate_report("pending", config, limit, output_format, details, save, include_reported)
-
-
-@app.command("evaluations")
-def evaluations(
-    config: Path | None = None,
-    limit: int = 50,
-    output_format: str = OutputFormat,
-    details: bool = typer.Option(
-        False,
-        "--details",
-        help="Show each evaluated candidate as an expanded card instead of a compact table row.",
-    ),
-    save: bool = typer.Option(
-        False,
-        "--save",
-        help="Save this evaluated-candidate report as a snapshot for later review.",
-    ),
-) -> None:
-    """List all candidates that already have an approval or rejection decision."""
-    _candidate_report("evaluated", config, limit, output_format, details, save)
-
-
-@app.command("approved")
-def approved(
-    config: Path | None = None,
-    limit: int = 50,
-    output_format: str = OutputFormat,
-    details: bool = typer.Option(
-        False,
-        "--details",
-        help="Show each approved candidate as an expanded card instead of a compact table row.",
-    ),
-    save: bool = typer.Option(
-        False,
-        "--save",
-        help="Save this approved-candidate report as a snapshot for later review.",
-    ),
-    lookup_tidal_urls: bool = typer.Option(
-        False,
-        "--lookup-tidal",
-        help="Refresh missing Tidal matches for the approved rows before rendering the report.",
-    ),
-) -> None:
-    """List approved candidates, optionally refreshing missing Tidal matches first."""
-    if lookup_tidal_urls:
-        cfg = load_config(config)
-        db = Database(cfg.database.path)
-        db.init()
-        approved_rows = db.candidate_report_rows(
-            "approved", limit, recent_days=cfg.curation.discovery_recent_days
-        )
-        candidate_ids = [int(row["id"]) for row in approved_rows]
-        try:
-            matched = TidalLoader(cfg.tidal, db).lookup_candidates(
-                candidate_ids, progress=_tidal_lookup_progress
-            )
-            typer.echo(f"Tidal lookup matched {matched} tracks")
-        except Exception as error:
-            typer.echo(f"Tidal lookup skipped: {error}")
-    _candidate_report("approved", config, limit, output_format, details, save)
-
-
-@app.command("rejected")
-def rejected(
-    config: Path | None = None,
-    limit: int = 50,
-    output_format: str = OutputFormat,
-    details: bool = typer.Option(
-        False,
-        "--details",
-        help="Show each rejected candidate as an expanded card instead of a compact table row.",
-    ),
-    save: bool = typer.Option(
-        False,
-        "--save",
-        help="Save this rejected-candidate report as a snapshot for later review.",
-    ),
-) -> None:
-    """List rejected candidates within the current discovery window."""
-    _candidate_report("rejected", config, limit, output_format, details, save)
-
-
-@app.command("rekordbox-summary")
-def rekordbox_summary(config: Path | None = None, output_format: str = OutputFormat) -> None:
-    """Summarise imported Rekordbox track counts, artist counts, plays, and ratings."""
-    cfg = load_config(config)
-    db = Database(cfg.database.path)
-    db.init()
-    summary = db.rekordbox_summary()
-    rows = [{"metric": key, "value": value} for key, value in summary.items()]
-    emit_rows(rows, output_format, title="rekordbox Summary")
-
-
-@app.command("artist-priority")
-def artist_priority(
-    config: Path | None = None,
-    limit: int = 50,
-    output_format: str = OutputFormat,
-) -> None:
-    """Show the current ranked anchor artists derived from recent Rekordbox additions."""
-    cfg = load_config(config)
-    db = Database(cfg.database.path)
-    db.init()
-    rows = [
-        {
-            "rank": index,
-            "artist": row["display_artist"],
-            "score": row["priority_score"],
-            "tracks": row["track_count"],
-            "last_added": row["newest_added"],
-            "plays": row["total_plays"],
-            "rated": row["rated_tracks"],
-        }
-        for index, row in enumerate(db.artist_priority_rows(limit), start=1)
-    ]
-    emit_rows(rows, output_format, title="Artist Priority")
-
-
-@app.command("tracks")
-def tracks(
-    config: Path | None = None,
-    sort: str = typer.Option(
-        "date-added",
-        help="Sort imported Rekordbox tracks by date-added, year, plays, or artist.",
-    ),
-    limit: int = 100,
-    output_format: str = OutputFormat,
-) -> None:
-    """List imported Rekordbox tracks from the local database."""
-    cfg = load_config(config)
-    db = Database(cfg.database.path)
-    db.init()
-    try:
-        rows = [
-            {
-                "date_added": row["date_added"],
-                "year": row["year"],
-                "plays": row["play_count"],
-                "rating": row["rating"],
-                "artist": row["artist"],
-                "title": row["title"],
-                "genre": row["genre"],
-                "key": row["key"],
-            }
-            for row in db.rekordbox_track_rows(sort, limit)
-        ]
-    except ValueError as error:
-        raise typer.BadParameter(str(error)) from error
-    emit_rows(rows, output_format, title="rekordbox Tracks")
-
-
-if __name__ == "__main__":
-    app()
+    emit_rows(rows, output_format, title=status.title(), caption=report_caption(cfg))

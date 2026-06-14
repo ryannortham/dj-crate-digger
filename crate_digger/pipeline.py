@@ -4,8 +4,13 @@ import json
 from collections.abc import Callable
 
 from crate_digger.config import AppConfig
-from crate_digger.interfaces import Curator, Extractor, Loader
 from crate_digger.db import Database
+from crate_digger.extractors.tracklists_1001 import (
+    ExtractionResult,
+    ExtractionStats,
+    OneThousandOneTracklistsExtractor,
+)
+from crate_digger.interfaces import Curator, Extractor, Loader
 from crate_digger.library import scan_library
 from crate_digger.models import (
     CandidatePayload,
@@ -219,9 +224,6 @@ class Pipeline:
         progress: Callable[[int, int, str, str], None] | None = None,
     ) -> list[CurationResult]:
         self.init_db()
-        run_context_json = (
-            self.curation_context_json() if self.config.curation.use_run_context else None
-        )
         curator = curator or self.curator
         if curator is None:
             raise RuntimeError("Curator not injected")
@@ -279,6 +281,7 @@ class Pipeline:
                 if self.config.curation.save_error_evaluations:
                     for payload in chunk:
                         from crate_digger.curation.bifrost import curation_error_decision
+
                         decisions[payload.candidate_id] = curation_error_decision(str(error))
 
         for index, payload in enumerate(payloads, start=1):

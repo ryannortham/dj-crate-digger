@@ -1,6 +1,7 @@
 from typing import Any
+
 from crate_digger.db import Database
-from crate_digger.config import AppConfig
+
 
 def _row_value(row: Any, key: str) -> Any:
     # Just a small helper since rows are sqlite3.Row or dicts
@@ -8,6 +9,7 @@ def _row_value(row: Any, key: str) -> Any:
         return row[key]
     except (KeyError, IndexError):
         return None
+
 
 def investigation_why(score: Any, sets: int, selectors: str, affinity: str, reason: str) -> str:
     parts: list[str] = []
@@ -21,15 +23,20 @@ def investigation_why(score: Any, sets: int, selectors: str, affinity: str, reas
         parts.append(f"selectors: {selectors}")
     return "; ".join(parts)
 
+
 def investigation_row(
     row: Any, signal: dict[str, object], decision: str, details: bool
 ) -> dict[str, Any]:
     score = _row_value(row, "score")
-    sets = int(signal["set_count"]) # type: ignore
+    sets = int(signal["set_count"])  # type: ignore
     selectors = signal["selectors"]
     reason = _row_value(row, "reason") or ""
     why = investigation_why(
-        score, sets, selectors, str(signal["matched_remixers_summary"]), reason # type: ignore
+        score,
+        sets,
+        selectors,
+        str(signal["matched_remixers_summary"]),
+        reason,  # type: ignore
     )
     output = {
         "rank": 0,
@@ -65,6 +72,7 @@ def investigation_row(
         )
     return output
 
+
 def investigation_rows(
     db: Database, cfg: Any, limit: int, details: bool = False
 ) -> list[dict[str, Any]]:
@@ -95,6 +103,7 @@ def investigation_rows(
         row["rank"] = index
     return rows[:limit]
 
+
 def candidate_report_rows(
     db: Database,
     cfg: Any,
@@ -105,6 +114,7 @@ def candidate_report_rows(
     include_reported: bool = False,
 ) -> list[dict[str, Any]]:
     import typer
+
     try:
         source_rows = (
             db.candidate_report_rows(status, limit, recent_days=cfg.curation.discovery_recent_days)
@@ -165,3 +175,6 @@ def candidate_report_rows(
             }
         rows.append(detail_row)
     return rows
+
+def report_caption(cfg: Any) -> str:
+    return f"Window: last {cfg.curation.discovery_recent_days} discovery days"

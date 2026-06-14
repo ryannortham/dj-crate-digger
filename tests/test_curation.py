@@ -2,14 +2,6 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from crate_digger.track_utils import (
-    AffinityArtist,
-    extract_title_credits,
-    is_unknown_track,
-    match_title_credits,
-    selector_from_tracklist_title,
-)
-from crate_digger.reporting import investigation_rows
 from crate_digger.config import AppConfig
 from crate_digger.curation.bifrost import curation_error_decision
 from crate_digger.curation.prompts import SYSTEM_PROMPT
@@ -17,6 +9,14 @@ from crate_digger.db import Database
 from crate_digger.loaders.tidal import TidalLoader
 from crate_digger.models import CurationDecision, Discovery, RekordboxTrack
 from crate_digger.pipeline import Pipeline
+from crate_digger.reporting import investigation_rows
+from crate_digger.track_utils import (
+    AffinityArtist,
+    extract_title_credits,
+    is_unknown_track,
+    match_title_credits,
+    selector_from_tracklist_title,
+)
 
 
 def test_prompt_allows_recognisable_tracks_without_cheese() -> None:
