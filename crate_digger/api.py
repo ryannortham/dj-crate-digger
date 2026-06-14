@@ -1,19 +1,45 @@
 import asyncio
 import json
 import threading
+import yaml
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
-from crate_digger.config import get_config
+from crate_digger.config import load_config, AppConfig
 from crate_digger.db import Database
 from crate_digger.events import WorkflowObserver
 from crate_digger.pipeline import _pipeline
 from crate_digger.workflow import DigOptions, WorkflowRunner
+from crate_digger.api_models import (
+    SectionStartEvent,
+    SuccessEvent,
+    TableOutputEvent,
+    ExtractProgressEvent,
+    ExtractSummaryEvent,
+    DecisionPayload,
+    CurationProgressEvent,
+    CurationSummaryEvent,
+    TidalLookupProgressEvent,
+    ReportSnapshotEvent,
+    CompleteEvent,
+    ErrorEvent,
+)
+from crate_digger.extractors.tracklists_1001 import TracklistsBlockedError
 
 app = FastAPI(title="DJ Crate Digger API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Adjust for dev vs prod as needed
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 class DigRequest(BaseModel):
@@ -37,78 +63,71 @@ class AsyncQueueObserver(WorkflowObserver):
         self.queue = queue
         self.loop = loop
 
-    def _push(self, event: dict[str, Any]) -> None:
+    def _push(self, event: BaseModel) -> None:
         if self.loop.is_running():
-            self.loop.call_soon_threadsafe(self.queue.put_nowait, event)
+            self.loop.call_soon_threadsafe(self.queue.put_nowait, event.model_dump())
 
     def on_section_start(self, number: int, title: str) -> None:
-        self._push({"type": "section_start", "number": number, "title": title})
+        self._push(SectionStartEvent(number=number, title=title))
 
     def on_success(self, message: str) -> None:
-        self._push({"type": "success", "message": message})
+        self._push(SuccessEvent(message=message))
 
     def on_table_output(
         self, rows: list[dict[str, Any]], title: str, subtitle: str | None = None
     ) -> None:
-        self._push({"type": "table_output", "rows": rows, "title": title, "subtitle": subtitle})
+        self._push(TableOutputEvent(rows=rows, title=title, subtitle=subtitle))
 
     def on_extract_progress(
         self, current: int, total: int, prefix: str, artist: str, status: str
     ) -> None:
         self._push(
-            {
-                "type": "extract_progress",
-                "current": current,
-                "total": total,
-                "prefix": prefix,
-                "artist": artist,
-                "status": status,
-            }
+            ExtractProgressEvent(
+                current=current, total=total, prefix=prefix, artist=artist, status=status
+            )
         )
 
     def on_extract_summary(self, extracted: int, stats: Any) -> None:
-        self._push({"type": "extract_summary", "extracted": extracted, "stats": stats.__dict__})
+        self._push(ExtractSummaryEvent(extracted=extracted, stats=stats.__dict__))
 
     def on_curation_progress(
         self, current: int, total: int, prefix: str, candidate: str, decision: Any
     ) -> None:
         self._push(
-            {
-                "type": "curation_progress",
-                "current": current,
-                "total": total,
-                "prefix": prefix,
-                "candidate": candidate,
-                "decision": {
-                    "approved": decision.approved,
-                    "score": decision.score,
-                    "reason": decision.reason,
-                    "tags": decision.tags,
-                    "risk_flags": decision.risk_flags,
-                },
-            }
+            CurationProgressEvent(
+                current=current,
+                total=total,
+                prefix=prefix,
+                candidate=candidate,
+                decision=DecisionPayload(
+                    approved=decision.approved,
+                    score=decision.score,
+                    reason=decision.reason,
+                    tags=decision.tags,
+                    risk_flags=decision.risk_flags,
+                ),
+            )
         )
 
     def on_curation_summary(self, results: dict[int, Any]) -> None:
-        self._push({"type": "curation_summary", "count": len(results)})
+        self._push(CurationSummaryEvent(count=len(results)))
 
     def on_tidal_lookup_progress(
         self, current: int, total: int, prefix: str, candidate: str, url: str | None, status: str
     ) -> None:
         self._push(
-            {
-                "type": "tidal_lookup_progress",
-                "current": current,
-                "total": total,
-                "prefix": prefix,
-                "candidate": candidate,
-                "url": url,
-                "status": status,
-            }
+            TidalLookupProgressEvent(
+                current=current,
+                total=total,
+                prefix=prefix,
+                candidate=candidate,
+                url=url,
+                status=status,
+            )
         )
 
     def on_report_snapshot(self, snapshot: dict[str, Any]) -> None:
-        self._push({"type": "report_snapshot", "snapshot": snapshot})
+        self._push(ReportSnapshotEvent(snapshot=snapshot))
 
 
 class DigManager:
@@ -121,9 +140,67 @@ class DigManager:
 dig_manager = DigManager()
 
 
+@app.get("/api/v1/queue")
+async def get_queue():
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    # Fetch current queue from candidates table
+    rows = db.candidates.candidate_report_rows(
+        status="approved",
+        limit=config.reports.investigation_limit,
+        decay_rate=config.reports.queue_decay_points_per_day,
+    )
+    return [dict(r) for r in rows]
+
+
+@app.get("/api/v1/entities")
+async def get_entities():
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    with db.connect() as conn:
+        rows = conn.execute("""
+            SELECT id, name, role, net_feedback, tidal_url, image_url, created_at, updated_at
+            FROM entities
+            ORDER BY net_feedback DESC, name ASC
+        """).fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.get("/api/v1/config")
+async def read_config():
+    config_path = Path("config.yaml")
+    if not config_path.exists():
+        return {}
+    with config_path.open("r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+@app.put("/api/v1/config")
+async def update_config(payload: dict[str, Any]):
+    config_path = Path("config.yaml")
+    # Load existing config to keep structure where possible
+    existing = {}
+    if config_path.exists():
+        with config_path.open("r", encoding="utf-8") as f:
+            existing = yaml.safe_load(f) or {}
+
+    # Merge payload
+    # In a real app we'd deep merge, but since this is local config, a simple overlay works
+    # Or just replace sections. Let's do a simple update for top level keys.
+    for k, v in payload.items():
+        existing[k] = v
+
+    with config_path.open("w", encoding="utf-8") as f:
+        yaml.safe_dump(existing, f, sort_keys=False, default_flow_style=False)
+
+    return {"status": "ok"}
+
+
 @app.post("/api/v1/candidates/{candidate_id}/feedback")
 async def add_feedback(candidate_id: int, request: dict[str, Any]):
-    config = get_config()
+    config = load_config()
     db = Database(config.database.path)
     direction = request.get("direction", 1)
     if direction not in (1, 0, -1):
@@ -146,7 +223,7 @@ async def start_dig(request: DigRequest) -> dict[str, Any]:
     def run_workflow():
         observer = None
         try:
-            config = get_config()
+            config = load_config()
             pipeline = _pipeline(config)
             observer = AsyncQueueObserver(dig_manager.queue, loop)
             runner = WorkflowRunner(config, pipeline, observer)
@@ -154,15 +231,21 @@ async def start_dig(request: DigRequest) -> dict[str, Any]:
             options = DigOptions(**request.model_dump())
             summary = runner.run_dig(options)
 
-            observer._push({"type": "complete", "summary": summary})
+            observer._push(CompleteEvent(summary=summary))
         except Exception as e:
+            error_event = ErrorEvent(message=str(e), code="INTERNAL_ERROR", details={})
+            if isinstance(e, TracklistsBlockedError):
+                error_event.code = "CAPTCHA_REQUIRED"
+                error_event.details = {
+                    "instruction": "Please manually solve the CAPTCHA in the browser window."
+                }
+
             if observer:
-                observer._push({"type": "error", "message": str(e)})
+                observer._push(error_event)
             else:
-                # Fallback if it failed before observer creation
                 if dig_manager.queue and loop.is_running():
                     loop.call_soon_threadsafe(
-                        dig_manager.queue.put_nowait, {"type": "error", "message": str(e)}
+                        dig_manager.queue.put_nowait, error_event.model_dump()
                     )
         finally:
             with dig_manager.lock:
@@ -177,7 +260,10 @@ async def start_dig(request: DigRequest) -> dict[str, Any]:
 async def dig_stream():
     async def event_generator():
         if dig_manager.queue is None:
-            yield {"event": "error", "data": json.dumps({"message": "No dig running"})}
+            yield {
+                "event": "error",
+                "data": json.dumps({"message": "No dig running", "code": "NOT_RUNNING"}),
+            }
             return
 
         while True:
@@ -191,22 +277,25 @@ async def dig_stream():
 
 @app.get("/api/v1/status")
 async def get_status():
-    config = get_config()
+    config = load_config()
     db = Database(config.database.path)
+    db.init()
     return db.status()
 
 
 @app.get("/api/v1/reports")
 async def list_reports(limit: int = 50):
-    config = get_config()
+    config = load_config()
     db = Database(config.database.path)
+    db.init()
     return db.reports.report_snapshot_rows(limit=limit)
 
 
 @app.get("/api/v1/reports/{report_id}")
 async def get_report(report_id: int):
-    config = get_config()
+    config = load_config()
     db = Database(config.database.path)
+    db.init()
     snapshot = db.reports.report_snapshot(report_id)
     if not snapshot:
         raise HTTPException(status_code=404, detail="Report not found")

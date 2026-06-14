@@ -83,3 +83,13 @@ format: $(PYTHON)
 
 shell: $(PYTHON)
 	. $(VENV)/bin/activate && exec $$SHELL
+
+.PHONY: web
+web: ## Run both FastAPI backend and Vite frontend concurrently
+	@echo "Starting Crate Digger Web Server..."
+	@echo "Backend: http://localhost:8000"
+	@echo "Frontend: http://localhost:5173"
+	@echo "Press Ctrl+C to stop both."
+	@npx concurrently -k -c "blue,green" \
+		"uv run uvicorn crate_digger.api:app --host 0.0.0.0 --port 8000 --reload" \
+		"cd ui && npm run dev"
