@@ -14,3 +14,6 @@ __pycache__/
 
 tidal-session.json
 debug/
+logs/
+*.html
+output.json
