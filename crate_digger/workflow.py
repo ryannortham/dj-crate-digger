@@ -53,7 +53,7 @@ class WorkflowRunner:
         else:
             self.observer.on_success("Browser: headed")
             self.observer.on_success(
-                f"Productive anchors: {options.extract_anchors}; backfill: {options.extract_backfill}; "
+                f"Productive anchors: {options.extract_anchors}; backfill: {options.extract_backfill}; "  # noqa: E501
                 f"max searched artists: {options.extract_anchors + options.extract_backfill}; "
                 f"sets per anchor: {options.sets_per_anchor}"
             )

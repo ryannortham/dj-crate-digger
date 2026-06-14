@@ -907,9 +907,7 @@ def _candidate_report(
     db.init()
     rows = candidate_report_rows(db, cfg, status, limit, output_format, details)
     if save:
-        snapshot_rows = candidate_report_rows(
-            db, cfg, status, limit, "json", True
-        )
+        snapshot_rows = candidate_report_rows(db, cfg, status, limit, "json", True)
         report_id = db.reports.save_report_snapshot(
             "candidates",
             status.title(),

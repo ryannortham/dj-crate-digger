@@ -27,7 +27,7 @@ def test_stale_entities_logic(db: Database):
     recent_time = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO entities (name, canonical_name, last_updated_at, tidal_url) VALUES (?, ?, ?, ?)",
+            "INSERT INTO entities (name, canonical_name, last_updated_at, tidal_url) VALUES (?, ?, ?, ?)",  # noqa: E501
             ("Recent Entity", "recent-entity", recent_time, "some-url"),
         )
 
@@ -41,7 +41,7 @@ def test_stale_entities_logic(db: Database):
     # Add an entity with missing tidal_url
     with db.connect() as conn:
         conn.execute(
-            "INSERT INTO entities (name, canonical_name, tidal_url, last_updated_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO entities (name, canonical_name, tidal_url, last_updated_at) VALUES (?, ?, ?, ?)",  # noqa: E501
             ("Failed Entity", "failed-entity", None, recent_time),
         )
 

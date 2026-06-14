@@ -306,7 +306,7 @@ class TidalLoader:
             f"{main_artist} {title}",
             f"{clean(artist)} {title}",
             f"{clean(main_artist)} {title}",
-            f"{main_artist} {re.sub(r'\(.*?\)', '', title).strip()}",  # Query without bracketed text
+            f"{main_artist} {re.sub(r'\(.*\)', '', title).strip()}",  # noqa: E501
         ]
 
         # Deduplicate

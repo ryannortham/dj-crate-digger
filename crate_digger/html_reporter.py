@@ -348,7 +348,10 @@ def generate_report(
         tidal_track_id = row.get("tidal_track_id")
         tidal_header_embed = ""
         header_content = ""
-        tidal_button = f'<a href="{tidal_url}" target="_blank" class="btn" style="margin-left: 10px;">{tidal_text}</a>'
+        tidal_button = (
+            f'<a href="{tidal_url}" target="_blank" class="btn" style="margin-left: 10px;">'
+            f'{tidal_text}</a>'
+        )
 
         if tidal_track_id:
             tidal_header_embed = f"""
@@ -357,9 +360,9 @@ def generate_report(
                 width="100%" 
                 height="120" 
                 frameborder="0"
-                allow="encrypted-media; fullscreen; clipboard-write https://embed.tidal.com; web-share" 
-                sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox" 
-                style="color-scheme: light dark; border: none; vertical-align: middle; margin-left: 10px; flex-grow: 1;" 
+                allow="encrypted-media; fullscreen; clipboard-write https://embed.tidal.com; web-share"
+                sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+                style="color-scheme: light dark; border: none; vertical-align: middle; margin-left: 10px; flex-grow: 1;"
                 title="TIDAL Embed Player">
             </iframe>
             """

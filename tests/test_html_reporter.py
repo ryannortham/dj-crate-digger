@@ -61,7 +61,7 @@ def test_generate_report_includes_tidal_embed(tmp_path: Path):
     assert "<iframe" in content
     assert "border: none;" in content
     assert (
-        'style="color-scheme: light dark; border: none; vertical-align: middle; margin-left: 10px; flex-grow: 1;"'
+        'style="color-scheme: light dark; border: none; vertical-align: middle; margin-left: 10px; flex-grow: 1;"'  # noqa: E501
         in content
     )
     assert (

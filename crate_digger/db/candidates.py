@@ -163,7 +163,7 @@ class CandidatesRepository(BaseRepository):
     ) -> list[sqlite3.Row]:
         cutoff = _cutoff_iso(recent_days)
         recent_filter = "AND d.discovered_at >= ?" if cutoff else ""
-        
+
         params_list: list[object] = []
         if cutoff:
             params_list.append(cutoff)
@@ -183,7 +183,10 @@ class CandidatesRepository(BaseRepository):
                     LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
                     LEFT JOIN feedback_events f ON f.candidate_id = c.id
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
-                    WHERE e.id IS NULL AND l.id IS NULL AND f.id IS NULL AND LOWER(TRIM(c.title)) != 'id'
+                    WHERE e.id IS NULL 
+                      AND l.id IS NULL 
+                      AND f.id IS NULL 
+                      AND LOWER(TRIM(c.title)) != 'id'
                           {recent_filter}
                     GROUP BY c.id
                     ORDER BY recent_sets DESC, discovery_count DESC, last_discovered_at DESC,
@@ -324,7 +327,7 @@ class CandidatesRepository(BaseRepository):
         params_list: list[object] = []
         if cutoff:
             params_list.append(cutoff)
-        
+
         # Add decay_rate parameter to the ORDER BY clause
         params_list.append(decay_rate)
         params_list.append(limit)
@@ -356,9 +359,16 @@ class CandidatesRepository(BaseRepository):
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
                     LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
                     LEFT JOIN feedback_events f ON f.candidate_id = c.id
-                    WHERE {where} AND l.id IS NULL AND f.id IS NULL AND LOWER(TRIM(c.title)) != 'id'
+                    WHERE {where} 
+                      AND l.id IS NULL 
+                      AND f.id IS NULL 
+                      AND LOWER(TRIM(c.title)) != 'id'
                     GROUP BY c.id
-                    ORDER BY (COALESCE(e.score, 0) - (julianday('now') - julianday(COALESCE(e.evaluated_at, 'now'))) * ?) DESC,
+                    ORDER BY (
+                        COALESCE(e.score, 0) - (
+                            julianday('now') - julianday(COALESCE(e.evaluated_at, 'now'))
+                        ) * ?
+                    ) DESC,
                              sets DESC, discoveries DESC,
                              last_discovered_at DESC, c.updated_at DESC
                     LIMIT ?

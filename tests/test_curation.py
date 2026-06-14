@@ -368,11 +368,11 @@ def test_feedback_suppresses_track_from_queue(
         )
     )
     candidate = db.candidates.unevaluated_candidates(1)[0]
-    
+
     assert len(db.candidates.unevaluated_candidates(10)) == 1
-    
-    db.feedback.record_feedback(candidate["id"], 0) # Dismiss
-    
+
+    db.feedback.record_feedback(candidate["id"], 0)  # Dismiss
+
     assert len(db.candidates.unevaluated_candidates(10)) == 0
 
 
