@@ -137,8 +137,6 @@ def format_search_links(value: str, db: Database | None = None) -> str:
         return ""
 
     # Local regex to include '/' and 'pres.'/'presents' as delimiters
-    import re
-
     regex_pattern = (
         r"\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|x|pres\.?|presents)\s+"
         r"|\s*&\s*|\s*,\s*|\s*/\s*"
@@ -226,8 +224,6 @@ def format_multiline_selectors(value: Any, db: Database | None = None) -> str:
 
 
 def format_artist_list(artist_str: str, title_str: str, db: Database | None) -> str:
-    import re
-
     from crate_digger.track_utils import extract_title_credits
     from crate_digger.normalise import ARTIST_SPLIT_RE
 
@@ -379,8 +375,6 @@ def generate_report(
                 {album_art}
                 <span class="card-title" style="flex-grow: 1;">#{row.get("rank", "")}: {row.get("artist", "")} - {row.get("title", "")}</span>
             """
-
-        f"#{row.get('rank', '')}: {row.get('artist', '')} - {row.get('title', '')}"
 
         reason = ""
         if row.get("reason"):
