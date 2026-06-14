@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -51,7 +51,7 @@ class Discovery(BaseModel):
     source_url: str
     context: dict[str, Any] = Field(default_factory=dict)
     release_date: str | None = None
-    discovered_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    discovered_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class CandidatePayload(BaseModel):

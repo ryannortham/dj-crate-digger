@@ -224,8 +224,8 @@ def format_multiline_selectors(value: Any, db: Database | None = None) -> str:
 
 
 def format_artist_list(artist_str: str, title_str: str, db: Database | None) -> str:
-    from crate_digger.track_utils import extract_title_credits
     from crate_digger.normalise import ARTIST_SPLIT_RE
+    from crate_digger.track_utils import extract_title_credits
 
     unique_artists = set()
 

@@ -31,17 +31,17 @@ def calculate_artist_scores(
         key=lambda track: (track.date_added or "", track.year or 0, track.artist, track.title),
         reverse=True,
     )[:recent_track_window]
-    
+
     recent_track_ids = {id(track) for track in recent_tracks}
     recent_artists: set[str] = set()
     newest_recent_date = recent_tracks[0].date_added if recent_tracks else None
-    
+
     for track in recent_tracks:
         for artist in split_rekordbox_artists(track.artist):
             canonical_artist = canonical_rekordbox_artist(artist)
             if canonical_artist:
                 recent_artists.add(canonical_artist)
-                
+
     scores: dict[str, dict[str, Any]] = {}
     for track in tracks:
         track_is_recent = id(track) in recent_track_ids
@@ -67,9 +67,7 @@ def calculate_artist_scores(
                 },
             )
             score["lifetime_track_count"] = int(score["lifetime_track_count"]) + 1
-            score["lifetime_total_plays"] = (
-                int(score["lifetime_total_plays"]) + track.play_count
-            )
+            score["lifetime_total_plays"] = int(score["lifetime_total_plays"]) + track.play_count
             if track_is_recent:
                 score["track_count"] = int(score["track_count"]) + 1
                 score["total_plays"] = int(score["total_plays"]) + track.play_count
@@ -81,15 +79,13 @@ def calculate_artist_scores(
                 not score["newest_added"] or track.date_added > str(score["newest_added"])
             ):
                 score["newest_added"] = track.date_added
-            if track.year and (
-                not score["newest_year"] or track.year > int(score["newest_year"])
-            ):
+            if track.year and (not score["newest_year"] or track.year > int(score["newest_year"])):
                 score["newest_year"] = track.year
             if canonical_artist in recent_artists:
                 score["in_recent_window"] = True
             if newest_recent_date and track.date_added == newest_recent_date:
                 score["in_newest_recent_date"] = True
-                
+
     for score in scores.values():
         score["priority_score"] = round(
             _normalised_score(int(score["track_count"]), caps["track_count"])
@@ -103,5 +99,5 @@ def calculate_artist_scores(
             + (1.0 if score["in_newest_recent_date"] else 0.0) * weights["recency"],
             2,
         )
-        
+
     return list(scores.values())

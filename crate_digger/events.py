@@ -1,4 +1,5 @@
-from typing import Protocol, Any
+from typing import Any, Protocol
+
 
 class WorkflowObserver(Protocol):
     def on_section_start(self, index: int, title: str) -> None: ...

@@ -1,18 +1,20 @@
-from typing import Protocol, Any, Callable
-from crate_digger.models import CandidatePayload, CurationDecision, Discovery, CurationResult
+from collections.abc import Callable
+from typing import Any, Protocol
+
+from crate_digger.models import CandidatePayload, CurationDecision
+
 
 class Curator(Protocol):
     def evaluate_batch(self, candidates: list[CandidatePayload]) -> dict[int, CurationDecision]:
         """Evaluate a batch of candidates and return decisions keyed by candidate_id."""
         ...
 
+
 class Extractor(Protocol):
-    def extract_with_stats(
-        self, 
-        progress: Callable[[int, int, str], None] | None = None
-    ) -> Any:
+    def extract_with_stats(self, progress: Callable[[int, int, str], None] | None = None) -> Any:
         """Run the extraction process and return a result containing discoveries and stats."""
         ...
+
 
 class Loader(Protocol):
     def authenticate(self) -> None:
@@ -27,5 +29,4 @@ class Loader(Protocol):
         """Enrich candidates with data from the loader."""
         ...
 
-    def sync_entity_metadata(self, name: str) -> tuple[str | None, str | None]:
-        ...
+    def sync_entity_metadata(self, name: str) -> tuple[str | None, str | None]: ...

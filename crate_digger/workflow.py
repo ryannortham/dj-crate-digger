@@ -1,19 +1,18 @@
-from typing import Any
 from crate_digger.config import AppConfig
-from crate_digger.pipeline import Pipeline
-from crate_digger.db import Database
 from crate_digger.events import WorkflowObserver
-from crate_digger.reporting import investigation_rows, candidate_report_rows
 from crate_digger.html_reporter import generate_report
+from crate_digger.pipeline import Pipeline
+from crate_digger.reporting import candidate_report_rows, investigation_rows
+
 
 class DigOptions:
     def __init__(self, **kwargs):
         self.dry_run = kwargs.get("dry_run", False)
         self.skip_extract = kwargs.get("skip_extract", False)
         self.skip_curate = kwargs.get("skip_curate", False)
-        self.curate_limit = kwargs.get("curate_limit", None)
+        self.curate_limit = kwargs.get("curate_limit")
         self.candidate_preview = kwargs.get("candidate_preview", 20)
-        self.report_limit = kwargs.get("report_limit", None)
+        self.report_limit = kwargs.get("report_limit")
         self.extract_anchors = kwargs.get("extract_anchors", 10)
         self.extract_backfill = kwargs.get("extract_backfill", 5)
         self.sets_per_anchor = kwargs.get("sets_per_anchor", 1)
@@ -22,6 +21,7 @@ class DigOptions:
         self.skip_tidal_lookup = kwargs.get("skip_tidal_lookup", False)
         self.force_tidal = kwargs.get("force_tidal", False)
         self.no_html = kwargs.get("no_html", False)
+
 
 class WorkflowRunner:
     def __init__(self, config: AppConfig, pipeline: Pipeline, observer: WorkflowObserver):
@@ -83,11 +83,17 @@ class WorkflowRunner:
         self.observer.on_section_start(5, "Source summary")
         source_rows = [
             {"metric": key, "value": value}
-            for key, value in self.db.source_summary(recent_days=cfg.curation.discovery_recent_days).items()
+            for key, value in self.db.source_summary(
+                recent_days=cfg.curation.discovery_recent_days
+            ).items()
         ]
-        source_rows.insert(0, {"metric": "window_days", "value": cfg.curation.discovery_recent_days})
+        source_rows.insert(
+            0, {"metric": "window_days", "value": cfg.curation.discovery_recent_days}
+        )
         self.observer.on_table_output(
-            source_rows, "Source Summary", f"Window: last {cfg.curation.discovery_recent_days} discovery days"
+            source_rows,
+            "Source Summary",
+            f"Window: last {cfg.curation.discovery_recent_days} discovery days",
         )
 
         # 6. Candidate preview
@@ -102,13 +108,17 @@ class WorkflowRunner:
             options.include_reported,
         )
         self.observer.on_table_output(
-            candidate_rows, "Pending", f"Window: last {cfg.curation.discovery_recent_days} discovery days"
+            candidate_rows,
+            "Pending",
+            f"Window: last {cfg.curation.discovery_recent_days} discovery days",
         )
 
         # 7. Curating
         self.observer.on_section_start(7, "Curating")
         effective_report_limit = (
-            options.report_limit if options.report_limit is not None else cfg.reports.investigation_limit
+            options.report_limit
+            if options.report_limit is not None
+            else cfg.reports.investigation_limit
         )
         if options.skip_curate:
             summary["curated"] = 0
@@ -187,12 +197,17 @@ class WorkflowRunner:
                 "investigation-list",
                 "Tracks To Investigate",
                 "table",
-                {"limit": effective_report_limit, "window_days": cfg.curation.discovery_recent_days},
+                {
+                    "limit": effective_report_limit,
+                    "window_days": cfg.curation.discovery_recent_days,
+                },
                 {"rows": inv_rows},
             )
             investigation_snapshot = self.db.report_snapshot(investigation_report_id)
             self.observer.on_success(f"Saved investigation report {investigation_report_id}")
-            self.observer.on_success(f"View later: crate-digger report-view {investigation_report_id} --details")
+            self.observer.on_success(
+                f"View later: crate-digger report-view {investigation_report_id} --details"
+            )
 
         # 10. Tracks to investigate
         self.observer.on_section_start(10, "Tracks to investigate")
