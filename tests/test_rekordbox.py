@@ -87,9 +87,9 @@ def test_filter_rekordbox_tracks_ignores_configured_samples() -> None:
 def test_artist_priority_filters_by_recent_window_then_scores_by_weights(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_rekordbox_tracks(parse_rekordbox_xml(FIXTURE), recent_track_window=2)
+    db.library.upsert_rekordbox_tracks(parse_rekordbox_xml(FIXTURE), recent_track_window=2)
 
-    rows = db.artist_priority_rows(limit=10)
+    rows = db.library.artist_priority_rows(limit=10)
 
     assert [row["display_artist"] for row in rows] == ["Sammy Virji", "Anti Up", "Chris Lake"]
     assert "Chase & Status" not in [row["display_artist"] for row in rows]
@@ -104,9 +104,9 @@ def test_track_count_beats_play_count_inside_recent_window(tmp_path: Path) -> No
     ]
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_rekordbox_tracks(tracks, recent_track_window=4)
+    db.library.upsert_rekordbox_tracks(tracks, recent_track_window=4)
 
-    rows = db.artist_priority_rows(limit=10)
+    rows = db.library.artist_priority_rows(limit=10)
 
     assert rows[0]["display_artist"] == "Depth Artist"
     assert rows[1]["display_artist"] == "Played Artist"
@@ -121,9 +121,9 @@ def test_play_count_beats_recency_for_one_track_artists(tmp_path: Path) -> None:
     ]
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_rekordbox_tracks(tracks, recent_track_window=2)
+    db.library.upsert_rekordbox_tracks(tracks, recent_track_window=2)
 
-    rows = db.artist_priority_rows(limit=10)
+    rows = db.library.artist_priority_rows(limit=10)
 
     assert [row["display_artist"] for row in rows] == ["Older High Play", "New Low Play"]
 
@@ -138,9 +138,9 @@ def test_artist_priority_uses_recent_stats_with_lifetime_as_small_prior(tmp_path
     ]
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_rekordbox_tracks(tracks, recent_track_window=2)
+    db.library.upsert_rekordbox_tracks(tracks, recent_track_window=2)
 
-    rows = db.artist_priority_rows(limit=10)
+    rows = db.library.artist_priority_rows(limit=10)
 
     assert [row["display_artist"] for row in rows] == ["Current Artist"]
     assert rows[0]["track_count"] == 2
@@ -155,9 +155,9 @@ def test_old_tracks_do_not_inflate_recent_artist_stats(tmp_path: Path) -> None:
     ]
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_rekordbox_tracks(tracks, recent_track_window=2)
+    db.library.upsert_rekordbox_tracks(tracks, recent_track_window=2)
 
-    rows = db.artist_priority_rows(limit=10)
+    rows = db.library.artist_priority_rows(limit=10)
     current = next(row for row in rows if row["display_artist"] == "Current Artist")
 
     assert current["track_count"] == 1

@@ -40,12 +40,12 @@ def test_recent_empty_anchor_check_is_cooled_down(tmp_path: Path) -> None:
             """,
             ("empty artist", "Empty Artist", 3, now, None, 0, 0, 10, 1, now),
         )
-    db.save_anchor_search_checks(
+    db.library.save_anchor_search_checks(
         "1001tracklists",
         [{"artist": "Empty Artist", "outcome": "empty", "loaded": 0}],
     )
 
-    eligible, cooled_down = db.eligible_anchor_artists(
+    eligible, cooled_down = db.library.eligible_anchor_artists(
         "1001tracklists", {"empty": 72}, respect_cooldown=True
     )
 
@@ -68,12 +68,12 @@ def test_ignore_anchor_cooldown_returns_recently_checked_anchor(tmp_path: Path) 
             """,
             ("empty artist", "Empty Artist", 3, now, None, 0, 0, 10, 1, now),
         )
-    db.save_anchor_search_checks(
+    db.library.save_anchor_search_checks(
         "1001tracklists",
         [{"artist": "Empty Artist", "outcome": "empty", "loaded": 0}],
     )
 
-    eligible, cooled_down = db.eligible_anchor_artists(
+    eligible, cooled_down = db.library.eligible_anchor_artists(
         "1001tracklists", {"empty": 72}, respect_cooldown=False
     )
 
@@ -106,7 +106,7 @@ def test_stale_anchor_check_is_eligible(tmp_path: Path) -> None:
             ("1001tracklists", "empty artist", "Empty Artist", old, "empty"),
         )
 
-    eligible, cooled_down = db.eligible_anchor_artists(
+    eligible, cooled_down = db.library.eligible_anchor_artists(
         "1001tracklists", {"empty": 72}, respect_cooldown=True
     )
 
@@ -152,7 +152,7 @@ def test_title_credit_preserves_catz_n_dogz() -> None:
 def test_save_evaluation_updates_existing_decision(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Recognisable Artist",
             title="Useful Club Mix",
@@ -160,9 +160,9 @@ def test_save_evaluation_updates_existing_decision(tmp_path: Path) -> None:
             source_url="test://tracklist",
         )
     )
-    candidate = db.unevaluated_candidates(1)[0]
+    candidate = db.candidates.unevaluated_candidates(1)[0]
 
-    db.save_evaluation(
+    db.candidates.save_evaluation(
         candidate["id"],
         CurationDecision(
             approved=False,
@@ -172,7 +172,7 @@ def test_save_evaluation_updates_existing_decision(tmp_path: Path) -> None:
             risk_flags=["too-known"],
         ),
     )
-    db.save_evaluation(
+    db.candidates.save_evaluation(
         candidate["id"],
         CurationDecision(
             approved=True,
@@ -183,7 +183,7 @@ def test_save_evaluation_updates_existing_decision(tmp_path: Path) -> None:
         ),
     )
 
-    approved = db.candidate_report_rows("approved", 10)
+    approved = db.candidates.candidate_report_rows("approved", 10)
 
     assert len(approved) == 1
     assert approved[0]["score"] == 70
@@ -194,7 +194,7 @@ def test_same_candidate_in_same_set_is_not_counted_twice(tmp_path: Path) -> None
     db = Database(tmp_path / "crate_digger.db")
     db.init()
 
-    assert db.upsert_discovery(
+    assert db.candidates.upsert_discovery(
         Discovery(
             artist="Repeat Producer",
             title="Useful Track",
@@ -203,7 +203,7 @@ def test_same_candidate_in_same_set_is_not_counted_twice(tmp_path: Path) -> None
             context={"cue": "01", "tracklist_title": "Selector @ Club"},
         )
     )
-    assert not db.upsert_discovery(
+    assert not db.candidates.upsert_discovery(
         Discovery(
             artist="Repeat Producer",
             title="Useful Track",
@@ -213,7 +213,7 @@ def test_same_candidate_in_same_set_is_not_counted_twice(tmp_path: Path) -> None
         )
     )
 
-    summary = db.source_summary()
+    summary = db.reports.source_summary()
 
     assert summary["discoveries"] == 1
     assert summary["candidates"] == 1
@@ -223,7 +223,7 @@ def test_same_candidate_in_same_set_is_not_counted_twice(tmp_path: Path) -> None
 def test_rejected_candidates_can_be_selected_for_recuration(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Popular Producer",
             title="Not Cheesy Remix",
@@ -231,8 +231,8 @@ def test_rejected_candidates_can_be_selected_for_recuration(tmp_path: Path) -> N
             source_url="test://tracklist",
         )
     )
-    candidate = db.unevaluated_candidates(1)[0]
-    db.save_evaluation(
+    candidate = db.candidates.unevaluated_candidates(1)[0]
+    db.candidates.save_evaluation(
         candidate["id"],
         CurationDecision(
             approved=False,
@@ -243,7 +243,7 @@ def test_rejected_candidates_can_be_selected_for_recuration(tmp_path: Path) -> N
         ),
     )
 
-    rejected = db.rejected_candidates(10)
+    rejected = db.candidates.rejected_candidates(10)
 
     assert len(rejected) == 1
     assert rejected[0]["artist"] == "Popular Producer"
@@ -252,7 +252,7 @@ def test_rejected_candidates_can_be_selected_for_recuration(tmp_path: Path) -> N
 def test_candidate_signal_counts_sets_and_matches_remixer(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_rekordbox_tracks(
+    db.library.upsert_rekordbox_tracks(
         [
             RekordboxTrack(
                 artist="Chris Lorenzo",
@@ -268,7 +268,7 @@ def test_candidate_signal_counts_sets_and_matches_remixer(tmp_path: Path) -> Non
         ("https://example.test/set-a", "Sammy Virji @ circuitGROUNDS"),
         ("https://example.test/set-b", "John Summit - Experts Only Radio 056"),
     ):
-        db.upsert_discovery(
+        db.candidates.upsert_discovery(
             Discovery(
                 artist="Anna Lunoe",
                 title="Back Seat (Chris Lorenzo Remix)",
@@ -277,9 +277,9 @@ def test_candidate_signal_counts_sets_and_matches_remixer(tmp_path: Path) -> Non
                 context={"tracklist_title": tracklist_title, "genres": ["Tech House"]},
             )
         )
-    candidate = db.unevaluated_candidates(1)[0]
+    candidate = db.candidates.unevaluated_candidates(1)[0]
 
-    signal = db.candidate_signal(candidate["id"], candidate["title"])
+    signal = db.candidates.candidate_signal(candidate["id"], candidate["title"])
 
     assert signal["set_count"] == 2
     assert set(signal["selectors"]) == {"Sammy Virji", "John Summit"}
@@ -294,7 +294,7 @@ def test_source_summary_and_trends_count_distinct_sets(tmp_path: Path) -> None:
         ("https://example.test/set-a", "Sammy Virji @ circuitGROUNDS"),
         ("https://example.test/set-b", "John Summit - Experts Only Radio 056"),
     ):
-        db.upsert_discovery(
+        db.candidates.upsert_discovery(
             Discovery(
                 artist="Trend Artist",
                 title="Trend Track",
@@ -304,8 +304,8 @@ def test_source_summary_and_trends_count_distinct_sets(tmp_path: Path) -> None:
             )
         )
 
-    summary = db.source_summary()
-    trends = db.trend_rows(10)
+    summary = db.reports.source_summary()
+    trends = db.candidates.trend_rows(10)
 
     assert summary["sets"] == 2
     assert summary["tracks_seen_in_2_plus_sets"] == 1
@@ -316,7 +316,7 @@ def test_source_summary_and_trends_count_distinct_sets(tmp_path: Path) -> None:
 def test_recent_trends_ignore_stale_discoveries(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Entrenched Artist",
             title="Old Dominant Track",
@@ -326,7 +326,7 @@ def test_recent_trends_ignore_stale_discoveries(tmp_path: Path) -> None:
             discovered_at=datetime.now(UTC) - timedelta(days=180),
         )
     )
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Entrenched Artist",
             title="Old Dominant Track",
@@ -336,7 +336,7 @@ def test_recent_trends_ignore_stale_discoveries(tmp_path: Path) -> None:
             discovered_at=datetime.now(UTC) - timedelta(days=180),
         )
     )
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Fresh Artist",
             title="Fresh Track",
@@ -346,8 +346,8 @@ def test_recent_trends_ignore_stale_discoveries(tmp_path: Path) -> None:
         )
     )
 
-    trends = db.trend_rows(10, recent_days=90)
-    summary = db.source_summary(recent_days=90)
+    trends = db.candidates.trend_rows(10, recent_days=90)
+    summary = db.reports.source_summary(recent_days=90)
 
     assert [row["title"] for row in trends] == ["Fresh Track"]
     assert summary["sets"] == 1
@@ -359,7 +359,7 @@ def test_saved_candidate_report_suppresses_recently_reported_pending_track(
 ) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Report Artist",
             title="Report Track",
@@ -367,8 +367,8 @@ def test_saved_candidate_report_suppresses_recently_reported_pending_track(
             source_url="https://example.test/report",
         )
     )
-    candidate = db.unevaluated_candidates(1)[0]
-    db.save_report_snapshot(
+    candidate = db.candidates.unevaluated_candidates(1)[0]
+    db.reports.save_report_snapshot(
         "candidates",
         "Pending",
         "table",
@@ -376,15 +376,15 @@ def test_saved_candidate_report_suppresses_recently_reported_pending_track(
         {"rows": [{"canonical_key": candidate["canonical_key"]}]},
     )
 
-    assert db.unevaluated_candidates(10, suppress_reported_days=14) == []
-    assert len(db.unevaluated_candidates(10, suppress_reported_days=None)) == 1
+    assert db.candidates.unevaluated_candidates(10, suppress_reported_days=14) == []
+    assert len(db.candidates.unevaluated_candidates(10, suppress_reported_days=None)) == 1
 
 
 def test_report_snapshots_can_be_listed_and_loaded(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
 
-    report_id = db.save_report_snapshot(
+    report_id = db.reports.save_report_snapshot(
         "source-summary",
         "Source Summary",
         "table",
@@ -392,8 +392,8 @@ def test_report_snapshots_can_be_listed_and_loaded(tmp_path: Path) -> None:
         {"rows": [{"metric": "sets", "value": 2}]},
     )
 
-    reports = db.report_snapshot_rows(10)
-    report = db.report_snapshot(report_id)
+    reports = db.reports.report_snapshot_rows(10)
+    report = db.reports.report_snapshot(report_id)
 
     assert reports[0]["id"] == report_id
     assert report is not None
@@ -440,7 +440,7 @@ def test_curation_continues_after_provider_error(tmp_path: Path) -> None:
     db = Database(db_path)
     db.init()
     for index in range(2):
-        db.upsert_discovery(
+        db.candidates.upsert_discovery(
             Discovery(
                 artist=f"Provider Artist {index}",
                 title=f"Provider Track {index}",
@@ -452,7 +452,7 @@ def test_curation_continues_after_provider_error(tmp_path: Path) -> None:
     curator = FailingOnceCurator()
 
     results = pipeline.curate(limit=2, curator=curator)  # type: ignore[arg-type]
-    evaluated = db.candidate_report_rows("evaluated", 10)
+    evaluated = db.candidates.candidate_report_rows("evaluated", 10)
 
     assert len(results) == 2
 
@@ -476,7 +476,7 @@ def test_curation_error_can_be_configured_to_raise(tmp_path: Path) -> None:
     cfg.curation.continue_on_error = False
     db = Database(db_path)
     db.init()
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Raise Artist",
             title="Raise Track",
@@ -496,7 +496,7 @@ def test_curation_error_can_be_configured_to_raise(tmp_path: Path) -> None:
 def test_investigation_rows_prioritise_approved_then_pending(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Approved Artist",
             title="Approved Track",
@@ -505,8 +505,8 @@ def test_investigation_rows_prioritise_approved_then_pending(tmp_path: Path) -> 
             context={"tracklist_title": "Selector A @ Club"},
         )
     )
-    approved = db.unevaluated_candidates(1)[0]
-    db.save_evaluation(
+    approved = db.candidates.unevaluated_candidates(1)[0]
+    db.candidates.save_evaluation(
         approved["id"],
         CurationDecision(
             approved=True,
@@ -516,7 +516,7 @@ def test_investigation_rows_prioritise_approved_then_pending(tmp_path: Path) -> 
             risk_flags=[],
         ),
     )
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Pending Artist",
             title="Pending Track",
@@ -536,7 +536,7 @@ def test_investigation_rows_prioritise_approved_then_pending(tmp_path: Path) -> 
 def test_investigation_rows_include_tidal_url(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Tidal Artist",
             title="Tidal Track",
@@ -545,8 +545,8 @@ def test_investigation_rows_include_tidal_url(tmp_path: Path) -> None:
             context={"tracklist_title": "Selector A @ Club"},
         )
     )
-    candidate = db.unevaluated_candidates(1)[0]
-    db.save_evaluation(
+    candidate = db.candidates.unevaluated_candidates(1)[0]
+    db.candidates.save_evaluation(
         candidate["id"],
         CurationDecision(
             approved=True,
@@ -556,7 +556,7 @@ def test_investigation_rows_include_tidal_url(tmp_path: Path) -> None:
             risk_flags=[],
         ),
     )
-    db.save_tidal_match(
+    db.tidal.save_tidal_match(
         candidate["id"],
         "12345",
         "Tidal Artist",
@@ -575,7 +575,7 @@ def test_investigation_rows_include_tidal_url(tmp_path: Path) -> None:
 def test_tidal_lookup_skips_existing_matches(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Matched Artist",
             title="Matched Track",
@@ -583,8 +583,8 @@ def test_tidal_lookup_skips_existing_matches(tmp_path: Path) -> None:
             source_url="https://example.test/matched",
         )
     )
-    candidate = db.unevaluated_candidates(1)[0]
-    db.save_tidal_match(
+    candidate = db.candidates.unevaluated_candidates(1)[0]
+    db.tidal.save_tidal_match(
         candidate["id"],
         "12345",
         "Matched Artist",
@@ -593,13 +593,13 @@ def test_tidal_lookup_skips_existing_matches(tmp_path: Path) -> None:
         99,
     )
 
-    assert db.tidal_lookup_rows([candidate["id"]]) == []
+    assert db.tidal.tidal_lookup_rows([candidate["id"]]) == []
 
 
 def test_tidal_lookup_reprocesses_wrong_version_match(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Daft Punk",
             title="One More Time (Sammy Virji Edit)",
@@ -607,8 +607,8 @@ def test_tidal_lookup_reprocesses_wrong_version_match(tmp_path: Path) -> None:
             source_url="https://example.test/version",
         )
     )
-    candidate = db.unevaluated_candidates(1)[0]
-    db.save_tidal_match(
+    candidate = db.candidates.unevaluated_candidates(1)[0]
+    db.tidal.save_tidal_match(
         candidate["id"],
         "12345",
         "Daft Punk",
@@ -621,7 +621,7 @@ def test_tidal_lookup_reprocesses_wrong_version_match(tmp_path: Path) -> None:
     rows = loader._lookup_rows([candidate["id"]])
 
     assert len(rows) == 1
-    assert db.candidate_rows_by_ids([candidate["id"]])[0]["tidal_track_id"] is None
+    assert db.candidates.candidate_rows_by_ids([candidate["id"]])[0]["tidal_track_id"] is None
 
 
 def test_tidal_track_url_falls_back_to_browse_url() -> None:
@@ -741,7 +741,7 @@ def test_tidal_loader_supports_current_session_file_methods(tmp_path: Path) -> N
 def test_demand_driven_curation_can_skip_when_report_is_full(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Full Artist",
             title="Full Track",
@@ -749,8 +749,8 @@ def test_demand_driven_curation_can_skip_when_report_is_full(tmp_path: Path) -> 
             source_url="https://example.test/full",
         )
     )
-    candidate = db.unevaluated_candidates(1)[0]
-    db.save_evaluation(
+    candidate = db.candidates.unevaluated_candidates(1)[0]
+    db.candidates.save_evaluation(
         candidate["id"],
         CurationDecision(
             approved=True,
@@ -770,7 +770,7 @@ def test_demand_driven_curation_can_skip_when_report_is_full(tmp_path: Path) -> 
 def test_curation_context_is_deterministic_and_capped(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    db.upsert_rekordbox_tracks(
+    db.library.upsert_rekordbox_tracks(
         [
             RekordboxTrack(
                 artist="Sammy Virji",
@@ -783,7 +783,7 @@ def test_curation_context_is_deterministic_and_capped(tmp_path: Path) -> None:
             )
         ]
     )
-    db.upsert_discovery(
+    db.candidates.upsert_discovery(
         Discovery(
             artist="Trend Artist",
             title="Trend Track",
@@ -793,14 +793,14 @@ def test_curation_context_is_deterministic_and_capped(tmp_path: Path) -> None:
         )
     )
 
-    first = db.curation_context(
+    first = db.reports.curation_context(
         top_trends=1,
         top_selectors=1,
         top_artists=1,
         top_played_tracks=1,
         recent_examples=1,
     )
-    second = db.curation_context(
+    second = db.reports.curation_context(
         top_trends=1,
         top_selectors=1,
         top_artists=1,

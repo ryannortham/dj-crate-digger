@@ -39,14 +39,14 @@ class TidalLoader:
         import tidalapi
 
         if dry_run:
-            return len(self.db.approved_unsynced())
+            return len(self.db.tidal.approved_unsynced())
         session = tidalapi.Session()
         if not self._load_session(session):
             raise RuntimeError("Tidal session missing or expired. Run crate-digger tidal-auth.")
         user = session.user
         playlist = self._playlist(session, user)
         added = 0
-        for row in self.db.approved_unsynced():
+        for row in self.db.tidal.approved_unsynced():
             result = self._best_match(session, row["artist"], row["title"])
             if not result:
                 continue
@@ -58,7 +58,7 @@ class TidalLoader:
             tidal_title = getattr(tidal_track, "name", "")
             album = getattr(tidal_track, "album", None)
             album_art_url = album.image(320) if album else None
-            self.db.save_tidal_match(
+            self.db.tidal.save_tidal_match(
                 row["id"],
                 str(tidal_track.id),
                 tidal_artist,
@@ -67,7 +67,7 @@ class TidalLoader:
                 album_art_url,
                 score,
             )
-            self.db.save_playlist_entry(row["id"], str(tidal_track.id), str(playlist.id))
+            self.db.tidal.save_playlist_entry(row["id"], str(tidal_track.id), str(playlist.id))
             added += 1
         self._prune_playlist(playlist)
         return added
@@ -91,7 +91,7 @@ class TidalLoader:
             raise RuntimeError("Tidal session missing or expired. Run crate-digger tidal-auth.")
         matched = 0
         for index, row in enumerate(rows, start=1):
-            if not force and not self.db.can_search_tidal(
+            if not force and not self.db.tidal.can_search_tidal(
                 row["id"], self.config.tidal_search_cooldown_days
             ):
                 self._progress(
@@ -128,7 +128,7 @@ class TidalLoader:
                     f"Tidal lookup failed for {row['artist']} - {row['title']}: {error}"
                 ) from error
             if not result:
-                self.db.save_tidal_search_attempt(row["id"])
+                self.db.tidal.save_tidal_search_attempt(row["id"])
                 self._progress(
                     progress,
                     "candidate_miss",
@@ -140,7 +140,7 @@ class TidalLoader:
                 continue
             tidal_track, score = result
             if score < self.config.match_threshold:
-                self.db.save_tidal_search_attempt(row["id"])
+                self.db.tidal.save_tidal_search_attempt(row["id"])
                 self._progress(
                     progress,
                     "candidate_rejected",
@@ -152,12 +152,12 @@ class TidalLoader:
                 )
                 continue
 
-            self.db.clear_tidal_search_attempts(row["id"])
+            self.db.tidal.clear_tidal_search_attempts(row["id"])
             tidal_artist = ", ".join(self._track_artist_names(tidal_track))
             tidal_title = getattr(tidal_track, "name", "")
             album = getattr(tidal_track, "album", None)
             album_art_url = album.image(320) if album else None
-            self.db.save_tidal_match(
+            self.db.tidal.save_tidal_match(
                 row["id"],
                 str(tidal_track.id),
                 tidal_artist,
@@ -182,13 +182,13 @@ class TidalLoader:
 
     def _lookup_rows(self, candidate_ids: list[int], force: bool = False) -> list[object]:
         rows: list[object] = []
-        for row in self.db.candidate_rows_by_ids(candidate_ids):
+        for row in self.db.candidates.candidate_rows_by_ids(candidate_ids):
             if not row["tidal_track_id"]:
                 rows.append(row)
                 continue
 
             if force:
-                self.db.delete_tidal_match(row["id"])
+                self.db.tidal.delete_tidal_match(row["id"])
                 rows.append(row)
                 continue
 
@@ -197,7 +197,7 @@ class TidalLoader:
             if self._version_credits_match(row["title"], row["tidal_title"] or "", tidal_artists):
                 continue
 
-            self.db.delete_tidal_match(row["id"])
+            self.db.tidal.delete_tidal_match(row["id"])
             rows.append(row)
         return rows
 

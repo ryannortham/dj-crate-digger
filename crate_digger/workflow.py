@@ -75,7 +75,7 @@ class WorkflowRunner:
         # 4. Pruning unknown IDs
         self.observer.on_section_start(4, "Pruning unknown IDs")
         self.db.init()
-        pruned = self.db.prune_unknown_candidates()
+        pruned = self.db.candidates.prune_unknown_candidates()
         summary["pruned_unknowns"] = pruned
         self.observer.on_success(f"Pruned {pruned} unknown candidates")
 
@@ -83,7 +83,7 @@ class WorkflowRunner:
         self.observer.on_section_start(5, "Source summary")
         source_rows = [
             {"metric": key, "value": value}
-            for key, value in self.db.source_summary(
+            for key, value in self.db.reports.source_summary(
                 recent_days=cfg.curation.discovery_recent_days
             ).items()
         ]
@@ -193,7 +193,7 @@ class WorkflowRunner:
                 "generated_at": "not saved",
             }
         else:
-            investigation_report_id = self.db.save_report_snapshot(
+            investigation_report_id = self.db.reports.save_report_snapshot(
                 "investigation-list",
                 "Tracks To Investigate",
                 "table",
@@ -203,7 +203,7 @@ class WorkflowRunner:
                 },
                 {"rows": inv_rows},
             )
-            investigation_snapshot = self.db.report_snapshot(investigation_report_id)
+            investigation_snapshot = self.db.reports.report_snapshot(investigation_report_id)
             self.observer.on_success(f"Saved investigation report {investigation_report_id}")
             self.observer.on_success(
                 f"View later: crate-digger report-view {investigation_report_id} --details"

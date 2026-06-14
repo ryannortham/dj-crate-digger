@@ -45,7 +45,7 @@ def test_stale_entities_logic(db: Database):
             ("Failed Entity", "failed-entity", None, recent_time),
         )
 
-    stale = db.stale_entities()
+    stale = db.entities.stale_entities()
     names = [e["name"] for e in stale]
 
     assert "Old Entity" in names

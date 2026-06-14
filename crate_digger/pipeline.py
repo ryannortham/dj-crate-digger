@@ -48,7 +48,7 @@ class Pipeline:
     def scan_library(self) -> int:
         self.init_db()
         tracks = scan_library(self.config.library.music_path, self.config.library.extensions)
-        self.db.upsert_library_tracks(tracks)
+        self.db.library.upsert_library_tracks(tracks)
         return len(tracks)
 
     def import_rekordbox(self) -> int:
@@ -74,7 +74,7 @@ class Pipeline:
             self.config.library.rekordbox_ignored_artists,
             self.config.library.rekordbox_ignored_genres,
         )
-        self.db.upsert_rekordbox_tracks(
+        self.db.library.upsert_rekordbox_tracks(
             tracks,
             recent_track_window=self.config.priority.recent_track_window,
             weights=self.config.priority.weights.model_dump(),
@@ -83,7 +83,7 @@ class Pipeline:
         return len(tracks)
 
     def sync_stale_entities(self, limit: int = 20) -> int:
-        stale = self.db.stale_entities(limit=limit)
+        stale = self.db.entities.stale_entities(limit=limit)
         if not stale:
             return 0
 
@@ -98,7 +98,7 @@ class Pipeline:
             try:
                 url, img = loader.sync_entity_metadata(entity["name"])
                 if url:
-                    self.db.update_entity_metadata(entity["id"], url, img)
+                    self.db.entities.update_entity_metadata(entity["id"], url, img)
                     synced += 1
                     print_line(f"      [green]Successfully synced {entity['name']}[/]")
                 else:
@@ -114,7 +114,7 @@ class Pipeline:
         # The limit is the hard ceiling for total artist scans
         anchor_limit = self.config.tracklists_1001.max_anchor_artists
 
-        anchor_artists, cooled_down = self.db.eligible_anchor_artists(
+        anchor_artists, cooled_down = self.db.library.eligible_anchor_artists(
             "1001tracklists",
             {
                 "productive": self.config.tracklists_1001.anchor_cooldown_productive_hours,
@@ -168,7 +168,7 @@ class Pipeline:
         result = extractor.extract_with_stats(progress=progress)
         result.stats.cooled_down_artists = cooled_down
         if result.stats.artist_checks:
-            self.db.save_anchor_search_checks("1001tracklists", result.stats.artist_checks)
+            self.db.library.save_anchor_search_checks("1001tracklists", result.stats.artist_checks)
         inserted = 0
         owned = self.db.owned_keys()
         known_candidates = self.db.candidate_keys()
@@ -189,7 +189,7 @@ class Pipeline:
                     for candidate_key in known_candidates
                     if fuzzy_match(key, candidate_key, self.config.curation.fuzzy_threshold)
                 )
-            if self.db.upsert_discovery(discovery, key_override=key_override):
+            if self.db.candidates.upsert_discovery(discovery, key_override=key_override):
                 inserted += 1
                 known_candidates.add(key_override or key)
         return inserted, result.stats
@@ -210,7 +210,7 @@ class Pipeline:
                 for owned_key in owned
             ):
                 continue
-            if self.db.upsert_discovery(discovery):
+            if self.db.candidates.upsert_discovery(discovery):
                 inserted += 1
         return inserted
 
@@ -229,9 +229,9 @@ class Pipeline:
             raise RuntimeError("Curator not injected")
         batch_limit = limit or self.config.curation.max_candidates_per_run
         rows = (
-            self.db.rejected_candidates(batch_limit)
+            self.db.candidates.rejected_candidates(batch_limit)
             if recurate_rejected
-            else self.db.unevaluated_candidates(
+            else self.db.candidates.unevaluated_candidates(
                 batch_limit,
                 recent_days=self.config.curation.candidate_recent_days,
                 suppress_reported_days=(
@@ -254,14 +254,14 @@ class Pipeline:
         row_map = {}
         for row in rows:
             row_map[row["id"]] = row
-            signal = self.db.candidate_signal(
+            signal = self.db.candidates.candidate_signal(
                 row["id"], row["title"], recent_days=self.config.curation.discovery_recent_days
             )
             payloads.append(
                 CandidatePayload.from_db_row(
                     row,
                     signal,
-                    self.db.get_artist_priority(row["artist"]),
+                    self.db.library.get_artist_priority(row["artist"]),
                 )
             )
 
@@ -300,7 +300,7 @@ class Pipeline:
                 failed = True
 
             if not dry_run and (not failed or self.config.curation.save_error_evaluations):
-                self.db.save_evaluation(row["id"], decision)
+                self.db.candidates.save_evaluation(row["id"], decision)
 
             result = CurationResult(
                 candidate_id=row["id"],
@@ -323,7 +323,7 @@ class Pipeline:
 
     def curation_context(self) -> dict[str, object]:
         self.init_db()
-        return self.db.curation_context(
+        return self.db.reports.curation_context(
             top_trends=self.config.curation.context_top_trends,
             top_selectors=self.config.curation.context_top_selectors,
             top_artists=self.config.curation.context_top_artists,
@@ -353,7 +353,7 @@ class Pipeline:
         self.init_db()
         artist, title = "Owned Artist", "Owned Track (Original Mix)"
         canonical_artist, canonical_title, key = canonical_key(artist, title)
-        self.db.upsert_library_tracks(
+        self.db.library.upsert_library_tracks(
             [
                 LibraryTrack(
                     artist=artist,
@@ -378,7 +378,7 @@ class Pipeline:
                     "genres": ["Tech House", "House"],
                 },
             )
-            if self.db.upsert_discovery(discovery):
+            if self.db.candidates.upsert_discovery(discovery):
                 inserted += 1
         curated = self.curate(dry_run=True)
         return {

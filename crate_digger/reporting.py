@@ -77,25 +77,25 @@ def investigation_rows(
     db: Database, cfg: Any, limit: int, details: bool = False
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    approved_rows = db.candidate_report_rows(
+    approved_rows = db.candidates.candidate_report_rows(
         "approved",
         limit,
         recent_days=cfg.curation.discovery_recent_days,
         suppress_reported_days=cfg.reports.suppress_recently_reported_days,
     )
     for row in approved_rows:
-        signal = db.candidate_signal(
+        signal = db.candidates.candidate_signal(
             row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
         )
         rows.append(investigation_row(row, signal, "approved", details))
     if len(rows) < limit:
-        pending_rows = db.unevaluated_candidates(
+        pending_rows = db.candidates.unevaluated_candidates(
             limit - len(rows),
             recent_days=cfg.curation.discovery_recent_days,
             suppress_reported_days=cfg.reports.suppress_recently_reported_days,
         )
         for row in pending_rows:
-            signal = db.candidate_signal(
+            signal = db.candidates.candidate_signal(
                 row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
             )
             rows.append(investigation_row(row, signal, "pending", details))
@@ -117,9 +117,9 @@ def candidate_report_rows(
 
     try:
         source_rows = (
-            db.candidate_report_rows(status, limit, recent_days=cfg.curation.discovery_recent_days)
+            db.candidates.candidate_report_rows(status, limit, recent_days=cfg.curation.discovery_recent_days)
             if status != "pending"
-            else db.unevaluated_candidates(
+            else db.candidates.unevaluated_candidates(
                 limit,
                 recent_days=cfg.curation.discovery_recent_days,
                 suppress_reported_days=(
@@ -131,7 +131,7 @@ def candidate_report_rows(
         raise typer.BadParameter(str(error)) from error
     rows = []
     for index, row in enumerate(source_rows, start=1):
-        signal = db.candidate_signal(
+        signal = db.candidates.candidate_signal(
             row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
         )
         decision = "pending"

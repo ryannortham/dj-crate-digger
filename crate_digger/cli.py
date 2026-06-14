@@ -560,7 +560,7 @@ def prune_unknowns(config: Path | None = None) -> None:
     cfg = load_config(config)
     db = Database(cfg.database.path)
     db.init()
-    count = db.prune_unknown_candidates()
+    count = db.candidates.prune_unknown_candidates()
     typer.echo(f"Pruned {count} unknown ID candidates")
 
 
@@ -583,7 +583,7 @@ def context_preview(
     if save:
         db = Database(cfg.database.path)
         db.init()
-        report_id = db.save_report_snapshot(
+        report_id = db.reports.save_report_snapshot(
             "context-preview",
             "Curation Context",
             output_format,
@@ -615,7 +615,7 @@ def context_preview(
         db = Database(cfg.database.path)
         db.init()
         # Fetch a full batch to show what is actually sent to the agent
-        candidate_rows = db.unevaluated_candidates(
+        candidate_rows = db.candidates.unevaluated_candidates(
             cfg.curation.batch_chunk_size, recent_days=cfg.curation.candidate_recent_days
         )
         if candidate_rows:
@@ -623,13 +623,13 @@ def context_preview(
 
             payloads = []
             for row in candidate_rows:
-                signal = db.candidate_signal(
+                signal = db.candidates.candidate_signal(
                     row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
                 )
                 payload = CandidatePayload.from_db_row(
                     row,
                     signal,
-                    db.get_artist_priority(row["artist"]),
+                    db.library.get_artist_priority(row["artist"]),
                 )
                 payloads.append(payload.__dict__)
 
@@ -678,7 +678,7 @@ def reports(config: Path | None = None, limit: int = 50, output_format: str = Ou
             "format": row["output_format"],
             "parameters": row["parameters"],
         }
-        for row in db.report_snapshot_rows(limit)
+        for row in db.reports.report_snapshot_rows(limit)
     ]
     emit_rows(rows, output_format, title="Saved Reports")
 
@@ -698,7 +698,7 @@ def report_view(
     cfg = load_config(config)
     db = Database(cfg.database.path)
     db.init()
-    snapshot = db.report_snapshot(report_id)
+    snapshot = db.reports.report_snapshot(report_id)
     if not snapshot:
         raise typer.BadParameter(f"Unknown report snapshot: {report_id}")
     _render_report_snapshot(snapshot, output_format, details)
@@ -867,7 +867,7 @@ def anchor_checks(
     """Show recent per-artist anchor search outcomes and cooldown history."""
     db = Database(load_config(config).database.path)
     db.init()
-    emit_rows(db.anchor_search_check_rows(source, limit), output_format, title="Anchor Checks")
+    emit_rows(db.library.anchor_search_check_rows(source, limit), output_format, title="Anchor Checks")
 
 
 def _emit_curation_summary(results: list[Any]) -> None:
@@ -916,7 +916,7 @@ def _candidate_report(
         snapshot_rows = candidate_report_rows(
             db, cfg, status, limit, "json", True, include_reported
         )
-        report_id = db.save_report_snapshot(
+        report_id = db.reports.save_report_snapshot(
             "candidates",
             status.title(),
             output_format,
