@@ -28,7 +28,7 @@ export function HistoryView() {
          ) : (
              reports.map((r) => (
                  <Link key={r.id} to={`/history/${r.id}`} className="block group">
-                     <Card className="border-border group-hover:border-primary/50 group-hover:bg-accent/30 transition-all cursor-pointer">
+                     <Card className="border-border group-hover:border-primary/50 group-hover:bg-primary/5 transition-all cursor-pointer">
                          <CardHeader className="flex flex-row items-center justify-between p-6">
                              <div>
                                  <CardTitle className="text-xl mb-1 group-hover:text-primary transition-colors">{r.title}</CardTitle>

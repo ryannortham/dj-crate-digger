@@ -1,7 +1,9 @@
-import React from "react";
-import { ThumbsUp, ThumbsDown, X } from "lucide-react";
+import React, { useState } from "react";
+import { ThumbsUp, ThumbsDown, X, ChevronDown, ChevronUp, CheckCircle2, Music } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ScoreMeter } from "@/components/ui/score-meter";
 
 export interface ParsedEntity {
   name: string;
@@ -21,6 +23,8 @@ export interface TrackItem {
   artist: string;
   title: string;
   score: number;
+  base_score?: number;
+  days_since_eval?: number;
   reason?: string;
   tidal_url?: string;
   tidal_track_id?: string;
@@ -34,139 +38,214 @@ interface TrackCardProps {
   item: TrackItem;
   index: number;
   readOnly?: boolean;
-  onFeedback?: (id: number, direction: number) => void;
+  decision?: number;
+  onFeedback?: (id: number, direction: number | undefined) => void;
 }
 
-export function TrackCard({ item, index, readOnly = false, onFeedback }: TrackCardProps) {
+export function TrackCard({ item, index, readOnly = false, decision, onFeedback }: TrackCardProps) {
+  const [showSets, setShowSets] = useState(false);
+
+  const isSaved = decision === 1;
+  const isDismissedOrDown = decision === 0 || decision === -1;
+  const isDecided = decision !== undefined;
+
   return (
-    <Card className="overflow-hidden border-border bg-[#1e1e1e]">
-      <CardHeader className="p-4 border-b border-border flex flex-row items-center gap-4 bg-[#121212]">
-        {item.tidal_track_id ? (
-          <>
-            <div className="text-muted-foreground font-mono font-bold w-8 text-right">
-              #{index + 1}
+    <Card 
+      className={`overflow-hidden border-border bg-card hover:border-border/80 transition-all duration-300 shadow-sm ${
+        isSaved ? "border-l-4 border-l-[hsl(var(--decision-save))] bg-card/90" : 
+        isDismissedOrDown ? "opacity-60 grayscale-[0.3]" : ""
+      }`}
+      data-decision={isDecided ? decision : undefined}
+    >
+      <div className="flex flex-col p-4 gap-4">
+        
+        {/* Top Section */}
+        <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+                <span className="font-mono text-sm font-semibold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-full">
+                    #{index + 1}
+                </span>
+                <ScoreMeter score={item.score} baseScore={item.base_score} daysSinceEval={item.days_since_eval} />
             </div>
-            <div className="flex-1">
-              <iframe
-                src={`https://embed.tidal.com/tracks/${item.tidal_track_id}`}
-                width="100%"
-                height="120"
-                frameBorder="0"
-                allow="encrypted-media; fullscreen; clipboard-write https://embed.tidal.com; web-share"
-                sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
-                style={{ colorScheme: "light dark", border: "none" }}
-                title="TIDAL Embed Player"
-              ></iframe>
-            </div>
-          </>
-        ) : (
-          <>
-              {item.album_art_url && <img src={item.album_art_url} alt="Album Art" className="w-16 h-16 rounded" />}
-              <div className="flex-1 flex items-center">
-                  <span className="font-mono font-bold text-muted-foreground mr-4">#{index + 1}:</span>
-                  <div>
-                      <CardTitle className="text-xl flex flex-wrap gap-2 items-center">
-                          {item.artist}
-                      </CardTitle>
-                      <p className="text-lg text-muted-foreground">{item.title}</p>
-                  </div>
-              </div>
-              <Button variant="outline" asChild>
-                  <a 
-                      href={item.tidal_url || `https://listen.tidal.com/search?q=${encodeURIComponent(item.artist + ' ' + item.title)}`} 
-                      target="_blank" 
-                      rel="noreferrer"
-                  >
-                      {item.tidal_url ? "Tidal" : "Search"}
-                  </a>
-              </Button>
-          </>
-        )}
-      </CardHeader>
-      <CardContent className="p-4 flex flex-col gap-6">
-          <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 items-center text-sm">
-              <span className="text-muted-foreground uppercase font-semibold text-right">Score:</span>
-              <div>{item.score.toFixed(1)}</div>
-              
-              <span className="text-muted-foreground uppercase font-semibold text-right">Sets:</span>
-              <div>{item.sets}</div>
-              
-              <span className="text-muted-foreground uppercase font-semibold text-right mt-1">Artists:</span>
-              <div className="flex flex-wrap gap-2 items-center mt-1">
-                  {item.parsed_artists && item.parsed_artists.length > 0 ? item.parsed_artists.map((pa, i) => (
-                      <a key={i} href={pa.url} target="_blank" rel="noreferrer" className="text-primary hover:underline flex items-center gap-1 font-medium text-base">
-                          {pa.image_url && <img src={pa.image_url} alt="" className="w-5 h-5 rounded-full object-cover" />}
-                          {pa.name}
-                      </a>
-                  )) : item.artist}
-              </div>
-          </div>
-      </CardContent>
-      <div className="p-4 border-t border-border">
-          <span className="text-sm text-muted-foreground uppercase font-semibold block mb-3">Sets:</span>
-          <div className="w-full overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                  <thead className="border-b border-border text-muted-foreground">
-                      <tr>
-                          <th className="pb-2 font-semibold">Selectors</th>
-                          <th className="pb-2 font-semibold">Venue</th>
-                          <th className="pb-2 font-semibold">Date</th>
-                      </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                      {item.parsed_tracklists?.map((tl, i) => {
-                          let formattedDate = tl.date;
-                          if (tl.date) {
-                              const parts = tl.date.split('-');
-                              if (parts.length === 3) formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
-                          }
-                          return (
-                              <tr key={i} className="hover:bg-accent/20">
-                                  <td className="py-2 pr-4">
-                                      <a href={tl.selector.url} target="_blank" rel="noreferrer" className="text-primary hover:underline font-semibold flex items-center gap-2">
-                                          {tl.selector.image_url && <img src={tl.selector.image_url} alt="" className="w-5 h-5 rounded-full object-cover" />}
-                                          {tl.selector.name}
-                                      </a>
-                                  </td>
-                                  <td className="py-2 pr-4">
-                                      {tl.venue ? (
-                                          <a href={tl.url} target="_blank" rel="noreferrer" className="hover:underline text-muted-foreground">
-                                              {tl.venue}
-                                          </a>
-                                      ) : (
-                                          <a href={tl.url} target="_blank" rel="noreferrer" className="hover:underline text-muted-foreground">
-                                              [Tracklist]
-                                          </a>
-                                      )}
-                                  </td>
-                                  <td className="py-2 whitespace-nowrap text-muted-foreground">
-                                      {formattedDate}
-                                  </td>
-                              </tr>
-                          );
-                      })}
-                  </tbody>
-              </table>
-          </div>
-          {item.reason && (
-              <div className="mt-6 text-sm">
-                  <span className="text-muted-foreground uppercase font-semibold block mb-1">Reason:</span>
-                  <p className="text-muted-foreground">{item.reason}</p>
-              </div>
+
+            {/* Middle Panel (Real Tidal Embed or Simulated) */}
+            {item.tidal_track_id ? (
+                <div className="w-full rounded-md overflow-hidden bg-black/10 mt-1">
+                    <iframe
+                        src={`https://embed.tidal.com/tracks/${item.tidal_track_id}`}
+                        width="100%"
+                        height="120"
+                        frameBorder="0"
+                        allow="encrypted-media; fullscreen; clipboard-write https://embed.tidal.com; web-share"
+                        sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+                        style={{ colorScheme: "light dark", border: "none" }}
+                        title="TIDAL Embed Player"
+                    ></iframe>
+                </div>
+            ) : (
+                <div className="w-full h-[120px] bg-[#111111] dark:bg-[#111111] rounded-md border border-border/10 flex items-center p-4 gap-4 mt-1 relative overflow-hidden text-white">
+                    <div className="w-[88px] h-[88px] shrink-0 bg-white/5 rounded flex items-center justify-center overflow-hidden">
+                        {item.album_art_url ? (
+                            <img src={item.album_art_url} alt="Album Art" className="w-full h-full object-cover" />
+                        ) : (
+                            <Music className="w-8 h-8 text-white/20" />
+                        )}
+                    </div>
+                    <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
+                        <h3 className="font-bold text-lg leading-tight truncate text-white" title={item.title}>
+                            {item.title}
+                        </h3>
+                        <p className="text-white/60 text-sm font-medium truncate" title={item.artist}>
+                            {item.artist}
+                        </p>
+                    </div>
+                    <div className="shrink-0 flex flex-col justify-between items-end h-full py-1">
+                        <span className="text-[10px] tracking-widest font-bold text-white/40 uppercase">Tidal</span>
+                        <Button variant="secondary" size="sm" asChild className="h-8 text-xs bg-white text-black hover:bg-white/90 border-0">
+                            <a 
+                                href={item.tidal_url || `https://listen.tidal.com/search?q=${encodeURIComponent(item.artist + ' ' + item.title)}`} 
+                                target="_blank" 
+                                rel="noreferrer"
+                            >
+                                {item.tidal_url ? "Open" : "Search"}
+                            </a>
+                        </Button>
+                    </div>
+                </div>
+            )}
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex flex-row shrink-0 items-center justify-between">
+          
+          <Button 
+            variant="ghost" 
+            size="icon"
+            className="text-muted-foreground hover:text-foreground hover:bg-muted"
+            onClick={() => setShowSets(!showSets)}
+            aria-label={showSets ? "Hide Details" : "Show Details"}
+          >
+            {showSets ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
+          </Button>
+
+          {!readOnly && onFeedback && (
+            <ToggleGroup 
+                type="single" 
+                value={decision !== undefined ? String(decision) : ""}
+                onValueChange={(val) => {
+                    // if clicking the active toggle, val is "" which means untoggle
+                    onFeedback(item.id, val ? Number(val) : undefined)
+                }}
+            >
+              <ToggleGroupItem value="-1" aria-label="Down" variant="down" title="Down">
+                 <ThumbsDown className="h-4 w-4" />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="0" aria-label="Dismiss" variant="dismiss" title="Dismiss">
+                 <X className="h-4 w-4" />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="1" aria-label="Save" variant="save" title="Save">
+                 <ThumbsUp className="h-4 w-4" />
+              </ToggleGroupItem>
+            </ToggleGroup>
           )}
+
+          {readOnly && isSaved && (
+             <div className="flex items-center text-[hsl(var(--decision-save))] text-sm font-medium pr-2">
+                 <CheckCircle2 className="w-5 h-5 mr-1" /> Saved
+             </div>
+          )}
+        </div>
       </div>
-      {!readOnly && onFeedback && (
-        <CardFooter className="p-4 border-t border-border bg-[#121212] flex justify-end gap-3">
-            <Button variant="outline" size="sm" onClick={() => onFeedback(item.id, -1)} className="text-destructive hover:bg-destructive/10 hover:text-destructive">
-                <ThumbsDown className="mr-2 h-4 w-4" /> Nudge Down
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => onFeedback(item.id, 0)} className="text-muted-foreground hover:bg-accent">
-                <X className="mr-2 h-4 w-4" /> Dismiss
-            </Button>
-            <Button variant="default" size="sm" onClick={() => onFeedback(item.id, 1)} className="bg-primary hover:bg-primary/80">
-                <ThumbsUp className="mr-2 h-4 w-4" /> Nudge Up
-            </Button>
-        </CardFooter>
+
+      {/* Expandable Details */}
+      {showSets && (
+        <CardContent className="p-0 border-t border-border bg-muted/10">
+          <div className="p-4 space-y-6">
+            
+            {/* Played By */}
+            <div>
+              <span className="text-xs text-muted-foreground uppercase font-semibold tracking-wider mb-3 block">Played By</span>
+              <div className="w-full overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                      <thead className="border-b border-border/50 text-muted-foreground">
+                          <tr>
+                              <th className="pb-2 font-medium pl-2">Selector</th>
+                              <th className="pb-2 font-medium">Venue</th>
+                              <th className="pb-2 font-medium text-right pr-2">Date</th>
+                          </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/20">
+                          {item.parsed_tracklists?.map((tl, i) => {
+                              let formattedDate = tl.date;
+                              if (tl.date) {
+                                  const parts = tl.date.split('-');
+                                  if (parts.length === 3) formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
+                              }
+                              return (
+                                  <tr key={i} className="hover:bg-muted/30">
+                                      <td className="py-3 pr-4 pl-2">
+                                          <a href={tl.selector.url} target="_blank" rel="noreferrer" className="text-primary hover:text-primary/80 transition-colors font-medium flex items-center gap-2 underline underline-offset-2">
+                                              {tl.selector.image_url && <img src={tl.selector.image_url} alt="" className="w-6 h-6 rounded-full object-cover shadow-sm" />}
+                                              {tl.selector.name}
+                                          </a>
+                                      </td>
+                                      <td className="py-3 pr-4">
+                                          {tl.venue ? (
+                                              <a href={tl.url} target="_blank" rel="noreferrer" className="text-primary hover:text-primary/80 transition-colors underline underline-offset-2">
+                                                  {tl.venue}
+                                              </a>
+                                          ) : (
+                                              <a href={tl.url} target="_blank" rel="noreferrer" className="text-primary hover:text-primary/80 transition-colors underline underline-offset-2">
+                                                  [Tracklist]
+                                              </a>
+                                          )}
+                                      </td>
+                                      <td className="py-3 whitespace-nowrap text-muted-foreground text-right font-mono text-xs pr-2">
+                                          {formattedDate}
+                                      </td>
+                                  </tr>
+                              );
+                          })}
+                      </tbody>
+                  </table>
+              </div>
+            </div>
+
+            {/* Artists */}
+            <div>
+              <span className="text-xs text-muted-foreground uppercase font-semibold tracking-wider mb-3 block">Artists</span>
+              <div className="flex flex-wrap items-center gap-4">
+                  {item.parsed_artists && item.parsed_artists.length > 0 ? (
+                      item.parsed_artists.map((pa, i) => (
+                          <a 
+                              key={i} 
+                              href={pa.url} 
+                              target="_blank" 
+                              rel="noreferrer" 
+                              className="text-primary hover:text-primary/80 transition-colors font-medium flex items-center gap-2 text-sm underline underline-offset-2"
+                          >
+                              {pa.image_url && <img src={pa.image_url} alt="" className="w-6 h-6 rounded-full object-cover shadow-sm" />}
+                              {pa.name}
+                          </a>
+                      ))
+                  ) : (
+                      <span className="text-muted-foreground font-medium text-sm">{item.artist}</span>
+                  )}
+              </div>
+            </div>
+
+            {/* Rationale */}
+            {item.reason && (
+                <div>
+                    <span className="text-xs text-muted-foreground uppercase font-semibold tracking-wider mb-2 block">Rationale</span>
+                    <p className="text-sm text-foreground leading-relaxed pl-1" title={item.reason}>
+                        {item.reason}
+                    </p>
+                </div>
+            )}
+            
+          </div>
+        </CardContent>
       )}
     </Card>
   );

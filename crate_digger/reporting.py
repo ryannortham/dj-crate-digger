@@ -1,4 +1,5 @@
 from typing import Any
+from datetime import datetime, UTC
 
 from crate_digger.db import Database
 
@@ -25,14 +26,30 @@ def investigation_why(score: Any, sets: int, selectors: str, affinity: str, reas
 
 
 def investigation_row(
-    row: Any, signal: dict[str, object], decision: str, details: bool
+    row: Any, signal: dict[str, object], decision: str, details: bool, decay_rate: float = 0.0
 ) -> dict[str, Any]:
-    score = _row_value(row, "score")
+    base_score = _row_value(row, "score")
+    evaluated_at_str = _row_value(row, "evaluated_at")
+    
+    score = base_score
+    days_since_eval = 0
+    if base_score is not None and evaluated_at_str:
+        try:
+            evaluated_at = datetime.fromisoformat(evaluated_at_str.replace("Z", "+00:00"))
+            if not evaluated_at.tzinfo:
+                evaluated_at = evaluated_at.replace(tzinfo=UTC)
+            
+            days_since_eval = (datetime.now(UTC) - evaluated_at).days
+            if days_since_eval > 0 and decay_rate > 0:
+                score = max(0.0, base_score - (days_since_eval * decay_rate))
+        except Exception:
+            pass
+
     sets = int(signal["set_count"])  # type: ignore
     selectors = signal["selectors"]
     reason = _row_value(row, "reason") or ""
     why = investigation_why(
-        score,
+        score if isinstance(score, float) else base_score,
         sets,
         selectors,
         str(signal["matched_remixers_summary"]),
@@ -42,6 +59,8 @@ def investigation_row(
         "rank": 0,
         "candidate_id": row["id"],
         "score": score,
+        "base_score": base_score,
+        "days_since_eval": days_since_eval,
         "sets": sets,
         "artist": row["artist"],
         "title": row["title"],
@@ -88,7 +107,7 @@ def investigation_rows(
         signal = db.candidates.candidate_signal(
             row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
         )
-        investigation = investigation_row(row, signal, "approved", details)
+        investigation = investigation_row(row, signal, "approved", details, decay_rate=decay_rate)
         investigation["rank"] = index
         rows.append(investigation)
     return rows[:limit]
