@@ -16,8 +16,8 @@ export function HistoryView() {
   return (
     <div className="p-8 max-w-5xl mx-auto space-y-6">
       <div className="pb-4 border-b border-border">
-        <h1 className="text-3xl font-bold tracking-tight">Report History</h1>
-        <p className="text-muted-foreground">Past dig snapshots.</p>
+        <h1 className="text-3xl font-semibold tracking-tight">Report History</h1>
+        <p className="text-sm text-muted-foreground mt-1">Past dig snapshots.</p>
       </div>
 
       <div className="grid gap-4">
@@ -31,10 +31,10 @@ export function HistoryView() {
                      <Card className="border-border group-hover:border-primary/50 group-hover:bg-primary/5 transition-all cursor-pointer">
                          <CardHeader className="flex flex-row items-center justify-between p-6">
                              <div>
-                                 <CardTitle className="text-xl mb-1 group-hover:text-primary transition-colors">{r.title}</CardTitle>
+                                 <CardTitle className="mb-1 group-hover:text-primary transition-colors">{r.title}</CardTitle>
                                  <div className="flex items-center gap-2">
                                     <CardDescription>{new Date(r.generated_at).toLocaleString()}</CardDescription>
-                                    <Badge variant="outline" className="text-[10px] uppercase font-normal">{r.report_type}</Badge>
+                                    <Badge variant="outline" className="font-normal">{r.report_type}</Badge>
                                  </div>
                              </div>
                              <ChevronRight className="h-6 w-6 text-muted-foreground group-hover:text-primary transition-colors" />

@@ -40,9 +40,9 @@ export function ReportDetailView() {
             <Link to="/history"><ArrowLeft className="h-5 w-5" /></Link>
         </Button>
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">{report.title}</h1>
-          <div className="flex items-center gap-2 mt-1">
-            <p className="text-muted-foreground">{new Date(report.generated_at).toLocaleString()}</p>
+          <h1 className="text-3xl font-semibold tracking-tight">{report.title}</h1>
+          <div className="flex items-center gap-3 mt-1">
+            <p className="text-sm text-muted-foreground">{new Date(report.generated_at).toLocaleString()}</p>
             <Badge variant="outline">{report.report_type}</Badge>
             <Badge variant="secondary">{tracks.length} Tracks</Badge>
           </div>

@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 @theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -66,149 +68,149 @@
 
   /* Base Colors (Backgrounds, Borders, Cards) */
   html.base-slate.dark, .dark html.base-slate {
-    --background: oklch(0.129 0.042 264.695);
-    --foreground: oklch(0.984 0.003 247.858);
-    --card: oklch(0.208 0.042 265.755);
-    --card-foreground: oklch(0.984 0.003 247.858);
-    --popover: oklch(0.208 0.042 265.755);
-    --popover-foreground: oklch(0.984 0.003 247.858);
-    --secondary: oklch(0.279 0.041 260.031);
-    --secondary-foreground: oklch(0.984 0.003 247.858);
-    --muted: oklch(0.279 0.041 260.031);
-    --muted-foreground: oklch(0.704 0.04 256.788);
-    --accent: oklch(0.279 0.041 260.031);
-    --accent-foreground: oklch(0.984 0.003 247.858);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --sidebar: oklch(0.208 0.042 265.755);
-    --sidebar-foreground: oklch(0.984 0.003 247.858);
-    --sidebar-accent: oklch(0.279 0.041 260.031);
-    --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-    --sidebar-border: oklch(1 0 0 / 10%);
+    --background: var(--color-slate-950);
+    --foreground: var(--color-slate-50);
+    --card: var(--color-slate-900);
+    --card-foreground: var(--color-slate-50);
+    --popover: var(--color-slate-900);
+    --popover-foreground: var(--color-slate-50);
+    --secondary: var(--color-slate-800);
+    --secondary-foreground: var(--color-slate-50);
+    --muted: var(--color-slate-800);
+    --muted-foreground: var(--color-slate-400);
+    --accent: var(--color-slate-800);
+    --accent-foreground: var(--color-slate-50);
+    --border: var(--color-slate-800);
+    --input: var(--color-slate-800);
+    --sidebar: var(--color-slate-900);
+    --sidebar-foreground: var(--color-slate-50);
+    --sidebar-accent: var(--color-slate-800);
+    --sidebar-accent-foreground: var(--color-slate-50);
+    --sidebar-border: var(--color-slate-800);
   }
 
   /* Zinc */
   html.base-zinc.dark, .dark html.base-zinc {
-    --background: oklch(0.141 0.005 285.823);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.21 0.006 285.885);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.21 0.006 285.885);
-    --popover-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.274 0.006 286.033);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.274 0.006 286.033);
-    --muted-foreground: oklch(0.705 0.015 286.067);
-    --accent: oklch(0.274 0.006 286.033);
-    --accent-foreground: oklch(0.985 0 0);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --sidebar: oklch(0.21 0.006 285.885);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.274 0.006 286.033);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
+    --background: var(--color-zinc-950);
+    --foreground: var(--color-zinc-50);
+    --card: var(--color-zinc-900);
+    --card-foreground: var(--color-zinc-50);
+    --popover: var(--color-zinc-900);
+    --popover-foreground: var(--color-zinc-50);
+    --secondary: var(--color-zinc-800);
+    --secondary-foreground: var(--color-zinc-50);
+    --muted: var(--color-zinc-800);
+    --muted-foreground: var(--color-zinc-400);
+    --accent: var(--color-zinc-800);
+    --accent-foreground: var(--color-zinc-50);
+    --border: var(--color-zinc-800);
+    --input: var(--color-zinc-800);
+    --sidebar: var(--color-zinc-900);
+    --sidebar-foreground: var(--color-zinc-50);
+    --sidebar-accent: var(--color-zinc-800);
+    --sidebar-accent-foreground: var(--color-zinc-50);
+    --sidebar-border: var(--color-zinc-800);
   }
 
   /* Neutral */
   html.base-neutral.dark, .dark html.base-neutral {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
+    --background: var(--color-neutral-950);
+    --foreground: var(--color-neutral-50);
+    --card: var(--color-neutral-900);
+    --card-foreground: var(--color-neutral-50);
+    --popover: var(--color-neutral-900);
+    --popover-foreground: var(--color-neutral-50);
+    --secondary: var(--color-neutral-800);
+    --secondary-foreground: var(--color-neutral-50);
+    --muted: var(--color-neutral-800);
+    --muted-foreground: var(--color-neutral-400);
+    --accent: var(--color-neutral-800);
+    --accent-foreground: var(--color-neutral-50);
+    --border: var(--color-neutral-800);
+    --input: var(--color-neutral-800);
+    --sidebar: var(--color-neutral-900);
+    --sidebar-foreground: var(--color-neutral-50);
+    --sidebar-accent: var(--color-neutral-800);
+    --sidebar-accent-foreground: var(--color-neutral-50);
+    --sidebar-border: var(--color-neutral-800);
   }
 
   /* Stone */
   html.base-stone.dark, .dark html.base-stone {
-    --background: oklch(0.147 0.004 49.25);
-    --foreground: oklch(0.985 0.001 106.423);
-    --card: oklch(0.216 0.006 56.043);
-    --card-foreground: oklch(0.985 0.001 106.423);
-    --popover: oklch(0.216 0.006 56.043);
-    --popover-foreground: oklch(0.985 0.001 106.423);
-    --secondary: oklch(0.268 0.007 34.298);
-    --secondary-foreground: oklch(0.985 0.001 106.423);
-    --muted: oklch(0.268 0.007 34.298);
-    --muted-foreground: oklch(0.709 0.01 56.259);
-    --accent: oklch(0.268 0.007 34.298);
-    --accent-foreground: oklch(0.985 0.001 106.423);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --sidebar: oklch(0.216 0.006 56.043);
-    --sidebar-foreground: oklch(0.985 0.001 106.423);
-    --sidebar-accent: oklch(0.268 0.007 34.298);
-    --sidebar-accent-foreground: oklch(0.985 0.001 106.423);
-    --sidebar-border: oklch(1 0 0 / 10%);
+    --background: var(--color-stone-950);
+    --foreground: var(--color-stone-50);
+    --card: var(--color-stone-900);
+    --card-foreground: var(--color-stone-50);
+    --popover: var(--color-stone-900);
+    --popover-foreground: var(--color-stone-50);
+    --secondary: var(--color-stone-800);
+    --secondary-foreground: var(--color-stone-50);
+    --muted: var(--color-stone-800);
+    --muted-foreground: var(--color-stone-400);
+    --accent: var(--color-stone-800);
+    --accent-foreground: var(--color-stone-50);
+    --border: var(--color-stone-800);
+    --input: var(--color-stone-800);
+    --sidebar: var(--color-stone-900);
+    --sidebar-foreground: var(--color-stone-50);
+    --sidebar-accent: var(--color-stone-800);
+    --sidebar-accent-foreground: var(--color-stone-50);
+    --sidebar-border: var(--color-stone-800);
   }
 
   /* Theme Presets (Colors) */
   html.accent-monochrome.dark, .dark html.accent-monochrome {
-    --primary: oklch(0.985 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --ring: oklch(0.985 0 0);
+    --primary: var(--color-zinc-50);
+    --primary-foreground: var(--color-zinc-900);
+    --ring: var(--color-zinc-300);
   }
 
   html.accent-red.dark, .dark html.accent-red {
-    --primary: oklch(0.637 0.237 25.331);
-    --primary-foreground: oklch(0.985 0 0);
-    --ring: oklch(0.637 0.237 25.331);
+    --primary: var(--color-red-500);
+    --primary-foreground: var(--color-red-950);
+    --ring: var(--color-red-500);
   }
 
   html.accent-orange.dark, .dark html.accent-orange {
-    --primary: oklch(0.705 0.213 47.604);
-    --primary-foreground: oklch(0.205 0 0);
-    --ring: oklch(0.705 0.213 47.604);
+    --primary: var(--color-orange-500);
+    --primary-foreground: var(--color-orange-950);
+    --ring: var(--color-orange-500);
   }
 
   html.accent-amber.dark, .dark html.accent-amber {
-    --primary: oklch(0.769 0.188 70.08);
-    --primary-foreground: oklch(0.205 0 0);
-    --ring: oklch(0.769 0.188 70.08);
+    --primary: var(--color-amber-500);
+    --primary-foreground: var(--color-amber-950);
+    --ring: var(--color-amber-500);
   }
 
   html.accent-green.dark, .dark html.accent-green {
-    --primary: oklch(0.627 0.194 149.214);
-    --primary-foreground: oklch(0.985 0 0);
-    --ring: oklch(0.627 0.194 149.214);
+    --primary: var(--color-green-500);
+    --primary-foreground: var(--color-green-950);
+    --ring: var(--color-green-500);
   }
 
   html.accent-cyan.dark, .dark html.accent-cyan {
-    --primary: oklch(0.646 0.222 41.116);
-    --primary-foreground: oklch(0.985 0 0);
-    --ring: oklch(0.646 0.222 41.116);
+    --primary: var(--color-cyan-500);
+    --primary-foreground: var(--color-cyan-950);
+    --ring: var(--color-cyan-500);
   }
 
   html.accent-blue.dark, .dark html.accent-blue {
-    --primary: oklch(0.585 0.233 277.117);
-    --primary-foreground: oklch(0.985 0 0);
-    --ring: oklch(0.585 0.233 277.117);
+    --primary: var(--color-blue-500);
+    --primary-foreground: var(--color-blue-950);
+    --ring: var(--color-blue-500);
   }
 
   html.accent-violet.dark, .dark html.accent-violet {
-    --primary: oklch(0.606 0.25 292.717);
-    --primary-foreground: oklch(0.985 0 0);
-    --ring: oklch(0.606 0.25 292.717);
+    --primary: var(--color-violet-500);
+    --primary-foreground: var(--color-white);
+    --ring: var(--color-violet-500);
   }
 
   html.accent-rose.dark, .dark html.accent-rose {
-    --primary: oklch(0.645 0.246 16.439);
-    --primary-foreground: oklch(0.985 0 0);
-    --ring: oklch(0.645 0.246 16.439);
+    --primary: var(--color-rose-500);
+    --primary-foreground: var(--color-rose-950);
+    --ring: var(--color-rose-500);
   }
 }
 

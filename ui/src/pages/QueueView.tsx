@@ -63,7 +63,7 @@ export function QueueView() {
             <div className="w-16 h-16 bg-muted/30 rounded-full flex items-center justify-center mb-4">
               <span className="text-2xl text-muted-foreground">🎧</span>
             </div>
-            <h2 className="text-2xl font-bold tracking-tight mb-2 text-foreground">Queue is Empty</h2>
+            <h2 className="text-2xl font-semibold tracking-tight mb-2 text-foreground">Queue is Empty</h2>
             <p className="text-muted-foreground">Run a dig to find new tracks and start reviewing.</p>
         </div>
     );
@@ -73,7 +73,7 @@ export function QueueView() {
     <div className="p-8 max-w-5xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 border-b border-border gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">Live Review Queue</h1>
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground">Live Review Queue</h1>
           <div className="flex items-center gap-3 mt-1 text-sm text-muted-foreground">
             <span>Reviewing {queue.length} tracks</span>
           </div>

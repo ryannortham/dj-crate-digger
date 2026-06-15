@@ -20,7 +20,7 @@ export function ScoreMeter({ score, baseScore, daysSinceEval, className, segment
 
   return (
     <div className={cn("flex items-center gap-3", className)} title={tooltip}>
-      <span className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
+      <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
         Score
       </span>
       <div className="flex items-center gap-1">
@@ -41,7 +41,7 @@ export function ScoreMeter({ score, baseScore, daysSinceEval, className, segment
           );
         })}
       </div>
-      <span className="font-mono text-sm font-bold text-primary">
+      <span className="tabular-nums text-sm font-semibold text-primary">
         {score.toFixed(0)}
       </span>
     </div>

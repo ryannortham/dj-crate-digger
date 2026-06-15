@@ -103,10 +103,10 @@ export function ConfigView() {
       <div className="space-y-4 pt-4 pb-6">
         <div className="flex justify-between items-start">
           <div className="space-y-1 pr-4">
-            <Label className="text-base font-semibold text-foreground">{label}</Label>
+            <Label className="text-base font-medium text-foreground">{label}</Label>
             <p className="text-sm text-muted-foreground leading-snug">{description}</p>
           </div>
-          <div className="font-mono text-sm font-bold text-primary bg-primary/10 px-3 py-1 rounded border border-primary/20">
+          <div className="tabular-nums text-sm font-semibold text-primary bg-primary/10 px-3 py-1 rounded border border-primary/20">
             {value}
           </div>
         </div>
@@ -126,7 +126,7 @@ export function ConfigView() {
     return (
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pt-4 pb-6">
         <div className="space-y-1">
-          <Label className="text-base font-semibold text-foreground">{label}</Label>
+          <Label className="text-base font-medium text-foreground">{label}</Label>
           <p className="text-sm text-muted-foreground leading-snug">{description}</p>
         </div>
         <div className="w-32 shrink-0">
@@ -146,7 +146,7 @@ export function ConfigView() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 border-b border-border gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">Settings</h1>
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground">Settings</h1>
           <p className="text-muted-foreground mt-1 text-sm">Adjust how the discovery engine evaluates and scores new music.</p>
         </div>
         <div className="flex items-center gap-3">
@@ -179,7 +179,7 @@ export function ConfigView() {
           <CardContent className="space-y-2 p-6 divide-y divide-border/50">
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pt-4 pb-6">
               <div className="space-y-1">
-                <Label className="text-base font-semibold text-foreground">Base Color</Label>
+                <Label className="text-base font-medium text-foreground">Base Color</Label>
                 <p className="text-sm text-muted-foreground leading-snug">Choose the background tint.</p>
               </div>
               <div className="shrink-0 flex flex-wrap gap-2 justify-end max-w-[300px]">
@@ -199,7 +199,7 @@ export function ConfigView() {
 
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pt-4 pb-6">
               <div className="space-y-1">
-                <Label className="text-base font-semibold text-foreground">Accent Color</Label>
+                <Label className="text-base font-medium text-foreground">Accent Color</Label>
                 <p className="text-sm text-muted-foreground leading-snug">Choose an accent color.</p>
               </div>
               <div className="shrink-0 flex flex-wrap gap-2 justify-end max-w-[300px]">
@@ -256,7 +256,7 @@ export function ConfigView() {
           <CardContent className="space-y-2 p-6 divide-y divide-border/50">
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pt-4 pb-6">
               <div className="space-y-1">
-                <Label className="text-base font-semibold text-foreground">Ideal Set Range (Sweet Spot)</Label>
+                <Label className="text-base font-medium text-foreground">Ideal Set Range (Sweet Spot)</Label>
                 <p className="text-sm text-muted-foreground leading-snug">The ideal number of sets a track should appear in to be considered a 'hidden gem'. Tracks outside this range lose points.</p>
               </div>
               <div className="flex items-center gap-2 shrink-0">

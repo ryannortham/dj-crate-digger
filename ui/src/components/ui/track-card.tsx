@@ -62,7 +62,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
         {/* Top Section */}
         <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
-                <span className="font-mono text-sm font-semibold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-full">
+                <span className="tabular-nums text-sm font-semibold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-full">
                     #{index + 1}
                 </span>
                 <ScoreMeter score={item.score} baseScore={item.base_score} daysSinceEval={item.days_since_eval} />
@@ -92,7 +92,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                         )}
                     </div>
                     <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-                        <h3 className="font-bold text-lg leading-tight truncate text-white" title={item.title}>
+                        <h3 className="font-semibold text-lg leading-tight truncate text-white" title={item.title}>
                             {item.title}
                         </h3>
                         <p className="text-white/60 text-sm font-medium truncate" title={item.artist}>
@@ -100,7 +100,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                         </p>
                     </div>
                     <div className="shrink-0 flex flex-col justify-between items-end h-full py-1">
-                        <span className="text-[10px] tracking-widest font-bold text-white/40 uppercase">Tidal</span>
+                        <span className="text-xs font-medium uppercase tracking-wider text-white/50">Tidal</span>
                         <Button variant="secondary" size="sm" asChild className="h-8 text-xs bg-white text-black hover:bg-white/90 border-0">
                             <a 
                                 href={item.tidal_url || `https://listen.tidal.com/search?q=${encodeURIComponent(item.artist + ' ' + item.title)}`} 
@@ -164,7 +164,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
             
             {/* Played By */}
             <div>
-              <span className="text-xs text-muted-foreground uppercase font-semibold tracking-wider mb-3 block">Played By</span>
+              <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-3 block">Played By</span>
               <div className="w-full overflow-x-auto">
                   <table className="w-full text-sm text-left">
                       <thead className="border-b border-border/50 text-muted-foreground">
@@ -200,7 +200,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                                               </a>
                                           )}
                                       </td>
-                                      <td className="py-3 whitespace-nowrap text-muted-foreground text-right font-mono text-xs pr-2">
+                                      <td className="py-3 whitespace-nowrap text-muted-foreground text-right tabular-nums text-xs pr-2">
                                           {formattedDate}
                                       </td>
                                   </tr>
@@ -213,7 +213,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
 
             {/* Artists */}
             <div>
-              <span className="text-xs text-muted-foreground uppercase font-semibold tracking-wider mb-3 block">Artists</span>
+              <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-3 block">Artists</span>
               <div className="flex flex-wrap items-center gap-4">
                   {item.parsed_artists && item.parsed_artists.length > 0 ? (
                       item.parsed_artists.map((pa, i) => (
@@ -237,7 +237,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
             {/* Rationale */}
             {item.reason && (
                 <div>
-                    <span className="text-xs text-muted-foreground uppercase font-semibold tracking-wider mb-2 block">Rationale</span>
+                    <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-2 block">Rationale</span>
                     <p className="text-sm text-foreground leading-relaxed pl-1" title={item.reason}>
                         {item.reason}
                     </p>
