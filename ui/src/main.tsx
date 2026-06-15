@@ -6,7 +6,7 @@ import { ThemeProvider } from './components/theme-provider'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ThemeProvider defaultTheme="cyan">
+    <ThemeProvider defaultBaseColor="slate" defaultAccentColor="cyan">
       <App />
     </ThemeProvider>
   </StrictMode>,

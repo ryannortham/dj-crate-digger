@@ -5,23 +5,30 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
-import { useTheme, Theme } from "@/components/theme-provider";
+import { useTheme, BaseColor, AccentColor } from "@/components/theme-provider";
 
 export function ConfigView() {
   const [config, setConfig] = useState<any>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saved" | "error">("idle");
-  const { theme, setTheme } = useTheme();
+  const { baseColor, setBaseColor, accentColor, setAccentColor } = useTheme();
 
-  const themes: { id: Theme; name: string }[] = [
+  const baseColors: { id: BaseColor; name: string }[] = [
     { id: "slate", name: "Slate" },
     { id: "zinc", name: "Zinc" },
     { id: "neutral", name: "Neutral" },
     { id: "stone", name: "Stone" },
+  ];
+
+  const accentColors: { id: AccentColor; name: string }[] = [
+    { id: "monochrome", name: "Monochrome" },
+    { id: "red", name: "Red" },
+    { id: "orange", name: "Orange" },
+    { id: "amber", name: "Amber" },
+    { id: "green", name: "Green" },
+    { id: "cyan", name: "Cyan" },
     { id: "blue", name: "Blue" },
     { id: "violet", name: "Violet" },
-    { id: "cyan", name: "Cyan" },
-    { id: "green", name: "Green" },
     { id: "rose", name: "Rose" },
   ];
 
@@ -172,17 +179,37 @@ export function ConfigView() {
           <CardContent className="space-y-2 p-6 divide-y divide-border/50">
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pt-4 pb-6">
               <div className="space-y-1">
-                <Label className="text-base font-semibold text-foreground">Color Theme</Label>
+                <Label className="text-base font-semibold text-foreground">Base Color</Label>
+                <p className="text-sm text-muted-foreground leading-snug">Choose the background tint.</p>
+              </div>
+              <div className="shrink-0 flex flex-wrap gap-2 justify-end max-w-[300px]">
+                {baseColors.map(t => (
+                  <Button 
+                    key={t.id} 
+                    variant={baseColor === t.id ? "default" : "outline"} 
+                    size="sm"
+                    className="text-xs"
+                    onClick={() => setBaseColor(t.id)}
+                  >
+                    {t.name}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pt-4 pb-6">
+              <div className="space-y-1">
+                <Label className="text-base font-semibold text-foreground">Accent Color</Label>
                 <p className="text-sm text-muted-foreground leading-snug">Choose an accent color.</p>
               </div>
               <div className="shrink-0 flex flex-wrap gap-2 justify-end max-w-[300px]">
-                {themes.map(t => (
+                {accentColors.map(t => (
                   <Button 
                     key={t.id} 
-                    variant={theme === t.id ? "default" : "outline"} 
+                    variant={accentColor === t.id ? "default" : "outline"} 
                     size="sm"
                     className="text-xs"
-                    onClick={() => setTheme(t.id)}
+                    onClick={() => setAccentColor(t.id)}
                   >
                     {t.name}
                   </Button>

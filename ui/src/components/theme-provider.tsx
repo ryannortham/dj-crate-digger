@@ -1,53 +1,73 @@
 import React, { createContext, useContext, useEffect, useState } from "react"
 
-export type Theme = "slate" | "zinc" | "neutral" | "stone" | "blue" | "violet" | "cyan" | "green" | "rose"
+export type BaseColor = "slate" | "zinc" | "neutral" | "stone"
+export type AccentColor = "monochrome" | "red" | "orange" | "amber" | "green" | "cyan" | "blue" | "violet" | "rose"
 
 type ThemeProviderProps = {
   children: React.ReactNode
-  defaultTheme?: Theme
-  storageKeyTheme?: string
+  defaultBaseColor?: BaseColor
+  defaultAccentColor?: AccentColor
+  storageKeyBaseColor?: string
+  storageKeyAccentColor?: string
 }
 
 type ThemeProviderState = {
-  theme: Theme
-  setTheme: (theme: Theme) => void
+  baseColor: BaseColor
+  setBaseColor: (base: BaseColor) => void
+  accentColor: AccentColor
+  setAccentColor: (accent: AccentColor) => void
 }
 
 const initialState: ThemeProviderState = {
-  theme: "slate",
-  setTheme: () => null,
+  baseColor: "slate",
+  setBaseColor: () => null,
+  accentColor: "cyan",
+  setAccentColor: () => null,
 }
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState)
 
 export function ThemeProvider({
   children,
-  defaultTheme = "slate",
-  storageKeyTheme = "crate-digger-theme",
+  defaultBaseColor = "slate",
+  defaultAccentColor = "cyan",
+  storageKeyBaseColor = "crate-digger-base-color",
+  storageKeyAccentColor = "crate-digger-accent-color",
   ...props
 }: ThemeProviderProps) {
-  const [theme, setTheme] = useState<Theme>(
-    () => (localStorage.getItem(storageKeyTheme) as Theme) || defaultTheme
+  const [baseColor, setBaseColor] = useState<BaseColor>(
+    () => (localStorage.getItem(storageKeyBaseColor) as BaseColor) || defaultBaseColor
+  )
+
+  const [accentColor, setAccentColor] = useState<AccentColor>(
+    () => (localStorage.getItem(storageKeyAccentColor) as AccentColor) || defaultAccentColor
   )
 
   useEffect(() => {
     const root = window.document.documentElement
     
-    // Remove all previous themes
-    root.classList.forEach((cls) => {
-      if (cls.startsWith("theme-")) {
-        root.classList.remove(cls)
-      }
-    })
+    // Remove all previous base and accent classes safely
+    const classesToRemove = Array.from(root.classList).filter(
+      (cls) => cls.startsWith("base-") || cls.startsWith("accent-")
+    )
+    if (classesToRemove.length > 0) {
+      root.classList.remove(...classesToRemove)
+    }
 
-    root.classList.add(`theme-${theme}`)
-  }, [theme])
+    root.classList.add(`base-${baseColor}`)
+    root.classList.add(`accent-${accentColor}`)
+  }, [baseColor, accentColor])
 
   const value = {
-    theme,
-    setTheme: (newTheme: Theme) => {
-      localStorage.setItem(storageKeyTheme, newTheme)
-      setTheme(newTheme)
+    baseColor,
+    setBaseColor: (newBase: BaseColor) => {
+      localStorage.setItem(storageKeyBaseColor, newBase)
+      setBaseColor(newBase)
+    },
+    accentColor,
+    setAccentColor: (newAccent: AccentColor) => {
+      localStorage.setItem(storageKeyAccentColor, newAccent)
+      setAccentColor(newAccent)
     },
   }
 
