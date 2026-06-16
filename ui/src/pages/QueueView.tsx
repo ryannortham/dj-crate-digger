@@ -21,13 +21,8 @@ export function QueueView() {
             setQueue(data.tracks);
             setLatestDate(data.latest_review_date);
             
-            // Pre-populate decisions from backend if they exist (pending, approved, rejected)
-            const initialDecisions: Record<number, number | undefined> = {};
-            data.tracks.forEach((t: TrackItem) => {
-               if (t.decision === "approved") initialDecisions[t.id] = 1;
-               if (t.decision === "rejected") initialDecisions[t.id] = -1;
-            });
-            setDecisions(initialDecisions);
+            // Reset local user decisions; tracks in queue are unreviewed by definition
+            setDecisions({});
         } else if (Array.isArray(data)) {
             // Fallback for old API
             setQueue(data);
