@@ -170,6 +170,7 @@ CREATE TABLE IF NOT EXISTS feedback_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     candidate_id INTEGER NOT NULL,
     direction INTEGER NOT NULL,
+    source TEXT NOT NULL DEFAULT 'user',
     created_at TEXT NOT NULL,
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE
 );

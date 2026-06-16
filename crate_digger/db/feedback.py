@@ -4,15 +4,15 @@ from crate_digger.db.base import BaseRepository
 
 
 class FeedbackRepository(BaseRepository):
-    def record_feedback(self, candidate_id: int, direction: int) -> None:
+    def record_feedback(self, candidate_id: int, direction: int, source: str = "user") -> None:
         now = datetime.now(UTC).isoformat()
         with self.connect() as conn:
             conn.execute(
                 """
-                INSERT INTO feedback_events (candidate_id, direction, created_at)
-                VALUES (?, ?, ?)
+                INSERT INTO feedback_events (candidate_id, direction, source, created_at)
+                VALUES (?, ?, ?, ?)
                 """,
-                (candidate_id, direction, now),
+                (candidate_id, direction, source, now),
             )
 
     def get_candidate_feedback(self, candidate_id: int) -> int:

@@ -165,8 +165,8 @@ class CandidatesRepository(BaseRepository):
             # Dismiss them with direction 0
             conn.execute(
                 f"""
-                INSERT INTO feedback_events (candidate_id, direction, created_at)
-                SELECT id, 0, ? FROM candidate_tracks WHERE id IN ({placeholders})
+                INSERT INTO feedback_events (candidate_id, direction, source, created_at)
+                SELECT id, 0, 'auto', ? FROM candidate_tracks WHERE id IN ({placeholders})
                 """,
                 (now, *candidate_ids),
             )

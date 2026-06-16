@@ -998,3 +998,21 @@ def rebuild_entities(config: Path | None = None) -> None:
     print("Done!")
 
 
+
+
+@app.command("reset-user-feedback")
+def reset_user_feedback(config: Path | None = None) -> None:
+    """Clear all user-provided feedback while keeping auto-dismiss events."""
+    cfg = load_config(config)
+    db = Database(cfg.database.path)
+    db.init()
+    
+    with db.connect() as conn:
+        row = conn.execute("SELECT count(*) as count FROM feedback_events WHERE source='user'").fetchone()
+        count = row["count"]
+        if count > 0:
+            typer.confirm(f"This will delete {count} user feedback events. Continue?", abort=True)
+            conn.execute("DELETE FROM feedback_events WHERE source='user'")
+            typer.echo(f"Deleted {count} user feedback events.")
+        else:
+            typer.echo("No user feedback to clear.")

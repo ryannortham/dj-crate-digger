@@ -38,6 +38,11 @@ class Database:
     def init(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+
+            # Feedback migration
+            with suppress(sqlite3.OperationalError):
+                conn.execute("ALTER TABLE feedback_events ADD COLUMN source TEXT NOT NULL DEFAULT 'user'")
+                conn.execute("UPDATE feedback_events SET source='auto' WHERE direction=0")
             self._migrate(conn)
 
     def _migrate(self, conn: sqlite3.Connection) -> None:

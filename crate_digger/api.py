@@ -245,7 +245,7 @@ async def get_queue():
     db.init()
 
     # Fetch investigation rows to match the CLI snapshot format
-    inv_rows = investigation_rows(db, config, config.reports.investigation_limit, details=True, status="pending")
+    inv_rows = investigation_rows(db, config, config.reports.investigation_limit, details=True, status="approved")
     tracks = _enrich_tracks(inv_rows, db)
     
     latest_date = None
