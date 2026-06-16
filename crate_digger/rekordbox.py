@@ -14,6 +14,7 @@ from crate_digger.normalise import (
     canonical_key,
     clean_token,
     normalise_artist,
+    safe_split_artists,
     split_artist_presentation,
 )
 
@@ -28,7 +29,7 @@ def split_rekordbox_artists(artist: str) -> list[str]:
     # Then split by regex for multiple artists
     result = []
     for a in artists:
-        result.extend([part.strip() for part in ARTIST_SPLIT_RE.split(a) if part.strip()])
+        result.extend([part.strip() for part in safe_split_artists(a, ARTIST_SPLIT_RE) if part.strip()])
     return result
 
 

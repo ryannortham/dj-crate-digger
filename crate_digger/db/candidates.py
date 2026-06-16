@@ -60,7 +60,7 @@ class CandidatesRepository(BaseRepository):
             candidate_id = row["id"]
 
             # Extract and save artist entities
-            from crate_digger.normalise import ARTIST_SPLIT_RE, split_artist_presentation
+            from crate_digger.normalise import ARTIST_SPLIT_RE, split_artist_presentation, safe_split_artists
             from crate_digger.track_utils import extract_title_credits
 
             # Use original artist presentation string for splitting
@@ -71,7 +71,7 @@ class CandidatesRepository(BaseRepository):
                 # Ensure artist_str is a valid string before splitting
                 if not artist_str:
                     return
-                for part in ARTIST_SPLIT_RE.split(artist_str):
+                for part in safe_split_artists(artist_str, ARTIST_SPLIT_RE):
                     part = part.strip()
                     if not part:
                         continue
@@ -114,7 +114,7 @@ class CandidatesRepository(BaseRepository):
                 if tracklist_title:
                     raw_selector = selector_from_tracklist_title(str(tracklist_title))
                     if raw_selector:
-                        selector_parts = ARTIST_SPLIT_RE.split(raw_selector)
+                        selector_parts = safe_split_artists(raw_selector, ARTIST_SPLIT_RE)
                         for part in selector_parts:
                             part = part.strip()
                             if not part:

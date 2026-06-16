@@ -15,6 +15,7 @@ class LibraryConfig(BaseModel):
     )
     rekordbox_ignored_genres: list[str] = Field(default_factory=lambda: ["Loop Samples"])
     extensions: list[str] = Field(default_factory=lambda: [".m4a", ".mp4", ".flac", ".mp3"])
+    preserved_duos: list[str] = Field(default_factory=list)
 
 
 class RekordboxConfig(BaseModel):
@@ -195,8 +196,13 @@ def load_config(path: Path | None = None) -> AppConfig:
     else:
         config_path = Path("config.yaml")
     if not config_path.exists():
-        return AppConfig()
-
-    with config_path.open("r", encoding="utf-8") as handle:
-        raw: dict[str, Any] = yaml.safe_load(handle) or {}
-    return AppConfig.model_validate(raw)
+        config = AppConfig()
+    else:
+        with config_path.open("r", encoding="utf-8") as handle:
+            raw: dict[str, Any] = yaml.safe_load(handle) or {}
+        config = AppConfig.model_validate(raw)
+        
+    from crate_digger.normalise import set_preserved_duos
+    set_preserved_duos(config.library.preserved_duos)
+    
+    return config

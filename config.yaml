@@ -1,16 +1,20 @@
 library:
   music_path: /Users/Ryan/Music/Collection
   rekordbox_ignored_artists:
-    - Loopmasters
-    - rekordbox
+  - Loopmasters
+  - rekordbox
   rekordbox_ignored_genres:
-    - Loop Samples
+  - Loop Samples
   extensions:
-    - .m4a
-    - .mp4
-    - .flac
-    - .mp3
-
+  - .m4a
+  - .mp4
+  - .flac
+  - .mp3
+  preserved_duos:
+  - Walker & Royce
+  - Chase & Status
+  - Camo & Krooked
+  - Amyl & The Sniffers
 rekordbox:
   source: master_db
   master_db_path: /Users/Ryan/Library/Pioneer/rekordbox/master.db
@@ -18,20 +22,16 @@ rekordbox:
   local_copy_path: ./.local/rekordbox/master.db
   copy_before_read: true
   xml_path: /Users/Ryan/Music/rekordbox/export.xml
-
 database:
   path: ./.local/crate_digger.db
-
 bifrost:
   base_url: https://gw.prod.genai.aws.mantel.cloud/openai
   model: azure/gpt-5.4-mini
   api_key_env: BIFROST_API_KEY
-
 google_ai:
   base_url: https://generativelanguage.googleapis.com/v1beta/openai/
   model: gemini-3.1-flash-lite
   api_key_env: GEMINI_API_KEY
-
 tracklists_1001:
   enabled: false
   mode: playwright
@@ -54,12 +54,10 @@ tracklists_1001:
   user_data_dir: ./.local/browser/1001tracklists
   save_debug_artifacts: true
   debug_dir: ./.local/debug/1001tracklists
-
 playwright:
   browser: chromium
   headless: true
   slow_mo_ms: 0
-
 curation:
   provider: google_ai
   max_candidates_per_run: 100
@@ -76,11 +74,9 @@ curation:
   discovery_recent_days: 120
   candidate_recent_days: 90
   examples_recent_days: 180
-
 reports:
   suppress_recently_reported_days: 14
   investigation_limit: 50
-
 priority:
   recent_track_window: 100
   weights:
@@ -93,7 +89,6 @@ priority:
     track_count: 10
     play_count: 20
     rated_tracks: 3
-
 tidal:
   playlist_name: Crate Digger Review
   playlist_max_tracks: 50

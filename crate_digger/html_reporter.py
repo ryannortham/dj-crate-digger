@@ -224,7 +224,7 @@ def format_multiline_selectors(value: Any, db: Database | None = None) -> str:
 
 
 def format_artist_list(artist_str: str, title_str: str, db: Database | None) -> str:
-    from crate_digger.normalise import ARTIST_SPLIT_RE
+    from crate_digger.normalise import ARTIST_SPLIT_RE, safe_split_artists
     from crate_digger.track_utils import extract_title_credits
 
     unique_artists = set()
@@ -240,14 +240,14 @@ def format_artist_list(artist_str: str, title_str: str, db: Database | None) -> 
         ).strip()
 
     # Process primary artists using the extended split regex
-    for part in split_re.split(artist_str):
+    for part in safe_split_artists(artist_str, split_re):
         cleaned = clean_artist(part)
         if cleaned:
             unique_artists.add(cleaned)
 
     # Process credit artists
     for credit_artist, _ in extract_title_credits(title_str):
-        for part in split_re.split(credit_artist):
+        for part in safe_split_artists(credit_artist, split_re):
             cleaned = clean_artist(part)
             if cleaned:
                 unique_artists.add(cleaned)

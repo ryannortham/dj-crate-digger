@@ -29,6 +29,62 @@ THROWAWAY_TITLE_TERMS = {
 SIGNAL_TERMS = {"remix", "vip", "bootleg", "edit", "dub", "rework", "mashup"}
 
 
+_PRESERVED_DUOS: list[str] = []
+_PRESERVED_DUOS_LOWER: list[str] = []
+
+def set_preserved_duos(duos: list[str]) -> None:
+    global _PRESERVED_DUOS, _PRESERVED_DUOS_LOWER
+    _PRESERVED_DUOS = duos
+    _PRESERVED_DUOS_LOWER = [d.lower() for d in duos]
+
+def safe_split_artists(text: str, regex: re.Pattern | None = None) -> list[str]:
+    if regex is None:
+        regex = ARTIST_SPLIT_RE
+
+    if not _PRESERVED_DUOS:
+        return regex.split(text)
+
+    text_lower = text.lower()
+    placeholders = {}
+    
+    # Simple replacement strategy
+    current_text = text
+    for i, duo in enumerate(_PRESERVED_DUOS):
+        duo_lower = _PRESERVED_DUOS_LOWER[i]
+        
+        # We need a case-insensitive replace that preserves original case when restoring?
+        # For simplicity, we can restore to the canonical capitalized duo from the config
+        # or we can use re.sub with a placeholder.
+        
+        # Find all occurrences of the duo
+        idx = 0
+        while True:
+            idx = text_lower.find(duo_lower, idx)
+            if idx == -1:
+                break
+                
+            # Make a placeholder
+            placeholder = f"__DUO_{len(placeholders)}__"
+            # Get the exact original casing for this match
+            original_case = current_text[idx:idx + len(duo)]
+            placeholders[placeholder] = original_case
+            
+            current_text = current_text[:idx] + placeholder + current_text[idx + len(duo):]
+            text_lower = text_lower[:idx] + placeholder.lower() + text_lower[idx + len(duo):]
+            idx += len(placeholder)
+
+    parts = regex.split(current_text)
+    
+    # Restore placeholders
+    restored_parts = []
+    for part in parts:
+        restored = part
+        for placeholder, original in placeholders.items():
+            restored = restored.replace(placeholder, original)
+        restored_parts.append(restored)
+        
+    return restored_parts
+
 def ascii_fold(value: str) -> str:
     normalised = unicodedata.normalize("NFKD", value)
     return normalised.encode("ascii", "ignore").decode("ascii")
@@ -51,7 +107,7 @@ def split_artist_presentation(artist: str) -> tuple[str, str | None]:
 
 def normalise_artist(artist: str, split_on_joiners: bool = True) -> str:
     splitter = ARTIST_SPLIT_RE if split_on_joiners else ARTIST_SPLIT_NO_JOINERS_RE
-    parts = [clean_token(part) for part in splitter.split(artist) if clean_token(part)]
+    parts = [clean_token(part) for part in safe_split_artists(artist, splitter) if clean_token(part)]
     unique = sorted(set(parts))
     return " ".join(unique)
 

@@ -931,3 +931,70 @@ def _candidate_report(
         emit_cards(rows, label=status)
         return
     emit_rows(rows, output_format, title=status.title(), caption=report_caption(cfg))
+@app.command()
+def rebuild_entities(config: Path | None = None) -> None:
+    """Rebuild all entities and links based on the current config's parsing rules."""
+    import json
+    from crate_digger.normalise import ARTIST_SPLIT_RE, safe_split_artists
+    from crate_digger.track_utils import extract_title_credits
+    from crate_digger.track_utils import selector_from_tracklist_title
+
+    app_config = load_config(config)
+    db = Database(app_config.database.path)
+    db.init()
+
+    with db.connect() as conn:
+        print("Clearing existing links...")
+        conn.execute("DELETE FROM candidate_artists")
+        conn.execute("DELETE FROM discovery_selectors")
+
+        print("Rebuilding candidate artists...")
+        candidates = conn.execute("SELECT id, artist, title FROM candidate_tracks").fetchall()
+        for cand in candidates:
+            for part in safe_split_artists(cand["artist"], ARTIST_SPLIT_RE):
+                if part.strip():
+                    ent_id = db.entities._get_or_create_entity(conn, part.strip())
+                    if ent_id:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO candidate_artists (candidate_id, entity_id, role) VALUES (?, ?, ?)",
+                            (cand["id"], ent_id, "primary"),
+                        )
+            for credit_artist, kind in extract_title_credits(cand["title"]):
+                for part in safe_split_artists(credit_artist, ARTIST_SPLIT_RE):
+                    if part.strip():
+                        ent_id = db.entities._get_or_create_entity(conn, part.strip())
+                        if ent_id:
+                            conn.execute(
+                                "INSERT OR IGNORE INTO candidate_artists (candidate_id, entity_id, role) VALUES (?, ?, ?)",
+                                (cand["id"], ent_id, kind),
+                            )
+
+        print("Rebuilding discovery selectors...")
+        discoveries = conn.execute("SELECT id, context_json FROM discoveries").fetchall()
+        for disc in discoveries:
+            ctx = json.loads(disc["context_json"])
+            tl_title = ctx.get("tracklist_title")
+            if tl_title:
+                raw_selector = selector_from_tracklist_title(str(tl_title))
+                if raw_selector:
+                    for part in safe_split_artists(raw_selector, ARTIST_SPLIT_RE):
+                        if part.strip():
+                            ent_id = db.entities._get_or_create_entity(conn, part.strip())
+                            if ent_id:
+                                conn.execute(
+                                    "INSERT OR IGNORE INTO discovery_selectors (discovery_id, entity_id) VALUES (?, ?)",
+                                    (disc["id"], ent_id),
+                                )
+        
+        # Cleanup orphaned entities
+        print("Cleaning up orphaned entities...")
+        conn.execute(
+            """
+            DELETE FROM entities 
+            WHERE id NOT IN (SELECT entity_id FROM candidate_artists)
+            AND id NOT IN (SELECT entity_id FROM discovery_selectors)
+            """
+        )
+    print("Done!")
+
+

@@ -34,7 +34,7 @@ from crate_digger.api_models import (
 )
 from crate_digger.reporting import investigation_rows
 from crate_digger.extractors.tracklists_1001 import TracklistsBlockedError
-from crate_digger.normalise import ARTIST_SPLIT_RE
+from crate_digger.normalise import ARTIST_SPLIT_RE, safe_split_artists
 from crate_digger.track_utils import extract_title_credits
 from crate_digger.reporting import investigation_rows
 
@@ -157,13 +157,13 @@ def _get_parsed_artists(artist_str: str, title_str: str) -> list[str]:
             r"(?i)\s+(remix|vip|bootleg|edit|dub|rework|mashup|flip|refix)$", "", a
         ).strip()
 
-    for part in split_re.split(artist_str):
+    for part in safe_split_artists(artist_str, split_re):
         cleaned = clean_artist(part)
         if cleaned:
             unique_artists.add(cleaned)
 
     for credit_artist, _ in extract_title_credits(title_str):
-        for part in split_re.split(credit_artist):
+        for part in safe_split_artists(credit_artist, split_re):
             cleaned = clean_artist(part)
             if cleaned:
                 unique_artists.add(cleaned)
@@ -215,10 +215,17 @@ def _enrich_tracks(rows: list[dict[str, Any]], db: Database) -> list[dict[str, A
         tracklists = item.get("tracklists") or []
         parsed_tls = []
         for tl in tracklists:
-            selector, venue, date = _parse_tracklist_title(tl["title"])
+            raw_selector, venue, date = _parse_tracklist_title(tl["title"])
+            
+            selectors = []
+            for part in safe_split_artists(raw_selector, ARTIST_SPLIT_RE):
+                part = part.strip()
+                if part:
+                    selectors.append(_enrich_entity(part))
+                    
             parsed_tls.append(
                 {
-                    "selector": _enrich_entity(selector),
+                    "selectors": selectors,
                     "venue": venue,
                     "date": date,
                     "url": tl["url"],
@@ -289,11 +296,8 @@ async def get_entities():
 
 @app.get("/api/v1/config")
 async def read_config():
-    config_path = Path("config.yaml")
-    if not config_path.exists():
-        return {}
-    with config_path.open("r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+    config = load_config()
+    return config.model_dump()
 
 
 @app.put("/api/v1/config")

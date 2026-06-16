@@ -152,12 +152,12 @@ class Database:
         has_entities = conn.execute("SELECT 1 FROM entities LIMIT 1").fetchone()
         has_candidates = conn.execute("SELECT 1 FROM candidate_tracks LIMIT 1").fetchone()
         if has_candidates and not has_entities:
-            from crate_digger.normalise import ARTIST_SPLIT_RE
+            from crate_digger.normalise import ARTIST_SPLIT_RE, safe_split_artists
             from crate_digger.track_utils import extract_title_credits
 
             candidates = conn.execute("SELECT id, artist, title FROM candidate_tracks").fetchall()
             for cand in candidates:
-                for part in ARTIST_SPLIT_RE.split(cand["artist"]):
+                for part in safe_split_artists(cand["artist"], ARTIST_SPLIT_RE):
                     if part.strip():
                         ent_id = self.entities._get_or_create_entity(conn, part.strip())
                         if ent_id:
@@ -167,7 +167,7 @@ class Database:
                                 (cand["id"], ent_id, "primary"),
                             )
                 for credit_artist, kind in extract_title_credits(cand["title"]):
-                    for part in ARTIST_SPLIT_RE.split(credit_artist):
+                    for part in safe_split_artists(credit_artist, ARTIST_SPLIT_RE):
                         if part.strip():
                             ent_id = self.entities._get_or_create_entity(conn, part.strip())
                             if ent_id:
@@ -184,7 +184,7 @@ class Database:
                 if tl_title:
                     raw_selector = selector_from_tracklist_title(str(tl_title))
                     if raw_selector:
-                        for part in ARTIST_SPLIT_RE.split(raw_selector):
+                        for part in safe_split_artists(raw_selector, ARTIST_SPLIT_RE):
                             if part.strip():
                                 ent_id = self.entities._get_or_create_entity(conn, part.strip())
                                 if ent_id:

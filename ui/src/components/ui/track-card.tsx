@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ThumbsUp, ThumbsDown, X, ChevronDown, ChevronUp, CheckCircle2, Music } from "lucide-react";
+import { ThumbsUp, ThumbsDown, ChevronDown, ChevronUp, CheckCircle2, Music } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -12,7 +12,7 @@ export interface ParsedEntity {
 }
 
 export interface ParsedTracklist {
-  selector: ParsedEntity;
+  selectors: ParsedEntity[];
   venue: string;
   date: string;
   url: string;
@@ -49,6 +49,16 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
   const isDismissedOrDown = decision === 0 || decision === -1;
   const isDecided = decision !== undefined;
 
+  const uniqueSelectorsMap = new Map<string, ParsedEntity>();
+  item.parsed_tracklists?.forEach(tl => {
+      tl.selectors?.forEach(selector => {
+          if (!uniqueSelectorsMap.has(selector.name)) {
+              uniqueSelectorsMap.set(selector.name, selector);
+          }
+      });
+  });
+  const uniqueSelectors = Array.from(uniqueSelectorsMap.values());
+
   return (
     <Card 
       className={`overflow-hidden border-border bg-card hover:border-border/80 transition-all duration-300 shadow-sm ${
@@ -57,20 +67,48 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
       }`}
       data-decision={isDecided ? decision : undefined}
     >
-      <div className="flex flex-col p-4 gap-4">
+      <div className="flex flex-col p-3 gap-2">
         
         {/* Top Section */}
-        <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-                <span className="tabular-nums text-sm font-semibold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-full">
+        <div className="flex items-center justify-between gap-4">
+            <div className="w-[120px] flex items-center shrink-0">
+                <span className="tabular-nums text-sm font-semibold text-muted-foreground bg-muted/50 px-2 py-0 rounded-full">
                     #{index + 1}
                 </span>
-                <ScoreMeter score={item.score} baseScore={item.base_score} daysSinceEval={item.days_since_eval} />
+            </div>
+            
+            <div className="flex-1 flex justify-center min-w-0">
+                <ScoreMeter score={item.score} baseScore={item.base_score} daysSinceEval={item.days_since_eval} className="scale-90 sm:scale-100 origin-center" />
             </div>
 
-            {/* Middle Panel (Real Tidal Embed or Simulated) */}
+            <div className="w-[120px] flex items-center justify-end shrink-0">
+              {!readOnly && onFeedback && (
+                <ToggleGroup 
+                    type="single" 
+                    value={decision !== undefined ? String(decision) : ""}
+                    onValueChange={(val) => {
+                        onFeedback(item.id, val ? Number(val) : undefined)
+                    }}
+                >
+                  <ToggleGroupItem value="-1" aria-label="Down" variant="down" title="Down" className="h-8 px-2.5">
+                     <ThumbsDown className="h-4 w-4" />
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="1" aria-label="Save" variant="save" title="Save" className="h-8 px-2.5">
+                     <ThumbsUp className="h-4 w-4" />
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              )}
+              {readOnly && isSaved && (
+                 <div className="flex items-center text-[hsl(var(--decision-save))] text-sm font-medium">
+                     <CheckCircle2 className="w-5 h-5 mr-1" /> Saved
+                 </div>
+              )}
+            </div>
+        </div>
+
+        {/* Middle Panel (Real Tidal Embed or Simulated) */}
             {item.tidal_track_id ? (
-                <div className="w-full rounded-md overflow-hidden bg-black/10 mt-1">
+                <div className="w-full rounded-md overflow-hidden bg-black/10">
                     <iframe
                         src={`https://embed.tidal.com/tracks/${item.tidal_track_id}`}
                         width="100%"
@@ -83,7 +121,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                     ></iframe>
                 </div>
             ) : (
-                <div className="w-full h-[120px] bg-[#111111] dark:bg-[#111111] rounded-md border border-border/10 flex items-center p-4 gap-4 mt-1 relative overflow-hidden text-white">
+                <div className="w-full h-[120px] bg-[#111111] dark:bg-[#111111] rounded-md border border-border/10 flex items-center p-4 gap-4 relative overflow-hidden text-white">
                     <div className="w-[88px] h-[88px] shrink-0 bg-white/5 rounded flex items-center justify-center overflow-hidden">
                         {item.album_art_url ? (
                             <img src={item.album_art_url} alt="Album Art" className="w-full h-full object-cover" />
@@ -113,50 +151,40 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                     </div>
                 </div>
             )}
-        </div>
 
-        {/* Action Buttons */}
+        {/* Action Buttons & Selectors */}
         <div className="flex flex-row shrink-0 items-center justify-between">
-          
-          <Button 
-            variant="ghost" 
-            size="icon"
-            className="text-muted-foreground hover:text-foreground hover:bg-muted"
-            onClick={() => setShowSets(!showSets)}
-            aria-label={showSets ? "Hide Details" : "Show Details"}
-          >
-            {showSets ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
-          </Button>
+          <div className="flex flex-row items-center gap-3 w-full">
+              <Button 
+                variant="ghost" 
+                size="icon"
+                className="text-muted-foreground hover:text-foreground hover:bg-muted shrink-0 h-8 w-8"
+                onClick={() => setShowSets(!showSets)}
+                aria-label={showSets ? "Hide Details" : "Show Details"}
+              >
+                {showSets ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </Button>
 
-          {!readOnly && onFeedback && (
-            <ToggleGroup 
-                type="single" 
-                value={decision !== undefined ? String(decision) : ""}
-                onValueChange={(val) => {
-                    // if clicking the active toggle, val is "" which means untoggle
-                    onFeedback(item.id, val ? Number(val) : undefined)
-                }}
-            >
-              <ToggleGroupItem value="-1" aria-label="Down" variant="down" title="Down">
-                 <ThumbsDown className="h-4 w-4" />
-              </ToggleGroupItem>
-              <ToggleGroupItem value="0" aria-label="Dismiss" variant="dismiss" title="Dismiss">
-                 <X className="h-4 w-4" />
-              </ToggleGroupItem>
-              <ToggleGroupItem value="1" aria-label="Save" variant="save" title="Save">
-                 <ThumbsUp className="h-4 w-4" />
-              </ToggleGroupItem>
-            </ToggleGroup>
-          )}
-
-          {readOnly && isSaved && (
-             <div className="flex items-center text-[hsl(var(--decision-save))] text-sm font-medium pr-2">
-                 <CheckCircle2 className="w-5 h-5 mr-1" /> Saved
-             </div>
-          )}
+              <div className="flex flex-wrap items-center gap-2 overflow-hidden max-h-[60px]">
+                  {uniqueSelectors.length > 0 && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mr-1">Selectors</span>
+                  )}
+                  {uniqueSelectors.map((selector, i) => (
+                      <a 
+                          key={i} 
+                          href={selector.url || `https://listen.tidal.com/search/artists?q=${encodeURIComponent(selector.name)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground bg-muted/30 hover:bg-muted/60 hover:text-foreground transition-colors px-2 py-1 rounded-md max-w-xs truncate"
+                      >
+                          {selector.image_url && <img src={selector.image_url} alt="" className="w-4 h-4 rounded-full object-cover grayscale-[0.5]" />}
+                          <span className="truncate">{selector.name}</span>
+                      </a>
+                  ))}
+              </div>
+          </div>
         </div>
       </div>
-
       {/* Expandable Details */}
       {showSets && (
         <CardContent className="p-0 border-t border-border bg-muted/10">
@@ -184,10 +212,19 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                               return (
                                   <tr key={i} className="hover:bg-muted/30">
                                       <td className="py-3 pr-4 pl-2">
-                                          <a href={tl.selector.url} target="_blank" rel="noreferrer" className="text-primary hover:text-primary/80 transition-colors font-medium flex items-center gap-2 underline underline-offset-2">
-                                              {tl.selector.image_url && <img src={tl.selector.image_url} alt="" className="w-6 h-6 rounded-full object-cover shadow-sm" />}
-                                              {tl.selector.name}
-                                          </a>
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                              {tl.selectors?.map((s, idx) => (
+                                                  <React.Fragment key={idx}>
+                                                      <a href={s.url || `https://listen.tidal.com/search/artists?q=${encodeURIComponent(s.name)}`} target="_blank" rel="noreferrer" className="text-primary hover:text-primary/80 transition-colors font-medium flex items-center gap-1.5 underline underline-offset-2">
+                                                          {s.image_url && <img src={s.image_url} alt="" className="w-6 h-6 rounded-full object-cover shadow-sm" />}
+                                                          {s.name}
+                                                      </a>
+                                                      {idx < (tl.selectors?.length || 0) - 1 && (
+                                                          <span className="text-muted-foreground text-xs">&amp;</span>
+                                                      )}
+                                                  </React.Fragment>
+                                              ))}
+                                          </div>
                                       </td>
                                       <td className="py-3 pr-4">
                                           {tl.venue ? (

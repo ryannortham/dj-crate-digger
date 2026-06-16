@@ -5,6 +5,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
+import { StringListEditor } from "@/components/ui/string-list-editor";
+
 import { useTheme, BaseColor, AccentColor } from "@/components/theme-provider";
 
 export function ConfigView() {
@@ -87,17 +89,17 @@ export function ConfigView() {
     });
   };
 
-  const getNestedValue = (path: string[], fallback: number = 0): number => {
+  const getNestedValue = <T,>(path: string[], fallback: T): T => {
     let current = config;
     for (const key of path) {
       if (current === undefined || current === null) return fallback;
       current = current[key];
     }
-    return typeof current === "number" ? current : fallback;
+    return current !== undefined ? current as T : fallback;
   };
 
   const renderSliderDial = (label: string, description: string, path: string[], max: number = 100) => {
-    const value = getNestedValue(path, 0);
+    const value = getNestedValue<number>(path, 0);
 
     return (
       <div className="space-y-4 pt-4 pb-6">
@@ -120,8 +122,29 @@ export function ConfigView() {
     );
   };
 
+  
+  const renderListEditor = (label: string, description: string, path: string[], placeholder: string = "Add item...") => {
+    const value = getNestedValue<string[]>(path, []);
+
+    return (
+      <div className="flex flex-col gap-4 pt-4 pb-6">
+        <div className="space-y-1">
+          <Label className="text-base font-medium text-foreground">{label}</Label>
+          <p className="text-sm text-muted-foreground leading-snug">{description}</p>
+        </div>
+        <div className="pl-1">
+          <StringListEditor 
+            items={value}
+            onChange={(items) => updateNestedConfig(path, items)}
+            placeholder={placeholder}
+          />
+        </div>
+      </div>
+    );
+  };
+
   const renderInputDial = (label: string, description: string, path: string[], fallback: number = 0) => {
-    const value = getNestedValue(path, fallback);
+    const value = getNestedValue<number>(path, fallback);
 
     return (
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pt-4 pb-6">
@@ -305,6 +328,35 @@ export function ConfigView() {
               "Highly Rated Tracks", 
               "How much to prioritize artists that have a high number of starred/rated tracks in your library.", 
               ["priority", "weights", "rating"]
+            )}
+          </CardContent>
+        </Card>
+
+
+        {/* Parsing & Filtering */}
+        <Card>
+          <CardHeader className="bg-muted/10 border-b border-border">
+            <CardTitle>Parsing & Filtering</CardTitle>
+            <CardDescription>Configure how artists are parsed and what gets ignored from your local library.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 p-6 divide-y divide-border/50">
+            {renderListEditor(
+              "Preserved Artist Duos",
+              "Artists that contain an '&' or 'x' but should NOT be split into separate acts (e.g., 'Walker & Royce').",
+              ["library", "preserved_duos"],
+              "Add duo..."
+            )}
+            {renderListEditor(
+              "Ignored Artists",
+              "Artists to completely ignore when scanning your local Rekordbox library (e.g., sample packs).",
+              ["library", "rekordbox_ignored_artists"],
+              "Add artist..."
+            )}
+            {renderListEditor(
+              "Ignored Genres",
+              "Genres to completely ignore when scanning your local library.",
+              ["library", "rekordbox_ignored_genres"],
+              "Add genre..."
             )}
           </CardContent>
         </Card>
