@@ -245,8 +245,19 @@ async def get_queue():
     db.init()
 
     # Fetch investigation rows to match the CLI snapshot format
-    inv_rows = investigation_rows(db, config, config.reports.investigation_limit, details=True)
-    return _enrich_tracks(inv_rows, db)
+    inv_rows = investigation_rows(db, config, config.reports.investigation_limit, details=True, status="pending")
+    tracks = _enrich_tracks(inv_rows, db)
+    
+    latest_date = None
+    with db.connect() as conn:
+        row = conn.execute("SELECT MAX(evaluated_at) as latest FROM evaluations").fetchone()
+        if row and row["latest"]:
+            latest_date = row["latest"]
+            
+    return {
+        "latest_review_date": latest_date,
+        "tracks": tracks
+    }
 
 
 @app.get("/api/v1/entities")

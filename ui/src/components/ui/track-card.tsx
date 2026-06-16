@@ -32,6 +32,7 @@ export interface TrackItem {
   sets: number;
   parsed_artists: ParsedEntity[];
   parsed_tracklists: ParsedTracklist[];
+  decision?: string | number;
 }
 
 interface TrackCardProps {
@@ -61,9 +62,9 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
 
   return (
     <Card 
-      className={`overflow-hidden border-border bg-card hover:border-border/80 transition-all duration-300 shadow-sm ${
-        isSaved ? "border-l-4 border-l-[hsl(var(--decision-save))] bg-card/90" : 
-        isDismissedOrDown ? "opacity-60 grayscale-[0.3]" : ""
+      className={`border-border bg-card hover:border-border/80 transition-all duration-300 shadow-sm rounded-xl ${
+        isSaved ? "border-l-4 border-l-[hsl(var(--decision-save))] hover:border-l-[hsl(var(--decision-save))]" : 
+        isDismissedOrDown ? "border-l-4 border-l-[hsl(var(--decision-down))] hover:border-l-[hsl(var(--decision-down))]" : "border-l-4 border-l-transparent hover:border-l-transparent"
       }`}
       data-decision={isDecided ? decision : undefined}
     >
@@ -90,11 +91,19 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                         onFeedback(item.id, val ? Number(val) : undefined)
                     }}
                 >
-                  <ToggleGroupItem value="-1" aria-label="Down" variant="down" title="Down" className="h-8 px-2.5">
+                  <ToggleGroupItem value="-1" aria-label="Down" variant="down" className="h-8 px-2.5 relative group">
                      <ThumbsDown className="h-4 w-4" />
+                     {/* Custom Tooltip */}
+                     <span className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-foreground px-2.5 py-1 text-xs font-semibold text-background opacity-0 shadow-md transition-all duration-100 group-hover:opacity-100 group-hover:-translate-y-1">
+                        Dislike
+                     </span>
                   </ToggleGroupItem>
-                  <ToggleGroupItem value="1" aria-label="Save" variant="save" title="Save" className="h-8 px-2.5">
+                  <ToggleGroupItem value="1" aria-label="Save" variant="save" className="h-8 px-2.5 relative group">
                      <ThumbsUp className="h-4 w-4" />
+                     {/* Custom Tooltip */}
+                     <span className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-foreground px-2.5 py-1 text-xs font-semibold text-background opacity-0 shadow-md transition-all duration-100 group-hover:opacity-100 group-hover:-translate-y-1">
+                        Add to crate
+                     </span>
                   </ToggleGroupItem>
                 </ToggleGroup>
               )}
@@ -200,7 +209,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
       </div>
       {/* Expandable Details */}
       {showSets && (
-        <CardContent className="p-0 border-t border-border bg-muted/10">
+        <CardContent className="p-0 border-t border-border bg-muted/10 rounded-b-xl overflow-hidden">
           <div className="p-4 space-y-6">
             
             {/* Played By */}

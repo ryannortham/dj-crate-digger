@@ -93,21 +93,27 @@ def investigation_row(
 
 
 def investigation_rows(
-    db: Database, cfg: Any, limit: int, details: bool = False
+    db: Database, cfg: Any, limit: int, details: bool = False, status: str = "approved"
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     decay_rate = getattr(cfg.reports, "queue_decay_points_per_day", 2.0)
-    approved_rows = db.candidates.candidate_report_rows(
-        "approved",
-        limit,
-        recent_days=cfg.curation.discovery_recent_days,
-        decay_rate=decay_rate,
-    )
-    for index, row in enumerate(approved_rows, start=1):
+    if status != "pending":
+        source_rows = db.candidates.candidate_report_rows(
+            status,
+            limit,
+            recent_days=cfg.curation.discovery_recent_days,
+            decay_rate=decay_rate,
+        )
+    else:
+        source_rows = db.candidates.unevaluated_candidates(
+            limit,
+            recent_days=cfg.curation.discovery_recent_days,
+        )
+    for index, row in enumerate(source_rows, start=1):
         signal = db.candidates.candidate_signal(
             row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
         )
-        investigation = investigation_row(row, signal, "approved", details, decay_rate=decay_rate)
+        investigation = investigation_row(row, signal, status, details, decay_rate=decay_rate)
         investigation["rank"] = index
         rows.append(investigation)
     return rows[:limit]

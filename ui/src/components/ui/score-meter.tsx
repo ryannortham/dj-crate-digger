@@ -10,6 +10,22 @@ interface ScoreMeterProps {
 }
 
 export function ScoreMeter({ score, baseScore, daysSinceEval, className, segments = 12 }: ScoreMeterProps) {
+  if (score === null || score === undefined) {
+    return (
+      <div className={cn("flex items-center gap-3", className)} title="Unreviewed">
+        <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          Score
+        </span>
+        <div className="flex items-center gap-1">
+          {Array.from({ length: segments }).map((_, i) => (
+            <div key={i} className="h-4 w-4 rounded-[2px] transition-all bg-muted/30" />
+          ))}
+        </div>
+        <span className="tabular-nums text-sm font-semibold text-muted-foreground">--</span>
+      </div>
+    );
+  }
+
   const filled = Math.round((score / 100) * segments);
 
   let tooltip = `Score: ${score.toFixed(1)}`;
