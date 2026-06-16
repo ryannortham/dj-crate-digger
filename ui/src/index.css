@@ -30,6 +30,10 @@
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
 
+  --color-decision-save: hsl(var(--decision-save));
+  --color-decision-dismiss: hsl(var(--decision-dismiss));
+  --color-decision-down: hsl(var(--decision-down));
+
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);

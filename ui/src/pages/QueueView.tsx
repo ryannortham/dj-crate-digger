@@ -3,6 +3,10 @@ import { Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
 
+import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
+import { StatPill } from "@/components/ui/stat-pill";
+
+
 export function QueueView() {
   const [queue, setQueue] = useState<TrackItem[]>([]);
   const [latestDate, setLatestDate] = useState<string | null>(null);
@@ -102,27 +106,23 @@ export function QueueView() {
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-24">
       {/* Sticky Header */}
-      <div className="sticky top-0 z-50 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border pt-8 pb-4 px-8 mb-6">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <div>
-              <h1 className="text-3xl font-semibold tracking-tight text-foreground">
-                New tracks
-              </h1>
-              {formattedDate && <p className="text-muted-foreground text-sm mt-1">{formattedDate}</p>}
-            </div>
-            
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-              <div className="flex items-center gap-2 text-sm font-medium flex-wrap">
-                <span className="bg-[hsl(var(--decision-save))]/10 text-[hsl(var(--decision-save))] px-2.5 py-0.5 rounded-full border border-[hsl(var(--decision-save))]/20">Added to crate: {added}</span>
-                <span className="bg-[hsl(var(--decision-down))]/10 text-[hsl(var(--decision-down))] px-2.5 py-0.5 rounded-full border border-[hsl(var(--decision-down))]/20">Disliked: {disliked}</span>
-                <span className="bg-muted/50 text-muted-foreground px-2.5 py-0.5 rounded-full border border-border/50">Unreviewed: {unreviewed}</span>
-              </div>
-              <Button onClick={copyTidalUrls} variant="secondary" className="shrink-0 font-semibold shadow-sm">
-                <Copy className="mr-2 h-4 w-4" /> Copy URLs
-              </Button>
-            </div>
+      <PageHeader>
+        <div>
+          <PageHeaderTitle>Queue</PageHeaderTitle>
+          {formattedDate && <PageHeaderDescription>{formattedDate}</PageHeaderDescription>}
+        </div>
+        
+        <PageHeaderGroup>
+          <div className="flex items-center gap-2 flex-wrap">
+            <StatPill variant="save" label="Added to crate" value={added} />
+            <StatPill variant="down" label="Disliked" value={disliked} />
+            <StatPill variant="muted" label="Unreviewed" value={unreviewed} />
           </div>
-      </div>
+          <Button onClick={copyTidalUrls} variant="secondary" className="shrink-0">
+            <Copy className="mr-2 h-4 w-4" /> Copy URLs
+          </Button>
+        </PageHeaderGroup>
+      </PageHeader>
 
       <div className="px-8 grid gap-3">
         {queue.map((item, index) => {

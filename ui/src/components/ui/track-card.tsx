@@ -5,6 +5,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ScoreMeter } from "@/components/ui/score-meter";
 
+import { SectionLabel } from "@/components/ui/section-label";
+import { ChipLink } from "@/components/ui/chip-link";
+import { Badge } from "@/components/ui/badge";
+
+
 export interface ParsedEntity {
   name: string;
   url: string;
@@ -62,7 +67,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
 
   return (
     <Card 
-      className={`border-border bg-card hover:border-border/80 transition-all duration-300 shadow-sm rounded-xl ${
+      className={`border-border bg-card hover:border-border/80 transition-all duration-300 shadow-sm rounded-lg ${
         isSaved ? "border-l-4 border-l-[hsl(var(--decision-save))] hover:border-l-[hsl(var(--decision-save))]" : 
         isDismissedOrDown ? "border-l-4 border-l-[hsl(var(--decision-down))] hover:border-l-[hsl(var(--decision-down))]" : "border-l-4 border-l-transparent hover:border-l-transparent"
       }`}
@@ -73,9 +78,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
         {/* Top Section */}
         <div className="flex items-center justify-between gap-4">
             <div className="w-[120px] flex items-center shrink-0">
-                <span className="tabular-nums text-sm font-semibold text-muted-foreground bg-muted/50 px-2 py-0 rounded-full">
-                    #{index + 1}
-                </span>
+                <Badge variant="secondary" className="tabular-nums">#{index + 1}</Badge>
             </div>
             
             <div className="flex-1 flex justify-center min-w-0">
@@ -189,19 +192,16 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
 
               <div className="flex flex-wrap items-center gap-2 overflow-hidden max-h-[60px]">
                   {uniqueSelectors.length > 0 && (
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mr-1">Selectors</span>
+                      <SectionLabel className="mr-1">Selectors</SectionLabel>
                   )}
                   {uniqueSelectors.map((selector, i) => (
-                      <a 
-                          key={i} 
+                      <ChipLink
+                          key={i}
                           href={selector.url || `https://listen.tidal.com/search/artists?q=${encodeURIComponent(selector.name)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground bg-muted/30 hover:bg-muted/60 hover:text-foreground transition-colors px-2 py-1 rounded-md max-w-xs truncate"
+                          avatar={selector.image_url}
                       >
-                          {selector.image_url && <img src={selector.image_url} alt="" className="w-4 h-4 rounded-full object-cover grayscale-[0.5]" />}
-                          <span className="truncate">{selector.name}</span>
-                      </a>
+                          {selector.name}
+                      </ChipLink>
                   ))}
               </div>
           </div>
@@ -209,12 +209,12 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
       </div>
       {/* Expandable Details */}
       {showSets && (
-        <CardContent className="p-0 border-t border-border bg-muted/10 rounded-b-xl overflow-hidden">
+        <CardContent className="p-0 border-t border-border bg-muted/10 rounded-b-lg overflow-hidden">
           <div className="p-4 space-y-6">
             
             {/* Played By */}
             <div>
-              <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-3 block">Played By</span>
+              <SectionLabel className="mb-3 block">Played by</SectionLabel>
               <div className="w-full overflow-x-auto">
                   <table className="w-full text-sm text-left">
                       <thead className="border-b border-border/50 text-muted-foreground">
@@ -236,28 +236,20 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                                       <td className="py-3 pr-4 pl-2">
                                           <div className="flex flex-wrap items-center gap-1.5">
                                               {tl.selectors?.map((s, idx) => (
-                                                  <React.Fragment key={idx}>
-                                                      <a href={s.url || `https://listen.tidal.com/search/artists?q=${encodeURIComponent(s.name)}`} target="_blank" rel="noreferrer" className="text-primary hover:text-primary/80 transition-colors font-medium flex items-center gap-1.5 underline underline-offset-2">
-                                                          {s.image_url && <img src={s.image_url} alt="" className="w-6 h-6 rounded-full object-cover shadow-sm" />}
-                                                          {s.name}
-                                                      </a>
-                                                      {idx < (tl.selectors?.length || 0) - 1 && (
-                                                          <span className="text-muted-foreground text-xs">&amp;</span>
-                                                      )}
-                                                  </React.Fragment>
+                                                  <ChipLink
+                                                      key={idx}
+                                                      href={s.url || `https://listen.tidal.com/search/artists?q=${encodeURIComponent(s.name)}`}
+                                                      avatar={s.image_url}
+                                                  >
+                                                      {s.name}
+                                                  </ChipLink>
                                               ))}
                                           </div>
                                       </td>
                                       <td className="py-3 pr-4">
-                                          {tl.venue ? (
-                                              <a href={tl.url} target="_blank" rel="noreferrer" className="text-primary hover:text-primary/80 transition-colors underline underline-offset-2">
-                                                  {tl.venue}
-                                              </a>
-                                          ) : (
-                                              <a href={tl.url} target="_blank" rel="noreferrer" className="text-primary hover:text-primary/80 transition-colors underline underline-offset-2">
-                                                  [Tracklist]
-                                              </a>
-                                          )}
+                                          <ChipLink href={tl.url} variant="venue">
+                                              {tl.venue || "[Tracklist]"}
+                                          </ChipLink>
                                       </td>
                                       <td className="py-3 whitespace-nowrap text-muted-foreground text-right tabular-nums text-xs pr-2">
                                           {formattedDate}
@@ -272,20 +264,17 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
 
             {/* Artists */}
             <div>
-              <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-3 block">Artists</span>
+              <SectionLabel className="mb-3 block">Artists</SectionLabel>
               <div className="flex flex-wrap items-center gap-4">
                   {item.parsed_artists && item.parsed_artists.length > 0 ? (
                       item.parsed_artists.map((pa, i) => (
-                          <a 
-                              key={i} 
-                              href={pa.url} 
-                              target="_blank" 
-                              rel="noreferrer" 
-                              className="text-primary hover:text-primary/80 transition-colors font-medium flex items-center gap-2 text-sm underline underline-offset-2"
+                          <ChipLink
+                              key={i}
+                              href={pa.url}
+                              avatar={pa.image_url}
                           >
-                              {pa.image_url && <img src={pa.image_url} alt="" className="w-6 h-6 rounded-full object-cover shadow-sm" />}
                               {pa.name}
-                          </a>
+                          </ChipLink>
                       ))
                   ) : (
                       <span className="text-muted-foreground font-medium text-sm">{item.artist}</span>
@@ -296,7 +285,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
             {/* Rationale */}
             {item.reason && (
                 <div>
-                    <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-2 block">Rationale</span>
+                    <SectionLabel className="mb-2 block">Rationale</SectionLabel>
                     <p className="text-sm text-foreground leading-relaxed pl-1" title={item.reason}>
                         {item.reason}
                     </p>

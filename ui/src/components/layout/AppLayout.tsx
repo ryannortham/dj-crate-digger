@@ -9,7 +9,7 @@ export function AppLayout() {
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   const navigation = [
-    { name: "Live Queue", href: "/", icon: ListMusic },
+    { name: "Queue", href: "/", icon: ListMusic },
     { name: "History", href: "/history", icon: History },
     { name: "Settings", href: "/config", icon: Settings },
   ];
@@ -38,7 +38,7 @@ export function AppLayout() {
         
         <div className={cn("border-b border-border", isCollapsed ? "p-2" : "p-4")}>
             <Button 
-                className={cn("w-full font-semibold shadow-sm", isCollapsed ? "justify-center px-0" : "justify-start")} 
+                className={cn("w-full", isCollapsed ? "justify-center px-0" : "justify-start")} 
                 variant="default"
                 title="Start Dig"
             >

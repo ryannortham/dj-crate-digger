@@ -7,6 +7,10 @@ import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
 import { StringListEditor } from "@/components/ui/string-list-editor";
 
+import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
+import { Badge } from "@/components/ui/badge";
+
+
 import { useTheme, BaseColor, AccentColor } from "@/components/theme-provider";
 
 export function ConfigView() {
@@ -108,9 +112,9 @@ export function ConfigView() {
             <Label className="text-base font-medium text-foreground">{label}</Label>
             <p className="text-sm text-muted-foreground leading-snug">{description}</p>
           </div>
-          <div className="tabular-nums text-sm font-semibold text-primary bg-primary/10 px-3 py-1 rounded border border-primary/20">
+          <Badge variant="outline" className="tabular-nums text-primary border-primary/20 bg-primary/10 px-2.5 py-0.5">
             {value}
-          </div>
+          </Badge>
         </div>
         <Slider 
           value={[value]} 
@@ -164,32 +168,31 @@ export function ConfigView() {
   };
 
   return (
-    <div className="p-8 max-w-4xl mx-auto space-y-6 pb-24">
+    <div className="space-y-6 pb-24">
       
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 border-b border-border gap-4">
+      <PageHeader>
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-foreground">Settings</h1>
-          <p className="text-muted-foreground mt-1 text-sm">Adjust how the discovery engine evaluates and scores new music.</p>
+          <PageHeaderTitle>Settings</PageHeaderTitle>
+          <PageHeaderDescription>Adjust how the discovery engine evaluates and scores new music.</PageHeaderDescription>
         </div>
-        <div className="flex items-center gap-3">
+        <PageHeaderGroup>
           {saveStatus === "error" && (
             <span className="text-destructive text-sm flex items-center font-medium"><AlertCircle className="w-4 h-4 mr-1"/> Error saving</span>
           )}
           {saveStatus === "saved" && (
-            <span className="text-[hsl(var(--decision-save))] text-sm font-medium">Changes saved!</span>
+            <span className="text-decision-save text-sm font-medium">Changes saved!</span>
           )}
           <Button onClick={handleSave} disabled={isSaving} className="min-w-[120px]">
             {isSaving ? (
               "Saving..."
             ) : (
-              <><Save className="w-4 h-4 mr-2" /> Save Changes</>
+              <><Save className="w-4 h-4 mr-2" /> Save</>
             )}
           </Button>
-        </div>
-      </div>
+        </PageHeaderGroup>
+      </PageHeader>
 
-      <div className="grid gap-8">
+      <div className="px-8 max-w-5xl mx-auto grid gap-8">
 
         {/* 0. Appearance */}
         <Card>

@@ -4,6 +4,9 @@ import { ChevronRight } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
+import { PageHeader, PageHeaderTitle, PageHeaderDescription } from "@/components/ui/page-header";
+
+
 export function HistoryView() {
   const [reports, setReports] = useState<any[]>([]);
 
@@ -14,11 +17,14 @@ export function HistoryView() {
   }, []);
 
   return (
-    <div className="p-8 max-w-5xl mx-auto space-y-6">
-      <div className="pb-4 border-b border-border">
-        <h1 className="text-3xl font-semibold tracking-tight">Report History</h1>
-        <p className="text-sm text-muted-foreground mt-1">Past dig snapshots.</p>
-      </div>
+    <div className="space-y-6 pb-24">
+      <PageHeader>
+        <div>
+          <PageHeaderTitle>History</PageHeaderTitle>
+          <PageHeaderDescription>Past dig snapshots.</PageHeaderDescription>
+        </div>
+      </PageHeader>
+      <div className="px-8 max-w-5xl mx-auto">
 
       <div className="grid gap-4">
          {reports.length === 0 ? (
@@ -44,6 +50,7 @@ export function HistoryView() {
              ))
          )}
       </div>
+    </div>
     </div>
   );
 }

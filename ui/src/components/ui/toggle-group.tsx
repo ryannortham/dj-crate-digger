@@ -41,9 +41,9 @@ const toggleVariants = cva(
         down: "bg-transparent hover:bg-[hsl(var(--decision-down))]/10 hover:text-[hsl(var(--decision-down))] data-[state=on]:bg-[hsl(var(--decision-down))] data-[state=on]:text-white",
       },
       size: {
-        default: "h-10 px-3",
-        sm: "h-9 px-2.5",
-        lg: "h-11 px-5",
+        default: "h-10 px-4 py-2",
+        sm: "h-9 px-3",
+        lg: "h-11 px-8",
       },
     },
     defaultVariants: {

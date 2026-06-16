@@ -1,6 +1,9 @@
 import React from "react";
 import { cn } from "@/lib/utils";
 
+import { SectionLabel } from "@/components/ui/section-label";
+
+
 interface ScoreMeterProps {
   score: number;
   baseScore?: number;
@@ -13,9 +16,7 @@ export function ScoreMeter({ score, baseScore, daysSinceEval, className, segment
   if (score === null || score === undefined) {
     return (
       <div className={cn("flex items-center gap-3", className)} title="Unreviewed">
-        <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-          Score
-        </span>
+        <SectionLabel>Score</SectionLabel>
         <div className="flex items-center gap-1">
           {Array.from({ length: segments }).map((_, i) => (
             <div key={i} className="h-4 w-4 rounded-[2px] transition-all bg-muted/30" />
