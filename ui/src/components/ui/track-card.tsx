@@ -121,34 +121,47 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                     ></iframe>
                 </div>
             ) : (
-                <div className="w-full h-[120px] bg-[#111111] dark:bg-[#111111] rounded-md border border-border/10 flex items-center p-4 gap-4 relative overflow-hidden text-white">
-                    <div className="w-[88px] h-[88px] shrink-0 bg-white/5 rounded flex items-center justify-center overflow-hidden">
+                <div 
+                    className="w-full h-[120px] bg-[#000000] rounded-[12px] border border-[rgba(255,255,255,0.1)] flex items-center relative overflow-hidden text-white group"
+                    style={{ fontFamily: "'Square Sans Text VF', 'Square Sans Text', Helvetica, Arial, sans-serif" }}
+                >
+                    {/* Tidal Logo Top Right */}
+                    <div className="absolute top-[8px] right-[16px] text-[rgba(255,255,255,0.7)]">
+                        <svg viewBox="0 0 69 9" className="w-[69px] h-[9px] fill-current">
+                            <path d="M9.13281 6.75L6.84961 9L4.56641 6.75L6.84961 4.5L9.13281 6.75ZM27.3975 2.625H25.1064V8.81641H23.335V2.625H21.0449V1.12988H27.3975V2.625ZM34.4785 8.81641H32.6973V1.12988H34.4785V8.81641ZM43.2959 1.12988C45.4253 1.12992 47.5439 2.24075 47.5439 4.95215C47.5439 7.50785 45.4674 8.81637 43.4014 8.81641H40.4092V1.12988H43.2959ZM59.3896 8.81641H57.4316L56.8613 7.2998H53.5732L52.998 8.81641H51.0928L54.3369 1.12988H56.1768L59.3896 8.81641ZM65.9189 7.2998H69V8.81641H64.1367V1.12988H65.9189V7.2998ZM42.1387 7.31055H43.2432C44.7295 7.31054 45.7207 6.39585 45.7207 4.94141C45.7206 3.55989 44.7188 2.625 43.2852 2.625H42.1387V7.31055ZM54.0498 5.93457H56.3896L55.2256 2.92773L54.0498 5.93457ZM4.56641 2.25L2.2832 4.5L0 2.25L2.2832 0L4.56641 2.25ZM9.13281 2.24902L6.84961 4.5L4.56641 2.24902L6.84961 0L9.13281 2.24902ZM13.6982 2.25L11.416 4.5L9.13281 2.25L11.416 0L13.6982 2.25Z" />
+                        </svg>
+                    </div>
+
+                    {/* Left Compartment: Cover Art */}
+                    <div className="w-[88px] h-[88px] mx-[16px] shrink-0 bg-[#242428] rounded-[1px] shadow-[0_8px_16px_0_rgba(0,0,0,0.1),0_4px_32px_0_rgba(0,0,0,0.1)] outline outline-[1px] outline-[rgba(255,255,255,0.08)] outline-offset-[-1px] flex items-center justify-center overflow-hidden">
                         {item.album_art_url ? (
-                            <img src={item.album_art_url} alt="Album Art" className="w-full h-full object-cover" />
+                            <img src={item.album_art_url} alt="Cover Art" className="w-full h-full object-cover" />
                         ) : (
                             <Music className="w-8 h-8 text-white/20" />
                         )}
                     </div>
-                    <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-                        <h3 className="font-semibold text-lg leading-tight truncate text-white" title={item.title}>
-                            {item.title}
-                        </h3>
-                        <p className="text-white/60 text-sm font-medium truncate" title={item.artist}>
-                            {item.artist}
-                        </p>
+
+                    {/* Right Compartment: Metadata */}
+                    <div className="flex-1 min-w-0 pr-[70px] pt-[16px] pb-[16px] flex flex-col justify-center h-full text-[16px]">
+                        <div className="flex flex-col min-w-0 w-full mb-auto mt-[4px]">
+                            <h1 className="font-medium text-[16px] leading-[1.5] m-0 whitespace-nowrap overflow-hidden text-ellipsis" title={item.title}>
+                                {item.title}
+                            </h1>
+                            <span className="font-semibold text-[12px] leading-[1.5] tracking-[0.18px] text-[rgba(255,255,255,0.6)] whitespace-nowrap overflow-hidden text-ellipsis mt-[2px]" title={item.artist}>
+                                {item.artist}
+                            </span>
+                        </div>
                     </div>
-                    <div className="shrink-0 flex flex-col justify-between items-end h-full py-1">
-                        <span className="text-xs font-medium uppercase tracking-wider text-white/50">Tidal</span>
-                        <Button variant="secondary" size="sm" asChild className="h-8 text-xs bg-white text-black hover:bg-white/90 border-0">
-                            <a 
-                                href={item.tidal_url || `https://listen.tidal.com/search?q=${encodeURIComponent(item.artist + ' ' + item.title)}`} 
-                                target="_blank" 
-                                rel="noreferrer"
-                            >
-                                {item.tidal_url ? "Open" : "Search"}
-                            </a>
-                        </Button>
-                    </div>
+
+                    {/* Action Button disguised as Play trigger */}
+                    <a 
+                        href={item.tidal_url || `https://listen.tidal.com/search?q=${encodeURIComponent(item.artist + ' ' + item.title)}`} 
+                        target="_blank" 
+                        rel="noreferrer"
+                        className="absolute right-[16px] bottom-[16px] w-[80px] h-[36px] bg-white text-black font-semibold text-[12px] rounded-full flex items-center justify-center shadow-[0_4px_8px_0_rgba(0,0,0,0.1),0_2px_16px_0_rgba(0,0,0,0.1)] hover:bg-[#e6e6e6] transition-colors"
+                    >
+                        {item.tidal_url ? "Tidal" : "Search"}
+                    </a>
                 </div>
             )}
 
