@@ -567,8 +567,9 @@ def _calc_artist_score(base_search: float, base_curation: float, config: Any) ->
 
 
 def _calc_selector_score(base_search: float, base_curation: float, config: Any) -> float:
-    # Mimic rule engine: base priority bounded to 100, then apply additive nudge
-    score = min(max(base_search, 0.0), 100.0)
+    # Mimic rule engine exactly: selectors start at a baseline of 50.0 in the curation rules,
+    # then apply additive curation nudge (manual overrides + organic net feedback)
+    score = 50.0
     nudge = base_curation * config.curation.rules.nudge_step_points
     return min(max(score + nudge, 0.0), 100.0)
 

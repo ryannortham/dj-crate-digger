@@ -198,7 +198,7 @@ class LibraryRepository(BaseRepository):
                     
                     SELECT ms.name as display_artist, 1 as in_recent_window, ms.search_modifier as priority_score
                     FROM manual_scores ms
-                    WHERE ms.search_modifier > 0 AND ms.is_selector = 0
+                    WHERE ms.search_modifier >= 0 AND ms.is_selector = 0
                     AND ms.canonical_name NOT IN (SELECT canonical_artist FROM artist_scores)
 
                     UNION
@@ -212,7 +212,7 @@ class LibraryRepository(BaseRepository):
                     
                     SELECT ms.name as display_artist, 1 as in_recent_window, ms.search_modifier as priority_score
                     FROM manual_scores ms
-                    WHERE ms.search_modifier > 0 AND ms.is_selector = 1
+                    WHERE ms.search_modifier >= 0 AND ms.is_selector = 1
                     AND ms.canonical_name NOT IN (SELECT canonical_selector FROM selector_scores)
                     
                     ORDER BY in_recent_window DESC, priority_score DESC
