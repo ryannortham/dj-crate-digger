@@ -5,6 +5,7 @@ import { TrackCard, TrackItem } from "@/components/ui/track-card";
 import { FilterBar } from "@/components/ui/filter-bar";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Filter } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
 import { StatPill } from "@/components/ui/stat-pill";
