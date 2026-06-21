@@ -31,6 +31,7 @@ from crate_digger.api_models import (
     ReportSnapshotEvent,
     CompleteEvent,
     ErrorEvent,
+    EnrichProgressEvent,
 )
 from crate_digger.reporting import investigation_rows, reviewed_rows
 from crate_digger.extractors.tracklists_1001 import TracklistsBlockedError
@@ -116,6 +117,16 @@ class AsyncQueueObserver(WorkflowObserver):
 
     def on_extract_summary(self, extracted: int, stats: Any) -> None:
         self._push(ExtractSummaryEvent(extracted=extracted, stats=stats.__dict__))
+
+    def on_enrich_progress(self, index: int, total: int, status: str, candidate: str) -> None:
+        self._push(
+            EnrichProgressEvent(
+                current=index,
+                total=total,
+                status=status,
+                candidate=candidate
+            )
+        )
 
     def on_curation_progress(
         self, index: int, total: int, status: str, message: str
@@ -276,7 +287,8 @@ async def get_queue(
     skip: int = 0, 
     limit: int = 50,
     artist: str | None = None,
-    selectors: list[str] = Query(default=[])
+    selectors: list[str] = Query(default=[]),
+    genres: list[str] = Query(default=[])
 ):
     config = load_config()
     db = Database(config.database.path)
@@ -291,7 +303,8 @@ async def get_queue(
         details=True, 
         status="approved",
         artist_filter=artist,
-        selectors_filter=selectors
+        selectors_filter=selectors,
+        genres_filter=genres
     )
     tracks = _enrich_tracks(inv_rows, db)
     
@@ -324,6 +337,26 @@ async def get_selectors_metadata():
         
     return {
         "selectors": [{"name": r["name"], "count": r["count"]} for r in rows]
+    }
+
+
+@app.get("/api/v1/metadata/genres")
+async def get_genres_metadata():
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    with db.connect() as conn:
+        rows = conn.execute("""
+            SELECT genre, COUNT(*) as count
+            FROM candidate_tracks
+            WHERE genre IS NOT NULL AND genre != ''
+            GROUP BY genre
+            ORDER BY count DESC
+            LIMIT 100
+        """).fetchall()
+        
+    return {
+        "genres": [{"name": r["genre"], "count": r["count"]} for r in rows]
     }
 
 
@@ -489,7 +522,8 @@ async def get_reviewed(
     skip: int = 0, 
     limit: int = 50,
     artist: str | None = None,
-    selectors: list[str] = Query(default=[])
+    selectors: list[str] = Query(default=[]),
+    genres: list[str] = Query(default=[])
 ):
     config = load_config()
     db = Database(config.database.path)
@@ -502,7 +536,8 @@ async def get_reviewed(
         offset=skip, 
         details=True,
         artist_filter=artist,
-        selectors_filter=selectors
+        selectors_filter=selectors,
+        genres_filter=genres
     )
     tracks = _enrich_tracks(inv_rows, db)
     

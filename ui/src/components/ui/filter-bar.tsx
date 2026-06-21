@@ -4,15 +4,18 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
 interface FilterBarProps {
-  onFilterChange: (artist: string, selectors: string[]) => void;
+  onFilterChange: (artist: string, selectors: string[], genres: string[]) => void;
   className?: string;
 }
 
 export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
   const [availableSelectors, setAvailableSelectors] = useState<{name: string, count: number}[]>([]);
+  const [availableGenres, setAvailableGenres] = useState<{name: string, count: number}[]>([]);
+  
   const [artistValue, setArtistValue] = useState("");
   const [selectorInput, setSelectorInput] = useState("");
   const [activeSelectors, setActiveSelectors] = useState<string[]>([]);
+  const [activeGenres, setActiveGenres] = useState<string[]>([]);
   
   useEffect(() => {
     fetch("http://localhost:8000/api/v1/metadata/selectors")
@@ -23,16 +26,26 @@ export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
          }
       })
       .catch(err => console.error("Error fetching selectors:", err));
+
+    fetch("http://localhost:8000/api/v1/metadata/genres")
+      .then(res => res.json())
+      .then(data => {
+         if(data.genres) {
+             setAvailableGenres(data.genres);
+         }
+      })
+      .catch(err => console.error("Error fetching genres:", err));
   }, []);
 
   const handleApply = () => {
-    onFilterChange(artistValue, activeSelectors);
+    onFilterChange(artistValue, activeSelectors, activeGenres);
   };
   
   const handleClear = () => {
       setArtistValue("");
       setActiveSelectors([]);
-      onFilterChange("", []);
+      setActiveGenres([]);
+      onFilterChange("", [], []);
   };
 
   const addSelector = (name: string) => {
@@ -44,6 +57,14 @@ export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
   
   const removeSelector = (name: string) => {
       setActiveSelectors(activeSelectors.filter(s => s !== name));
+  };
+  
+  const toggleGenre = (genre: string) => {
+      if(activeGenres.includes(genre)) {
+          setActiveGenres(activeGenres.filter(g => g !== genre));
+      } else {
+          setActiveGenres([...activeGenres, genre]);
+      }
   };
 
   return (
@@ -86,13 +107,31 @@ export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
            <Button onClick={handleApply} size="sm" className="h-9">
               <Filter className="w-4 h-4 mr-2" /> Apply
            </Button>
-           {(artistValue || activeSelectors.length > 0) && (
+           {(artistValue || activeSelectors.length > 0 || activeGenres.length > 0) && (
                <Button variant="ghost" size="sm" onClick={handleClear} className="h-9 text-muted-foreground hover:text-foreground">
                   <X className="w-4 h-4" />
                </Button>
            )}
         </div>
       </div>
+      
+      {/* Genres Filter (Pills) */}
+      {availableGenres.length > 0 && (
+          <div className="pt-2 border-t border-border/50">
+              <div className="flex flex-wrap gap-2">
+                  {availableGenres.slice(0, 15).map(g => (
+                      <Badge 
+                          key={g.name} 
+                          variant={activeGenres.includes(g.name) ? "default" : "outline"} 
+                          className="px-2 py-0.5 text-xs font-normal cursor-pointer transition-colors"
+                          onClick={() => toggleGenre(g.name)}
+                      >
+                          {g.name} <span className="opacity-50 ml-1 text-[10px]">({g.count})</span>
+                      </Badge>
+                  ))}
+              </div>
+          </div>
+      )}
 
       {/* Active Selectors Tags */}
       {activeSelectors.length > 0 && (

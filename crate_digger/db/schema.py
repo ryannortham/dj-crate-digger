@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS candidate_tracks (
     canonical_title TEXT NOT NULL,
     canonical_key TEXT NOT NULL UNIQUE,
     release_date TEXT,
+    genre TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );

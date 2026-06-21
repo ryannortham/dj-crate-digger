@@ -20,6 +20,7 @@ export function QueueView() {
   // Filters
   const [artistFilter, setArtistFilter] = useState("");
   const [selectorsFilter, setSelectorsFilter] = useState<string[]>([]);
+  const [genresFilter, setGenresFilter] = useState<string[]>([]);
   
   const fetchMore = useCallback(async (currentLength: number, reset = false) => {
     setLoadingMore(true);
@@ -34,6 +35,7 @@ export function QueueView() {
       });
       if (artistFilter) params.append("artist", artistFilter);
       selectorsFilter.forEach(s => params.append("selectors", s));
+      genresFilter.forEach(g => params.append("genres", g));
 
       const res = await fetch(`http://localhost:8000/api/v1/queue?${params.toString()}`);
       const data = await res.json();
@@ -60,16 +62,17 @@ export function QueueView() {
       setLoadingMore(false);
       setLoading(false);
     }
-  }, [artistFilter, selectorsFilter]);
+  }, [artistFilter, selectorsFilter, genresFilter]);
 
   // Initial load or filter change
   useEffect(() => {
     fetchMore(0, true);
   }, [fetchMore]);
 
-  const handleFilterChange = (artist: string, selectors: string[]) => {
+  const handleFilterChange = (artist: string, selectors: string[], genres: string[]) => {
       setArtistFilter(artist);
       setSelectorsFilter(selectors);
+      setGenresFilter(genres);
   };
 
   const handleFeedback = useCallback(async (id: number, direction: number | undefined) => {

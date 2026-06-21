@@ -97,7 +97,8 @@ def reviewed_rows(
     offset: int = 0, 
     details: bool = False,
     artist_filter: str | None = None,
-    selectors_filter: list[str] | None = None
+    selectors_filter: list[str] | None = None,
+    genres_filter: list[str] | None = None
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
@@ -105,7 +106,8 @@ def reviewed_rows(
         limit, 
         offset=offset,
         artist_filter=artist_filter,
-        selectors_filter=selectors_filter
+        selectors_filter=selectors_filter,
+        genres_filter=genres_filter
     )
     for index, row in enumerate(source_rows, start=offset + 1):
         signal = db.candidates.candidate_signal(
@@ -126,7 +128,8 @@ def investigation_rows(
     details: bool = False, 
     status: str = "approved",
     artist_filter: str | None = None,
-    selectors_filter: list[str] | None = None
+    selectors_filter: list[str] | None = None,
+    genres_filter: list[str] | None = None
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
@@ -138,7 +141,8 @@ def investigation_rows(
             recent_days=cfg.curation.discovery_recent_days,
             gravity_base=gravity_base,
             artist_filter=artist_filter,
-            selectors_filter=selectors_filter
+            selectors_filter=selectors_filter,
+            genres_filter=genres_filter
         )
     else:
         # pending does not use gravity right now, but might need offset? unevaluated_candidates doesn't have offset

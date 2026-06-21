@@ -315,6 +315,14 @@ class CliWorkflowObserver(WorkflowObserver):
     def on_extract_progress(self, event: str, payload: dict[str, Any]) -> None:
         _extract_progress(event, payload)
 
+    def on_enrich_progress(self, index: int, total: int, status: str, candidate: str) -> None:
+        if status == "start":
+            if index == 0:
+                print_line(f"   {candidate}...")
+            return
+        style = "green" if status == "enriching" else "yellow" if status == "rate_limited" else "red"
+        print_line(f"   [cyan][{index}/{total}][/cyan] [{style}]{status}[/] {candidate}")
+
 
 @app.command("dig")
 def dig(

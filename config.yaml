@@ -97,3 +97,6 @@ tidal:
   match_threshold: 80
   lookup_during_dig: true
   continue_on_error: true
+discogs:
+  enabled: true
+  user_token: PGAJnPlQlkyUTLnHqJHJvqzcfKsOAiHkAMgFKNmU

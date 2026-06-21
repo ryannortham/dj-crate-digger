@@ -17,6 +17,7 @@ export function ReviewedView() {
   // Filters
   const [artistFilter, setArtistFilter] = useState("");
   const [selectorsFilter, setSelectorsFilter] = useState<string[]>([]);
+  const [genresFilter, setGenresFilter] = useState<string[]>([]);
 
   useEffect(() => {
     setLoading(true);
@@ -27,6 +28,7 @@ export function ReviewedView() {
     });
     if (artistFilter) params.append("artist", artistFilter);
     selectorsFilter.forEach(s => params.append("selectors", s));
+    genresFilter.forEach(g => params.append("genres", g));
     
     fetch(`http://localhost:8000/api/v1/reviewed?${params.toString()}`)
       .then((res) => res.json())
@@ -40,11 +42,12 @@ export function ReviewedView() {
         console.error("Error fetching reviewed tracks:", err);
         setLoading(false);
       });
-  }, [page, pageSize, artistFilter, selectorsFilter]);
+  }, [page, pageSize, artistFilter, selectorsFilter, genresFilter]);
 
-  const handleFilterChange = (artist: string, selectors: string[]) => {
+  const handleFilterChange = (artist: string, selectors: string[], genres: string[]) => {
       setArtistFilter(artist);
       setSelectorsFilter(selectors);
+      setGenresFilter(genres);
       setPage(0); // Reset pagination on filter change
   };
 

@@ -41,6 +41,14 @@ class ExtractSummaryEvent(SSEEvent):
     stats: dict[str, Any]
 
 
+class EnrichProgressEvent(SSEEvent):
+    type: Literal["enrich_progress"] = "enrich_progress"
+    current: int
+    total: int
+    candidate: str
+    status: str
+
+
 class DecisionPayload(BaseModel):
     approved: bool
     score: float

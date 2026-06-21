@@ -26,6 +26,7 @@ from crate_digger.rekordbox import (
     parse_rekordbox_master_db,
     parse_rekordbox_xml,
 )
+from crate_digger.enrichers.discogs import DiscogsEnricher
 
 
 class Pipeline:
@@ -38,6 +39,10 @@ class Pipeline:
     ):
         self.config = config
         self.db = Database(config.database.path)
+        self.extractor = extractor
+        self.loader = loader
+        self.curator = curator
+        self.enricher = DiscogsEnricher(config.discogs, self.db)
         self.extractor = extractor
         self.loader = loader
         self.curator = curator
@@ -246,6 +251,12 @@ class Pipeline:
             if self.db.candidates.upsert_discovery(discovery):
                 inserted += 1
         return inserted
+
+    def enrich_genres(
+        self, progress: Callable[[int, int, str, str], None] | None = None
+    ) -> int:
+        self.init_db()
+        return self.enricher.enrich_batch(progress=progress)
 
     def curate(
         self,

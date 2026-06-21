@@ -161,6 +161,10 @@ class PriorityConfig(BaseModel):
     caps: PriorityCapsConfig = Field(default_factory=PriorityCapsConfig)
 
 
+class DiscogsConfig(BaseModel):
+    user_token: str = ""
+    enabled: bool = False
+
 class TidalConfig(BaseModel):
     playlist_name: str = "Crate Digger Review"
     playlist_max_tracks: int = 50
@@ -184,6 +188,7 @@ class AppConfig(BaseModel):
     reports: ReportsConfig = Field(default_factory=ReportsConfig)
     priority: PriorityConfig = Field(default_factory=PriorityConfig)
     tidal: TidalConfig = Field(default_factory=TidalConfig)
+    discogs: DiscogsConfig = Field(default_factory=DiscogsConfig)
 
 
 def load_config(path: Path | None = None) -> AppConfig:

@@ -204,6 +204,7 @@ class CandidatesRepository(BaseRepository):
         offset: int = 0,
         artist_filter: str | None = None,
         selectors_filter: list[str] | None = None,
+        genres_filter: list[str] | None = None,
     ) -> list[sqlite3.Row]:
         where_clauses = ["l.id IS NULL", "LOWER(TRIM(c.title)) != 'id'"]
         params_list: list[object] = []
@@ -225,6 +226,11 @@ class CandidatesRepository(BaseRepository):
                 )
             """)
             params_list.extend(selectors_filter)
+            
+        if genres_filter and len(genres_filter) > 0:
+            placeholders = ", ".join(["?"] * len(genres_filter))
+            where_clauses.append(f"c.genre IN ({placeholders})")
+            params_list.extend(genres_filter)
 
         params_list.append(limit)
         params_list.append(offset)
@@ -429,6 +435,7 @@ class CandidatesRepository(BaseRepository):
         gravity_base: float = 1.8,
         artist_filter: str | None = None,
         selectors_filter: list[str] | None = None,
+        genres_filter: list[str] | None = None,
     ) -> list[sqlite3.Row]:
         where_clauses = ["l.id IS NULL", "f.id IS NULL", "LOWER(TRIM(c.title)) != 'id'"]
         
@@ -465,6 +472,11 @@ class CandidatesRepository(BaseRepository):
                 )
             """)
             params_list.extend(selectors_filter)
+            
+        if genres_filter and len(genres_filter) > 0:
+            placeholders = ", ".join(["?"] * len(genres_filter))
+            where_clauses.append(f"c.genre IN ({placeholders})")
+            params_list.extend(genres_filter)
 
         params_list.append(gravity_base)
         params_list.append(limit)

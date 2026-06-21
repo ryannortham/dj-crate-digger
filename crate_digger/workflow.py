@@ -92,8 +92,17 @@ class WorkflowRunner:
                 f"Auto-dismissed {pruned_stale} unreviewed candidates older than {cfg.reports.queue_auto_dismiss_days} days"
             )
 
-        # 5. Source summary
-        self.observer.on_section_start(5, "Source summary")
+        # 5. Enriching Metadata
+        self.observer.on_section_start(5, "Enriching Metadata")
+        if cfg.discogs.enabled and cfg.discogs.user_token:
+            enriched = self.pipeline.enrich_genres(progress=self.observer.on_enrich_progress)
+            summary["enriched"] = enriched
+            self.observer.on_success(f"Enriched genres for {enriched} tracks")
+        else:
+            self.observer.on_success("Skipped metadata enrichment (Discogs not configured)")
+
+        # 6. Source summary
+        self.observer.on_section_start(6, "Source summary")
         source_rows = [
             {"metric": key, "value": value}
             for key, value in self.db.reports.source_summary(
@@ -109,8 +118,8 @@ class WorkflowRunner:
             f"Window: last {cfg.curation.discovery_recent_days} discovery days",
         )
 
-        # 6. Curating
-        self.observer.on_section_start(6, "Curating")
+        # 7. Curating
+        self.observer.on_section_start(7, "Curating")
         effective_report_limit = (
             options.report_limit
             if options.report_limit is not None
@@ -130,8 +139,8 @@ class WorkflowRunner:
             summary["curated"] = len(results)
             self.observer.on_curation_summary(results)
 
-        # 7. Looking up Tidal URLs
-        self.observer.on_section_start(7, "Looking up Tidal URLs")
+        # 8. Looking up Tidal URLs
+        self.observer.on_section_start(8, "Looking up Tidal URLs")
         inv_rows = investigation_rows(self.db, cfg, effective_report_limit, details=True)
         tidal_matches = 0
         if options.skip_tidal_lookup or not cfg.tidal.lookup_during_dig:

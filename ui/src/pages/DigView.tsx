@@ -16,7 +16,8 @@ export function DigView() {
   
   // Progress states
   const [phase, setPhase] = useState<string | null>(null);
-  const [extractProgress, setExtractProgress] = useState({ current: 0, total: 0, prefix: "" });
+  const [extractProgress, setExtractProgress] = useState({ current: 0, total: 0, prefix: "", artist: "", status: "" });
+  const [enrichProgress, setEnrichProgress] = useState({ current: 0, total: 0, candidate: "", status: "" });
   const [curationProgress, setCurationProgress] = useState({ current: 0, total: 0, prefix: "", candidate: "" });
   const [tidalProgress, setTidalProgress] = useState({ current: 0, total: 0, prefix: "", candidate: "" });
   
@@ -93,7 +94,9 @@ export function DigView() {
                 if(data.type === "section_start") {
                     setPhase(data.title);
                 } else if (data.type === "extract_progress") {
-                    setExtractProgress({current: data.current, total: data.total, prefix: data.prefix});
+                    setExtractProgress({current: data.current, total: data.total, prefix: data.prefix, artist: data.artist, status: data.status});
+                } else if (data.type === "enrich_progress") {
+                    setEnrichProgress({current: data.current, total: data.total, candidate: data.candidate, status: data.status});
                 } else if (data.type === "curation_progress") {
                     setCurationProgress({current: data.current, total: data.total, prefix: data.prefix, candidate: data.candidate});
                 } else if (data.type === "tidal_lookup_progress") {
@@ -190,6 +193,16 @@ export function DigView() {
                             <span className="shrink-0">{extractProgress.current} / {extractProgress.total}</span>
                         </div>
                         <Progress value={(extractProgress.current / extractProgress.total) * 100} className="h-2" />
+                    </div>
+                )}
+                
+                {enrichProgress.total > 0 && (
+                    <div className="mb-4">
+                        <div className="flex justify-between text-xs text-muted-foreground mb-1">
+                            <span className="truncate pr-4">Enriching metadata: {enrichProgress.candidate} ({enrichProgress.status})</span>
+                            <span className="shrink-0">{enrichProgress.current} / {enrichProgress.total}</span>
+                        </div>
+                        <Progress value={(enrichProgress.current / enrichProgress.total) * 100} className="h-2" />
                     </div>
                 )}
                 

@@ -46,6 +46,13 @@ class Database:
             self._migrate(conn)
 
     def _migrate(self, conn: sqlite3.Connection) -> None:
+        candidate_columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(candidate_tracks)").fetchall()
+        }
+        if "genre" not in candidate_columns:
+            conn.execute("ALTER TABLE candidate_tracks ADD COLUMN genre TEXT")
+
         anchor_columns = {
             row["name"]
             for row in conn.execute("PRAGMA table_info(anchor_search_checks)").fetchall()
