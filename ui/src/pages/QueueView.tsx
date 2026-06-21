@@ -34,7 +34,7 @@ export function QueueView() {
       // Build query params
       const params = new URLSearchParams({
           skip: currentLength.toString(),
-          limit: "20"
+          limit: "50"
       });
       if (artistFilter) params.append("artist", artistFilter);
       selectorsFilter.forEach(s => params.append("selectors", s));
@@ -43,7 +43,7 @@ export function QueueView() {
       const res = await fetch(`http://localhost:8000/api/v1/queue?${params.toString()}`);
       const data = await res.json();
       if (data && data.tracks) {
-        if (data.tracks.length < 20) {
+        if (data.tracks.length < 50) {
           setHasMore(false);
         } else {
             setHasMore(true);

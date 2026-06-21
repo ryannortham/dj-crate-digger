@@ -13,7 +13,7 @@ export function ReviewedView() {
   const [decisions, setDecisions] = useState<Record<number, number | undefined>>({});
   
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(50);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   
   // Filters
