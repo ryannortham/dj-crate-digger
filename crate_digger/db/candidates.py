@@ -246,7 +246,7 @@ class CandidatesRepository(BaseRepository):
                                ROW_NUMBER() OVER(PARTITION BY candidate_id ORDER BY created_at DESC) as rn
                         FROM feedback_events
                     )
-                    SELECT c.id, c.artist, c.title, c.canonical_key, COUNT(d.id) AS discoveries,
+                    SELECT c.id, c.artist, c.title, c.canonical_key, c.genre, COUNT(d.id) AS discoveries,
                            COUNT(DISTINCT d.source_url) AS sets,
                            MAX(d.discovered_at) AS last_discovered_at,
                            e.approved, e.score, e.reason, e.tags_json, e.risk_flags_json,
@@ -521,7 +521,7 @@ class CandidatesRepository(BaseRepository):
                         JOIN entity_net_feedback enf ON ds.entity_id = enf.entity_id
                         GROUP BY d.candidate_id
                     )
-                    SELECT c.id, c.artist, c.title, c.canonical_key, COUNT(d.id) AS discoveries,
+                    SELECT c.id, c.artist, c.title, c.canonical_key, c.genre, COUNT(d.id) AS discoveries,
                            COUNT(DISTINCT d.source_url) AS sets,
                            MAX(d.discovered_at) AS last_discovered_at,
                            e.approved, e.score, e.reason, e.tags_json, e.risk_flags_json,
@@ -561,7 +561,7 @@ class CandidatesRepository(BaseRepository):
             return list(
                 conn.execute(
                     f"""
-                    SELECT c.id, c.artist, c.title, c.canonical_key, COUNT(d.id) AS discoveries,
+                    SELECT c.id, c.artist, c.title, c.canonical_key, c.genre, COUNT(d.id) AS discoveries,
                            COUNT(DISTINCT d.source_url) AS sets,
                            MAX(d.discovered_at) AS last_discovered_at,
                            e.approved, e.score, e.reason

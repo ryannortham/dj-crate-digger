@@ -67,6 +67,7 @@ def investigation_row(
         "album_art_url": _row_value(row, "album_art_url"),
         "tidal_track_id": _row_value(row, "tidal_track_id"),
         "tracklists": signal["tracklists"],
+        "genre": _row_value(row, "genre"),
     }
     tidal_url = _row_value(row, "tidal_url")
     tidal_artist = _row_value(row, "tidal_artist")

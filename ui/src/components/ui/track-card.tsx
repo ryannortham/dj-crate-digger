@@ -36,6 +36,7 @@ export interface TrackItem {
   album_art_url?: string;
   previous_decision?: number;
   feedback_created_at?: string;
+  genre?: string;
   sets: number;
   parsed_artists: ParsedEntity[];
   parsed_tracklists: ParsedTracklist[];
@@ -72,6 +73,10 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
     month: 'short',
     day: 'numeric'
   }) : null;
+  
+  const latestTracklistDate = item.parsed_tracklists?.length > 0 && item.parsed_tracklists[0].date 
+    ? new Date(item.parsed_tracklists[0].date).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+    : null;
 
   return (
     <Card 
@@ -85,20 +90,36 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
         
         {/* Top Section */}
         <div className="flex items-center justify-between gap-4">
-            <div className="w-[120px] flex flex-col items-start shrink-0">
-                <Badge variant="secondary" className="tabular-nums">#{index + 1}</Badge>
-                {formattedFeedbackDate && (
-                    <span className="text-[10px] text-muted-foreground mt-1 ml-1 font-medium whitespace-nowrap">
-                        {formattedFeedbackDate}
-                    </span>
-                )}
-            </div>
-            
-            <div className="flex-1 flex justify-center min-w-0">
-                <ScoreMeter score={item.score} baseScore={item.base_score} daysSinceEval={item.days_since_eval} className="scale-90 sm:scale-100 origin-center" />
+            <div className="flex flex-1 items-center gap-3 min-w-0">
+                <div className="flex flex-col items-start shrink-0">
+                    <Badge variant="secondary" className="tabular-nums">#{index + 1}</Badge>
+                    {formattedFeedbackDate && (
+                        <span className="text-[10px] text-muted-foreground mt-1 ml-1 font-medium whitespace-nowrap">
+                            {formattedFeedbackDate}
+                        </span>
+                    )}
+                </div>
+                
+                <div className="flex items-center shrink-0">
+                    <ScoreMeter score={item.score} baseScore={item.base_score} daysSinceEval={item.days_since_eval} className="scale-90 origin-left" />
+                </div>
+                
+                <div className="flex items-center gap-3 overflow-hidden">
+                    {item.genre && (
+                        <Badge variant="outline" className="shrink-0 bg-background/50 font-normal text-xs text-muted-foreground border-border/60">
+                            {item.genre}
+                        </Badge>
+                    )}
+                    
+                    {latestTracklistDate && (
+                        <span className="text-xs text-muted-foreground truncate">
+                            Played {latestTracklistDate}
+                        </span>
+                    )}
+                </div>
             </div>
 
-            <div className="w-[120px] flex items-center justify-end shrink-0">
+            <div className="flex items-center justify-end shrink-0">
               {!readOnly && onFeedback && (
                 <ToggleGroup 
                     type="single" 

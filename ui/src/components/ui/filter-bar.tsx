@@ -37,10 +37,13 @@ export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
       .catch(err => console.error("Error fetching genres:", err));
   }, []);
 
-  const handleApply = () => {
-    onFilterChange(artistValue, activeSelectors, activeGenres);
-  };
-  
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      onFilterChange(artistValue, activeSelectors, activeGenres);
+    }, 300);
+    return () => clearTimeout(timeoutId);
+  }, [artistValue, activeSelectors, activeGenres, onFilterChange]);
+
   const handleClear = () => {
       setArtistValue("");
       setActiveSelectors([]);
@@ -104,12 +107,9 @@ export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
         
         {/* Actions */}
         <div className="flex items-end gap-2 md:pb-[2px]">
-           <Button onClick={handleApply} size="sm" className="h-9">
-              <Filter className="w-4 h-4 mr-2" /> Apply
-           </Button>
            {(artistValue || activeSelectors.length > 0 || activeGenres.length > 0) && (
                <Button variant="ghost" size="sm" onClick={handleClear} className="h-9 text-muted-foreground hover:text-foreground">
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4 mr-2" /> Clear Filters
                </Button>
            )}
         </div>

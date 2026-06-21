@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { History, ChevronLeft, ChevronRight } from "lucide-react";
+import { History, ChevronLeft, ChevronRight, Filter } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
 import { FilterBar } from "@/components/ui/filter-bar";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PageHeader, PageHeaderTitle, PageHeaderDescription } from "@/components/ui/page-header";
+import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
 
 export function ReviewedView() {
   const [queue, setQueue] = useState<TrackItem[]>([]);
@@ -13,6 +14,7 @@ export function ReviewedView() {
   
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   
   // Filters
   const [artistFilter, setArtistFilter] = useState("");
@@ -94,11 +96,23 @@ export function ReviewedView() {
           <PageHeaderTitle>Reviewed</PageHeaderTitle>
           <PageHeaderDescription>History of tracks you've evaluated.</PageHeaderDescription>
         </div>
+        
+        <PageHeaderGroup>
+            <Button 
+                variant="outline"
+                className={isFilterOpen ? "bg-accent" : ""}
+                onClick={() => setIsFilterOpen(!isFilterOpen)}
+            >
+                <Filter className="mr-2 h-4 w-4" /> Filter
+            </Button>
+        </PageHeaderGroup>
       </PageHeader>
       
-      <div className="px-8 pb-4">
-        <FilterBar onFilterChange={handleFilterChange} />
-      </div>
+      <Collapsible open={isFilterOpen} onOpenChange={setIsFilterOpen}>
+          <CollapsibleContent className="px-8 pb-4 data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down overflow-hidden">
+            <FilterBar onFilterChange={handleFilterChange} />
+          </CollapsibleContent>
+      </Collapsible>
 
       <div className="px-8 grid gap-3">
         {queue.map((item, index) => {

@@ -3,7 +3,8 @@ import { Copy, Loader2, ListMusic } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
 import { FilterBar } from "@/components/ui/filter-bar";
-import { cn } from "@/lib/utils";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Filter } from "lucide-react";
 
 import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
 import { StatPill } from "@/components/ui/stat-pill";
@@ -16,6 +17,7 @@ export function QueueView() {
   const [decisions, setDecisions] = useState<Record<number, number | undefined>>({});
   const [isExporting, setIsExporting] = useState(false);
   const [hasMore, setHasMore] = useState(true);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   
   // Filters
   const [artistFilter, setArtistFilter] = useState("");
@@ -173,6 +175,13 @@ export function QueueView() {
             <StatPill variant="down" label="Disliked" value={disliked} />
           </div>
           <Button 
+            variant="outline"
+            className={cn("shrink-0 transition-colors", isFilterOpen ? "bg-accent" : "")}
+            onClick={() => setIsFilterOpen(!isFilterOpen)}
+          >
+            <Filter className="mr-2 h-4 w-4" /> Filter
+          </Button>
+          <Button 
             onClick={exportCrate} 
             variant="secondary" 
             className="shrink-0 transition-colors"
@@ -187,9 +196,11 @@ export function QueueView() {
         </PageHeaderGroup>
       </PageHeader>
       
-      <div className="px-8 pb-4">
-        <FilterBar onFilterChange={handleFilterChange} />
-      </div>
+      <Collapsible open={isFilterOpen} onOpenChange={setIsFilterOpen}>
+          <CollapsibleContent className="px-8 pb-4 data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down overflow-hidden">
+            <FilterBar onFilterChange={handleFilterChange} />
+          </CollapsibleContent>
+      </Collapsible>
 
       <div className="px-8 flex flex-col gap-3">
         {queue.map((item, index) => {
