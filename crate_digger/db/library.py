@@ -203,7 +203,8 @@ class LibraryRepository(BaseRepository):
 
                     UNION
 
-                    SELECT ss.display_selector as display_artist, 0 as in_recent_window,
+                    SELECT ss.display_selector as display_artist, 
+                           CASE WHEN ms.canonical_name IS NOT NULL THEN 1 ELSE 0 END as in_recent_window,
                            ss.priority_score + COALESCE(ms.search_modifier, 0) as priority_score
                     FROM selector_scores ss
                     LEFT JOIN manual_scores ms ON ss.canonical_selector = ms.canonical_name AND ms.is_selector = 1
@@ -427,7 +428,7 @@ class LibraryRepository(BaseRepository):
                 ],
             )
             
-            # Sync Selector scores based on feedback
+            # Sync Selector scores based on collection priority and feedback
             conn.execute("DELETE FROM selector_scores")
             conn.execute(
                 """
@@ -436,17 +437,22 @@ class LibraryRepository(BaseRepository):
                 )
                 SELECT 
                     e.canonical_name, 
-                    e.name, 
-                    SUM(CASE WHEN f.direction > 0 THEN f.direction ELSE 0 END) as approved_tracks,
-                    -- Cap at 20 tracks for 100 score, max score is 100
-                    MIN((SUM(CASE WHEN f.direction > 0 THEN f.direction ELSE 0 END) / 20.0) * 100.0, 100.0) as priority_score,
+                    MAX(e.name), 
+                    COALESCE(SUM(CASE WHEN f.direction > 0 THEN f.direction ELSE 0 END), 0) as approved_tracks,
+                    -- Cap at 100. Base is their producer score in your library + feedback bonus
+                    MIN(
+                        COALESCE(a.priority_score, 0) + 
+                        (COALESCE(SUM(CASE WHEN f.direction > 0 THEN f.direction ELSE 0 END), 0) / 20.0) * 100.0, 
+                        100.0
+                    ) as priority_score,
                     ? as updated_at
                 FROM entities e
                 JOIN discovery_selectors ds ON e.id = ds.entity_id
-                JOIN discoveries d ON ds.discovery_id = d.id
-                JOIN feedback_events f ON d.candidate_id = f.candidate_id
-                GROUP BY e.id
-                HAVING approved_tracks > 0
+                LEFT JOIN discoveries d ON ds.discovery_id = d.id
+                LEFT JOIN feedback_events f ON d.candidate_id = f.candidate_id
+                LEFT JOIN artist_scores a ON e.canonical_name = a.canonical_artist
+                GROUP BY e.canonical_name
+                HAVING priority_score > 0
                 """,
                 (now,)
             )
