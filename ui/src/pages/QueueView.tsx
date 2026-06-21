@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { Copy, Loader2 } from "lucide-react";
+import { Copy, Loader2, ListMusic } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
 import { cn } from "@/lib/utils";
@@ -120,7 +120,7 @@ export function QueueView() {
     return (
         <div className="p-8 text-center flex flex-col items-center justify-center h-[70vh]">
             <div className="w-16 h-16 bg-muted/30 rounded-full flex items-center justify-center mb-4">
-              <span className="text-2xl text-muted-foreground">🎧</span>
+              <ListMusic className="w-8 h-8 text-muted-foreground" />
             </div>
             <h2 className="text-2xl font-semibold tracking-tight mb-2 text-foreground">Inbox is Empty</h2>
             <p className="text-muted-foreground">Run a dig to find new tracks and start reviewing.</p>

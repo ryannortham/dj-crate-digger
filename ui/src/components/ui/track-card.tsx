@@ -35,6 +35,7 @@ export interface TrackItem {
   tidal_track_id?: string;
   album_art_url?: string;
   previous_decision?: number;
+  feedback_created_at?: string;
   sets: number;
   parsed_artists: ParsedEntity[];
   parsed_tracklists: ParsedTracklist[];
@@ -66,6 +67,12 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
   });
   const uniqueSelectors = Array.from(uniqueSelectorsMap.values());
 
+  const formattedFeedbackDate = item.feedback_created_at ? new Date(item.feedback_created_at).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  }) : null;
+
   return (
     <Card 
       className={`border-border bg-card hover:border-border/80 transition-all duration-300 shadow-sm rounded-lg ${
@@ -78,8 +85,13 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
         
         {/* Top Section */}
         <div className="flex items-center justify-between gap-4">
-            <div className="w-[120px] flex items-center shrink-0">
+            <div className="w-[120px] flex flex-col items-start shrink-0">
                 <Badge variant="secondary" className="tabular-nums">#{index + 1}</Badge>
+                {formattedFeedbackDate && (
+                    <span className="text-[10px] text-muted-foreground mt-1 ml-1 font-medium whitespace-nowrap">
+                        {formattedFeedbackDate}
+                    </span>
+                )}
             </div>
             
             <div className="flex-1 flex justify-center min-w-0">

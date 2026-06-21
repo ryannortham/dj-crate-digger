@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { History, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -57,7 +57,7 @@ export function ReviewedView() {
     return (
         <div className="p-8 text-center flex flex-col items-center justify-center h-[70vh]">
             <div className="w-16 h-16 bg-muted/30 rounded-full flex items-center justify-center mb-4">
-              <span className="text-2xl text-muted-foreground">📜</span>
+              <History className="w-8 h-8 text-muted-foreground" />
             </div>
             <h2 className="text-2xl font-semibold tracking-tight mb-2 text-foreground">No History</h2>
             <p className="text-muted-foreground">You haven't reviewed any tracks yet.</p>
