@@ -169,7 +169,7 @@ export function ConfigView() {
   };
 
   return (
-    <div className="space-y-6 pb-24">
+    <div className="pb-24">
       
       <PageHeader>
         <div>
@@ -193,7 +193,7 @@ export function ConfigView() {
         </PageHeaderGroup>
       </PageHeader>
 
-      <div className="px-8 max-w-5xl mx-auto grid gap-8">
+      <div className="px-8 max-w-5xl mx-auto w-full space-y-8">
 
         {/* 0. Appearance */}
         <Card>

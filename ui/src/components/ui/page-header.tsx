@@ -9,12 +9,12 @@ export function PageHeader({ children, className, ...props }: PageHeaderProps) {
   return (
     <div 
       className={cn(
-        "sticky top-0 z-50 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border pt-8 pb-4 px-8 mb-6",
+        "sticky top-0 z-50 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border pt-8 pb-4 mb-6",
         className
       )}
       {...props}
     >
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 max-w-5xl mx-auto">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 max-w-5xl mx-auto px-8">
         {children}
       </div>
     </div>

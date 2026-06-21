@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { Copy, Loader2, ListMusic, ChevronDown } from "lucide-react";
+import { Loader2, ListMusic, ChevronDown, FolderOutput } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
 import { FilterBar } from "@/components/ui/filter-bar";
@@ -162,7 +162,7 @@ export function QueueView() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-24">
+    <div className="pb-24">
       {/* Sticky Header */}
       <PageHeader>
         <div>
@@ -182,15 +182,15 @@ export function QueueView() {
             disabled={added === 0 || isExporting}
           >
             {isExporting ? (
-               <><span className="text-decision-save mr-2 font-bold">✓</span> Exported</>
+              <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Exporting...</>
             ) : (
-               <><Copy className="mr-2 h-4 w-4" /> Export Crate</>
+              <><FolderOutput className="w-4 h-4 mr-2" /> Export to Crate ({added})</>
             )}
           </Button>
         </PageHeaderGroup>
       </PageHeader>
       
-      <div className="px-8 pb-4">
+      <div className="px-8 max-w-5xl mx-auto w-full space-y-6">
         <Collapsible open={isFilterOpen} onOpenChange={setIsFilterOpen} className="bg-card border border-border rounded-lg shadow-sm">
           <CollapsibleTrigger asChild>
             <Button variant="ghost" className="w-full flex justify-between items-center p-4 h-auto hover:bg-muted/50 rounded-lg">
@@ -211,48 +211,48 @@ export function QueueView() {
             </div>
           </CollapsibleContent>
         </Collapsible>
-      </div>
 
-      <div className="px-8 flex flex-col gap-3">
-        {queue.map((item, index) => {
-          const decision = decisions[item.id];
-          const isFadingOut = isExporting && decision !== undefined;
-          return (
-            <div 
-              key={item.id} 
-              className={cn(
-                "transition-all duration-700 ease-in-out origin-top",
-                isFadingOut ? "opacity-0 scale-95 h-0 mb-[-12px] overflow-hidden" : "opacity-100 h-auto"
-              )}
-            >
-              <TrackCard 
-                item={item} 
-                index={index} 
-                decision={decision}
-                onFeedback={handleFeedback} 
-              />
-            </div>
-          );
-        })}
-      </div>
-
-      {hasMore && (
-        <div className="px-8 mt-6 flex justify-center">
-            <Button 
-                variant="outline" 
-                className="w-full max-w-sm" 
-                onClick={() => fetchMore(queue.length)}
-                disabled={loadingMore}
-            >
-                {loadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading...</> : "Load More Recommendations"}
-            </Button>
+        <div className="flex flex-col gap-3">
+          {queue.map((item, index) => {
+            const decision = decisions[item.id];
+            const isFadingOut = isExporting && decision !== undefined;
+            return (
+              <div 
+                key={item.id} 
+                className={cn(
+                  "transition-all duration-700 ease-in-out origin-top",
+                  isFadingOut ? "opacity-0 scale-95 h-0 mb-[-12px] overflow-hidden" : "opacity-100 h-auto"
+                )}
+              >
+                <TrackCard 
+                  item={item} 
+                  index={index} 
+                  decision={decision}
+                  onFeedback={handleFeedback} 
+                />
+              </div>
+            );
+          })}
         </div>
-      )}
-      {!hasMore && queue.length > 0 && (
-          <div className="px-8 mt-8 text-center text-sm text-muted-foreground">
-              You've reached the end of the queue.
+
+        {hasMore && (
+          <div className="mt-6 flex justify-center">
+              <Button 
+                  variant="outline" 
+                  className="w-full max-w-sm" 
+                  onClick={() => fetchMore(queue.length)}
+                  disabled={loadingMore}
+              >
+                  {loadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading...</> : "Load More Recommendations"}
+              </Button>
           </div>
-      )}
+        )}
+        {!hasMore && queue.length > 0 && (
+            <div className="mt-8 text-center text-sm text-muted-foreground">
+                You've reached the end of the queue.
+            </div>
+        )}
+      </div>
     </div>
   );
 }

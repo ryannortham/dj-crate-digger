@@ -90,7 +90,7 @@ export function ReviewedView() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-24">
+    <div className="pb-24">
       <PageHeader>
         <div>
           <PageHeaderTitle>Reviewed</PageHeaderTitle>
@@ -98,7 +98,7 @@ export function ReviewedView() {
         </div>
       </PageHeader>
       
-      <div className="px-8 pb-4">
+      <div className="px-8 max-w-5xl mx-auto w-full space-y-6">
         <Collapsible open={isFilterOpen} onOpenChange={setIsFilterOpen} className="bg-card border border-border rounded-lg shadow-sm">
           <CollapsibleTrigger asChild>
             <Button variant="ghost" className="w-full flex justify-between items-center p-4 h-auto hover:bg-muted/50 rounded-lg">
@@ -119,64 +119,64 @@ export function ReviewedView() {
             </div>
           </CollapsibleContent>
         </Collapsible>
-      </div>
 
-      <div className="px-8 grid gap-3">
-        {queue.map((item, index) => {
-          const decision = item.id in decisions ? decisions[item.id] : item.previous_decision;
-          return (
-            <div key={item.id}>
-              <TrackCard 
-                item={item} 
-                index={page * pageSize + index} 
-                decision={decision}
-                onFeedback={handleFeedback} 
-              />
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Pagination Controls */}
-      <div className="px-8 flex items-center justify-between mt-8 border-t border-border pt-6">
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">Rows per page</span>
-          <Select 
-            value={pageSize.toString()} 
-            onValueChange={(v) => { setPageSize(parseInt(v)); setPage(0); }}
-          >
-            <SelectTrigger className="w-[80px] h-8">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="10">10</SelectItem>
-              <SelectItem value="20">20</SelectItem>
-              <SelectItem value="50">50</SelectItem>
-              <SelectItem value="100">100</SelectItem>
-            </SelectContent>
-          </Select>
+        <div className="grid gap-3">
+          {queue.map((item, index) => {
+            const decision = item.id in decisions ? decisions[item.id] : item.previous_decision;
+            return (
+              <div key={item.id}>
+                <TrackCard 
+                  item={item} 
+                  index={page * pageSize + index} 
+                  decision={decision}
+                  onFeedback={handleFeedback} 
+                />
+              </div>
+            );
+          })}
         </div>
-        
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground mr-4">
-            Page {page + 1}
-          </span>
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={() => setPage(p => Math.max(0, p - 1))}
-            disabled={page === 0}
-          >
-            <ChevronLeft className="h-4 w-4 mr-1" /> Prev
-          </Button>
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={() => setPage(p => p + 1)}
-            disabled={queue.length < pageSize}
-          >
-            Next <ChevronRight className="h-4 w-4 ml-1" />
-          </Button>
+
+        {/* Pagination Controls */}
+        <div className="flex items-center justify-between mt-8 border-t border-border pt-6">
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground">Rows per page</span>
+            <Select 
+              value={pageSize.toString()} 
+              onValueChange={(v) => { setPageSize(parseInt(v)); setPage(0); }}
+            >
+              <SelectTrigger className="w-[80px] h-8">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="10">10</SelectItem>
+                <SelectItem value="20">20</SelectItem>
+                <SelectItem value="50">50</SelectItem>
+                <SelectItem value="100">100</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground mr-4">
+              Page {page + 1}
+            </span>
+            <Button 
+              variant="outline" 
+              size="sm" 
+              onClick={() => setPage(p => Math.max(0, p - 1))}
+              disabled={page === 0}
+            >
+              <ChevronLeft className="h-4 w-4 mr-1" /> Prev
+            </Button>
+            <Button 
+              variant="outline" 
+              size="sm" 
+              onClick={() => setPage(p => p + 1)}
+              disabled={queue.length < pageSize}
+            >
+              Next <ChevronRight className="h-4 w-4 ml-1" />
+            </Button>
+          </div>
         </div>
       </div>
     </div>

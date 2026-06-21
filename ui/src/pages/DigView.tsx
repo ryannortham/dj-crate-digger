@@ -119,15 +119,16 @@ export function DigView() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="pb-24">
       <PageHeader>
-        <PageHeaderGroup>
+        <div>
           <PageHeaderTitle>Dig for Tracks</PageHeaderTitle>
           <PageHeaderDescription>Discover new music from tracklists</PageHeaderDescription>
-        </PageHeaderGroup>
+        </div>
       </PageHeader>
       
-      {!isRunning && events.length === 0 ? (
+      <div className="px-8 max-w-5xl mx-auto w-full space-y-6">
+        {!isRunning && events.length === 0 ? (
         <Card className="p-6">
             <h3 className="text-lg font-medium mb-4 flex items-center gap-2">
                 <Search className="w-5 h-5 text-muted-foreground" />
@@ -251,6 +252,7 @@ export function DigView() {
             )}
         </div>
       )}
+      </div>
     </div>
   );
 }

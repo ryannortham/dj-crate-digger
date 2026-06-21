@@ -287,15 +287,15 @@ function RankingTable({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-background relative z-0 pb-16">
-      <div className="px-8 py-6 w-full max-w-7xl mx-auto space-y-6">
-        <PageHeader>
-          <div>
-            <PageHeaderTitle>Rankings &amp; Overrides</PageHeaderTitle>
-            <PageHeaderDescription>Influence search priority and curation scoring</PageHeaderDescription>
-          </div>
-        </PageHeader>
+    <div className="pb-24">
+      <PageHeader>
+        <div>
+          <PageHeaderTitle>Rankings &amp; Overrides</PageHeaderTitle>
+          <PageHeaderDescription>Influence search priority and curation scoring</PageHeaderDescription>
+        </div>
+      </PageHeader>
 
+      <div className="px-8 max-w-5xl mx-auto w-full space-y-6">
         {loading ? (
           <div className="flex justify-center p-12 text-muted-foreground">Loading...</div>
         ) : (
