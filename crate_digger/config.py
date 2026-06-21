@@ -105,14 +105,10 @@ class FallbackWeightsConfig(BaseModel):
 
 
 class RuleEngineConfig(BaseModel):
-    producer_weight: float = 40.0
-    selector_weight: float = 40.0
-    set_count_weight: float = 20.0
-    sweet_spot_min_sets: int = 2
-    sweet_spot_max_sets: int = 4
+    producer_weight: float = 50.0
+    selector_weight: float = 50.0
     overexposed_threshold: int = 5
-    max_nudge_percent: float = 0.25
-    nudge_step_percent: float = 0.05
+    nudge_step_points: float = 5.0
 
 
 class CurationConfig(BaseModel):
@@ -165,6 +161,7 @@ class DiscogsConfig(BaseModel):
     user_token: str = ""
     enabled: bool = False
 
+
 class TidalConfig(BaseModel):
     playlist_name: str = "Crate Digger Review"
     playlist_max_tracks: int = 50
@@ -206,8 +203,9 @@ def load_config(path: Path | None = None) -> AppConfig:
         with config_path.open("r", encoding="utf-8") as handle:
             raw: dict[str, Any] = yaml.safe_load(handle) or {}
         config = AppConfig.model_validate(raw)
-        
+
     from crate_digger.normalise import set_preserved_duos
+
     set_preserved_duos(config.library.preserved_duos)
-    
+
     return config

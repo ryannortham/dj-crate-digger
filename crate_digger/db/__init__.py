@@ -41,14 +41,15 @@ class Database:
 
             # Feedback migration
             with suppress(sqlite3.OperationalError):
-                conn.execute("ALTER TABLE feedback_events ADD COLUMN source TEXT NOT NULL DEFAULT 'user'")
+                conn.execute(
+                    "ALTER TABLE feedback_events ADD COLUMN source TEXT NOT NULL DEFAULT 'user'"
+                )
                 conn.execute("UPDATE feedback_events SET source='auto' WHERE direction=0")
             self._migrate(conn)
 
     def _migrate(self, conn: sqlite3.Connection) -> None:
         candidate_columns = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(candidate_tracks)").fetchall()
+            row["name"] for row in conn.execute("PRAGMA table_info(candidate_tracks)").fetchall()
         }
         if "genre" not in candidate_columns:
             conn.execute("ALTER TABLE candidate_tracks ADD COLUMN genre TEXT")

@@ -175,4 +175,21 @@ CREATE TABLE IF NOT EXISTS feedback_events (
     created_at TEXT NOT NULL,
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS selector_scores (
+    canonical_selector TEXT PRIMARY KEY,
+    display_selector TEXT NOT NULL,
+    approved_tracks INTEGER NOT NULL DEFAULT 0,
+    priority_score REAL NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS manual_scores (
+    name TEXT NOT NULL,
+    canonical_name TEXT NOT NULL,
+    is_selector INTEGER NOT NULL DEFAULT 0,
+    search_modifier REAL NOT NULL DEFAULT 0.0,
+    curation_modifier REAL NOT NULL DEFAULT 0.0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (canonical_name, is_selector)
+);
 """

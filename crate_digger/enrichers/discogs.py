@@ -1,6 +1,6 @@
 import time
-import logging
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import discogs_client
 
@@ -21,7 +21,7 @@ PREFERRED_GENRES = [
     "Dubstep",
     "Breaks",
     "Dance",
-    "Electronic"
+    "Electronic",
 ]
 
 GENRE_MAPPING = {
@@ -56,19 +56,19 @@ GENRE_MAPPING = {
     "synth-pop": "Dance",
     "hyperpop": "Dance",
     "electro": "Electronic",
-    "downtempo": "Electronic"
+    "downtempo": "Electronic",
 }
+
 
 class DiscogsEnricher:
     def __init__(self, config: DiscogsConfig, db: Database):
         self.config = config
         self.db = db
         self._client: Any = None
-        
+
         if self.config.enabled and self.config.user_token:
             self._client = discogs_client.Client(
-                "dj-crate-digger/1.0",
-                user_token=self.config.user_token
+                "dj-crate-digger/1.0", user_token=self.config.user_token
             )
 
     def is_configured(self) -> bool:
@@ -93,7 +93,7 @@ class DiscogsEnricher:
     def _get_unresolved_tracks(self) -> list[dict[str, Any]]:
         with self.db.connect() as conn:
             # We want candidate_tracks that have NO genre set AND have been recommended by the LLM (approved = 1).
-            # Library tracks (owned) and feedback events (dismissed) represent tracks that 
+            # Library tracks (owned) and feedback events (dismissed) represent tracks that
             # don't need recommendation, so we avoid spending Discogs rate limits on them.
             rows = conn.execute("""
                 SELECT c.id, c.artist, c.title
@@ -113,31 +113,31 @@ class DiscogsEnricher:
         with self.db.connect() as conn:
             conn.execute(
                 "UPDATE candidate_tracks SET genre = ?, updated_at = datetime('now') WHERE id = ?",
-                (genre, candidate_id)
+                (genre, candidate_id),
             )
 
     def enrich_batch(self, progress: Callable[[int, int, str, str], None] | None = None) -> int:
         if not self._client:
             return 0
-            
+
         tracks = self._get_unresolved_tracks()
         if not tracks:
             return 0
-            
+
         total = len(tracks)
         enriched = 0
-        
+
         for i, track in enumerate(tracks, 1):
             artist = track["artist"]
             title = track["title"]
             query = f"{artist} {title}"
-            
+
             if progress:
                 progress(i, total, "enriching", query)
-                
+
             try:
                 results = self._client.search(query, type="release")
-                
+
                 genre = None
                 for release in list(results)[:5]:
                     genres = release.genres or []
@@ -152,14 +152,14 @@ class DiscogsEnricher:
                     genre = self.pick_genre(genres, styles)
                     if genre:
                         break
-                
+
                 if genre:
                     self.save_genre(track["id"], genre)
                     enriched += 1
                 else:
                     # Mark as unresolvable by setting genre to an empty string instead of NULL
                     self.save_genre(track["id"], "")
-                    
+
             except Exception as e:
                 # E.g. Rate limit or HTTP Error
                 if "429" in str(e):
@@ -168,7 +168,7 @@ class DiscogsEnricher:
                     time.sleep(60)
                 else:
                     print(f"Discogs error: {e}")
-            
+
             time.sleep(1.5)
-            
+
         return enriched

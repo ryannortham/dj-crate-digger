@@ -17,10 +17,7 @@ class FeedbackRepository(BaseRepository):
 
     def clear_feedback(self, candidate_id: int) -> None:
         with self.connect() as conn:
-            conn.execute(
-                "DELETE FROM feedback_events WHERE candidate_id = ?",
-                (candidate_id,)
-            )
+            conn.execute("DELETE FROM feedback_events WHERE candidate_id = ?", (candidate_id,))
 
     def get_candidate_feedback(self, candidate_id: int) -> int:
         with self.connect() as conn:

@@ -320,7 +320,9 @@ class CliWorkflowObserver(WorkflowObserver):
             if index == 0:
                 print_line(f"   {candidate}...")
             return
-        style = "green" if status == "enriching" else "yellow" if status == "rate_limited" else "red"
+        style = (
+            "green" if status == "enriching" else "yellow" if status == "rate_limited" else "red"
+        )
         print_line(f"   [cyan][{index}/{total}][/cyan] [{style}]{status}[/] {candidate}")
 
 
@@ -939,13 +941,15 @@ def _candidate_report(
         emit_cards(rows, label=status)
         return
     emit_rows(rows, output_format, title=status.title(), caption=report_caption(cfg))
+
+
 @app.command()
 def rebuild_entities(config: Path | None = None) -> None:
     """Rebuild all entities and links based on the current config's parsing rules."""
     import json
+
     from crate_digger.normalise import ARTIST_SPLIT_RE, safe_split_artists
-    from crate_digger.track_utils import extract_title_credits
-    from crate_digger.track_utils import selector_from_tracklist_title
+    from crate_digger.track_utils import extract_title_credits, selector_from_tracklist_title
 
     app_config = load_config(config)
     db = Database(app_config.database.path)
@@ -993,7 +997,7 @@ def rebuild_entities(config: Path | None = None) -> None:
                                     "INSERT OR IGNORE INTO discovery_selectors (discovery_id, entity_id) VALUES (?, ?)",
                                     (disc["id"], ent_id),
                                 )
-        
+
         # Cleanup orphaned entities
         print("Cleaning up orphaned entities...")
         conn.execute(
@@ -1006,17 +1010,17 @@ def rebuild_entities(config: Path | None = None) -> None:
     print("Done!")
 
 
-
-
 @app.command("reset-user-feedback")
 def reset_user_feedback(config: Path | None = None) -> None:
     """Clear all user-provided feedback while keeping auto-dismiss events."""
     cfg = load_config(config)
     db = Database(cfg.database.path)
     db.init()
-    
+
     with db.connect() as conn:
-        row = conn.execute("SELECT count(*) as count FROM feedback_events WHERE source='user'").fetchone()
+        row = conn.execute(
+            "SELECT count(*) as count FROM feedback_events WHERE source='user'"
+        ).fetchone()
         count = row["count"]
         if count > 0:
             typer.confirm(f"This will delete {count} user feedback events. Continue?", abort=True)

@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 from crate_digger.config import AppConfig
 from crate_digger.db import Database
+from crate_digger.enrichers.discogs import DiscogsEnricher
 from crate_digger.extractors.tracklists_1001 import (
     ExtractionResult,
     ExtractionStats,
@@ -26,7 +27,6 @@ from crate_digger.rekordbox import (
     parse_rekordbox_master_db,
     parse_rekordbox_xml,
 )
-from crate_digger.enrichers.discogs import DiscogsEnricher
 
 
 class Pipeline:
@@ -156,7 +156,7 @@ class Pipeline:
                 respect_cooldown=self.config.tracklists_1001.respect_anchor_cooldown,
                 min_priority_score=self.config.tracklists_1001.min_anchor_priority,
             )
-        
+
         if progress:
             progress(
                 "extraction_start",
@@ -252,9 +252,7 @@ class Pipeline:
                 inserted += 1
         return inserted
 
-    def enrich_genres(
-        self, progress: Callable[[int, int, str, str], None] | None = None
-    ) -> int:
+    def enrich_genres(self, progress: Callable[[int, int, str, str], None] | None = None) -> int:
         self.init_db()
         return self.enricher.enrich_batch(progress=progress)
 
@@ -313,7 +311,21 @@ class Pipeline:
                     """,
                     (cand_id,),
                 ).fetchone()
-                producer_fb = prod_row["net"] if prod_row and prod_row["net"] is not None else 0
+
+                prod_manual_row = conn.execute(
+                    """
+                    SELECT SUM(ms.curation_modifier) as net
+                    FROM manual_scores ms
+                    JOIN entities e ON e.canonical_name = ms.canonical_name
+                    JOIN candidate_artists ca ON ca.entity_id = e.id
+                    WHERE ca.candidate_id = ? AND ms.is_selector = 0
+                    """,
+                    (cand_id,),
+                ).fetchone()
+
+                producer_fb = (prod_row["net"] if prod_row and prod_row["net"] else 0) + (
+                    prod_manual_row["net"] if prod_manual_row and prod_manual_row["net"] else 0
+                )
 
                 sel_row = conn.execute(
                     """
@@ -328,7 +340,22 @@ class Pipeline:
                     """,
                     (cand_id,),
                 ).fetchone()
-                selector_fb = sel_row["net"] if sel_row and sel_row["net"] is not None else 0
+
+                sel_manual_row = conn.execute(
+                    """
+                    SELECT SUM(ms.curation_modifier) as net
+                    FROM manual_scores ms
+                    JOIN entities e ON e.canonical_name = ms.canonical_name
+                    JOIN discovery_selectors ds ON ds.entity_id = e.id
+                    JOIN discoveries d ON d.id = ds.discovery_id
+                    WHERE d.candidate_id = ? AND ms.is_selector = 1
+                    """,
+                    (cand_id,),
+                ).fetchone()
+
+                selector_fb = (sel_row["net"] if sel_row and sel_row["net"] else 0) + (
+                    sel_manual_row["net"] if sel_manual_row and sel_manual_row["net"] else 0
+                )
 
             payloads.append(
                 CandidatePayload.from_db_row(

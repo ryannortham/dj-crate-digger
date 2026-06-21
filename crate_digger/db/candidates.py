@@ -60,7 +60,11 @@ class CandidatesRepository(BaseRepository):
             candidate_id = row["id"]
 
             # Extract and save artist entities
-            from crate_digger.normalise import ARTIST_SPLIT_RE, split_artist_presentation, safe_split_artists
+            from crate_digger.normalise import (
+                ARTIST_SPLIT_RE,
+                safe_split_artists,
+                split_artist_presentation,
+            )
             from crate_digger.track_utils import extract_title_credits
 
             # Use original artist presentation string for splitting
@@ -197,10 +201,9 @@ class CandidatesRepository(BaseRepository):
             )
             return len(candidate_ids)
 
-
     def reviewed_candidates(
-        self, 
-        limit: int, 
+        self,
+        limit: int,
         offset: int = 0,
         artists_filter: list[str] | None = None,
         selectors_filter: list[str] | None = None,
@@ -213,7 +216,7 @@ class CandidatesRepository(BaseRepository):
             placeholders = ", ".join(["?"] * len(artists_filter))
             where_clauses.append(f"c.artist IN ({placeholders})")
             params_list.extend(artists_filter)
-            
+
         if selectors_filter and len(selectors_filter) > 0:
             placeholders = ", ".join(["?"] * len(selectors_filter))
             where_clauses.append(f"""
@@ -227,7 +230,7 @@ class CandidatesRepository(BaseRepository):
                 )
             """)
             params_list.extend(selectors_filter)
-            
+
         if genres_filter and len(genres_filter) > 0:
             placeholders = ", ".join(["?"] * len(genres_filter))
             where_clauses.append(f"c.genre IN ({placeholders})")
@@ -235,7 +238,7 @@ class CandidatesRepository(BaseRepository):
 
         params_list.append(limit)
         params_list.append(offset)
-        
+
         where_str = " AND ".join(where_clauses)
 
         with self.connect() as conn:
@@ -266,7 +269,7 @@ class CandidatesRepository(BaseRepository):
                     ORDER BY f.created_at DESC
                     LIMIT ? OFFSET ?
                     """,
-                    tuple(params_list)
+                    tuple(params_list),
                 )
             )
 
@@ -439,7 +442,7 @@ class CandidatesRepository(BaseRepository):
         genres_filter: list[str] | None = None,
     ) -> list[sqlite3.Row]:
         where_clauses = ["l.id IS NULL", "f.id IS NULL", "LOWER(TRIM(c.title)) != 'id'"]
-        
+
         cutoff = _cutoff_iso(recent_days)
         recent_join_filter = "AND d.discovered_at >= ?" if cutoff else ""
 
@@ -455,12 +458,12 @@ class CandidatesRepository(BaseRepository):
             where_clauses.append("e.id IS NOT NULL")
         elif status != "pending":
             raise ValueError(f"Unsupported candidate status: {status}")
-            
+
         if artists_filter and len(artists_filter) > 0:
             placeholders = ", ".join(["?"] * len(artists_filter))
             where_clauses.append(f"c.artist IN ({placeholders})")
             params_list.extend(artists_filter)
-            
+
         if selectors_filter and len(selectors_filter) > 0:
             placeholders = ", ".join(["?"] * len(selectors_filter))
             where_clauses.append(f"""
@@ -474,7 +477,7 @@ class CandidatesRepository(BaseRepository):
                 )
             """)
             params_list.extend(selectors_filter)
-            
+
         if genres_filter and len(genres_filter) > 0:
             placeholders = ", ".join(["?"] * len(genres_filter))
             where_clauses.append(f"c.genre IN ({placeholders})")
@@ -483,7 +486,7 @@ class CandidatesRepository(BaseRepository):
         params_list.append(gravity_base)
         params_list.append(limit)
         params_list.append(offset)
-        
+
         where_str = " AND ".join(where_clauses)
 
         with self.connect() as conn:
@@ -503,24 +506,29 @@ class CandidatesRepository(BaseRepository):
                         JOIN discovery_selectors ds ON d.id = ds.discovery_id
                         GROUP BY ds.entity_id
                     ),
-                    entity_net_feedback AS (
-                        SELECT e.id as entity_id, 
-                               COALESCE(pf.net, 0) + COALESCE(sf.net, 0) as net
+                    producer_entity_net AS (
+                        SELECT e.id as entity_id, COALESCE(pf.net, 0) + COALESCE(ms.curation_modifier, 0) as net
                         FROM entities e
                         LEFT JOIN producer_feedback pf ON e.id = pf.entity_id
+                        LEFT JOIN manual_scores ms ON e.canonical_name = ms.canonical_name AND ms.is_selector = 0
+                    ),
+                    selector_entity_net AS (
+                        SELECT e.id as entity_id, COALESCE(sf.net, 0) + COALESCE(ms.curation_modifier, 0) as net
+                        FROM entities e
                         LEFT JOIN selector_feedback sf ON e.id = sf.entity_id
+                        LEFT JOIN manual_scores ms ON e.canonical_name = ms.canonical_name AND ms.is_selector = 1
                     ),
                     candidate_producer_net AS (
-                        SELECT ca.candidate_id, SUM(enf.net) as net
+                        SELECT ca.candidate_id, SUM(pen.net) as net
                         FROM candidate_artists ca
-                        JOIN entity_net_feedback enf ON ca.entity_id = enf.entity_id
+                        JOIN producer_entity_net pen ON ca.entity_id = pen.entity_id
                         GROUP BY ca.candidate_id
                     ),
                     candidate_selector_net AS (
-                        SELECT d.candidate_id, SUM(enf.net) as net
+                        SELECT d.candidate_id, SUM(sen.net) as net
                         FROM discoveries d
                         JOIN discovery_selectors ds ON d.id = ds.discovery_id
-                        JOIN entity_net_feedback enf ON ds.entity_id = enf.entity_id
+                        JOIN selector_entity_net sen ON ds.entity_id = sen.entity_id
                         GROUP BY d.candidate_id
                     )
                     SELECT c.id, c.artist, c.title, c.canonical_key, c.genre, COUNT(d.id) AS discoveries,

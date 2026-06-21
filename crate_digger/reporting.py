@@ -1,5 +1,5 @@
+from datetime import UTC, datetime
 from typing import Any
-from datetime import datetime, UTC
 
 from crate_digger.db import Database
 
@@ -30,14 +30,14 @@ def investigation_row(
 ) -> dict[str, Any]:
     base_score = _row_value(row, "score")
     evaluated_at_str = _row_value(row, "evaluated_at")
-    
+
     days_since_eval = 0
     if base_score is not None and evaluated_at_str:
         try:
             evaluated_at = datetime.fromisoformat(evaluated_at_str.replace("Z", "+00:00"))
             if not evaluated_at.tzinfo:
                 evaluated_at = evaluated_at.replace(tzinfo=UTC)
-            
+
             days_since_eval = (datetime.now(UTC) - evaluated_at).days
         except Exception:
             pass
@@ -90,47 +90,49 @@ def investigation_row(
     return output
 
 
-
 def reviewed_rows(
-    db: Database, 
-    cfg: Any, 
-    limit: int, 
-    offset: int = 0, 
+    db: Database,
+    cfg: Any,
+    limit: int,
+    offset: int = 0,
     details: bool = False,
     artists_filter: list[str] | None = None,
     selectors_filter: list[str] | None = None,
-    genres_filter: list[str] | None = None
+    genres_filter: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
     source_rows = db.candidates.reviewed_candidates(
-        limit, 
+        limit,
         offset=offset,
         artists_filter=artists_filter,
         selectors_filter=selectors_filter,
-        genres_filter=genres_filter
+        genres_filter=genres_filter,
     )
     for index, row in enumerate(source_rows, start=offset + 1):
         signal = db.candidates.candidate_signal(
             row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
         )
-        investigation = investigation_row(row, signal, "reviewed", details, gravity_base=gravity_base)
+        investigation = investigation_row(
+            row, signal, "reviewed", details, gravity_base=gravity_base
+        )
         investigation["rank"] = index
         investigation["previous_decision"] = row["direction"]
         investigation["feedback_created_at"] = row["feedback_created_at"]
         rows.append(investigation)
     return rows
 
+
 def investigation_rows(
-    db: Database, 
-    cfg: Any, 
-    limit: int, 
-    offset: int = 0, 
-    details: bool = False, 
+    db: Database,
+    cfg: Any,
+    limit: int,
+    offset: int = 0,
+    details: bool = False,
     status: str = "approved",
     artists_filter: list[str] | None = None,
     selectors_filter: list[str] | None = None,
-    genres_filter: list[str] | None = None
+    genres_filter: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
@@ -143,7 +145,7 @@ def investigation_rows(
             gravity_base=gravity_base,
             artists_filter=artists_filter,
             selectors_filter=selectors_filter,
-            genres_filter=genres_filter
+            genres_filter=genres_filter,
         )
     else:
         # pending does not use gravity right now, but might need offset? unevaluated_candidates doesn't have offset
@@ -175,7 +177,10 @@ def candidate_report_rows(
     try:
         source_rows = (
             db.candidates.candidate_report_rows(
-                status, limit, recent_days=cfg.curation.discovery_recent_days, gravity_base=gravity_base
+                status,
+                limit,
+                recent_days=cfg.curation.discovery_recent_days,
+                gravity_base=gravity_base,
             )
             if status != "pending"
             else db.candidates.unevaluated_candidates(

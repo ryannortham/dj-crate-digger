@@ -29,7 +29,9 @@ def split_rekordbox_artists(artist: str) -> list[str]:
     # Then split by regex for multiple artists
     result = []
     for a in artists:
-        result.extend([part.strip() for part in safe_split_artists(a, ARTIST_SPLIT_RE) if part.strip()])
+        result.extend(
+            [part.strip() for part in safe_split_artists(a, ARTIST_SPLIT_RE) if part.strip()]
+        )
     return result
 
 

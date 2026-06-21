@@ -2,42 +2,40 @@ import asyncio
 import json
 import re
 import threading
-import yaml
-from urllib.parse import quote
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import quote
 
+import yaml
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
-from crate_digger.config import load_config, AppConfig
-from crate_digger.db import Database
-from crate_digger.events import WorkflowObserver
-from crate_digger.pipeline import Pipeline
-from crate_digger.cli import _pipeline
-from crate_digger.workflow import DigOptions, WorkflowRunner
 from crate_digger.api_models import (
+    CompleteEvent,
+    CurationProgressEvent,
+    CurationSummaryEvent,
+    DecisionPayload,
+    EnrichProgressEvent,
+    ErrorEvent,
+    ExtractProgressEvent,
+    ExtractSummaryEvent,
+    ReportSnapshotEvent,
     SectionStartEvent,
     SuccessEvent,
     TableOutputEvent,
-    ExtractProgressEvent,
-    ExtractSummaryEvent,
-    DecisionPayload,
-    CurationProgressEvent,
-    CurationSummaryEvent,
     TidalLookupProgressEvent,
-    ReportSnapshotEvent,
-    CompleteEvent,
-    ErrorEvent,
-    EnrichProgressEvent,
 )
-from crate_digger.reporting import investigation_rows, reviewed_rows
+from crate_digger.cli import _pipeline
+from crate_digger.config import load_config
+from crate_digger.db import Database
+from crate_digger.events import WorkflowObserver
 from crate_digger.extractors.tracklists_1001 import TracklistsBlockedError
 from crate_digger.normalise import ARTIST_SPLIT_RE, safe_split_artists
-from crate_digger.track_utils import extract_title_credits
 from crate_digger.reporting import investigation_rows, reviewed_rows
+from crate_digger.track_utils import extract_title_credits
+from crate_digger.workflow import DigOptions, WorkflowRunner
 
 app = FastAPI(title="DJ Crate Digger API")
 
@@ -91,9 +89,8 @@ class AsyncQueueObserver(WorkflowObserver):
         stats = payload.get("stats")
         current = getattr(stats, "searched_artists", 0) if stats else 0
         artist = str(payload.get("artist", ""))
-        
+
         status = ""
-        prefix = artist if artist else event
         if event == "artist_start":
             status = "Searching..."
         elif event == "set_loaded":
@@ -107,11 +104,7 @@ class AsyncQueueObserver(WorkflowObserver):
 
         self._push(
             ExtractProgressEvent(
-                current=current, 
-                total=10, 
-                prefix=status, 
-                artist=artist, 
-                status=status
+                current=current, total=10, prefix=status, artist=artist, status=status
             )
         )
 
@@ -120,19 +113,12 @@ class AsyncQueueObserver(WorkflowObserver):
 
     def on_enrich_progress(self, index: int, total: int, status: str, candidate: str) -> None:
         self._push(
-            EnrichProgressEvent(
-                current=index,
-                total=total,
-                status=status,
-                candidate=candidate
-            )
+            EnrichProgressEvent(current=index, total=total, status=status, candidate=candidate)
         )
 
-    def on_curation_progress(
-        self, index: int, total: int, status: str, message: str
-    ) -> None:
+    def on_curation_progress(self, index: int, total: int, status: str, message: str) -> None:
         approved = status == "approved"
-        
+
         self._push(
             CurationProgressEvent(
                 current=index,
@@ -140,12 +126,8 @@ class AsyncQueueObserver(WorkflowObserver):
                 prefix=status,
                 candidate=message,
                 decision=DecisionPayload(
-                    approved=approved,
-                    score=0.0,
-                    reason=message,
-                    tags=[],
-                    risk_flags=[]
-                )
+                    approved=approved, score=0.0, reason=message, tags=[], risk_flags=[]
+                ),
             )
         )
 
@@ -159,7 +141,7 @@ class AsyncQueueObserver(WorkflowObserver):
         title = payload.get("title", "")
         candidate = f"{artist} - {title}"
         url = str(payload.get("url", "")) if payload.get("url") else None
-        
+
         status = event
         if event == "candidate_matched":
             status = "Matched"
@@ -260,13 +242,13 @@ def _enrich_tracks(rows: list[dict[str, Any]], db: Database) -> list[dict[str, A
         parsed_tls = []
         for tl in tracklists:
             raw_selector, venue, date = _parse_tracklist_title(tl["title"])
-            
+
             selectors = []
             for part in safe_split_artists(raw_selector, ARTIST_SPLIT_RE):
                 part = part.strip()
                 if part:
                     selectors.append(_enrich_entity(part))
-                    
+
             parsed_tls.append(
                 {
                     "selectors": selectors,
@@ -282,13 +264,14 @@ def _enrich_tracks(rows: list[dict[str, Any]], db: Database) -> list[dict[str, A
 
     return results
 
+
 @app.get("/api/v1/queue")
 async def get_queue(
-    skip: int = 0, 
+    skip: int = 0,
     limit: int = 50,
     artists: list[str] = Query(default=[]),
     selectors: list[str] = Query(default=[]),
-    genres: list[str] = Query(default=[])
+    genres: list[str] = Query(default=[]),
 ):
     config = load_config()
     db = Database(config.database.path)
@@ -296,28 +279,25 @@ async def get_queue(
 
     # Fetch investigation rows to match the CLI snapshot format
     inv_rows = investigation_rows(
-        db, 
-        config, 
-        limit, 
-        offset=skip, 
-        details=True, 
+        db,
+        config,
+        limit,
+        offset=skip,
+        details=True,
         status="approved",
         artists_filter=artists,
         selectors_filter=selectors,
-        genres_filter=genres
+        genres_filter=genres,
     )
     tracks = _enrich_tracks(inv_rows, db)
-    
+
     latest_date = None
     with db.connect() as conn:
         row = conn.execute("SELECT MAX(evaluated_at) as latest FROM evaluations").fetchone()
         if row and row["latest"]:
             latest_date = row["latest"]
-            
-    return {
-        "latest_review_date": latest_date,
-        "tracks": tracks
-    }
+
+    return {"latest_review_date": latest_date, "tracks": tracks}
 
 
 @app.get("/api/v1/metadata/selectors")
@@ -334,10 +314,8 @@ async def get_selectors_metadata():
             ORDER BY count DESC
             LIMIT 100
         """).fetchall()
-        
-    return {
-        "selectors": [{"name": r["name"], "count": r["count"]} for r in rows]
-    }
+
+    return {"selectors": [{"name": r["name"], "count": r["count"]} for r in rows]}
 
 
 @app.get("/api/v1/metadata/genres")
@@ -354,10 +332,8 @@ async def get_genres_metadata():
             ORDER BY count DESC
             LIMIT 100
         """).fetchall()
-        
-    return {
-        "genres": [{"name": r["genre"], "count": r["count"]} for r in rows]
-    }
+
+    return {"genres": [{"name": r["genre"], "count": r["count"]} for r in rows]}
 
 
 @app.get("/api/v1/metadata/artists")
@@ -373,10 +349,8 @@ async def get_artists_metadata():
             ORDER BY count DESC
             LIMIT 150
         """).fetchall()
-        
-    return {
-        "artists": [{"name": r["artist"], "count": r["count"]} for r in rows]
-    }
+
+    return {"artists": [{"name": r["artist"], "count": r["count"]} for r in rows]}
 
 
 @app.get("/api/v1/entities")
@@ -471,6 +445,7 @@ async def remove_feedback(candidate_id: int):
     db.feedback.clear_feedback(candidate_id)
     return {"status": "ok", "candidate_id": candidate_id}
 
+
 @app.post("/api/v1/dig")
 async def start_dig(request: DigRequest) -> dict[str, Any]:
     with dig_manager.lock:
@@ -522,7 +497,9 @@ async def dig_stream():
     async def event_generator():
         if dig_manager.queue is None:
             yield {
-                "data": json.dumps({"type": "error", "message": "No dig running", "code": "NOT_RUNNING"}),
+                "data": json.dumps(
+                    {"type": "error", "message": "No dig running", "code": "NOT_RUNNING"}
+                ),
             }
             return
 
@@ -535,34 +512,32 @@ async def dig_stream():
     return EventSourceResponse(event_generator())
 
 
-
 @app.get("/api/v1/reviewed")
 async def get_reviewed(
-    skip: int = 0, 
+    skip: int = 0,
     limit: int = 50,
     artists: list[str] = Query(default=[]),
     selectors: list[str] = Query(default=[]),
-    genres: list[str] = Query(default=[])
+    genres: list[str] = Query(default=[]),
 ):
     config = load_config()
     db = Database(config.database.path)
     db.init()
 
     inv_rows = reviewed_rows(
-        db, 
-        config, 
-        limit, 
-        offset=skip, 
+        db,
+        config,
+        limit,
+        offset=skip,
         details=True,
         artists_filter=artists,
         selectors_filter=selectors,
-        genres_filter=genres
+        genres_filter=genres,
     )
     tracks = _enrich_tracks(inv_rows, db)
-    
-    return {
-        "tracks": tracks
-    }
+
+    return {"tracks": tracks}
+
 
 @app.get("/api/v1/status")
 async def get_status():
@@ -571,3 +546,215 @@ async def get_status():
     db.init()
     return db.status()
 
+
+def _infer_influence(search_mod: float, curation_mod: float) -> str:
+    if search_mod <= -100 or curation_mod <= -5:
+        return "banned"
+    if search_mod < 0 or curation_mod < 0:
+        return "suppressed"
+    if search_mod >= 100 or curation_mod >= 10:
+        return "max"
+    if search_mod >= 10 or curation_mod >= 2:
+        return "boosted"
+    return "neutral"
+
+
+def _calc_artist_score(base_search: float, base_curation: float, config: Any) -> float:
+    # Mimic rule engine: base producer score bounded to 100, then apply additive nudge
+    score = min(max(base_search, 0.0), 100.0)
+    nudge = base_curation * config.curation.rules.nudge_step_points
+    return min(max(score + nudge, 0.0), 100.0)
+
+
+def _calc_selector_score(base_search: float, base_curation: float, config: Any) -> float:
+    # Mimic rule engine: base priority bounded to 100, then apply additive nudge
+    score = min(max(base_search, 0.0), 100.0)
+    nudge = base_curation * config.curation.rules.nudge_step_points
+    return min(max(score + nudge, 0.0), 100.0)
+
+
+@app.get("/api/v1/rankings")
+async def get_rankings():
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    with db.connect() as conn:
+        artist_rows = conn.execute("""
+            WITH manual AS (
+                SELECT canonical_name, search_modifier, curation_modifier
+                FROM manual_scores
+                WHERE is_selector = 0
+            ),
+            feedback AS (
+                SELECT ca.entity_id, e.canonical_name, SUM(f.direction) as net
+                FROM feedback_events f
+                JOIN candidate_artists ca ON f.candidate_id = ca.candidate_id
+                JOIN entities e ON ca.entity_id = e.id
+                GROUP BY e.canonical_name
+            )
+            SELECT * FROM (
+                SELECT 
+                    COALESCE(a.display_artist, m.canonical_name) as name,
+                    COALESCE(a.canonical_artist, m.canonical_name) as canonical_name,
+                    COALESCE(a.priority_score, 0.0) as base_search_score,
+                    COALESCE(m.search_modifier, 0.0) as search_modifier,
+                    COALESCE(f.net, 0) as base_curation_score,
+                    COALESCE(m.curation_modifier, 0.0) as curation_modifier,
+                    e.tidal_url as url,
+                    e.image_url
+                FROM artist_scores a
+                LEFT JOIN manual m ON a.canonical_artist = m.canonical_name
+                LEFT JOIN feedback f ON a.canonical_artist = f.canonical_name
+                LEFT JOIN entities e ON a.canonical_artist = e.canonical_name
+                UNION
+                SELECT 
+                    m.canonical_name as name,
+                    m.canonical_name as canonical_name,
+                    0.0 as base_search_score,
+                    m.search_modifier,
+                    COALESCE(f.net, 0) as base_curation_score,
+                    m.curation_modifier,
+                    e.tidal_url as url,
+                    e.image_url
+                FROM manual m
+                LEFT JOIN feedback f ON m.canonical_name = f.canonical_name
+                LEFT JOIN entities e ON m.canonical_name = e.canonical_name
+                WHERE m.canonical_name NOT IN (SELECT canonical_artist FROM artist_scores)
+            )
+            ORDER BY (base_search_score + search_modifier) DESC, (base_curation_score + curation_modifier) DESC
+        """).fetchall()
+
+        selector_rows = conn.execute("""
+            WITH manual AS (
+                SELECT canonical_name, search_modifier, curation_modifier
+                FROM manual_scores
+                WHERE is_selector = 1
+            ),
+            feedback AS (
+                SELECT ds.entity_id, e.canonical_name, SUM(f.direction) as net
+                FROM feedback_events f
+                JOIN discoveries d ON f.candidate_id = d.candidate_id
+                JOIN discovery_selectors ds ON d.id = ds.discovery_id
+                JOIN entities e ON ds.entity_id = e.id
+                GROUP BY e.canonical_name
+            ),
+            entity_selectors AS (
+                SELECT DISTINCT e.name as display_name, e.canonical_name, e.tidal_url, e.image_url
+                FROM entities e
+                JOIN discovery_selectors ds ON e.id = ds.entity_id
+            )
+            SELECT * FROM (
+                SELECT 
+                    COALESCE(es.display_name, m.canonical_name) as name,
+                    COALESCE(es.canonical_name, m.canonical_name) as canonical_name,
+                    COALESCE(ss.priority_score, 0.0) as base_search_score,
+                    COALESCE(m.search_modifier, 0.0) as search_modifier,
+                    COALESCE(f.net, 0) as base_curation_score,
+                    COALESCE(m.curation_modifier, 0.0) as curation_modifier,
+                    es.tidal_url as url,
+                    es.image_url
+                FROM entity_selectors es
+                LEFT JOIN selector_scores ss ON es.canonical_name = ss.canonical_selector
+                LEFT JOIN manual m ON es.canonical_name = m.canonical_name
+                LEFT JOIN feedback f ON es.canonical_name = f.canonical_name
+                UNION
+                SELECT 
+                    m.canonical_name as name,
+                    m.canonical_name as canonical_name,
+                    0.0 as base_search_score,
+                    m.search_modifier,
+                    COALESCE(f.net, 0) as base_curation_score,
+                    m.curation_modifier,
+                    e.tidal_url as url,
+                    e.image_url
+                FROM manual m
+                LEFT JOIN feedback f ON m.canonical_name = f.canonical_name
+                LEFT JOIN entities e ON m.canonical_name = e.canonical_name
+                WHERE m.canonical_name NOT IN (SELECT canonical_name FROM entity_selectors)
+            )
+            ORDER BY (base_search_score + search_modifier) DESC, (base_curation_score + curation_modifier) DESC
+        """).fetchall()
+
+    artists = []
+    for r in artist_rows:
+        artists.append(
+            {
+                "name": r["name"],
+                "canonical_name": r["canonical_name"],
+                "url": r["url"],
+                "image_url": r["image_url"],
+                "system_score": _calc_artist_score(
+                    float(r["base_search_score"] + r["search_modifier"]),
+                    float(r["base_curation_score"] + r["curation_modifier"]),
+                    config,
+                ),
+                "influence": _infer_influence(
+                    float(r["search_modifier"]), float(r["curation_modifier"])
+                ),
+            }
+        )
+
+    selectors = []
+    for r in selector_rows:
+        selectors.append(
+            {
+                "name": r["name"],
+                "canonical_name": r["canonical_name"],
+                "url": r["url"],
+                "image_url": r["image_url"],
+                "system_score": _calc_selector_score(
+                    float(r["base_search_score"] + r["search_modifier"]),
+                    float(r["base_curation_score"] + r["curation_modifier"]), 
+                    config
+                ),
+                "influence": _infer_influence(
+                    float(r["search_modifier"]), float(r["curation_modifier"])
+                ),
+            }
+        )
+
+    return {"artists": artists, "selectors": selectors}
+
+
+class OverrideRequest(BaseModel):
+    is_selector: bool
+    influence: Literal["banned", "suppressed", "neutral", "boosted", "max"]
+
+
+@app.put("/api/v1/rankings/{canonical_name}")
+async def update_ranking(canonical_name: str, request: OverrideRequest):
+    search_mod, curation_mod = 0.0, 0.0
+    if request.influence == "banned":
+        search_mod, curation_mod = -999.0, -10.0
+    elif request.influence == "suppressed":
+        search_mod, curation_mod = -50.0, -3.0
+    elif request.influence == "boosted":
+        search_mod, curation_mod = 50.0, 3.0
+    elif request.influence == "max":
+        search_mod, curation_mod = 150.0, 10.0
+
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    now = __import__("datetime").datetime.now(__import__("datetime").UTC).isoformat()
+    with db.connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO manual_scores (name, canonical_name, is_selector, search_modifier, curation_modifier, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(canonical_name, is_selector) DO UPDATE SET
+                search_modifier = excluded.search_modifier,
+                curation_modifier = excluded.curation_modifier,
+                updated_at = excluded.updated_at
+        """,
+            (
+                canonical_name,
+                canonical_name,
+                int(request.is_selector),
+                search_mod,
+                curation_mod,
+                now,
+                now,
+            ),
+        )
+    return {"status": "ok"}
