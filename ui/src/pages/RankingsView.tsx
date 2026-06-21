@@ -135,10 +135,16 @@ function RankingsViewInner() {
   const handleAddSelector = async () => {
     if (!newSelectorName.trim()) return;
     
-    const canonical_name = newSelectorName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const display_name = newSelectorName.trim();
+    const canonical_name = display_name.toLowerCase()
+      .replace(/['’]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+
     const payload = {
       is_selector: true,
       influence: "neutral",
+      display_name: display_name,
     };
 
     try {
@@ -196,13 +202,13 @@ function RankingTable({
         </div>
       </div>
 
-        <div className="rounded-md border bg-card text-card-foreground">
-          <div className="grid grid-cols-[2fr_1fr_2fr] p-4 text-sm font-medium border-b bg-muted/50">
+        <div className="rounded-md border border-border/50 bg-card text-card-foreground">
+          <div className="grid grid-cols-[2fr_1fr_2fr] p-4 text-sm font-medium border-b border-border/50 bg-muted/30">
             <div>Name</div>
             <div>Score</div>
             <div className="text-right pr-2">Influence Override</div>
           </div>
-          <div className="divide-y">
+          <div className="divide-y divide-border/50">
             {paginatedEntries.length === 0 ? (
               <div className="p-8 text-center text-muted-foreground">No entries found</div>
             ) : (
@@ -254,7 +260,7 @@ function RankingTable({
           </div>
           
           {totalPages > 1 && (
-            <div className="flex items-center justify-between p-4 border-t text-sm text-muted-foreground">
+            <div className="flex items-center justify-between p-4 border-t border-border/50 text-sm text-muted-foreground">
               <div>
                 Showing {((page - 1) * itemsPerPage) + 1} to {Math.min(page * itemsPerPage, filteredEntries.length)} of {filteredEntries.length}
               </div>

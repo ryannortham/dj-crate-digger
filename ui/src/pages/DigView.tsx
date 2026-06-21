@@ -184,7 +184,7 @@ export function DigView() {
         </Card>
       ) : (
         <div className="space-y-4">
-            <div className="bg-card border border-border p-6 rounded-lg">
+            <div className="bg-card border border-border/50 p-6 rounded-lg">
                 <h3 className="text-lg font-bold mb-2 text-primary animate-pulse">{phase || "Connecting..."}</h3>
                 
                 {extractProgress.total > 0 && (
@@ -228,7 +228,7 @@ export function DigView() {
                 )}
             </div>
             
-            <div className="bg-black text-green-400 p-4 rounded-lg font-mono text-sm h-[400px] overflow-y-auto shadow-inner border border-border">
+            <div className="bg-black text-green-400 p-4 rounded-lg font-mono text-sm h-[400px] overflow-y-auto shadow-inner border border-border/50">
                 {events.map((e, i) => (
                     <div key={i} className="mb-2 opacity-90">
                         {e.type === "section_start" && <span className="text-blue-400 font-bold">\n== {e.title} ==</span>}

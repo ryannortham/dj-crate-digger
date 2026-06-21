@@ -9,7 +9,7 @@ export function PageHeader({ children, className, ...props }: PageHeaderProps) {
   return (
     <div 
       className={cn(
-        "sticky top-0 z-50 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border pt-8 pb-4 mb-6",
+        "sticky top-0 z-50 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 pt-8 pb-4 mb-6",
         className
       )}
       {...props}

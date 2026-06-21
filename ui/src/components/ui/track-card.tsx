@@ -80,7 +80,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
 
   return (
     <Card 
-      className={`border-border bg-card hover:border-border/80 transition-all duration-300 shadow-sm rounded-lg ${
+      className={`border-border/50 bg-card hover:border-border/80 transition-all duration-300 shadow-sm rounded-lg ${
         isSaved ? "border-l-4 border-l-[hsl(var(--decision-save))] hover:border-l-[hsl(var(--decision-save))]" : 
         isDismissedOrDown ? "border-l-4 border-l-[hsl(var(--decision-down))] hover:border-l-[hsl(var(--decision-down))]" : "border-l-4 border-l-transparent hover:border-l-transparent"
       }`}
@@ -241,7 +241,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
       </div>
       {/* Expandable Details */}
       {showSets && (
-        <CardContent className="p-0 border-t border-border bg-muted/10 rounded-b-lg overflow-hidden">
+        <CardContent className="p-0 border-t border-border/50 bg-muted/10 rounded-b-lg overflow-hidden">
           <div className="p-4 space-y-6">
             
             {/* Played By */}

@@ -197,7 +197,7 @@ export function ConfigView() {
 
         {/* 0. Appearance */}
         <Card>
-          <CardHeader className="bg-muted/10 border-b border-border">
+          <CardHeader className="bg-muted/10 border-b border-border/50">
             <CardTitle className="flex items-center gap-2"><Palette className="w-5 h-5 text-primary" /> Appearance</CardTitle>
             <CardDescription>
               Local display settings for the web UI.
@@ -248,7 +248,7 @@ export function ConfigView() {
 
         {/* 1. Final Queue Score Breakdown */}
         <Card>
-          <CardHeader className="bg-muted/10 border-b border-border">
+          <CardHeader className="bg-muted/10 border-b border-border/50">
             <CardTitle>Final Queue Score</CardTitle>
             <CardDescription>
               These weights combine to determine the final 1-100 score shown in your Review Queue. 
@@ -276,7 +276,7 @@ export function ConfigView() {
 
         {/* 2. Queue Aging & Gravity */}
         <Card>
-          <CardHeader className="bg-muted/10 border-b border-border">
+          <CardHeader className="bg-muted/10 border-b border-border/50">
             <CardTitle>Queue Aging & Gravity</CardTitle>
             <CardDescription>Configure how fast tracks fall down the queue over time and when they should be automatically dismissed.</CardDescription>
           </CardHeader>
@@ -310,7 +310,7 @@ export function ConfigView() {
 
         {/* 3. Set Count Sweet Spots */}
         <Card>
-          <CardHeader className="bg-muted/10 border-b border-border">
+          <CardHeader className="bg-muted/10 border-b border-border/50">
             <CardTitle>Set Count Rules</CardTitle>
             <CardDescription>Configure how the agent interprets the hype around a track based on how often it's played.</CardDescription>
           </CardHeader>
@@ -347,7 +347,7 @@ export function ConfigView() {
         
         {/* 3. Local Library Affinity (Rekordbox) */}
         <Card>
-          <CardHeader className="bg-muted/10 border-b border-border">
+          <CardHeader className="bg-muted/10 border-b border-border/50">
             <CardTitle>Local Library Affinity</CardTitle>
             <CardDescription>How the agent determines which producers you like based on analyzing your local Rekordbox collection.</CardDescription>
           </CardHeader>
@@ -373,7 +373,7 @@ export function ConfigView() {
 
         {/* Parsing & Filtering */}
         <Card>
-          <CardHeader className="bg-muted/10 border-b border-border">
+          <CardHeader className="bg-muted/10 border-b border-border/50">
             <CardTitle>Parsing & Filtering</CardTitle>
             <CardDescription>Configure how artists are parsed and what gets ignored from your local library.</CardDescription>
           </CardHeader>
@@ -401,7 +401,7 @@ export function ConfigView() {
 
         {/* 4. Agent Limits & Thresholds */}
         <Card>
-          <CardHeader className="bg-muted/10 border-b border-border">
+          <CardHeader className="bg-muted/10 border-b border-border/50">
             <CardTitle>Agent Limits & Matching</CardTitle>
             <CardDescription>Technical boundaries controlling how deep the agent digs.</CardDescription>
           </CardHeader>

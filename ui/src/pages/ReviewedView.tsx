@@ -99,7 +99,7 @@ export function ReviewedView() {
       </PageHeader>
       
       <div className="px-8 max-w-5xl mx-auto w-full space-y-6">
-        <Collapsible open={isFilterOpen} onOpenChange={setIsFilterOpen} className="bg-card border border-border rounded-lg shadow-sm">
+        <Collapsible open={isFilterOpen} onOpenChange={setIsFilterOpen} className="bg-card border border-border/50 rounded-lg shadow-sm">
           <CollapsibleTrigger asChild>
             <Button variant="ghost" className="w-full flex justify-between items-center p-4 h-auto hover:bg-muted/50 rounded-lg">
                 <div className="flex items-center gap-2 text-foreground font-medium">
@@ -137,7 +137,7 @@ export function ReviewedView() {
         </div>
 
         {/* Pagination Controls */}
-        <div className="flex items-center justify-between mt-8 border-t border-border pt-6">
+        <div className="flex items-center justify-between mt-8 border-t border-border/50 pt-6">
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">Rows per page</span>
             <Select 

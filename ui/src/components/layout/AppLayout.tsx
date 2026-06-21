@@ -21,11 +21,11 @@ export function AppLayout() {
       {/* Sidebar */}
       <div 
         className={cn(
-            "border-r border-border bg-card flex flex-col transition-all duration-300",
+            "bg-card flex flex-col transition-all duration-300",
             isCollapsed ? "w-16" : "w-64"
         )}
       >
-        <div className={cn("h-16 flex items-center border-b border-border", isCollapsed ? "justify-center px-0" : "justify-between px-4")}>
+        <div className={cn("h-16 flex items-center", isCollapsed ? "justify-center px-0" : "justify-between px-4")}>
           {!isCollapsed && <h1 className="text-lg font-semibold tracking-tight text-primary truncate px-2">Crate Digger</h1>}
           <Button 
             variant="ghost" 
