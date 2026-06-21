@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
-import { ListMusic, Settings, History, Pickaxe, Menu, PanelLeftOpen, PanelLeftClose, Play } from "lucide-react";
+import { ListMusic, Settings, History, Pickaxe, PanelLeftOpen, PanelLeftClose, Trophy } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -9,9 +9,10 @@ export function AppLayout() {
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   const navigation = [
+    { name: "Start Dig", href: "/dig", icon: Pickaxe },
     { name: "Recommendations", href: "/", icon: ListMusic },
     { name: "Reviewed", href: "/reviewed", icon: History },
-    { name: "Start Dig", href: "/dig", icon: Pickaxe },
+    { name: "Rankings", href: "/rankings", icon: Trophy },
     { name: "Settings", href: "/config", icon: Settings },
   ];
 
