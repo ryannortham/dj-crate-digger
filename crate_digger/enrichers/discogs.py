@@ -92,12 +92,18 @@ class DiscogsEnricher:
 
     def _get_unresolved_tracks(self) -> list[dict[str, Any]]:
         with self.db.connect() as conn:
-            # We want all candidate_tracks that have NO genre set so we can backfill the entire history
+            # We want candidate_tracks that have NO genre set AND haven't been filtered out.
+            # Library tracks (owned) and feedback events (dismissed) represent tracks that 
+            # don't need recommendation, so we avoid spending Discogs rate limits on them.
             rows = conn.execute("""
-                SELECT id, artist, title
-                FROM candidate_tracks
-                WHERE genre IS NULL 
-                  AND LOWER(TRIM(title)) != 'id'
+                SELECT c.id, c.artist, c.title
+                FROM candidate_tracks c
+                LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
+                LEFT JOIN feedback_events f ON f.candidate_id = c.id
+                WHERE c.genre IS NULL 
+                  AND l.id IS NULL 
+                  AND f.id IS NULL 
+                  AND LOWER(TRIM(c.title)) != 'id'
             """).fetchall()
             return [dict(r) for r in rows]
 
