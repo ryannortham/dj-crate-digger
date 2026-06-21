@@ -46,13 +46,13 @@ export function FilterBar({ tracks, onFilterChange, className = "" }: FilterBarP
       return {
           availableArtists: Array.from(artistsMap.entries())
             .map(([name, count]) => ({ name, count }))
-            .sort((a, b) => b.count - a.count),
+            .sort((a, b) => a.name.localeCompare(b.name)),
           availableSelectors: Array.from(selectorsMap.entries())
             .map(([name, count]) => ({ name, count }))
-            .sort((a, b) => b.count - a.count),
+            .sort((a, b) => a.name.localeCompare(b.name)),
           availableGenres: Array.from(genresMap.entries())
             .map(([name, count]) => ({ name, count }))
-            .sort((a, b) => b.count - a.count),
+            .sort((a, b) => a.name.localeCompare(b.name)),
       };
   }, [tracks]);
 
