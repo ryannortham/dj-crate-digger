@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
-import { ListMusic, Settings, History, Pickaxe, Menu } from "lucide-react";
+import { ListMusic, Settings, History, Pickaxe, Menu, PanelLeftOpen, PanelLeftClose, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
