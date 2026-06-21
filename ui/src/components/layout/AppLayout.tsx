@@ -9,7 +9,8 @@ export function AppLayout() {
   const [isCollapsed, setIsCollapsed] = useState(false);
 
   const navigation = [
-    { name: "Queue", href: "/", icon: ListMusic },
+    { name: "Recommendations", href: "/", icon: ListMusic },
+    { name: "Reviewed", href: "/reviewed", icon: History },
     { name: "Settings", href: "/config", icon: Settings },
   ];
 

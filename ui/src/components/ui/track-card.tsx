@@ -34,6 +34,7 @@ export interface TrackItem {
   tidal_url?: string;
   tidal_track_id?: string;
   album_art_url?: string;
+  previous_decision?: number;
   sets: number;
   parsed_artists: ParsedEntity[];
   parsed_tracklists: ParsedTracklist[];

@@ -32,11 +32,11 @@ from crate_digger.api_models import (
     CompleteEvent,
     ErrorEvent,
 )
-from crate_digger.reporting import investigation_rows
+from crate_digger.reporting import investigation_rows, reviewed_rows
 from crate_digger.extractors.tracklists_1001 import TracklistsBlockedError
 from crate_digger.normalise import ARTIST_SPLIT_RE, safe_split_artists
 from crate_digger.track_utils import extract_title_credits
-from crate_digger.reporting import investigation_rows
+from crate_digger.reporting import investigation_rows, reviewed_rows
 
 app = FastAPI(title="DJ Crate Digger API")
 
@@ -408,6 +408,20 @@ async def dig_stream():
 
     return EventSourceResponse(event_generator())
 
+
+
+@app.get("/api/v1/reviewed")
+async def get_reviewed(skip: int = 0, limit: int = 50):
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+
+    inv_rows = reviewed_rows(db, config, limit, offset=skip, details=True)
+    tracks = _enrich_tracks(inv_rows, db)
+    
+    return {
+        "tracks": tracks
+    }
 
 @app.get("/api/v1/status")
 async def get_status():

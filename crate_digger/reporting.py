@@ -89,6 +89,24 @@ def investigation_row(
     return output
 
 
+
+def reviewed_rows(
+    db: Database, cfg: Any, limit: int, offset: int = 0, details: bool = False
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
+    source_rows = db.candidates.reviewed_candidates(limit, offset=offset)
+    for index, row in enumerate(source_rows, start=offset + 1):
+        signal = db.candidates.candidate_signal(
+            row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
+        )
+        investigation = investigation_row(row, signal, "reviewed", details, gravity_base=gravity_base)
+        investigation["rank"] = index
+        investigation["previous_decision"] = row["direction"]
+        investigation["feedback_created_at"] = row["feedback_created_at"]
+        rows.append(investigation)
+    return rows
+
 def investigation_rows(
     db: Database, cfg: Any, limit: int, offset: int = 0, details: bool = False, status: str = "approved"
 ) -> list[dict[str, Any]]:

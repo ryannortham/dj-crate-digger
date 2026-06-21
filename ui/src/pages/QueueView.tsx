@@ -1,44 +1,49 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { Copy, ChevronLeft, ChevronRight } from "lucide-react";
+import { Copy, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 
 import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
 import { StatPill } from "@/components/ui/stat-pill";
-
 
 export function QueueView() {
   const [queue, setQueue] = useState<TrackItem[]>([]);
   const [latestDate, setLatestDate] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [decisions, setDecisions] = useState<Record<number, number | undefined>>({});
+  const [isExporting, setIsExporting] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(20);
-
-  useEffect(() => {
-    setLoading(true);
-    fetch(`http://localhost:8000/api/v1/queue?skip=${page * pageSize}&limit=${pageSize}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data && data.tracks) {
-            setQueue(data.tracks);
-            setLatestDate(data.latest_review_date);
-            
-            // Reset local user decisions; tracks in queue are unreviewed by definition
-            setDecisions({});
-        } else if (Array.isArray(data)) {
-            // Fallback for old API
-            setQueue(data);
+  // Notice we don't need 'page' state anymore, we rely on queue length
+  
+  const fetchMore = useCallback(async (currentLength: number) => {
+    setLoadingMore(true);
+    try {
+      const res = await fetch(`http://localhost:8000/api/v1/queue?skip=${currentLength}&limit=20`);
+      const data = await res.json();
+      if (data && data.tracks) {
+        if (data.tracks.length < 20) {
+          setHasMore(false);
         }
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error("Error fetching queue:", err);
-        setLoading(false);
-      });
-  }, [page, pageSize]);
+        setQueue(prev => [...prev, ...data.tracks]);
+        if (currentLength === 0) {
+          setLatestDate(data.latest_review_date);
+        }
+      }
+    } catch (err) {
+      console.error("Error fetching queue:", err);
+    } finally {
+      setLoadingMore(false);
+      setLoading(false);
+    }
+  }, []);
+
+  // Initial load
+  useEffect(() => {
+    fetchMore(0);
+  }, [fetchMore]);
 
   const handleFeedback = useCallback(async (id: number, direction: number | undefined) => {
     setDecisions(prev => ({ ...prev, [id]: direction }));
@@ -56,28 +61,44 @@ export function QueueView() {
     }
   }, []);
 
-  const copyTidalUrls = () => {
+  const exportCrate = () => {
+    const addedIds = Object.entries(decisions)
+      .filter(([_, dec]) => dec === 1)
+      .map(([id]) => parseInt(id));
+      
     const urls = queue
-      .map((item) => item.tidal_url)
+      .filter(item => addedIds.includes(item.id))
+      .map(item => item.tidal_url)
       .filter((url): url is string => !!url);
     
     if (urls.length > 0) {
       navigator.clipboard.writeText(urls.join("\n"));
-      alert(`Copied ${urls.length} Tidal URLs to clipboard!`);
-    } else {
-        alert("No valid Tidal URLs found in queue.");
     }
+    
+    setIsExporting(true);
+    
+    setTimeout(() => {
+      setQueue(prev => {
+        const remaining = prev.filter(t => decisions[t.id] === undefined);
+        // If we clear everything, we need to fetch more to refill the screen.
+        if (remaining.length < 5 && hasMore) {
+          fetchMore(remaining.length);
+        }
+        return remaining;
+      });
+      setDecisions({});
+      setIsExporting(false);
+    }, 1500); // 1.5s delay to show success animation
   };
 
-  const { added, disliked, unreviewed } = useMemo(() => {
-      let a = 0, d = 0, u = 0;
+  const { added, disliked } = useMemo(() => {
+      let a = 0, d = 0;
       queue.forEach(q => {
           const dec = decisions[q.id];
           if (dec === 1) a++;
           else if (dec === -1 || dec === 0) d++;
-          else u++;
       });
-      return { added: a, disliked: d, unreviewed: u };
+      return { added: a, disliked: d };
   }, [queue, decisions]);
 
   const formattedDate = useMemo(() => {
@@ -87,8 +108,8 @@ export function QueueView() {
       return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }, [latestDate]);
 
-  if (loading) {
-    return <div className="p-8 text-center text-muted-foreground animate-pulse">Loading queue...</div>;
+  if (loading && queue.length === 0) {
+    return <div className="p-8 text-center text-muted-foreground animate-pulse">Loading recommendations...</div>;
   }
 
   if (queue.length === 0) {
@@ -97,7 +118,7 @@ export function QueueView() {
             <div className="w-16 h-16 bg-muted/30 rounded-full flex items-center justify-center mb-4">
               <span className="text-2xl text-muted-foreground">🎧</span>
             </div>
-            <h2 className="text-2xl font-semibold tracking-tight mb-2 text-foreground">Queue is Empty</h2>
+            <h2 className="text-2xl font-semibold tracking-tight mb-2 text-foreground">Inbox is Empty</h2>
             <p className="text-muted-foreground">Run a dig to find new tracks and start reviewing.</p>
         </div>
     );
@@ -108,7 +129,7 @@ export function QueueView() {
       {/* Sticky Header */}
       <PageHeader>
         <div>
-          <PageHeaderTitle>Queue</PageHeaderTitle>
+          <PageHeaderTitle>Recommendations</PageHeaderTitle>
           {formattedDate && <PageHeaderDescription>{formattedDate}</PageHeaderDescription>}
         </div>
         
@@ -116,22 +137,37 @@ export function QueueView() {
           <div className="flex items-center gap-2 flex-wrap">
             <StatPill variant="save" label="Added to crate" value={added} />
             <StatPill variant="down" label="Disliked" value={disliked} />
-            <StatPill variant="muted" label="Unreviewed" value={unreviewed} />
           </div>
-          <Button onClick={copyTidalUrls} variant="secondary" className="shrink-0">
-            <Copy className="mr-2 h-4 w-4" /> Copy URLs
+          <Button 
+            onClick={exportCrate} 
+            variant="secondary" 
+            className="shrink-0 transition-colors"
+            disabled={added === 0 || isExporting}
+          >
+            {isExporting ? (
+               <><span className="text-decision-save mr-2 font-bold">✓</span> Exported</>
+            ) : (
+               <><Copy className="mr-2 h-4 w-4" /> Export Crate</>
+            )}
           </Button>
         </PageHeaderGroup>
       </PageHeader>
 
-      <div className="px-8 grid gap-3">
+      <div className="px-8 flex flex-col gap-3">
         {queue.map((item, index) => {
           const decision = decisions[item.id];
+          const isFadingOut = isExporting && decision !== undefined;
           return (
-            <div key={item.id}>
+            <div 
+              key={item.id} 
+              className={cn(
+                "transition-all duration-700 ease-in-out origin-top",
+                isFadingOut ? "opacity-0 scale-95 h-0 mb-[-12px] overflow-hidden" : "opacity-100 h-auto"
+              )}
+            >
               <TrackCard 
                 item={item} 
-                index={page * pageSize + index} 
+                index={index} 
                 decision={decision}
                 onFeedback={handleFeedback} 
               />
@@ -140,48 +176,23 @@ export function QueueView() {
         })}
       </div>
 
-      {/* Pagination Controls */}
-      <div className="px-8 flex items-center justify-between mt-8 border-t border-border pt-6">
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">Rows per page</span>
-          <Select 
-            value={pageSize.toString()} 
-            onValueChange={(v) => { setPageSize(parseInt(v)); setPage(0); }}
-          >
-            <SelectTrigger className="w-[80px] h-8">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="10">10</SelectItem>
-              <SelectItem value="20">20</SelectItem>
-              <SelectItem value="50">50</SelectItem>
-              <SelectItem value="100">100</SelectItem>
-            </SelectContent>
-          </Select>
+      {hasMore && (
+        <div className="px-8 mt-6 flex justify-center">
+            <Button 
+                variant="outline" 
+                className="w-full max-w-sm" 
+                onClick={() => fetchMore(queue.length)}
+                disabled={loadingMore}
+            >
+                {loadingMore ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading...</> : "Load More Recommendations"}
+            </Button>
         </div>
-        
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground mr-4">
-            Page {page + 1}
-          </span>
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={() => setPage(p => Math.max(0, p - 1))}
-            disabled={page === 0}
-          >
-            <ChevronLeft className="h-4 w-4 mr-1" /> Prev
-          </Button>
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={() => setPage(p => p + 1)}
-            disabled={queue.length < pageSize}
-          >
-            Next <ChevronRight className="h-4 w-4 ml-1" />
-          </Button>
-        </div>
-      </div>
+      )}
+      {!hasMore && queue.length > 0 && (
+          <div className="px-8 mt-8 text-center text-sm text-muted-foreground">
+              You've reached the end of the queue.
+          </div>
+      )}
     </div>
   );
 }

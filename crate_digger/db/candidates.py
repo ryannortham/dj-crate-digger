@@ -197,6 +197,40 @@ class CandidatesRepository(BaseRepository):
             )
             return len(candidate_ids)
 
+
+    def reviewed_candidates(self, limit: int, offset: int = 0) -> list[sqlite3.Row]:
+        with self.connect() as conn:
+            return list(
+                conn.execute(
+                    """
+                    WITH latest_feedback AS (
+                        SELECT candidate_id, direction, created_at,
+                               ROW_NUMBER() OVER(PARTITION BY candidate_id ORDER BY created_at DESC) as rn
+                        FROM feedback_events
+                    )
+                    SELECT c.id, c.artist, c.title, c.canonical_key, COUNT(d.id) AS discoveries,
+                           COUNT(DISTINCT d.source_url) AS sets,
+                           MAX(d.discovered_at) AS last_discovered_at,
+                           e.approved, e.score, e.reason, e.tags_json, e.risk_flags_json,
+                           e.evaluated_at,
+                           tm.tidal_track_id, tm.tidal_artist, tm.tidal_title,
+                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score,
+                           f.direction, f.created_at as feedback_created_at
+                    FROM candidate_tracks c
+                    JOIN latest_feedback f ON f.candidate_id = c.id AND f.rn = 1
+                    LEFT JOIN discoveries d ON d.candidate_id = c.id
+                    LEFT JOIN evaluations e ON e.candidate_id = c.id
+                    LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
+                    LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
+                    WHERE l.id IS NULL AND LOWER(TRIM(c.title)) != 'id'
+                    GROUP BY c.id
+                    ORDER BY f.created_at DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (limit, offset)
+                )
+            )
+
     def unevaluated_candidates(
         self,
         limit: int,
