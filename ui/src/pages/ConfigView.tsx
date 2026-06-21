@@ -56,6 +56,7 @@ export function ConfigView() {
       const payload = {
         curation: config.curation,
         priority: config.priority,
+        reports: config.reports,
       };
 
       const res = await fetch("http://localhost:8000/api/v1/config", {
@@ -273,7 +274,41 @@ export function ConfigView() {
           </CardContent>
         </Card>
 
-        {/* 2. Set Count Sweet Spots */}
+        {/* 2. Queue Aging & Gravity */}
+        <Card>
+          <CardHeader className="bg-muted/10 border-b border-border">
+            <CardTitle>Queue Aging & Gravity</CardTitle>
+            <CardDescription>Configure how fast tracks fall down the queue over time and when they should be automatically dismissed.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 p-6 divide-y divide-border/50">
+            <div className="space-y-4 pt-4 pb-6">
+              <div className="flex justify-between items-start">
+                <div className="space-y-1 pr-4">
+                  <Label className="text-base font-medium text-foreground">Base Gravity</Label>
+                  <p className="text-sm text-muted-foreground leading-snug">Controls how quickly a track's score decays. Higher gravity = faster drop-off. Tracks with positive entity feedback will automatically experience lower gravity.</p>
+                </div>
+                <Badge variant="outline" className="tabular-nums text-primary border-primary/20 bg-primary/10 px-2.5 py-0.5">
+                  {getNestedValue(["reports", "queue_gravity_base"], 1.8)}
+                </Badge>
+              </div>
+              <Slider 
+                value={[getNestedValue(["reports", "queue_gravity_base"], 1.8) * 10]} 
+                max={30} 
+                min={10}
+                step={1}
+                onValueChange={(vals) => updateNestedConfig(["reports", "queue_gravity_base"], vals[0] / 10)}
+              />
+            </div>
+            {renderInputDial(
+              "Auto-Dismiss Days", 
+              "If a track sits in the queue for this many days without being reviewed, it will be automatically dismissed.", 
+              ["reports", "queue_auto_dismiss_days"],
+              90
+            )}
+          </CardContent>
+        </Card>
+
+        {/* 3. Set Count Sweet Spots */}
         <Card>
           <CardHeader className="bg-muted/10 border-b border-border">
             <CardTitle>Set Count Rules</CardTitle>

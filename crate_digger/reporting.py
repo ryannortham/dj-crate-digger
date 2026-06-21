@@ -26,12 +26,11 @@ def investigation_why(score: Any, sets: int, selectors: str, affinity: str, reas
 
 
 def investigation_row(
-    row: Any, signal: dict[str, object], decision: str, details: bool, decay_rate: float = 0.0
+    row: Any, signal: dict[str, object], decision: str, details: bool, gravity_base: float = 1.8
 ) -> dict[str, Any]:
     base_score = _row_value(row, "score")
     evaluated_at_str = _row_value(row, "evaluated_at")
     
-    score = base_score
     days_since_eval = 0
     if base_score is not None and evaluated_at_str:
         try:
@@ -40,8 +39,6 @@ def investigation_row(
                 evaluated_at = evaluated_at.replace(tzinfo=UTC)
             
             days_since_eval = (datetime.now(UTC) - evaluated_at).days
-            if days_since_eval > 0 and decay_rate > 0:
-                score = max(0.0, base_score - (days_since_eval * decay_rate))
         except Exception:
             pass
 
@@ -49,7 +46,7 @@ def investigation_row(
     selectors = signal["selectors"]
     reason = _row_value(row, "reason") or ""
     why = investigation_why(
-        score if isinstance(score, float) else base_score,
+        base_score,
         sets,
         selectors,
         str(signal["matched_remixers_summary"]),
@@ -58,7 +55,7 @@ def investigation_row(
     output = {
         "rank": 0,
         "candidate_id": row["id"],
-        "score": score,
+        "score": base_score,
         "base_score": base_score,
         "days_since_eval": days_since_eval,
         "sets": sets,
@@ -93,27 +90,29 @@ def investigation_row(
 
 
 def investigation_rows(
-    db: Database, cfg: Any, limit: int, details: bool = False, status: str = "approved"
+    db: Database, cfg: Any, limit: int, offset: int = 0, details: bool = False, status: str = "approved"
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    decay_rate = getattr(cfg.reports, "queue_decay_points_per_day", 2.0)
+    gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
     if status != "pending":
         source_rows = db.candidates.candidate_report_rows(
             status,
             limit,
+            offset=offset,
             recent_days=cfg.curation.discovery_recent_days,
-            decay_rate=decay_rate,
+            gravity_base=gravity_base,
         )
     else:
+        # pending does not use gravity right now, but might need offset? unevaluated_candidates doesn't have offset
         source_rows = db.candidates.unevaluated_candidates(
             limit,
             recent_days=cfg.curation.discovery_recent_days,
         )
-    for index, row in enumerate(source_rows, start=1):
+    for index, row in enumerate(source_rows, start=offset + 1):
         signal = db.candidates.candidate_signal(
             row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
         )
-        investigation = investigation_row(row, signal, status, details, decay_rate=decay_rate)
+        investigation = investigation_row(row, signal, status, details, gravity_base=gravity_base)
         investigation["rank"] = index
         rows.append(investigation)
     return rows[:limit]
@@ -129,11 +128,11 @@ def candidate_report_rows(
 ) -> list[dict[str, Any]]:
     import typer
 
-    decay_rate = getattr(cfg.reports, "queue_decay_points_per_day", 2.0)
+    gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
     try:
         source_rows = (
             db.candidates.candidate_report_rows(
-                status, limit, recent_days=cfg.curation.discovery_recent_days, decay_rate=decay_rate
+                status, limit, recent_days=cfg.curation.discovery_recent_days, gravity_base=gravity_base
             )
             if status != "pending"
             else db.candidates.unevaluated_candidates(

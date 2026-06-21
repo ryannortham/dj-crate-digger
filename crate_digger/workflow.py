@@ -82,13 +82,12 @@ class WorkflowRunner:
         self.observer.on_success(f"Pruned {pruned} unknown candidates")
 
         pruned_stale = self.db.candidates.prune_stale_candidates(
-            decay_rate=cfg.reports.queue_decay_points_per_day,
-            threshold=cfg.reports.queue_auto_dismiss_threshold,
+            threshold_days=cfg.reports.queue_auto_dismiss_days,
         )
         if pruned_stale > 0:
             summary["pruned_stale"] = pruned_stale
             self.observer.on_success(
-                f"Auto-dismissed {pruned_stale} stale candidates below score threshold {cfg.reports.queue_auto_dismiss_threshold}"
+                f"Auto-dismissed {pruned_stale} unreviewed candidates older than {cfg.reports.queue_auto_dismiss_days} days"
             )
 
         # 5. Source summary

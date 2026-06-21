@@ -239,13 +239,13 @@ def _enrich_tracks(rows: list[dict[str, Any]], db: Database) -> list[dict[str, A
     return results
 
 @app.get("/api/v1/queue")
-async def get_queue():
+async def get_queue(skip: int = 0, limit: int = 50):
     config = load_config()
     db = Database(config.database.path)
     db.init()
 
     # Fetch investigation rows to match the CLI snapshot format
-    inv_rows = investigation_rows(db, config, config.reports.investigation_limit, details=True, status="approved")
+    inv_rows = investigation_rows(db, config, limit, offset=skip, details=True, status="approved")
     tracks = _enrich_tracks(inv_rows, db)
     
     latest_date = None
@@ -416,27 +416,3 @@ async def get_status():
     db.init()
     return db.status()
 
-
-@app.get("/api/v1/reports")
-async def list_reports(limit: int = 50):
-    config = load_config()
-    db = Database(config.database.path)
-    db.init()
-    return db.reports.report_snapshot_rows(limit=limit)
-
-
-@app.get("/api/v1/reports/{report_id}")
-async def get_report(report_id: int):
-    config = load_config()
-    db = Database(config.database.path)
-    db.init()
-    snapshot = db.reports.report_snapshot(report_id)
-    if not snapshot:
-        raise HTTPException(status_code=404, detail="Report not found")
-    
-    # Enrich the payload rows with the same artist/selector linking as the live queue
-    payload = snapshot.get("payload", {})
-    if isinstance(payload, dict) and "rows" in payload:
-        payload["rows"] = _enrich_tracks(payload["rows"], db)
-        
-    return snapshot

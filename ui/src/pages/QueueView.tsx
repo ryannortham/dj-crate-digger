@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { Copy } from "lucide-react";
+import { Copy, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
 import { StatPill } from "@/components/ui/stat-pill";
@@ -12,9 +13,13 @@ export function QueueView() {
   const [latestDate, setLatestDate] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [decisions, setDecisions] = useState<Record<number, number | undefined>>({});
+  
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
 
   useEffect(() => {
-    fetch("http://localhost:8000/api/v1/queue")
+    setLoading(true);
+    fetch(`http://localhost:8000/api/v1/queue?skip=${page * pageSize}&limit=${pageSize}`)
       .then((res) => res.json())
       .then((data) => {
         if (data && data.tracks) {
@@ -33,7 +38,7 @@ export function QueueView() {
         console.error("Error fetching queue:", err);
         setLoading(false);
       });
-  }, []);
+  }, [page, pageSize]);
 
   const handleFeedback = useCallback(async (id: number, direction: number | undefined) => {
     setDecisions(prev => ({ ...prev, [id]: direction }));
@@ -126,13 +131,56 @@ export function QueueView() {
             <div key={item.id}>
               <TrackCard 
                 item={item} 
-                index={index} 
+                index={page * pageSize + index} 
                 decision={decision}
                 onFeedback={handleFeedback} 
               />
             </div>
           );
         })}
+      </div>
+
+      {/* Pagination Controls */}
+      <div className="px-8 flex items-center justify-between mt-8 border-t border-border pt-6">
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-muted-foreground">Rows per page</span>
+          <Select 
+            value={pageSize.toString()} 
+            onValueChange={(v) => { setPageSize(parseInt(v)); setPage(0); }}
+          >
+            <SelectTrigger className="w-[80px] h-8">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="10">10</SelectItem>
+              <SelectItem value="20">20</SelectItem>
+              <SelectItem value="50">50</SelectItem>
+              <SelectItem value="100">100</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-muted-foreground mr-4">
+            Page {page + 1}
+          </span>
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={() => setPage(p => Math.max(0, p - 1))}
+            disabled={page === 0}
+          >
+            <ChevronLeft className="h-4 w-4 mr-1" /> Prev
+          </Button>
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={() => setPage(p => p + 1)}
+            disabled={queue.length < pageSize}
+          >
+            Next <ChevronRight className="h-4 w-4 ml-1" />
+          </Button>
+        </div>
       </div>
     </div>
   );

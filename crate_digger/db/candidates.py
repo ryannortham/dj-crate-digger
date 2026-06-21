@@ -141,8 +141,8 @@ class CandidatesRepository(BaseRepository):
             except sqlite3.IntegrityError:
                 return False
 
-    def prune_stale_candidates(self, decay_rate: float, threshold: int) -> int:
-        """Auto-dismisses tracks that have decayed below the score threshold."""
+    def prune_stale_candidates(self, threshold_days: int) -> int:
+        """Auto-dismisses tracks that have not been reviewed after a certain number of days."""
         now = datetime.now(UTC).isoformat()
         with self.connect() as conn:
             rows = conn.execute(
@@ -152,9 +152,9 @@ class CandidatesRepository(BaseRepository):
                 JOIN evaluations e ON e.candidate_id = c.id
                 LEFT JOIN feedback_events f ON f.candidate_id = c.id
                 WHERE e.approved = 1 AND f.id IS NULL
-                  AND (e.score - (julianday('now') - julianday(e.evaluated_at)) * ?) < ?
+                  AND (julianday('now') - julianday(e.evaluated_at)) > ?
                 """,
-                (decay_rate, threshold),
+                (threshold_days,),
             ).fetchall()
 
             candidate_ids = [row["id"] for row in rows]
@@ -358,8 +358,9 @@ class CandidatesRepository(BaseRepository):
         self,
         status: str,
         limit: int,
+        offset: int = 0,
         recent_days: int | None = None,
-        decay_rate: float = 0.0,
+        gravity_base: float = 1.8,
     ) -> list[sqlite3.Row]:
         where = "e.id IS NULL"
         cutoff = _cutoff_iso(recent_days)
@@ -369,9 +370,9 @@ class CandidatesRepository(BaseRepository):
         if cutoff:
             params_list.append(cutoff)
 
-        # Add decay_rate parameter to the ORDER BY clause
-        params_list.append(decay_rate)
+        params_list.append(gravity_base)
         params_list.append(limit)
+        params_list.append(offset)
 
         if status == "approved":
             where = "e.approved = 1"
@@ -386,6 +387,39 @@ class CandidatesRepository(BaseRepository):
             return list(
                 conn.execute(
                     f"""
+                    WITH producer_feedback AS (
+                        SELECT ca.entity_id, SUM(f.direction) as net
+                        FROM feedback_events f
+                        JOIN candidate_artists ca ON f.candidate_id = ca.candidate_id
+                        GROUP BY ca.entity_id
+                    ),
+                    selector_feedback AS (
+                        SELECT ds.entity_id, SUM(f.direction) as net
+                        FROM feedback_events f
+                        JOIN discoveries d ON f.candidate_id = d.candidate_id
+                        JOIN discovery_selectors ds ON d.id = ds.discovery_id
+                        GROUP BY ds.entity_id
+                    ),
+                    entity_net_feedback AS (
+                        SELECT e.id as entity_id, 
+                               COALESCE(pf.net, 0) + COALESCE(sf.net, 0) as net
+                        FROM entities e
+                        LEFT JOIN producer_feedback pf ON e.id = pf.entity_id
+                        LEFT JOIN selector_feedback sf ON e.id = sf.entity_id
+                    ),
+                    candidate_producer_net AS (
+                        SELECT ca.candidate_id, SUM(enf.net) as net
+                        FROM candidate_artists ca
+                        JOIN entity_net_feedback enf ON ca.entity_id = enf.entity_id
+                        GROUP BY ca.candidate_id
+                    ),
+                    candidate_selector_net AS (
+                        SELECT d.candidate_id, SUM(enf.net) as net
+                        FROM discoveries d
+                        JOIN discovery_selectors ds ON d.id = ds.discovery_id
+                        JOIN entity_net_feedback enf ON ds.entity_id = enf.entity_id
+                        GROUP BY d.candidate_id
+                    )
                     SELECT c.id, c.artist, c.title, c.canonical_key, COUNT(d.id) AS discoveries,
                            COUNT(DISTINCT d.source_url) AS sets,
                            MAX(d.discovered_at) AS last_discovered_at,
@@ -400,19 +434,22 @@ class CandidatesRepository(BaseRepository):
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
                     LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
                     LEFT JOIN feedback_events f ON f.candidate_id = c.id
+                    LEFT JOIN candidate_producer_net cpn ON c.id = cpn.candidate_id
+                    LEFT JOIN candidate_selector_net csn ON c.id = csn.candidate_id
                     WHERE {where} 
                       AND l.id IS NULL 
                       AND f.id IS NULL 
                       AND LOWER(TRIM(c.title)) != 'id'
                     GROUP BY c.id
                     ORDER BY (
-                        COALESCE(e.score, 0) - (
-                            julianday('now') - julianday(COALESCE(e.evaluated_at, 'now'))
-                        ) * ?
+                        COALESCE(e.score, 0) / POWER(
+                            julianday('now') - julianday(COALESCE(e.evaluated_at, MAX(d.discovered_at), 'now')) + 2,
+                            MAX(? - (COALESCE(cpn.net, 0) + COALESCE(csn.net, 0)) / 10.0, 1.1)
+                        )
                     ) DESC,
                              sets DESC, discoveries DESC,
                              last_discovered_at DESC, c.updated_at DESC
-                    LIMIT ?
+                    LIMIT ? OFFSET ?
                     """,
                     tuple(params_list),
                 )

@@ -10,7 +10,6 @@ export function AppLayout() {
 
   const navigation = [
     { name: "Queue", href: "/", icon: ListMusic },
-    { name: "History", href: "/history", icon: History },
     { name: "Settings", href: "/config", icon: Settings },
   ];
 

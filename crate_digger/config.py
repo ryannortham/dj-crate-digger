@@ -136,8 +136,8 @@ class CurationConfig(BaseModel):
 
 
 class ReportsConfig(BaseModel):
-    queue_decay_points_per_day: float = 2.0
-    queue_auto_dismiss_threshold: int = 50
+    queue_gravity_base: float = 1.8
+    queue_auto_dismiss_days: int = 90
     investigation_limit: int = 50
 
 
