@@ -286,7 +286,7 @@ def _enrich_tracks(rows: list[dict[str, Any]], db: Database) -> list[dict[str, A
 async def get_queue(
     skip: int = 0, 
     limit: int = 50,
-    artist: str | None = None,
+    artists: list[str] = Query(default=[]),
     selectors: list[str] = Query(default=[]),
     genres: list[str] = Query(default=[])
 ):
@@ -302,7 +302,7 @@ async def get_queue(
         offset=skip, 
         details=True, 
         status="approved",
-        artist_filter=artist,
+        artists_filter=artists,
         selectors_filter=selectors,
         genres_filter=genres
     )
@@ -521,7 +521,7 @@ async def dig_stream():
 async def get_reviewed(
     skip: int = 0, 
     limit: int = 50,
-    artist: str | None = None,
+    artists: list[str] = Query(default=[]),
     selectors: list[str] = Query(default=[]),
     genres: list[str] = Query(default=[])
 ):
@@ -535,7 +535,7 @@ async def get_reviewed(
         limit, 
         offset=skip, 
         details=True,
-        artist_filter=artist,
+        artists_filter=artists,
         selectors_filter=selectors,
         genres_filter=genres
     )

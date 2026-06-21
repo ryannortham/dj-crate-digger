@@ -1,65 +1,90 @@
-import React, { useEffect, useState } from "react";
-import { Search, Filter, X } from "lucide-react";
+import React, { useEffect, useState, useMemo } from "react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { TrackItem } from "./track-card";
 
 interface FilterBarProps {
-  onFilterChange: (artist: string, selectors: string[], genres: string[]) => void;
+  tracks: TrackItem[];
+  onFilterChange: (artists: string[], selectors: string[], genres: string[]) => void;
   className?: string;
 }
 
-export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
-  const [availableSelectors, setAvailableSelectors] = useState<{name: string, count: number}[]>([]);
-  const [availableGenres, setAvailableGenres] = useState<{name: string, count: number}[]>([]);
-  
-  const [artistValue, setArtistValue] = useState("");
-  const [selectorInput, setSelectorInput] = useState("");
+export function FilterBar({ tracks, onFilterChange, className = "" }: FilterBarProps) {
+  const [activeArtists, setActiveArtists] = useState<string[]>([]);
   const [activeSelectors, setActiveSelectors] = useState<string[]>([]);
   const [activeGenres, setActiveGenres] = useState<string[]>([]);
   
-  useEffect(() => {
-    fetch("http://localhost:8000/api/v1/metadata/selectors")
-      .then(res => res.json())
-      .then(data => {
-         if(data.selectors) {
-             setAvailableSelectors(data.selectors);
-         }
-      })
-      .catch(err => console.error("Error fetching selectors:", err));
+  // Calculate dynamic facets based on the currently loaded tracks
+  const { availableArtists, availableSelectors, availableGenres } = useMemo(() => {
+      const artistsMap = new Map<string, number>();
+      const selectorsMap = new Map<string, number>();
+      const genresMap = new Map<string, number>();
 
-    fetch("http://localhost:8000/api/v1/metadata/genres")
-      .then(res => res.json())
-      .then(data => {
-         if(data.genres) {
-             setAvailableGenres(data.genres);
-         }
-      })
-      .catch(err => console.error("Error fetching genres:", err));
-  }, []);
+      tracks.forEach(track => {
+          // Count artists
+          const a = track.artist;
+          artistsMap.set(a, (artistsMap.get(a) || 0) + 1);
 
+          // Count genres
+          if (track.genre) {
+              genresMap.set(track.genre, (genresMap.get(track.genre) || 0) + 1);
+          }
+
+          // Count selectors (unique per track)
+          const seenSelectorsForTrack = new Set<string>();
+          track.parsed_tracklists?.forEach(tl => {
+              tl.selectors?.forEach(s => {
+                  if (!seenSelectorsForTrack.has(s.name)) {
+                      seenSelectorsForTrack.add(s.name);
+                      selectorsMap.set(s.name, (selectorsMap.get(s.name) || 0) + 1);
+                  }
+              });
+          });
+      });
+
+      return {
+          availableArtists: Array.from(artistsMap.entries())
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count),
+          availableSelectors: Array.from(selectorsMap.entries())
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count),
+          availableGenres: Array.from(genresMap.entries())
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count),
+      };
+  }, [tracks]);
+
+  // Sync state upward when filters change
   useEffect(() => {
+    // Only notify parent if there's actually a change to avoid infinite loops, but we'll trust the parent's debounce
     const timeoutId = setTimeout(() => {
-      onFilterChange(artistValue, activeSelectors, activeGenres);
-    }, 300);
+      onFilterChange(activeArtists, activeSelectors, activeGenres);
+    }, 150);
     return () => clearTimeout(timeoutId);
-  }, [artistValue, activeSelectors, activeGenres, onFilterChange]);
+  }, [activeArtists, activeSelectors, activeGenres, onFilterChange]);
 
   const handleClear = () => {
-      setArtistValue("");
+      setActiveArtists([]);
       setActiveSelectors([]);
       setActiveGenres([]);
-      onFilterChange("", [], []);
   };
 
-  const addSelector = (name: string) => {
-      if(name && !activeSelectors.includes(name)) {
-          setActiveSelectors([...activeSelectors, name]);
-          setSelectorInput("");
+  const toggleArtist = (name: string) => {
+      if(activeArtists.includes(name)) {
+          setActiveArtists(activeArtists.filter(a => a !== name));
+      } else {
+          setActiveArtists([...activeArtists, name]);
       }
   };
-  
-  const removeSelector = (name: string) => {
-      setActiveSelectors(activeSelectors.filter(s => s !== name));
+
+  const toggleSelector = (name: string) => {
+      if(activeSelectors.includes(name)) {
+          setActiveSelectors(activeSelectors.filter(s => s !== name));
+      } else {
+          setActiveSelectors([...activeSelectors, name]);
+      }
   };
   
   const toggleGenre = (genre: string) => {
@@ -71,55 +96,24 @@ export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
   };
 
   return (
-    <div className={`bg-card border border-border p-4 rounded-lg space-y-4 shadow-sm ${className}`}>
-      <div className="flex flex-col md:flex-row gap-4">
-        
-        {/* Artist Filter */}
-        <div className="flex-1 space-y-1.5">
-          <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Artist</label>
-          <div className="relative">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <input 
-              type="text" 
-              placeholder="Search by artist name..."
-              value={artistValue}
-              onChange={(e) => setArtistValue(e.target.value)}
-              className="flex h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            />
-          </div>
-        </div>
-
-        {/* Selectors Filter */}
-        <div className="flex-1 space-y-1.5">
-          <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Selectors</label>
-          <div className="flex gap-2">
-            <input 
-              type="text" 
-              placeholder="DJ name..."
-              value={selectorInput}
-              onChange={(e) => setSelectorInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addSelector(selectorInput)}
-              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            />
-            <Button variant="secondary" size="sm" onClick={() => addSelector(selectorInput)}>Add</Button>
-          </div>
-        </div>
+    <div className={`space-y-6 ${className}`}>
         
         {/* Actions */}
-        <div className="flex items-end gap-2 md:pb-[2px]">
-           {(artistValue || activeSelectors.length > 0 || activeGenres.length > 0) && (
-               <Button variant="ghost" size="sm" onClick={handleClear} className="h-9 text-muted-foreground hover:text-foreground">
+        <div className="flex items-center justify-between">
+           <span className="text-sm text-muted-foreground">Filter {tracks.length} tracks by selecting traits below.</span>
+           {(activeArtists.length > 0 || activeSelectors.length > 0 || activeGenres.length > 0) && (
+               <Button variant="ghost" size="sm" onClick={handleClear} className="h-8 text-muted-foreground hover:text-foreground">
                   <X className="w-4 h-4 mr-2" /> Clear Filters
                </Button>
            )}
         </div>
-      </div>
-      
-      {/* Genres Filter (Pills) */}
+
+      {/* Genres Filter */}
       {availableGenres.length > 0 && (
-          <div className="pt-2 border-t border-border/50">
+          <div className="space-y-2">
+              <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider block">Genres</label>
               <div className="flex flex-wrap gap-2">
-                  {availableGenres.slice(0, 15).map(g => (
+                  {availableGenres.map(g => (
                       <Badge 
                           key={g.name} 
                           variant={activeGenres.includes(g.name) ? "default" : "outline"} 
@@ -133,30 +127,38 @@ export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
           </div>
       )}
 
-      {/* Active Selectors Tags */}
-      {activeSelectors.length > 0 && (
-          <div className="flex flex-wrap gap-2 pt-2 border-t border-border/50">
-              {activeSelectors.map(s => (
-                  <Badge key={s} variant="secondary" className="px-2 py-0.5 text-xs font-normal cursor-pointer hover:bg-destructive hover:text-destructive-foreground transition-colors" onClick={() => removeSelector(s)}>
-                      {s} &times;
-                  </Badge>
-              ))}
+      {/* Artists Filter */}
+      {availableArtists.length > 0 && (
+          <div className="space-y-2">
+              <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider block">Artists</label>
+              <div className="flex flex-wrap gap-2">
+                  {availableArtists.map(a => (
+                      <Badge 
+                          key={a.name} 
+                          variant={activeArtists.includes(a.name) ? "default" : "outline"} 
+                          className="px-2 py-0.5 text-xs font-normal cursor-pointer transition-colors"
+                          onClick={() => toggleArtist(a.name)}
+                      >
+                          {a.name} <span className="opacity-50 ml-1 text-[10px]">({a.count})</span>
+                      </Badge>
+                  ))}
+              </div>
           </div>
       )}
       
-      {/* Suggestions */}
-      {activeSelectors.length === 0 && availableSelectors.length > 0 && (
-          <div className="pt-2 border-t border-border/50">
-              <p className="text-[10px] text-muted-foreground mb-1.5">Suggested Selectors:</p>
-              <div className="flex flex-wrap gap-1.5">
-                  {availableSelectors.slice(0, 8).map(s => (
+      {/* Selectors Filter */}
+      {availableSelectors.length > 0 && (
+          <div className="space-y-2">
+              <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider block">Played By</label>
+              <div className="flex flex-wrap gap-2">
+                  {availableSelectors.map(s => (
                       <Badge 
                           key={s.name} 
-                          variant="outline" 
-                          className="px-1.5 py-0 text-[10px] cursor-pointer hover:bg-primary hover:text-primary-foreground"
-                          onClick={() => addSelector(s.name)}
+                          variant={activeSelectors.includes(s.name) ? "default" : "outline"} 
+                          className="px-2 py-0.5 text-xs font-normal cursor-pointer transition-colors"
+                          onClick={() => toggleSelector(s.name)}
                       >
-                          {s.name}
+                          {s.name} <span className="opacity-50 ml-1 text-[10px]">({s.count})</span>
                       </Badge>
                   ))}
               </div>

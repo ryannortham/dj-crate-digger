@@ -97,7 +97,7 @@ def reviewed_rows(
     limit: int, 
     offset: int = 0, 
     details: bool = False,
-    artist_filter: str | None = None,
+    artists_filter: list[str] | None = None,
     selectors_filter: list[str] | None = None,
     genres_filter: list[str] | None = None
 ) -> list[dict[str, Any]]:
@@ -106,7 +106,7 @@ def reviewed_rows(
     source_rows = db.candidates.reviewed_candidates(
         limit, 
         offset=offset,
-        artist_filter=artist_filter,
+        artists_filter=artists_filter,
         selectors_filter=selectors_filter,
         genres_filter=genres_filter
     )
@@ -128,7 +128,7 @@ def investigation_rows(
     offset: int = 0, 
     details: bool = False, 
     status: str = "approved",
-    artist_filter: str | None = None,
+    artists_filter: list[str] | None = None,
     selectors_filter: list[str] | None = None,
     genres_filter: list[str] | None = None
 ) -> list[dict[str, Any]]:
@@ -141,7 +141,7 @@ def investigation_rows(
             offset=offset,
             recent_days=cfg.curation.discovery_recent_days,
             gravity_base=gravity_base,
-            artist_filter=artist_filter,
+            artists_filter=artists_filter,
             selectors_filter=selectors_filter,
             genres_filter=genres_filter
         )

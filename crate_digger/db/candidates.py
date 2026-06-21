@@ -202,16 +202,17 @@ class CandidatesRepository(BaseRepository):
         self, 
         limit: int, 
         offset: int = 0,
-        artist_filter: str | None = None,
+        artists_filter: list[str] | None = None,
         selectors_filter: list[str] | None = None,
         genres_filter: list[str] | None = None,
     ) -> list[sqlite3.Row]:
         where_clauses = ["l.id IS NULL", "LOWER(TRIM(c.title)) != 'id'"]
         params_list: list[object] = []
 
-        if artist_filter:
-            where_clauses.append("LOWER(c.artist) LIKE ?")
-            params_list.append(f"%{artist_filter.lower()}%")
+        if artists_filter and len(artists_filter) > 0:
+            placeholders = ", ".join(["?"] * len(artists_filter))
+            where_clauses.append(f"c.artist IN ({placeholders})")
+            params_list.extend(artists_filter)
             
         if selectors_filter and len(selectors_filter) > 0:
             placeholders = ", ".join(["?"] * len(selectors_filter))
@@ -433,7 +434,7 @@ class CandidatesRepository(BaseRepository):
         offset: int = 0,
         recent_days: int | None = None,
         gravity_base: float = 1.8,
-        artist_filter: str | None = None,
+        artists_filter: list[str] | None = None,
         selectors_filter: list[str] | None = None,
         genres_filter: list[str] | None = None,
     ) -> list[sqlite3.Row]:
@@ -455,9 +456,10 @@ class CandidatesRepository(BaseRepository):
         elif status != "pending":
             raise ValueError(f"Unsupported candidate status: {status}")
             
-        if artist_filter:
-            where_clauses.append("LOWER(c.artist) LIKE ?")
-            params_list.append(f"%{artist_filter.lower()}%")
+        if artists_filter and len(artists_filter) > 0:
+            placeholders = ", ".join(["?"] * len(artists_filter))
+            where_clauses.append(f"c.artist IN ({placeholders})")
+            params_list.extend(artists_filter)
             
         if selectors_filter and len(selectors_filter) > 0:
             placeholders = ", ".join(["?"] * len(selectors_filter))

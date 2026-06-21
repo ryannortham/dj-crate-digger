@@ -17,7 +17,7 @@ export function ReviewedView() {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   
   // Filters
-  const [artistFilter, setArtistFilter] = useState("");
+  const [artistsFilter, setArtistsFilter] = useState<string[]>([]);
   const [selectorsFilter, setSelectorsFilter] = useState<string[]>([]);
   const [genresFilter, setGenresFilter] = useState<string[]>([]);
 
@@ -28,7 +28,7 @@ export function ReviewedView() {
         skip: (page * pageSize).toString(),
         limit: pageSize.toString()
     });
-    if (artistFilter) params.append("artist", artistFilter);
+    artistsFilter.forEach(a => params.append("artists", a));
     selectorsFilter.forEach(s => params.append("selectors", s));
     genresFilter.forEach(g => params.append("genres", g));
     
@@ -44,10 +44,10 @@ export function ReviewedView() {
         console.error("Error fetching reviewed tracks:", err);
         setLoading(false);
       });
-  }, [page, pageSize, artistFilter, selectorsFilter, genresFilter]);
+  }, [page, pageSize, artistsFilter, selectorsFilter, genresFilter]);
 
-  const handleFilterChange = (artist: string, selectors: string[], genres: string[]) => {
-      setArtistFilter(artist);
+  const handleFilterChange = (artists: string[], selectors: string[], genres: string[]) => {
+      setArtistsFilter(artists);
       setSelectorsFilter(selectors);
       setGenresFilter(genres);
       setPage(0); // Reset pagination on filter change
@@ -104,9 +104,9 @@ export function ReviewedView() {
             <Button variant="ghost" className="w-full flex justify-between items-center p-4 h-auto hover:bg-muted/50 rounded-lg">
                 <div className="flex items-center gap-2 text-foreground font-medium">
                     <Filter className="h-4 w-4 text-muted-foreground" /> Filters
-                    {(artistFilter || selectorsFilter.length > 0 || genresFilter.length > 0) && (
+                    {(artistsFilter.length > 0 || selectorsFilter.length > 0 || genresFilter.length > 0) && (
                         <div className="ml-2 flex items-center justify-center w-5 h-5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold">
-                            {(artistFilter ? 1 : 0) + selectorsFilter.length + genresFilter.length}
+                            {artistsFilter.length + selectorsFilter.length + genresFilter.length}
                         </div>
                     )}
                 </div>
@@ -115,7 +115,7 @@ export function ReviewedView() {
           </CollapsibleTrigger>
           <CollapsibleContent className="data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down overflow-hidden">
             <div className="p-4 pt-0 border-t border-border/50">
-              <FilterBar onFilterChange={handleFilterChange} className="border-none shadow-none p-0 bg-transparent" />
+              <FilterBar tracks={queue} onFilterChange={handleFilterChange} className="border-none shadow-none p-0 bg-transparent" />
             </div>
           </CollapsibleContent>
         </Collapsible>
