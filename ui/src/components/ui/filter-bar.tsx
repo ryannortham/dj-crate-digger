@@ -1,64 +1,73 @@
 import React, { useEffect, useState, useMemo } from "react";
-import { X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TrackItem } from "./track-card";
 
 interface FilterBarProps {
-  tracks: TrackItem[];
+  tracks?: TrackItem[]; // Kept for backwards compatibility but unused
   onFilterChange: (artists: string[], selectors: string[], genres: string[]) => void;
   className?: string;
 }
 
-export function FilterBar({ tracks, onFilterChange, className = "" }: FilterBarProps) {
+const HighlightText = ({ text, highlight }: { text: string; highlight: string }) => {
+  if (!highlight.trim()) {
+    return <span>{text}</span>;
+  }
+  const regex = new RegExp(`(${highlight})`, "gi");
+  const parts = text.split(regex);
+  return (
+    <span>
+      {parts.map((part, i) => 
+        regex.test(part) ? (
+          <span key={i} className="bg-primary/30 text-foreground rounded-[2px]">{part}</span>
+        ) : (
+          <span key={i}>{part}</span>
+        )
+      )}
+    </span>
+  );
+};
+
+export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
+  const [globalArtists, setGlobalArtists] = useState<{name: string, count: number}[]>([]);
+  const [globalSelectors, setGlobalSelectors] = useState<{name: string, count: number}[]>([]);
+  const [globalGenres, setGlobalGenres] = useState<{name: string, count: number}[]>([]);
+  
   const [activeArtists, setActiveArtists] = useState<string[]>([]);
   const [activeSelectors, setActiveSelectors] = useState<string[]>([]);
   const [activeGenres, setActiveGenres] = useState<string[]>([]);
   
-  // Calculate dynamic facets based on the currently loaded tracks
+  const [searchQuery, setSearchQuery] = useState("");
+
+  useEffect(() => {
+    fetch("http://localhost:8000/api/v1/metadata/artists")
+      .then(res => res.json())
+      .then(data => { if(data.artists) setGlobalArtists(data.artists.sort((a: any, b: any) => a.name.localeCompare(b.name))); })
+      .catch(console.error);
+
+    fetch("http://localhost:8000/api/v1/metadata/selectors")
+      .then(res => res.json())
+      .then(data => { if(data.selectors) setGlobalSelectors(data.selectors.sort((a: any, b: any) => a.name.localeCompare(b.name))); })
+      .catch(console.error);
+
+    fetch("http://localhost:8000/api/v1/metadata/genres")
+      .then(res => res.json())
+      .then(data => { if(data.genres) setGlobalGenres(data.genres.sort((a: any, b: any) => a.name.localeCompare(b.name))); })
+      .catch(console.error);
+  }, []);
+
   const { availableArtists, availableSelectors, availableGenres } = useMemo(() => {
-      const artistsMap = new Map<string, number>();
-      const selectorsMap = new Map<string, number>();
-      const genresMap = new Map<string, number>();
-
-      tracks.forEach(track => {
-          // Count artists
-          const a = track.artist;
-          artistsMap.set(a, (artistsMap.get(a) || 0) + 1);
-
-          // Count genres
-          if (track.genre) {
-              genresMap.set(track.genre, (genresMap.get(track.genre) || 0) + 1);
-          }
-
-          // Count selectors (unique per track)
-          const seenSelectorsForTrack = new Set<string>();
-          track.parsed_tracklists?.forEach(tl => {
-              tl.selectors?.forEach(s => {
-                  if (!seenSelectorsForTrack.has(s.name)) {
-                      seenSelectorsForTrack.add(s.name);
-                      selectorsMap.set(s.name, (selectorsMap.get(s.name) || 0) + 1);
-                  }
-              });
-          });
-      });
-
+      const q = searchQuery.toLowerCase();
       return {
-          availableArtists: Array.from(artistsMap.entries())
-            .map(([name, count]) => ({ name, count }))
-            .sort((a, b) => a.name.localeCompare(b.name)),
-          availableSelectors: Array.from(selectorsMap.entries())
-            .map(([name, count]) => ({ name, count }))
-            .sort((a, b) => a.name.localeCompare(b.name)),
-          availableGenres: Array.from(genresMap.entries())
-            .map(([name, count]) => ({ name, count }))
-            .sort((a, b) => a.name.localeCompare(b.name)),
+          availableArtists: globalArtists.filter(a => a.name.toLowerCase().includes(q) || activeArtists.includes(a.name)),
+          availableSelectors: globalSelectors.filter(s => s.name.toLowerCase().includes(q) || activeSelectors.includes(s.name)),
+          availableGenres: globalGenres.filter(g => g.name.toLowerCase().includes(q) || activeGenres.includes(g.name)),
       };
-  }, [tracks]);
+  }, [globalArtists, globalSelectors, globalGenres, searchQuery, activeArtists, activeSelectors, activeGenres]);
 
   // Sync state upward when filters change
   useEffect(() => {
-    // Only notify parent if there's actually a change to avoid infinite loops, but we'll trust the parent's debounce
     const timeoutId = setTimeout(() => {
       onFilterChange(activeArtists, activeSelectors, activeGenres);
     }, 150);
@@ -98,11 +107,21 @@ export function FilterBar({ tracks, onFilterChange, className = "" }: FilterBarP
   return (
     <div className={`space-y-6 ${className}`}>
         
-        {/* Actions */}
-        <div className="flex items-center justify-between">
-           <span className="text-sm text-muted-foreground">Filter {tracks.length} tracks by selecting traits below.</span>
+        {/* Search & Actions */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+           <div className="relative w-full max-w-sm">
+             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+             <input 
+               type="text" 
+               placeholder="Find artists, selectors, or genres..."
+               value={searchQuery}
+               onChange={(e) => setSearchQuery(e.target.value)}
+               className="flex h-9 w-full rounded-md border border-input bg-background pl-9 pr-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+             />
+           </div>
+
            {(activeArtists.length > 0 || activeSelectors.length > 0 || activeGenres.length > 0) && (
-               <Button variant="ghost" size="sm" onClick={handleClear} className="h-8 text-muted-foreground hover:text-foreground">
+               <Button variant="ghost" size="sm" onClick={handleClear} className="h-9 text-muted-foreground hover:text-foreground shrink-0">
                   <X className="w-4 h-4 mr-2" /> Clear Filters
                </Button>
            )}
@@ -120,7 +139,7 @@ export function FilterBar({ tracks, onFilterChange, className = "" }: FilterBarP
                           className="px-2 py-0.5 text-xs font-normal cursor-pointer transition-colors"
                           onClick={() => toggleGenre(g.name)}
                       >
-                          {g.name} <span className="opacity-50 ml-1 text-[10px]">({g.count})</span>
+                          <HighlightText text={g.name} highlight={searchQuery} /> <span className="opacity-50 ml-1 text-[10px]">({g.count})</span>
                       </Badge>
                   ))}
               </div>
@@ -139,7 +158,7 @@ export function FilterBar({ tracks, onFilterChange, className = "" }: FilterBarP
                           className="px-2 py-0.5 text-xs font-normal cursor-pointer transition-colors"
                           onClick={() => toggleArtist(a.name)}
                       >
-                          {a.name} <span className="opacity-50 ml-1 text-[10px]">({a.count})</span>
+                          <HighlightText text={a.name} highlight={searchQuery} /> <span className="opacity-50 ml-1 text-[10px]">({a.count})</span>
                       </Badge>
                   ))}
               </div>
@@ -158,7 +177,7 @@ export function FilterBar({ tracks, onFilterChange, className = "" }: FilterBarP
                           className="px-2 py-0.5 text-xs font-normal cursor-pointer transition-colors"
                           onClick={() => toggleSelector(s.name)}
                       >
-                          {s.name} <span className="opacity-50 ml-1 text-[10px]">({s.count})</span>
+                          <HighlightText text={s.name} highlight={searchQuery} /> <span className="opacity-50 ml-1 text-[10px]">({s.count})</span>
                       </Badge>
                   ))}
               </div>

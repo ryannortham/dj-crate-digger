@@ -115,7 +115,7 @@ export function ReviewedView() {
           </CollapsibleTrigger>
           <CollapsibleContent className="data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down overflow-hidden">
             <div className="p-4 pt-0 border-t border-border/50">
-              <FilterBar tracks={queue} onFilterChange={handleFilterChange} className="border-none shadow-none p-0 bg-transparent" />
+              <FilterBar onFilterChange={handleFilterChange} className="border-none shadow-none p-0 bg-transparent" />
             </div>
           </CollapsibleContent>
         </Collapsible>

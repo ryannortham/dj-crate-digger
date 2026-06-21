@@ -360,6 +360,25 @@ async def get_genres_metadata():
     }
 
 
+@app.get("/api/v1/metadata/artists")
+async def get_artists_metadata():
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    with db.connect() as conn:
+        rows = conn.execute("""
+            SELECT artist, COUNT(*) as count
+            FROM candidate_tracks
+            GROUP BY artist
+            ORDER BY count DESC
+            LIMIT 150
+        """).fetchall()
+        
+    return {
+        "artists": [{"name": r["artist"], "count": r["count"]} for r in rows]
+    }
+
+
 @app.get("/api/v1/entities")
 async def get_entities():
     config = load_config()
