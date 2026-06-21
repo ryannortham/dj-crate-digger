@@ -344,6 +344,14 @@ async def add_feedback(candidate_id: int, request: dict[str, Any]):
     return {"status": "ok", "candidate_id": candidate_id, "direction": direction}
 
 
+@app.delete("/api/v1/candidates/{candidate_id}/feedback")
+async def remove_feedback(candidate_id: int):
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    db.feedback.clear_feedback(candidate_id)
+    return {"status": "ok", "candidate_id": candidate_id}
+
 @app.post("/api/v1/dig")
 async def start_dig(request: DigRequest) -> dict[str, Any]:
     with dig_manager.lock:

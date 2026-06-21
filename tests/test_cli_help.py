@@ -17,7 +17,7 @@ def test_root_help_lists_meaningful_command_summaries() -> None:
     assert "Local rekordbox-assisted crate digging workflow" in output
     assert "Create or migrate the local SQLite database" in output
     assert "Run the guided end-to-end workflow" in output
-    assert "Look up Tidal matches for the current investigation list" in output
+    assert "Look up Tidal matches for the current investigation" in output
 
 
 def test_dig_help_explains_workflow_and_examples() -> None:

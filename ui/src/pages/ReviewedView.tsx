@@ -32,16 +32,20 @@ export function ReviewedView() {
   const handleFeedback = useCallback(async (id: number, direction: number | undefined) => {
     setDecisions(prev => ({ ...prev, [id]: direction }));
     
-    if (direction !== undefined) {
-      try {
+    try {
+      if (direction !== undefined) {
         await fetch(`http://localhost:8000/api/v1/candidates/${id}/feedback`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ direction }),
         });
-      } catch (err) {
-        console.error("Feedback failed:", err);
+      } else {
+        await fetch(`http://localhost:8000/api/v1/candidates/${id}/feedback`, {
+          method: "DELETE",
+        });
       }
+    } catch (err) {
+      console.error("Feedback failed:", err);
     }
   }, []);
 
@@ -72,7 +76,7 @@ export function ReviewedView() {
 
       <div className="px-8 grid gap-3">
         {queue.map((item, index) => {
-          const decision = decisions[item.id] !== undefined ? decisions[item.id] : item.previous_decision;
+          const decision = item.id in decisions ? decisions[item.id] : item.previous_decision;
           return (
             <div key={item.id}>
               <TrackCard 

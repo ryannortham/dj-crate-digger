@@ -48,16 +48,20 @@ export function QueueView() {
   const handleFeedback = useCallback(async (id: number, direction: number | undefined) => {
     setDecisions(prev => ({ ...prev, [id]: direction }));
     
-    if (direction !== undefined) {
-      try {
+    try {
+      if (direction !== undefined) {
         await fetch(`http://localhost:8000/api/v1/candidates/${id}/feedback`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ direction }),
         });
-      } catch (err) {
-        console.error("Feedback failed:", err);
+      } else {
+        await fetch(`http://localhost:8000/api/v1/candidates/${id}/feedback`, {
+          method: "DELETE",
+        });
       }
+    } catch (err) {
+      console.error("Feedback failed:", err);
     }
   }, []);
 
