@@ -86,12 +86,31 @@ class AsyncQueueObserver(WorkflowObserver):
     ) -> None:
         self._push(TableOutputEvent(rows=rows, title=title, subtitle=subtitle))
 
-    def on_extract_progress(
-        self, current: int, total: int, prefix: str, artist: str, status: str
-    ) -> None:
+    def on_extract_progress(self, event: str, payload: dict[str, Any]) -> None:
+        stats = payload.get("stats")
+        current = getattr(stats, "searched_artists", 0) if stats else 0
+        artist = str(payload.get("artist", ""))
+        
+        status = ""
+        prefix = artist if artist else event
+        if event == "artist_start":
+            status = "Searching..."
+        elif event == "set_loaded":
+            status = f"Loaded {payload.get('title', 'Unknown')} ({payload.get('tracks', 0)} tracks)"
+        elif event == "artist_done":
+            status = f"Finished (Loaded {payload.get('loaded', 0)} sets)"
+        elif event == "aborted":
+            status = f"Aborted: {payload.get('reason')}"
+        elif event == "extraction_start":
+            status = "Starting..."
+
         self._push(
             ExtractProgressEvent(
-                current=current, total=total, prefix=prefix, artist=artist, status=status
+                current=current, 
+                total=10, 
+                prefix=status, 
+                artist=artist, 
+                status=status
             )
         )
 
@@ -99,35 +118,48 @@ class AsyncQueueObserver(WorkflowObserver):
         self._push(ExtractSummaryEvent(extracted=extracted, stats=stats.__dict__))
 
     def on_curation_progress(
-        self, current: int, total: int, prefix: str, candidate: str, decision: Any
+        self, index: int, total: int, status: str, message: str
     ) -> None:
+        approved = status == "approved"
+        
         self._push(
             CurationProgressEvent(
-                current=current,
+                current=index,
                 total=total,
-                prefix=prefix,
-                candidate=candidate,
+                prefix=status,
+                candidate=message,
                 decision=DecisionPayload(
-                    approved=decision.approved,
-                    score=decision.score,
-                    reason=decision.reason,
-                    tags=decision.tags,
-                    risk_flags=decision.risk_flags,
-                ),
+                    approved=approved,
+                    score=0.0,
+                    reason=message,
+                    tags=[],
+                    risk_flags=[]
+                )
             )
         )
 
     def on_curation_summary(self, results: dict[int, Any]) -> None:
         self._push(CurationSummaryEvent(count=len(results)))
 
-    def on_tidal_lookup_progress(
-        self, current: int, total: int, prefix: str, candidate: str, url: str | None, status: str
-    ) -> None:
+    def on_tidal_lookup_progress(self, event: str, payload: dict[str, Any]) -> None:
+        index = payload.get("index", 0)
+        total = payload.get("total", 0)
+        artist = payload.get("artist", "")
+        title = payload.get("title", "")
+        candidate = f"{artist} - {title}"
+        url = str(payload.get("url", "")) if payload.get("url") else None
+        
+        status = event
+        if event == "candidate_matched":
+            status = "Matched"
+        elif event == "candidate_not_found":
+            status = "Not Found"
+
         self._push(
             TidalLookupProgressEvent(
-                current=current,
-                total=total,
-                prefix=prefix,
+                current=index if isinstance(index, int) else 0,
+                total=total if isinstance(total, int) else 0,
+                prefix=status,
                 candidate=candidate,
                 url=url,
                 status=status,
@@ -438,14 +470,13 @@ async def dig_stream():
     async def event_generator():
         if dig_manager.queue is None:
             yield {
-                "event": "error",
-                "data": json.dumps({"message": "No dig running", "code": "NOT_RUNNING"}),
+                "data": json.dumps({"type": "error", "message": "No dig running", "code": "NOT_RUNNING"}),
             }
             return
 
         while True:
             event = await dig_manager.queue.get()
-            yield {"event": event["type"], "data": json.dumps(event)}
+            yield {"data": json.dumps(event)}
             if event["type"] in ("complete", "error"):
                 break
 

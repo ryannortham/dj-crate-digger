@@ -37,17 +37,23 @@ export function DigView() {
     // Check if dig is already running by trying to connect to stream
     const eventSource = new EventSource("http://localhost:8000/api/v1/dig/stream");
     
-    eventSource.addEventListener("error", (e: any) => {
+    eventSource.onmessage = (event) => {
         try {
-            const data = JSON.parse(e.data);
+            const data = JSON.parse(event.data);
             if(data.code === "NOT_RUNNING") {
                 setIsRunning(false);
                 eventSource.close();
+            } else {
+                setIsRunning(true);
             }
         } catch {
             // regular SSE error
         }
-    });
+    };
+
+    eventSource.onerror = () => {
+        eventSource.close();
+    }
     
     return () => eventSource.close();
   }, []);
@@ -180,8 +186,8 @@ export function DigView() {
                 {extractProgress.total > 0 && (
                     <div className="mb-4">
                         <div className="flex justify-between text-xs text-muted-foreground mb-1">
-                            <span>Extracting: {extractProgress.prefix}</span>
-                            <span>{extractProgress.current} / {extractProgress.total}</span>
+                            <span className="truncate pr-4">Extracting: {extractProgress.artist} - {extractProgress.status}</span>
+                            <span className="shrink-0">{extractProgress.current} / {extractProgress.total}</span>
                         </div>
                         <Progress value={(extractProgress.current / extractProgress.total) * 100} className="h-2" />
                     </div>
@@ -190,8 +196,8 @@ export function DigView() {
                 {curationProgress.total > 0 && (
                     <div className="mb-4">
                         <div className="flex justify-between text-xs text-muted-foreground mb-1">
-                            <span>Curating: {curationProgress.candidate}</span>
-                            <span>{curationProgress.current} / {curationProgress.total}</span>
+                            <span className="truncate pr-4">Curating: {curationProgress.candidate}</span>
+                            <span className="shrink-0">{curationProgress.current} / {curationProgress.total}</span>
                         </div>
                         <Progress value={(curationProgress.current / curationProgress.total) * 100} className="h-2" />
                     </div>
@@ -200,8 +206,8 @@ export function DigView() {
                 {tidalProgress.total > 0 && (
                     <div className="mb-4">
                         <div className="flex justify-between text-xs text-muted-foreground mb-1">
-                            <span>Matching: {tidalProgress.candidate}</span>
-                            <span>{tidalProgress.current} / {tidalProgress.total}</span>
+                            <span className="truncate pr-4">Matching: {tidalProgress.candidate}</span>
+                            <span className="shrink-0">{tidalProgress.current} / {tidalProgress.total}</span>
                         </div>
                         <Progress value={(tidalProgress.current / tidalProgress.total) * 100} className="h-2" />
                     </div>
@@ -214,8 +220,8 @@ export function DigView() {
                         {e.type === "section_start" && <span className="text-blue-400 font-bold">\n== {e.title} ==</span>}
                         {e.type === "success" && <span>[OK] {e.message}</span>}
                         {e.type === "curation_progress" && (
-                            <span className={e.decision?.approved ? "text-green-300" : "text-red-400"}>
-                                {e.decision?.approved ? "✓" : "✗"} {e.candidate} - {e.decision?.reason}
+                            <span className={e.decision?.approved ? "text-green-300" : "text-amber-400"}>
+                                {e.decision?.approved ? "✓" : "→"} {e.candidate}
                             </span>
                         )}
                         {e.type === "complete" && <span className="text-yellow-400 font-bold">\nDIG COMPLETE! Extracted: {e.summary?.extracted}</span>}

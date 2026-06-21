@@ -37,17 +37,6 @@ export function AppLayout() {
           </Button>
         </div>
         
-        <div className={cn("border-b border-border", isCollapsed ? "p-2" : "p-4")}>
-            <Button 
-                className={cn("w-full", isCollapsed ? "justify-center px-0" : "justify-start")} 
-                variant="default"
-                title="Start Dig"
-            >
-                <Play className={cn("h-4 w-4 fill-current shrink-0", isCollapsed ? "" : "mr-2")} /> 
-                {!isCollapsed && "Start Dig"}
-            </Button>
-        </div>
-        
         <div className="flex-1 overflow-y-auto py-4 overflow-x-hidden">
           <nav className={cn("space-y-1", isCollapsed ? "px-2" : "px-3")}>
             {navigation.map((item) => {
