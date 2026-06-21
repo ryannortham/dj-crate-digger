@@ -104,13 +104,7 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                     <ScoreMeter score={item.score} baseScore={item.base_score} daysSinceEval={item.days_since_eval} className="scale-90 origin-left" />
                 </div>
                 
-                <div className="flex items-center gap-3 overflow-hidden">
-                    {item.genre && (
-                        <Badge variant="outline" className="shrink-0 bg-background/50 font-normal text-xs text-muted-foreground border-border/60">
-                            {item.genre}
-                        </Badge>
-                    )}
-                    
+                <div className="flex items-center overflow-hidden">
                     {latestTracklistDate && (
                         <span className="text-xs text-muted-foreground truncate">
                             Played {latestTracklistDate}
@@ -119,7 +113,13 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                 </div>
             </div>
 
-            <div className="flex items-center justify-end shrink-0">
+            <div className="flex items-center justify-end shrink-0 gap-3">
+              {item.genre && (
+                  <Badge variant="outline" className="shrink-0 bg-background/50 font-normal text-xs text-muted-foreground border-border/60">
+                      {item.genre}
+                  </Badge>
+              )}
+              
               {!readOnly && onFeedback && (
                 <ToggleGroup 
                     type="single" 

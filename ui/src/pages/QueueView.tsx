@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { Copy, Loader2, ListMusic } from "lucide-react";
+import { Copy, Loader2, ListMusic, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
 import { FilterBar } from "@/components/ui/filter-bar";
@@ -180,7 +180,7 @@ export function QueueView() {
             className={cn("shrink-0 transition-colors", isFilterOpen ? "bg-accent" : "")}
             onClick={() => setIsFilterOpen(!isFilterOpen)}
           >
-            <Filter className="mr-2 h-4 w-4" /> Filter
+            <Filter className="mr-2 h-4 w-4" /> Filter <ChevronDown className={cn("ml-2 h-4 w-4 transition-transform", isFilterOpen ? "rotate-180" : "")} />
           </Button>
           <Button 
             onClick={exportCrate} 

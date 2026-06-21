@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { History, ChevronLeft, ChevronRight, Filter } from "lucide-react";
+import { History, ChevronLeft, ChevronRight, Filter, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
 import { FilterBar } from "@/components/ui/filter-bar";
@@ -103,7 +103,7 @@ export function ReviewedView() {
                 className={isFilterOpen ? "bg-accent" : ""}
                 onClick={() => setIsFilterOpen(!isFilterOpen)}
             >
-                <Filter className="mr-2 h-4 w-4" /> Filter
+                <Filter className="mr-2 h-4 w-4" /> Filter <ChevronDown className={`ml-2 h-4 w-4 transition-transform ${isFilterOpen ? "rotate-180" : ""}`} />
             </Button>
         </PageHeaderGroup>
       </PageHeader>
