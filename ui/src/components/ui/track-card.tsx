@@ -103,14 +103,6 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                 <div className="flex items-center shrink-0">
                     <ScoreMeter score={item.score} baseScore={item.base_score} daysSinceEval={item.days_since_eval} className="scale-90 origin-left" />
                 </div>
-                
-                <div className="flex items-center overflow-hidden">
-                    {latestTracklistDate && (
-                        <span className="text-xs text-muted-foreground truncate">
-                            Played {latestTracklistDate}
-                        </span>
-                    )}
-                </div>
             </div>
 
             <div className="flex items-center justify-end shrink-0 gap-3">
@@ -212,8 +204,8 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
             )}
 
         {/* Action Buttons & Selectors */}
-        <div className="flex flex-row shrink-0 items-center justify-between">
-          <div className="flex flex-row items-center gap-3 w-full">
+        <div className="flex flex-row shrink-0 items-center justify-between gap-4">
+          <div className="flex flex-row items-center gap-3 min-w-0">
               <Button 
                 variant="ghost" 
                 size="icon"
@@ -239,6 +231,12 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                   ))}
               </div>
           </div>
+          
+          {!showSets && latestTracklistDate && (
+              <span className="text-xs text-muted-foreground whitespace-nowrap shrink-0 ml-auto">
+                  Played {latestTracklistDate}
+              </span>
+          )}
         </div>
       </div>
       {/* Expandable Details */}

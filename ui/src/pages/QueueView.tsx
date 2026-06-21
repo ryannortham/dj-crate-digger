@@ -176,13 +176,6 @@ export function QueueView() {
             <StatPill variant="down" label="Disliked" value={disliked} />
           </div>
           <Button 
-            variant="outline"
-            className={cn("shrink-0 transition-colors", isFilterOpen ? "bg-accent" : "")}
-            onClick={() => setIsFilterOpen(!isFilterOpen)}
-          >
-            <Filter className="mr-2 h-4 w-4" /> Filter <ChevronDown className={cn("ml-2 h-4 w-4 transition-transform", isFilterOpen ? "rotate-180" : "")} />
-          </Button>
-          <Button 
             onClick={exportCrate} 
             variant="secondary" 
             className="shrink-0 transition-colors"
@@ -197,11 +190,28 @@ export function QueueView() {
         </PageHeaderGroup>
       </PageHeader>
       
-      <Collapsible open={isFilterOpen} onOpenChange={setIsFilterOpen}>
-          <CollapsibleContent className="px-8 pb-4 data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down overflow-hidden">
-            <FilterBar onFilterChange={handleFilterChange} />
+      <div className="px-8 pb-4">
+        <Collapsible open={isFilterOpen} onOpenChange={setIsFilterOpen} className="bg-card border border-border rounded-lg shadow-sm">
+          <CollapsibleTrigger asChild>
+            <Button variant="ghost" className="w-full flex justify-between items-center p-4 h-auto hover:bg-muted/50 rounded-lg">
+                <div className="flex items-center gap-2 text-foreground font-medium">
+                    <Filter className="h-4 w-4 text-muted-foreground" /> Filters
+                    {(artistFilter || selectorsFilter.length > 0 || genresFilter.length > 0) && (
+                        <div className="ml-2 flex items-center justify-center w-5 h-5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold">
+                            {(artistFilter ? 1 : 0) + selectorsFilter.length + genresFilter.length}
+                        </div>
+                    )}
+                </div>
+                <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", isFilterOpen ? "rotate-180" : "")} />
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down overflow-hidden">
+            <div className="p-4 pt-0 border-t border-border/50">
+              <FilterBar onFilterChange={handleFilterChange} className="border-none shadow-none p-0 bg-transparent" />
+            </div>
           </CollapsibleContent>
-      </Collapsible>
+        </Collapsible>
+      </div>
 
       <div className="px-8 flex flex-col gap-3">
         {queue.map((item, index) => {
