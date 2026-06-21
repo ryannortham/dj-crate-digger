@@ -113,6 +113,7 @@ class Pipeline:
         extract_anchors: int | None = None,
         extract_backfill: int | None = None,
         sets_per_anchor: int | None = None,
+        selectors: list[str] | None = None,
     ) -> tuple[int, object]:
         self.init_db()
         # Use overrides if provided, otherwise fallback to config
@@ -132,19 +133,25 @@ class Pipeline:
             else self.config.tracklists_1001.max_tracklists_per_search
         )
 
-        anchor_artists, cooled_down = self.db.library.eligible_anchor_artists(
-            "1001tracklists",
-            {
-                "productive": self.config.tracklists_1001.anchor_cooldown_productive_hours,
-                "empty": self.config.tracklists_1001.anchor_cooldown_empty_hours,
-                "error": self.config.tracklists_1001.anchor_cooldown_error_hours,
-                "aborted": self.config.tracklists_1001.anchor_cooldown_error_hours,
-            },
-            limit=anchor_limit,
-            backfill_cap=backfill_limit,
-            respect_cooldown=self.config.tracklists_1001.respect_anchor_cooldown,
-            min_priority_score=self.config.tracklists_1001.min_anchor_priority,
-        )
+        cooled_down = 0
+        if selectors and len(selectors) > 0:
+            anchor_artists = selectors
+            # When explicitly requested, bypass cooldowns and backfill logic
+        else:
+            anchor_artists, cooled_down = self.db.library.eligible_anchor_artists(
+                "1001tracklists",
+                {
+                    "productive": self.config.tracklists_1001.anchor_cooldown_productive_hours,
+                    "empty": self.config.tracklists_1001.anchor_cooldown_empty_hours,
+                    "error": self.config.tracklists_1001.anchor_cooldown_error_hours,
+                    "aborted": self.config.tracklists_1001.anchor_cooldown_error_hours,
+                },
+                limit=anchor_limit,
+                backfill_cap=backfill_limit,
+                respect_cooldown=self.config.tracklists_1001.respect_anchor_cooldown,
+                min_priority_score=self.config.tracklists_1001.min_anchor_priority,
+            )
+        
         if progress:
             progress(
                 "extraction_start",

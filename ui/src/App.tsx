@@ -4,6 +4,7 @@ import { AppLayout } from './components/layout/AppLayout'
 import { QueueView } from './pages/QueueView'
 import { ConfigView } from './pages/ConfigView'
 import { ReviewedView } from './pages/ReviewedView'
+import { DigView } from './pages/DigView'
 
 function App() {
   return (
@@ -11,8 +12,10 @@ function App() {
       <Routes>
         <Route path="/" element={<AppLayout />}>
           <Route index element={<QueueView />} />
-          <Route path="config" element={<ConfigView />} />
+          <Route path="queue" element={<Navigate to="/" replace />} />
+          <Route path="dig" element={<DigView />} />
           <Route path="reviewed" element={<ReviewedView />} />
+          <Route path="config" element={<ConfigView />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

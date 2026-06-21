@@ -7,7 +7,7 @@ from urllib.parse import quote
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
@@ -63,6 +63,7 @@ class DigRequest(BaseModel):
     skip_tidal_lookup: bool = False
     force_tidal: bool = False
     no_html: bool = True  # We probably don't need HTML generation for the API by default
+    selectors: list[str] = []
 
 
 class AsyncQueueObserver(WorkflowObserver):
@@ -239,13 +240,27 @@ def _enrich_tracks(rows: list[dict[str, Any]], db: Database) -> list[dict[str, A
     return results
 
 @app.get("/api/v1/queue")
-async def get_queue(skip: int = 0, limit: int = 50):
+async def get_queue(
+    skip: int = 0, 
+    limit: int = 50,
+    artist: str | None = None,
+    selectors: list[str] = Query(default=[])
+):
     config = load_config()
     db = Database(config.database.path)
     db.init()
 
     # Fetch investigation rows to match the CLI snapshot format
-    inv_rows = investigation_rows(db, config, limit, offset=skip, details=True, status="approved")
+    inv_rows = investigation_rows(
+        db, 
+        config, 
+        limit, 
+        offset=skip, 
+        details=True, 
+        status="approved",
+        artist_filter=artist,
+        selectors_filter=selectors
+    )
     tracks = _enrich_tracks(inv_rows, db)
     
     latest_date = None
@@ -257,6 +272,26 @@ async def get_queue(skip: int = 0, limit: int = 50):
     return {
         "latest_review_date": latest_date,
         "tracks": tracks
+    }
+
+
+@app.get("/api/v1/metadata/selectors")
+async def get_selectors_metadata():
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    with db.connect() as conn:
+        rows = conn.execute("""
+            SELECT e.name, COUNT(ds.discovery_id) as count
+            FROM entities e
+            JOIN discovery_selectors ds ON e.id = ds.entity_id
+            GROUP BY e.id
+            ORDER BY count DESC
+            LIMIT 100
+        """).fetchall()
+        
+    return {
+        "selectors": [{"name": r["name"], "count": r["count"]} for r in rows]
     }
 
 
@@ -419,12 +454,25 @@ async def dig_stream():
 
 
 @app.get("/api/v1/reviewed")
-async def get_reviewed(skip: int = 0, limit: int = 50):
+async def get_reviewed(
+    skip: int = 0, 
+    limit: int = 50,
+    artist: str | None = None,
+    selectors: list[str] = Query(default=[])
+):
     config = load_config()
     db = Database(config.database.path)
     db.init()
 
-    inv_rows = reviewed_rows(db, config, limit, offset=skip, details=True)
+    inv_rows = reviewed_rows(
+        db, 
+        config, 
+        limit, 
+        offset=skip, 
+        details=True,
+        artist_filter=artist,
+        selectors_filter=selectors
+    )
     tracks = _enrich_tracks(inv_rows, db)
     
     return {

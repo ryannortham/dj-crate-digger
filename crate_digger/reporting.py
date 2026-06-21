@@ -91,11 +91,22 @@ def investigation_row(
 
 
 def reviewed_rows(
-    db: Database, cfg: Any, limit: int, offset: int = 0, details: bool = False
+    db: Database, 
+    cfg: Any, 
+    limit: int, 
+    offset: int = 0, 
+    details: bool = False,
+    artist_filter: str | None = None,
+    selectors_filter: list[str] | None = None
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
-    source_rows = db.candidates.reviewed_candidates(limit, offset=offset)
+    source_rows = db.candidates.reviewed_candidates(
+        limit, 
+        offset=offset,
+        artist_filter=artist_filter,
+        selectors_filter=selectors_filter
+    )
     for index, row in enumerate(source_rows, start=offset + 1):
         signal = db.candidates.candidate_signal(
             row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
@@ -108,7 +119,14 @@ def reviewed_rows(
     return rows
 
 def investigation_rows(
-    db: Database, cfg: Any, limit: int, offset: int = 0, details: bool = False, status: str = "approved"
+    db: Database, 
+    cfg: Any, 
+    limit: int, 
+    offset: int = 0, 
+    details: bool = False, 
+    status: str = "approved",
+    artist_filter: str | None = None,
+    selectors_filter: list[str] | None = None
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
@@ -119,6 +137,8 @@ def investigation_rows(
             offset=offset,
             recent_days=cfg.curation.discovery_recent_days,
             gravity_base=gravity_base,
+            artist_filter=artist_filter,
+            selectors_filter=selectors_filter
         )
     else:
         # pending does not use gravity right now, but might need offset? unevaluated_candidates doesn't have offset

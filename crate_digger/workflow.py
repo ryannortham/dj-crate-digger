@@ -22,6 +22,7 @@ class DigOptions:
         self.skip_tidal_lookup = kwargs.get("skip_tidal_lookup", False)
         self.force_tidal = kwargs.get("force_tidal", False)
         self.no_html = kwargs.get("no_html", False)
+        self.selectors = kwargs.get("selectors", [])
 
 
 class WorkflowRunner:
@@ -70,6 +71,7 @@ class WorkflowRunner:
                 extract_anchors=options.extract_anchors,
                 extract_backfill=options.extract_backfill,
                 sets_per_anchor=options.sets_per_anchor,
+                selectors=options.selectors,
             )
             summary["extracted"] = extracted
             self.observer.on_extract_summary(extracted, extract_stats)

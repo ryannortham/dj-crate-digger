@@ -198,11 +198,43 @@ class CandidatesRepository(BaseRepository):
             return len(candidate_ids)
 
 
-    def reviewed_candidates(self, limit: int, offset: int = 0) -> list[sqlite3.Row]:
+    def reviewed_candidates(
+        self, 
+        limit: int, 
+        offset: int = 0,
+        artist_filter: str | None = None,
+        selectors_filter: list[str] | None = None,
+    ) -> list[sqlite3.Row]:
+        where_clauses = ["l.id IS NULL", "LOWER(TRIM(c.title)) != 'id'"]
+        params_list: list[object] = []
+
+        if artist_filter:
+            where_clauses.append("LOWER(c.artist) LIKE ?")
+            params_list.append(f"%{artist_filter.lower()}%")
+            
+        if selectors_filter and len(selectors_filter) > 0:
+            placeholders = ", ".join(["?"] * len(selectors_filter))
+            where_clauses.append(f"""
+                EXISTS (
+                    SELECT 1 
+                    FROM discoveries d_sel
+                    JOIN discovery_selectors ds_sel ON ds_sel.discovery_id = d_sel.id
+                    JOIN entities e_sel ON e_sel.id = ds_sel.entity_id
+                    WHERE d_sel.candidate_id = c.id
+                      AND e_sel.name IN ({placeholders})
+                )
+            """)
+            params_list.extend(selectors_filter)
+
+        params_list.append(limit)
+        params_list.append(offset)
+        
+        where_str = " AND ".join(where_clauses)
+
         with self.connect() as conn:
             return list(
                 conn.execute(
-                    """
+                    f"""
                     WITH latest_feedback AS (
                         SELECT candidate_id, direction, created_at,
                                ROW_NUMBER() OVER(PARTITION BY candidate_id ORDER BY created_at DESC) as rn
@@ -222,12 +254,12 @@ class CandidatesRepository(BaseRepository):
                     LEFT JOIN evaluations e ON e.candidate_id = c.id
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
                     LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
-                    WHERE l.id IS NULL AND LOWER(TRIM(c.title)) != 'id'
+                    WHERE {where_str}
                     GROUP BY c.id
                     ORDER BY f.created_at DESC
                     LIMIT ? OFFSET ?
                     """,
-                    (limit, offset)
+                    tuple(params_list)
                 )
             )
 
@@ -395,8 +427,11 @@ class CandidatesRepository(BaseRepository):
         offset: int = 0,
         recent_days: int | None = None,
         gravity_base: float = 1.8,
+        artist_filter: str | None = None,
+        selectors_filter: list[str] | None = None,
     ) -> list[sqlite3.Row]:
-        where = "e.id IS NULL"
+        where_clauses = ["l.id IS NULL", "f.id IS NULL", "LOWER(TRIM(c.title)) != 'id'"]
+        
         cutoff = _cutoff_iso(recent_days)
         recent_join_filter = "AND d.discovered_at >= ?" if cutoff else ""
 
@@ -404,18 +439,38 @@ class CandidatesRepository(BaseRepository):
         if cutoff:
             params_list.append(cutoff)
 
+        if status == "approved":
+            where_clauses.append("e.approved = 1")
+        elif status == "rejected":
+            where_clauses.append("e.approved = 0")
+        elif status == "evaluated":
+            where_clauses.append("e.id IS NOT NULL")
+        elif status != "pending":
+            raise ValueError(f"Unsupported candidate status: {status}")
+            
+        if artist_filter:
+            where_clauses.append("LOWER(c.artist) LIKE ?")
+            params_list.append(f"%{artist_filter.lower()}%")
+            
+        if selectors_filter and len(selectors_filter) > 0:
+            placeholders = ", ".join(["?"] * len(selectors_filter))
+            where_clauses.append(f"""
+                EXISTS (
+                    SELECT 1 
+                    FROM discoveries d_sel
+                    JOIN discovery_selectors ds_sel ON ds_sel.discovery_id = d_sel.id
+                    JOIN entities e_sel ON e_sel.id = ds_sel.entity_id
+                    WHERE d_sel.candidate_id = c.id
+                      AND e_sel.name IN ({placeholders})
+                )
+            """)
+            params_list.extend(selectors_filter)
+
         params_list.append(gravity_base)
         params_list.append(limit)
         params_list.append(offset)
-
-        if status == "approved":
-            where = "e.approved = 1"
-        elif status == "rejected":
-            where = "e.approved = 0"
-        elif status == "evaluated":
-            where = "e.id IS NOT NULL"
-        elif status != "pending":
-            raise ValueError(f"Unsupported candidate status: {status}")
+        
+        where_str = " AND ".join(where_clauses)
 
         with self.connect() as conn:
             return list(
@@ -470,10 +525,7 @@ class CandidatesRepository(BaseRepository):
                     LEFT JOIN feedback_events f ON f.candidate_id = c.id
                     LEFT JOIN candidate_producer_net cpn ON c.id = cpn.candidate_id
                     LEFT JOIN candidate_selector_net csn ON c.id = csn.candidate_id
-                    WHERE {where} 
-                      AND l.id IS NULL 
-                      AND f.id IS NULL 
-                      AND LOWER(TRIM(c.title)) != 'id'
+                    WHERE {where_str}
                     GROUP BY c.id
                     ORDER BY (
                         COALESCE(e.score, 0) / POWER(

@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { Copy, Loader2, ListMusic } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
+import { FilterBar } from "@/components/ui/filter-bar";
 import { cn } from "@/lib/utils";
 
 import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
@@ -16,18 +17,39 @@ export function QueueView() {
   const [isExporting, setIsExporting] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   
-  // Notice we don't need 'page' state anymore, we rely on queue length
+  // Filters
+  const [artistFilter, setArtistFilter] = useState("");
+  const [selectorsFilter, setSelectorsFilter] = useState<string[]>([]);
   
-  const fetchMore = useCallback(async (currentLength: number) => {
+  const fetchMore = useCallback(async (currentLength: number, reset = false) => {
     setLoadingMore(true);
+    if (reset) {
+        setLoading(true);
+    }
     try {
-      const res = await fetch(`http://localhost:8000/api/v1/queue?skip=${currentLength}&limit=20`);
+      // Build query params
+      const params = new URLSearchParams({
+          skip: currentLength.toString(),
+          limit: "20"
+      });
+      if (artistFilter) params.append("artist", artistFilter);
+      selectorsFilter.forEach(s => params.append("selectors", s));
+
+      const res = await fetch(`http://localhost:8000/api/v1/queue?${params.toString()}`);
       const data = await res.json();
       if (data && data.tracks) {
         if (data.tracks.length < 20) {
           setHasMore(false);
+        } else {
+            setHasMore(true);
         }
-        setQueue(prev => [...prev, ...data.tracks]);
+        
+        if (reset) {
+            setQueue(data.tracks);
+        } else {
+            setQueue(prev => [...prev, ...data.tracks]);
+        }
+        
         if (currentLength === 0) {
           setLatestDate(data.latest_review_date);
         }
@@ -38,12 +60,17 @@ export function QueueView() {
       setLoadingMore(false);
       setLoading(false);
     }
-  }, []);
+  }, [artistFilter, selectorsFilter]);
 
-  // Initial load
+  // Initial load or filter change
   useEffect(() => {
-    fetchMore(0);
+    fetchMore(0, true);
   }, [fetchMore]);
+
+  const handleFilterChange = (artist: string, selectors: string[]) => {
+      setArtistFilter(artist);
+      setSelectorsFilter(selectors);
+  };
 
   const handleFeedback = useCallback(async (id: number, direction: number | undefined) => {
     setDecisions(prev => ({ ...prev, [id]: direction }));
@@ -156,6 +183,10 @@ export function QueueView() {
           </Button>
         </PageHeaderGroup>
       </PageHeader>
+      
+      <div className="px-8 pb-4">
+        <FilterBar onFilterChange={handleFilterChange} />
+      </div>
 
       <div className="px-8 flex flex-col gap-3">
         {queue.map((item, index) => {

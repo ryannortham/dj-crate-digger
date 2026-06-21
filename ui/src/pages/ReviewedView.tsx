@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { History, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TrackCard, TrackItem } from "@/components/ui/track-card";
+import { FilterBar } from "@/components/ui/filter-bar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageHeader, PageHeaderTitle, PageHeaderDescription } from "@/components/ui/page-header";
 
@@ -12,10 +13,22 @@ export function ReviewedView() {
   
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(20);
+  
+  // Filters
+  const [artistFilter, setArtistFilter] = useState("");
+  const [selectorsFilter, setSelectorsFilter] = useState<string[]>([]);
 
   useEffect(() => {
     setLoading(true);
-    fetch(`http://localhost:8000/api/v1/reviewed?skip=${page * pageSize}&limit=${pageSize}`)
+    
+    const params = new URLSearchParams({
+        skip: (page * pageSize).toString(),
+        limit: pageSize.toString()
+    });
+    if (artistFilter) params.append("artist", artistFilter);
+    selectorsFilter.forEach(s => params.append("selectors", s));
+    
+    fetch(`http://localhost:8000/api/v1/reviewed?${params.toString()}`)
       .then((res) => res.json())
       .then((data) => {
         if (data && data.tracks) {
@@ -27,7 +40,13 @@ export function ReviewedView() {
         console.error("Error fetching reviewed tracks:", err);
         setLoading(false);
       });
-  }, [page, pageSize]);
+  }, [page, pageSize, artistFilter, selectorsFilter]);
+
+  const handleFilterChange = (artist: string, selectors: string[]) => {
+      setArtistFilter(artist);
+      setSelectorsFilter(selectors);
+      setPage(0); // Reset pagination on filter change
+  };
 
   const handleFeedback = useCallback(async (id: number, direction: number | undefined) => {
     setDecisions(prev => ({ ...prev, [id]: direction }));
@@ -73,6 +92,10 @@ export function ReviewedView() {
           <PageHeaderDescription>History of tracks you've evaluated.</PageHeaderDescription>
         </div>
       </PageHeader>
+      
+      <div className="px-8 pb-4">
+        <FilterBar onFilterChange={handleFilterChange} />
+      </div>
 
       <div className="px-8 grid gap-3">
         {queue.map((item, index) => {

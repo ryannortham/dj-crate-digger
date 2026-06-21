@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
-import { ListMusic, History, Settings, Play, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ListMusic, Settings, History, Pickaxe, Menu } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -11,6 +11,7 @@ export function AppLayout() {
   const navigation = [
     { name: "Recommendations", href: "/", icon: ListMusic },
     { name: "Reviewed", href: "/reviewed", icon: History },
+    { name: "Start Dig", href: "/dig", icon: Pickaxe },
     { name: "Settings", href: "/config", icon: Settings },
   ];
 
