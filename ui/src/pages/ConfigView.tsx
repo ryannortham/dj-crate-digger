@@ -5,6 +5,7 @@ import { Label } from "@/components/ui/label";
 import { StringListEditor } from "@/components/ui/string-list-editor";
 import { PageHeader, PageHeaderDescription, PageHeaderGroup, PageHeaderTitle } from "@/components/ui/page-header";
 import { AccentColor, BaseColor, useTheme } from "@/components/theme-provider";
+import { apiUrl } from "@/lib/api";
 
 type ConfigValue = string | number | boolean | null | ConfigValue[] | { [key: string]: ConfigValue };
 type AppConfig = { [key: string]: ConfigValue };
@@ -46,7 +47,7 @@ export function ConfigView() {
   const { baseColor, setBaseColor, accentColor, setAccentColor } = useTheme();
 
   useEffect(() => {
-    fetch("http://localhost:8000/api/v1/config")
+    fetch(apiUrl("/api/v1/config"))
       .then((res) => res.json())
       .then(setConfig)
       .catch(() => setSaveState("error"));
@@ -57,7 +58,7 @@ export function ConfigView() {
   const save = async (nextConfig: AppConfig) => {
     setSaveState("saving");
     try {
-      const res = await fetch("http://localhost:8000/api/v1/config", {
+      const res = await fetch(apiUrl("/api/v1/config"), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

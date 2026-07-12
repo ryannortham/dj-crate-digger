@@ -1,15 +1,19 @@
-import json
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from crate_digger.config import AppConfig
-from crate_digger.curation.bifrost import curation_error_decision
+from crate_digger.curation.bifrost import (
+    BatchCurationOutputItem,
+    build_rerank_summaries,
+    normalise_batch_ranks,
+)
 from crate_digger.curation.prompts import SYSTEM_PROMPT
 from crate_digger.db import Database
-from crate_digger.loaders.tidal import TidalLoader
-from crate_digger.models import CurationDecision, Discovery, RekordboxTrack
+from crate_digger.models import CandidatePayload, CurationDecision, Discovery, RekordboxTrack
 from crate_digger.pipeline import Pipeline
-from crate_digger.reporting import investigation_rows
 from crate_digger.track_utils import (
     AffinityArtist,
     extract_title_credits,
@@ -43,15 +47,48 @@ def test_scorecard_keeps_track_circulation_separate_from_selector_quality(tmp_pa
     candidate = db.candidates.unevaluated_candidates(1)[0]
     signal = db.candidates.candidate_signal(candidate["id"], candidate["title"])
     scorecard = db.candidates.candidate_scorecard(
-        candidate["id"], signal, artist_priority=42.0, feedback={"track": 0, "producer": 0, "selector": 0}
+        candidate["id"],
+        signal,
+        artist_priority=42.0,
+        feedback={"track": 0, "producer": 0, "selector": 0},
     )
 
-    assert scorecard["track_circulation"] == {
-        "distinct_sets": 2,
-        "distinct_selectors": 2,
-        "signal": "moderate",
-    }
-    assert all(selector["adopted_discoveries"] == 0 for selector in scorecard["selectors"])
+    assert scorecard["schema_version"] == "candidate-scorecard-v1"
+    assert scorecard["circulation"]["distinct_sets"] == 2
+    assert scorecard["circulation"]["distinct_selectors"] == 2
+    assert scorecard["circulation"]["band"] == "supported"
+    assert all(selector["score"] is None for selector in scorecard["selectors"])
+    assert all(
+        selector["availability"]["status"] == "missing" for selector in scorecard["selectors"]
+    )
+
+
+def test_candidate_scoring_does_not_rebuild_role_trust(tmp_path: Path) -> None:
+    db = Database(tmp_path / "read-only-trust.sqlite")
+    db.init()
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="Read Only Producer",
+            title="Read Only Track",
+            source="fixture",
+            source_url="https://example.test/read-only",
+            context={"tracklist_title": "Read Only Selector @ Club"},
+        )
+    )
+    candidate = db.candidates.unevaluated_candidates(1)[0]
+    with db.connect() as conn:
+        conn.execute("DELETE FROM entity_role_evidence")
+
+    signal = db.candidates.candidate_signal(candidate["id"], candidate["title"])
+    db.candidates.candidate_scorecard(
+        candidate["id"],
+        signal,
+        artist_priority=0,
+        feedback={"track": 0, "producer": 0, "selector": 0},
+    )
+
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM entity_role_evidence").fetchone()[0] == 0
 
 
 def test_blocked_role_excludes_candidate_from_curation(tmp_path: Path) -> None:
@@ -67,7 +104,9 @@ def test_blocked_role_excludes_candidate_from_curation(tmp_path: Path) -> None:
     )
     candidate = db.candidates.unevaluated_candidates(1)[0]
     with db.connect() as conn:
-        entity = conn.execute("SELECT id FROM entities WHERE canonical_name = 'blocked producer'").fetchone()
+        entity = conn.execute(
+            "SELECT id FROM entities WHERE canonical_name = 'blocked producer'"
+        ).fetchone()
     assert entity
     db.entities.set_preference(entity["id"], "producer", "block")
 
@@ -185,21 +224,29 @@ def test_run_curation_never_includes_historical_backlog(tmp_path: Path) -> None:
     assert [(row["artist"], row["title"]) for row in rows] == [("New Artist", "New Track")]
 
 
+def _seed_anchor_producers(db: Database, producers: list[tuple[str, int]]) -> None:
+    db.library.upsert_rekordbox_tracks(
+        [
+            RekordboxTrack(
+                artist=name,
+                title=f"Owned Track {index}",
+                canonical_artist=name.lower(),
+                canonical_title=f"owned track {index}",
+                canonical_key=f"{name.lower()}:owned track {index}",
+                date_added=f"2026-07-{20 - index:02d}",
+                play_count=plays,
+                rating=3,
+            )
+            for index, (name, plays) in enumerate(producers)
+        ],
+        recent_track_window=len(producers),
+    )
+
+
 def test_recent_empty_anchor_check_is_cooled_down(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    now = datetime.now(UTC).isoformat()
-    with db.connect() as conn:
-        conn.execute(
-            """
-            INSERT INTO artist_scores (
-                canonical_artist, display_artist, track_count, newest_added,
-                newest_year, total_plays, rated_tracks, priority_score,
-                in_recent_window, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            ("empty artist", "Empty Artist", 3, now, None, 0, 0, 10, 1, now),
-        )
+    _seed_anchor_producers(db, [("Empty Artist", 3)])
     db.library.save_anchor_search_checks(
         "1001tracklists",
         [{"artist": "Empty Artist", "outcome": "empty", "loaded": 0}],
@@ -217,18 +264,11 @@ def test_cooldowned_top_sources_are_replaced_by_collection_backfill(tmp_path: Pa
     db = Database(tmp_path / "crate_digger.db")
     db.init()
     now = datetime.now(UTC).isoformat()
+    _seed_anchor_producers(
+        db,
+        [("Producer 1", 10), ("Producer 2", 9), ("Producer 3", 8), ("Producer 4", 7)],
+    )
     with db.connect() as conn:
-        for index in range(1, 5):
-            canonical = f"producer {index}"
-            conn.execute(
-                """
-                INSERT INTO artist_scores (
-                    canonical_artist, display_artist, track_count, newest_added, newest_year,
-                    total_plays, rated_tracks, priority_score, in_recent_window, updated_at
-                ) VALUES (?, ?, 1, ?, NULL, 0, 0, ?, 1, ?)
-                """,
-                (canonical, f"Producer {index}", now, 100 - index, now),
-            )
         for index in (1, 2):
             conn.execute(
                 """
@@ -250,18 +290,7 @@ def test_cooldowned_top_sources_are_replaced_by_collection_backfill(tmp_path: Pa
 def test_ignore_anchor_cooldown_returns_recently_checked_anchor(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    now = datetime.now(UTC).isoformat()
-    with db.connect() as conn:
-        conn.execute(
-            """
-            INSERT INTO artist_scores (
-                canonical_artist, display_artist, track_count, newest_added,
-                newest_year, total_plays, rated_tracks, priority_score,
-                in_recent_window, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            ("empty artist", "Empty Artist", 3, now, None, 0, 0, 10, 1, now),
-        )
+    _seed_anchor_producers(db, [("Empty Artist", 3)])
     db.library.save_anchor_search_checks(
         "1001tracklists",
         [{"artist": "Empty Artist", "outcome": "empty", "loaded": 0}],
@@ -278,19 +307,9 @@ def test_ignore_anchor_cooldown_returns_recently_checked_anchor(tmp_path: Path) 
 def test_stale_anchor_check_is_eligible(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
-    now = datetime.now(UTC).isoformat()
     old = (datetime.now(UTC) - timedelta(hours=73)).isoformat()
+    _seed_anchor_producers(db, [("Empty Artist", 3)])
     with db.connect() as conn:
-        conn.execute(
-            """
-            INSERT INTO artist_scores (
-                canonical_artist, display_artist, track_count, newest_added,
-                newest_year, total_plays, rated_tracks, priority_score,
-                in_recent_window, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            ("empty artist", "Empty Artist", 3, now, None, 0, 0, 10, 1, now),
-        )
         conn.execute(
             """
             INSERT INTO anchor_search_checks (
@@ -507,6 +526,499 @@ def test_source_summary_and_trends_count_distinct_sets(tmp_path: Path) -> None:
     assert trends[0]["discoveries"] == 2
 
 
+@pytest.mark.parametrize(
+    ("set_count", "verified_selector_count", "expected_band"),
+    [(1, 0, "emerging"), (2, 0, "supported"), (4, 2, "current"), (8, 2, "saturated")],
+)
+def test_normalized_circulation_band_boundaries(
+    tmp_path: Path,
+    set_count: int,
+    verified_selector_count: int,
+    expected_band: str,
+) -> None:
+    db = Database(tmp_path / f"circulation-{set_count}.sqlite")
+    db.init()
+    for index in range(set_count):
+        db.candidates.upsert_discovery(
+            Discovery(
+                artist="Boundary Producer",
+                title="Boundary Track",
+                source="family-a" if index % 2 == 0 else "family-b",
+                source_url=f"https://example.test/boundary-{index}",
+                context={"tracklist_title": f"Selector {index} @ Club"},
+            )
+        )
+    candidate = db.candidates.unevaluated_candidates(1)[0]
+    with db.connect() as conn:
+        selector_ids = [
+            row["entity_id"]
+            for row in conn.execute(
+                "SELECT DISTINCT entity_id FROM source_selectors ORDER BY entity_id"
+            ).fetchall()
+        ]
+        for selector_id in selector_ids[:verified_selector_count]:
+            conn.execute(
+                "UPDATE source_selectors SET verification_status='verified' WHERE entity_id=?",
+                (selector_id,),
+            )
+
+    circulation = db.candidates.candidate_circulation(candidate["id"])
+
+    assert circulation["band"] == expected_band
+    assert circulation["distinct_sets"] == set_count
+    assert circulation["distinct_source_families"] == min(set_count, 2)
+    assert circulation["source_family_concentration"] >= 0.5
+    assert circulation["first_seen_at"] is not None
+    assert circulation["last_seen_at"] is not None
+
+
+def test_closed_cohort_is_bounded_and_excess_remains_unevaluated(tmp_path: Path) -> None:
+    class RankedCurator:
+        def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
+            assert len(candidates) == 2
+            return {
+                candidate.candidate_id: CurationDecision(
+                    approved=True,
+                    score=80 - index,
+                    reason="Ranked fixture",
+                    tags=[],
+                    risk_flags=[],
+                    rank=index,
+                    ordering_rationale="Fixture ordering",
+                )
+                for index, candidate in enumerate(candidates, start=1)
+            }
+
+    db_path = tmp_path / "bounded.sqlite"
+    config = AppConfig()
+    config.database.path = db_path
+    db = Database(db_path)
+    db.init()
+    for index in range(3):
+        db.candidates.upsert_discovery(
+            Discovery(
+                artist=f"Bounded Artist {index}",
+                title=f"Bounded Track {index}",
+                source="fixture",
+                source_url=f"https://example.test/bounded-{index}",
+            )
+        )
+
+    results = Pipeline(config).curate(limit=2, curator=RankedCurator())  # type: ignore[arg-type]
+
+    assert [result.decision.rank for result in results] == [1, 2]
+    assert len(db.candidates.unevaluated_candidates(10)) == 1
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM curation_cohort_members").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM curation_rank_history").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM evaluation_history").fetchone()[0] == 2
+
+
+def test_provider_failure_persists_attempt_and_labeled_fallback_history(tmp_path: Path) -> None:
+    class FailingCurator:
+        def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
+            raise RuntimeError("fixture outage")
+
+    db_path = tmp_path / "fallback.sqlite"
+    config = AppConfig()
+    config.database.path = db_path
+    db = Database(db_path)
+    db.init()
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="Fallback Artist",
+            title="Fallback Track",
+            source="fixture",
+            source_url="https://example.test/fallback",
+        )
+    )
+
+    result = Pipeline(config).curate(limit=1, curator=FailingCurator())[0]  # type: ignore[arg-type]
+
+    assert result.decision.fallback
+    assert result.decision.score > 0
+    assert "fixture outage" in result.decision.reason
+    assert "Evidence-only fallback score" in result.decision.reason
+    assert result.decision.model_id == "deterministic-fallback-v1"
+    assert result.decision.risk_flags == ["llm-fallback"]
+    assert result.decision.tags == ["deterministic-fallback", "closed-cohort"]
+    with db.connect() as conn:
+        attempts = conn.execute(
+            "SELECT status, fallback FROM curation_attempts ORDER BY attempt_number"
+        ).fetchall()
+        projection = conn.execute("SELECT fallback, cohort_rank FROM evaluations").fetchone()
+        history = conn.execute("SELECT fallback, rank FROM evaluation_history").fetchone()
+    assert [(row["status"], row["fallback"]) for row in attempts] == [
+        ("provider_failed", 0),
+        ("fallback", 1),
+    ]
+    assert tuple(projection) == (1, 1)
+    assert tuple(history) == (1, 1)
+
+
+def test_partial_provider_response_falls_back_for_the_complete_cohort(tmp_path: Path) -> None:
+    class PartialCurator:
+        def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
+            candidate = candidates[0]
+            return {
+                candidate.candidate_id: CurationDecision(
+                    approved=True,
+                    score=90,
+                    reason="Incomplete response",
+                    tags=[],
+                    risk_flags=[],
+                    rank=1,
+                )
+            }
+
+    db_path = tmp_path / "partial.sqlite"
+    config = AppConfig()
+    config.database.path = db_path
+    db = Database(db_path)
+    db.init()
+    for index in range(2):
+        db.candidates.upsert_discovery(
+            Discovery(
+                artist=f"Partial Artist {index}",
+                title=f"Partial Track {index}",
+                source="fixture",
+                source_url=f"https://example.test/partial-{index}",
+            )
+        )
+
+    results = Pipeline(config).curate(limit=2, curator=PartialCurator())  # type: ignore[arg-type]
+
+    assert len(results) == 2
+    assert all(result.decision.fallback for result in results)
+    assert all(result.decision.score > 0 for result in results)
+    with db.connect() as conn:
+        attempts = conn.execute(
+            "SELECT status FROM curation_attempts ORDER BY attempt_number"
+        ).fetchall()
+        evaluations = conn.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0]
+    assert [row["status"] for row in attempts] == ["provider_failed", "fallback"]
+    assert evaluations == 2
+
+
+def test_invalid_structured_batch_retries_once_before_fallback(tmp_path: Path) -> None:
+    class PartialThenCompleteCurator:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
+            self.calls += 1
+            selected = candidates[:1] if self.calls == 1 else candidates
+            return {
+                candidate.candidate_id: CurationDecision(
+                    approved=True,
+                    score=80,
+                    reason="Recovered structured output",
+                    tags=[],
+                    risk_flags=[],
+                    rank=index,
+                )
+                for index, candidate in enumerate(selected, start=1)
+            }
+
+    db_path = tmp_path / "validation-retry.sqlite"
+    config = AppConfig()
+    config.database.path = db_path
+    db = Database(db_path)
+    db.init()
+    for index in range(2):
+        db.candidates.upsert_discovery(
+            Discovery(
+                artist=f"Retry Artist {index}",
+                title=f"Retry Track {index}",
+                source="fixture",
+                source_url=f"https://example.test/retry-{index}",
+            )
+        )
+    curator = PartialThenCompleteCurator()
+
+    results = Pipeline(config).curate(limit=2, curator=curator)  # type: ignore[arg-type]
+
+    assert curator.calls == 2
+    assert len(results) == 2
+    assert all(not result.decision.fallback for result in results)
+
+
+def test_duplicate_provider_ranks_are_repaired_without_losing_decisions() -> None:
+    items = [
+        BatchCurationOutputItem(
+            candidate_id=1,
+            approved=True,
+            score=70,
+            reason="First",
+            rank=1,
+        ),
+        BatchCurationOutputItem(
+            candidate_id=2,
+            approved=True,
+            score=90,
+            reason="Higher-scored duplicate rank",
+            rank=1,
+        ),
+        BatchCurationOutputItem(
+            candidate_id=3,
+            approved=False,
+            score=40,
+            reason="Gap",
+            rank=4,
+        ),
+    ]
+
+    ranked, repaired = normalise_batch_ranks(items)
+
+    assert repaired
+    assert [(rank, item.candidate_id) for rank, item in ranked] == [(1, 2), (2, 1), (3, 3)]
+
+
+def test_global_rerank_summary_includes_selector_trust_and_preferences() -> None:
+    candidate = CandidatePayload(
+        candidate_id=7,
+        artist="Preferred Artist",
+        title="Preferred Track",
+        scorecard={
+            "selectors": [
+                {
+                    "name": "Wongo",
+                    "state": "uncalibrated",
+                    "score": 30,
+                    "preference": "favorite",
+                    "availability": {"status": "present"},
+                }
+            ],
+            "preferences": {"selectors": {"42": "favorite"}, "producers": {}},
+            "circulation": {"band": "supported", "distinct_selectors": 2},
+            "exposure": {"posture": "selective"},
+            "taste_profile": {"selector_trust": 75},
+        },
+    )
+    decision = CurationDecision(
+        approved=True,
+        score=82,
+        reason="Strong candidate",
+        tags=[],
+        risk_flags=[],
+        rank=1,
+    )
+
+    summary = build_rerank_summaries([candidate], {7: decision})[0]
+
+    assert summary["selectors"] == [
+        {
+            "name": "Wongo",
+            "state": "uncalibrated",
+            "score": 30,
+            "preference": "favorite",
+            "availability": {"status": "present"},
+        }
+    ]
+    assert summary["selector_preferences"] == {"42": "favorite"}
+    assert summary["circulation"]["band"] == "supported"
+    assert summary["exposure"]["posture"] == "selective"
+
+
+def test_curation_context_uses_human_reviews_not_model_decisions(tmp_path: Path) -> None:
+    db = Database(tmp_path / "human-context.sqlite")
+    db.init()
+    candidate_ids = {}
+    for label in ("Model Only Reject", "Human Positive", "Human Negative"):
+        db.candidates.upsert_discovery(
+            Discovery(
+                artist=label,
+                title="Context Track",
+                source="fixture",
+                source_url=f"https://example.test/{label.lower().replace(' ', '-')}",
+            )
+        )
+        row = next(
+            row for row in db.candidates.unevaluated_candidates(10) if row["artist"] == label
+        )
+        candidate_ids[label] = int(row["id"])
+        db.candidates.save_evaluation(
+            int(row["id"]),
+            CurationDecision(
+                approved=False,
+                score=20,
+                reason="Model rejection",
+                tags=[],
+                risk_flags=[],
+            ),
+        )
+
+    db.feedback.set_review(candidate_ids["Human Positive"], "positive")
+    db.feedback.set_review(candidate_ids["Human Negative"], "negative")
+
+    context = db.reports.curation_context(recent_examples=10)
+
+    assert [row["artist"] for row in context["recent_examples"]["approved"]] == ["Human Positive"]
+    assert [row["artist"] for row in context["recent_examples"]["rejected"]] == ["Human Negative"]
+    assert context["selector_coverage_diagnostics"]["quality_signal"] is False
+    assert "top_selectors" not in context
+
+
+def test_related_feedback_uses_latest_review_once_per_candidate(tmp_path: Path) -> None:
+    db = Database(tmp_path / "related-feedback.sqlite")
+    db.init()
+    for title in ("Target Track", "Reviewed Track"):
+        db.candidates.upsert_discovery(
+            Discovery(
+                artist="Shared Producer",
+                title=title,
+                source="fixture",
+                source_url=f"https://example.test/{title.lower().replace(' ', '-')}",
+                context={"tracklist_title": "Shared Selector @ Club"},
+            )
+        )
+    rows = {row["title"]: row for row in db.candidates.unevaluated_candidates(10)}
+    target_id = int(rows["Target Track"]["id"])
+    reviewed_id = int(rows["Reviewed Track"]["id"])
+
+    db.feedback.set_review(reviewed_id, "positive")
+    db.feedback.set_review(reviewed_id, "positive")
+    db.feedback.set_review(reviewed_id, "negative")
+
+    assert db.feedback.get_candidate_producer_feedback(target_id) == -1
+    assert db.feedback.get_candidate_selector_feedback(target_id) == -1
+
+
+def test_manual_selector_preference_is_not_double_counted_as_trust(tmp_path: Path) -> None:
+    db = Database(tmp_path / "selector-preference-scorecard.sqlite")
+    db.init()
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="Preference Producer",
+            title="Preference Track",
+            source="fixture",
+            source_url="https://example.test/preference",
+            context={"tracklist_title": "Preferred Selector @ Club"},
+        )
+    )
+    candidate = db.candidates.unevaluated_candidates(1)[0]
+    with db.connect() as conn:
+        selector = conn.execute(
+            "SELECT e.id FROM entities e JOIN entity_roles er ON er.entity_id=e.id "
+            "WHERE e.canonical_name='preferred selector' AND er.role='selector'"
+        ).fetchone()
+    db.entities.set_preference(int(selector["id"]), "selector", "favorite")
+    signal = db.candidates.candidate_signal(candidate["id"], candidate["title"])
+
+    scorecard = db.candidates.candidate_scorecard(
+        candidate["id"],
+        signal,
+        artist_priority=0,
+        feedback={"track": 0, "producer": 0, "selector": 0},
+    )
+
+    selector_evidence = scorecard["selectors"][0]
+    assert selector_evidence["state"] == "uncalibrated"
+    assert selector_evidence["score"] == 0
+    assert selector_evidence["planning_score"] == 30
+    assert selector_evidence["preference"] == "favorite"
+    assert selector_evidence["preference_points"] == 30
+
+
+def test_cohort_completion_rolls_back_when_an_evaluation_cannot_persist(
+    tmp_path: Path, monkeypatch
+) -> None:
+    class RankedCurator:
+        def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
+            return {
+                candidate.candidate_id: CurationDecision(
+                    approved=True,
+                    score=80,
+                    reason="Valid response",
+                    tags=[],
+                    risk_flags=[],
+                    rank=index,
+                )
+                for index, candidate in enumerate(candidates, start=1)
+            }
+
+    db_path = tmp_path / "atomic.sqlite"
+    config = AppConfig()
+    config.database.path = db_path
+    db = Database(db_path)
+    db.init()
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="Atomic Artist",
+            title="Atomic Track",
+            source="fixture",
+            source_url="https://example.test/atomic",
+        )
+    )
+    pipeline = Pipeline(config)
+
+    def fail_save(*args, **kwargs):  # type: ignore[no-untyped-def]
+        raise sqlite3.IntegrityError("fixture persistence failure")
+
+    monkeypatch.setattr(pipeline.db.candidates, "_save_evaluation", fail_save)
+
+    with pytest.raises(sqlite3.IntegrityError, match="fixture persistence failure"):
+        pipeline.curate(limit=1, curator=RankedCurator())  # type: ignore[arg-type]
+
+    with db.connect() as conn:
+        cohort = conn.execute("SELECT status FROM curation_cohorts").fetchone()
+        attempt = conn.execute("SELECT status FROM curation_attempts").fetchone()
+        evaluations = conn.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0]
+        ranks = conn.execute("SELECT COUNT(*) FROM curation_rank_history").fetchone()[0]
+    assert cohort["status"] == "failed"
+    assert attempt["status"] == "invalid"
+    assert evaluations == 0
+    assert ranks == 0
+
+
+def test_owned_and_blocked_candidates_are_filtered_before_cohort_limit(tmp_path: Path) -> None:
+    class CapturingCurator:
+        def __init__(self) -> None:
+            self.ids: list[int] = []
+
+        def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
+            self.ids = [candidate.candidate_id for candidate in candidates]
+            return {
+                candidate.candidate_id: CurationDecision(
+                    approved=True,
+                    score=75,
+                    reason="Eligible",
+                    tags=[],
+                    risk_flags=[],
+                    rank=index,
+                    ordering_rationale="Eligible order",
+                )
+                for index, candidate in enumerate(candidates, start=1)
+            }
+
+    db_path = tmp_path / "filter.sqlite"
+    config = AppConfig()
+    config.database.path = db_path
+    db = Database(db_path)
+    db.init()
+    for name in ("Blocked", "Eligible One", "Eligible Two"):
+        db.candidates.upsert_discovery(
+            Discovery(
+                artist=f"{name} Producer",
+                title=f"{name} Track",
+                source="fixture",
+                source_url=f"https://example.test/{name.lower().replace(' ', '-')}",
+            )
+        )
+    with db.connect() as conn:
+        blocked = conn.execute(
+            "SELECT id FROM entities WHERE canonical_name='blocked producer'"
+        ).fetchone()
+    db.entities.set_preference(blocked["id"], "producer", "block")
+    curator = CapturingCurator()
+
+    results = Pipeline(config).curate(limit=2, curator=curator)  # type: ignore[arg-type]
+
+    assert len(results) == 2
+    assert len(curator.ids) == 2
+    assert all("Blocked" not in result.artist for result in results)
+
+
 def test_recent_trends_ignore_stale_discoveries(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
@@ -590,419 +1102,173 @@ def test_report_snapshots_can_be_listed_and_loaded(tmp_path: Path) -> None:
     assert report["payload"] == {"rows": [{"metric": "sets", "value": 2}]}
 
 
-def test_content_filter_error_decision_is_rejected() -> None:
-    class ContentFilterFinishReasonError(Exception):
-        pass
-
-    decision = curation_error_decision(
-        ContentFilterFinishReasonError("request was rejected by the content filter")
-    )
-
-    assert not decision.approved
-    assert decision.score == 0
-    assert "content-filter" in decision.risk_flags
-
-
-def test_curation_continues_after_provider_error(tmp_path: Path) -> None:
-    class FailingOnceCurator:
-        def __init__(self) -> None:
-            self.calls = 0
-
+def test_run_scoped_curation_honors_limit(tmp_path: Path) -> None:
+    class ApprovingCurator:
         def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
-            self.calls += 1
-            if self.calls == 1:
-                raise RuntimeError("temporary provider issue")
             return {
-                c.candidate_id: CurationDecision(
+                candidate.candidate_id: CurationDecision(
                     approved=True,
                     score=75,
-                    reason="Recovered on next candidate.",
+                    reason="Fixture approval",
                     tags=[],
                     risk_flags=[],
+                    rank=index,
+                    ordering_rationale="Fixture order",
                 )
-                for c in candidates
+                for index, candidate in enumerate(candidates, start=1)
             }
 
     db_path = tmp_path / "crate_digger.db"
     cfg = AppConfig()
     cfg.database.path = db_path
-    cfg.curation.use_run_context = False
     db = Database(db_path)
     db.init()
-    for index in range(2):
+    run_id = db.candidates.start_dig_run()
+    for index in range(3):
         db.candidates.upsert_discovery(
             Discovery(
-                artist=f"Provider Artist {index}",
-                title=f"Provider Track {index}",
-                source="1001tracklists",
-                source_url=f"https://example.test/provider-{index}",
-            )
+                artist=f"Limited Artist {index}",
+                title=f"Limited Track {index}",
+                source="fixture",
+                source_url=f"https://example.test/limited-{index}",
+            ),
+            run_id=run_id,
         )
-    pipeline = Pipeline(cfg)
-    curator = FailingOnceCurator()
 
-    results = pipeline.curate(limit=2, curator=curator)  # type: ignore[arg-type]
-    evaluated = db.candidates.candidate_report_rows("evaluated", 10)
+    results = Pipeline(cfg).curate(run_id=run_id, limit=1, curator=ApprovingCurator())  # type: ignore[arg-type]
 
-    assert len(results) == 2
-
-    assert results[0].decision.score == 0
-    assert "provider-error" in results[0].decision.risk_flags
-
-    assert results[1].decision.score == 0
-    assert "provider-error" in results[1].decision.risk_flags
-    assert len(evaluated) == 2
+    assert len(results) == 1
+    assert len(db.candidates.candidate_report_rows("evaluated", 10)) == 1
 
 
-def test_curation_error_can_be_configured_to_raise(tmp_path: Path) -> None:
-    class FailingCurator:
+def test_run_scoped_curation_evaluates_every_candidate_in_configured_chunks(
+    tmp_path: Path,
+) -> None:
+    class ApprovingCurator:
+        def __init__(self) -> None:
+            self.chunk_sizes: list[int] = []
+            self.rerank_ids: list[int] = []
+
         def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
-            raise RuntimeError("provider failed")
+            self.chunk_sizes.append(len(candidates))
+            return {
+                candidate.candidate_id: CurationDecision(
+                    approved=True,
+                    score=75,
+                    reason="Fixture approval",
+                    tags=[],
+                    risk_flags=[],
+                    rank=index,
+                )
+                for index, candidate in enumerate(candidates, start=1)
+            }
 
-    db_path = tmp_path / "crate_digger.db"
-    cfg = AppConfig()
-    cfg.database.path = db_path
-    cfg.curation.use_run_context = False
-    cfg.curation.continue_on_error = False
+        def rerank_batch(self, candidates, decisions):  # type: ignore[no-untyped-def]
+            self.rerank_ids = [candidate.candidate_id for candidate in candidates]
+            ordered = list(reversed(self.rerank_ids))
+            return (
+                {candidate_id: rank for rank, candidate_id in enumerate(ordered, 1)},
+                {candidate_id: f"Global rationale {candidate_id}" for candidate_id in ordered},
+                False,
+            )
+
+    db_path = tmp_path / "default-run-limit.sqlite"
+    config = AppConfig()
+    config.database.path = db_path
+    config.curation.max_candidates_per_run = 2
     db = Database(db_path)
     db.init()
-    db.candidates.upsert_discovery(
-        Discovery(
-            artist="Raise Artist",
-            title="Raise Track",
-            source="1001tracklists",
-            source_url="https://example.test/raise",
+    run_id = db.candidates.start_dig_run()
+    for index in range(5):
+        db.candidates.upsert_discovery(
+            Discovery(
+                artist=f"Default Limit Artist {index}",
+                title=f"Default Limit Track {index}",
+                source="fixture",
+                source_url=f"https://example.test/default-limit-{index}",
+            ),
+            run_id=run_id,
         )
+
+    curator = ApprovingCurator()
+    results = Pipeline(config).curate(
+        run_id=run_id,
+        curator=curator,  # type: ignore[arg-type]
     )
 
-    try:
-        Pipeline(cfg).curate(limit=1, curator=FailingCurator())  # type: ignore[arg-type]
-    except RuntimeError as error:
-        assert "provider failed" in str(error)
-    else:  # pragma: no cover - defensive assertion
-        raise AssertionError("provider error did not raise")
-
-
-def test_investigation_rows_prioritise_approved_then_pending(tmp_path: Path) -> None:
-    db = Database(tmp_path / "crate_digger.db")
-    db.init()
-    db.candidates.upsert_discovery(
-        Discovery(
-            artist="Approved Artist",
-            title="Approved Track",
-            source="1001tracklists",
-            source_url="https://example.test/approved",
-            context={"tracklist_title": "Selector A @ Club"},
-        )
+    assert len(results) == 5
+    assert curator.chunk_sizes == [2, 2, 1]
+    assert len(curator.rerank_ids) == 5
+    assert sorted(result.decision.rank for result in results) == [1, 2, 3, 4, 5]
+    assert all(
+        result.decision.ordering_rationale.startswith("Global rationale") for result in results
     )
-    approved = db.candidates.unevaluated_candidates(1)[0]
-    db.candidates.save_evaluation(
-        approved["id"],
-        CurationDecision(
-            approved=True,
-            score=82,
-            reason="Strong selector support.",
-            tags=[],
-            risk_flags=[],
-        ),
-    )
-    db.candidates.upsert_discovery(
-        Discovery(
-            artist="Pending Artist",
-            title="Pending Track",
-            source="1001tracklists",
-            source_url="https://example.test/pending",
-            context={"tracklist_title": "Selector B @ Club"},
-        )
-    )
-
-    rows = investigation_rows(db, AppConfig(), limit=2)
-
-    assert [row["decision"] for row in rows] == ["approved"]
-    assert rows[0]["artist"] == "Approved Artist"
-    assert "Approved 82" in rows[0]["why"]
+    assert db.candidates.unevaluated_run_candidates(run_id) == []
 
 
-def test_investigation_rows_include_tidal_url(tmp_path: Path) -> None:
-    db = Database(tmp_path / "crate_digger.db")
-    db.init()
-    db.candidates.upsert_discovery(
-        Discovery(
-            artist="Tidal Artist",
-            title="Tidal Track",
-            source="1001tracklists",
-            source_url="https://example.test/tidal",
-            context={"tracklist_title": "Selector A @ Club"},
-        )
-    )
-    candidate = db.candidates.unevaluated_candidates(1)[0]
-    db.candidates.save_evaluation(
-        candidate["id"],
-        CurationDecision(
-            approved=True,
-            score=88,
-            reason="Has a Tidal match.",
-            tags=[],
-            risk_flags=[],
-        ),
-    )
-    db.tidal.save_tidal_match(
-        candidate["id"],
-        "12345",
-        "Tidal Artist",
-        "Tidal Track",
-        "https://tidal.com/browse/track/12345",
-        97,
-    )
-
-    rows = investigation_rows(db, AppConfig(), limit=1, details=True)
-
-    assert rows[0]["tidal_url"] == "https://tidal.com/browse/track/12345"
-    assert rows[0]["tidal_match"] == "Tidal Artist - Tidal Track"
-    assert rows[0]["tidal_match_score"] == 97
-
-
-def test_tidal_lookup_skips_existing_matches(tmp_path: Path) -> None:
-    db = Database(tmp_path / "crate_digger.db")
-    db.init()
-    db.candidates.upsert_discovery(
-        Discovery(
-            artist="Matched Artist",
-            title="Matched Track",
-            source="1001tracklists",
-            source_url="https://example.test/matched",
-        )
-    )
-    candidate = db.candidates.unevaluated_candidates(1)[0]
-    db.tidal.save_tidal_match(
-        candidate["id"],
-        "12345",
-        "Matched Artist",
-        "Matched Track",
-        "https://tidal.com/browse/track/12345",
-        99,
-    )
-
-    assert db.tidal.tidal_lookup_rows([candidate["id"]]) == []
-
-
-def test_tidal_lookup_reprocesses_wrong_version_match(tmp_path: Path) -> None:
-    db = Database(tmp_path / "crate_digger.db")
-    db.init()
-    db.candidates.upsert_discovery(
-        Discovery(
-            artist="Daft Punk",
-            title="One More Time (Sammy Virji Edit)",
-            source="1001tracklists",
-            source_url="https://example.test/version",
-        )
-    )
-    candidate = db.candidates.unevaluated_candidates(1)[0]
-    db.tidal.save_tidal_match(
-        candidate["id"],
-        "12345",
-        "Daft Punk",
-        "One More Time (Radio Edit)",
-        "https://tidal.com/browse/track/12345",
-        100,
-    )
-    loader = TidalLoader(AppConfig().tidal, db)
-
-    rows = loader._lookup_rows([candidate["id"]])
-
-    assert len(rows) == 1
-    assert db.candidates.candidate_rows_by_ids([candidate["id"]])[0]["tidal_track_id"] is None
-
-
-def test_tidal_track_url_falls_back_to_browse_url() -> None:
-    class Track:
-        id = "67890"
-
-    assert TidalLoader._track_url(Track()) == "https://tidal.com/browse/track/67890"
-
-
-def test_tidal_version_credits_must_match() -> None:
-    assert TidalLoader._version_credits_match(
-        "One More Time (Sammy Virji Edit)", "One More Time (Sammy Virji Edit)"
-    )
-    assert not TidalLoader._version_credits_match(
-        "One More Time (Sammy Virji Edit)", "One More Time (Radio Edit)"
-    )
-    assert TidalLoader._version_credits_match("Free Your Mind", "Free Your Mind")
-
-
-def test_tidal_search_queries_strip_ampersand_joiner() -> None:
-    queries = TidalLoader._search_queries("John Summit & LAVINIA", "SHADOWS")
-    # Original query preserved, stripped variant present, primary-artist variant present
-    assert "John Summit & LAVINIA SHADOWS" in queries
-    assert "John Summit LAVINIA SHADOWS" in queries
-    assert "John Summit SHADOWS" in queries
-    # No duplicates
-    assert len(queries) == len(set(queries))
-
-
-def test_tidal_best_match_uses_all_artists(tmp_path: Path) -> None:
-    """Multi-artist track where primary artist.name misses a featured artist."""
-
-    class ArtistObj:
-        def __init__(self, name: str) -> None:
-            self.name = name
-
-    class Track:
-        id = 496627090
-        name = "SHADOWS"
-        artist = ArtistObj("John Summit")
-        artists = [ArtistObj("John Summit"), ArtistObj("LAVINIA")]
-
-    class Session:
-        def search(self, query, models=None, limit=10):  # type: ignore[no-untyped-def]
-            return {"tracks": [Track()]}
-
-    cfg = AppConfig().tidal
-    loader = TidalLoader(cfg, Database(tmp_path / "crate_digger.db"))
-    result = loader._best_match(Session(), "John Summit & LAVINIA", "SHADOWS")
-
-    assert result is not None
-    _, score = result
-    assert score == 100
-
-
-def test_tidal_track_artist_names_falls_back_to_primary(tmp_path: Path) -> None:
-    class ArtistObj:
-        def __init__(self, name: str) -> None:
-            self.name = name
-
-    class Track:
-        artist = ArtistObj("Solo Artist")
-
-    assert TidalLoader._track_artist_names(Track()) == ["Solo Artist"]
-
-
-def test_tidal_search_uses_track_model_class(tmp_path: Path) -> None:
-    class Artist:
-        name = "Search Artist"
-
-    class Track:
-        id = "123"
-        artist = Artist()
-        name = "Search Track"
-
-    class Session:
+def test_chunk_failure_falls_back_only_that_chunk_and_continues(tmp_path: Path) -> None:
+    class FailingMiddleCurator:
         def __init__(self) -> None:
-            self.models = None
+            self.calls = 0
 
-        def search(self, query, models=None, limit=10):  # type: ignore[no-untyped-def]
-            self.models = models
-            return {"tracks": [Track()]}
+        def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
+            self.calls += 1
+            if self.calls == 2:
+                raise RuntimeError("middle chunk failed")
+            return {
+                candidate.candidate_id: CurationDecision(
+                    approved=True,
+                    score=80,
+                    reason="LLM decision",
+                    tags=[],
+                    risk_flags=[],
+                    rank=index,
+                )
+                for index, candidate in enumerate(candidates, start=1)
+            }
 
-    cfg = AppConfig().tidal
-    loader = TidalLoader(cfg, Database(tmp_path / "crate_digger.db"))
-    session = Session()
-
-    result = loader._best_match(session, "Search Artist", "Search Track")
-
-    assert result is not None
-    assert session.models
-    assert session.models[0].__name__ == "Track"
-
-
-def test_tidal_loader_supports_current_session_file_methods(tmp_path: Path) -> None:
-    class Session:
-        def __init__(self) -> None:
-            self.saved_path: Path | None = None
-
-        def load_session_from_file(self, path: Path) -> bool:
-            return path.name == "tidal.json"
-
-        def save_session_to_file(self, path: Path) -> None:
-            self.saved_path = path
-
-    cfg = AppConfig().tidal
-    cfg.session_path = tmp_path / "tidal.json"
-    loader = TidalLoader(cfg, Database(tmp_path / "crate_digger.db"))
-    session = Session()
-
-    assert loader._load_session(session)
-    loader._save_session(session)
-
-    assert session.saved_path == cfg.session_path
-
-
-def test_demand_driven_curation_can_skip_when_report_is_full(tmp_path: Path) -> None:
-    db = Database(tmp_path / "crate_digger.db")
-    db.init()
-    db.candidates.upsert_discovery(
-        Discovery(
-            artist="Full Artist",
-            title="Full Track",
-            source="1001tracklists",
-            source_url="https://example.test/full",
-        )
-    )
-    candidate = db.candidates.unevaluated_candidates(1)[0]
-    db.candidates.save_evaluation(
-        candidate["id"],
-        CurationDecision(
-            approved=True,
-            score=90,
-            reason="Already enough for report.",
-            tags=[],
-            risk_flags=[],
-        ),
-    )
-
-    rows = investigation_rows(db, AppConfig(), limit=1)
-    remaining_slots = max(0, 1 - len(rows))
-
-    assert remaining_slots == 0
-
-
-def test_curation_context_is_deterministic_and_capped(tmp_path: Path) -> None:
-    db = Database(tmp_path / "crate_digger.db")
-    db.init()
-    db.library.upsert_rekordbox_tracks(
-        [
-            RekordboxTrack(
-                artist="Sammy Virji",
-                title="Owned Track",
-                canonical_artist="sammy virji",
-                canonical_title="owned track",
-                canonical_key="sammy virji:owned track",
-                date_added="2026-01-01",
-                play_count=4,
+        def rerank_batch(self, candidates, decisions):  # type: ignore[no-untyped-def]
+            ordered = sorted(
+                decisions, key=lambda candidate_id: (-decisions[candidate_id].score, candidate_id)
             )
-        ]
-    )
-    db.candidates.upsert_discovery(
-        Discovery(
-            artist="Trend Artist",
-            title="Trend Track",
-            source="1001tracklists",
-            source_url="https://example.test/set-a",
-            context={"tracklist_title": "Sammy Virji @ circuitGROUNDS"},
+            return (
+                {candidate_id: rank for rank, candidate_id in enumerate(ordered, 1)},
+                {candidate_id: "Global chunk comparison" for candidate_id in ordered},
+                False,
+            )
+
+    db_path = tmp_path / "chunk-failure.sqlite"
+    config = AppConfig()
+    config.database.path = db_path
+    config.curation.max_candidates_per_run = 2
+    db = Database(db_path)
+    db.init()
+    run_id = db.candidates.start_dig_run()
+    for index in range(5):
+        db.candidates.upsert_discovery(
+            Discovery(
+                artist=f"Chunk Artist {index}",
+                title=f"Chunk Track {index}",
+                source="fixture",
+                source_url=f"https://example.test/chunk-{index}",
+            ),
+            run_id=run_id,
         )
+
+    results = Pipeline(config).curate(
+        run_id=run_id,
+        curator=FailingMiddleCurator(),  # type: ignore[arg-type]
     )
 
-    first = db.reports.curation_context(
-        top_trends=1,
-        top_selectors=1,
-        top_artists=1,
-        top_played_tracks=1,
-        recent_examples=1,
-    )
-    second = db.reports.curation_context(
-        top_trends=1,
-        top_selectors=1,
-        top_artists=1,
-        top_played_tracks=1,
-        recent_examples=1,
-    )
-
-    first_json = json.dumps(first, sort_keys=True, separators=(",", ":"))
-    second_json = json.dumps(second, sort_keys=True, separators=(",", ":"))
-
-    assert first_json == second_json
-    assert len(first["top_trends"]) == 1
-    assert len(first["top_selectors"]) == 1
-    assert len(first["collection_profile"]["top_artists"]) == 1
-    assert len(first["collection_profile"]["top_played_tracks"]) == 1
+    assert len(results) == 5
+    assert [result.decision.fallback for result in results] == [False, False, True, True, False]
+    assert all("middle chunk failed" in result.decision.reason for result in results[2:4])
+    with db.connect() as conn:
+        cohort = conn.execute("SELECT status FROM curation_cohorts").fetchone()
+        attempts = conn.execute(
+            "SELECT status FROM curation_attempts ORDER BY attempt_number"
+        ).fetchall()
+        evaluations = conn.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0]
+    assert cohort["status"] == "fallback"
+    assert [attempt["status"] for attempt in attempts] == ["provider_failed", "fallback"]
+    assert evaluations == 5

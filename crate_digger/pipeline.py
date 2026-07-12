@@ -87,6 +87,97 @@ class Pipeline:
         )
         return len(tracks)
 
+    def create_discovery_plan(
+        self,
+        extract_anchors: int | None = None,
+        extract_backfill: int | None = None,
+        sets_per_anchor: int | None = None,
+        profile: dict[str, int] | None = None,
+        selectors: list[str] | None = None,
+    ) -> dict[str, object]:
+        self.init_db()
+        from crate_digger.taste import (
+            DiscoveryPlanSource,
+            apply_taste_profile,
+            plan_discovery_sources,
+        )
+
+        profile = profile or self.config.taste_profile.model_dump()
+        effects = apply_taste_profile(self.config)
+
+        anchor_limit = (
+            extract_anchors
+            if extract_anchors is not None
+            else self.config.tracklists_1001.max_anchor_artists
+        )
+        backfill_limit = (
+            extract_backfill
+            if extract_backfill is not None
+            else self.config.tracklists_1001.max_anchor_backfill_artists
+        )
+        sets_limit = (
+            sets_per_anchor
+            if sets_per_anchor is not None
+            else self.config.tracklists_1001.max_tracklists_per_search
+        )
+        settings = {
+            "tracklists_1001": self.config.tracklists_1001.model_dump(mode="json"),
+            "playwright": self.config.playwright.model_dump(mode="json"),
+        }
+        settings["tracklists_1001"].update(
+            {
+                "max_anchor_artists": anchor_limit,
+                "max_anchor_backfill_artists": backfill_limit,
+                "max_tracklists_per_search": sets_limit,
+            }
+        )
+
+        if selectors and len(selectors) > 0:
+            blocked = self.db.entities.blocked_names("selector")
+            for sel in selectors:
+                from crate_digger.normalise import canonical_key
+
+                if canonical_key(sel, "")[0] in blocked:
+                    raise ValueError(f"Blocked selector cannot be explicitly requested: {sel}")
+
+            sources = [
+                DiscoveryPlanSource(
+                    name=s,
+                    canonical_name=canonical_key(s, "")[0],
+                    role="selector",
+                    kind="primary",
+                    evidence_kind="explicit",
+                    evidence_state="explicit",
+                    evidence={},
+                    score=100.0,
+                    reason="Explicitly requested",
+                )
+                for s in selectors
+            ]
+            cooled_down = 0
+        else:
+            cooldowns = {
+                "productive": self.config.tracklists_1001.anchor_cooldown_productive_hours,
+                "empty": self.config.tracklists_1001.anchor_cooldown_empty_hours,
+                "error": self.config.tracklists_1001.anchor_cooldown_error_hours,
+                "aborted": self.config.tracklists_1001.anchor_cooldown_error_hours,
+            }
+            candidates, cooled_down = self.db.library.available_anchor_candidates(
+                "1001tracklists",
+                cooldowns,
+                self.config.tracklists_1001.respect_anchor_cooldown,
+            )
+            sources = plan_discovery_sources(
+                candidates,
+                familiarity=profile.get("familiarity", 50),
+                selector_trust=profile.get("selector_trust", 50),
+                primary_limit=anchor_limit,
+                backfill_limit=backfill_limit,
+                min_priority_score=self.config.tracklists_1001.min_anchor_priority,
+            )
+
+        return self.db.plans.create(profile, effects, settings, sources, cooled_down)
+
     def sync_stale_entities(self, limit: int = 20) -> int:
         stale = self.db.entities.stale_entities(limit=limit)
         if not stale:
@@ -120,6 +211,8 @@ class Pipeline:
         sets_per_anchor: int | None = None,
         selectors: list[str] | None = None,
         run_id: int | None = None,
+        plan: dict[str, object] | None = None,
+        persist_anchor_checks: bool = True,
     ) -> tuple[int, object]:
         self.init_db()
         # Use overrides if provided, otherwise fallback to config
@@ -140,7 +233,17 @@ class Pipeline:
         )
 
         cooled_down = 0
-        if selectors and len(selectors) > 0:
+        if plan is not None:
+            anchor_artists = [s["name"] for s in plan["sources"]]
+            cooled_down = plan.get("cooled_down_sources", 0)
+            settings = plan.get("settings", {}).get("tracklists_1001", {})
+            if "max_anchor_artists" in settings:
+                anchor_limit = settings["max_anchor_artists"]
+            if "max_anchor_backfill_artists" in settings:
+                backfill_limit = settings["max_anchor_backfill_artists"]
+            if "max_tracklists_per_search" in settings:
+                sets_limit = settings["max_tracklists_per_search"]
+        elif selectors and len(selectors) > 0:
             anchor_artists = selectors
             # When explicitly requested, bypass cooldowns and backfill logic
         else:
@@ -199,16 +302,30 @@ class Pipeline:
                 "max_tracklists_per_search": sets_limit,
             }
         )
+        playwright_config = self.config.playwright
+
+        if plan is not None:
+            settings = plan.get("settings", {})
+            if "tracklists_1001" in settings:
+                # Re-validate (not model_copy) so JSON-serialized string paths from the
+                # persisted plan coerce back to Path; model_copy skips validation.
+                extractor_config = self.config.tracklists_1001.__class__.model_validate(
+                    {**self.config.tracklists_1001.model_dump(), **settings["tracklists_1001"]}
+                )
+            if "playwright" in settings:
+                playwright_config = self.config.playwright.__class__.model_validate(
+                    {**self.config.playwright.model_dump(), **settings["playwright"]}
+                )
 
         extractor = OneThousandOneTracklistsExtractor(
             extractor_config,
             anchor_artists,
-            self.config.playwright,
+            playwright_config,
             known_source_urls=self.db.discovery_source_urls("1001tracklists"),
         )
         result = extractor.extract_with_stats(progress=progress)
         result.stats.cooled_down_artists = cooled_down
-        if result.stats.artist_checks:
+        if persist_anchor_checks and result.stats.artist_checks:
             self.db.library.save_anchor_search_checks("1001tracklists", result.stats.artist_checks)
         inserted = 0
         owned = self.db.owned_keys()
@@ -274,15 +391,18 @@ class Pipeline:
         curator = curator or self.curator
         if curator is None:
             raise RuntimeError("Curator not injected")
+        chunk_size = self.config.curation.max_candidates_per_run
         if run_id is not None:
             rows = self.db.candidates.unevaluated_run_candidates(run_id)
+            if limit is not None:
+                rows = rows[:limit]
         else:
-            batch_limit = limit or self.config.curation.max_candidates_per_run
+            query_limit = limit if limit is not None else chunk_size
             rows = (
-                self.db.candidates.rejected_candidates(batch_limit)
+                self.db.candidates.rejected_candidates(query_limit)
                 if recurate_rejected
                 else self.db.candidates.unevaluated_candidates(
-                    batch_limit,
+                    query_limit,
                     recent_days=self.config.curation.candidate_recent_days,
                 )
             )
@@ -293,10 +413,17 @@ class Pipeline:
             return results
 
         if progress:
-            progress(0, total, "start", f"Evaluating batch of {total} candidates")
+            batch_count = (total + chunk_size - 1) // chunk_size
+            progress(
+                0,
+                total,
+                "start",
+                f"Evaluating {total} candidates in {batch_count} batch(es) of up to {chunk_size}",
+            )
 
         payloads: list[CandidatePayload] = []
         row_map = {}
+        taste_profile = self.config.taste_profile.model_dump()
         for row in rows:
             row_map[row["id"]] = row
             if self.db.candidates.candidate_has_blocked_role(row["id"]):
@@ -309,110 +436,193 @@ class Pipeline:
             cand_id = row["id"]
             track_fb = self.db.feedback.get_candidate_feedback(cand_id)
 
-            # Producer net feedback
-            # Aggregate across all entities linked as 'primary' or 'remixer'
-            with self.db.connect() as conn:
-                prod_row = conn.execute(
-                    """
-                    SELECT SUM(f.direction) as net 
-                    FROM feedback_events f
-                    JOIN candidate_artists ca ON f.candidate_id = ca.candidate_id
-                    JOIN candidate_artists my_ca ON ca.entity_id = my_ca.entity_id
-                    WHERE my_ca.candidate_id = ?
-                    """,
-                    (cand_id,),
-                ).fetchone()
-
-                prod_manual_row = conn.execute(
-                    """
-                    SELECT SUM(ms.curation_modifier) as net
-                    FROM manual_scores ms
-                    JOIN entities e ON e.canonical_name = ms.canonical_name
-                    JOIN candidate_artists ca ON ca.entity_id = e.id
-                    WHERE ca.candidate_id = ? AND ms.is_selector = 0
-                    """,
-                    (cand_id,),
-                ).fetchone()
-
-                producer_fb = (prod_row["net"] if prod_row and prod_row["net"] else 0) + (
-                    prod_manual_row["net"] if prod_manual_row and prod_manual_row["net"] else 0
-                )
-
-                sel_row = conn.execute(
-                    """
-                    SELECT SUM(f.direction) as net 
-                    FROM feedback_events f
-                    JOIN discoveries d ON f.candidate_id = d.candidate_id
-                    JOIN discovery_selectors ds ON d.id = ds.discovery_id
-                    
-                    JOIN discoveries my_d ON my_d.candidate_id = ?
-                    JOIN discovery_selectors my_ds ON my_d.id = my_ds.discovery_id
-                    WHERE ds.entity_id = my_ds.entity_id
-                    """,
-                    (cand_id,),
-                ).fetchone()
-
-                sel_manual_row = conn.execute(
-                    """
-                    SELECT SUM(ms.curation_modifier) as net
-                    FROM manual_scores ms
-                    JOIN entities e ON e.canonical_name = ms.canonical_name
-                    JOIN discovery_selectors ds ON ds.entity_id = e.id
-                    JOIN discoveries d ON d.id = ds.discovery_id
-                    WHERE d.candidate_id = ? AND ms.is_selector = 1
-                    """,
-                    (cand_id,),
-                ).fetchone()
-
-                selector_fb = (sel_row["net"] if sel_row and sel_row["net"] else 0) + (
-                    sel_manual_row["net"] if sel_manual_row and sel_manual_row["net"] else 0
-                )
+            producer_fb = self.db.feedback.get_candidate_producer_feedback(cand_id)
+            selector_fb = self.db.feedback.get_candidate_selector_feedback(cand_id)
 
             artist_priority = self.db.library.get_artist_priority(row["artist"])
             feedback = {"track": track_fb, "producer": producer_fb, "selector": selector_fb}
             payload = CandidatePayload.from_db_row(row, signal, artist_priority, feedback=feedback)
-            payloads.append(payload.model_copy(update={
-                "scorecard": self.db.candidates.candidate_scorecard(
-                    row["id"], signal, artist_priority, feedback
+            payloads.append(
+                payload.model_copy(
+                    update={
+                        "scorecard": self.db.candidates.candidate_scorecard(
+                            row["id"], signal, artist_priority, feedback, taste_profile
+                        )
+                    }
                 )
-            }))
+            )
 
-        failed = False
+        # Do not create an empty/dangling cohort. A dig that discovers no new eligible
+        # candidates (or whose candidates are all blocked) must not advance cohort state or
+        # leave a "completed" cohort with zero evaluations that would hide the existing queue.
+        if not payloads:
+            if progress:
+                progress(total, total, "empty", "No eligible candidates to curate in this cohort")
+            return results
+
+        if self.config.curation.use_run_context and hasattr(curator, "run_context_json"):
+            curator.run_context_json = self.curation_context_json()
+
+        cohort_id = None
+        attempt_id = None
+        if not dry_run:
+            cohort_id = self.db.candidates.create_curation_cohort(run_id, payloads, len(payloads))
+
+        had_fallback = False
         decisions: dict[int, CurationDecision] = {}
-        chunk_size = self.config.curation.batch_chunk_size
+        provider_errors: list[str] = []
 
-        for i in range(0, len(payloads), chunk_size):
-            chunk = payloads[i : i + chunk_size]
+        provider = self.config.curation.provider
+        model_id = getattr(curator, "model_id", None)
+        if cohort_id is not None:
+            attempt_id = self.db.candidates.start_curation_attempt(cohort_id, provider, model_id)
+
+        chunks = [
+            payloads[index : index + chunk_size] for index in range(0, len(payloads), chunk_size)
+        ]
+        for chunk_index, chunk in enumerate(chunks, start=1):
             try:
-                chunk_decisions = curator.evaluate_batch(chunk)
-                decisions.update(chunk_decisions)
+                chunk_decisions = self._evaluate_chunk_with_validation_retry(
+                    curator,
+                    chunk,
+                    chunk_index,
+                    len(chunks),
+                    progress,
+                    total,
+                    min((chunk_index - 1) * chunk_size, total),
+                )
             except Exception as error:
                 if not self.config.curation.continue_on_error:
+                    if cohort_id is not None and attempt_id is not None:
+                        self.db.candidates.finish_curation_attempt(
+                            cohort_id,
+                            attempt_id,
+                            {},
+                            status="provider_failed",
+                            error=str(error),
+                        )
+                        self.db.candidates.fail_curation_cohort(cohort_id)
                     raise
-                failed = True
-                if self.config.curation.save_error_evaluations:
-                    for payload in chunk:
-                        from crate_digger.curation.bifrost import curation_error_decision
 
-                        decisions[payload.candidate_id] = curation_error_decision(str(error))
+                had_fallback = True
+                fallback_summary = (f"batch {chunk_index}: {error.__class__.__name__}: {error}")[
+                    :240
+                ]
+                provider_errors.append(fallback_summary)
+                if progress:
+                    progress(
+                        min((chunk_index - 1) * chunk_size, total),
+                        total,
+                        "fallback",
+                        "LLM batch validation failed; using deterministic fallback for "
+                        f"this batch only. {fallback_summary}",
+                    )
+                from crate_digger.curation.bifrost import HeuristicCurator
+
+                fallback_curator = HeuristicCurator({}, cause=fallback_summary)
+                try:
+                    chunk_decisions = fallback_curator.evaluate_batch(chunk)
+                    self._validate_cohort_decisions(chunk, chunk_decisions)
+                except Exception as fallback_error:
+                    if cohort_id is not None and attempt_id is not None:
+                        self.db.candidates.finish_curation_attempt(
+                            cohort_id,
+                            attempt_id,
+                            {},
+                            status="invalid",
+                            error=str(fallback_error),
+                        )
+                        self.db.candidates.fail_curation_cohort(cohort_id)
+                    raise RuntimeError(
+                        f"Deterministic curation fallback failed for batch {chunk_index}"
+                    ) from fallback_error
+            decisions.update(chunk_decisions)
+
+        if provider_errors and cohort_id is not None and attempt_id is not None:
+            self.db.candidates.finish_curation_attempt(
+                cohort_id,
+                attempt_id,
+                {},
+                status="provider_failed",
+                error=" | ".join(provider_errors),
+            )
+            attempt_id = self.db.candidates.start_curation_attempt(cohort_id, "fallback", None)
+
+        rerank_repaired = False
+        rerank_error: str | None = None
+        global_rationales: dict[int, str] = {}
+        if len(chunks) > 1 and hasattr(curator, "rerank_batch"):
+            try:
+                global_ranks, global_rationales, rerank_repaired = curator.rerank_batch(
+                    payloads, decisions
+                )
+            except Exception as error:
+                rerank_error = f"{error.__class__.__name__}: {error}"[:240]
+                global_ranks = self._deterministic_global_ranks(decisions)
+                if progress:
+                    progress(
+                        total,
+                        total,
+                        "fallback",
+                        "Global LLM rerank failed; using deterministic cross-batch order. "
+                        + rerank_error,
+                    )
+        elif len(chunks) > 1:
+            global_ranks = self._deterministic_global_ranks(decisions)
+        else:
+            global_ranks = {
+                candidate_id: decision.rank or 1 for candidate_id, decision in decisions.items()
+            }
+
+        final_decisions: dict[int, CurationDecision] = {}
+        for candidate_id, decision in decisions.items():
+            deviations = list(decision.material_deviations)
+            risk_flags = list(decision.risk_flags)
+            if rerank_repaired:
+                deviations.append(
+                    "Final cross-batch ranks were duplicate or non-contiguous and were normalized."
+                )
+            if rerank_error:
+                deviations.append(
+                    "Global LLM rerank failed; deterministic score order was used: " + rerank_error
+                )
+                if "global-rerank-fallback" not in risk_flags:
+                    risk_flags.append("global-rerank-fallback")
+            final_decisions[candidate_id] = decision.model_copy(
+                update={
+                    "rank": global_ranks[candidate_id],
+                    "ordering_rationale": global_rationales.get(
+                        candidate_id, decision.ordering_rationale
+                    ),
+                    "material_deviations": deviations,
+                    "risk_flags": risk_flags,
+                }
+            )
+
+        self._validate_cohort_decisions(payloads, final_decisions)
+
+        if cohort_id is not None and attempt_id is not None:
+            try:
+                self.db.candidates.complete_curation_attempt(
+                    cohort_id,
+                    attempt_id,
+                    final_decisions,
+                    fallback=had_fallback,
+                )
+            except Exception:
+                self.db.candidates.finish_curation_attempt(
+                    cohort_id,
+                    attempt_id,
+                    {},
+                    status="invalid",
+                    error="Failed to persist the complete cohort atomically",
+                )
+                self.db.candidates.fail_curation_cohort(cohort_id)
+                raise
 
         for index, payload in enumerate(payloads, start=1):
             row = row_map[payload.candidate_id]
-            decision = decisions.get(payload.candidate_id)
-
-            if not decision:
-                # Should not happen, but fallback if agent missed one
-                decision = CurationDecision(
-                    approved=False,
-                    score=0,
-                    reason="Curation failed: agent missed this candidate in batch",
-                    tags=["curation-error"],
-                    risk_flags=["provider-error"],
-                )
-                failed = True
-
-            if not dry_run and (not failed or self.config.curation.save_error_evaluations):
-                self.db.candidates.save_evaluation(row["id"], decision)
+            decision = final_decisions[payload.candidate_id]
 
             result = CurationResult(
                 candidate_id=row["id"],
@@ -423,7 +633,13 @@ class Pipeline:
             )
             results.append(result)
             if progress:
-                outcome = "failed" if failed else "approved" if decision.approved else "rejected"
+                outcome = (
+                    "fallback"
+                    if decision.fallback
+                    else "approved"
+                    if decision.approved
+                    else "rejected"
+                )
                 progress(
                     index,
                     total,
@@ -432,6 +648,67 @@ class Pipeline:
                 )
 
         return results
+
+    @staticmethod
+    def _evaluate_chunk_with_validation_retry(
+        curator: object,
+        chunk: list[CandidatePayload],
+        chunk_index: int,
+        chunk_count: int,
+        progress: Callable[[int, int, str, str], None] | None,
+        total: int,
+        processed_before: int,
+    ) -> dict[int, CurationDecision]:
+        try:
+            decisions = curator.evaluate_batch(chunk)
+            Pipeline._validate_cohort_decisions(chunk, decisions)
+            return decisions
+        except ValueError as error:
+            if progress:
+                progress(
+                    processed_before,
+                    total,
+                    "retry",
+                    f"LLM batch {chunk_index}/{chunk_count} returned invalid structured output; "
+                    f"retrying once. {str(error)[:200]}",
+                )
+            decisions = curator.evaluate_batch(chunk)
+            Pipeline._validate_cohort_decisions(chunk, decisions)
+            return decisions
+
+    @staticmethod
+    def _deterministic_global_ranks(
+        decisions: dict[int, CurationDecision],
+    ) -> dict[int, int]:
+        ordered_ids = sorted(
+            decisions,
+            key=lambda candidate_id: (
+                not decisions[candidate_id].approved,
+                -decisions[candidate_id].score,
+                candidate_id,
+            ),
+        )
+        return {candidate_id: rank for rank, candidate_id in enumerate(ordered_ids, start=1)}
+
+    @staticmethod
+    def _validate_cohort_decisions(
+        payloads: list[CandidatePayload], decisions: dict[int, CurationDecision]
+    ) -> None:
+        expected_ids = {payload.candidate_id for payload in payloads}
+        received_ids = set(decisions)
+        if received_ids != expected_ids:
+            raise ValueError(
+                "Invalid closed-cohort decisions: "
+                f"expected IDs {sorted(expected_ids)}, received {sorted(received_ids)}"
+            )
+        ranks = sorted(
+            decision.rank for decision in decisions.values() if decision.rank is not None
+        )
+        expected_ranks = list(range(1, len(payloads) + 1))
+        if len(ranks) != len(payloads) or ranks != expected_ranks:
+            raise ValueError(
+                f"Closed-cohort ranks must be unique and contiguous 1..{len(payloads)}: {ranks}"
+            )
 
     def curation_context(self) -> dict[str, object]:
         self.init_db()

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ThumbsUp, ThumbsDown, ChevronDown, ChevronUp, CheckCircle2, Music } from "lucide-react";
+import { ThumbsUp, ThumbsDown, ChevronDown, ChevronUp, CheckCircle2, Music, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -36,14 +36,26 @@ export interface TrackItem {
   album_art_url?: string;
   previous_decision?: number;
   feedback_created_at?: string;
+  review_state?: "positive" | "negative" | "dismissed" | "auto_expired" | "pending";
   genre?: string;
   sets: number;
   parsed_artists: ParsedEntity[];
   parsed_tracklists: ParsedTracklist[];
   decision?: string | number;
   scorecard?: {
-    track_circulation?: { distinct_sets?: number; distinct_selectors?: number; signal?: string };
+    policy_version?: string;
+    producers?: { name: string; state?: string; score?: number | null; preference?: string; candidate_credit_roles?: string[] }[];
+    producer_affinity?: { score?: number; aggregation?: string };
+    selectors?: { name: string; state?: string; score?: number | null; preference?: string; availability?: { status?: string; reason?: string | null } }[];
+    circulation?: { distinct_sets?: number; distinct_selectors?: number; verified_selectors?: number; band?: string; time_weighted_sets?: number };
+    exposure?: { posture?: string; saturation_penalty?: number; circulation_band?: string };
+    provenance?: { source_families?: string[]; parser_versions?: string[]; verification_statuses?: string[]; availability?: { status?: string; reason?: string | null } };
+    preferences?: { producers?: Record<string, string>; selectors?: Record<string, string> };
+    taste_profile?: { familiarity?: number; selector_trust?: number; exposure?: number; freshness?: number };
   };
+  ordering_rationale?: string;
+  material_deviations?: string[];
+  model_diagnostics?: { model_id?: string | null; prompt_version?: string | null; fallback?: boolean };
 }
 
 interface TrackCardProps {
@@ -130,6 +142,12 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                         Dislike
                      </span>
                   </ToggleGroupItem>
+                  <ToggleGroupItem value="0" aria-label="Dismiss" variant="down" className="h-8 px-2.5 relative group">
+                     <X className="h-4 w-4" />
+                     <span className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-foreground px-2.5 py-1 text-xs font-semibold text-background opacity-0 shadow-md transition-all duration-100 group-hover:opacity-100 group-hover:-translate-y-1">
+                        Dismiss
+                     </span>
+                  </ToggleGroupItem>
                   <ToggleGroupItem value="1" aria-label="Save" variant="save" className="h-8 px-2.5 relative group">
                      <ThumbsUp className="h-4 w-4" />
                      {/* Custom Tooltip */}
@@ -143,6 +161,11 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                  <div className="flex items-center text-[hsl(var(--decision-save))] text-sm font-medium">
                      <CheckCircle2 className="w-5 h-5 mr-1" /> Saved
                  </div>
+              )}
+              {item.review_state && item.review_state !== "pending" && (
+                <span className="text-xs capitalize text-muted-foreground">
+                  {item.review_state.replace("_", " ")}
+                </span>
               )}
             </div>
         </div>
@@ -247,17 +270,15 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
         <CardContent className="p-0 border-t border-border/50 bg-muted/10 rounded-b-lg overflow-hidden">
           <div className="p-4 space-y-6">
             
-            {/* Played By */}
-            {item.scorecard?.track_circulation && (
-              <div>
-                <SectionLabel className="mb-2 block">Track circulation</SectionLabel>
-                <p className="text-sm text-muted-foreground">
-                  {item.scorecard.track_circulation.distinct_sets ?? item.sets} distinct set{(item.scorecard.track_circulation.distinct_sets ?? item.sets) === 1 ? "" : "s"}
-                  {item.scorecard.track_circulation.distinct_selectors ? ` from ${item.scorecard.track_circulation.distinct_selectors} selector${item.scorecard.track_circulation.distinct_selectors === 1 ? "" : "s"}` : ""}
-                  {item.scorecard.track_circulation.signal ? ` (${item.scorecard.track_circulation.signal} circulation)` : ""}.
-                </p>
-              </div>
-            )}
+            <div className="space-y-3 rounded-md bg-background/70 p-4">
+              <SectionLabel className="block">Why this track</SectionLabel>
+              {item.scorecard?.producers && item.scorecard.producers.length > 0 && <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Producer affinity</p><p className="mt-1 text-sm">{item.scorecard.producers.map((producer) => `${producer.name}: ${producer.state ?? "no state"}${producer.score == null ? "" : ` ${Math.round(producer.score)}`}, ${producer.preference ?? "default"}${producer.candidate_credit_roles?.length ? ` (${producer.candidate_credit_roles.join(", ")})` : ""}`).join("; ")}.</p>{item.scorecard.producer_affinity?.aggregation && <p className="mt-1 text-xs text-muted-foreground">{item.scorecard.producer_affinity.aggregation}.</p>}</div>}
+              <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Selector state</p><p className="mt-1 text-sm text-muted-foreground">{item.scorecard?.selectors?.length ? item.scorecard.selectors.map((selector) => `${selector.name}: ${selector.state ?? selector.availability?.status ?? "missing"}${selector.score == null ? "" : ` ${Math.round(selector.score)}`}, ${selector.preference ?? "default"}`).join("; ") : "No normalized selector evidence; no baseline selector score applied."}</p></div>
+              <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Circulation and exposure</p><p className="mt-1 text-sm text-muted-foreground">{item.scorecard?.circulation ? `${item.scorecard.circulation.band ?? "unknown"} circulation across ${item.scorecard.circulation.distinct_sets ?? item.sets} sets and ${item.scorecard.circulation.distinct_selectors ?? uniqueSelectors.length} selectors (${item.scorecard.circulation.verified_selectors ?? 0} verified). ${item.scorecard.exposure?.posture ?? "Balanced"} exposure posture${item.scorecard.exposure?.saturation_penalty == null ? "" : ` with ${Math.round(item.scorecard.exposure.saturation_penalty * 100)}% saturation penalty`}.` : `${item.sets} observed sets; structured circulation was unavailable for this evaluation.`}</p></div>
+              <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Preference effect</p><p className="mt-1 text-sm text-muted-foreground">Producer: {Object.values(item.scorecard?.preferences?.producers ?? {}).join(", ") || "default"}. Selector: {Object.values(item.scorecard?.preferences?.selectors ?? {}).join(", ") || "default"}.</p></div>
+              <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Ordering rationale</p><p className="mt-1 text-sm text-muted-foreground">{item.ordering_rationale || item.reason || "No cohort ordering rationale was recorded."}</p>{item.material_deviations && item.material_deviations.length > 0 && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Material deviations: {item.material_deviations.join("; ")}</p>}</div>
+              <details className="text-xs text-muted-foreground"><summary className="cursor-pointer font-medium">Model and policy diagnostics</summary><div className="mt-2 space-y-1"><p>Policy: {item.scorecard?.policy_version ?? "legacy/unavailable"}; model: {item.model_diagnostics?.model_id ?? "not recorded"}; prompt: {item.model_diagnostics?.prompt_version ?? "not recorded"}; fallback: {item.model_diagnostics?.fallback ? "yes" : "no"}.</p><p>Sources: {item.scorecard?.provenance?.source_families?.join(", ") || "unavailable"}; parser versions: {item.scorecard?.provenance?.parser_versions?.join(", ") || "unavailable"}; verification: {item.scorecard?.provenance?.verification_statuses?.join(", ") || "unavailable"}.</p></div></details>
+            </div>
             <div>
               <SectionLabel className="mb-3 block">Played by</SectionLabel>
               <div className="w-full overflow-x-auto">
@@ -327,16 +348,6 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
               </div>
             </div>
 
-            {/* Rationale */}
-            {item.reason && (
-                <div>
-                    <SectionLabel className="mb-2 block">Rationale</SectionLabel>
-                    <p className="text-sm text-foreground leading-relaxed pl-1" title={item.reason}>
-                        {item.reason}
-                    </p>
-                </div>
-            )}
-            
           </div>
         </CardContent>
       )}

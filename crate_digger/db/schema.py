@@ -1,5 +1,9 @@
 SCHEMA = """
 PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    key TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     command TEXT NOT NULL,
@@ -7,6 +11,35 @@ CREATE TABLE IF NOT EXISTS runs (
     finished_at TEXT,
     status TEXT NOT NULL,
     message TEXT
+);
+CREATE TABLE IF NOT EXISTS discovery_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('ready', 'running', 'completed', 'failed', 'aborted')),
+    profile_json TEXT NOT NULL,
+    effects_json TEXT NOT NULL,
+    settings_json TEXT NOT NULL,
+    cooled_down_sources INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    run_id INTEGER UNIQUE,
+    FOREIGN KEY(run_id) REFERENCES runs(id)
+);
+CREATE TABLE IF NOT EXISTS discovery_plan_sources (
+    plan_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    canonical_name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('producer', 'selector')),
+    kind TEXT NOT NULL CHECK(kind IN ('primary', 'backfill')),
+    evidence_kind TEXT NOT NULL,
+    evidence_state TEXT NOT NULL DEFAULT '',
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    score REAL NOT NULL,
+    reason TEXT NOT NULL,
+    PRIMARY KEY(plan_id, position),
+    FOREIGN KEY(plan_id) REFERENCES discovery_plans(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS library_tracks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -102,6 +135,89 @@ CREATE TABLE IF NOT EXISTS discoveries (
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id),
     UNIQUE(candidate_id, source, source_url, context_hash)
 );
+CREATE TABLE IF NOT EXISTS source_families (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    canonical_name TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS source_sets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_family_id INTEGER NOT NULL,
+    canonical_url TEXT NOT NULL,
+    raw_url TEXT NOT NULL,
+    raw_title TEXT,
+    raw_context_json TEXT NOT NULL,
+    parser_method TEXT NOT NULL,
+    parser_version TEXT NOT NULL,
+    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+    verification_status TEXT NOT NULL CHECK(verification_status IN ('unverified', 'parsed', 'verified', 'rejected')),
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    FOREIGN KEY(source_family_id) REFERENCES source_families(id),
+    UNIQUE(source_family_id, canonical_url)
+);
+CREATE TABLE IF NOT EXISTS candidate_evidence (
+    discovery_id INTEGER PRIMARY KEY,
+    candidate_id INTEGER NOT NULL,
+    source_set_id INTEGER NOT NULL,
+    raw_artist TEXT NOT NULL,
+    raw_title TEXT NOT NULL,
+    raw_context_json TEXT NOT NULL,
+    parser_method TEXT NOT NULL,
+    parser_version TEXT NOT NULL,
+    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+    verification_status TEXT NOT NULL CHECK(verification_status IN ('unverified', 'parsed', 'verified', 'rejected')),
+    observed_at TEXT NOT NULL,
+    FOREIGN KEY(discovery_id) REFERENCES discoveries(id) ON DELETE CASCADE,
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE,
+    FOREIGN KEY(source_set_id) REFERENCES source_sets(id)
+);
+CREATE TABLE IF NOT EXISTS candidate_producer_credits (
+    candidate_id INTEGER NOT NULL,
+    entity_id INTEGER NOT NULL,
+    credit_type TEXT NOT NULL,
+    raw_name TEXT NOT NULL,
+    parser_method TEXT NOT NULL,
+    parser_version TEXT NOT NULL,
+    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+    verification_status TEXT NOT NULL CHECK(verification_status IN ('unverified', 'parsed', 'verified', 'rejected')),
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE,
+    FOREIGN KEY(entity_id) REFERENCES entities(id) ON DELETE CASCADE,
+    UNIQUE(candidate_id, entity_id, credit_type)
+);
+CREATE TABLE IF NOT EXISTS collection_producer_credits (
+    collection_track_key TEXT NOT NULL,
+    entity_id INTEGER NOT NULL,
+    credit_type TEXT NOT NULL,
+    raw_name TEXT NOT NULL,
+    parser_method TEXT NOT NULL,
+    parser_version TEXT NOT NULL,
+    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+    verification_status TEXT NOT NULL CHECK(verification_status IN ('unverified', 'parsed', 'verified', 'rejected')),
+    in_recent_window INTEGER NOT NULL DEFAULT 0,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    FOREIGN KEY(entity_id) REFERENCES entities(id) ON DELETE CASCADE,
+    UNIQUE(collection_track_key, entity_id, credit_type)
+);
+CREATE TABLE IF NOT EXISTS source_selectors (
+    source_set_id INTEGER NOT NULL,
+    entity_id INTEGER NOT NULL,
+    raw_name TEXT NOT NULL,
+    parser_method TEXT NOT NULL,
+    parser_version TEXT NOT NULL,
+    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+    verification_status TEXT NOT NULL CHECK(verification_status IN ('unverified', 'parsed', 'verified', 'rejected')),
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    FOREIGN KEY(source_set_id) REFERENCES source_sets(id) ON DELETE CASCADE,
+    FOREIGN KEY(entity_id) REFERENCES entities(id) ON DELETE CASCADE,
+    UNIQUE(source_set_id, entity_id)
+);
 CREATE TABLE IF NOT EXISTS run_candidates (
     run_id INTEGER NOT NULL,
     candidate_id INTEGER NOT NULL,
@@ -120,6 +236,86 @@ CREATE TABLE IF NOT EXISTS evaluations (
     scorecard_json TEXT NOT NULL DEFAULT '{}',
     prompt_version TEXT,
     model_id TEXT,
+    cohort_id INTEGER,
+    attempt_id INTEGER,
+    cohort_rank INTEGER,
+    ordering_rationale TEXT NOT NULL DEFAULT '',
+    material_deviations_json TEXT NOT NULL DEFAULT '[]',
+    fallback INTEGER NOT NULL DEFAULT 0,
+    evaluated_at TEXT NOT NULL,
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id)
+);
+CREATE TABLE IF NOT EXISTS curation_cohorts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER,
+    contract_version TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('open', 'completed', 'fallback', 'failed')),
+    max_size INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    completed_at TEXT,
+    FOREIGN KEY(run_id) REFERENCES runs(id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_curation_cohorts_one_per_run
+ON curation_cohorts(run_id) WHERE run_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS curation_cohort_members (
+    cohort_id INTEGER NOT NULL,
+    candidate_id INTEGER NOT NULL,
+    input_position INTEGER NOT NULL,
+    scorecard_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY(cohort_id, candidate_id),
+    UNIQUE(cohort_id, input_position),
+    FOREIGN KEY(cohort_id) REFERENCES curation_cohorts(id),
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id)
+);
+CREATE TABLE IF NOT EXISTS curation_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cohort_id INTEGER NOT NULL,
+    attempt_number INTEGER NOT NULL,
+    provider TEXT NOT NULL,
+    model_id TEXT,
+    status TEXT NOT NULL CHECK(status IN ('started', 'completed', 'invalid', 'provider_failed', 'fallback')),
+    fallback INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    response_json TEXT,
+    created_at TEXT NOT NULL,
+    completed_at TEXT,
+    UNIQUE(cohort_id, attempt_number),
+    FOREIGN KEY(cohort_id) REFERENCES curation_cohorts(id)
+);
+CREATE TABLE IF NOT EXISTS curation_rank_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cohort_id INTEGER NOT NULL,
+    attempt_id INTEGER NOT NULL,
+    candidate_id INTEGER NOT NULL,
+    rank INTEGER NOT NULL,
+    score INTEGER NOT NULL,
+    ordering_rationale TEXT NOT NULL,
+    material_deviations_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(cohort_id, attempt_id, candidate_id),
+    UNIQUE(cohort_id, attempt_id, rank),
+    FOREIGN KEY(cohort_id) REFERENCES curation_cohorts(id),
+    FOREIGN KEY(attempt_id) REFERENCES curation_attempts(id),
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id)
+);
+CREATE TABLE IF NOT EXISTS evaluation_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_id INTEGER NOT NULL,
+    cohort_id INTEGER,
+    attempt_id INTEGER,
+    approved INTEGER NOT NULL,
+    score INTEGER NOT NULL,
+    rank INTEGER,
+    reason TEXT NOT NULL,
+    tags_json TEXT NOT NULL,
+    risk_flags_json TEXT NOT NULL,
+    scorecard_json TEXT NOT NULL,
+    prompt_version TEXT,
+    model_id TEXT,
+    ordering_rationale TEXT NOT NULL,
+    material_deviations_json TEXT NOT NULL,
+    fallback INTEGER NOT NULL,
     evaluated_at TEXT NOT NULL,
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id)
 );
@@ -137,6 +333,10 @@ CREATE TABLE IF NOT EXISTS entity_roles (
     source TEXT NOT NULL CHECK(source IN ('observed', 'manual')),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    lifecycle_status TEXT NOT NULL DEFAULT 'active' CHECK(lifecycle_status IN ('active', 'inactive')),
+    first_seen_at TEXT,
+    last_seen_at TEXT,
+    deactivated_at TEXT,
     PRIMARY KEY (entity_id, role),
     FOREIGN KEY(entity_id) REFERENCES entities(id) ON DELETE CASCADE
 );
@@ -145,6 +345,19 @@ CREATE TABLE IF NOT EXISTS entity_role_overrides (
     role TEXT NOT NULL CHECK(role IN ('producer', 'selector')),
     preference TEXT NOT NULL CHECK(preference IN ('block', 'less', 'more', 'favorite')),
     updated_at TEXT NOT NULL,
+    PRIMARY KEY (entity_id, role),
+    FOREIGN KEY(entity_id) REFERENCES entities(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS entity_role_evidence (
+    entity_id INTEGER NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('producer', 'selector')),
+    projection_version TEXT NOT NULL,
+    state TEXT NOT NULL,
+    score REAL NOT NULL,
+    in_recent_window INTEGER NOT NULL DEFAULT 0,
+    anchor_eligible INTEGER NOT NULL DEFAULT 0,
+    evidence_json TEXT NOT NULL,
+    projected_at TEXT NOT NULL,
     PRIMARY KEY (entity_id, role),
     FOREIGN KEY(entity_id) REFERENCES entities(id) ON DELETE CASCADE
 );
@@ -169,6 +382,7 @@ CREATE TABLE IF NOT EXISTS tidal_matches (
     tidal_artist TEXT NOT NULL,
     tidal_title TEXT NOT NULL,
     tidal_url TEXT,
+    album_art_url TEXT,
     match_score INTEGER NOT NULL,
     matched_at TEXT NOT NULL,
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id)
@@ -218,6 +432,32 @@ CREATE TABLE IF NOT EXISTS feedback_events (
     created_at TEXT NOT NULL,
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS candidate_review_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    candidate_id INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN (
+        'positive', 'negative', 'dismissed', 'auto_expired', 'pending'
+    )),
+    source TEXT NOT NULL DEFAULT 'user',
+    created_at TEXT NOT NULL,
+    legacy_feedback_event_id INTEGER UNIQUE,
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_candidate_review_events_candidate
+ON candidate_review_events(candidate_id, id DESC);
+CREATE TABLE IF NOT EXISTS candidate_reviews (
+    candidate_id INTEGER PRIMARY KEY,
+    state TEXT NOT NULL CHECK(state IN (
+        'positive', 'negative', 'dismissed', 'auto_expired', 'pending'
+    )),
+    source TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    event_id INTEGER NOT NULL UNIQUE,
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE,
+    FOREIGN KEY(event_id) REFERENCES candidate_review_events(id)
+);
+CREATE INDEX IF NOT EXISTS idx_candidate_reviews_state_updated
+ON candidate_reviews(state, updated_at DESC);
 CREATE TABLE IF NOT EXISTS selector_scores (
     canonical_selector TEXT PRIMARY KEY,
     display_selector TEXT NOT NULL,

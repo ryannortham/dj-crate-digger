@@ -1,6 +1,5 @@
 from typing import Any
 
-from crate_digger.config import AppConfig
 from crate_digger.events import WorkflowObserver
 from crate_digger.html_reporter import generate_report
 from crate_digger.pipeline import Pipeline
@@ -13,7 +12,6 @@ class DigOptions:
         self.skip_extract = kwargs.get("skip_extract", False)
         self.skip_curate = kwargs.get("skip_curate", False)
         self.curate_limit = kwargs.get("curate_limit")
-        self.candidate_preview = kwargs.get("candidate_preview", 20)
         self.report_limit = kwargs.get("report_limit")
         self.extract_anchors = kwargs.get("extract_anchors", 10)
         self.extract_backfill = kwargs.get("extract_backfill", 5)
@@ -23,20 +21,79 @@ class DigOptions:
         self.force_tidal = kwargs.get("force_tidal", False)
         self.no_html = kwargs.get("no_html", False)
         self.selectors = kwargs.get("selectors", [])
+        self.plan_id = kwargs.get("plan_id")
 
 
 class WorkflowRunner:
-    def __init__(self, config: AppConfig, pipeline: Pipeline, observer: WorkflowObserver):
-        self.config = config
+    def __init__(self, pipeline: Pipeline, observer: WorkflowObserver):
+        self.config = pipeline.config
         self.pipeline = pipeline
         self.db = pipeline.db
         self.observer = observer
 
     def run_dig(self, options: DigOptions) -> dict[str, Any]:
+        if options.dry_run:
+            with self.db.ephemeral_copy() as dry_run_db:
+                original_db = self.pipeline.db
+                original_loader_db = self.pipeline.loader.db if self.pipeline.loader else None
+                original_enricher_db = self.pipeline.enricher.db
+                self.pipeline.db = dry_run_db
+                if self.pipeline.loader:
+                    self.pipeline.loader.db = dry_run_db
+                self.pipeline.enricher.db = dry_run_db
+                self.db = dry_run_db
+                try:
+                    return self._run_dig_with_status(options)
+                finally:
+                    self.pipeline.db = original_db
+                    if self.pipeline.loader and original_loader_db:
+                        self.pipeline.loader.db = original_loader_db
+                    self.pipeline.enricher.db = original_enricher_db
+                    self.db = original_db
+        return self._run_dig_with_status(options)
+
+    def _run_dig_with_status(self, options: DigOptions) -> dict[str, Any]:
+        plan = self.db.plans.get(options.plan_id) if options.plan_id is not None else None
+        if options.plan_id is not None and plan is None:
+            raise ValueError("Discovery plan not found")
+        run_id = (
+            self.db.plans.start_run(options.plan_id)
+            if options.plan_id is not None
+            else self.db.candidates.start_dig_run()
+        )
+        try:
+            summary = (
+                self._run_dig(options, run_id, plan)
+                if plan is not None
+                else self._run_dig(options, run_id)
+            )
+        except KeyboardInterrupt:
+            self._finish_run(options.plan_id, run_id, "aborted", "Interrupted by user")
+            raise
+        except Exception as error:
+            self._finish_run(options.plan_id, run_id, "failed", str(error))
+            raise
+        self._finish_run(options.plan_id, run_id, "completed")
+        return summary
+
+    def _finish_run(self, plan_id: int | None, run_id: int, status: str, message: str = "") -> None:
+        if plan_id is not None:
+            self.db.plans.finish_run(plan_id, run_id, status, message)
+        else:
+            self.db.candidates.finish_dig_run(run_id, status, message)
+
+    def _run_dig(
+        self,
+        options: DigOptions,
+        run_id: int,
+        plan: dict[str, object] | None = None,
+    ) -> dict[str, Any]:
         summary: dict[str, Any] = {}
+        pending_anchor_checks: list[dict[str, object]] = []
         cfg = self.config
-        run_id = self.db.candidates.start_dig_run()
         summary["run_id"] = run_id
+        if options.plan_id is not None:
+            summary["plan_id"] = options.plan_id
 
         # 1. Scanning library
         self.observer.on_section_start(1, "Scanning library")
@@ -75,19 +132,26 @@ class WorkflowRunner:
                 sets_per_anchor=options.sets_per_anchor,
                 selectors=options.selectors,
                 run_id=run_id,
+                plan=plan,
+                persist_anchor_checks=False,
             )
             summary["extracted"] = extracted
+            pending_anchor_checks = list(extract_stats.artist_checks or [])
             self.observer.on_extract_summary(extracted, extract_stats)
 
         # 4. Pruning unknown IDs
         self.observer.on_section_start(4, "Pruning unknown IDs")
         self.db.init()
-        pruned = self.db.candidates.prune_unknown_candidates()
+        pruned = 0 if options.dry_run else self.db.candidates.prune_unknown_candidates()
         summary["pruned_unknowns"] = pruned
         self.observer.on_success(f"Pruned {pruned} unknown candidates")
 
-        pruned_stale = self.db.candidates.prune_stale_candidates(
-            threshold_days=cfg.reports.queue_auto_dismiss_days,
+        pruned_stale = (
+            0
+            if options.dry_run
+            else self.db.candidates.prune_stale_candidates(
+                threshold_days=cfg.reports.queue_auto_dismiss_days,
+            )
         )
         if pruned_stale > 0:
             summary["pruned_stale"] = pruned_stale
@@ -104,7 +168,8 @@ class WorkflowRunner:
                 FROM run_candidates rc
                 JOIN discoveries d ON d.candidate_id = rc.candidate_id
                 WHERE rc.run_id = ?
-                """, (run_id,)
+                """,
+                (run_id,),
             ).fetchone()
         source_rows = [
             {"metric": "new_sets", "value": row["sets"] if row else 0},
@@ -139,7 +204,7 @@ class WorkflowRunner:
 
         # 7. Enriching Metadata
         self.observer.on_section_start(7, "Enriching Metadata")
-        if cfg.discogs.enabled and cfg.discogs.user_token:
+        if not options.dry_run and cfg.discogs.enabled and cfg.discogs.user_token:
             enriched = self.pipeline.enrich_genres(progress=self.observer.on_enrich_progress)
             summary["enriched"] = enriched
             self.observer.on_success(f"Enriched genres for {enriched} tracks")
@@ -161,6 +226,7 @@ class WorkflowRunner:
                     raise RuntimeError("Loader not injected")
                 tidal_matches = self.pipeline.loader.lookup_candidates(
                     candidate_ids,
+                    dry_run=options.dry_run,
                     progress=self.observer.on_tidal_lookup_progress,
                     force=options.force_tidal,
                 )
@@ -178,7 +244,7 @@ class WorkflowRunner:
         self.observer.on_section_start(8, "Saving reports")
         summary["report_tracks"] = len(inv_rows)
         investigation_snapshot = None
-        if options.no_save_reports:
+        if options.no_save_reports or options.dry_run:
             self.observer.on_success("Skipped report snapshots")
             investigation_snapshot = {
                 "id": None,
@@ -213,10 +279,14 @@ class WorkflowRunner:
         self.observer.on_section_start(9, "Tracks to investigate")
         if investigation_snapshot:
             self.observer.on_report_snapshot(investigation_snapshot)
-            if not options.no_html:
+            if not options.no_html and not options.dry_run:
                 report_path = generate_report(inv_rows, db=self.db)
                 self.observer.on_success(f"Generated HTML report: {report_path}")
                 summary["report_path"] = str(report_path)
 
-        self.db.candidates.finish_dig_run(run_id, "completed")
+        # Cooldowns become durable only after the complete workflow succeeds. Empty
+        # extraction runs intentionally remain retryable.
+        if summary.get("extracted", 0) and pending_anchor_checks:
+            self.db.library.save_anchor_search_checks("1001tracklists", pending_anchor_checks)
+
         return summary

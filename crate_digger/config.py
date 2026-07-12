@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class LibraryConfig(BaseModel):
+class ConfigModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LibraryConfig(ConfigModel):
     music_path: Path = Field(default_factory=lambda: Path.home() / "Music" / "Collection")
     rekordbox_ignored_artists: list[str] = Field(
         default_factory=lambda: ["Loopmasters", "rekordbox"]
@@ -18,7 +22,7 @@ class LibraryConfig(BaseModel):
     preserved_duos: list[str] = Field(default_factory=list)
 
 
-class RekordboxConfig(BaseModel):
+class RekordboxConfig(ConfigModel):
     source: str = "master_db"
     master_db_path: Path = Field(
         default_factory=lambda: Path.home() / "Library" / "Pioneer" / "rekordbox" / "master.db"
@@ -39,14 +43,16 @@ class RekordboxConfig(BaseModel):
         return self
 
 
-class DatabaseConfig(BaseModel):
+class DatabaseConfig(ConfigModel):
     path: Path = Path("./.local/crate_digger.db")
 
 
-class LLMProviderConfig(BaseModel):
+class LLMProviderConfig(ConfigModel):
     base_url: str
     model: str
     api_key_env: str
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+    max_output_tokens: int = Field(default=8192, ge=1024, le=65536)
 
 
 class BifrostConfig(LLMProviderConfig):
@@ -57,13 +63,14 @@ class BifrostConfig(LLMProviderConfig):
 
 class GoogleAIConfig(LLMProviderConfig):
     base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
-    model: str = "gemini-1.5-pro"
+    model: str = "gemini-3.5-flash"
     api_key_env: str = "GEMINI_API_KEY"
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = "low"
+    max_output_tokens: int = 32768
 
 
-class Tracklists1001Config(BaseModel):
+class Tracklists1001Config(ConfigModel):
     enabled: bool = False
-    mode: str = "playwright"
     max_anchor_artists: int = 25
     max_anchor_backfill_artists: int = 5
     max_tracklists_per_search: int = 1
@@ -91,34 +98,18 @@ class Tracklists1001Config(BaseModel):
     )
 
 
-class PlaywrightConfig(BaseModel):
-    browser: str = "chromium"
+class PlaywrightConfig(ConfigModel):
+    browser: Literal["chromium", "firefox", "webkit"] = "chromium"
     headless: bool = True
     slow_mo_ms: int = 0
 
 
-class FallbackWeightsConfig(BaseModel):
-    sets: float = 30.0
-    selectors: float = 30.0
-    discovery: float = 10.0
-    affinity: float = 30.0
-
-
-class RuleEngineConfig(BaseModel):
-    producer_weight: float = 50.0
-    selector_weight: float = 50.0
-    overexposed_threshold: int = 5
-    nudge_step_points: float = 5.0
-
-
-class CurationConfig(BaseModel):
-    provider: str = "rules_llm"
-    max_candidates_per_run: int = 100
-    batch_chunk_size: int = 20
+class CurationConfig(ConfigModel):
+    provider: Literal["bifrost", "google_ai"] = "google_ai"
+    max_candidates_per_run: int = Field(default=50, ge=1, le=100)
     fuzzy_threshold: int = 92
     use_run_context: bool = True
     continue_on_error: bool = True
-    save_error_evaluations: bool = True
     context_top_trends: int = 30
     context_top_selectors: int = 25
     context_top_artists: int = 50
@@ -127,17 +118,14 @@ class CurationConfig(BaseModel):
     discovery_recent_days: int = 120
     candidate_recent_days: int = 90
     examples_recent_days: int = 180
-    rules: RuleEngineConfig = Field(default_factory=RuleEngineConfig)
-    fallback_weights: FallbackWeightsConfig = Field(default_factory=FallbackWeightsConfig)
 
 
-class ReportsConfig(BaseModel):
-    queue_gravity_base: float = 1.8
+class ReportsConfig(ConfigModel):
     queue_auto_dismiss_days: int = 90
     investigation_limit: int = 50
 
 
-class TasteProfileConfig(BaseModel):
+class TasteProfileConfig(ConfigModel):
     """Human-facing controls used to shape future discovery runs."""
 
     familiarity: int = Field(default=50, ge=0, le=100)
@@ -146,7 +134,7 @@ class TasteProfileConfig(BaseModel):
     freshness: int = Field(default=50, ge=0, le=100)
 
 
-class PriorityWeightsConfig(BaseModel):
+class PriorityWeightsConfig(ConfigModel):
     track_count: float = 55.0
     play_count: float = 25.0
     rating: float = 10.0
@@ -154,24 +142,29 @@ class PriorityWeightsConfig(BaseModel):
     recency: float = 0.0
 
 
-class PriorityCapsConfig(BaseModel):
+class PriorityCapsConfig(ConfigModel):
     track_count: int = 10
     play_count: int = 20
     rated_tracks: int = 3
 
 
-class PriorityConfig(BaseModel):
+class PriorityConfig(ConfigModel):
     recent_track_window: int = 100
     weights: PriorityWeightsConfig = Field(default_factory=PriorityWeightsConfig)
     caps: PriorityCapsConfig = Field(default_factory=PriorityCapsConfig)
 
 
-class DiscogsConfig(BaseModel):
-    user_token: str = ""
+class DiscogsConfig(ConfigModel):
     enabled: bool = False
+    token_env: str = "DISCOGS_USER_TOKEN"
+
+    @property
+    def user_token(self) -> str:
+        """Read the Discogs token without storing it in configuration."""
+        return os.environ.get(self.token_env, "")
 
 
-class TidalConfig(BaseModel):
+class TidalConfig(ConfigModel):
     playlist_name: str = "Crate Digger Review"
     playlist_max_tracks: int = 50
     playlist_retention_days: int = 14
@@ -182,7 +175,7 @@ class TidalConfig(BaseModel):
     tidal_search_cooldown_days: int = 1
 
 
-class AppConfig(BaseModel):
+class AppConfig(ConfigModel):
     library: LibraryConfig = Field(default_factory=LibraryConfig)
     rekordbox: RekordboxConfig = Field(default_factory=RekordboxConfig)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
@@ -199,6 +192,7 @@ class AppConfig(BaseModel):
 
 
 def load_config(path: Path | None = None) -> AppConfig:
+    """Load and validate file configuration without applying runtime policy."""
     if path:
         config_path = path
     elif os.environ.get("CRATE_DIGGER_CONFIG"):
@@ -214,8 +208,30 @@ def load_config(path: Path | None = None) -> AppConfig:
             raw: dict[str, Any] = yaml.safe_load(handle) or {}
         config = AppConfig.model_validate(raw)
 
-    from crate_digger.normalise import set_preserved_duos
-
-    set_preserved_duos(config.library.preserved_duos)
-
     return config
+
+
+def build_effective_config(
+    path: Path | None = None,
+    overrides: dict[str, Any] | None = None,
+) -> AppConfig:
+    """Build the single validated configuration snapshot for one operation."""
+    from crate_digger.normalise import set_preserved_duos
+    from crate_digger.taste import apply_taste_profile
+
+    config = load_config(path)
+    apply_taste_profile(config)
+    if overrides:
+        raw = config.model_dump()
+        _merge_config(raw, overrides)
+        config = AppConfig.model_validate(raw)
+    set_preserved_duos(config.library.preserved_duos)
+    return config
+
+
+def _merge_config(target: dict[str, Any], overrides: dict[str, Any]) -> None:
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _merge_config(target[key], value)
+        else:
+            target[key] = value

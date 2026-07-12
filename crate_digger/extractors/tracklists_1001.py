@@ -86,9 +86,6 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
     def extract_with_stats(
         self, progress: Callable[[str, dict[str, object]], None] | None = None
     ) -> ExtractionResult:
-        if self.config.mode != "playwright":
-            raise ValueError("Only Playwright mode is supported for live 1001tracklists access")
-
         discoveries: list[Discovery] = []
         stats = ExtractionStats(artist_checks=[])
         if not self.anchor_artists:
@@ -610,6 +607,9 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                         "cue": cue,
                         "genres": genres,
                     },
+                    parser_method="1001tracklists-html",
+                    parser_version="1",
+                    confidence=0.95,
                 )
             )
         return discoveries

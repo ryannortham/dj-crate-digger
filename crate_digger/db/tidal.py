@@ -103,21 +103,86 @@ class TidalRepository(BaseRepository):
                 INSERT INTO playlist_entries (
                     candidate_id, tidal_track_id, playlist_id, added_at
                 ) VALUES (?, ?, ?, ?)
+                ON CONFLICT(candidate_id, playlist_id) WHERE removed_at IS NULL DO NOTHING
                 """,
                 (candidate_id, tidal_track_id, playlist_id, datetime.now(UTC).isoformat()),
             )
 
-    def approved_unsynced(self) -> list[sqlite3.Row]:
+    def saved_playlist_candidates(self, limit: int, retention_days: int) -> list[sqlite3.Row]:
         with self.connect() as conn:
             return list(
                 conn.execute(
                     """
-                    SELECT c.*, e.score, e.reason
+                    SELECT c.*, e.score, e.reason, e.cohort_rank, r.updated_at AS reviewed_at,
+                           tm.tidal_track_id, tm.tidal_artist, tm.tidal_title,
+                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score
                     FROM candidate_tracks c
                     JOIN evaluations e ON e.candidate_id = c.id
-                    LEFT JOIN playlist_entries p ON p.candidate_id = c.id AND p.removed_at IS NULL
-                    WHERE e.approved = 1 AND p.id IS NULL AND LOWER(TRIM(c.title)) != 'id'
-                    ORDER BY e.score DESC, c.updated_at DESC
-                    """
+                    JOIN candidate_reviews r ON r.candidate_id = c.id AND r.state = 'positive'
+                    LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
+                    WHERE e.approved = 1 AND LOWER(TRIM(c.title)) != 'id'
+                      AND r.updated_at >= ?
+                      AND (
+                          e.cohort_id = (SELECT MAX(id) FROM curation_cohorts WHERE status IN ('completed', 'fallback'))
+                          OR (NOT EXISTS (SELECT 1 FROM curation_cohorts WHERE status IN ('completed', 'fallback'))
+                              AND e.cohort_id IS NULL)
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM entity_role_overrides ero
+                          WHERE ero.preference = 'block' AND (
+                              (ero.role = 'producer' AND EXISTS (
+                                  SELECT 1 FROM candidate_producer_credits cpc
+                                  WHERE cpc.candidate_id = c.id AND cpc.entity_id = ero.entity_id
+                              )) OR
+                              (ero.role = 'selector' AND EXISTS (
+                                  SELECT 1 FROM candidate_evidence ce
+                                  JOIN source_selectors ss ON ss.source_set_id = ce.source_set_id
+                                  WHERE ce.candidate_id = c.id AND ss.entity_id = ero.entity_id
+                              ))
+                          )
+                      )
+                    ORDER BY CASE WHEN e.cohort_rank IS NULL THEN 1 ELSE 0 END,
+                             e.cohort_rank, e.score DESC, e.evaluated_at ASC, c.canonical_key
+                    LIMIT ?
+                    """,
+                    ((datetime.now(UTC) - timedelta(days=retention_days)).isoformat(), limit),
                 )
+            )
+
+    def approved_unsynced(self) -> list[sqlite3.Row]:
+        return [
+            row
+            for row in self.saved_playlist_candidates(10_000, 100 * 365)
+            if not self.active_playlist_entry(int(row["id"]))
+        ]
+
+    def active_playlist_entry(self, candidate_id: int) -> sqlite3.Row | None:
+        with self.connect() as conn:
+            return conn.execute(
+                """
+                SELECT * FROM playlist_entries
+                WHERE candidate_id = ? AND removed_at IS NULL
+                ORDER BY id DESC LIMIT 1
+                """,
+                (candidate_id,),
+            ).fetchone()
+
+    def active_playlist_entries(self, playlist_id: str) -> list[sqlite3.Row]:
+        with self.connect() as conn:
+            return list(
+                conn.execute(
+                    """
+                    SELECT * FROM playlist_entries
+                    WHERE playlist_id = ? AND removed_at IS NULL
+                    ORDER BY added_at, id
+                    """,
+                    (playlist_id,),
+                )
+            )
+
+    def mark_playlist_entry_removed(self, entry_id: int) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE playlist_entries SET removed_at = ? WHERE id = ? AND removed_at IS NULL",
+                (datetime.now(UTC).isoformat(), entry_id),
             )

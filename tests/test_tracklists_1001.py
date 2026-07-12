@@ -260,7 +260,6 @@ def test_extractor_search_limit_implementation() -> None:
     config = Tracklists1001Config(
         max_anchor_artists=max_anchor,
         max_anchor_backfill_artists=max_backfill,
-        mode="playwright",
     )
 
     artists = [f"Artist {i}" for i in range(5)]

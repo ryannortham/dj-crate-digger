@@ -8,7 +8,7 @@ from typing import Any
 
 import typer
 
-from crate_digger.config import load_config
+from crate_digger.config import AppConfig, build_effective_config
 from crate_digger.curation.bifrost import DryRunCurator, OpenAICurator
 from crate_digger.db import Database
 from crate_digger.events import WorkflowObserver
@@ -24,7 +24,6 @@ from crate_digger.presentation import (
     print_line,
 )
 from crate_digger.reporting import candidate_report_rows, investigation_rows, report_caption
-from crate_digger.taste import apply_taste_profile
 from crate_digger.workflow import DigOptions, WorkflowRunner
 
 # Suppress DeprecationWarning from tidalapi
@@ -46,33 +45,26 @@ ContextOutputFormat = typer.Option(
 )
 
 
-def _pipeline(config_path: Path | None, dry_run: bool = False) -> Pipeline:
-    config = load_config(config_path)
-    apply_taste_profile(config)
+def _pipeline(config: AppConfig, dry_run: bool = False) -> Pipeline:
+    """Build runtime collaborators from one effective configuration object."""
     db = Database(config.database.path)
     loader = TidalLoader(config.tidal, db)
-
     if dry_run:
-        curator = DryRunCurator()
-    else:
-        provider_config = (
-            config.google_ai if config.curation.provider == "google_ai" else config.bifrost
-        )
-        p = Pipeline(config, loader=loader)
-        run_context_json = p.curation_context_json() if config.curation.use_run_context else None
-        curator = OpenAICurator(
-            provider_config, rule_config=config.curation.rules, run_context_json=run_context_json
-        )
-        p.curator = curator
-        return p
+        return Pipeline(config, loader=loader, curator=DryRunCurator())
 
-    return Pipeline(config, loader=loader, curator=curator)
+    provider_config = (
+        config.google_ai if config.curation.provider == "google_ai" else config.bifrost
+    )
+    pipeline = Pipeline(config, loader=loader)
+    run_context_json = pipeline.curation_context_json() if config.curation.use_run_context else None
+    pipeline.curator = OpenAICurator(provider_config, run_context_json=run_context_json)
+    return pipeline
 
 
 @app.command("init-db")
 def init_db(config: Path | None = None) -> None:
     """Create or migrate the local SQLite database used by the app."""
-    pipeline = _pipeline(config)
+    pipeline = _pipeline(build_effective_config(config))
     pipeline.init_db()
     typer.echo("Initialised database")
 
@@ -80,7 +72,7 @@ def init_db(config: Path | None = None) -> None:
 @app.command("scan-library")
 def scan_library_cmd(config: Path | None = None) -> None:
     """Scan the configured music folder and upsert owned tracks into the local database."""
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     if not cfg.library.music_path.exists():
         typer.echo(f"Music path does not exist: {cfg.library.music_path}")
         raise typer.Exit(code=1)
@@ -90,8 +82,8 @@ def scan_library_cmd(config: Path | None = None) -> None:
 
 @app.command("import-rekordbox")
 def import_rekordbox(config: Path | None = None) -> None:
-    """Import Rekordbox tracks and rebuild artist-priority scores from the configured source."""
-    cfg = load_config(config)
+    """Import Rekordbox tracks and rebuild collection and role evidence."""
+    cfg = build_effective_config(config)
     if cfg.rekordbox.source == "master_db" and not cfg.rekordbox.master_db_path.exists():
         typer.echo(f"rekordbox master DB does not exist: {cfg.rekordbox.master_db_path}")
         raise typer.Exit(code=1)
@@ -105,7 +97,7 @@ def import_rekordbox(config: Path | None = None) -> None:
 @app.command("rekordbox-locate")
 def rekordbox_locate(config: Path | None = None, output_format: str = OutputFormat) -> None:
     """Show the configured Rekordbox paths and whether each source file currently exists."""
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     master_status = _path_status("master_db", cfg.rekordbox.master_db_path)
     copy_status = _path_status("local_copy", cfg.rekordbox.local_copy_path)
     xml_status = _path_status("xml", cfg.rekordbox.xml_path)
@@ -184,26 +176,25 @@ def extract(
     """
     if source != "1001tracklists":
         raise typer.BadParameter("Only 1001tracklists is implemented")
-    cfg = load_config(config)
-    cfg.playwright.headless = False
-    if anchors is not None:
-        cfg.tracklists_1001.max_anchor_artists = anchors
-    if anchor_backfill is not None:
-        cfg.tracklists_1001.max_anchor_backfill_artists = anchor_backfill
-    if min_anchor_priority is not None:
-        cfg.tracklists_1001.min_anchor_priority = min_anchor_priority
-    if sets_per_anchor is not None:
-        cfg.tracklists_1001.max_tracklists_per_search = sets_per_anchor
-    if max_age_days is not None:
-        cfg.tracklists_1001.max_tracklist_age_days = max_age_days
-    if skip_undated:
-        cfg.tracklists_1001.skip_undated_tracklists = True
-    if include_known:
-        cfg.tracklists_1001.skip_known_tracklists = False
-    if ignore_anchor_cooldown:
-        cfg.tracklists_1001.respect_anchor_cooldown = False
-    if no_captcha_pause:
-        cfg.tracklists_1001.pause_for_captcha = False
+    tracklist_overrides = {
+        key: value
+        for key, value in {
+            "max_anchor_artists": anchors,
+            "max_anchor_backfill_artists": anchor_backfill,
+            "min_anchor_priority": min_anchor_priority,
+            "max_tracklists_per_search": sets_per_anchor,
+            "max_tracklist_age_days": max_age_days,
+            "skip_undated_tracklists": True if skip_undated else None,
+            "skip_known_tracklists": False if include_known else None,
+            "respect_anchor_cooldown": False if ignore_anchor_cooldown else None,
+            "pause_for_captcha": False if no_captcha_pause else None,
+        }.items()
+        if value is not None
+    }
+    cfg = build_effective_config(
+        config,
+        {"playwright": {"headless": False}, "tracklists_1001": tracklist_overrides},
+    )
     pipeline = Pipeline(cfg)
     count, stats = pipeline.extract_1001tracklists_with_stats(progress=_extract_progress)
     _emit_extract_summary(count, stats)
@@ -212,7 +203,9 @@ def extract(
 @app.command("extract-fixture")
 def extract_fixture(fixture: Path, config: Path | None = None) -> None:
     """Parse a saved 1001tracklists HTML fixture and insert discoveries into the local database."""
-    count = _pipeline(config).extract_fixture(str(fixture), source_url=f"fixture://{fixture.name}")
+    count = _pipeline(build_effective_config(config)).extract_fixture(
+        str(fixture), source_url=f"fixture://{fixture.name}"
+    )
     typer.echo(f"Inserted {count} fixture discoveries")
 
 
@@ -234,17 +227,17 @@ def curate(
         help="Disable the shared stable run context that is normally sent before each candidate.",
     ),
 ) -> None:
-    """Evaluate pending candidates with Bifrost or the dry-run curator.
+    """Evaluate pending candidates with the configured provider or the dry-run curator.
 
     Examples:
       crate-digger curate --dry-run
       crate-digger curate --limit 25
       crate-digger curate --limit 10 --no-run-context
     """
-    cfg = load_config(config)
-    if no_run_context:
-        cfg.curation.use_run_context = False
-    results = Pipeline(cfg).curate(
+    cfg = build_effective_config(
+        config, {"curation": {"use_run_context": False}} if no_run_context else None
+    )
+    results = _pipeline(cfg, dry_run=dry_run).curate(
         dry_run=dry_run,
         limit=limit,
         progress=None if quiet else _curation_progress,
@@ -277,10 +270,10 @@ def recurate(
     """Re-run curation on rejected candidates after prompt or policy changes."""
     if not rejected:
         raise typer.BadParameter("Only --rejected re-curation is currently supported")
-    cfg = load_config(config)
-    if no_run_context:
-        cfg.curation.use_run_context = False
-    results = Pipeline(cfg).curate(
+    cfg = build_effective_config(
+        config, {"curation": {"use_run_context": False}} if no_run_context else None
+    )
+    results = _pipeline(cfg, dry_run=dry_run).curate(
         dry_run=dry_run,
         limit=limit,
         recurate_rejected=True,
@@ -347,11 +340,7 @@ def dig(
     ),
     curate_limit: int | None = typer.Option(
         None,
-        help="Cap how many candidates can be curated after extraction and previewing.",
-    ),
-    candidate_preview: int = typer.Option(
-        20,
-        help="Show this many pending candidates in the preview table before curation.",
+        help="Cap how many candidates can be curated after extraction.",
     ),
     report_limit: int | None = typer.Option(
         None,
@@ -389,11 +378,6 @@ def dig(
             "final investigation report."
         ),
     ),
-    debug_tidal_lookup: bool = typer.Option(
-        False,
-        "--debug-tidal-lookup",
-        help="Show per-track Tidal lookup progress, misses, and failures.",
-    ),
     force_tidal: bool = typer.Option(
         False,
         "--force-tidal",
@@ -426,28 +410,39 @@ def dig(
       crate-digger dig --skip-extract --skip-curate --dry-run
       crate-digger dig --extract-anchors 10 --extract-backfill 5
     """
-    cfg = load_config(config)
-    cfg.playwright.headless = False
-    cfg.tracklists_1001.max_anchor_artists = extract_anchors
-    cfg.tracklists_1001.max_anchor_backfill_artists = extract_backfill
-    cfg.tracklists_1001.max_tracklists_per_search = sets_per_anchor
-    if no_run_context:
-        cfg.curation.use_run_context = False
-    if no_captcha_pause:
-        cfg.tracklists_1001.pause_for_captcha = False
-    if ignore_anchor_cooldown:
-        cfg.tracklists_1001.respect_anchor_cooldown = False
-
-    pipeline = _pipeline(config, dry_run)
+    cfg = build_effective_config(
+        config,
+        {
+            "playwright": {"headless": False},
+            "tracklists_1001": {
+                "max_anchor_artists": extract_anchors,
+                "max_anchor_backfill_artists": extract_backfill,
+                "max_tracklists_per_search": sets_per_anchor,
+                "pause_for_captcha": not no_captcha_pause,
+                "respect_anchor_cooldown": not ignore_anchor_cooldown,
+            },
+            "curation": {"use_run_context": not no_run_context},
+        },
+    )
+    pipeline = _pipeline(cfg, dry_run)
     observer = CliWorkflowObserver()
-    runner = WorkflowRunner(cfg, pipeline, observer)
+    runner = WorkflowRunner(pipeline, observer)
+    plan_id = None
+    if not dry_run:
+        plan_id = int(
+            pipeline.create_discovery_plan(
+                extract_anchors,
+                extract_backfill,
+                sets_per_anchor,
+            )["id"]
+        )
 
     options = DigOptions(
+        plan_id=plan_id,
         dry_run=dry_run,
         skip_extract=skip_extract,
         skip_curate=skip_curate,
         curate_limit=curate_limit,
-        candidate_preview=candidate_preview,
         report_limit=report_limit,
         extract_anchors=extract_anchors,
         extract_backfill=extract_backfill,
@@ -478,7 +473,7 @@ def dig(
 @app.command("tidal-auth")
 def tidal_auth(config: Path | None = None) -> None:
     """Authenticate with Tidal and save a reusable local session file."""
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     TidalLoader(cfg.tidal, Database(cfg.database.path)).authenticate()
     typer.echo("Saved Tidal session")
 
@@ -489,7 +484,7 @@ def sync_entities(
     limit: int = typer.Option(0, help="Number of entities to sync (0 for all)."),
 ) -> None:
     """Sync artist/selector metadata (URLs, photos) from Tidal."""
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     pipeline = Pipeline(cfg)
     synced = pipeline.sync_stale_entities(limit=limit)
     typer.echo(f"Synced {synced} entities.")
@@ -498,7 +493,7 @@ def sync_entities(
 @app.command("sync-tidal")
 def sync_tidal(config: Path | None = None, dry_run: bool = False) -> None:
     """Sync approved tracks into the configured Tidal review playlist."""
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     count = TidalLoader(cfg.tidal, Database(cfg.database.path)).sync(dry_run=dry_run)
     typer.echo(f"Tidal sync processed {count} tracks")
 
@@ -526,7 +521,7 @@ def lookup_tidal(
       crate-digger lookup-tidal --limit 20
       crate-digger lookup-tidal --dry-run --debug
     """
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     db = Database(cfg.database.path)
     db.init()
     rows = investigation_rows(db, cfg, limit, details=True)
@@ -543,32 +538,40 @@ def lookup_tidal(
 @app.command("run")
 def run(config: Path | None = None, dry_run: bool = False) -> None:
     """Run the compact pipeline entrypoint: scan, import, optional extract, then curate."""
-    summary = _pipeline(config).run(dry_run=dry_run)
+    cfg = build_effective_config(config)
+    summary = _pipeline(cfg, dry_run=dry_run).run(dry_run=dry_run)
     typer.echo(json.dumps(summary, indent=2))
 
 
 @app.command("demo")
 def demo(config: Path | None = None) -> None:
     """Seed a tiny local demo dataset and run dry curation."""
-    summary = _pipeline(config).demo()
+    summary = _pipeline(build_effective_config(config), dry_run=True).demo()
     typer.echo(json.dumps(summary, indent=2))
 
 
 @app.command("status")
 def status(config: Path | None = None) -> None:
     """Print current database counts without scanning, extracting, or curating anything."""
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     db = Database(cfg.database.path)
-    db.init()
     typer.echo(f"Database: {cfg.database.path}")
     typer.echo("Status only reports current state; it does not scan, extract or curate.")
     typer.echo(json.dumps(db.status(), indent=2))
 
 
+@app.command("diagnostics")
+def diagnostics(config: Path | None = None) -> None:
+    """Print a detailed read-only baseline of migration-sensitive state."""
+    cfg = build_effective_config(config)
+    snapshot = Database(cfg.database.path).diagnostics.snapshot()
+    typer.echo(json.dumps(snapshot, indent=2))
+
+
 @app.command("prune-unknowns")
 def prune_unknowns(config: Path | None = None) -> None:
     """Remove candidate tracks whose title is still an unknown ID placeholder."""
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     db = Database(cfg.database.path)
     db.init()
     count = db.candidates.prune_unknown_candidates()
@@ -588,8 +591,8 @@ def context_preview(
     """Preview the stable curation context that can be sent before each candidate evaluation."""
     from crate_digger.curation.prompts import SYSTEM_PROMPT
 
-    cfg = load_config(config)
-    pipeline = _pipeline(config)
+    cfg = build_effective_config(config)
+    pipeline = _pipeline(cfg)
     context = pipeline.curation_context()
     if save:
         db = Database(cfg.database.path)
@@ -615,19 +618,18 @@ def context_preview(
         typer.echo(SYSTEM_PROMPT)
 
         emit_section(2, "Candidate Payload Structure")
-        typer.echo("For every individual track in the batch, the agent receives:")
-        typer.echo(" - candidate_id, artist, title")
-        typer.echo(" - set_count")
-        typer.echo(" - selectors (list of DJs who played it)")
-        typer.echo(" - tracklist_titles (names of the sets)")
-        typer.echo(" - matched_remixers (if any remixer exists in your library)")
-        typer.echo(" - artist_priority_score (0-100)\n")
+        typer.echo("The agent receives one bounded closed cohort with full candidate context:")
+        typer.echo(" - candidate_id, artist, title, genres, and recent_contexts")
+        typer.echo(" - normalized selectors, sets, tracklists, and matched remixers")
+        typer.echo(" - producer/selector/track feedback and baseline score inputs")
+        typer.echo(" - typed scorecard: eligibility, role evidence, circulation/exposure")
+        typer.echo(" - scorecard provenance, preferences, and Taste profile\n")
 
         db = Database(cfg.database.path)
         db.init()
         # Fetch a full batch to show what is actually sent to the agent
         candidate_rows = db.candidates.unevaluated_candidates(
-            cfg.curation.batch_chunk_size, recent_days=cfg.curation.candidate_recent_days
+            cfg.curation.max_candidates_per_run, recent_days=cfg.curation.candidate_recent_days
         )
         if candidate_rows:
             from crate_digger.models import CandidatePayload
@@ -637,12 +639,25 @@ def context_preview(
                 signal = db.candidates.candidate_signal(
                     row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
                 )
-                payload = CandidatePayload.from_db_row(
-                    row,
-                    signal,
-                    db.library.get_artist_priority(row["artist"]),
+                artist_priority = db.library.get_artist_priority(row["artist"])
+                feedback = {
+                    "track": db.feedback.get_candidate_feedback(row["id"]),
+                    "producer": 0,
+                    "selector": 0,
+                }
+                payload = CandidatePayload.from_db_row(row, signal, artist_priority, feedback)
+                payload = payload.model_copy(
+                    update={
+                        "scorecard": db.candidates.candidate_scorecard(
+                            row["id"],
+                            signal,
+                            artist_priority,
+                            feedback,
+                            taste_profile=cfg.taste_profile.model_dump(),
+                        )
+                    }
                 )
-                payloads.append(payload.__dict__)
+                payloads.append(payload.model_dump(mode="json"))
 
             typer.echo(f"Full Batch Candidate Payload (Size: {len(payloads)}):")
             emit_pretty_json(payloads)
@@ -652,7 +667,10 @@ def context_preview(
 
     rows = [
         {"section": "source_summary", "items": len(context["source_summary"])},
-        {"section": "top_selectors", "items": len(context["top_selectors"])},
+        {
+            "section": "selector_coverage_diagnostics",
+            "items": len(context["selector_coverage_diagnostics"]["rows"]),
+        },
         {"section": "top_trends", "items": len(context["top_trends"])},
         {
             "section": "top_artists",
@@ -677,7 +695,7 @@ def context_preview(
 @app.command("reports")
 def reports(config: Path | None = None, limit: int = 50, output_format: str = OutputFormat) -> None:
     """List saved report snapshots that can be reopened later with report-view."""
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     db = Database(cfg.database.path)
     db.init()
     rows = [
@@ -706,7 +724,7 @@ def report_view(
     ),
 ) -> None:
     """Open a saved report snapshot by ID."""
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     db = Database(cfg.database.path)
     db.init()
     snapshot = db.reports.report_snapshot(report_id)
@@ -876,7 +894,7 @@ def anchor_checks(
     ),
 ) -> None:
     """Show recent per-artist anchor search outcomes and cooldown history."""
-    db = Database(load_config(config).database.path)
+    db = Database(build_effective_config(config).database.path)
     db.init()
     emit_rows(
         db.library.anchor_search_check_rows(source, limit), output_format, title="Anchor Checks"
@@ -920,7 +938,7 @@ def _candidate_report(
     details: bool,
     save: bool,
 ) -> None:
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     db = Database(cfg.database.path)
     db.init()
     rows = candidate_report_rows(db, cfg, status, limit, output_format, details)
@@ -953,7 +971,7 @@ def rebuild_entities(config: Path | None = None) -> None:
     from crate_digger.normalise import ARTIST_SPLIT_RE, safe_split_artists
     from crate_digger.track_utils import extract_title_credits, selector_from_tracklist_title
 
-    app_config = load_config(config)
+    app_config = build_effective_config(config)
     db = Database(app_config.database.path)
     db.init()
 
@@ -1015,7 +1033,7 @@ def rebuild_entities(config: Path | None = None) -> None:
 @app.command("reset-user-feedback")
 def reset_user_feedback(config: Path | None = None) -> None:
     """Clear all user-provided feedback while keeping auto-dismiss events."""
-    cfg = load_config(config)
+    cfg = build_effective_config(config)
     db = Database(cfg.database.path)
     db.init()
 

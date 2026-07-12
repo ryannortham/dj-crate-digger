@@ -3,6 +3,7 @@ from crate_digger.taste import (
     AnchorCandidate,
     apply_taste_profile,
     exploration_slots,
+    exposure_posture,
     nearest_taste_stop,
     plan_anchors,
     profile_effects,
@@ -18,7 +19,7 @@ def test_taste_profile_effects_are_bounded() -> None:
     assert effects == {
         "min_anchor_priority": 18.0,
         "max_tracklist_age_days": 30,
-        "overexposed_threshold": 3,
+        "exposure_posture": exposure_posture(100),
     }
 
 
@@ -30,6 +31,20 @@ def test_taste_profile_uses_five_explicit_stops() -> None:
         75,
         100,
     ]
+
+
+def test_exposure_postures_are_five_monotonic_levels() -> None:
+    postures = [exposure_posture(value) for value in (0, 25, 50, 75, 100)]
+
+    assert [posture["posture"] for posture in postures] == [
+        "permissive",
+        "open",
+        "balanced",
+        "selective",
+        "strict",
+    ]
+    assert [posture["posture_level"] for posture in postures] == list(range(5))
+    assert [posture["saturation_penalty"] for posture in postures] == [0, 0.25, 0.5, 0.75, 1]
     assert [exploration_slots(10, value) for value in (0, 25, 50, 75, 100)] == [
         5,
         3,
@@ -75,14 +90,15 @@ def test_apply_taste_profile_changes_next_dig_configuration() -> None:
 
     assert config.tracklists_1001.min_anchor_priority == 18.0
     assert config.tracklists_1001.max_tracklist_age_days == 30
-    assert config.curation.rules.overexposed_threshold == 3
 
 
 def test_selector_trust_reserves_exploration_without_reversing_proven_order() -> None:
     candidates = [
         AnchorCandidate("Proven High", "proven-high", "selector", 80, True),
         AnchorCandidate("Proven Low", "proven-low", "selector", 40, True),
-        AnchorCandidate("Unknown Recent", "unknown-recent", "selector", 0, True, "2026-07-10", True),
+        AnchorCandidate(
+            "Unknown Recent", "unknown-recent", "selector", 0, True, "2026-07-10", True
+        ),
     ]
 
     low_trust = plan_anchors(candidates, familiarity=50, selector_trust=0, limit=4)

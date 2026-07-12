@@ -32,6 +32,34 @@ def test_manual_entity_can_be_added_to_one_role(tmp_path) -> None:  # type: igno
     assert [row["name"] for row in db.entities.list("selector")] == ["New Selector"]
     assert db.entities.list("producer") == []
     assert entity["roles"] == ["selector"]
+    assert entity["role_lifecycle"][0]["lifecycle_status"] == "active"
+
+
+def test_entity_role_lifecycle_is_visible_and_reactivates_on_observation(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    db = Database(tmp_path / "crate_digger.db")
+    db.init()
+    entity = db.entities.create("Lifecycle Selector", ["selector"])
+    entity_id = int(entity["id"])
+
+    db.entities.set_role_lifecycle(entity_id, "selector", "inactive")
+    inactive = db.entities.get(entity_id)
+    assert inactive is not None
+    assert inactive["role_lifecycle"][0]["lifecycle_status"] == "inactive"
+    assert inactive["role_lifecycle"][0]["deactivated_at"] is not None
+
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="Lifecycle Producer",
+            title="Lifecycle Track",
+            source="test",
+            source_url="https://example.test/lifecycle",
+            context={"tracklist_title": "Lifecycle Selector @ Club"},
+        )
+    )
+    active = db.entities.get(entity_id)
+    assert active is not None
+    assert active["role_lifecycle"][0]["lifecycle_status"] == "active"
+    assert active["role_lifecycle"][0]["deactivated_at"] is None
 
 
 def test_role_quality_uses_tracks_adopted_after_discovery(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -60,7 +88,7 @@ def test_role_quality_uses_tracks_adopted_after_discovery(tmp_path) -> None:  # 
             )
         ]
     )
-    assert db.entities.list("producer")[0]["quality"] == "In your collection"
+    assert db.entities.list("producer")[0]["quality"] == "Promising"
     assert db.entities.list("producer")[0]["adoption_count"] == 0
 
     db.library.upsert_rekordbox_tracks(
@@ -79,7 +107,7 @@ def test_role_quality_uses_tracks_adopted_after_discovery(tmp_path) -> None:  # 
 
     producer = db.entities.list("producer")[0]
     selector = db.entities.list("selector")[0]
-    assert producer["quality"] == "In your collection"
+    assert producer["quality"] == "Promising"
     assert producer["adoption_count"] == 1
     assert selector["quality"] == "Promising"
     assert selector["adoption_count"] == 1
@@ -117,8 +145,8 @@ def test_selector_engagement_uses_only_adopted_discoveries(tmp_path) -> None:  #
 
     # Plays are capped at 10 and ratings count separately at 5 points each.
     assert selector["engagement"] == 20
-    assert selector["quality"] == "Strong match"
-    assert "played or rated" in str(selector["explanation"])
+    assert selector["quality"] == "Promising"
+    assert "attributable successful tracks" in str(selector["explanation"])
 
 
 def test_still_learning_selectors_use_recent_observation_not_alphabetical_order(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -141,11 +169,11 @@ def test_still_learning_selectors_use_recent_observation_not_alphabetical_order(
 
     selectors = db.entities.list("selector")
 
-    assert [selector["name"] for selector in selectors] == ["Zulu Selector", "Alpha Selector"]
-    assert all(selector["quality"] == "Still learning" for selector in selectors)
+    assert [selector["name"] for selector in selectors] == ["Alpha Selector", "Zulu Selector"]
+    assert all(selector["quality"] == "Uncalibrated" for selector in selectors)
 
 
-def test_directly_played_selector_is_ranked_without_discovery_adoption(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_direct_producer_name_match_is_selector_diagnostic_only(tmp_path) -> None:  # type: ignore[no-untyped-def]
     db = Database(tmp_path / "crate_digger.db")
     db.init()
     db.library.upsert_rekordbox_tracks(
@@ -173,6 +201,11 @@ def test_directly_played_selector_is_ranked_without_discovery_adoption(tmp_path)
     selector = db.entities.list("selector")[0]
     anchors = db.library.anchor_candidates()
 
-    assert selector["quality"] == "In your collection"
-    assert "played or rated" in str(selector["explanation"])
-    assert any(anchor.name == "Played Selector" for anchor in anchors)
+    assert selector["quality"] == "Uncalibrated"
+    diagnostic = selector["evidence"]["direct_collection_name_match"]
+    assert diagnostic["tracks"] == 1
+    assert diagnostic["diagnostic_only"] is True
+    assert diagnostic["qualifies_trust"] is False
+    assert all(
+        anchor.name != "Played Selector" or anchor.entity_type != "selector" for anchor in anchors
+    )

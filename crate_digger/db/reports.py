@@ -226,6 +226,13 @@ class ReportsRepository(BaseRepository):
             if cand_rows:
                 recent_vetoes.append(f"{cand_rows[0]['artist']} - {cand_rows[0]['title']}")
 
+        reviewed = self.db.candidates.reviewed_candidates(max(recent_examples * 4, 20))
+        review_cutoff = _cutoff_iso(examples_recent_days)
+        if review_cutoff:
+            reviewed = [row for row in reviewed if str(row["feedback_created_at"]) >= review_cutoff]
+        positive_reviews = [row for row in reviewed if row["review_state"] == "positive"]
+        negative_reviews = [row for row in reviewed if row["review_state"] == "negative"]
+
         return {
             "source_summary": self.source_summary(recent_days=discovery_recent_days),
             "windowing": {
@@ -235,27 +242,19 @@ class ReportsRepository(BaseRepository):
             },
             "recent_obsessions": recent_obsessions,
             "recent_vetoes": recent_vetoes,
-            "top_selectors": self.top_selector_rows(
-                top_selectors, recent_days=discovery_recent_days
-            ),
+            "selector_coverage_diagnostics": {
+                "quality_signal": False,
+                "description": "Observed source coverage only; never selector trust or preference.",
+                "rows": self.top_selector_rows(top_selectors, recent_days=discovery_recent_days),
+            },
             "top_trends": trend_rows,
             "collection_profile": {
                 "top_artists": self.db.library.top_affinity_artist_rows(top_artists),
                 "top_played_tracks": self.db.library.top_played_track_rows(top_played_tracks),
             },
             "recent_examples": {
-                "approved": [
-                    self._example_row(row)
-                    for row in self.db.candidates.candidate_report_rows(
-                        "approved", recent_examples, recent_days=examples_recent_days
-                    )
-                ],
-                "rejected": [
-                    self._example_row(row)
-                    for row in self.db.candidates.candidate_report_rows(
-                        "rejected", recent_examples, recent_days=examples_recent_days
-                    )
-                ],
+                "approved": [self._example_row(row) for row in positive_reviews[:recent_examples]],
+                "rejected": [self._example_row(row) for row in negative_reviews[:recent_examples]],
             },
             "guidance": {
                 "stable_prefix": True,

@@ -29,6 +29,8 @@ def test_dig_help_explains_workflow_and_examples() -> None:
     assert "--skip-extract" in output
     assert "leave pending candidates unevaluated" in output
     assert "crate-digger dig --skip-extract --skip-curate --dry-run" in output
+    assert "--candidate-preview" not in output
+    assert "--debug-tidal-lookup" not in output
 
 
 def test_extract_help_explains_anchor_controls() -> None:
@@ -47,7 +49,9 @@ def test_curate_help_explains_pending_candidates_and_run_context() -> None:
     output = _normalise(result.output)
 
     assert result.exit_code == 0
-    assert "Evaluate pending candidates with Bifrost or the dry-run curator." in output
+    assert (
+        "Evaluate pending candidates with the configured provider or the dry-run curator." in output
+    )
     assert "Maximum pending candidates" in output
     assert "--no-run-context" in output
 

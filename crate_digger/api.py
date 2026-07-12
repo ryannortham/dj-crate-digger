@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import re
 import threading
 from collections import deque
@@ -10,7 +11,7 @@ from urllib.parse import quote
 import yaml
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sse_starlette.sse import EventSourceResponse
 
 from crate_digger.api_models import (
@@ -29,14 +30,14 @@ from crate_digger.api_models import (
     TidalLookupProgressEvent,
 )
 from crate_digger.cli import _pipeline
-from crate_digger.config import load_config
+from crate_digger.config import AppConfig, build_effective_config
 from crate_digger.db import Database
 from crate_digger.events import WorkflowObserver
 from crate_digger.extractors.tracklists_1001 import TracklistsBlockedError
 from crate_digger.loaders.tidal import TidalLoader
 from crate_digger.normalise import ARTIST_SPLIT_RE, safe_split_artists
 from crate_digger.reporting import investigation_rows, reviewed_rows
-from crate_digger.taste import plan_anchors, profile_effects, rank_entries
+from crate_digger.taste import profile_effects
 from crate_digger.track_utils import extract_title_credits
 from crate_digger.workflow import DigOptions, WorkflowRunner
 
@@ -52,20 +53,7 @@ app.add_middleware(
 
 
 class DigRequest(BaseModel):
-    dry_run: bool = False
-    skip_extract: bool = False
-    skip_curate: bool = False
-    curate_limit: int | None = None
-    candidate_preview: int = 20
-    report_limit: int | None = None
-    extract_anchors: int = 10
-    extract_backfill: int = 5
-    sets_per_anchor: int = 1
-    no_save_reports: bool = False
-    skip_tidal_lookup: bool = False
-    force_tidal: bool = False
-    no_html: bool = True  # We probably don't need HTML generation for the API by default
-    selectors: list[str] = []
+    plan_id: int
 
 
 class TasteProfileRequest(BaseModel):
@@ -73,6 +61,18 @@ class TasteProfileRequest(BaseModel):
     selector_trust: int = 50
     exposure: int = 50
     freshness: int = 50
+
+
+class ReviewRequest(BaseModel):
+    state: Literal["positive", "negative", "dismissed", "auto_expired", "pending"]
+
+
+class DiscoveryPlanRequest(BaseModel):
+    profile: TasteProfileRequest | None = None
+    extract_anchors: int = 10
+    extract_backfill: int = 5
+    sets_per_anchor: int = 1
+    selectors: list[str] = []
 
 
 class EntityCreateRequest(BaseModel):
@@ -356,7 +356,7 @@ async def get_queue(
     selectors: list[str] = Query(default=[]),
     genres: list[str] = Query(default=[]),
 ):
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
 
@@ -385,7 +385,7 @@ async def get_queue(
 
 @app.get("/api/v1/metadata/selectors")
 async def get_selectors_metadata():
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
     with db.connect() as conn:
@@ -403,7 +403,7 @@ async def get_selectors_metadata():
 
 @app.get("/api/v1/metadata/genres")
 async def get_genres_metadata():
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
     with db.connect() as conn:
@@ -421,7 +421,7 @@ async def get_genres_metadata():
 
 @app.get("/api/v1/metadata/artists")
 async def get_artists_metadata():
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
     with db.connect() as conn:
@@ -437,55 +437,36 @@ async def get_artists_metadata():
 
 
 @app.get("/api/v1/entities")
-async def get_entities(role: Literal["producer", "selector"] | None = None, query: str = ""):
-    config = load_config()
+async def get_entities(
+    role: Literal["producer", "selector"],
+    query: str = "",
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    state: list[Literal["uncalibrated", "promising", "proven", "trusted"]] = Query(default=[]),
+    preference: list[Literal["default", "block", "less", "more", "favorite"]] = Query(default=[]),
+    lifecycle: Literal["active", "inactive", "all"] = "active",
+    anchor_eligible: bool | None = None,
+    in_recent_window: bool | None = None,
+):
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
-    if role:
-        return {"entities": db.entities.list(role, query=query)}
-    with db.connect() as conn:
-        rows = conn.execute("""
-            WITH producer_feedback AS (
-                SELECT ca.entity_id, SUM(f.direction) as net
-                FROM feedback_events f
-                JOIN candidate_artists ca ON f.candidate_id = ca.candidate_id
-                GROUP BY ca.entity_id
-            ),
-            selector_feedback AS (
-                SELECT ds.entity_id, SUM(f.direction) as net
-                FROM feedback_events f
-                JOIN discoveries d ON f.candidate_id = d.candidate_id
-                JOIN discovery_selectors ds ON d.id = ds.discovery_id
-                GROUP BY ds.entity_id
-            )
-            SELECT e.id, e.name, 
-                   COALESCE(pf.net, 0) as producer_feedback, 
-                   COALESCE(sf.net, 0) as selector_feedback,
-                   COALESCE(pf.net, 0) + COALESCE(sf.net, 0) as net_feedback
-            FROM entities e
-            LEFT JOIN producer_feedback pf ON e.id = pf.entity_id
-            LEFT JOIN selector_feedback sf ON e.id = sf.entity_id
-            ORDER BY net_feedback DESC, e.id DESC
-            LIMIT 100
-        """).fetchall()
-
-    # Format role depending on where feedback came from
-    results = []
-    for r in rows:
-        d = dict(r)
-        roles = []
-        if d["producer_feedback"] != 0:
-            roles.append("Producer")
-        if d["selector_feedback"] != 0:
-            roles.append("Selector")
-        d["role"] = " & ".join(roles) if roles else "Unknown"
-        results.append(d)
-    return results
+    return db.entities.page(
+        role,
+        query=query,
+        limit=limit,
+        offset=offset,
+        states=list(state),
+        preferences=list(preference),
+        lifecycle=lifecycle,
+        anchor_eligible=anchor_eligible,
+        in_recent_window=in_recent_window,
+    )
 
 
 @app.post("/api/v1/entities")
 async def create_entity(request: EntityCreateRequest):
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
     try:
@@ -496,7 +477,7 @@ async def create_entity(request: EntityCreateRequest):
 
 @app.get("/api/v1/entities/{entity_id}")
 async def get_entity(entity_id: int):
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
     entity = db.entities.get(entity_id)
@@ -509,7 +490,7 @@ async def get_entity(entity_id: int):
 async def set_entity_preference(
     entity_id: int, role: Literal["producer", "selector"], request: RolePreferenceRequest
 ):
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
     try:
@@ -521,7 +502,7 @@ async def set_entity_preference(
 
 @app.delete("/api/v1/entities/{entity_id}/roles/{role}/preference")
 async def clear_entity_preference(entity_id: int, role: Literal["producer", "selector"]):
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
     try:
@@ -533,7 +514,7 @@ async def clear_entity_preference(entity_id: int, role: Literal["producer", "sel
 
 @app.post("/api/v1/entities/{entity_id}/metadata/tidal")
 async def refresh_entity_metadata(entity_id: int):
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
     entity = db.entities.get(entity_id)
@@ -549,13 +530,13 @@ async def refresh_entity_metadata(entity_id: int):
 
 @app.get("/api/v1/config")
 async def read_config():
-    config = load_config()
+    config = build_effective_config()
     return config.model_dump()
 
 
 @app.put("/api/v1/config")
 async def update_config(payload: dict[str, Any]):
-    config_path = Path("config.yaml")
+    config_path = Path(os.environ.get("CRATE_DIGGER_CONFIG", "config.yaml"))
     # Load existing config to keep structure where possible
     existing = {}
     if config_path.exists():
@@ -568,6 +549,11 @@ async def update_config(payload: dict[str, Any]):
     for k, v in payload.items():
         existing[k] = v
 
+    try:
+        AppConfig.model_validate(existing)
+    except ValidationError as error:
+        raise HTTPException(status_code=422, detail=error.errors()) from error
+
     with config_path.open("w", encoding="utf-8") as f:
         yaml.safe_dump(existing, f, sort_keys=False, default_flow_style=False)
 
@@ -576,7 +562,7 @@ async def update_config(payload: dict[str, Any]):
 
 @app.post("/api/v1/candidates/{candidate_id}/feedback")
 async def add_feedback(candidate_id: int, request: dict[str, Any]):
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     direction = request.get("direction", 1)
     if direction not in (1, 0, -1):
@@ -588,15 +574,45 @@ async def add_feedback(candidate_id: int, request: dict[str, Any]):
 
 @app.delete("/api/v1/candidates/{candidate_id}/feedback")
 async def remove_feedback(candidate_id: int):
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
     db.feedback.clear_feedback(candidate_id)
     return {"status": "ok", "candidate_id": candidate_id}
 
 
+@app.put("/api/v1/candidates/{candidate_id}/review")
+async def put_review(candidate_id: int, request: ReviewRequest):
+    config = build_effective_config()
+    db = Database(config.database.path)
+    db.init()
+    try:
+        return db.feedback.set_review(candidate_id, request.state)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@app.delete("/api/v1/candidates/{candidate_id}/review")
+async def delete_review(candidate_id: int):
+    config = build_effective_config()
+    db = Database(config.database.path)
+    db.init()
+    try:
+        return db.feedback.set_review(candidate_id, "pending")
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
 @app.post("/api/v1/dig")
 async def start_dig(request: DigRequest) -> dict[str, Any]:
+    config = build_effective_config()
+    db = Database(config.database.path)
+    db.init()
+    plan = db.plans.get(request.plan_id)
+    if not plan:
+        raise HTTPException(status_code=404, detail="Discovery plan not found")
+    if plan["status"] != "ready":
+        raise HTTPException(status_code=409, detail="Discovery plan has already been started")
     if not dig_manager.start():
         return {"status": "Already running"}
 
@@ -605,12 +621,14 @@ async def start_dig(request: DigRequest) -> dict[str, Any]:
     def run_workflow():
         observer = None
         try:
-            config = load_config()
-            pipeline = _pipeline(None, dry_run=request.dry_run)
+            settings = plan["settings"]
+            overrides = {**settings}
+            config = build_effective_config(overrides=overrides)
+            pipeline = _pipeline(config, dry_run=False)
             observer = AsyncQueueObserver(dig_manager, loop)
-            runner = WorkflowRunner(config, pipeline, observer)
+            runner = WorkflowRunner(pipeline, observer)
 
-            options = DigOptions(**request.model_dump())
+            options = DigOptions(plan_id=request.plan_id, no_html=True)
             summary = runner.run_dig(options)
 
             observer._push(CompleteEvent(summary=summary))
@@ -631,7 +649,7 @@ async def start_dig(request: DigRequest) -> dict[str, Any]:
 
     # Execute workflow in a background thread to prevent blocking the event loop
     threading.Thread(target=run_workflow, daemon=True).start()
-    return {"status": "Started"}
+    return {"status": "Started", "plan_id": request.plan_id}
 
 
 @app.get("/api/v1/dig/stream")
@@ -673,7 +691,7 @@ async def get_reviewed(
     selectors: list[str] = Query(default=[]),
     genres: list[str] = Query(default=[]),
 ):
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
 
@@ -694,315 +712,82 @@ async def get_reviewed(
 
 @app.get("/api/v1/status")
 async def get_status():
-    config = load_config()
+    config = build_effective_config()
     db = Database(config.database.path)
-    db.init()
     return db.status()
-
-
-def _infer_influence(search_mod: float, curation_mod: float) -> str:
-    if search_mod <= -100 or curation_mod <= -5:
-        return "banned"
-    if search_mod < 0 or curation_mod < 0:
-        return "suppressed"
-    if search_mod >= 100 or curation_mod >= 10:
-        return "max"
-    if search_mod >= 10 or curation_mod >= 2:
-        return "boosted"
-    return "neutral"
-
-
-def _calc_artist_score(base_search: float, base_curation: float, config: Any) -> float:
-    # Mimic rule engine: base producer score bounded to 100, then apply additive nudge
-    score = min(max(base_search, 0.0), 100.0)
-    nudge = base_curation * config.curation.rules.nudge_step_points
-    return min(max(score + nudge, 0.0), 100.0)
-
-
-def _calc_selector_score(base_search: float, base_curation: float, config: Any) -> float:
-    # Represent the actual priority score used for digging in the UI
-    score = min(max(base_search, 0.0), 100.0)
-    nudge = base_curation * config.curation.rules.nudge_step_points
-    return min(max(score + nudge, 0.0), 100.0)
-
-
-@app.get("/api/v1/rankings")
-async def get_rankings():
-    config = load_config()
-    db = Database(config.database.path)
-    db.init()
-    with db.connect() as conn:
-        artist_rows = conn.execute("""
-            WITH manual AS (
-                SELECT canonical_name, search_modifier, curation_modifier
-                FROM manual_scores
-                WHERE is_selector = 0
-            ),
-            feedback AS (
-                SELECT ca.entity_id, e.canonical_name, SUM(f.direction) as net
-                FROM feedback_events f
-                JOIN candidate_artists ca ON f.candidate_id = ca.candidate_id
-                JOIN entities e ON ca.entity_id = e.id
-                GROUP BY e.canonical_name
-            )
-            SELECT * FROM (
-                SELECT 
-                    COALESCE(a.display_artist, m.canonical_name) as name,
-                    COALESCE(a.canonical_artist, m.canonical_name) as canonical_name,
-                    COALESCE(a.priority_score, 0.0) as base_search_score,
-                    COALESCE(m.search_modifier, 0.0) as search_modifier,
-                    COALESCE(f.net, 0) as base_curation_score,
-                    COALESCE(m.curation_modifier, 0.0) as curation_modifier,
-                    e.tidal_url as url,
-                    e.image_url
-                FROM artist_scores a
-                LEFT JOIN manual m ON a.canonical_artist = m.canonical_name
-                LEFT JOIN feedback f ON a.canonical_artist = f.canonical_name
-                LEFT JOIN entities e ON a.canonical_artist = e.canonical_name
-                UNION
-                SELECT 
-                    m.canonical_name as name,
-                    m.canonical_name as canonical_name,
-                    0.0 as base_search_score,
-                    m.search_modifier,
-                    COALESCE(f.net, 0) as base_curation_score,
-                    m.curation_modifier,
-                    e.tidal_url as url,
-                    e.image_url
-                FROM manual m
-                LEFT JOIN feedback f ON m.canonical_name = f.canonical_name
-                LEFT JOIN entities e ON m.canonical_name = e.canonical_name
-                WHERE m.canonical_name NOT IN (SELECT canonical_artist FROM artist_scores)
-            )
-            ORDER BY (base_search_score + search_modifier) DESC, (base_curation_score + curation_modifier) DESC
-        """).fetchall()
-
-        selector_rows = conn.execute("""
-            WITH manual AS (
-                SELECT canonical_name, search_modifier, curation_modifier
-                FROM manual_scores
-                WHERE is_selector = 1
-            ),
-            feedback AS (
-                SELECT ds.entity_id, e.canonical_name, SUM(f.direction) as net
-                FROM feedback_events f
-                JOIN discoveries d ON f.candidate_id = d.candidate_id
-                JOIN discovery_selectors ds ON d.id = ds.discovery_id
-                JOIN entities e ON ds.entity_id = e.id
-                GROUP BY e.canonical_name
-            ),
-            entity_selectors AS (
-                SELECT DISTINCT e.name as display_name, e.canonical_name, e.tidal_url, e.image_url
-                FROM entities e
-                JOIN discovery_selectors ds ON e.id = ds.entity_id
-            )
-            SELECT * FROM (
-                SELECT 
-                    COALESCE(es.display_name, m.canonical_name) as name,
-                    COALESCE(es.canonical_name, m.canonical_name) as canonical_name,
-                    COALESCE(ss.priority_score, 0.0) as base_search_score,
-                    COALESCE(m.search_modifier, 0.0) as search_modifier,
-                    COALESCE(f.net, 0) as base_curation_score,
-                    COALESCE(m.curation_modifier, 0.0) as curation_modifier,
-                    es.tidal_url as url,
-                    es.image_url
-                FROM entity_selectors es
-                LEFT JOIN selector_scores ss ON es.canonical_name = ss.canonical_selector
-                LEFT JOIN manual m ON es.canonical_name = m.canonical_name
-                LEFT JOIN feedback f ON es.canonical_name = f.canonical_name
-                UNION
-                SELECT 
-                    m.canonical_name as name,
-                    m.canonical_name as canonical_name,
-                    0.0 as base_search_score,
-                    m.search_modifier,
-                    COALESCE(f.net, 0) as base_curation_score,
-                    m.curation_modifier,
-                    e.tidal_url as url,
-                    e.image_url
-                FROM manual m
-                LEFT JOIN feedback f ON m.canonical_name = f.canonical_name
-                LEFT JOIN entities e ON m.canonical_name = e.canonical_name
-                WHERE m.canonical_name NOT IN (SELECT canonical_name FROM entity_selectors)
-            )
-            ORDER BY (base_search_score + search_modifier) DESC, (base_curation_score + curation_modifier) DESC
-        """).fetchall()
-
-    artists = []
-    for r in artist_rows:
-        base_score = float(r["base_search_score"] + r["search_modifier"])
-        feedback = float(r["base_curation_score"] + r["curation_modifier"])
-        artists.append(
-            {
-                "name": r["name"],
-                "canonical_name": r["canonical_name"],
-                "url": r["url"],
-                "image_url": r["image_url"],
-                "system_score": _calc_artist_score(
-                    base_score,
-                    feedback,
-                    config,
-                ),
-                "base_score": base_score,
-                "feedback": feedback,
-                "why": (
-                    f"{int(r['base_search_score'])} library affinity"
-                    + (f", {feedback:+.0f} review signal" if feedback else "")
-                ),
-                "influence": _infer_influence(
-                    float(r["search_modifier"]), float(r["curation_modifier"])
-                ),
-            }
-        )
-
-    selectors = []
-    for r in selector_rows:
-        base_score = float(r["base_search_score"] + r["search_modifier"])
-        feedback = float(r["base_curation_score"] + r["curation_modifier"])
-        selectors.append(
-            {
-                "name": r["name"],
-                "canonical_name": r["canonical_name"],
-                "url": r["url"],
-                "image_url": r["image_url"],
-                "system_score": _calc_selector_score(
-                    base_score,
-                    feedback,
-                    config
-                ),
-                "base_score": base_score,
-                "feedback": feedback,
-                "why": (
-                    f"{int(r['base_search_score'])} discovery affinity"
-                    + (f", {feedback:+.0f} review signal" if feedback else "")
-                ),
-                "influence": _infer_influence(
-                    float(r["search_modifier"]), float(r["curation_modifier"])
-                ),
-            }
-        )
-
-    return {"artists": artists, "selectors": selectors}
 
 
 def _validated_taste_profile(profile: TasteProfileRequest) -> dict[str, int]:
     values = profile.model_dump()
     from crate_digger.taste import nearest_taste_stop
 
-    return {name: nearest_taste_stop(max(0, min(100, int(value)))) for name, value in values.items()}
+    return {
+        name: nearest_taste_stop(max(0, min(100, int(value)))) for name, value in values.items()
+    }
 
 
 @app.get("/api/v1/taste/profile")
 async def get_taste_profile():
-    return load_config().taste_profile.model_dump()
+    return build_effective_config().taste_profile.model_dump()
 
 
 @app.get("/api/v1/dig/plan")
 async def get_dig_plan():
-    config = load_config()
+    config = build_effective_config()
+    return _pipeline(config).create_discovery_plan(10, 5, 1)
+
+
+@app.post("/api/v1/discovery-plans")
+async def create_discovery_plan(request: DiscoveryPlanRequest):
+    profile = (
+        _validated_taste_profile(request.profile)
+        if request.profile is not None
+        else build_effective_config().taste_profile.model_dump()
+    )
+    config = build_effective_config()
+    return _pipeline(config).create_discovery_plan(
+        request.extract_anchors,
+        request.extract_backfill,
+        request.sets_per_anchor,
+        profile,
+        request.selectors,
+    )
+
+
+@app.get("/api/v1/discovery-plans/{plan_id}")
+async def get_discovery_plan(plan_id: int):
+    config = build_effective_config()
     db = Database(config.database.path)
     db.init()
-    limit = 10
-    backfill = 5
-    source_names, cooled_down = db.library.eligible_anchor_artists(
-        "1001tracklists",
-        {
-            "productive": config.tracklists_1001.anchor_cooldown_productive_hours,
-            "empty": config.tracklists_1001.anchor_cooldown_empty_hours,
-            "error": config.tracklists_1001.anchor_cooldown_error_hours,
-            "aborted": config.tracklists_1001.anchor_cooldown_error_hours,
-        },
-        limit=limit,
-        backfill_cap=backfill,
-        respect_cooldown=config.tracklists_1001.respect_anchor_cooldown,
-        min_priority_score=config.tracklists_1001.min_anchor_priority,
-        familiarity=config.taste_profile.familiarity,
-        selector_trust=config.taste_profile.selector_trust,
-    )
-    candidates = {candidate.name: candidate for candidate in db.library.anchor_candidates()}
-    return {
-        "sources": [
-            {
-                "name": name,
-                "role": candidates[name].entity_type,
-                "kind": "planned",
-                "reason": candidates[name].reason,
-            }
-            for name in source_names
-        ],
-        "cooled_down_sources": cooled_down,
-    }
+    plan = db.plans.get(plan_id)
+    if not plan:
+        raise HTTPException(status_code=404, detail="Discovery plan not found")
+    return plan
 
 
 @app.post("/api/v1/taste/preview")
 async def preview_taste_profile(profile: TasteProfileRequest):
     values = _validated_taste_profile(profile)
-    rankings = await get_rankings()
-    artists = rank_entries(rankings["artists"], values["familiarity"])
-    effects = profile_effects(values)
-    config = load_config()
-    db = Database(config.database.path)
-    db.init()
-    candidates = db.library.anchor_candidates()
-    # Match the guided web dig defaults rather than the broader extractor config.
-    preview_anchor_limit = 10
-    planned = plan_anchors(
-        candidates,
-        values["familiarity"],
-        values["selector_trust"],
-        preview_anchor_limit,
-    )
-    selector_candidates = [candidate for candidate in candidates if candidate.entity_type == "selector"]
-    selector_plan = plan_anchors(
-        selector_candidates,
-        familiarity=50,
-        selector_trust=values["selector_trust"],
-        limit=preview_anchor_limit,
-    )
-    neutral_selector_plan = plan_anchors(
-        selector_candidates,
-        familiarity=50,
-        selector_trust=50,
-        limit=preview_anchor_limit,
-    )
-    neutral_selector_ranks = {
-        anchor.candidate.canonical_name: index
-        for index, anchor in enumerate(neutral_selector_plan, start=1)
-    }
-    selectors = [
-        {
-            "canonical_name": anchor.candidate.canonical_name,
-            "name": anchor.candidate.name,
-            "preview_score": anchor.score,
-            "rank": index,
-            "rank_change": neutral_selector_ranks.get(anchor.candidate.canonical_name, 0) - index,
-            "why": anchor.candidate.reason or (
-                "Connected selector exploration" if anchor.kind == "exploration" else "Collection evidence"
-            ),
-            "kind": anchor.kind,
-        }
-        for index, anchor in enumerate(selector_plan, start=1)
-    ]
-    anchors = [
-        anchor
-        for anchor in planned
-        if anchor.kind == "exploration" or anchor.score >= effects["min_anchor_priority"]
-    ]
+    config = build_effective_config()
+    plan = _pipeline(config).create_discovery_plan(10, 5, 1, values)
+    sources = plan["sources"]
     return {
-        "profile": values,
-        "effects": effects,
-        "artists": artists[:12],
-        "selectors": selectors[:12],
-        "eligible_anchors": len(anchors),
-        "proven_anchors": sum(anchor.kind == "proven" for anchor in anchors),
-        "exploration_anchors": sum(anchor.kind == "exploration" for anchor in anchors),
+        **plan,
+        "selectors": [source for source in sources if source["role"] == "selector"][:12],
+        "eligible_anchors": len(sources),
+        "proven_anchors": sum(source["evidence_kind"] == "proven" for source in sources),
+        "exploration_anchors": sum(source["evidence_kind"] == "exploration" for source in sources),
+        "evidence_states": {
+            state: sum(source["evidence_state"] == state for source in sources)
+            for state in ("uncalibrated", "promising", "proven", "trusted")
+        },
     }
 
 
 @app.put("/api/v1/taste/profile")
 async def save_taste_profile(profile: TasteProfileRequest):
     values = _validated_taste_profile(profile)
-    config_path = Path("config.yaml")
+    config_path = Path(os.environ.get("CRATE_DIGGER_CONFIG", "config.yaml"))
     existing: dict[str, Any] = {}
     if config_path.exists():
         with config_path.open("r", encoding="utf-8") as handle:
@@ -1011,49 +796,3 @@ async def save_taste_profile(profile: TasteProfileRequest):
     with config_path.open("w", encoding="utf-8") as handle:
         yaml.safe_dump(existing, handle, sort_keys=False, default_flow_style=False)
     return {"profile": values, "effects": profile_effects(values)}
-
-
-class OverrideRequest(BaseModel):
-    is_selector: bool
-    influence: Literal["banned", "suppressed", "neutral", "boosted", "max"]
-    display_name: str | None = None
-
-
-@app.put("/api/v1/rankings/{canonical_name}")
-async def update_ranking(canonical_name: str, request: OverrideRequest):
-    search_mod, curation_mod = 0.0, 0.0
-    if request.influence == "banned":
-        search_mod, curation_mod = -999.0, -10.0
-    elif request.influence == "suppressed":
-        search_mod, curation_mod = -50.0, -3.0
-    elif request.influence == "boosted":
-        search_mod, curation_mod = 50.0, 3.0
-    elif request.influence == "max":
-        search_mod, curation_mod = 150.0, 10.0
-
-    config = load_config()
-    db = Database(config.database.path)
-    db.init()
-    now = __import__("datetime").datetime.now(__import__("datetime").UTC).isoformat()
-    display_name = request.display_name or canonical_name
-    with db.connect() as conn:
-        conn.execute(
-            """
-            INSERT INTO manual_scores (name, canonical_name, is_selector, search_modifier, curation_modifier, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(canonical_name, is_selector) DO UPDATE SET
-                search_modifier = excluded.search_modifier,
-                curation_modifier = excluded.curation_modifier,
-                updated_at = excluded.updated_at
-        """,
-            (
-                display_name,
-                canonical_name,
-                int(request.is_selector),
-                search_mod,
-                curation_mod,
-                now,
-                now,
-            ),
-        )
-    return {"status": "ok"}

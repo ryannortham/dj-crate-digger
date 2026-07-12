@@ -6,6 +6,7 @@ import { FilterBar } from "@/components/ui/filter-bar";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageHeader, PageHeaderTitle, PageHeaderDescription } from "@/components/ui/page-header";
+import { apiUrl } from "@/lib/api";
 
 export function ReviewedView() {
   const [queue, setQueue] = useState<TrackItem[]>([]);
@@ -34,7 +35,7 @@ export function ReviewedView() {
     selectorsFilter.forEach(s => params.append("selectors", s));
     genresFilter.forEach(g => params.append("genres", g));
     
-    fetch(`http://localhost:8000/api/v1/reviewed?${params.toString()}`)
+    fetch(apiUrl(`/api/v1/reviewed?${params.toString()}`))
       .then((res) => res.json())
       .then((data) => {
         if (data && data.tracks) {
@@ -60,13 +61,14 @@ export function ReviewedView() {
     
     try {
       if (direction !== undefined) {
-        await fetch(`http://localhost:8000/api/v1/candidates/${id}/feedback`, {
-          method: "POST",
+        const state = direction === 1 ? "positive" : direction === -1 ? "negative" : "dismissed";
+        await fetch(apiUrl(`/api/v1/candidates/${id}/review`), {
+          method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ direction }),
+          body: JSON.stringify({ state }),
         });
       } else {
-        await fetch(`http://localhost:8000/api/v1/candidates/${id}/feedback`, {
+        await fetch(apiUrl(`/api/v1/candidates/${id}/review`), {
           method: "DELETE",
         });
       }

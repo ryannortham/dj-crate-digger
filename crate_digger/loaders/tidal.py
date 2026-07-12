@@ -38,38 +38,61 @@ class TidalLoader:
     def sync(self, dry_run: bool = False) -> int:
         import tidalapi
 
+        desired = self.db.tidal.saved_playlist_candidates(
+            self.config.playlist_max_tracks, self.config.playlist_retention_days
+        )
         if dry_run:
-            return len(self.db.tidal.approved_unsynced())
+            return sum(not self.db.tidal.active_playlist_entry(int(row["id"])) for row in desired)
         session = tidalapi.Session()
         if not self._load_session(session):
             raise RuntimeError("Tidal session missing or expired. Run crate-digger tidal-auth.")
         user = session.user
         playlist = self._playlist(session, user)
         added = 0
-        for row in self.db.tidal.approved_unsynced():
-            result = self._best_match(session, row["artist"], row["title"])
-            if not result:
+        errors: list[str] = []
+        desired_ids = {int(row["id"]) for row in desired}
+        for row in desired:
+            if self.db.tidal.active_playlist_entry(int(row["id"])):
                 continue
-            tidal_track, score = result
-            if score < self.config.match_threshold:
+            try:
+                tidal_track_id = row["tidal_track_id"]
+                if not tidal_track_id:
+                    result = self._best_match(session, row["artist"], row["title"])
+                    if not result or result[1] < self.config.match_threshold:
+                        continue
+                    tidal_track, score = result
+                    tidal_track_id = str(tidal_track.id)
+                    tidal_artist = ", ".join(self._track_artist_names(tidal_track))
+                    tidal_title = getattr(tidal_track, "name", "")
+                    album = getattr(tidal_track, "album", None)
+                    self.db.tidal.save_tidal_match(
+                        row["id"],
+                        tidal_track_id,
+                        tidal_artist,
+                        tidal_title,
+                        self._track_url(tidal_track),
+                        album.image(320) if album else None,
+                        score,
+                    )
+                result = playlist.add([tidal_track_id])
+                if result is False:
+                    raise RuntimeError("Tidal rejected playlist add")
+                self.db.tidal.save_playlist_entry(row["id"], tidal_track_id, str(playlist.id))
+                added += 1
+            except Exception as error:
+                errors.append(f"add {row['artist']} - {row['title']}: {error}")
+        for entry in self.db.tidal.active_playlist_entries(str(playlist.id)):
+            if int(entry["candidate_id"]) in desired_ids:
                 continue
-            playlist.add([tidal_track.id])
-            tidal_artist = ", ".join(self._track_artist_names(tidal_track))
-            tidal_title = getattr(tidal_track, "name", "")
-            album = getattr(tidal_track, "album", None)
-            album_art_url = album.image(320) if album else None
-            self.db.tidal.save_tidal_match(
-                row["id"],
-                str(tidal_track.id),
-                tidal_artist,
-                tidal_title,
-                self._track_url(tidal_track),
-                album_art_url,
-                score,
-            )
-            self.db.tidal.save_playlist_entry(row["id"], str(tidal_track.id), str(playlist.id))
-            added += 1
-        self._prune_playlist(playlist)
+            try:
+                result = playlist.remove_by_id(str(entry["tidal_track_id"]))
+                if result is False:
+                    raise RuntimeError("track was not present or removal was rejected")
+                self.db.tidal.mark_playlist_entry_removed(int(entry["id"]))
+            except Exception as error:
+                errors.append(f"remove Tidal track {entry['tidal_track_id']}: {error}")
+        if errors:
+            raise RuntimeError("Tidal sync partially failed: " + "; ".join(errors))
         return added
 
     def lookup_candidates(
@@ -81,7 +104,7 @@ class TidalLoader:
     ) -> int:
         import tidalapi
 
-        rows = self._lookup_rows(candidate_ids, force=force)
+        rows = self._lookup_rows(candidate_ids, force=force, mutate=not dry_run)
         if dry_run:
             return len(rows)
         if not rows:
@@ -180,7 +203,9 @@ class TidalLoader:
             )
         return matched
 
-    def _lookup_rows(self, candidate_ids: list[int], force: bool = False) -> list[object]:
+    def _lookup_rows(
+        self, candidate_ids: list[int], force: bool = False, mutate: bool = True
+    ) -> list[object]:
         rows: list[object] = []
         for row in self.db.candidates.candidate_rows_by_ids(candidate_ids):
             if not row["tidal_track_id"]:
@@ -188,7 +213,8 @@ class TidalLoader:
                 continue
 
             if force:
-                self.db.tidal.delete_tidal_match(row["id"])
+                if mutate:
+                    self.db.tidal.delete_tidal_match(row["id"])
                 rows.append(row)
                 continue
 
@@ -197,7 +223,8 @@ class TidalLoader:
             if self._version_credits_match(row["title"], row["tidal_title"] or "", tidal_artists):
                 continue
 
-            self.db.tidal.delete_tidal_match(row["id"])
+            if mutate:
+                self.db.tidal.delete_tidal_match(row["id"])
             rows.append(row)
         return rows
 

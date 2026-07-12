@@ -1,10 +1,10 @@
 # DJ Crate Digger
 
-Local rekordbox-assisted DJ crate digging CLI.
+Local rekordbox-assisted DJ crate digging CLI and web UI.
 
 The tool scans the local music collection, imports the live rekordbox `master.db` through a safe
-local copy, builds an artist-priority table from recent additions and affinity signals, deduplicates
-candidates locally, evaluates them through company Bifrost, and can sync approved tracks to a
+local copy, builds versioned producer/selector evidence from collection and review outcomes, deduplicates
+candidates locally, evaluates closed cohorts through the configured OpenAI-compatible provider, and can sync approved tracks to a
 rolling Tidal review playlist.
 
 ## Make Targets
@@ -13,13 +13,9 @@ For common local workflows, use the thin `Makefile` wrapper around the project v
 
 ```bash
 make init
-make reset-db
 make scan
 make import
 make status
-make rekordbox-summary
-make artist-priority
-make tracks
 make dig
 make test
 make lint
@@ -36,21 +32,10 @@ crate-digger dig
 crate-digger scan-library
 crate-digger rekordbox-locate
 crate-digger import-rekordbox
-crate-digger rekordbox-summary
-crate-digger artist-priority --limit 50
-crate-digger tracks --sort date-added --limit 100
-crate-digger candidates --limit 50
-crate-digger candidates --limit 10 --details
-crate-digger candidates --limit 50 --save
-crate-digger source-summary
-crate-digger trends --limit 50
-crate-digger trends --limit 10 --details
 crate-digger context-preview --format pretty
 crate-digger reports
 crate-digger report-view 1 --details
 crate-digger curate
-crate-digger evaluations --limit 50
-crate-digger approved --limit 50
 crate-digger recurate --rejected --limit 25
 crate-digger prune-unknowns
 crate-digger tidal-auth
@@ -58,39 +43,33 @@ crate-digger lookup-tidal --limit 50
 crate-digger sync-tidal
 crate-digger run
 crate-digger status
+crate-digger diagnostics
 crate-digger demo
+crate-digger anchor-checks --limit 30
+crate-digger rebuild-entities
+crate-digger reset-user-feedback
 ```
 
 Use `dig` for the guided local end-to-end workflow. It scans the library, imports rekordbox,
-extracts 1001tracklists in a headed browser, prunes unknown IDs, previews candidates, curates, and
-saves report snapshots. Tidal sync is intentionally not part of `dig` yet.
+extracts 1001tracklists in a headed browser, prunes unknown IDs, curates a closed cohort, enriches
+metadata, looks up Tidal URLs when configured, and saves report snapshots. Playlist sync remains a
+separate `sync-tidal` operation.
 The final output is a ranked `Tracks To Investigate` list explaining why each song is worth checking.
 
 ```bash
-crate-digger dig --curate-limit 25
+crate-digger dig --curate-limit 10
 crate-digger dig --skip-extract --skip-curate --dry-run
 crate-digger dig --extract-anchors 10 --extract-backfill 5 --sets-per-anchor 1
 crate-digger dig --report-limit 50
 crate-digger anchor-checks --limit 30
 ```
 
-Use `--dry-run` with `curate`, `sync-tidal`, `dig`, or `run` to avoid live Bifrost or Tidal changes.
+Use `--dry-run` with `curate`, `recurate`, `sync-tidal`, `dig`, or `run` to avoid live provider or Tidal changes.
+`recurate --rejected --dry-run` is the available replay/shadow-style policy check. There is no
+separate shadow evaluator or published evaluation result in this repository.
 
-The reporting commands use Rich terminal-width tables by default and can also export CSV or JSON:
-
-```bash
-crate-digger artist-priority --format csv
-crate-digger tracks --format json
-```
-
-Dense candidate and trend reports have `--details` for readable full-width cards instead of forcing
-selectors, reasons and tracklist context into one wide table. Use `context-preview --format pretty`
-for a human-readable JSON view, or `--format json` for machine-readable output.
-
-Use `--save` on report commands to snapshot the generated payload for later review. Saved candidate
-reports suppress those pending tracks from future `candidates` output for
-`reports.suppress_recently_reported_days` days; use `--include-reported` to include them again.
-`dig` saves the final ranked investigation report as `investigation-list`; view it later with
+Use `context-preview --format pretty` for human-readable JSON or `--format json` for machine-readable
+output. `dig` saves the final ranked investigation report as `investigation-list`; view it later with
 `crate-digger report-view ID --details`.
 By default, `dig` also performs lookup-only Tidal URL enrichment for the final investigation tracks
 when a saved Tidal session is available. Use `--skip-tidal-lookup` to skip this; playlist updates still
@@ -132,7 +111,7 @@ database:
 ```
 
 The ignored rekordbox artists/genres filter out bundled sample and loop content before building
-artist-priority tables. Adjust those lists in `config.yaml` if legitimate tracks are ever hidden.
+producer evidence. Adjust those lists in `config.yaml` if legitimate tracks are ever hidden.
 The XML path is fallback-only; the default source is the live rekordbox `master.db`, copied into
 `.local/rekordbox/master.db` before reading so the app does not touch the active database directly.
 
@@ -156,11 +135,10 @@ priority:
     rated_tracks: 3
 
 reports:
-  suppress_recently_reported_days: 14
+  queue_auto_dismiss_days: 90
 
 curation:
   continue_on_error: true
-  save_error_evaluations: true
 ```
 
 Release year is retained internally for track reports, but it is not part of the priority score.
@@ -206,29 +184,65 @@ or `--ignore-anchor-cooldown` when you intentionally want to force a fresh pass.
 Candidate, trend and curation-context reports use `curation.discovery_recent_days` by default, so stale
 discoveries age out of the active queue while remaining available in the database for audit/history.
 
+Discovery plans persist the evidence snapshot used to choose every source. Each source includes its
+role, `uncalibrated`/`promising`/`proven`/`trusted` evidence state, bounded score dimensions, applied
+role preference, primary/backfill placement, and a concise reason. Producer evidence comes from
+normalized credits across the full Rekordbox collection; producers outside the recent window remain
+eligible in the independently bounded backfill budget.
+
+The web UI uses `/taste` as the canonical Taste Lab route; `/rankings` redirects there. The removed
+`/api/v1/rankings` authority has no compatibility endpoint. `GET /api/v1/entities?role=producer|selector`
+exposes the versioned role evidence and explanation.
+Selector trust uses only attributable latest reviews and post-discovery collection outcomes. A direct
+Rekordbox producer-name match is returned under `direct_collection_name_match` for diagnostics, but it
+does not qualify selector trust. `GET /api/v1/entities/{id}` returns producer and selector evidence
+separately so preferences and outcomes for dual-role entities do not leak across roles.
+
 For isolated local development, use `config.local.example.yaml`.
 
-Set `BIFROST_API_KEY` in the shell before running live curation.
+Set the selected provider key (`BIFROST_API_KEY` or `GEMINI_API_KEY`) in the shell before live
+curation. Discogs enrichment reads `DISCOGS_USER_TOKEN` by default; `discogs.token_env` may name a
+different environment variable. Never store these values in YAML.
+Configuration models reject unknown keys at every nesting level so obsolete or misspelled settings
+fail at startup instead of being ignored.
+
+## Database Safety And Diagnostics
+
+`crate-digger status` and `crate-digger diagnostics` open the configured SQLite database read-only.
+They do not initialize or migrate it. `diagnostics` reports migration-sensitive table totals,
+Rekordbox facts, entity roles, producer credit types, preferences, adoptions, queue totals, and SQLite
+integrity checks.
+
+Before validating a migration against live data, copy all SQLite files and test the copy:
+
+```bash
+sqlite3 .local/crate_digger.db ".backup '/tmp/crate-digger-validation.db'"
+CRATE_DIGGER_CONFIG=/tmp/crate-digger-validation.yaml crate-digger diagnostics
+sqlite3 /tmp/crate-digger-validation.db "PRAGMA quick_check; PRAGMA foreign_key_check;"
+```
+
+Point the temporary YAML's `database.path` at `/tmp/crate-digger-validation.db`. Never run migration
+tests against the only copy of `.local/crate_digger.db`. The committed
+`tests/fixtures/phase0_representative.sqlite` is entirely synthetic and can be regenerated with:
+
+```bash
+.venv/bin/python scripts/build_phase0_fixture.py tests/fixtures/phase0_representative.sqlite
+```
 
 The curator builds a review pile rather than an underground-only list. Recognisable tracks and
 artists are allowed when the specific track has credible DJ utility; the filter is aimed at avoiding
 over-exposed, cheesy, disposable, unknown `ID`, or weak DJ tools. 1001tracklists appearances from
 ranked/anchor DJs are treated as the main taste filter, not as weak incidental evidence.
 
-Candidate reports show compact trend context by default, including distinct set count, selectors and
-any high-affinity collection artist credited in the title as a remixer/editor/bootlegger/VIP/dub. Use
-`--details` to include genres, tracklists and reasons as full-width cards. Use `prune-unknowns` to
-remove existing `ID` candidates, and `recurate --rejected` after prompt changes to revisit older
-rejected items.
+Recommendation rows include distinct set count, selectors, normalized producer credits, scorecards,
+and model diagnostics. Use `prune-unknowns` to remove existing `ID` candidates, and
+`recurate --rejected` after prompt changes to revisit older rejected items.
 
-Curate builds one deterministic stable run context per run and sends it before each candidate. This
-keeps every candidate evaluation independent while giving the model scene-wide trends, selector
-patterns and collection taste context. The stable prefix is reused byte-for-byte for each candidate
-so provider-side prompt caching can help when Bifrost supports it. Inspect it with
+Curate builds one deterministic stable run context and sends the full bounded cohort for evaluation.
+This gives the model scene-wide trends, selector patterns, and collection taste context. Inspect it with
 `context-preview --format json`; use `--no-run-context` on `curate` or `recurate` to disable it.
-If Bifrost/provider evaluation fails for one candidate, curation continues by default. The failed
-candidate is saved as rejected with `provider-error` and, where applicable, `content-filter` risk
-flags so it does not crash the whole batch or reappear immediately.
+If provider evaluation fails or returns an invalid closed cohort, curation records the failed attempt
+and uses the deterministic role-evidence fallback when `curation.continue_on_error` is enabled.
 
 ## Testing
 
@@ -252,26 +266,16 @@ rm -rf .local
 .venv/bin/crate-digger scan-library
 .venv/bin/crate-digger rekordbox-locate
 .venv/bin/crate-digger import-rekordbox
-.venv/bin/crate-digger rekordbox-summary
-.venv/bin/crate-digger artist-priority --limit 50
-.venv/bin/crate-digger tracks --sort date-added --limit 50
 .venv/bin/crate-digger extract-fixture tests/fixtures/1001tracklists_demo.html
 .venv/bin/crate-digger extract --source 1001tracklists
 .venv/bin/crate-digger extract --source 1001tracklists --anchors 25 --anchor-backfill 5 --sets-per-anchor 2 --max-age-days 92
 .venv/bin/crate-digger prune-unknowns
-.venv/bin/crate-digger source-summary
-.venv/bin/crate-digger trends --limit 50
-.venv/bin/crate-digger trends --limit 10 --details
 .venv/bin/crate-digger context-preview --format pretty
-.venv/bin/crate-digger candidates --limit 50
-.venv/bin/crate-digger candidates --limit 10 --details
-.venv/bin/crate-digger candidates --limit 10 --save
 .venv/bin/crate-digger reports --limit 10
 .venv/bin/crate-digger report-view 1 --details
-.venv/bin/crate-digger dig --skip-extract --skip-curate --dry-run --candidate-preview 10 --no-save-reports
+.venv/bin/crate-digger dig --skip-extract --skip-curate --dry-run --no-save-reports
 .venv/bin/crate-digger curate --dry-run
 .venv/bin/crate-digger curate --limit 25
-.venv/bin/crate-digger evaluations --limit 50
 .venv/bin/crate-digger sync-tidal --dry-run
 .venv/bin/crate-digger status
 ```

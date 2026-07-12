@@ -27,7 +27,7 @@ def investigation_why(score: Any, sets: int, selectors: str, affinity: str, reas
 
 
 def investigation_row(
-    row: Any, signal: dict[str, object], decision: str, details: bool, gravity_base: float = 1.8
+    row: Any, signal: dict[str, object], decision: str, details: bool
 ) -> dict[str, Any]:
     base_score = _row_value(row, "score")
     evaluated_at_str = _row_value(row, "evaluated_at")
@@ -70,6 +70,13 @@ def investigation_row(
         "tracklists": signal["tracklists"],
         "genre": _row_value(row, "genre"),
         "scorecard": json.loads(_row_value(row, "scorecard_json") or "{}"),
+        "ordering_rationale": _row_value(row, "ordering_rationale") or "",
+        "material_deviations": json.loads(_row_value(row, "material_deviations_json") or "[]"),
+        "model_diagnostics": {
+            "model_id": _row_value(row, "model_id"),
+            "prompt_version": _row_value(row, "prompt_version"),
+            "fallback": bool(_row_value(row, "fallback")),
+        },
     }
     tidal_url = _row_value(row, "tidal_url")
     tidal_artist = _row_value(row, "tidal_artist")
@@ -103,7 +110,6 @@ def reviewed_rows(
     genres_filter: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
     source_rows = db.candidates.reviewed_candidates(
         limit,
         offset=offset,
@@ -115,11 +121,10 @@ def reviewed_rows(
         signal = db.candidates.candidate_signal(
             row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
         )
-        investigation = investigation_row(
-            row, signal, "reviewed", details, gravity_base=gravity_base
-        )
+        investigation = investigation_row(row, signal, "reviewed", details)
         investigation["rank"] = index
         investigation["previous_decision"] = row["direction"]
+        investigation["review_state"] = row["review_state"]
         investigation["feedback_created_at"] = row["feedback_created_at"]
         rows.append(investigation)
     return rows
@@ -138,7 +143,6 @@ def investigation_rows(
     run_id: int | None = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
     if run_id is not None:
         if status != "approved":
             raise ValueError("Run reports support approved candidates only")
@@ -149,13 +153,11 @@ def investigation_rows(
             limit,
             offset=offset,
             recent_days=cfg.curation.discovery_recent_days,
-            gravity_base=gravity_base,
             artists_filter=artists_filter,
             selectors_filter=selectors_filter,
             genres_filter=genres_filter,
         )
     else:
-        # pending does not use gravity right now, but might need offset? unevaluated_candidates doesn't have offset
         source_rows = db.candidates.unevaluated_candidates(
             limit,
             recent_days=cfg.curation.discovery_recent_days,
@@ -164,8 +166,8 @@ def investigation_rows(
         signal = db.candidates.candidate_signal(
             row["id"], row["title"], recent_days=cfg.curation.discovery_recent_days
         )
-        investigation = investigation_row(row, signal, status, details, gravity_base=gravity_base)
-        investigation["rank"] = index
+        investigation = investigation_row(row, signal, status, details)
+        investigation["rank"] = _row_value(row, "cohort_rank") or index
         rows.append(investigation)
     return rows[:limit]
 
@@ -180,14 +182,12 @@ def candidate_report_rows(
 ) -> list[dict[str, Any]]:
     import typer
 
-    gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
     try:
         source_rows = (
             db.candidates.candidate_report_rows(
                 status,
                 limit,
                 recent_days=cfg.curation.discovery_recent_days,
-                gravity_base=gravity_base,
             )
             if status != "pending"
             else db.candidates.unevaluated_candidates(

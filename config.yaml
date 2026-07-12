@@ -26,15 +26,16 @@ database:
   path: ./.local/crate_digger.db
 bifrost:
   base_url: https://gw.prod.genai.aws.mantel.cloud/openai
-  model: azure/gpt-5.4-mini
+  model: bedrock/global.anthropic.claude-sonnet-4-6
   api_key_env: BIFROST_API_KEY
 google_ai:
   base_url: https://generativelanguage.googleapis.com/v1beta/openai/
-  model: gemini-3.1-flash-lite
+  model: gemini-3.5-flash
   api_key_env: GEMINI_API_KEY
+  reasoning_effort: low
+  max_output_tokens: 32768
 tracklists_1001:
   enabled: false
-  mode: playwright
   max_anchor_artists: 25
   max_anchor_backfill_artists: 5
   max_tracklists_per_search: 2
@@ -59,12 +60,10 @@ playwright:
   slow_mo_ms: 0
 curation:
   provider: google_ai
-  max_candidates_per_run: 100
-  batch_chunk_size: 20
+  max_candidates_per_run: 50
   fuzzy_threshold: 92
   use_run_context: true
   continue_on_error: true
-  save_error_evaluations: true
   context_top_trends: 30
   context_top_selectors: 25
   context_top_artists: 50
@@ -74,7 +73,7 @@ curation:
   candidate_recent_days: 90
   examples_recent_days: 180
 reports:
-  suppress_recently_reported_days: 14
+  queue_auto_dismiss_days: 90
   investigation_limit: 50
 priority:
   recent_track_window: 100
@@ -98,9 +97,9 @@ tidal:
   continue_on_error: true
 discogs:
   enabled: true
-  user_token: PGAJnPlQlkyUTLnHqJHJvqzcfKsOAiHkAMgFKNmU
+  token_env: DISCOGS_USER_TOKEN
 taste_profile:
-  familiarity: 25
-  selector_trust: 25
+  familiarity: 50
+  selector_trust: 50
   exposure: 75
-  freshness: 100
+  freshness: 50

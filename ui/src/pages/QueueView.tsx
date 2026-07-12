@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 
 import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
 import { StatPill } from "@/components/ui/stat-pill";
+import { apiUrl } from "@/lib/api";
 
 export function QueueView() {
   const [queue, setQueue] = useState<TrackItem[]>([]);
@@ -40,7 +41,7 @@ export function QueueView() {
       selectorsFilter.forEach(s => params.append("selectors", s));
       genresFilter.forEach(g => params.append("genres", g));
 
-      const res = await fetch(`http://localhost:8000/api/v1/queue?${params.toString()}`);
+      const res = await fetch(apiUrl(`/api/v1/queue?${params.toString()}`));
       const data = await res.json();
       if (data && data.tracks) {
         if (data.tracks.length < 50) {
@@ -85,13 +86,14 @@ export function QueueView() {
     
     try {
       if (direction !== undefined) {
-        await fetch(`http://localhost:8000/api/v1/candidates/${id}/feedback`, {
-          method: "POST",
+        const state = direction === 1 ? "positive" : direction === -1 ? "negative" : "dismissed";
+        await fetch(apiUrl(`/api/v1/candidates/${id}/review`), {
+          method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ direction }),
+          body: JSON.stringify({ state }),
         });
       } else {
-        await fetch(`http://localhost:8000/api/v1/candidates/${id}/feedback`, {
+        await fetch(apiUrl(`/api/v1/candidates/${id}/review`), {
           method: "DELETE",
         });
       }
@@ -130,14 +132,15 @@ export function QueueView() {
     }, 1500); // 1.5s delay to show success animation
   };
 
-  const { added, disliked } = useMemo(() => {
-      let a = 0, d = 0;
+  const { added, disliked, dismissed } = useMemo(() => {
+      let a = 0, d = 0, x = 0;
       queue.forEach(q => {
           const dec = decisions[q.id];
           if (dec === 1) a++;
-          else if (dec === -1 || dec === 0) d++;
+           else if (dec === -1) d++;
+           else if (dec === 0) x++;
       });
-      return { added: a, disliked: d };
+      return { added: a, disliked: d, dismissed: x };
   }, [queue, decisions]);
 
   const formattedDate = useMemo(() => {
@@ -176,6 +179,7 @@ export function QueueView() {
           <div className="flex items-center gap-2 flex-wrap">
             <StatPill variant="save" label="Added to crate" value={added} />
             <StatPill variant="down" label="Disliked" value={disliked} />
+            <StatPill variant="muted" label="Dismissed" value={dismissed} />
           </div>
           <Button 
             onClick={exportCrate} 

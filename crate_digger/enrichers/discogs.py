@@ -66,10 +66,9 @@ class DiscogsEnricher:
         self.db = db
         self._client: Any = None
 
-        if self.config.enabled and self.config.user_token:
-            self._client = discogs_client.Client(
-                "dj-crate-digger/1.0", user_token=self.config.user_token
-            )
+        token = self.config.user_token
+        if self.config.enabled and token:
+            self._client = discogs_client.Client("dj-crate-digger/1.0", user_token=token)
 
     def is_configured(self) -> bool:
         return self._client is not None
@@ -100,11 +99,25 @@ class DiscogsEnricher:
                 FROM candidate_tracks c
                 JOIN evaluations e ON e.candidate_id = c.id
                 LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
-                LEFT JOIN feedback_events f ON f.candidate_id = c.id
+                LEFT JOIN candidate_reviews r ON r.candidate_id = c.id AND r.state != 'pending'
                 WHERE c.genre IS NULL 
                   AND e.approved = 1
                   AND l.id IS NULL 
-                  AND f.id IS NULL 
+                  AND r.candidate_id IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM entity_role_overrides ero
+                      WHERE ero.preference = 'block' AND (
+                          (ero.role = 'producer' AND EXISTS (
+                              SELECT 1 FROM candidate_producer_credits cpc
+                              WHERE cpc.candidate_id = c.id AND cpc.entity_id = ero.entity_id
+                          )) OR
+                          (ero.role = 'selector' AND EXISTS (
+                              SELECT 1 FROM candidate_evidence ce
+                              JOIN source_selectors ss ON ss.source_set_id = ce.source_set_id
+                              WHERE ce.candidate_id = c.id AND ss.entity_id = ero.entity_id
+                          ))
+                      )
+                  )
                   AND LOWER(TRIM(c.title)) != 'id'
             """).fetchall()
             return [dict(r) for r in rows]

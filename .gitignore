@@ -11,6 +11,7 @@ __pycache__/
 *.db-*
 *.sqlite
 *.sqlite3
+!tests/fixtures/phase0_representative.sqlite
 
 tidal-session.json
 debug/

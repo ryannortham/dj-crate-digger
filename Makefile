@@ -1,5 +1,5 @@
 .PHONY: help venv install init init-db reset-db reset-local scan import status \
-	rekordbox-summary artist-priority tracks dig demo test lint format shell
+	dig demo test lint format shell
 
 VENV := .venv
 PYTHON := $(VENV)/bin/python
@@ -18,9 +18,6 @@ help:
 		'  make scan              Scan the local music library' \
 		'  make import            Import Rekordbox data into the local DB' \
 		'  make status            Show current database counts' \
-		'  make rekordbox-summary Show Rekordbox summary metrics' \
-		'  make artist-priority   Show the top 50 priority artists' \
-		'  make tracks            Show the 100 newest Rekordbox tracks' \
 		'  make dig               Run the guided end-to-end workflow' \
 		'  make demo              Seed and run the local demo flow' \
 		'  make test              Run pytest via the venv Python module' \
@@ -56,15 +53,6 @@ import: $(PYTHON)
 
 status: $(PYTHON)
 	$(CRATE_DIGGER) status
-
-rekordbox-summary: $(PYTHON)
-	$(CRATE_DIGGER) rekordbox-summary
-
-artist-priority: $(PYTHON)
-	$(CRATE_DIGGER) artist-priority --limit 50
-
-tracks: $(PYTHON)
-	$(CRATE_DIGGER) tracks --sort date-added --limit 100
 
 dig: $(PYTHON)
 	$(CRATE_DIGGER) dig

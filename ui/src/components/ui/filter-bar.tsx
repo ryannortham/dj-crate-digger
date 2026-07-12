@@ -3,6 +3,7 @@ import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { TrackItem } from "./track-card";
+import { apiUrl } from "@/lib/api";
 
 interface FilterBarProps {
   tracks?: TrackItem[]; // Kept for backwards compatibility but unused
@@ -49,17 +50,17 @@ export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
-    fetch("http://localhost:8000/api/v1/metadata/artists")
+    fetch(apiUrl("/api/v1/metadata/artists"))
       .then(res => res.json() as Promise<FacetResponse>)
       .then(data => { if(data.artists) setGlobalArtists([...data.artists].sort((a, b) => a.name.localeCompare(b.name))); })
       .catch(console.error);
 
-    fetch("http://localhost:8000/api/v1/metadata/selectors")
+    fetch(apiUrl("/api/v1/metadata/selectors"))
       .then(res => res.json() as Promise<FacetResponse>)
       .then(data => { if(data.selectors) setGlobalSelectors([...data.selectors].sort((a, b) => a.name.localeCompare(b.name))); })
       .catch(console.error);
 
-    fetch("http://localhost:8000/api/v1/metadata/genres")
+    fetch(apiUrl("/api/v1/metadata/genres"))
       .then(res => res.json() as Promise<FacetResponse>)
       .then(data => { if(data.genres) setGlobalGenres([...data.genres].sort((a, b) => a.name.localeCompare(b.name))); })
       .catch(console.error);

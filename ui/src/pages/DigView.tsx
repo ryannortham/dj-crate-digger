@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { PageHeader, PageHeaderTitle, PageHeaderDescription } from "@/components/ui/page-header";
+import { apiUrl } from "@/lib/api";
 
 type DigEvent = {
   type?: string;
@@ -28,10 +29,18 @@ type DigEvent = {
   decision?: { approved?: boolean };
 };
 
+type PlanSource = { name: string; role: string; kind: "primary" | "backfill"; reason: string };
+type DiscoveryPlan = {
+  id: number;
+  sources: PlanSource[];
+  primary_sources: PlanSource[];
+  backfill_sources: PlanSource[];
+  cooled_down_sources: number;
+};
+
 export function DigView() {
   const [selectors, setSelectors] = useState<string[]>([]);
-  const [plannedSources, setPlannedSources] = useState<{name: string, role: string, kind: string, reason: string}[]>([]);
-  const [cooledDownSources, setCooledDownSources] = useState(0);
+  const [plan, setPlan] = useState<DiscoveryPlan | null>(null);
   const [inputValue, setInputValue] = useState("");
   
   const [isRunning, setIsRunning] = useState(false);
@@ -48,17 +57,18 @@ export function DigView() {
   const feedEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetch("http://localhost:8000/api/v1/dig/plan")
-      .then(res => res.json())
-      .then(data => {
-        setPlannedSources(data.sources ?? []);
-        setCooledDownSources(data.cooled_down_sources ?? 0);
-      })
+    fetch(apiUrl("/api/v1/discovery-plans"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ selectors }),
+    })
+      .then(res => res.json() as Promise<DiscoveryPlan>)
+      .then(setPlan)
       .catch(err => console.error("Error loading dig plan:", err));
-  }, []);
+  }, [selectors]);
   
   useEffect(() => {
-    const eventSource = new EventSource("http://localhost:8000/api/v1/dig/stream");
+    const eventSource = new EventSource(apiUrl("/api/v1/dig/stream"));
     
     eventSource.onmessage = (event) => {
         const data: DigEvent = JSON.parse(event.data);
@@ -108,11 +118,12 @@ export function DigView() {
   };
 
   const startDig = async () => {
+    if (!plan) return;
     try {
-        const res = await fetch("http://localhost:8000/api/v1/dig", {
+        const res = await fetch(apiUrl("/api/v1/dig"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ selectors })
+            body: JSON.stringify({ plan_id: plan.id })
         });
         
         if (res.ok) {
@@ -158,15 +169,13 @@ export function DigView() {
             <p className="text-sm text-muted-foreground mb-4">
                 Searches are led by producers in your collection. Selectors appear only after their discoveries reach your collection or you choose them.
             </p>
-            {plannedSources.length > 0 && (
+            {plan && plan.sources.length > 0 && (
               <div className="mb-6 space-y-2">
-                {plannedSources.map((source) => (
-                  <div key={`${source.role}:${source.name}`} className="flex items-center justify-between gap-4 rounded-md bg-muted/30 px-3 py-2 text-sm">
-                    <span className="font-medium">{source.name}</span>
-                    <span className="text-right text-muted-foreground">{source.reason}</span>
-                  </div>
-                ))}
-                {cooledDownSources > 0 && <p className="text-xs text-muted-foreground">{cooledDownSources} recently searched source{cooledDownSources === 1 ? "" : "s"} replaced by eligible collection sources.</p>}
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Primary</p>
+                {plan.primary_sources.map((source) => <div key={`${source.role}:${source.name}`} className="flex items-center justify-between gap-4 rounded-md bg-muted/30 px-3 py-2 text-sm"><span className="font-medium">{source.name}</span><span className="text-right text-muted-foreground">{source.reason}</span></div>)}
+                {plan.backfill_sources.length > 0 && <p className="pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Backfill if needed</p>}
+                {plan.backfill_sources.map((source) => <div key={`${source.role}:${source.name}`} className="flex items-center justify-between gap-4 rounded-md bg-muted/20 px-3 py-2 text-sm"><span className="font-medium">{source.name}</span><span className="text-right text-muted-foreground">{source.reason}</span></div>)}
+                {plan.cooled_down_sources > 0 && <p className="text-xs text-muted-foreground">{plan.cooled_down_sources} recently searched source{plan.cooled_down_sources === 1 ? "" : "s"} filtered before planning.</p>}
               </div>
             )}
             <p className="text-sm font-medium mb-3">Add a source</p>
@@ -193,7 +202,7 @@ export function DigView() {
                 </div>
             )}
             
-            <Button onClick={startDig} size="lg" className="w-full font-bold">
+            <Button onClick={startDig} disabled={!plan} size="lg" className="w-full font-bold">
                 <Play className="w-4 h-4 mr-2" /> Start Dig
             </Button>
         </Card>

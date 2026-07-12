@@ -12,7 +12,7 @@ export function AppLayout() {
     { name: "Start Dig", href: "/dig", icon: Pickaxe },
     { name: "Recommendations", href: "/", icon: ListMusic },
     { name: "Reviewed", href: "/reviewed", icon: History },
-    { name: "Taste Lab", href: "/rankings", icon: SlidersHorizontal },
+    { name: "Taste Lab", href: "/taste", icon: SlidersHorizontal },
     { name: "Settings", href: "/config", icon: Settings },
   ];
 
