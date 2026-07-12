@@ -5,7 +5,7 @@ import { TrackCard, TrackItem } from "@/components/ui/track-card";
 import { FilterBar } from "@/components/ui/filter-bar";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
+import { PageHeader, PageHeaderTitle, PageHeaderDescription } from "@/components/ui/page-header";
 
 export function ReviewedView() {
   const [queue, setQueue] = useState<TrackItem[]>([]);
@@ -22,6 +22,8 @@ export function ReviewedView() {
   const [genresFilter, setGenresFilter] = useState<string[]>([]);
 
   useEffect(() => {
+    // This effect synchronizes the reviewed list with pagination and filter state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     
     const params = new URLSearchParams({

@@ -48,6 +48,22 @@ CREATE TABLE IF NOT EXISTS rekordbox_tracks (
     canonical_key TEXT NOT NULL,
     imported_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS rekordbox_imports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    imported_at TEXT NOT NULL,
+    track_count INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS candidate_collection_matches (
+    candidate_id INTEGER PRIMARY KEY,
+    rekordbox_track_id TEXT,
+    canonical_key TEXT NOT NULL,
+    match_method TEXT NOT NULL CHECK(match_method IN ('exact')),
+    confidence REAL NOT NULL,
+    adopted_at TEXT NOT NULL,
+    import_id INTEGER NOT NULL,
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE,
+    FOREIGN KEY(import_id) REFERENCES rekordbox_imports(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS artist_scores (
     canonical_artist TEXT PRIMARY KEY,
     display_artist TEXT NOT NULL,
@@ -86,6 +102,13 @@ CREATE TABLE IF NOT EXISTS discoveries (
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id),
     UNIQUE(candidate_id, source, source_url, context_hash)
 );
+CREATE TABLE IF NOT EXISTS run_candidates (
+    run_id INTEGER NOT NULL,
+    candidate_id INTEGER NOT NULL,
+    PRIMARY KEY (run_id, candidate_id),
+    FOREIGN KEY(run_id) REFERENCES runs(id) ON DELETE CASCADE,
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS evaluations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     candidate_id INTEGER NOT NULL UNIQUE,
@@ -94,6 +117,9 @@ CREATE TABLE IF NOT EXISTS evaluations (
     reason TEXT NOT NULL,
     tags_json TEXT NOT NULL,
     risk_flags_json TEXT NOT NULL,
+    scorecard_json TEXT NOT NULL DEFAULT '{}',
+    prompt_version TEXT,
+    model_id TEXT,
     evaluated_at TEXT NOT NULL,
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id)
 );
@@ -104,6 +130,23 @@ CREATE TABLE IF NOT EXISTS entities (
     tidal_url TEXT,
     image_url TEXT,
     last_updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS entity_roles (
+    entity_id INTEGER NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('producer', 'selector')),
+    source TEXT NOT NULL CHECK(source IN ('observed', 'manual')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (entity_id, role),
+    FOREIGN KEY(entity_id) REFERENCES entities(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS entity_role_overrides (
+    entity_id INTEGER NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('producer', 'selector')),
+    preference TEXT NOT NULL CHECK(preference IN ('block', 'less', 'more', 'favorite')),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (entity_id, role),
+    FOREIGN KEY(entity_id) REFERENCES entities(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS candidate_artists (
     candidate_id INTEGER NOT NULL,

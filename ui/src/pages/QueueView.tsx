@@ -69,6 +69,8 @@ export function QueueView() {
 
   // Initial load or filter change
   useEffect(() => {
+    // This effect synchronizes the queue with its filter state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchMore(0, true);
   }, [fetchMore]);
 
@@ -100,7 +102,7 @@ export function QueueView() {
 
   const exportCrate = () => {
     const addedIds = Object.entries(decisions)
-      .filter(([_, dec]) => dec === 1)
+      .filter(([, dec]) => dec === 1)
       .map(([id]) => parseInt(id));
       
     const urls = queue

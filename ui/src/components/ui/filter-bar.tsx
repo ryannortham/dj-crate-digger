@@ -10,6 +10,14 @@ interface FilterBarProps {
   className?: string;
 }
 
+type Facet = { name: string; count: number };
+
+type FacetResponse = {
+  artists?: Facet[];
+  selectors?: Facet[];
+  genres?: Facet[];
+};
+
 const HighlightText = ({ text, highlight }: { text: string; highlight: string }) => {
   if (!highlight.trim()) {
     return <span>{text}</span>;
@@ -30,9 +38,9 @@ const HighlightText = ({ text, highlight }: { text: string; highlight: string })
 };
 
 export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
-  const [globalArtists, setGlobalArtists] = useState<{name: string, count: number}[]>([]);
-  const [globalSelectors, setGlobalSelectors] = useState<{name: string, count: number}[]>([]);
-  const [globalGenres, setGlobalGenres] = useState<{name: string, count: number}[]>([]);
+  const [globalArtists, setGlobalArtists] = useState<Facet[]>([]);
+  const [globalSelectors, setGlobalSelectors] = useState<Facet[]>([]);
+  const [globalGenres, setGlobalGenres] = useState<Facet[]>([]);
   
   const [activeArtists, setActiveArtists] = useState<string[]>([]);
   const [activeSelectors, setActiveSelectors] = useState<string[]>([]);
@@ -42,18 +50,18 @@ export function FilterBar({ onFilterChange, className = "" }: FilterBarProps) {
 
   useEffect(() => {
     fetch("http://localhost:8000/api/v1/metadata/artists")
-      .then(res => res.json())
-      .then(data => { if(data.artists) setGlobalArtists(data.artists.sort((a: any, b: any) => a.name.localeCompare(b.name))); })
+      .then(res => res.json() as Promise<FacetResponse>)
+      .then(data => { if(data.artists) setGlobalArtists([...data.artists].sort((a, b) => a.name.localeCompare(b.name))); })
       .catch(console.error);
 
     fetch("http://localhost:8000/api/v1/metadata/selectors")
-      .then(res => res.json())
-      .then(data => { if(data.selectors) setGlobalSelectors(data.selectors.sort((a: any, b: any) => a.name.localeCompare(b.name))); })
+      .then(res => res.json() as Promise<FacetResponse>)
+      .then(data => { if(data.selectors) setGlobalSelectors([...data.selectors].sort((a, b) => a.name.localeCompare(b.name))); })
       .catch(console.error);
 
     fetch("http://localhost:8000/api/v1/metadata/genres")
-      .then(res => res.json())
-      .then(data => { if(data.genres) setGlobalGenres(data.genres.sort((a: any, b: any) => a.name.localeCompare(b.name))); })
+      .then(res => res.json() as Promise<FacetResponse>)
+      .then(data => { if(data.genres) setGlobalGenres([...data.genres].sort((a, b) => a.name.localeCompare(b.name))); })
       .catch(console.error);
   }, []);
 

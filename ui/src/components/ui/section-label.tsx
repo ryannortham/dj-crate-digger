@@ -1,7 +1,7 @@
 import React from "react";
 import { cn } from "@/lib/utils";
 
-interface SectionLabelProps extends React.HTMLAttributes<HTMLSpanElement> {}
+type SectionLabelProps = React.HTMLAttributes<HTMLSpanElement>
 
 export function SectionLabel({ className, children, ...props }: SectionLabelProps) {
   return (

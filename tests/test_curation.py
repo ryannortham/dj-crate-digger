@@ -20,9 +20,169 @@ from crate_digger.track_utils import (
 
 
 def test_prompt_allows_recognisable_tracks_without_cheese() -> None:
-    assert "THE MATH IS THE BASELINE" in SYSTEM_PROMPT
-    assert "high-affinity" not in SYSTEM_PROMPT.lower()  # Replaced with producer affinity
-    assert "strict underground" not in SYSTEM_PROMPT.lower()
+    assert "final 0-100 score" in SYSTEM_PROMPT
+    assert "distinct_sets" in SYSTEM_PROMPT
+    assert "never trusted by implication" in SYSTEM_PROMPT
+    assert "cheesy" not in SYSTEM_PROMPT.lower()
+
+
+def test_scorecard_keeps_track_circulation_separate_from_selector_quality(tmp_path: Path) -> None:
+    db = Database(tmp_path / "crate_digger.db")
+    db.init()
+    for index, selector in enumerate(("Selector One", "Selector Two"), start=1):
+        db.candidates.upsert_discovery(
+            Discovery(
+                artist="Producer One",
+                title="Circulating Track",
+                source="1001tracklists",
+                source_url=f"https://example.test/set-{index}",
+                context={"tracklist_title": f"{selector} @ Club"},
+            )
+        )
+
+    candidate = db.candidates.unevaluated_candidates(1)[0]
+    signal = db.candidates.candidate_signal(candidate["id"], candidate["title"])
+    scorecard = db.candidates.candidate_scorecard(
+        candidate["id"], signal, artist_priority=42.0, feedback={"track": 0, "producer": 0, "selector": 0}
+    )
+
+    assert scorecard["track_circulation"] == {
+        "distinct_sets": 2,
+        "distinct_selectors": 2,
+        "signal": "moderate",
+    }
+    assert all(selector["adopted_discoveries"] == 0 for selector in scorecard["selectors"])
+
+
+def test_blocked_role_excludes_candidate_from_curation(tmp_path: Path) -> None:
+    db = Database(tmp_path / "crate_digger.db")
+    db.init()
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="Blocked Producer",
+            title="Blocked Track",
+            source="1001tracklists",
+            source_url="https://example.test/blocked",
+        )
+    )
+    candidate = db.candidates.unevaluated_candidates(1)[0]
+    with db.connect() as conn:
+        entity = conn.execute("SELECT id FROM entities WHERE canonical_name = 'blocked producer'").fetchone()
+    assert entity
+    db.entities.set_preference(entity["id"], "producer", "block")
+
+    assert db.candidates.candidate_has_blocked_role(candidate["id"])
+
+
+def test_disconnected_selector_is_not_an_exploration_anchor(tmp_path: Path) -> None:
+    db = Database(tmp_path / "crate_digger.db")
+    db.init()
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="Unknown Producer",
+            title="Unknown Track",
+            source="1001tracklists",
+            source_url="https://example.test/unknown",
+            context={"tracklist_title": "Alphabetical Selector @ Club"},
+        )
+    )
+
+    assert db.library.anchor_candidates() == []
+
+
+def test_selector_who_only_played_collection_producer_is_not_an_anchor(tmp_path: Path) -> None:
+    db = Database(tmp_path / "crate_digger.db")
+    db.init()
+    db.library.upsert_rekordbox_tracks(
+        [
+            RekordboxTrack(
+                artist="Collection Producer",
+                title="Owned Track",
+                canonical_artist="collection producer",
+                canonical_title="owned track",
+                canonical_key="collection producer:owned track",
+            )
+        ]
+    )
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="Collection Producer",
+            title="Discovered Track",
+            source="1001tracklists",
+            source_url="https://example.test/selector-only",
+            context={"tracklist_title": "Unknown Selector @ Club"},
+        )
+    )
+
+    assert all(anchor.name != "Unknown Selector" for anchor in db.library.anchor_candidates())
+
+
+def test_dual_role_entity_is_searched_once_as_collection_producer(tmp_path: Path) -> None:
+    db = Database(tmp_path / "crate_digger.db")
+    db.init()
+    db.library.upsert_rekordbox_tracks(
+        [
+            RekordboxTrack(
+                artist="Dual Role",
+                title="Owned Track",
+                canonical_artist="dual role",
+                canonical_title="owned track",
+                canonical_key="dual role:owned track",
+            )
+        ]
+    )
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="Dual Role",
+            title="New Track",
+            source="1001tracklists",
+            source_url="https://example.test/dual-role",
+            context={"tracklist_title": "Dual Role @ Club"},
+        )
+    )
+    db.library.upsert_rekordbox_tracks(
+        [
+            RekordboxTrack(
+                artist="Dual Role",
+                title="Owned Track",
+                canonical_artist="dual role",
+                canonical_title="owned track",
+                canonical_key="dual role:owned track",
+            )
+        ]
+    )
+
+    anchors = db.library.anchor_candidates()
+
+    assert [anchor.canonical_name for anchor in anchors].count("dual role") == 1
+    assert anchors[0].entity_type == "producer"
+
+
+def test_run_curation_never_includes_historical_backlog(tmp_path: Path) -> None:
+    db = Database(tmp_path / "crate_digger.db")
+    db.init()
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="Old Artist",
+            title="Old Track",
+            source="1001tracklists",
+            source_url="https://example.test/old",
+        )
+    )
+    run_id = db.candidates.start_dig_run()
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="New Artist",
+            title="New Track",
+            source="1001tracklists",
+            source_url="https://example.test/new",
+        ),
+        run_id=run_id,
+    )
+
+    rows = db.candidates.unevaluated_run_candidates(run_id)
+
+    assert [(row["artist"], row["title"]) for row in rows] == [("New Artist", "New Track")]
 
 
 def test_recent_empty_anchor_check_is_cooled_down(tmp_path: Path) -> None:
@@ -51,6 +211,40 @@ def test_recent_empty_anchor_check_is_cooled_down(tmp_path: Path) -> None:
 
     assert eligible == []
     assert cooled_down == 1
+
+
+def test_cooldowned_top_sources_are_replaced_by_collection_backfill(tmp_path: Path) -> None:
+    db = Database(tmp_path / "crate_digger.db")
+    db.init()
+    now = datetime.now(UTC).isoformat()
+    with db.connect() as conn:
+        for index in range(1, 5):
+            canonical = f"producer {index}"
+            conn.execute(
+                """
+                INSERT INTO artist_scores (
+                    canonical_artist, display_artist, track_count, newest_added, newest_year,
+                    total_plays, rated_tracks, priority_score, in_recent_window, updated_at
+                ) VALUES (?, ?, 1, ?, NULL, 0, 0, ?, 1, ?)
+                """,
+                (canonical, f"Producer {index}", now, 100 - index, now),
+            )
+        for index in (1, 2):
+            conn.execute(
+                """
+                INSERT INTO anchor_search_checks (
+                    source, canonical_artist, display_artist, checked_at, outcome
+                ) VALUES ('1001tracklists', ?, ?, ?, 'productive')
+                """,
+                (f"producer {index}", f"Producer {index}", now),
+            )
+
+    eligible, cooled_down = db.library.eligible_anchor_artists(
+        "1001tracklists", {"productive": 12}, limit=2, backfill_cap=2
+    )
+
+    assert eligible == ["Producer 3", "Producer 4"]
+    assert cooled_down == 2
 
 
 def test_ignore_anchor_cooldown_returns_recently_checked_anchor(tmp_path: Path) -> None:

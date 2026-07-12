@@ -73,6 +73,7 @@ class CandidatePayload(BaseModel):
     track_net_feedback: int = 0
     producer_net_feedback: int = 0
     selector_net_feedback: int = 0
+    scorecard: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
     def from_db_row(
@@ -109,6 +110,9 @@ class CurationDecision(BaseModel):
     reason: str
     tags: list[str]
     risk_flags: list[str]
+    scorecard: dict[str, Any] = Field(default_factory=dict)
+    prompt_version: str | None = None
+    model_id: str | None = None
 
 
 class CurationResult(BaseModel):

@@ -21,7 +21,24 @@ if TYPE_CHECKING:
 
 
 class CandidatesRepository(BaseRepository):
-    def upsert_discovery(self, discovery: Discovery, key_override: str | None = None) -> bool:
+    def start_dig_run(self) -> int:
+        with self.connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO runs (command, started_at, status) VALUES ('dig', ?, 'running')",
+                (datetime.now(UTC).isoformat(),),
+            )
+            return int(cursor.lastrowid)
+
+    def finish_dig_run(self, run_id: int, status: str, message: str = "") -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE runs SET finished_at = ?, status = ?, message = ? WHERE id = ?",
+                (datetime.now(UTC).isoformat(), status, message, run_id),
+            )
+
+    def upsert_discovery(
+        self, discovery: Discovery, key_override: str | None = None, run_id: int | None = None
+    ) -> bool:
         if is_unknown_track(discovery.artist, discovery.title):
             return False
         if key_override:
@@ -86,6 +103,14 @@ class CandidatesRepository(BaseRepository):
                             "(candidate_id, entity_id, role) VALUES (?, ?, ?)",
                             (candidate_id, entity_id, role),
                         )
+                        conn.execute(
+                            """
+                            INSERT OR IGNORE INTO entity_roles (
+                                entity_id, role, source, created_at, updated_at
+                            ) VALUES (?, 'producer', 'observed', ?, ?)
+                            """,
+                            (entity_id, now, now),
+                        )
 
             # Create entities for both primary artist AND project
             _create_artist_entities(primary_artist)
@@ -112,6 +137,11 @@ class CandidatesRepository(BaseRepository):
                     ),
                 )
                 discovery_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+                if run_id is not None:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO run_candidates (run_id, candidate_id) VALUES (?, ?)",
+                        (run_id, candidate_id),
+                    )
 
                 # Extract and save selectors
                 tracklist_title = discovery.context.get("tracklist_title")
@@ -130,6 +160,14 @@ class CandidatesRepository(BaseRepository):
                                     "(discovery_id, entity_id) VALUES (?, ?)",
                                     (discovery_id, entity_id),
                                 )
+                                conn.execute(
+                                    """
+                                    INSERT OR IGNORE INTO entity_roles (
+                                        entity_id, role, source, created_at, updated_at
+                                    ) VALUES (?, 'selector', 'observed', ?, ?)
+                                    """,
+                                    (entity_id, now, now),
+                                )
 
                 # Reset decay for existing approved evaluations on new discovery
                 conn.execute(
@@ -144,6 +182,60 @@ class CandidatesRepository(BaseRepository):
                 return True
             except sqlite3.IntegrityError:
                 return False
+
+    def unevaluated_run_candidates(self, run_id: int) -> list[sqlite3.Row]:
+        with self.connect() as conn:
+            return list(
+                conn.execute(
+                    """
+                    SELECT c.*, COUNT(d.id) AS discovery_count,
+                           COUNT(DISTINCT d.source_url) AS recent_sets,
+                           MAX(d.discovered_at) AS last_discovered_at,
+                           tm.tidal_track_id, tm.tidal_artist, tm.tidal_title,
+                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score
+                    FROM run_candidates rc
+                    JOIN candidate_tracks c ON c.id = rc.candidate_id
+                    JOIN discoveries d ON d.candidate_id = c.id
+                    LEFT JOIN evaluations e ON e.candidate_id = c.id
+                    LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
+                    LEFT JOIN feedback_events f ON f.candidate_id = c.id
+                    LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
+                    WHERE rc.run_id = ? AND e.id IS NULL AND l.id IS NULL AND f.id IS NULL
+                      AND LOWER(TRIM(c.title)) != 'id'
+                    GROUP BY c.id
+                    ORDER BY recent_sets DESC, discovery_count DESC, last_discovered_at DESC, c.updated_at DESC
+                    """,
+                    (run_id,),
+                )
+            )
+
+    def run_report_rows(self, run_id: int, limit: int) -> list[sqlite3.Row]:
+        with self.connect() as conn:
+            return list(
+                conn.execute(
+                    """
+                    SELECT c.id, c.artist, c.title, c.canonical_key, c.genre,
+                           COUNT(d.id) AS discoveries, COUNT(DISTINCT d.source_url) AS sets,
+                           MAX(d.discovered_at) AS last_discovered_at,
+                           e.approved, e.score, e.reason, e.tags_json, e.risk_flags_json,
+                           e.scorecard_json, e.evaluated_at,
+                           tm.tidal_track_id, tm.tidal_artist, tm.tidal_title,
+                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score
+                    FROM run_candidates rc
+                    JOIN candidate_tracks c ON c.id = rc.candidate_id
+                    JOIN discoveries d ON d.candidate_id = c.id
+                    JOIN evaluations e ON e.candidate_id = c.id AND e.approved = 1
+                    LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
+                    LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
+                    LEFT JOIN feedback_events f ON f.candidate_id = c.id
+                    WHERE rc.run_id = ? AND l.id IS NULL AND f.id IS NULL
+                    GROUP BY c.id
+                    ORDER BY e.score DESC, e.evaluated_at DESC, c.canonical_key
+                    LIMIT ?
+                    """,
+                    (run_id, limit),
+                )
+            )
 
     def prune_stale_candidates(self, threshold_days: int) -> int:
         """Auto-dismisses tracks that have not been reviewed after a certain number of days."""
@@ -409,14 +501,18 @@ class CandidatesRepository(BaseRepository):
             conn.execute(
                 """
                 INSERT INTO evaluations (
-                    candidate_id, approved, score, reason, tags_json, risk_flags_json, evaluated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    candidate_id, approved, score, reason, tags_json, risk_flags_json,
+                    scorecard_json, prompt_version, model_id, evaluated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(candidate_id) DO UPDATE SET
                     approved=excluded.approved,
                     score=excluded.score,
                     reason=excluded.reason,
                     tags_json=excluded.tags_json,
                     risk_flags_json=excluded.risk_flags_json,
+                    scorecard_json=excluded.scorecard_json,
+                    prompt_version=excluded.prompt_version,
+                    model_id=excluded.model_id,
                     evaluated_at=excluded.evaluated_at
                 """,
                 (
@@ -426,9 +522,103 @@ class CandidatesRepository(BaseRepository):
                     decision.reason,
                     json.dumps(decision.tags),
                     json.dumps(decision.risk_flags),
+                    json.dumps(decision.scorecard, sort_keys=True),
+                    decision.prompt_version,
+                    decision.model_id,
                     datetime.now(UTC).isoformat(),
                 ),
             )
+
+    def candidate_scorecard(
+        self, candidate_id: int, signal: dict[str, object], artist_priority: float,
+        feedback: dict[str, int],
+    ) -> dict[str, object]:
+        """Build stable evidence for LLM scoring; it does not assign the final score."""
+        with self.connect() as conn:
+            producers = conn.execute(
+                """
+                SELECT e.name, COUNT(DISTINCT m.candidate_id) AS adopted,
+                       COALESCE(ero.preference, 'default') AS preference
+                FROM candidate_artists ca
+                JOIN entities e ON e.id = ca.entity_id
+                LEFT JOIN candidate_artists history_ca ON history_ca.entity_id = ca.entity_id
+                LEFT JOIN candidate_collection_matches m ON m.candidate_id = history_ca.candidate_id
+                LEFT JOIN entity_role_overrides ero ON ero.entity_id = ca.entity_id AND ero.role = 'producer'
+                WHERE ca.candidate_id = ?
+                GROUP BY e.id, e.name, ero.preference
+                ORDER BY adopted DESC, e.name COLLATE NOCASE
+                """, (candidate_id,)
+            ).fetchall()
+            selectors = conn.execute(
+                """
+                WITH selector_adoptions AS (
+                    SELECT history_ds.entity_id, m.candidate_id,
+                           MAX(MIN(r.play_count, 10) + r.rating * 5) AS engagement
+                    FROM discovery_selectors history_ds
+                    JOIN discoveries history_d ON history_d.id = history_ds.discovery_id
+                    JOIN candidate_collection_matches m ON m.candidate_id = history_d.candidate_id
+                    JOIN rekordbox_tracks r ON r.canonical_key = m.canonical_key
+                    GROUP BY history_ds.entity_id, m.candidate_id
+                ), selector_engagement AS (
+                    SELECT entity_id, COUNT(*) AS adopted, SUM(engagement) AS engagement
+                    FROM selector_adoptions
+                    GROUP BY entity_id
+                )
+                SELECT e.name, COALESCE(se.adopted, 0) AS adopted,
+                       COALESCE(se.engagement, 0) AS engagement,
+                       COALESCE(ero.preference, 'default') AS preference
+                FROM discoveries d
+                JOIN discovery_selectors ds ON ds.discovery_id = d.id
+                JOIN entities e ON e.id = ds.entity_id
+                LEFT JOIN selector_engagement se ON se.entity_id = ds.entity_id
+                LEFT JOIN entity_role_overrides ero ON ero.entity_id = e.id AND ero.role = 'selector'
+                WHERE d.candidate_id = ?
+                GROUP BY e.id, e.name, ero.preference
+                ORDER BY adopted DESC, engagement DESC, e.name COLLATE NOCASE
+                """, (candidate_id,)
+            ).fetchall()
+        distinct_sets = int(signal["set_count"])
+        distinct_selectors = len(signal["selectors"])
+        circulation = "strong" if distinct_sets >= 3 and distinct_selectors >= 2 else "moderate" if distinct_sets >= 2 else "emerging"
+        return {
+            "policy_version": "2026-07-llm-final-v1",
+            "producers": [
+                {"name": row["name"], "adopted_discoveries": int(row["adopted"]), "preference": row["preference"]}
+                for row in producers
+            ],
+            "collection_affinity": round(artist_priority, 1),
+            "producer_feedback": feedback["producer"],
+            "selectors": [
+                {"name": row["name"], "adopted_discoveries": int(row["adopted"]), "engagement": int(row["engagement"]), "preference": row["preference"]}
+                for row in selectors
+            ],
+            "track_circulation": {
+                "distinct_sets": distinct_sets,
+                "distinct_selectors": distinct_selectors,
+                "signal": circulation,
+            },
+            "feedback": {"track": feedback["track"], "selector": feedback["selector"]},
+        }
+
+    def candidate_has_blocked_role(self, candidate_id: int) -> bool:
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT 1
+                FROM entity_role_overrides ero
+                WHERE ero.preference = 'block' AND (
+                    (ero.role = 'producer' AND EXISTS (
+                        SELECT 1 FROM candidate_artists ca
+                        WHERE ca.candidate_id = ? AND ca.entity_id = ero.entity_id
+                    )) OR
+                    (ero.role = 'selector' AND EXISTS (
+                        SELECT 1 FROM discoveries d JOIN discovery_selectors ds ON ds.discovery_id = d.id
+                        WHERE d.candidate_id = ? AND ds.entity_id = ero.entity_id
+                    ))
+                ) LIMIT 1
+                """, (candidate_id, candidate_id),
+            ).fetchone()
+        return row is not None
 
     def candidate_report_rows(
         self,
@@ -534,7 +724,7 @@ class CandidatesRepository(BaseRepository):
                     SELECT c.id, c.artist, c.title, c.canonical_key, c.genre, COUNT(d.id) AS discoveries,
                            COUNT(DISTINCT d.source_url) AS sets,
                            MAX(d.discovered_at) AS last_discovered_at,
-                           e.approved, e.score, e.reason, e.tags_json, e.risk_flags_json,
+                            e.approved, e.score, e.reason, e.tags_json, e.risk_flags_json, e.scorecard_json,
                            e.evaluated_at,
                            tm.tidal_track_id, tm.tidal_artist, tm.tidal_title,
                            tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score

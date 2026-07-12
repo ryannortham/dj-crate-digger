@@ -7,6 +7,7 @@ from crate_digger.models import LibraryTrack, RekordboxTrack
 from crate_digger.normalise import canonical_key
 from crate_digger.rekordbox import canonical_rekordbox_artist, split_rekordbox_artists
 from crate_digger.scoring import calculate_artist_scores
+from crate_digger.taste import AnchorCandidate, plan_anchors
 from crate_digger.track_utils import (
     AffinityArtist,
 )
@@ -166,6 +167,8 @@ class LibraryRepository(BaseRepository):
         backfill_cap: int = 0,
         respect_cooldown: bool = True,
         min_priority_score: float = 0.0,
+        familiarity: int = 50,
+        selector_trust: int = 50,
     ) -> tuple[list[str], int]:
         return self._get_eligible_with_priority(
             source,
@@ -174,7 +177,105 @@ class LibraryRepository(BaseRepository):
             backfill_cap,
             respect_cooldown,
             min_priority_score,
+            familiarity,
+            selector_trust,
         )
+
+    def anchor_candidates(self) -> list[AnchorCandidate]:
+        with self.connect() as conn:
+            producers = [
+                AnchorCandidate(
+                    name=row["display_artist"],
+                    canonical_name=row["canonical_name"],
+                    entity_type=row["entity_type"],
+                    base_score=float(row["priority_score"]),
+                    in_recent_window=bool(row["in_recent_window"]),
+                    last_seen=row["last_seen"],
+                    is_uncalibrated=bool(row["is_uncalibrated"]),
+                    reason=str(row["reason"]),
+                )
+                for row in conn.execute(
+                    """
+                    SELECT a.display_artist, a.canonical_artist AS canonical_name, a.in_recent_window,
+                           'producer' AS entity_type,
+                           a.priority_score + CASE ero.preference
+                               WHEN 'less' THEN -15 WHEN 'more' THEN 15 WHEN 'favorite' THEN 35 ELSE 0 END AS priority_score,
+                           a.newest_added AS last_seen, 0 AS is_uncalibrated,
+                           'In your Rekordbox collection' AS reason
+                    FROM artist_scores a
+                    LEFT JOIN entities e ON e.canonical_name = a.canonical_artist
+                    LEFT JOIN entity_role_overrides ero ON ero.entity_id = e.id AND ero.role = 'producer'
+                    WHERE COALESCE(ero.preference, '') != 'block'
+                    """
+                )
+            ]
+            selectors = [
+                AnchorCandidate(
+                    name=row["name"],
+                    canonical_name=row["canonical_name"],
+                    entity_type="selector",
+                    base_score=float(row["priority_score"]),
+                    in_recent_window=True,
+                    last_seen=row["last_seen"],
+                    is_uncalibrated=not bool(row["adopted"]),
+                    reason=str(row["reason"]),
+                )
+                for row in conn.execute(
+                    """
+                    WITH selector_adoptions AS (
+                        SELECT ds.entity_id, m.candidate_id,
+                               MAX(MIN(r.play_count, 10) + r.rating * 5) AS engagement
+                        FROM discovery_selectors ds
+                        JOIN discoveries d ON d.id = ds.discovery_id
+                        JOIN candidate_collection_matches m ON m.candidate_id = d.candidate_id
+                        JOIN rekordbox_tracks r ON r.canonical_key = m.canonical_key
+                        GROUP BY ds.entity_id, m.candidate_id
+                    ), selector_engagement AS (
+                        SELECT entity_id, COUNT(*) AS adopted, SUM(engagement) AS engagement
+                        FROM selector_adoptions
+                        GROUP BY entity_id
+                    )
+                    SELECT e.name, e.canonical_name, MAX(d.discovered_at) AS last_seen,
+                             COALESCE(se.adopted, 0) AS adopted,
+                             COALESCE(se.engagement, 0) AS engagement,
+                            COALESCE(collection.lifetime_track_count, 0) AS direct_tracks,
+                            MIN(COALESCE(collection.lifetime_total_plays, 0), 10)
+                              + COALESCE(collection.lifetime_rated_tracks, 0) * 5 AS direct_engagement,
+                           COUNT(DISTINCT CASE WHEN f.direction = 1 THEN d.candidate_id END) AS saved_connections,
+                           COALESCE(ero.preference, 'default') AS preference,
+                             COALESCE(se.adopted, 0) * 40
+                              + MIN(COALESCE(se.engagement, 0), 40)
+                              + MIN(COALESCE(collection.lifetime_total_plays, 0), 10)
+                              + COALESCE(collection.lifetime_rated_tracks, 0) * 5
+                             + COUNT(DISTINCT CASE WHEN f.direction = 1 THEN d.candidate_id END) * 12
+                             + CASE ero.preference WHEN 'more' THEN 20 WHEN 'favorite' THEN 40 ELSE 0 END AS priority_score,
+                           CASE
+                               WHEN COALESCE(se.adopted, 0) > 0 AND COALESCE(se.engagement, 0) >= 5 THEN 'Your adopted discoveries are played or rated'
+                               WHEN COALESCE(se.adopted, 0) > 0 THEN 'Prior discoveries reached your collection'
+                              WHEN COALESCE(collection.lifetime_track_count, 0) > 0 THEN 'You play this selector in Rekordbox'
+                             WHEN COUNT(DISTINCT CASE WHEN f.direction = 1 THEN d.candidate_id END) > 0 THEN 'Played tracks you saved from earlier digs'
+                             ELSE 'You explicitly chose this selector'
+                           END AS reason
+                    FROM entities e
+                    JOIN entity_roles er ON er.entity_id = e.id AND er.role = 'selector'
+                    JOIN discovery_selectors ds ON ds.entity_id = e.id
+                    JOIN discoveries d ON d.id = ds.discovery_id
+                    LEFT JOIN selector_engagement se ON se.entity_id = e.id
+                    LEFT JOIN artist_scores collection ON collection.canonical_artist = e.canonical_name
+                    LEFT JOIN feedback_events f ON f.candidate_id = d.candidate_id
+                    LEFT JOIN entity_role_overrides ero ON ero.entity_id = e.id AND ero.role = 'selector'
+                    WHERE COALESCE(ero.preference, '') != 'block'
+                    GROUP BY e.id, e.name, e.canonical_name, ero.preference
+                    HAVING adopted > 0 OR direct_tracks > 0 OR saved_connections > 0
+                        OR preference IN ('more', 'favorite')
+                    """
+                )
+            ]
+        producer_names = {candidate.canonical_name for candidate in producers}
+        # A source search is by name, so dual-role entities must not consume two slots.
+        return producers + [
+            candidate for candidate in selectors if candidate.canonical_name not in producer_names
+        ]
 
     def _get_eligible_with_priority(
         self,
@@ -184,42 +285,11 @@ class LibraryRepository(BaseRepository):
         backfill_cap: int,
         respect_cooldown: bool,
         min_priority_score: float,
+        familiarity: int = 50,
+        selector_trust: int = 50,
     ) -> tuple[list[str], int]:
+        candidates = self.anchor_candidates()
         with self.connect() as conn:
-            candidates = list(
-                conn.execute(
-                    """
-                    SELECT a.display_artist, a.in_recent_window, 
-                           a.priority_score + COALESCE(ms.search_modifier, 0) as priority_score
-                    FROM artist_scores a
-                    LEFT JOIN manual_scores ms ON a.canonical_artist = ms.canonical_name AND ms.is_selector = 0
-                    
-                    UNION
-                    
-                    SELECT ms.name as display_artist, 1 as in_recent_window, ms.search_modifier as priority_score
-                    FROM manual_scores ms
-                    WHERE ms.search_modifier >= 0 AND ms.is_selector = 0
-                    AND ms.canonical_name NOT IN (SELECT canonical_artist FROM artist_scores)
-
-                    UNION
-
-                    SELECT ss.display_selector as display_artist, 
-                           CASE WHEN ms.canonical_name IS NOT NULL THEN 1 ELSE 0 END as in_recent_window,
-                           ss.priority_score + COALESCE(ms.search_modifier, 0) as priority_score
-                    FROM selector_scores ss
-                    LEFT JOIN manual_scores ms ON ss.canonical_selector = ms.canonical_name AND ms.is_selector = 1
-                    
-                    UNION
-                    
-                    SELECT ms.name as display_artist, 1 as in_recent_window, ms.search_modifier as priority_score
-                    FROM manual_scores ms
-                    WHERE ms.search_modifier >= 0 AND ms.is_selector = 1
-                    AND ms.canonical_name NOT IN (SELECT canonical_selector FROM selector_scores)
-                    
-                    ORDER BY in_recent_window DESC, priority_score DESC
-                    """
-                )
-            )
             checks = {
                 row["canonical_artist"]: row
                 for row in conn.execute(
@@ -238,13 +308,16 @@ class LibraryRepository(BaseRepository):
         available_backfill: list[str] = []
         cooled_down = 0
 
-        for cand in candidates:
+        # Apply cooldowns across the ranked collection before taking the search budget. Otherwise a
+        # cooldowned top-ten source can leave a dig empty even when lower-ranked collection sources exist.
+        planned = plan_anchors(candidates, familiarity, selector_trust, limit=None)
+        for anchor in planned:
+            cand = anchor.candidate
             # Apply priority threshold filter
-            if cand["priority_score"] < min_priority_score:
+            if anchor.kind == "proven" and anchor.score < min_priority_score:
                 continue
 
-            canonical, _, _ = canonical_key(cand["display_artist"], "")
-            check = checks.get(canonical)
+            check = checks.get(cand.canonical_name)
             if (
                 respect_cooldown
                 and check
@@ -253,10 +326,10 @@ class LibraryRepository(BaseRepository):
                 cooled_down += 1
                 continue
 
-            if cand["in_recent_window"]:
-                available_anchors.append(cand["display_artist"])
+            if cand.in_recent_window:
+                available_anchors.append(cand.name)
             else:
-                available_backfill.append(cand["display_artist"])
+                available_backfill.append(cand.name)
 
         if limit is None:
             return available_anchors + available_backfill, cooled_down
@@ -366,6 +439,11 @@ class LibraryRepository(BaseRepository):
                 if canonical_artist:
                     recent_artists.add(canonical_artist)
         with self.connect() as conn:
+            conn.execute(
+                "INSERT INTO rekordbox_imports (imported_at, track_count) VALUES (?, ?)",
+                (now, len(tracks)),
+            )
+            import_id = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
             conn.execute("DELETE FROM rekordbox_tracks")
             conn.executemany(
                 """
@@ -396,6 +474,31 @@ class LibraryRepository(BaseRepository):
                     )
                     for track in tracks
                 ],
+            )
+            # Collection adoption is the ground truth for discovery quality. Only exact matches whose
+            # Rekordbox addition happened after first discovery are recorded automatically.
+            conn.execute(
+                """
+                INSERT INTO candidate_collection_matches (
+                    candidate_id, rekordbox_track_id, canonical_key, match_method, confidence,
+                    adopted_at, import_id
+                )
+                SELECT c.id, r.track_id, r.canonical_key, 'exact', 1.0,
+                       COALESCE(r.date_added, r.imported_at), ?
+                FROM candidate_tracks c
+                JOIN rekordbox_tracks r ON r.canonical_key = c.canonical_key
+                WHERE COALESCE(r.date_added, r.imported_at) >= (
+                    SELECT MIN(d.discovered_at) FROM discoveries d WHERE d.candidate_id = c.id
+                )
+                ON CONFLICT(candidate_id) DO UPDATE SET
+                    rekordbox_track_id=excluded.rekordbox_track_id,
+                    canonical_key=excluded.canonical_key,
+                    match_method=excluded.match_method,
+                    confidence=excluded.confidence,
+                    adopted_at=MIN(candidate_collection_matches.adopted_at, excluded.adopted_at),
+                    import_id=excluded.import_id
+                """,
+                (import_id,),
             )
             conn.execute("DELETE FROM artist_scores")
             scores = calculate_artist_scores(tracks, recent_track_window, weights, caps)

@@ -38,7 +38,6 @@ tracklists_1001:
   max_anchor_artists: 25
   max_anchor_backfill_artists: 5
   max_tracklists_per_search: 2
-  max_tracks_per_tracklist: 100
   max_tracklist_age_days: 92
   skip_undated_tracklists: false
   skip_known_tracklists: true
@@ -100,3 +99,8 @@ tidal:
 discogs:
   enabled: true
   user_token: PGAJnPlQlkyUTLnHqJHJvqzcfKsOAiHkAMgFKNmU
+taste_profile:
+  familiarity: 25
+  selector_trust: 25
+  exposure: 75
+  freshness: 100

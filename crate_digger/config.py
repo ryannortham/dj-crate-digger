@@ -66,8 +66,8 @@ class Tracklists1001Config(BaseModel):
     mode: str = "playwright"
     max_anchor_artists: int = 25
     max_anchor_backfill_artists: int = 5
-    max_tracklists_per_search: int = 2
-    max_tracks_per_tracklist: int = 100
+    max_tracklists_per_search: int = 1
+    max_tracks_per_tracklist: int | None = None
     max_tracklist_age_days: int = 92
     skip_undated_tracklists: bool = False
     skip_known_tracklists: bool = True
@@ -137,6 +137,15 @@ class ReportsConfig(BaseModel):
     investigation_limit: int = 50
 
 
+class TasteProfileConfig(BaseModel):
+    """Human-facing controls used to shape future discovery runs."""
+
+    familiarity: int = Field(default=50, ge=0, le=100)
+    selector_trust: int = Field(default=50, ge=0, le=100)
+    exposure: int = Field(default=50, ge=0, le=100)
+    freshness: int = Field(default=50, ge=0, le=100)
+
+
 class PriorityWeightsConfig(BaseModel):
     track_count: float = 55.0
     play_count: float = 25.0
@@ -183,6 +192,7 @@ class AppConfig(BaseModel):
     playwright: PlaywrightConfig = Field(default_factory=PlaywrightConfig)
     curation: CurationConfig = Field(default_factory=CurationConfig)
     reports: ReportsConfig = Field(default_factory=ReportsConfig)
+    taste_profile: TasteProfileConfig = Field(default_factory=TasteProfileConfig)
     priority: PriorityConfig = Field(default_factory=PriorityConfig)
     tidal: TidalConfig = Field(default_factory=TidalConfig)
     discogs: DiscogsConfig = Field(default_factory=DiscogsConfig)

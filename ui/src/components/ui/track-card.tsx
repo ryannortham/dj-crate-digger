@@ -41,6 +41,9 @@ export interface TrackItem {
   parsed_artists: ParsedEntity[];
   parsed_tracklists: ParsedTracklist[];
   decision?: string | number;
+  scorecard?: {
+    track_circulation?: { distinct_sets?: number; distinct_selectors?: number; signal?: string };
+  };
 }
 
 interface TrackCardProps {
@@ -245,6 +248,16 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
           <div className="p-4 space-y-6">
             
             {/* Played By */}
+            {item.scorecard?.track_circulation && (
+              <div>
+                <SectionLabel className="mb-2 block">Track circulation</SectionLabel>
+                <p className="text-sm text-muted-foreground">
+                  {item.scorecard.track_circulation.distinct_sets ?? item.sets} distinct set{(item.scorecard.track_circulation.distinct_sets ?? item.sets) === 1 ? "" : "s"}
+                  {item.scorecard.track_circulation.distinct_selectors ? ` from ${item.scorecard.track_circulation.distinct_selectors} selector${item.scorecard.track_circulation.distinct_selectors === 1 ? "" : "s"}` : ""}
+                  {item.scorecard.track_circulation.signal ? ` (${item.scorecard.track_circulation.signal} circulation)` : ""}.
+                </p>
+              </div>
+            )}
             <div>
               <SectionLabel className="mb-3 block">Played by</SectionLabel>
               <div className="w-full overflow-x-auto">

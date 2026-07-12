@@ -119,6 +119,7 @@ class Pipeline:
         extract_backfill: int | None = None,
         sets_per_anchor: int | None = None,
         selectors: list[str] | None = None,
+        run_id: int | None = None,
     ) -> tuple[int, object]:
         self.init_db()
         # Use overrides if provided, otherwise fallback to config
@@ -155,6 +156,8 @@ class Pipeline:
                 backfill_cap=backfill_limit,
                 respect_cooldown=self.config.tracklists_1001.respect_anchor_cooldown,
                 min_priority_score=self.config.tracklists_1001.min_anchor_priority,
+                familiarity=self.config.taste_profile.familiarity,
+                selector_trust=self.config.taste_profile.selector_trust,
             )
 
         if progress:
@@ -227,7 +230,9 @@ class Pipeline:
                     for candidate_key in known_candidates
                     if fuzzy_match(key, candidate_key, self.config.curation.fuzzy_threshold)
                 )
-            if self.db.candidates.upsert_discovery(discovery, key_override=key_override):
+            if self.db.candidates.upsert_discovery(
+                discovery, key_override=key_override, run_id=run_id
+            ):
                 inserted += 1
                 known_candidates.add(key_override or key)
         return inserted, result.stats
@@ -260,6 +265,7 @@ class Pipeline:
         self,
         dry_run: bool = False,
         limit: int | None = None,
+        run_id: int | None = None,
         recurate_rejected: bool = False,
         curator: object | None = None,
         progress: Callable[[int, int, str, str], None] | None = None,
@@ -268,15 +274,18 @@ class Pipeline:
         curator = curator or self.curator
         if curator is None:
             raise RuntimeError("Curator not injected")
-        batch_limit = limit or self.config.curation.max_candidates_per_run
-        rows = (
-            self.db.candidates.rejected_candidates(batch_limit)
-            if recurate_rejected
-            else self.db.candidates.unevaluated_candidates(
-                batch_limit,
-                recent_days=self.config.curation.candidate_recent_days,
+        if run_id is not None:
+            rows = self.db.candidates.unevaluated_run_candidates(run_id)
+        else:
+            batch_limit = limit or self.config.curation.max_candidates_per_run
+            rows = (
+                self.db.candidates.rejected_candidates(batch_limit)
+                if recurate_rejected
+                else self.db.candidates.unevaluated_candidates(
+                    batch_limit,
+                    recent_days=self.config.curation.candidate_recent_days,
+                )
             )
-        )
         results: list[CurationResult] = []
         total = len(rows)
 
@@ -290,6 +299,8 @@ class Pipeline:
         row_map = {}
         for row in rows:
             row_map[row["id"]] = row
+            if self.db.candidates.candidate_has_blocked_role(row["id"]):
+                continue
             signal = self.db.candidates.candidate_signal(
                 row["id"], row["title"], recent_days=self.config.curation.discovery_recent_days
             )
@@ -357,14 +368,14 @@ class Pipeline:
                     sel_manual_row["net"] if sel_manual_row and sel_manual_row["net"] else 0
                 )
 
-            payloads.append(
-                CandidatePayload.from_db_row(
-                    row,
-                    signal,
-                    self.db.library.get_artist_priority(row["artist"]),
-                    feedback={"track": track_fb, "producer": producer_fb, "selector": selector_fb},
+            artist_priority = self.db.library.get_artist_priority(row["artist"])
+            feedback = {"track": track_fb, "producer": producer_fb, "selector": selector_fb}
+            payload = CandidatePayload.from_db_row(row, signal, artist_priority, feedback=feedback)
+            payloads.append(payload.model_copy(update={
+                "scorecard": self.db.candidates.candidate_scorecard(
+                    row["id"], signal, artist_priority, feedback
                 )
-            )
+            }))
 
         failed = False
         decisions: dict[int, CurationDecision] = {}

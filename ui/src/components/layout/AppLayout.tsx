@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
-import { ListMusic, Settings, History, Pickaxe, PanelLeftOpen, PanelLeftClose, Trophy } from "lucide-react";
+import { ListMusic, Settings, History, Pickaxe, PanelLeftOpen, PanelLeftClose, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -12,7 +12,7 @@ export function AppLayout() {
     { name: "Start Dig", href: "/dig", icon: Pickaxe },
     { name: "Recommendations", href: "/", icon: ListMusic },
     { name: "Reviewed", href: "/reviewed", icon: History },
-    { name: "Rankings", href: "/rankings", icon: Trophy },
+    { name: "Taste Lab", href: "/rankings", icon: SlidersHorizontal },
     { name: "Settings", href: "/config", icon: Settings },
   ];
 
@@ -21,12 +21,12 @@ export function AppLayout() {
       {/* Sidebar */}
       <div 
         className={cn(
-            "bg-card flex flex-col transition-all duration-300",
+            "bg-card flex flex-col transition-all duration-300 max-sm:hidden",
             isCollapsed ? "w-16" : "w-64"
         )}
       >
         <div className={cn("h-16 flex items-center", isCollapsed ? "justify-center px-0" : "justify-between px-4")}>
-          {!isCollapsed && <h1 className="text-lg font-semibold tracking-tight text-primary truncate px-2">Crate Digger</h1>}
+           {!isCollapsed && <h1 className="text-lg font-semibold tracking-tight text-primary truncate px-2">Crate Digger</h1>}
           <Button 
             variant="ghost" 
             size="icon" 
@@ -49,7 +49,7 @@ export function AppLayout() {
                   title={isCollapsed ? item.name : undefined}
                   className={cn(
                     "flex items-center text-sm font-medium rounded-md group relative",
-                    isCollapsed ? "justify-center py-3" : "px-3 py-2",
+                       isCollapsed ? "justify-center py-3" : "px-3 py-2",
                     isActive
                       ? "bg-primary/10 text-primary"
                       : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
@@ -61,12 +61,12 @@ export function AppLayout() {
                   <item.icon
                     className={cn(
                       "flex-shrink-0 h-5 w-5",
-                      isCollapsed ? "" : "mr-3",
+                       isCollapsed ? "" : "mr-3",
                       isActive ? "text-primary" : "text-muted-foreground group-hover:text-accent-foreground"
                     )}
                     aria-hidden="true"
                   />
-                  {!isCollapsed && <span className="truncate">{item.name}</span>}
+                   {!isCollapsed && <span className="truncate">{item.name}</span>}
                 </Link>
               );
             })}
@@ -75,11 +75,20 @@ export function AppLayout() {
       </div>
 
       {/* Main content */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <main className="flex-1 overflow-y-auto">
+      <div className="min-w-0 flex-1 flex flex-col overflow-hidden">
+        <main className="flex-1 overflow-y-auto max-sm:pb-16">
           <Outlet />
         </main>
       </div>
+      <nav aria-label="Primary navigation" className="fixed inset-x-0 bottom-0 z-10 flex h-16 border-t border-border bg-card px-1 sm:hidden">
+        {navigation.map((item) => {
+          const isActive = location.pathname === item.href;
+          return <Link key={item.name} to={item.href} className={cn("flex min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[10px] font-medium", isActive ? "text-primary" : "text-muted-foreground")}>
+            <item.icon className="size-5" aria-hidden="true" />
+            <span className="truncate">{item.name === "Recommendations" ? "Queue" : item.name}</span>
+          </Link>;
+        })}
+      </nav>
     </div>
   );
 }

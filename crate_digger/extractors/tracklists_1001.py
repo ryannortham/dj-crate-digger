@@ -118,7 +118,10 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                     undated = 0
                     for result in results:
                         self._raise_if_closed(page)
-                        if loaded >= self.config.max_tracklists_per_search:
+                        if (
+                            self.config.max_tracklists_per_search is not None
+                            and loaded >= self.config.max_tracklists_per_search
+                        ):
                             break
                         skip_reason = self._tracklist_result_skip_reason(result)
                         if skip_reason:

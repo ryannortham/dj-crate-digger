@@ -34,6 +34,14 @@ class ExtractProgressEvent(SSEEvent):
     prefix: str
     artist: str
     status: str
+    event: str
+    title: str | None = None
+    url: str | None = None
+    reason: str | None = None
+    loaded: int | None = None
+    known: int | None = None
+    old: int | None = None
+    undated: int | None = None
 
 
 class ExtractSummaryEvent(SSEEvent):

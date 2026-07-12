@@ -24,6 +24,7 @@ from crate_digger.presentation import (
     print_line,
 )
 from crate_digger.reporting import candidate_report_rows, investigation_rows, report_caption
+from crate_digger.taste import apply_taste_profile
 from crate_digger.workflow import DigOptions, WorkflowRunner
 
 # Suppress DeprecationWarning from tidalapi
@@ -47,6 +48,7 @@ ContextOutputFormat = typer.Option(
 
 def _pipeline(config_path: Path | None, dry_run: bool = False) -> Pipeline:
     config = load_config(config_path)
+    apply_taste_profile(config)
     db = Database(config.database.path)
     loader = TidalLoader(config.tidal, db)
 
@@ -365,7 +367,7 @@ def dig(
     ),
     sets_per_anchor: int = typer.Option(
         1,
-        help="Maximum new set pages to load per productive anchor artist.",
+        help="Maximum new set pages per productive source. Keeps repeated selector playlists from dominating a dig.",
     ),
     no_run_context: bool = typer.Option(
         False,
@@ -422,7 +424,7 @@ def dig(
     Examples:
       crate-digger dig
       crate-digger dig --skip-extract --skip-curate --dry-run
-      crate-digger dig --extract-anchors 10 --extract-backfill 5 --sets-per-anchor 1
+      crate-digger dig --extract-anchors 10 --extract-backfill 5
     """
     cfg = load_config(config)
     cfg.playwright.headless = False

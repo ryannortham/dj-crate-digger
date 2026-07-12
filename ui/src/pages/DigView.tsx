@@ -1,18 +1,42 @@
 import React, { useEffect, useState, useRef } from "react";
-import { Loader2, Play, Terminal, History, Search } from "lucide-react";
+import { Play, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
+import { PageHeader, PageHeaderTitle, PageHeaderDescription } from "@/components/ui/page-header";
+
+type DigEvent = {
+  type?: string;
+  code?: string;
+  title?: string;
+  current?: number;
+  total?: number;
+  prefix?: string;
+  artist?: string;
+  candidate?: string;
+  status?: string;
+  event?: string;
+  url?: string;
+  reason?: string;
+  loaded?: number;
+  known?: number;
+  old?: number;
+  undated?: number;
+  message?: string;
+  summary?: { extracted?: number };
+  decision?: { approved?: boolean };
+};
 
 export function DigView() {
   const [selectors, setSelectors] = useState<string[]>([]);
-  const [availableSelectors, setAvailableSelectors] = useState<{name: string, count: number}[]>([]);
+  const [plannedSources, setPlannedSources] = useState<{name: string, role: string, kind: string, reason: string}[]>([]);
+  const [cooledDownSources, setCooledDownSources] = useState(0);
   const [inputValue, setInputValue] = useState("");
   
   const [isRunning, setIsRunning] = useState(false);
-  const [events, setEvents] = useState<any[]>([]);
+  const [events, setEvents] = useState<DigEvent[]>([]);
+  const [streamVersion, setStreamVersion] = useState(0);
   
   // Progress states
   const [phase, setPhase] = useState<string | null>(null);
@@ -24,31 +48,44 @@ export function DigView() {
   const feedEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetch("http://localhost:8000/api/v1/metadata/selectors")
+    fetch("http://localhost:8000/api/v1/dig/plan")
       .then(res => res.json())
       .then(data => {
-         if(data.selectors) {
-             setAvailableSelectors(data.selectors);
-         }
+        setPlannedSources(data.sources ?? []);
+        setCooledDownSources(data.cooled_down_sources ?? 0);
       })
-      .catch(err => console.error("Error fetching selectors:", err));
+      .catch(err => console.error("Error loading dig plan:", err));
   }, []);
   
   useEffect(() => {
-    // Check if dig is already running by trying to connect to stream
     const eventSource = new EventSource("http://localhost:8000/api/v1/dig/stream");
     
     eventSource.onmessage = (event) => {
-        try {
-            const data = JSON.parse(event.data);
-            if(data.code === "NOT_RUNNING") {
-                setIsRunning(false);
-                eventSource.close();
-            } else {
-                setIsRunning(true);
-            }
-        } catch {
-            // regular SSE error
+        const data: DigEvent = JSON.parse(event.data);
+        if (data.code === "NOT_RUNNING") {
+            setIsRunning(false);
+            eventSource.close();
+            return;
+        }
+
+        setEvents(prev => [...prev, data]);
+
+        if(data.type === "section_start") {
+            setPhase(data.title ?? null);
+        } else if (data.type === "extract_progress") {
+            setExtractProgress({current: data.current ?? 0, total: data.total ?? 0, prefix: data.prefix ?? "", artist: data.artist ?? "", status: data.status ?? ""});
+        } else if (data.type === "enrich_progress") {
+            setEnrichProgress({current: data.current ?? 0, total: data.total ?? 0, candidate: data.candidate ?? "", status: data.status ?? ""});
+        } else if (data.type === "curation_progress") {
+            setCurationProgress({current: data.current ?? 0, total: data.total ?? 0, prefix: data.prefix ?? "", candidate: data.candidate ?? ""});
+        } else if (data.type === "tidal_lookup_progress") {
+            setTidalProgress({current: data.current ?? 0, total: data.total ?? 0, prefix: data.prefix ?? "", candidate: data.candidate ?? ""});
+        }
+
+        const terminal = data.type === "complete" || data.type === "error";
+        setIsRunning(!terminal);
+        if (terminal) {
+            eventSource.close();
         }
     };
 
@@ -57,7 +94,7 @@ export function DigView() {
     }
     
     return () => eventSource.close();
-  }, []);
+  }, [streamVersion]);
 
   const addSelector = (name: string) => {
       if(name && !selectors.includes(name)) {
@@ -82,40 +119,24 @@ export function DigView() {
             setIsRunning(true);
             setEvents([]);
             setPhase("Starting Dig Pipeline...");
-            
-            const eventSource = new EventSource("http://localhost:8000/api/v1/dig/stream");
-            
-            eventSource.onmessage = (event) => {
-                const type = event.type;
-                const data = JSON.parse(event.data);
-                
-                setEvents(prev => [...prev, data]);
-                
-                if(data.type === "section_start") {
-                    setPhase(data.title);
-                } else if (data.type === "extract_progress") {
-                    setExtractProgress({current: data.current, total: data.total, prefix: data.prefix, artist: data.artist, status: data.status});
-                } else if (data.type === "enrich_progress") {
-                    setEnrichProgress({current: data.current, total: data.total, candidate: data.candidate, status: data.status});
-                } else if (data.type === "curation_progress") {
-                    setCurationProgress({current: data.current, total: data.total, prefix: data.prefix, candidate: data.candidate});
-                } else if (data.type === "tidal_lookup_progress") {
-                    setTidalProgress({current: data.current, total: data.total, prefix: data.prefix, candidate: data.candidate});
-                } else if (data.type === "complete" || data.type === "error") {
-                    setIsRunning(false);
-                    eventSource.close();
-                }
-                
-                feedEndRef.current?.scrollIntoView({ behavior: "smooth" });
-            };
-            
-            eventSource.onerror = () => {
-                eventSource.close();
-            };
+            setExtractProgress({ current: 0, total: 0, prefix: "", artist: "", status: "" });
+            setEnrichProgress({ current: 0, total: 0, candidate: "", status: "" });
+            setCurationProgress({ current: 0, total: 0, prefix: "", candidate: "" });
+            setTidalProgress({ current: 0, total: 0, prefix: "", candidate: "" });
+            setStreamVersion(version => version + 1);
         }
     } catch(err) {
         console.error("Failed to start dig", err);
     }
+  };
+
+  const startAnotherDig = () => {
+    setEvents([]);
+    setPhase(null);
+    setExtractProgress({ current: 0, total: 0, prefix: "", artist: "", status: "" });
+    setEnrichProgress({ current: 0, total: 0, candidate: "", status: "" });
+    setCurationProgress({ current: 0, total: 0, prefix: "", candidate: "" });
+    setTidalProgress({ current: 0, total: 0, prefix: "", candidate: "" });
   };
 
   return (
@@ -132,11 +153,23 @@ export function DigView() {
         <Card className="p-6">
             <h3 className="text-lg font-medium mb-4 flex items-center gap-2">
                 <Search className="w-5 h-5 text-muted-foreground" />
-                Target Selectors
+                Your next dig
             </h3>
             <p className="text-sm text-muted-foreground mb-4">
-                Leave blank to use your automatic Rekordbox priority anchors. Otherwise, explicitly type DJ names to search their tracklists.
+                Searches are led by producers in your collection. Selectors appear only after their discoveries reach your collection or you choose them.
             </p>
+            {plannedSources.length > 0 && (
+              <div className="mb-6 space-y-2">
+                {plannedSources.map((source) => (
+                  <div key={`${source.role}:${source.name}`} className="flex items-center justify-between gap-4 rounded-md bg-muted/30 px-3 py-2 text-sm">
+                    <span className="font-medium">{source.name}</span>
+                    <span className="text-right text-muted-foreground">{source.reason}</span>
+                  </div>
+                ))}
+                {cooledDownSources > 0 && <p className="text-xs text-muted-foreground">{cooledDownSources} recently searched source{cooledDownSources === 1 ? "" : "s"} replaced by eligible collection sources.</p>}
+              </div>
+            )}
+            <p className="text-sm font-medium mb-3">Add a source</p>
             
             <div className="flex gap-2 mb-4">
                 <input 
@@ -160,24 +193,6 @@ export function DigView() {
                 </div>
             )}
             
-            {availableSelectors.length > 0 && (
-                <div className="mb-6">
-                    <p className="text-xs text-muted-foreground mb-2 uppercase font-bold tracking-wider">Top Selectors in Database</p>
-                    <div className="flex flex-wrap gap-2">
-                        {availableSelectors.slice(0, 15).map(s => (
-                            <Badge 
-                                key={s.name} 
-                                variant="outline" 
-                                className="cursor-pointer hover:bg-primary hover:text-primary-foreground"
-                                onClick={() => addSelector(s.name)}
-                            >
-                                {s.name}
-                            </Badge>
-                        ))}
-                    </div>
-                </div>
-            )}
-            
             <Button onClick={startDig} size="lg" className="w-full font-bold">
                 <Play className="w-4 h-4 mr-2" /> Start Dig
             </Button>
@@ -187,10 +202,10 @@ export function DigView() {
             <div className="bg-card border border-border/50 p-6 rounded-lg">
                 <h3 className="text-lg font-bold mb-2 text-primary animate-pulse">{phase || "Connecting..."}</h3>
                 
-                {extractProgress.total > 0 && (
+                {phase === "Extracting 1001tracklists" && extractProgress.total > 0 && (
                     <div className="mb-4">
                         <div className="flex justify-between text-xs text-muted-foreground mb-1">
-                            <span className="truncate pr-4">Extracting: {extractProgress.artist} - {extractProgress.status}</span>
+                            <span className="truncate pr-4">Searching: {extractProgress.artist} - {extractProgress.status}</span>
                             <span className="shrink-0">{extractProgress.current} / {extractProgress.total}</span>
                         </div>
                         <Progress value={(extractProgress.current / extractProgress.total) * 100} className="h-2" />
@@ -233,6 +248,15 @@ export function DigView() {
                     <div key={i} className="mb-2 opacity-90">
                         {e.type === "section_start" && <span className="text-blue-400 font-bold">\n== {e.title} ==</span>}
                         {e.type === "success" && <span>[OK] {e.message}</span>}
+                        {e.type === "extract_progress" && (
+                            <span className={e.event === "set_loaded" ? "text-green-300" : e.event === "set_skipped" ? "text-slate-400" : e.event === "artist_done" && e.loaded === 0 ? "text-amber-300" : "text-cyan-300"}>
+                                {e.event === "artist_start" && `Searching ${e.artist}`}
+                                {e.event === "set_loaded" && `Loaded set for ${e.artist}: ${e.status}`}
+                                {e.event === "set_skipped" && `Skipped a ${e.reason} set for ${e.artist}`}
+                                {e.event === "artist_done" && `${e.artist}: ${e.status}`}
+                                {e.event === "aborted" && `Extraction stopped: ${e.status}`}
+                            </span>
+                        )}
                         {e.type === "curation_progress" && (
                             <span className={e.decision?.approved ? "text-green-300" : "text-amber-400"}>
                                 {e.decision?.approved ? "✓" : "→"} {e.candidate}
@@ -246,9 +270,14 @@ export function DigView() {
             </div>
             
             {!isRunning && events.length > 0 && (
-                <Button onClick={() => window.location.href = '/queue'} size="lg" className="w-full">
-                    View New Candidates
-                </Button>
+                <div className="flex flex-col gap-3 sm:flex-row">
+                    <Button onClick={startAnotherDig} size="lg" className="flex-1">
+                        <Play className="w-4 h-4 mr-2" /> Start another dig
+                    </Button>
+                    <Button onClick={() => window.location.href = '/'} variant="outline" size="lg" className="flex-1">
+                        View recommendations
+                    </Button>
+                </div>
             )}
         </div>
       )}

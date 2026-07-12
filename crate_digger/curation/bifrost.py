@@ -44,6 +44,7 @@ class OpenAICurator:
         self.llm = ChatOpenAI(base_url=config.base_url, api_key=api_key, model=config.model)
         self.structured = self.llm.with_structured_output(CurationOutput)
         self.structured_batch = self.llm.with_structured_output(BatchCurationOutput)
+        self.model_id = config.model
 
     def evaluate_batch(self, candidates: list[CandidatePayload]) -> dict[int, CurationDecision]:
         if not candidates:
@@ -68,6 +69,7 @@ class OpenAICurator:
                     "matched_remixers": candidate.matched_remixers,
                     "artist_priority_score": candidate.artist_priority_score,
                     "baseline_math_score": math_score,
+                    "scorecard": candidate.scorecard,
                 }
             )
 
@@ -90,6 +92,11 @@ class OpenAICurator:
                 reason=item.reason,
                 tags=item.tags,
                 risk_flags=item.risk_flags,
+                scorecard=next(
+                    candidate.scorecard for candidate in candidates if candidate.candidate_id == item.candidate_id
+                ),
+                prompt_version="2026-07-llm-final-v1",
+                model_id=self.model_id,
             )
         return decisions
 
@@ -112,6 +119,7 @@ class OpenAICurator:
             "recent_contexts": candidate.recent_contexts,
             "artist_priority_score": candidate.artist_priority_score,
             "baseline_math_score": math_score,
+            "scorecard": candidate.scorecard,
         }
         messages = [("system", SYSTEM_PROMPT)]
         if self.run_context_json:
@@ -127,6 +135,9 @@ class OpenAICurator:
             reason=output.reason,
             tags=output.tags,
             risk_flags=output.risk_flags,
+            scorecard=candidate.scorecard,
+            prompt_version="2026-07-llm-final-v1",
+            model_id=self.model_id,
         )
 
 

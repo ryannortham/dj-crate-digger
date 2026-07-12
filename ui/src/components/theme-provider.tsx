@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react"
 
-export type BaseColor = "slate" | "zinc" | "neutral" | "stone"
-export type AccentColor = "monochrome" | "red" | "orange" | "amber" | "green" | "cyan" | "blue" | "violet" | "rose"
+export type BaseColor = "slate" | "gray" | "zinc" | "neutral" | "stone"
+export type AccentColor = "monochrome" | "red" | "orange" | "amber" | "yellow" | "lime" | "green" | "emerald" | "teal" | "cyan" | "sky" | "blue" | "indigo" | "violet" | "purple" | "fuchsia" | "pink" | "rose"
 
 type ThemeProviderProps = {
   children: React.ReactNode
@@ -78,6 +78,7 @@ export function ThemeProvider({
   )
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useTheme = () => {
   const context = useContext(ThemeProviderContext)
   if (context === undefined)

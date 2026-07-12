@@ -48,6 +48,17 @@ class Database:
             self._migrate(conn)
 
     def _migrate(self, conn: sqlite3.Connection) -> None:
+        evaluation_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(evaluations)").fetchall()
+        }
+        for column, definition in (
+            ("scorecard_json", "TEXT NOT NULL DEFAULT '{}" + "'"),
+            ("prompt_version", "TEXT"),
+            ("model_id", "TEXT"),
+        ):
+            if column not in evaluation_columns:
+                conn.execute(f"ALTER TABLE evaluations ADD COLUMN {column} {definition}")
+
         candidate_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(candidate_tracks)").fetchall()
         }
@@ -220,6 +231,30 @@ class Database:
             """
             CREATE UNIQUE INDEX IF NOT EXISTS idx_discoveries_candidate_source_url
             ON discoveries(candidate_id, source, source_url)
+            """
+        )
+        now = "datetime('now')"
+        conn.execute(
+            f"""
+            INSERT OR IGNORE INTO entity_roles (entity_id, role, source, created_at, updated_at)
+            SELECT DISTINCT entity_id, 'producer', 'observed', {now}, {now}
+            FROM candidate_artists
+            """
+        )
+        conn.execute(
+            f"""
+            INSERT OR IGNORE INTO entity_roles (entity_id, role, source, created_at, updated_at)
+            SELECT DISTINCT entity_id, 'selector', 'observed', {now}, {now}
+            FROM discovery_selectors
+            """
+        )
+        conn.execute(
+            f"""
+            INSERT OR IGNORE INTO entity_roles (entity_id, role, source, created_at, updated_at)
+            SELECT e.id, CASE WHEN ms.is_selector = 1 THEN 'selector' ELSE 'producer' END,
+                   'manual', {now}, {now}
+            FROM manual_scores ms
+            JOIN entities e ON e.canonical_name = ms.canonical_name
             """
         )
 

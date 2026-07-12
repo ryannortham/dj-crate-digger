@@ -1,426 +1,151 @@
-import React, { useEffect, useState } from "react";
-import { Save, AlertCircle, Palette } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import React, { useEffect, useRef, useState } from "react";
+import { Check, CircleAlert, Palette, RotateCcw } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Slider } from "@/components/ui/slider";
-import { Input } from "@/components/ui/input";
 import { StringListEditor } from "@/components/ui/string-list-editor";
+import { PageHeader, PageHeaderDescription, PageHeaderGroup, PageHeaderTitle } from "@/components/ui/page-header";
+import { AccentColor, BaseColor, useTheme } from "@/components/theme-provider";
 
-import { PageHeader, PageHeaderTitle, PageHeaderDescription, PageHeaderGroup } from "@/components/ui/page-header";
-import { Badge } from "@/components/ui/badge";
+type ConfigValue = string | number | boolean | null | ConfigValue[] | { [key: string]: ConfigValue };
+type AppConfig = { [key: string]: ConfigValue };
+type SaveState = "idle" | "saving" | "saved" | "error";
 
+const baseColors: { id: BaseColor; name: string; swatch: string }[] = [
+  { id: "slate", name: "Slate", swatch: "bg-slate-500" },
+  { id: "gray", name: "Gray", swatch: "bg-gray-500" },
+  { id: "zinc", name: "Zinc", swatch: "bg-zinc-500" },
+  { id: "neutral", name: "Neutral", swatch: "bg-neutral-500" },
+  { id: "stone", name: "Stone", swatch: "bg-stone-500" },
+];
 
-import { useTheme, BaseColor, AccentColor } from "@/components/theme-provider";
+const accentColors: { id: AccentColor; name: string; swatch: string }[] = [
+  { id: "monochrome", name: "Monochrome", swatch: "bg-zinc-100" },
+  { id: "red", name: "Red", swatch: "bg-red-500" },
+  { id: "orange", name: "Orange", swatch: "bg-orange-500" },
+  { id: "amber", name: "Amber", swatch: "bg-amber-500" },
+  { id: "yellow", name: "Yellow", swatch: "bg-yellow-400" },
+  { id: "lime", name: "Lime", swatch: "bg-lime-500" },
+  { id: "green", name: "Green", swatch: "bg-green-500" },
+  { id: "emerald", name: "Emerald", swatch: "bg-emerald-500" },
+  { id: "teal", name: "Teal", swatch: "bg-teal-500" },
+  { id: "cyan", name: "Cyan", swatch: "bg-cyan-500" },
+  { id: "sky", name: "Sky", swatch: "bg-sky-500" },
+  { id: "blue", name: "Blue", swatch: "bg-blue-500" },
+  { id: "indigo", name: "Indigo", swatch: "bg-indigo-500" },
+  { id: "violet", name: "Violet", swatch: "bg-violet-500" },
+  { id: "purple", name: "Purple", swatch: "bg-purple-500" },
+  { id: "fuchsia", name: "Fuchsia", swatch: "bg-fuchsia-500" },
+  { id: "pink", name: "Pink", swatch: "bg-pink-500" },
+  { id: "rose", name: "Rose", swatch: "bg-rose-500" },
+];
 
 export function ConfigView() {
-  const [config, setConfig] = useState<any>(null);
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<"idle" | "saved" | "error">("idle");
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const saveTimer = useRef<number | undefined>(undefined);
   const { baseColor, setBaseColor, accentColor, setAccentColor } = useTheme();
-
-  const baseColors: { id: BaseColor; name: string }[] = [
-    { id: "slate", name: "Slate" },
-    { id: "zinc", name: "Zinc" },
-    { id: "neutral", name: "Neutral" },
-    { id: "stone", name: "Stone" },
-  ];
-
-  const accentColors: { id: AccentColor; name: string }[] = [
-    { id: "monochrome", name: "Monochrome" },
-    { id: "red", name: "Red" },
-    { id: "orange", name: "Orange" },
-    { id: "amber", name: "Amber" },
-    { id: "green", name: "Green" },
-    { id: "cyan", name: "Cyan" },
-    { id: "blue", name: "Blue" },
-    { id: "violet", name: "Violet" },
-    { id: "rose", name: "Rose" },
-  ];
 
   useEffect(() => {
     fetch("http://localhost:8000/api/v1/config")
       .then((res) => res.json())
-      .then((data) => setConfig(data))
-      .catch((err) => console.error("Failed to load config:", err));
+      .then(setConfig)
+      .catch(() => setSaveState("error"));
   }, []);
 
-  if (!config) {
-    return <div className="p-8 text-center text-muted-foreground animate-pulse">Loading configuration...</div>;
-  }
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
 
-  const handleSave = async () => {
-    setIsSaving(true);
-    setSaveStatus("idle");
+  const save = async (nextConfig: AppConfig) => {
+    setSaveState("saving");
     try {
-      const payload = {
-        curation: config.curation,
-        priority: config.priority,
-        reports: config.reports,
-      };
-
       const res = await fetch("http://localhost:8000/api/v1/config", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          library: nextConfig.library,
+        }),
       });
-
-      if (!res.ok) throw new Error("Failed to save");
-      
-      setSaveStatus("saved");
-      setTimeout(() => setSaveStatus("idle"), 3000);
-    } catch (err) {
-      console.error(err);
-      setSaveStatus("error");
-    } finally {
-      setIsSaving(false);
+      if (!res.ok) throw new Error("Unable to save settings");
+      setSaveState("saved");
+      window.setTimeout(() => setSaveState((state) => state === "saved" ? "idle" : state), 1800);
+    } catch {
+      setSaveState("error");
     }
   };
 
-  const updateNestedConfig = (path: string[], value: any) => {
-    setConfig((prev: any) => {
-      const newConfig = { ...prev };
-      let current = newConfig;
-      for (let i = 0; i < path.length - 1; i++) {
-        const key = path[i];
-        if (current[key] === undefined || current[key] === null) {
-          current[key] = {};
-        }
-        current[key] = { ...current[key] };
-        current = current[key];
+  const scheduleSave = (nextConfig: AppConfig) => {
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => void save(nextConfig), 450);
+  };
+
+  const updateNestedConfig = (path: string[], value: ConfigValue) => {
+    setConfig((previous) => {
+      if (!previous) return previous;
+      const next = structuredClone(previous);
+      let current: AppConfig = next;
+      for (const key of path.slice(0, -1)) {
+        if (typeof current[key] !== "object" || current[key] === null || Array.isArray(current[key])) current[key] = {};
+        current = current[key] as AppConfig;
       }
       current[path[path.length - 1]] = value;
-      return newConfig;
+      scheduleSave(next);
+      return next;
     });
   };
 
-  const getNestedValue = <T,>(path: string[], fallback: T): T => {
-    let current = config;
+  const getValue = <T,>(path: string[], fallback: T): T => {
+    let current: ConfigValue | undefined = config;
     for (const key of path) {
-      if (current === undefined || current === null) return fallback;
+      if (typeof current !== "object" || current === null || Array.isArray(current)) return fallback;
       current = current[key];
     }
-    return current !== undefined ? current as T : fallback;
+    return current === undefined ? fallback : current as T;
   };
 
-  const renderSliderDial = (label: string, description: string, path: string[], max: number = 100) => {
-    const value = getNestedValue<number>(path, 0);
+  const saveLabel = {
+    idle: "",
+    saving: "Saving changes...",
+    saved: "All changes saved",
+    error: "Could not save changes",
+  }[saveState];
 
-    return (
-      <div className="space-y-4 pt-4 pb-6">
-        <div className="flex justify-between items-start">
-          <div className="space-y-1 pr-4">
-            <Label className="text-base font-medium text-foreground">{label}</Label>
-            <p className="text-sm text-muted-foreground leading-snug">{description}</p>
-          </div>
-          <Badge variant="outline" className="tabular-nums text-primary border-primary/20 bg-primary/10 px-2.5 py-0.5">
-            {value}
-          </Badge>
-        </div>
-        <Slider 
-          value={[value]} 
-          max={max} 
-          step={1}
-          onValueChange={(vals) => updateNestedConfig(path, vals[0])}
-        />
+  if (!config) return <div className="p-8 text-center text-muted-foreground">Loading settings...</div>;
+
+  return <div className="pb-16 sm:pb-24">
+    <PageHeader>
+      <div>
+        <PageHeaderTitle>Settings</PageHeaderTitle>
+        <PageHeaderDescription>Appearance and collection exceptions.</PageHeaderDescription>
       </div>
-    );
-  };
+      {saveState !== "idle" && <PageHeaderGroup><p aria-live="polite" className={`flex items-center gap-2 text-sm ${saveState === "error" ? "text-destructive" : "text-muted-foreground"}`}>
+        {saveState === "error" ? <CircleAlert className="size-4" /> : saveState === "saved" ? <Check className="size-4 text-decision-save" /> : <RotateCcw className="size-4" />} {saveLabel}
+      </p></PageHeaderGroup>}
+    </PageHeader>
 
-  
-  const renderListEditor = (label: string, description: string, path: string[], placeholder: string = "Add item...") => {
-    const value = getNestedValue<string[]>(path, []);
+    <div className="mx-auto w-full max-w-5xl space-y-6 px-4 sm:px-8">
+      <Card>
+        <CardHeader><CardTitle className="flex items-center gap-2"><Palette className="size-5 text-primary" /> Appearance</CardTitle><CardDescription>Saved in this browser.</CardDescription></CardHeader>
+        <CardContent className="space-y-7">
+          <ThemeChoices title="Background" choices={baseColors} selected={baseColor} onSelect={setBaseColor} />
+          <ThemeChoices title="Accent color" choices={accentColors} selected={accentColor} onSelect={setAccentColor} />
+        </CardContent>
+      </Card>
 
-    return (
-      <div className="flex flex-col gap-4 pt-4 pb-6">
-        <div className="space-y-1">
-          <Label className="text-base font-medium text-foreground">{label}</Label>
-          <p className="text-sm text-muted-foreground leading-snug">{description}</p>
-        </div>
-        <div className="pl-1">
-          <StringListEditor 
-            items={value}
-            onChange={(items) => updateNestedConfig(path, items)}
-            placeholder={placeholder}
-          />
-        </div>
-      </div>
-    );
-  };
-
-  const renderInputDial = (label: string, description: string, path: string[], fallback: number = 0) => {
-    const value = getNestedValue<number>(path, fallback);
-
-    return (
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pt-4 pb-6">
-        <div className="space-y-1">
-          <Label className="text-base font-medium text-foreground">{label}</Label>
-          <p className="text-sm text-muted-foreground leading-snug">{description}</p>
-        </div>
-        <div className="w-32 shrink-0">
-          <Input 
-            type="number" 
-            value={value} 
-            onChange={(e) => updateNestedConfig(path, parseFloat(e.target.value) || 0)}
-          />
-        </div>
-      </div>
-    );
-  };
-
-  return (
-    <div className="pb-24">
-      
-      <PageHeader>
-        <div>
-          <PageHeaderTitle>Settings</PageHeaderTitle>
-          <PageHeaderDescription>Adjust how the discovery engine evaluates and scores new music.</PageHeaderDescription>
-        </div>
-        <PageHeaderGroup>
-          {saveStatus === "error" && (
-            <span className="text-destructive text-sm flex items-center font-medium"><AlertCircle className="w-4 h-4 mr-1"/> Error saving</span>
-          )}
-          {saveStatus === "saved" && (
-            <span className="text-decision-save text-sm font-medium">Changes saved!</span>
-          )}
-          <Button onClick={handleSave} disabled={isSaving} className="min-w-[120px]">
-            {isSaving ? (
-              "Saving..."
-            ) : (
-              <><Save className="w-4 h-4 mr-2" /> Save</>
-            )}
-          </Button>
-        </PageHeaderGroup>
-      </PageHeader>
-
-      <div className="px-8 max-w-5xl mx-auto w-full space-y-8">
-
-        {/* 0. Appearance */}
-        <Card>
-          <CardHeader className="bg-muted/10 border-b border-border/50">
-            <CardTitle className="flex items-center gap-2"><Palette className="w-5 h-5 text-primary" /> Appearance</CardTitle>
-            <CardDescription>
-              Local display settings for the web UI.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 p-6 divide-y divide-border/50">
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pt-4 pb-6">
-              <div className="space-y-1">
-                <Label className="text-base font-medium text-foreground">Base Color</Label>
-                <p className="text-sm text-muted-foreground leading-snug">Choose the background tint.</p>
-              </div>
-              <div className="shrink-0 flex flex-wrap gap-2 justify-end max-w-[300px]">
-                {baseColors.map(t => (
-                  <Button 
-                    key={t.id} 
-                    variant={baseColor === t.id ? "default" : "outline"} 
-                    size="sm"
-                    className="text-xs"
-                    onClick={() => setBaseColor(t.id)}
-                  >
-                    {t.name}
-                  </Button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pt-4 pb-6">
-              <div className="space-y-1">
-                <Label className="text-base font-medium text-foreground">Accent Color</Label>
-                <p className="text-sm text-muted-foreground leading-snug">Choose an accent color.</p>
-              </div>
-              <div className="shrink-0 flex flex-wrap gap-2 justify-end max-w-[300px]">
-                {accentColors.map(t => (
-                  <Button 
-                    key={t.id} 
-                    variant={accentColor === t.id ? "default" : "outline"} 
-                    size="sm"
-                    className="text-xs"
-                    onClick={() => setAccentColor(t.id)}
-                  >
-                    {t.name}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* 1. Final Queue Score Breakdown */}
-        <Card>
-          <CardHeader className="bg-muted/10 border-b border-border/50">
-            <CardTitle>Final Queue Score</CardTitle>
-            <CardDescription>
-              These weights combine to determine the final 1-100 score shown in your Review Queue. 
-              (They should ideally sum up to 100%).
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 p-6 divide-y divide-border/50">
-            {renderSliderDial(
-              "Producer Weight (%)", 
-              "How much of the final score relies on the track's producer. This combines your Local Library Affinity for the artist with your past queue feedback.", 
-              ["curation", "rules", "producer_weight"]
-            )}
-            {renderSliderDial(
-              "Selector Weight (%)", 
-              "How much of the final score relies on your trust in the DJ who played the track.", 
-              ["curation", "rules", "selector_weight"]
-            )}
-            {renderSliderDial(
-              "Set Count Weight (%)", 
-              "How much of the final score relies on how many different sets the track was played in.", 
-              ["curation", "rules", "set_count_weight"]
-            )}
-          </CardContent>
-        </Card>
-
-        {/* 2. Queue Aging & Gravity */}
-        <Card>
-          <CardHeader className="bg-muted/10 border-b border-border/50">
-            <CardTitle>Queue Aging & Gravity</CardTitle>
-            <CardDescription>Configure how fast tracks fall down the queue over time and when they should be automatically dismissed.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 p-6 divide-y divide-border/50">
-            <div className="space-y-4 pt-4 pb-6">
-              <div className="flex justify-between items-start">
-                <div className="space-y-1 pr-4">
-                  <Label className="text-base font-medium text-foreground">Base Gravity</Label>
-                  <p className="text-sm text-muted-foreground leading-snug">Controls how quickly a track's score decays. Higher gravity = faster drop-off. Tracks with positive entity feedback will automatically experience lower gravity.</p>
-                </div>
-                <Badge variant="outline" className="tabular-nums text-primary border-primary/20 bg-primary/10 px-2.5 py-0.5">
-                  {getNestedValue(["reports", "queue_gravity_base"], 1.8)}
-                </Badge>
-              </div>
-              <Slider 
-                value={[getNestedValue(["reports", "queue_gravity_base"], 1.8) * 10]} 
-                max={30} 
-                min={10}
-                step={1}
-                onValueChange={(vals) => updateNestedConfig(["reports", "queue_gravity_base"], vals[0] / 10)}
-              />
-            </div>
-            {renderInputDial(
-              "Auto-Dismiss Days", 
-              "If a track sits in the queue for this many days without being reviewed, it will be automatically dismissed.", 
-              ["reports", "queue_auto_dismiss_days"],
-              90
-            )}
-          </CardContent>
-        </Card>
-
-        {/* 3. Set Count Sweet Spots */}
-        <Card>
-          <CardHeader className="bg-muted/10 border-b border-border/50">
-            <CardTitle>Set Count Rules</CardTitle>
-            <CardDescription>Configure how the agent interprets the hype around a track based on how often it's played.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 p-6 divide-y divide-border/50">
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 pt-4 pb-6">
-              <div className="space-y-1">
-                <Label className="text-base font-medium text-foreground">Ideal Set Range (Sweet Spot)</Label>
-                <p className="text-sm text-muted-foreground leading-snug">The ideal number of sets a track should appear in to be considered a 'hidden gem'. Tracks outside this range lose points.</p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <Input 
-                  type="number" 
-                  className="w-20"
-                  value={getNestedValue(["curation", "rules", "sweet_spot_min_sets"], 2)} 
-                  onChange={(e) => updateNestedConfig(["curation", "rules", "sweet_spot_min_sets"], parseInt(e.target.value) || 0)}
-                />
-                <span className="text-muted-foreground text-sm font-medium">to</span>
-                <Input 
-                  type="number" 
-                  className="w-20"
-                  value={getNestedValue(["curation", "rules", "sweet_spot_max_sets"], 4)} 
-                  onChange={(e) => updateNestedConfig(["curation", "rules", "sweet_spot_max_sets"], parseInt(e.target.value) || 0)}
-                />
-              </div>
-            </div>
-            {renderInputDial(
-              "Overexposure Threshold", 
-              "If a track is played more than this many times, consider it 'overplayed' and heavily penalize its score.", 
-              ["curation", "rules", "overexposed_threshold"],
-              5
-            )}
-          </CardContent>
-        </Card>
-        
-        {/* 3. Local Library Affinity (Rekordbox) */}
-        <Card>
-          <CardHeader className="bg-muted/10 border-b border-border/50">
-            <CardTitle>Local Library Affinity</CardTitle>
-            <CardDescription>How the agent determines which producers you like based on analyzing your local Rekordbox collection.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 p-6 divide-y divide-border/50">
-            {renderSliderDial(
-              "Tracks in Collection", 
-              "How much to favor artists that have a high volume of unique tracks in your local library.", 
-              ["priority", "weights", "track_count"]
-            )}
-            {renderSliderDial(
-              "Local Play Count", 
-              "How much to favor artists whose tracks you have physically played the most times.", 
-              ["priority", "weights", "play_count"]
-            )}
-            {renderSliderDial(
-              "Highly Rated Tracks", 
-              "How much to prioritize artists that have a high number of starred/rated tracks in your library.", 
-              ["priority", "weights", "rating"]
-            )}
-          </CardContent>
-        </Card>
-
-
-        {/* Parsing & Filtering */}
-        <Card>
-          <CardHeader className="bg-muted/10 border-b border-border/50">
-            <CardTitle>Parsing & Filtering</CardTitle>
-            <CardDescription>Configure how artists are parsed and what gets ignored from your local library.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 p-6 divide-y divide-border/50">
-            {renderListEditor(
-              "Preserved Artist Duos",
-              "Artists that contain an '&' or 'x' but should NOT be split into separate acts (e.g., 'Walker & Royce').",
-              ["library", "preserved_duos"],
-              "Add duo..."
-            )}
-            {renderListEditor(
-              "Ignored Artists",
-              "Artists to completely ignore when scanning your local Rekordbox library (e.g., sample packs).",
-              ["library", "rekordbox_ignored_artists"],
-              "Add artist..."
-            )}
-            {renderListEditor(
-              "Ignored Genres",
-              "Genres to completely ignore when scanning your local library.",
-              ["library", "rekordbox_ignored_genres"],
-              "Add genre..."
-            )}
-          </CardContent>
-        </Card>
-
-        {/* 4. Agent Limits & Thresholds */}
-        <Card>
-          <CardHeader className="bg-muted/10 border-b border-border/50">
-            <CardTitle>Agent Limits & Matching</CardTitle>
-            <CardDescription>Technical boundaries controlling how deep the agent digs.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2 p-6 divide-y divide-border/50">
-            {renderInputDial(
-              "Max Candidates per Dig", 
-              "The maximum number of tracks the agent will attempt to pull and evaluate in a single run.", 
-              ["curation", "max_candidates_per_run"],
-              100
-            )}
-            {renderSliderDial(
-              "Text Match Strictness", 
-              "How strict text-matching should be when linking tracks (0-100). Higher means fewer mismatches, but might miss slight title variations.", 
-              ["curation", "fuzzy_threshold"]
-            )}
-          </CardContent>
-        </Card>
-
-      </div>
+      <Card>
+        <CardHeader><CardTitle>Collection exceptions</CardTitle><CardDescription>Fine-tune how Rekordbox artists and genres are read.</CardDescription></CardHeader>
+        <CardContent className="divide-y divide-border">
+          <ListField label="Keep artist names together" description="For one act with “&” or “x” in its name, such as Walker & Royce." path={["library", "preserved_duos"]} placeholder="Add artist..." value={getValue(["library", "preserved_duos"], [])} onChange={(value) => updateNestedConfig(["library", "preserved_duos"], value)} />
+          <ListField label="Ignore artists" description="Exclude artists such as sample-pack publishers." path={["library", "rekordbox_ignored_artists"]} placeholder="Add artist..." value={getValue(["library", "rekordbox_ignored_artists"], [])} onChange={(value) => updateNestedConfig(["library", "rekordbox_ignored_artists"], value)} />
+          <ListField label="Ignore genres" description="Exclude these genres from collection analysis." path={["library", "rekordbox_ignored_genres"]} placeholder="Add genre..." value={getValue(["library", "rekordbox_ignored_genres"], [])} onChange={(value) => updateNestedConfig(["library", "rekordbox_ignored_genres"], value)} />
+        </CardContent>
+      </Card>
     </div>
-  );
+  </div>;
+}
+
+function ThemeChoices<T extends string>({ title, choices, selected, onSelect }: { title: string; choices: { id: T; name: string; swatch: string }[]; selected: T; onSelect: (value: T) => void }) {
+  return <div className="space-y-3"><Label className="text-sm font-medium">{title}</Label><div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-6">{choices.map((choice) => <button key={choice.id} type="button" aria-pressed={selected === choice.id} onClick={() => onSelect(choice.id)} className={`flex items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected === choice.id ? "border-primary bg-primary/10" : "border-border bg-background"}`}><span className={`size-3 shrink-0 rounded-full ${choice.swatch}`} /><span className="truncate">{choice.name}</span>{selected === choice.id && <Check className="ml-auto size-3.5 text-primary" />}</button>)}</div></div>;
+}
+
+function ListField({ label, description, placeholder, value, onChange }: { label: string; description: string; path: string[]; placeholder: string; value: string[]; onChange: (value: string[]) => void }) {
+  return <div className="space-y-4 py-5"><div className="space-y-1"><Label className="text-sm font-medium">{label}</Label><p className="text-sm leading-snug text-muted-foreground">{description}</p></div><StringListEditor items={value} onChange={onChange} placeholder={placeholder} /></div>;
 }

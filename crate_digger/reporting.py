@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from typing import Any
 
@@ -68,6 +69,7 @@ def investigation_row(
         "tidal_track_id": _row_value(row, "tidal_track_id"),
         "tracklists": signal["tracklists"],
         "genre": _row_value(row, "genre"),
+        "scorecard": json.loads(_row_value(row, "scorecard_json") or "{}"),
     }
     tidal_url = _row_value(row, "tidal_url")
     tidal_artist = _row_value(row, "tidal_artist")
@@ -133,10 +135,15 @@ def investigation_rows(
     artists_filter: list[str] | None = None,
     selectors_filter: list[str] | None = None,
     genres_filter: list[str] | None = None,
+    run_id: int | None = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     gravity_base = getattr(cfg.reports, "queue_gravity_base", 1.8)
-    if status != "pending":
+    if run_id is not None:
+        if status != "approved":
+            raise ValueError("Run reports support approved candidates only")
+        source_rows = db.candidates.run_report_rows(run_id, limit)
+    elif status != "pending":
         source_rows = db.candidates.candidate_report_rows(
             status,
             limit,

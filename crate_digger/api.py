@@ -2,6 +2,7 @@ import asyncio
 import json
 import re
 import threading
+from collections import deque
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote
@@ -32,8 +33,10 @@ from crate_digger.config import load_config
 from crate_digger.db import Database
 from crate_digger.events import WorkflowObserver
 from crate_digger.extractors.tracklists_1001 import TracklistsBlockedError
+from crate_digger.loaders.tidal import TidalLoader
 from crate_digger.normalise import ARTIST_SPLIT_RE, safe_split_artists
 from crate_digger.reporting import investigation_rows, reviewed_rows
+from crate_digger.taste import plan_anchors, profile_effects, rank_entries
 from crate_digger.track_utils import extract_title_credits
 from crate_digger.workflow import DigOptions, WorkflowRunner
 
@@ -65,14 +68,31 @@ class DigRequest(BaseModel):
     selectors: list[str] = []
 
 
+class TasteProfileRequest(BaseModel):
+    familiarity: int = 50
+    selector_trust: int = 50
+    exposure: int = 50
+    freshness: int = 50
+
+
+class EntityCreateRequest(BaseModel):
+    name: str
+    roles: list[Literal["producer", "selector"]]
+
+
+class RolePreferenceRequest(BaseModel):
+    preference: Literal["block", "less", "more", "favorite"]
+
+
 class AsyncQueueObserver(WorkflowObserver):
-    def __init__(self, queue: asyncio.Queue[dict[str, Any]], loop: asyncio.AbstractEventLoop):
-        self.queue = queue
+    def __init__(self, manager: "DigManager", loop: asyncio.AbstractEventLoop):
+        self.manager = manager
         self.loop = loop
+        self.extract_total = 0
 
     def _push(self, event: BaseModel) -> None:
         if self.loop.is_running():
-            self.loop.call_soon_threadsafe(self.queue.put_nowait, event.model_dump())
+            self.loop.call_soon_threadsafe(self.manager.publish, event.model_dump())
 
     def on_section_start(self, number: int, title: str) -> None:
         self._push(SectionStartEvent(number=number, title=title))
@@ -90,13 +110,27 @@ class AsyncQueueObserver(WorkflowObserver):
         current = getattr(stats, "searched_artists", 0) if stats else 0
         artist = str(payload.get("artist", ""))
 
+        if event == "extraction_start":
+            self.extract_total = int(payload.get("total_eligible", 0))
+
         status = ""
         if event == "artist_start":
             status = "Searching..."
         elif event == "set_loaded":
             status = f"Loaded {payload.get('title', 'Unknown')} ({payload.get('tracks', 0)} tracks)"
+        elif event == "set_skipped":
+            status = f"Skipped set: {payload.get('reason', 'ineligible')}"
         elif event == "artist_done":
-            status = f"Finished (Loaded {payload.get('loaded', 0)} sets)"
+            loaded = int(payload.get("loaded", 0))
+            if loaded:
+                status = f"Finished: loaded {loaded} new set{'s' if loaded != 1 else ''}"
+            else:
+                skipped = ", ".join(
+                    f"{payload[key]} {label}"
+                    for key, label in (("known", "known"), ("old", "old"), ("undated", "undated"))
+                    if payload.get(key)
+                )
+                status = f"No eligible new sets{f' ({skipped})' if skipped else ''}"
         elif event == "aborted":
             status = f"Aborted: {payload.get('reason')}"
         elif event == "extraction_start":
@@ -104,7 +138,19 @@ class AsyncQueueObserver(WorkflowObserver):
 
         self._push(
             ExtractProgressEvent(
-                current=current, total=10, prefix=status, artist=artist, status=status
+                current=current,
+                total=self.extract_total,
+                prefix=status,
+                artist=artist,
+                status=status,
+                event=event,
+                title=str(payload["title"]) if payload.get("title") else None,
+                url=str(payload["url"]) if payload.get("url") else None,
+                reason=str(payload["reason"]) if payload.get("reason") else None,
+                loaded=int(payload["loaded"]) if payload.get("loaded") is not None else None,
+                known=int(payload["known"]) if payload.get("known") is not None else None,
+                old=int(payload["old"]) if payload.get("old") is not None else None,
+                undated=int(payload["undated"]) if payload.get("undated") is not None else None,
             )
         )
 
@@ -164,10 +210,47 @@ class AsyncQueueObserver(WorkflowObserver):
 
 
 class DigManager:
+    history_limit = 500
+
     def __init__(self):
-        self.queue: asyncio.Queue[dict[str, Any]] | None = None
         self.is_running = False
         self.lock = threading.Lock()
+        self.history: deque[dict[str, Any]] = deque(maxlen=self.history_limit)
+        self.subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+
+    def start(self) -> bool:
+        with self.lock:
+            if self.is_running:
+                return False
+            self.is_running = True
+            self.history.clear()
+            return True
+
+    def publish(self, event: dict[str, Any]) -> None:
+        with self.lock:
+            self.history.append(event)
+            subscribers = list(self.subscribers)
+
+        for subscriber in subscribers:
+            subscriber.put_nowait(event)
+
+    def finish(self) -> None:
+        with self.lock:
+            self.is_running = False
+
+    def subscribe(self) -> tuple[list[dict[str, Any]], asyncio.Queue[dict[str, Any]] | None]:
+        with self.lock:
+            history = list(self.history)
+            if not self.is_running:
+                return history, None
+
+            subscriber: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+            self.subscribers.add(subscriber)
+            return history, subscriber
+
+    def unsubscribe(self, subscriber: asyncio.Queue[dict[str, Any]]) -> None:
+        with self.lock:
+            self.subscribers.discard(subscriber)
 
 
 dig_manager = DigManager()
@@ -354,10 +437,12 @@ async def get_artists_metadata():
 
 
 @app.get("/api/v1/entities")
-async def get_entities():
+async def get_entities(role: Literal["producer", "selector"] | None = None, query: str = ""):
     config = load_config()
     db = Database(config.database.path)
     db.init()
+    if role:
+        return {"entities": db.entities.list(role, query=query)}
     with db.connect() as conn:
         rows = conn.execute("""
             WITH producer_feedback AS (
@@ -396,6 +481,70 @@ async def get_entities():
         d["role"] = " & ".join(roles) if roles else "Unknown"
         results.append(d)
     return results
+
+
+@app.post("/api/v1/entities")
+async def create_entity(request: EntityCreateRequest):
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    try:
+        return db.entities.create(request.name.strip(), request.roles)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@app.get("/api/v1/entities/{entity_id}")
+async def get_entity(entity_id: int):
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    entity = db.entities.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+    return entity
+
+
+@app.put("/api/v1/entities/{entity_id}/roles/{role}/preference")
+async def set_entity_preference(
+    entity_id: int, role: Literal["producer", "selector"], request: RolePreferenceRequest
+):
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    try:
+        db.entities.set_preference(entity_id, role, request.preference)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return {"status": "ok"}
+
+
+@app.delete("/api/v1/entities/{entity_id}/roles/{role}/preference")
+async def clear_entity_preference(entity_id: int, role: Literal["producer", "selector"]):
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    try:
+        db.entities.clear_preference(entity_id, role)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return {"status": "ok"}
+
+
+@app.post("/api/v1/entities/{entity_id}/metadata/tidal")
+async def refresh_entity_metadata(entity_id: int):
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    entity = db.entities.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+    try:
+        url, image = TidalLoader(config.tidal, db).sync_entity_metadata(str(entity["name"]))
+    except RuntimeError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    db.entities.update_entity_metadata(entity_id, url, image)
+    return db.entities.get(entity_id)
 
 
 @app.get("/api/v1/config")
@@ -448,11 +597,8 @@ async def remove_feedback(candidate_id: int):
 
 @app.post("/api/v1/dig")
 async def start_dig(request: DigRequest) -> dict[str, Any]:
-    with dig_manager.lock:
-        if dig_manager.is_running:
-            return {"status": "Already running"}
-        dig_manager.is_running = True
-        dig_manager.queue = asyncio.Queue()
+    if not dig_manager.start():
+        return {"status": "Already running"}
 
     loop = asyncio.get_running_loop()
 
@@ -461,7 +607,7 @@ async def start_dig(request: DigRequest) -> dict[str, Any]:
         try:
             config = load_config()
             pipeline = _pipeline(None, dry_run=request.dry_run)
-            observer = AsyncQueueObserver(dig_manager.queue, loop)
+            observer = AsyncQueueObserver(dig_manager, loop)
             runner = WorkflowRunner(config, pipeline, observer)
 
             options = DigOptions(**request.model_dump())
@@ -478,14 +624,10 @@ async def start_dig(request: DigRequest) -> dict[str, Any]:
 
             if observer:
                 observer._push(error_event)
-            else:
-                if dig_manager.queue and loop.is_running():
-                    loop.call_soon_threadsafe(
-                        dig_manager.queue.put_nowait, error_event.model_dump()
-                    )
+            elif loop.is_running():
+                loop.call_soon_threadsafe(dig_manager.publish, error_event.model_dump())
         finally:
-            with dig_manager.lock:
-                dig_manager.is_running = False
+            loop.call_soon_threadsafe(dig_manager.finish)
 
     # Execute workflow in a background thread to prevent blocking the event loop
     threading.Thread(target=run_workflow, daemon=True).start()
@@ -495,7 +637,15 @@ async def start_dig(request: DigRequest) -> dict[str, Any]:
 @app.get("/api/v1/dig/stream")
 async def dig_stream():
     async def event_generator():
-        if dig_manager.queue is None:
+        history, subscriber = dig_manager.subscribe()
+        for event in history:
+            yield {"data": json.dumps(event)}
+            if event["type"] in ("complete", "error"):
+                if subscriber is not None:
+                    dig_manager.unsubscribe(subscriber)
+                return
+
+        if subscriber is None:
             yield {
                 "data": json.dumps(
                     {"type": "error", "message": "No dig running", "code": "NOT_RUNNING"}
@@ -503,11 +653,14 @@ async def dig_stream():
             }
             return
 
-        while True:
-            event = await dig_manager.queue.get()
-            yield {"data": json.dumps(event)}
-            if event["type"] in ("complete", "error"):
-                break
+        try:
+            while True:
+                event = await subscriber.get()
+                yield {"data": json.dumps(event)}
+                if event["type"] in ("complete", "error"):
+                    break
+        finally:
+            dig_manager.unsubscribe(subscriber)
 
     return EventSourceResponse(event_generator())
 
@@ -677,6 +830,8 @@ async def get_rankings():
 
     artists = []
     for r in artist_rows:
+        base_score = float(r["base_search_score"] + r["search_modifier"])
+        feedback = float(r["base_curation_score"] + r["curation_modifier"])
         artists.append(
             {
                 "name": r["name"],
@@ -684,9 +839,15 @@ async def get_rankings():
                 "url": r["url"],
                 "image_url": r["image_url"],
                 "system_score": _calc_artist_score(
-                    float(r["base_search_score"] + r["search_modifier"]),
-                    float(r["base_curation_score"] + r["curation_modifier"]),
+                    base_score,
+                    feedback,
                     config,
+                ),
+                "base_score": base_score,
+                "feedback": feedback,
+                "why": (
+                    f"{int(r['base_search_score'])} library affinity"
+                    + (f", {feedback:+.0f} review signal" if feedback else "")
                 ),
                 "influence": _infer_influence(
                     float(r["search_modifier"]), float(r["curation_modifier"])
@@ -696,6 +857,8 @@ async def get_rankings():
 
     selectors = []
     for r in selector_rows:
+        base_score = float(r["base_search_score"] + r["search_modifier"])
+        feedback = float(r["base_curation_score"] + r["curation_modifier"])
         selectors.append(
             {
                 "name": r["name"],
@@ -703,9 +866,15 @@ async def get_rankings():
                 "url": r["url"],
                 "image_url": r["image_url"],
                 "system_score": _calc_selector_score(
-                    float(r["base_search_score"] + r["search_modifier"]),
-                    float(r["base_curation_score"] + r["curation_modifier"]), 
+                    base_score,
+                    feedback,
                     config
+                ),
+                "base_score": base_score,
+                "feedback": feedback,
+                "why": (
+                    f"{int(r['base_search_score'])} discovery affinity"
+                    + (f", {feedback:+.0f} review signal" if feedback else "")
                 ),
                 "influence": _infer_influence(
                     float(r["search_modifier"]), float(r["curation_modifier"])
@@ -716,9 +885,138 @@ async def get_rankings():
     return {"artists": artists, "selectors": selectors}
 
 
+def _validated_taste_profile(profile: TasteProfileRequest) -> dict[str, int]:
+    values = profile.model_dump()
+    from crate_digger.taste import nearest_taste_stop
+
+    return {name: nearest_taste_stop(max(0, min(100, int(value)))) for name, value in values.items()}
+
+
+@app.get("/api/v1/taste/profile")
+async def get_taste_profile():
+    return load_config().taste_profile.model_dump()
+
+
+@app.get("/api/v1/dig/plan")
+async def get_dig_plan():
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    limit = 10
+    backfill = 5
+    source_names, cooled_down = db.library.eligible_anchor_artists(
+        "1001tracklists",
+        {
+            "productive": config.tracklists_1001.anchor_cooldown_productive_hours,
+            "empty": config.tracklists_1001.anchor_cooldown_empty_hours,
+            "error": config.tracklists_1001.anchor_cooldown_error_hours,
+            "aborted": config.tracklists_1001.anchor_cooldown_error_hours,
+        },
+        limit=limit,
+        backfill_cap=backfill,
+        respect_cooldown=config.tracklists_1001.respect_anchor_cooldown,
+        min_priority_score=config.tracklists_1001.min_anchor_priority,
+        familiarity=config.taste_profile.familiarity,
+        selector_trust=config.taste_profile.selector_trust,
+    )
+    candidates = {candidate.name: candidate for candidate in db.library.anchor_candidates()}
+    return {
+        "sources": [
+            {
+                "name": name,
+                "role": candidates[name].entity_type,
+                "kind": "planned",
+                "reason": candidates[name].reason,
+            }
+            for name in source_names
+        ],
+        "cooled_down_sources": cooled_down,
+    }
+
+
+@app.post("/api/v1/taste/preview")
+async def preview_taste_profile(profile: TasteProfileRequest):
+    values = _validated_taste_profile(profile)
+    rankings = await get_rankings()
+    artists = rank_entries(rankings["artists"], values["familiarity"])
+    effects = profile_effects(values)
+    config = load_config()
+    db = Database(config.database.path)
+    db.init()
+    candidates = db.library.anchor_candidates()
+    # Match the guided web dig defaults rather than the broader extractor config.
+    preview_anchor_limit = 10
+    planned = plan_anchors(
+        candidates,
+        values["familiarity"],
+        values["selector_trust"],
+        preview_anchor_limit,
+    )
+    selector_candidates = [candidate for candidate in candidates if candidate.entity_type == "selector"]
+    selector_plan = plan_anchors(
+        selector_candidates,
+        familiarity=50,
+        selector_trust=values["selector_trust"],
+        limit=preview_anchor_limit,
+    )
+    neutral_selector_plan = plan_anchors(
+        selector_candidates,
+        familiarity=50,
+        selector_trust=50,
+        limit=preview_anchor_limit,
+    )
+    neutral_selector_ranks = {
+        anchor.candidate.canonical_name: index
+        for index, anchor in enumerate(neutral_selector_plan, start=1)
+    }
+    selectors = [
+        {
+            "canonical_name": anchor.candidate.canonical_name,
+            "name": anchor.candidate.name,
+            "preview_score": anchor.score,
+            "rank": index,
+            "rank_change": neutral_selector_ranks.get(anchor.candidate.canonical_name, 0) - index,
+            "why": anchor.candidate.reason or (
+                "Connected selector exploration" if anchor.kind == "exploration" else "Collection evidence"
+            ),
+            "kind": anchor.kind,
+        }
+        for index, anchor in enumerate(selector_plan, start=1)
+    ]
+    anchors = [
+        anchor
+        for anchor in planned
+        if anchor.kind == "exploration" or anchor.score >= effects["min_anchor_priority"]
+    ]
+    return {
+        "profile": values,
+        "effects": effects,
+        "artists": artists[:12],
+        "selectors": selectors[:12],
+        "eligible_anchors": len(anchors),
+        "proven_anchors": sum(anchor.kind == "proven" for anchor in anchors),
+        "exploration_anchors": sum(anchor.kind == "exploration" for anchor in anchors),
+    }
+
+
+@app.put("/api/v1/taste/profile")
+async def save_taste_profile(profile: TasteProfileRequest):
+    values = _validated_taste_profile(profile)
+    config_path = Path("config.yaml")
+    existing: dict[str, Any] = {}
+    if config_path.exists():
+        with config_path.open("r", encoding="utf-8") as handle:
+            existing = yaml.safe_load(handle) or {}
+    existing["taste_profile"] = values
+    with config_path.open("w", encoding="utf-8") as handle:
+        yaml.safe_dump(existing, handle, sort_keys=False, default_flow_style=False)
+    return {"profile": values, "effects": profile_effects(values)}
+
+
 class OverrideRequest(BaseModel):
     is_selector: bool
     influence: Literal["banned", "suppressed", "neutral", "boosted", "max"]
+    display_name: str | None = None
 
 
 @app.put("/api/v1/rankings/{canonical_name}")
@@ -737,6 +1035,7 @@ async def update_ranking(canonical_name: str, request: OverrideRequest):
     db = Database(config.database.path)
     db.init()
     now = __import__("datetime").datetime.now(__import__("datetime").UTC).isoformat()
+    display_name = request.display_name or canonical_name
     with db.connect() as conn:
         conn.execute(
             """
@@ -748,7 +1047,7 @@ async def update_ranking(canonical_name: str, request: OverrideRequest):
                 updated_at = excluded.updated_at
         """,
             (
-                canonical_name,
+                display_name,
                 canonical_name,
                 int(request.is_selector),
                 search_mod,

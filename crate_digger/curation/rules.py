@@ -28,25 +28,12 @@ class RuleEngine:
             selector_score * (self.config.selector_weight / 100.0)
         )
 
-        # 4. Hype Multiplier (Set Count)
-        sets = candidate.set_count
-        if sets == 0:
-            multiplier = 0.0
-        elif sets == 1:
-            multiplier = 1.0
-        elif sets >= self.config.overexposed_threshold:
-            multiplier = 0.1
-        else:
-            # Linear ramp from 1.0 to 1.5
-            span = max(1, self.config.overexposed_threshold - 2)
-            multiplier = 1.0 + (0.5 * ((sets - 1) / span))
-
-        # 5. Total Calculation
-        total = (baseline * multiplier) + (track_net_feedback * 20.0)
+        # Track circulation is passed to the LLM as explicit evidence, not hidden score math.
+        total = baseline + (track_net_feedback * 20.0)
 
         return {
             "total": min(max(total, 0.0), 100.0),
-            "set_score": multiplier,  # Return the multiplier in place of set_score for reporting
+            "set_score": float(candidate.set_count),
             "producer_score": producer_score,
             "selector_score": selector_score,
             "producer_net_feedback": float(producer_net_feedback),

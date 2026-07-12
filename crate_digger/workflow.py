@@ -35,6 +35,8 @@ class WorkflowRunner:
     def run_dig(self, options: DigOptions) -> dict[str, Any]:
         summary: dict[str, Any] = {}
         cfg = self.config
+        run_id = self.db.candidates.start_dig_run()
+        summary["run_id"] = run_id
 
         # 1. Scanning library
         self.observer.on_section_start(1, "Scanning library")
@@ -58,7 +60,7 @@ class WorkflowRunner:
             self.observer.on_success(
                 f"Productive anchors: {options.extract_anchors}; backfill: {options.extract_backfill}; "  # noqa: E501
                 f"max searched artists: {options.extract_anchors + options.extract_backfill}; "
-                f"sets per anchor: {options.sets_per_anchor}"
+                f"up to {options.sets_per_anchor} new set per source"
             )
             if cfg.tracklists_1001.respect_anchor_cooldown:
                 self.observer.on_success(
@@ -72,6 +74,7 @@ class WorkflowRunner:
                 extract_backfill=options.extract_backfill,
                 sets_per_anchor=options.sets_per_anchor,
                 selectors=options.selectors,
+                run_id=run_id,
             )
             summary["extracted"] = extracted
             self.observer.on_extract_summary(extracted, extract_stats)
@@ -92,21 +95,25 @@ class WorkflowRunner:
                 f"Auto-dismissed {pruned_stale} unreviewed candidates older than {cfg.reports.queue_auto_dismiss_days} days"
             )
 
-        # 5. Source summary
+        # 5. Run summary
         self.observer.on_section_start(5, "Source summary")
+        with self.db.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(DISTINCT d.source_url) AS sets, COUNT(DISTINCT rc.candidate_id) AS candidates
+                FROM run_candidates rc
+                JOIN discoveries d ON d.candidate_id = rc.candidate_id
+                WHERE rc.run_id = ?
+                """, (run_id,)
+            ).fetchone()
         source_rows = [
-            {"metric": key, "value": value}
-            for key, value in self.db.reports.source_summary(
-                recent_days=cfg.curation.discovery_recent_days
-            ).items()
+            {"metric": "new_sets", "value": row["sets"] if row else 0},
+            {"metric": "new_candidates", "value": row["candidates"] if row else 0},
         ]
-        source_rows.insert(
-            0, {"metric": "window_days", "value": cfg.curation.discovery_recent_days}
-        )
         self.observer.on_table_output(
             source_rows,
             "Source Summary",
-            f"Window: last {cfg.curation.discovery_recent_days} discovery days",
+            "This dig only",
         )
 
         # 6. Curating
@@ -120,11 +127,11 @@ class WorkflowRunner:
             summary["curated"] = 0
             self.observer.on_success("Skipped curation")
         else:
-            actual_curate_limit = options.curate_limit or cfg.curation.max_candidates_per_run
-            self.observer.on_success(f"Curating up to {actual_curate_limit} candidates")
+            self.observer.on_success("Curating this dig's newly discovered candidates")
             results = self.pipeline.curate(
                 dry_run=options.dry_run,
-                limit=actual_curate_limit,
+                limit=options.curate_limit,
+                run_id=run_id,
                 progress=self.observer.on_curation_progress,
             )
             summary["curated"] = len(results)
@@ -141,7 +148,9 @@ class WorkflowRunner:
 
         # 8. Looking up Tidal URLs
         self.observer.on_section_start(8, "Looking up Tidal URLs")
-        inv_rows = investigation_rows(self.db, cfg, effective_report_limit, details=True)
+        inv_rows = investigation_rows(
+            self.db, cfg, effective_report_limit, details=True, run_id=run_id
+        )
         tidal_matches = 0
         if options.skip_tidal_lookup or not cfg.tidal.lookup_during_dig:
             self.observer.on_success("Skipped Tidal lookup")
@@ -156,7 +165,9 @@ class WorkflowRunner:
                     force=options.force_tidal,
                 )
                 self.observer.on_success(f"Matched {tidal_matches} Tidal URLs")
-                inv_rows = investigation_rows(self.db, cfg, effective_report_limit, details=True)
+                inv_rows = investigation_rows(
+                    self.db, cfg, effective_report_limit, details=True, run_id=run_id
+                )
             except Exception as error:
                 if not cfg.tidal.continue_on_error:
                     raise
@@ -176,7 +187,7 @@ class WorkflowRunner:
                 "output_format": "table",
                 "parameters": {
                     "limit": effective_report_limit,
-                    "window_days": cfg.curation.discovery_recent_days,
+                    "run_id": run_id,
                 },
                 "payload": {"rows": inv_rows},
                 "generated_at": "not saved",
@@ -188,7 +199,7 @@ class WorkflowRunner:
                 "table",
                 {
                     "limit": effective_report_limit,
-                    "window_days": cfg.curation.discovery_recent_days,
+                    "run_id": run_id,
                 },
                 {"rows": inv_rows},
             )
@@ -207,4 +218,5 @@ class WorkflowRunner:
                 self.observer.on_success(f"Generated HTML report: {report_path}")
                 summary["report_path"] = str(report_path)
 
+        self.db.candidates.finish_dig_run(run_id, "completed")
         return summary
