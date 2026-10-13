@@ -208,6 +208,10 @@ class Judge:
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
             return list(pool.map(lambda request: self.ask(*request), requests))
 
+    @property
+    def available(self) -> bool:
+        return bool(self.client.config.api_key.read())
+
     def spend(self) -> dict[str, Any]:
         rate = self.client.config.usd_per_million_input_tokens
         return {

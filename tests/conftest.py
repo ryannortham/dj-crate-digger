@@ -86,12 +86,14 @@ class FakeApi:
 
 @pytest.fixture(autouse=True)
 def api_key(monkeypatch) -> None:
-    monkeypatch.setenv("CRATE_DIGGER_OPENAI_API_KEY", "test-key")
+    # A real key in the developer's shell must never reach tests.
+    monkeypatch.delenv("CRATE_DIGGER_OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("CRATE_DIGGER_TEST_KEY", "test-key")
 
 
 def judge(db: Database, api: FakeApi, retries: int = 0, **kwargs) -> Judge:
     config = DecisionsConfig.model_validate(
-        {"api_key": {"env": "CRATE_DIGGER_OPENAI_API_KEY"}, "max_retries": retries}
+        {"api_key": {"env": "CRATE_DIGGER_TEST_KEY"}, "max_retries": retries}
     )
     return Judge(db, DecisionsClient(config, httpx.MockTransport(api)), **kwargs)
 

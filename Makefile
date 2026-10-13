@@ -2,6 +2,7 @@
 
 init:
 	uv sync
+	uv run playwright install chromium
 
 test:
 	uv run pytest

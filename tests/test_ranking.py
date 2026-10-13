@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import math
+from datetime import date
 
 import pytest
 from conftest import FakeApi, add_set, enable, judge, own, review, track_id
 
 from crate_digger.cards import evidence_card
+from crate_digger.corpus import set_date
 from crate_digger.db import Database
 from crate_digger.db.sets import ScrapedSet, SetTrack
 from crate_digger.db.traits import Trait
@@ -203,3 +205,26 @@ def test_v1_reviews_do_not_train_weights(db: Database) -> None:
 
     assert model["status"] == "neutral" and model["labels"] == {"up": 0, "down": 0, "dismiss": 0}
     assert len(Ranker(db).labelled()) == 8
+
+
+def test_freshness_halves_every_half_life_and_follows_the_latest_set(db: Database) -> None:
+    add_set(db, "https://example.test/new", ["DJ"], ["Fresh - Track"], "DJ @ Club 2026-10-03")
+    add_set(db, "https://example.test/old", ["DJ"], ["Old - Track"], "DJ @ Club 2026-07-05")
+    add_set(db, "https://example.test/undated", ["DJ"], ["Undated - Track"], "Radio Show")
+    today = date(2026, 10, 3)
+
+    ranker = Ranker(db, today=today)
+    fresh = ranker.explain(track_id(db, "Fresh - Track"))["contributions"]
+    old = ranker.explain(track_id(db, "Old - Track"))["contributions"]
+    undated = ranker.explain(track_id(db, "Undated - Track"))["contributions"]
+
+    assert fresh["freshness"] == 1.0
+    assert old["freshness"] == pytest.approx(0.5)
+    assert "freshness" not in undated
+
+    add_set(db, "https://example.test/replay", ["DJ"], ["Old - Track"], "DJ @ Club 2026-10-03")
+    assert (
+        Ranker(db, today=today).explain(track_id(db, "Old - Track"))["contributions"]["freshness"]
+        == 1.0
+    )
+    assert set_date("2026-09-01", "DJ @ Club 2026-01-01") == date(2026, 9, 1)

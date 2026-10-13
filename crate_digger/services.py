@@ -7,14 +7,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from crate_digger.anchors import select_anchors
 from crate_digger.collection import sync_collection
 from crate_digger.config import AppConfig
 from crate_digger.db import Database
 from crate_digger.db.traits import Trait
 from crate_digger.decisions import DecisionsClient, Judge
 from crate_digger.evaluation import evaluate
-from crate_digger.harvest import TracklistsSource, harvest, import_set, select_anchors
-from crate_digger.ranking import Model, Ranker
+from crate_digger.harvest import TracklistsSource, harvest, import_set
+from crate_digger.ranking import LAST_QUEUE_KEY, Model, Ranker
 from crate_digger.tidal import Tidal
 from crate_digger.v1_import import import_v1
 
@@ -33,7 +34,10 @@ class Services:
         with self.db.connect() as conn:
             count = lambda sql: conn.execute(sql).fetchone()[0]  # noqa: E731
             model = Model.load(conn, self.db)
-            return {
+            taste = self.db.settings.taste(conn)
+            has_key = bool(self.config.decisions.api_key.read())
+            decisions = has_key if taste.decisions_enabled is None else taste.decisions_enabled
+            status = {
                 "owned_tracks": count("SELECT COUNT(*) FROM tracks WHERE owned = 1"),
                 "candidates": count(
                     "SELECT COUNT(*) FROM tracks t WHERE owned = 0 AND EXISTS "
@@ -42,6 +46,7 @@ class Services:
                 ),
                 "sets": count("SELECT COUNT(*) FROM sets"),
                 "reviews": self.db.reviews.counts(conn),
+                "v2_reviews": count("SELECT COUNT(*) FROM reviews WHERE source != 'v1'"),
                 "traits": count("SELECT COUNT(*) FROM traits"),
                 "model": {
                     "version": model.version,
@@ -49,10 +54,38 @@ class Services:
                     "trained_at": model.trained_at,
                     "popularity_direction": model.popularity_direction(),
                 },
-                "decisions_enabled": self.db.settings.taste(conn).decisions_enabled,
-                "notes": self.db.settings.taste(conn).notes,
+                "decisions": {"enabled": decisions, "api_key": has_key},
+                "notes": taste.notes,
                 "last_runs": self.db.runs.recent(conn, 5),
             }
+        status["next_steps"] = self._next_steps(status)
+        return status
+
+    def _next_steps(self, status: dict) -> list[str]:
+        steps = []
+        if not status["owned_tracks"]:
+            steps.append("Run `crate-digger sync` to load your collection.")
+        if not status["sets"]:
+            profile = self.config.tracklists_1001.user_data_dir
+            fresh = not (profile and profile.is_dir() and any(profile.iterdir()))
+            steps.append(
+                "Run `crate-digger harvest --interactive` once to set up the browser profile."
+                if fresh
+                else "Run `crate-digger harvest` to find sets."
+            )
+        if not status["decisions"]["api_key"]:
+            steps.append(
+                f"Set {self.config.decisions.api_key.env} so fit can rank tracks; without it "
+                "the queue only reflects freshness and preferences."
+            )
+        if status["candidates"] and status["model"]["status"] == "neutral":
+            steps.append(
+                "Review queue tracks: learned weights start after 3 thumbs-up and 3 "
+                "thumbs-down or dismissals."
+            )
+        if not self.config.tidal.session_path.exists():
+            steps.append("Run `crate-digger tidal-login` to sync the review playlist.")
+        return steps
 
     def judge(self, offline: bool = False, persist: bool = True) -> Judge:
         client = DecisionsClient(self.config.decisions)
@@ -68,7 +101,8 @@ class Services:
 
     def anchors(self, limit: int = 20) -> list[dict]:
         with self.db.connect() as conn:
-            return select_anchors(conn, self.config.tracklists_1001, limit)
+            settings = self.db.settings.taste(conn)
+            return select_anchors(conn, self.config.tracklists_1001, settings, limit)
 
     def reviews(self) -> list[dict]:
         with self.db.connect() as conn:
@@ -103,7 +137,8 @@ class Services:
             if verdict == "clear":
                 self.db.reviews.clear(conn, track_id)
             else:
-                self.db.reviews.set(conn, track_id, verdict)
+                slot = (self.db.settings.get(conn, LAST_QUEUE_KEY) or {}).get(str(track_id))
+                self.db.reviews.set(conn, track_id, verdict, queue_slot=slot)
         model = Ranker(self.db, self.judge()).train()
         return {"track_id": track_id, "verdict": verdict, "model": model}
 

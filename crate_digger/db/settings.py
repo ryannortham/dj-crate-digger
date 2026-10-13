@@ -17,19 +17,30 @@ class TasteSettings(BaseModel):
     notes: str = ""
     queue_size: int = Field(default=30, ge=1, le=500)
     exploration_share: float = Field(default=0.10, ge=0.0, le=0.5)
-    decisions_enabled: bool = False
+    # None means on whenever a Decisions API key is configured.
+    decisions_enabled: bool | None = None
     dismissed_weight: float = Field(default=0.3, ge=0.0, le=1.0)
     # Score adjustments (logits) for producer preferences; block always excludes.
     producer_adjustments: dict[str, float] = Field(
         default_factory=lambda: {"less": -1.0, "more": 0.5, "favourite": 1.0}
     )
     # Score adjustments (logits) for DJs who played the track; a blocked DJ's sets are ignored.
-    # Kept small because the taste card already shows DJ preferences to the fit judgement.
     dj_adjustments: dict[str, float] = Field(
         default_factory=lambda: {"less": -0.5, "more": 0.15, "favourite": 0.25}
     )
     trait_scale: float = Field(default=2.0, ge=0.0, le=10.0)
     intent_weight: float = Field(default=2.0, ge=0.0, le=10.0)
+    # Boost for recently played tracks: weight × 0.5^(days since the latest set / half-life).
+    freshness_weight: float = Field(default=1.0, ge=0.0, le=10.0)
+    freshness_half_life_days: int = Field(default=90, ge=1, le=3650)
+    # Anchors: yield is good new finds per set, pulled towards the average by prior sets.
+    anchor_good_fit: float = Field(default=0.75, ge=0.0, le=1.0)
+    anchor_prior_sets: float = Field(default=3.0, ge=0.0, le=50.0)
+    anchor_exploration_share: float = Field(default=0.2, ge=0.0, le=0.5)
+    # Added to yield (good finds per set) by DJ preference.
+    anchor_dj_adjustments: dict[str, float] = Field(
+        default_factory=lambda: {"less": -0.5, "more": 0.5, "favourite": 1.0}
+    )
 
 
 class SettingsRepository:

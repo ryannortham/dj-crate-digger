@@ -1,17 +1,16 @@
-"""Harvesting sets from pluggable sources, anchor selection and manual import."""
+"""Harvesting sets from pluggable sources and manual import."""
 
 from __future__ import annotations
 
 import hashlib
-import math
 import re
-import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from crate_digger.config import AppConfig, Tracklists1001Config
+from crate_digger.anchors import select_anchors
+from crate_digger.config import AppConfig
 from crate_digger.db import Database
 from crate_digger.db.sets import ScrapedSet, SetTrack
 from crate_digger.timeutil import parse
@@ -122,61 +121,6 @@ def parse_pasted_tracklist(text: str) -> list[SetTrack]:
     return tracks
 
 
-def _cooldown_hours(config: Tracklists1001Config, outcome: str | None) -> int:
-    return {
-        "productive": config.anchor_cooldown_productive_hours,
-        "empty": config.anchor_cooldown_empty_hours,
-    }.get(outcome or "", config.anchor_cooldown_error_hours)
-
-
-def select_anchors(
-    conn: sqlite3.Connection, config: Tracklists1001Config, limit: int, at: datetime | None = None
-) -> list[dict]:
-    """Return favourite and 'more' DJs, then top collection artists, skipping cooldowns.
-
-    Collection artists are scored by owned tracks, plays and ratings, with tracks added in
-    the last year counting double. Blocked DJs are never searched; 'less' halves the score.
-    """
-    at = at or datetime.now(UTC)
-    recent = (at - timedelta(days=365)).date().isoformat()
-    rows = conn.execute(
-        """
-        SELECT p.id, p.name, p.anchor_checked_at, p.anchor_outcome, pp.preference,
-               COALESCE(SUM(
-                   (1 + t.play_count * 0.25 + t.rating * 0.2)
-                   * (CASE WHEN t.date_added >= ? THEN 1.0 ELSE 0.5 END)
-               ), 0) AS collection_score
-        FROM people p
-        LEFT JOIN person_prefs pp ON pp.person_id = p.id AND pp.role = 'dj'
-        LEFT JOIN track_credits tc ON tc.person_id = p.id AND tc.role = 'artist'
-        LEFT JOIN tracks t ON t.id = tc.track_id AND t.owned = 1
-        GROUP BY p.id
-        HAVING (collection_score > 0 OR pp.preference IN ('more', 'favourite'))
-           AND COALESCE(pp.preference, '') != 'block'
-        """,
-        (recent,),
-    ).fetchall()
-    rank = {"favourite": 2, "more": 1}
-    anchors = []
-    for row in rows:
-        checked = parse(row["anchor_checked_at"])
-        hours = _cooldown_hours(config, row["anchor_outcome"])
-        if checked and checked + timedelta(hours=hours) > at:
-            continue
-        score = row["collection_score"] * (0.5 if row["preference"] == "less" else 1.0)
-        anchors.append(
-            {
-                "person_id": row["id"],
-                "name": row["name"],
-                "preference": row["preference"],
-                "score": round(math.log1p(score), 3),
-                "_rank": rank.get(row["preference"] or "", 0),
-            }
-        )
-    anchors.sort(key=lambda anchor: (-anchor["_rank"], -anchor["score"], anchor["name"]))
-    return [{k: v for k, v in anchor.items() if k != "_rank"} for anchor in anchors[:limit]]
-
-
 def harvest(
     config: AppConfig,
     db: Database,
@@ -191,8 +135,10 @@ def harvest(
         if until and until > datetime.now(UTC):
             return {"status": "blocked", "reason": f"backing off until {until.isoformat()}"}
         limit = config.tracklists_1001.max_anchor_artists * 3
+        settings = db.settings.taste(conn)
         chosen = anchors or [
-            anchor["name"] for anchor in select_anchors(conn, config.tracklists_1001, limit)
+            anchor["name"]
+            for anchor in select_anchors(conn, config.tracklists_1001, settings, limit)
         ]
         known = db.sets.known_urls(conn, source.name)
     if not chosen:
@@ -201,10 +147,12 @@ def harvest(
     result = source.harvest(chosen, known, progress)
 
     with db.connect() as conn:
-        tracks = 0
+        tracks = unidentified = 0
         for scraped in result.sets:
-            db.sets.save(conn, scraped)
-            tracks += len(scraped.tracks)
+            set_id = db.sets.save(conn, scraped)
+            stored = len(db.sets.tracks_in_set(conn, set_id))
+            tracks += stored
+            unidentified += len(scraped.tracks) - stored
         for check in result.checks:
             person_id = db.people.get_or_create(conn, str(check["artist"]))
             if person_id is not None:
@@ -217,6 +165,7 @@ def harvest(
         "anchors": result.checks,
         "sets": len(result.sets),
         "tracks": tracks,
+        "unidentified_tracks": unidentified,
         "reason": result.reason,
     }
 

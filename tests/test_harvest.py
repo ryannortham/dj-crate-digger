@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
 
 from conftest import own
 
@@ -15,7 +14,6 @@ from crate_digger.harvest import (
     harvest,
     import_set,
     parse_pasted_tracklist,
-    select_anchors,
 )
 
 
@@ -39,7 +37,7 @@ def scraped(url: str = "https://www.1001tracklists.com/tracklist/x/a.html") -> S
         source="1001tracklists",
         url=url,
         title="DJ One @ Club, City 2026-10-01",
-        tracks=[SetTrack("Owned", "Tune"), SetTrack("New", "Tune", "12:00")],
+        tracks=[SetTrack("Owned", "Tune"), SetTrack("New", "Tune", "12:00"), SetTrack("ID", "ID")],
     )
 
 
@@ -53,6 +51,7 @@ def test_harvest_stores_whole_sets_with_owned_tracks_flagged(db: Database) -> No
 
     assert source.calls == [["Owned"]]
     assert result["status"] == "done" and result["tracks"] == 2
+    assert result["unidentified_tracks"] == 1
     with db.connect() as conn:
         rows = conn.execute(
             "SELECT t.artist, t.owned, st.cue FROM set_tracks st JOIN tracks t ON t.id = st.track_id "
@@ -73,22 +72,6 @@ def test_blocked_harvest_backs_off(db: Database) -> None:
     assert first["status"] == "blocked"
     assert second["status"] == "blocked" and "backing off" in second["reason"]
     assert len(source.calls) == 1
-
-
-def test_anchor_selection_orders_preferences_and_respects_cooldowns(db: Database) -> None:
-    own(db, "Collection Star - One", "Collection Star - Two", "Minor - One", "Blocked DJ - One")
-    config = Tracklists1001Config()
-    with db.connect() as conn:
-        db.people.set_pref(conn, "Favourite DJ", "dj", "favourite")
-        db.people.set_pref(conn, "Blocked DJ", "dj", "block")
-        names = [anchor["name"] for anchor in select_anchors(conn, config, 10)]
-        db.people.record_anchor_check(conn, db.people.find(conn, "Minor")["id"], "empty")
-        later = [anchor["name"] for anchor in select_anchors(conn, config, 10)]
-        future = datetime.now(UTC) + timedelta(days=30)
-        after_cooldown = [anchor["name"] for anchor in select_anchors(conn, config, 10, future)]
-    assert names == ["Favourite DJ", "Collection Star", "Minor"]
-    assert later == ["Favourite DJ", "Collection Star"]
-    assert "Minor" in after_cooldown
 
 
 def test_pasted_tracklist_import(db: Database) -> None:

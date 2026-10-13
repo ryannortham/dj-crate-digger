@@ -81,11 +81,22 @@ def evaluate(db: Database, judge: Judge | None = None) -> dict:
     counts = {verdict: 0 for verdict in ("up", "down", "dismiss")}
     for verdict in ranker.corpus.reviews.values():
         counts[verdict] += 1
+    with db.connect() as conn:
+        slots = conn.execute(
+            "SELECT queue_slot, COUNT(*) AS n, SUM(verdict = 'up') AS up FROM reviews "
+            "WHERE queue_slot IS NOT NULL GROUP BY queue_slot"
+        ).fetchall()
+    # Similar thumbs-up rates mean the top band finds little the exploration slice does not.
+    queue_reviews = {
+        row["queue_slot"]: {"reviews": row["n"], "up_rate": round(row["up"] / row["n"], 3)}
+        for row in slots
+    }
     return {
         "labels": counts,
         "dismissed_weight": ranker.settings.dismissed_weight,
         "signals": report_signals,
         "models": report_models,
+        "queue_reviews": queue_reviews,
         "fit_coverage": sum(1 for t in track_ids if signals[t]["fit"] is not None),
         "spend": judge.spend() if judge else None,
     }

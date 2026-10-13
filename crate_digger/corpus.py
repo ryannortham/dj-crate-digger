@@ -4,17 +4,34 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sqlite3
 from collections import Counter, defaultdict
+from datetime import UTC, date, datetime
 
 from crate_digger.db.settings import TasteSettings
 
 CODE_FEATURES = ("popularity", "djs", "cooccurrence", "collection_artist")
+ISO_DATE_RE = re.compile(r"\b(20\d{2})-(\d{2})-(\d{2})\b")
+
+
+def set_date(recorded_at: str | None, title: str) -> date | None:
+    """The set's recording date, falling back to the date at the end of 1001tracklists titles."""
+    for text in (recorded_at or "", title):
+        if match := ISO_DATE_RE.search(text):
+            try:
+                return date(*map(int, match.groups()))
+            except ValueError:
+                continue
+    return None
 
 
 class Corpus:
-    def __init__(self, conn: sqlite3.Connection, settings: TasteSettings):
+    def __init__(
+        self, conn: sqlite3.Connection, settings: TasteSettings, today: date | None = None
+    ):
         self.settings = settings
+        self.today = today or datetime.now(UTC).date()
         self.tracks = {
             row["id"]: dict(row)
             for row in conn.execute(
@@ -31,8 +48,11 @@ class Corpus:
                 "event": row["event"],
                 "genres": json.loads(row["genres"]),
                 "complete": bool(row["complete"]),
+                "date": set_date(row["recorded_at"], row["title"]),
             }
-            for row in conn.execute("SELECT id, title, event, genres, complete FROM sets")
+            for row in conn.execute(
+                "SELECT id, title, event, genres, complete, recorded_at FROM sets"
+            )
         }
         self.set_djs: dict[int, list[int]] = defaultdict(list)
         for row in conn.execute("SELECT set_id, person_id FROM set_djs"):
@@ -99,6 +119,14 @@ class Corpus:
         adjustment = sum(adjustments.get(match["preference"], 0.0) for match in matches)
         return blocked, adjustment, matches
 
+    def last_played(self, track_id: int) -> date | None:
+        dates = [d for s in self.counted_sets(track_id) if (d := self.sets[s]["date"])]
+        return max(dates, default=None)
+
+    def days_since_played(self, track_id: int) -> int | None:
+        last = self.last_played(track_id)
+        return None if last is None else max((self.today - last).days, 0)
+
     def co_played(self, track_id: int) -> Counter[int] | None:
         """Owned tracks played in the same sets, or None when no set is complete."""
         complete = [s for s in self.counted_sets(track_id) if self.sets[s]["complete"]]
@@ -146,6 +174,7 @@ class Corpus:
             "title": track["title"],
             "credits": credits,
             "sets": len(set_ids),
+            "last_played": (last := self.last_played(track_id)) and last.isoformat(),
             "djs": [name for name, _ in _ranked(dj_counts)[:limit]],
             "dj_count": len(dj_counts),
             "events": [name for name, _ in _ranked(events)[:limit]],

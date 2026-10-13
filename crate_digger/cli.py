@@ -113,8 +113,19 @@ def sync(
 
 @app.command()
 def anchors(limit: int = 20, as_json: JsonOption = False) -> None:
-    """Show the artists the next harvest would search."""
-    emit(services().anchors(limit), as_json)
+    """Show whom the next harvest would search, and why."""
+    result = services().anchors(limit)
+    if as_json:
+        emit(result, True)
+        return
+    typer.echo(
+        f"{'#':>3}  {'name':<24}{'pool':<9}{'score':>7}{'yield':>7}{'sets':>6}{'good':>6}  pref"
+    )
+    for rank, a in enumerate(result, start=1):
+        typer.echo(
+            f"{rank:>3}  {a['name'][:23]:<24}{a['pool']:<9}{a['score']:>7.2f}{a['yield']:>7.2f}"
+            f"{a['sets']:>6}{a['good_finds']:>6}  {a['preference'] or ''}"
+        )
 
 
 @app.command()
@@ -245,6 +256,8 @@ def eval_command(
             f"{row['model']:<20}{_fmt(row['loo_auc_all']):>10}"
             f"{_fmt(row['loo_auc_without_dismissed']):>16}"
         )
+    for slot, row in report["queue_reviews"].items():
+        typer.echo(f"Queue {slot}: {row['reviews']} reviews, thumbs-up rate {row['up_rate']:.0%}")
     if report["spend"]:
         typer.echo(f"Spend: {report['spend']}")
 

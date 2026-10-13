@@ -9,18 +9,24 @@ VERDICTS = ("up", "down", "dismiss")
 
 class ReviewRepository:
     def set(
-        self, conn: sqlite3.Connection, track_id: int, verdict: str, source: str = "user"
+        self,
+        conn: sqlite3.Connection,
+        track_id: int,
+        verdict: str,
+        source: str = "user",
+        queue_slot: str | None = None,
     ) -> None:
         if verdict not in VERDICTS:
             raise ValueError(f"verdict must be one of {VERDICTS}")
         conn.execute(
             """
-            INSERT INTO reviews (track_id, verdict, source, reviewed_at) VALUES (?, ?, ?, ?)
+            INSERT INTO reviews (track_id, verdict, source, reviewed_at, queue_slot)
+            VALUES (?, ?, ?, ?, ?)
             ON CONFLICT (track_id) DO UPDATE
             SET verdict = excluded.verdict, source = excluded.source,
-                reviewed_at = excluded.reviewed_at
+                reviewed_at = excluded.reviewed_at, queue_slot = excluded.queue_slot
             """,
-            (track_id, verdict, source, now()),
+            (track_id, verdict, source, now(), queue_slot),
         )
 
     def clear(self, conn: sqlite3.Connection, track_id: int) -> bool:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import sqlite3
 from dataclasses import dataclass, field
+from datetime import date
 
 from crate_digger.cards import evidence_card, taste_card
 from crate_digger.corpus import CODE_FEATURES, Corpus
@@ -21,6 +22,8 @@ PRIORS = {name: 0.0 for name in CODE_FEATURES} | {"fit": 1.0}
 L2 = 1.0
 MIN_EACH_CLASS = 3
 MODEL_KEY = "model"
+# Which slot each track held in the last queue shown, so reviews can record it.
+LAST_QUEUE_KEY = "last_queue"
 
 
 @dataclass
@@ -100,15 +103,18 @@ class Scored:
 class Ranker:
     """Combines facts, judgements and weights. Build one per operation."""
 
-    def __init__(self, db: Database, judge: Judge | None = None):
+    def __init__(self, db: Database, judge: Judge | None = None, today: date | None = None):
         self.db = db
         with db.connect() as conn:
             self.settings: TasteSettings = db.settings.taste(conn)
-            self.corpus = Corpus(conn, self.settings)
+            self.corpus = Corpus(conn, self.settings, today)
             self.model = Model.load(conn, db)
             self.traits: list[Trait] = db.traits.all(conn)
             self._base_taste = taste_card(conn, self.corpus)
-        self.judge = judge if self.settings.decisions_enabled else None
+        enabled = self.settings.decisions_enabled
+        if enabled is None:
+            enabled = judge is not None and judge.available
+        self.judge = judge if enabled else None
 
     def taste(self, exclude_track_id: int | None) -> str:
         if exclude_track_id is None or exclude_track_id not in self.corpus.reviews:
@@ -147,6 +153,11 @@ class Ranker:
         blocked, adjustment, matches = self.corpus.producer(track_id)
         contributions["producer_preferences"] = adjustment
         contributions["dj_preferences"] = self.corpus.dj(track_id)[0]
+        age = self.corpus.days_since_played(track_id)
+        values["days_since_played"] = age
+        if age is not None:
+            half_life = self.settings.freshness_half_life_days
+            contributions["freshness"] = self.settings.freshness_weight * 0.5 ** (age / half_life)
         excluded = None
         if blocked:
             names = ", ".join(m["name"] for m in matches if m["preference"] == "block")
@@ -229,6 +240,12 @@ class Ranker:
             entry["tidal_url"] = self.corpus.tracks[item.track_id]["tidal_url"]
             entry["facts"] = self._summary(item.track_id)
             items.append(entry)
+        if not intent:
+            slots = {
+                str(i["track_id"]): "exploration" if i["exploration"] else "top" for i in items
+            }
+            with self.db.connect() as conn:
+                self.db.settings.put(conn, LAST_QUEUE_KEY, slots)
         return {
             "items": items,
             "candidates": len(stage),

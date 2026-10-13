@@ -115,4 +115,8 @@ MIGRATIONS: list[str] = [
         SELECT MAX(finished_at) FROM runs WHERE kind = 'import-v1' AND status = 'done'
     );
     """,
+    # 3: where in the queue a reviewed track was shown, to compare exploration with the top band
+    """
+    ALTER TABLE reviews ADD COLUMN queue_slot TEXT CHECK (queue_slot IN ('top', 'exploration'));
+    """,
 ]

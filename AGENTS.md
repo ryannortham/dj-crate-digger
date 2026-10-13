@@ -15,7 +15,8 @@ static review page, and an MCP server for Hermes, all thin adapters over `servic
 - `services.py` – core services and the one-at-a-time `Jobs` runner; every interface calls these
 - `cli.py`, `api.py` (+ `static/index.html`), `mcp_server.py` – adapters only
 - `db/` – `Database`, numbered `migrations.py`, one small repository per table area
-- `collection.py` – rekordbox source selection and library scan; `harvest.py` – sources, anchors
+- `collection.py` – rekordbox source selection and library scan; `harvest.py` – sources and
+  manual import; `anchors.py` – whom to search, by measured yield with shrinkage and exploration
 - `extractors/tracklists_1001.py`, `normalise.py`, `track_utils.py`, `rekordbox.py`, `library.py` –
   carried over from v1; keep behaviour unchanged
 - `corpus.py` – in-memory facts and code features; `cards.py` – taste and evidence cards
