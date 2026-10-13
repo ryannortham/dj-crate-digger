@@ -1,0 +1,95 @@
+"""Evaluation gate: do Decisions fit answers separate liked from disliked tracks better?"""
+
+from __future__ import annotations
+
+from crate_digger.corpus import CODE_FEATURES
+from crate_digger.db import Database
+from crate_digger.decisions import Judge
+from crate_digger.learn import auc, fit_logistic
+from crate_digger.ranking import Ranker, fit_feature
+
+CODE_SIGNALS = (*CODE_FEATURES, "producer_pref", "dj_pref")
+MODELS = {"code_only": CODE_SIGNALS, "code_plus_fit": (*CODE_SIGNALS, "fit")}
+
+
+def _loo_predictions(
+    rows: list[list[float]], labels: list[float], weights: list[float]
+) -> list[float]:
+    predictions = []
+    for held in range(len(rows)):
+        keep = [i for i in range(len(rows)) if i != held]
+        bias, coefs = fit_logistic(
+            [rows[i] for i in keep], [labels[i] for i in keep], [weights[i] for i in keep]
+        )
+        predictions.append(bias + sum(c * v for c, v in zip(coefs, rows[held], strict=True)))
+    return predictions
+
+
+def evaluate(db: Database, judge: Judge | None = None) -> dict:
+    """Per-signal AUC and leave-one-out model AUC, with and without dismissed tracks."""
+    ranker = Ranker(db)
+    labelled = ranker.labelled()
+    track_ids = [track_id for track_id, _, _ in labelled]
+    judged = ranker.judgements(track_ids, judge=judge) if judge else {}
+    with db.connect() as conn:
+        v1 = db.judgements.reference(conn, "v1:")
+
+    signals: dict[int, dict[str, float | None]] = {}
+    for track_id in track_ids:
+        values: dict[str, float | None] = dict(ranker.corpus.features(track_id))
+        values["producer_pref"] = ranker.corpus.producer(track_id)[1]
+        values["dj_pref"] = ranker.corpus.dj(track_id)[0]
+        fit = judged.get(track_id, {}).get("fit")
+        values["fit"] = None if fit is None else fit_feature(fit)
+        values["v1_score"] = v1.get(track_id)
+        signals[track_id] = values
+
+    subsets = {
+        "all": labelled,
+        "without_dismissed": [
+            item for item in labelled if ranker.corpus.reviews[item[0]] != "dismiss"
+        ],
+    }
+    report_signals = []
+    for name in (*CODE_SIGNALS, "fit", "v1_score"):
+        entry: dict = {"signal": name}
+        for subset, items in subsets.items():
+            present = [(t, y, w) for t, y, w in items if signals[t][name] is not None]
+            entry[f"auc_{subset}"] = _round(
+                auc(
+                    [signals[t][name] for t, _, _ in present],  # type: ignore[misc]
+                    [y for _, y, _ in present],
+                    [w for _, _, w in present],
+                )
+            )
+            entry[f"n_{subset}"] = len(present)
+        report_signals.append(entry)
+
+    report_models = []
+    for model, features in MODELS.items():
+        if "fit" in features and not judge:
+            continue
+        entry = {"model": model, "features": list(features)}
+        for subset, items in subsets.items():
+            rows = [[signals[t][f] or 0.0 for f in features] for t, _, _ in items]
+            labels = [y for _, y, _ in items]
+            weights = [w for _, _, w in items]
+            predictions = _loo_predictions(rows, labels, weights)
+            entry[f"loo_auc_{subset}"] = _round(auc(predictions, labels, weights))
+        report_models.append(entry)
+
+    counts = {verdict: 0 for verdict in ("up", "down", "dismiss")}
+    for verdict in ranker.corpus.reviews.values():
+        counts[verdict] += 1
+    return {
+        "labels": counts,
+        "dismissed_weight": ranker.settings.dismissed_weight,
+        "signals": report_signals,
+        "models": report_models,
+        "fit_coverage": sum(1 for t in track_ids if signals[t]["fit"] is not None),
+        "spend": judge.spend() if judge else None,
+    }
+
+
+def _round(value: float | None) -> float | None:
+    return None if value is None else round(value, 3)

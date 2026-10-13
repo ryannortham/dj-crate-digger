@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from crate_digger.timeutil import now
+
+
+class TasteSettings(BaseModel):
+    """Owner-editable taste settings. Every default is neutral."""
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    notes: str = ""
+    queue_size: int = Field(default=30, ge=1, le=500)
+    exploration_share: float = Field(default=0.10, ge=0.0, le=0.5)
+    decisions_enabled: bool = False
+    dismissed_weight: float = Field(default=0.3, ge=0.0, le=1.0)
+    # Score adjustments (logits) for producer preferences; block always excludes.
+    producer_adjustments: dict[str, float] = Field(
+        default_factory=lambda: {"less": -1.0, "more": 0.5, "favourite": 1.0}
+    )
+    # Score adjustments (logits) for DJs who played the track; a blocked DJ's sets are ignored.
+    # Kept small because the taste card already shows DJ preferences to the fit judgement.
+    dj_adjustments: dict[str, float] = Field(
+        default_factory=lambda: {"less": -0.5, "more": 0.15, "favourite": 0.25}
+    )
+    trait_scale: float = Field(default=2.0, ge=0.0, le=10.0)
+    intent_weight: float = Field(default=2.0, ge=0.0, le=10.0)
+
+
+class SettingsRepository:
+    def taste(self, conn: sqlite3.Connection) -> TasteSettings:
+        rows = conn.execute("SELECT key, value FROM settings").fetchall()
+        fields = TasteSettings.model_fields
+        stored = {row["key"]: json.loads(row["value"]) for row in rows if row["key"] in fields}
+        return TasteSettings.model_validate(stored)
+
+    def set_taste(self, conn: sqlite3.Connection, key: str, value: Any) -> TasteSettings:
+        settings = self.taste(conn)
+        if key not in TasteSettings.model_fields:
+            raise ValueError(f"unknown setting {key!r}")
+        setattr(settings, key, value)
+        self.put(conn, key, getattr(settings, key))
+        return settings
+
+    def get(self, conn: sqlite3.Connection, key: str, default: Any = None) -> Any:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+    def put(self, conn: sqlite3.Connection, key: str, value: Any) -> None:
+        conn.execute(
+            """
+            INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            """,
+            (key, json.dumps(value), now()),
+        )

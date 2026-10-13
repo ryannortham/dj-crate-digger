@@ -1,67 +1,60 @@
 # AGENTS.md
 
-Local DJ discovery tool: reads the user's music collection and rekordbox library, mines
-1001tracklists sets for unknown tracks, ranks them with an LLM, and optionally syncs a Tidal
-review playlist. Python CLI + FastAPI backend, React/Vite UI in `ui/`.
-
-The code is the source of truth for behaviour. This file covers only what the code cannot show
-on its own. [README.md](README.md) is the user-facing command and config reference.
+Crate Digger v2: finds tracks DJs play that the owner does not own, and ranks them with weights
+learned from the owner's own reviews. One user per install. Python CLI, FastAPI HTTP API with a
+static review page, and an MCP server for Hermes, all thin adapters over `services.py`.
+[README.md](README.md) is the user-facing command and config reference.
 
 ## Commands
 
-- `make init` – create `.venv` and install with dev extras
-- `make test` / `make lint` / `make format` – pytest and Ruff (run all three after changes)
-- `make web` – FastAPI on :8000 and Vite on :5173
-- UI: `cd ui && npm run lint && npm test && npm run build`
+- `make init` / `make test` / `make lint` / `make format` (run test, lint and format after changes)
+- `make build` builds the container image; `make serve` runs API, page and MCP on :8000
 
 ## Layout
 
-- `cli.py` – Typer commands (`crate-digger` entry point)
-- `api.py`, `api_models.py` – FastAPI routes under `/api/v1` used by the UI
-- `workflow.py` – `dig` orchestration across stages, including dry-run isolation
-- `pipeline.py` – the individual stages (scan, import, extract, enrich, curate, report)
-- `curation/` – LLM provider client (`bifrost.py`), prompts, evidence packets, selector policy
-- `recommendation.py` – alignment scoring, lane allocation and queue reranking
-- `taste.py` – taste profile/intent and discovery planning (anchor and source selection)
-- `scoring.py` – artist priority from rekordbox recency, plays and ratings
-- `db/` – SQLite `Database` with one repository per area; `schema.py` holds DDL
-- `extractors/`, `loaders/`, `enrichers/` – 1001tracklists, Tidal/SoundCloud, Discogs
-- `config.py` – Pydantic config; `models.py` – shared domain models
+- `services.py` – core services and the one-at-a-time `Jobs` runner; every interface calls these
+- `cli.py`, `api.py` (+ `static/index.html`), `mcp_server.py` – adapters only
+- `db/` – `Database`, numbered `migrations.py`, one small repository per table area
+- `collection.py` – rekordbox source selection and library scan; `harvest.py` – sources, anchors
+- `extractors/tracklists_1001.py`, `normalise.py`, `track_utils.py`, `rekordbox.py`, `library.py` –
+  carried over from v1; keep behaviour unchanged
+- `corpus.py` – in-memory facts and code features; `cards.py` – taste and evidence cards
+- `decisions.py` – Decisions API client and cached `Judge`; `ranking.py` – scoring, queue, learner
+- `evaluation.py` – the evaluation gate; `learn.py` – logistic regression and AUC
+- `tidal.py` – lookup and playlist sync; `v1_import.py` – read-only v1 importer
 
 ## Glossary
 
-- **Anchor** – a high-priority collection artist used as a 1001tracklists search seed.
-- **Selector** – the DJ whose set a track was found in. **Producer** – the track's artist.
-  Entities can hold either or both roles (`entity_roles`).
-- **Candidate** – a discovered track not already in the collection.
-- **Closed cohort** – the fixed set of candidates sent to the LLM in one curation pass. The
-  response must cover every ID exactly once with ranks contiguous `1..N`.
-- **Policy** – the curation strategy (`cohort_ranker_v1`, `evidence_grounded_scorer_v1`).
-- **Shadow policy** – a second policy run on the same cohort after live results are saved, for
-  comparison only. It must never change live evaluations, queue order or exposure.
-- **Lanes** – queue allocation buckets: `collection_aligned`, `trusted_selector`,
-  `adjacent_exploration`, `wildcard_exploration`.
-- **Evidence** – versioned per-candidate packets (collection, selector, circulation signals)
-  that ground scoring.
+- **Owned track** – in the collection (rekordbox or music folder). **Candidate** – unowned,
+  unreviewed and seen in at least one set.
+- **Anchor** – a person searched on a source to find their sets.
+- **Producer** and **DJ** – independent roles of a person; preferences for one never affect the other.
+- **Taste card** / **evidence card** – the only text the Decisions model sees.
+- **Judgement** – a cached model answer keyed by a hash of model, question and exact input.
+- **Exploration** – queue items picked evenly below the top band to gather unbiased labels.
 
 ## Invariants
 
-- Never write to the rekordbox `master.db`. Import copies it to `.local/rekordbox/` first.
-- `--dry-run` must have no persistent side effects. `dig` swaps every DB reference to
-  `Database.ephemeral_copy()`; any new component holding a `db` must be swapped too.
-- Only `crate-digger sync-tidal` may add to or remove from the Tidal playlist. `dig` only looks up URLs.
-- Schema changes: new tables go in `db/schema.py` (`CREATE ... IF NOT EXISTS`); new columns go in
-  `Database._migrate` guarded by `PRAGMA table_info`; one-off data migrations are recorded
-  by key in `schema_migrations`. Existing user databases must keep upgrading in place.
-- Config is resolved by `build_effective_config()` (file → taste profile → overrides). Do not
-  call `load_config()` directly for runtime behaviour.
-- Secrets come from environment variables named in config (`api_key_env`, `token_env`), never
-  from committed files. `tidal-session.json` and `.local/` are git-ignored.
+- Never open rekordbox sources for writing: databases are copied to `rekordbox.copy_dir` first.
+  The v1 importer opens its source `mode=ro&immutable=1`.
+- Taste lives in the database (`settings`, `person_prefs`, `traits`, `reviews`). `config.yaml`
+  holds infrastructure only.
+- No taste is hard-coded. Learned weights start at neutral priors (`ranking.PRIORS`) and train only
+  on v2 reviews: v1 only showed its own top picks, so its reviews mislead weights. They still feed
+  the taste card and `eval`.
+- Preferences act once, as visible score adjustments; keep them off the taste card.
+- A score is the sum of its contributions, and `explain` must show every one. Explanations come
+  from facts, never from model-written text.
+- A producer `block` always excludes. Decisions errors and refusals give null features, never a
+  default score.
+- Scraping is non-interactive by default: a challenge page ends a harvest as `blocked` and starts a
+  per-source backoff. Add no anti-detection beyond the carried-over extractor.
+- Only `sync-tidal` (CLI or API) changes the Tidal playlist. MCP cannot start it or `import-v1`.
+- Schema changes: append a script to `db/migrations.py`; never edit an applied one.
+- Secrets come from files under `/run/secrets` or environment variables named in config.
 
 ## Conventions
 
-- British English in code, comments and docs.
-- Python 3.12, Ruff (line length 100), Pydantic models for data crossing module boundaries.
-- Keep files under ~800 lines; `cli.py`, `pipeline.py` and `recommendation.py` already exceed this.
-- Tests named `test_phase*.py` are historical milestone suites (entity-role API, review
-  state, legacy migration), not runtime phases.
+- British English. Python 3.12, Ruff (line length 100), uv for dependencies.
+- Tests share helpers and Decisions doubles in `tests/conftest.py`.
+- `skills/crate-digger/SKILL.md` is the Hermes skill; update it when MCP tools change.

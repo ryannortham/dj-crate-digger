@@ -1,0 +1,36 @@
+# TrueNAS deployment (Portainer stack). Host paths follow the homelab dataset layout.
+services:
+  crate-digger:
+    image: local/crate-digger:latest
+    build: .
+    container_name: crate-digger
+    user: "568:568"
+    restart: unless-stopped
+    environment:
+      TZ: Australia/Melbourne
+    volumes:
+      - /mnt/tank/Apps/CrateDigger/Config:/config
+      - /mnt/tank/Apps/CrateDigger/Data:/data
+      - /mnt/tank/Media/Music:/music:ro
+      - /mnt/tank/Media/Rekordbox:/rekordbox:ro
+    secrets:
+      - openai_api_key
+      - crate_digger_token
+    shm_size: 1gb
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - hermes_default
+      - caddy_default
+
+secrets:
+  openai_api_key:
+    file: /mnt/tank/Apps/CrateDigger/Config/secrets/openai_api_key
+  crate_digger_token:
+    file: /mnt/tank/Apps/CrateDigger/Config/secrets/crate_digger_token
+
+networks:
+  hermes_default:
+    external: true
+  caddy_default:
+    external: true

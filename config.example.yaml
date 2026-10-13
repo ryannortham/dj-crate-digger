@@ -1,0 +1,44 @@
+# Copy to config.yaml (git-ignored). Infrastructure only: taste settings live in the database.
+# Values shown are for the container; omit a key to use the Mac defaults in crate_digger/config.py.
+
+library:
+  music_path: /music/Collection
+  # rekordbox records Mac paths; rewrite them to the container mount.
+  path_map:
+    /Users/you/Music: /music
+  ignored_artists: [Loopmasters, rekordbox]
+  ignored_genres: [Loop Samples]
+  preserved_duos: []
+
+rekordbox:
+  source: auto            # newest healthy master*.db, falling back to XML
+  db_dir: /rekordbox
+  xml_path: /music/rekordbox/export.xml
+  copy_dir: /data/rekordbox
+
+database:
+  path: /data/crate_digger.db
+
+tracklists_1001:
+  max_anchor_artists: 10
+  user_data_dir: /data/browser/1001tracklists
+  debug_dir: /data/debug/1001tracklists
+
+decisions:
+  model: gpt-6-luna
+  max_concurrency: 16   # parallel requests; every candidate is judged
+  max_retries: 4        # on 429 and 5xx, honouring Retry-After
+  api_key:
+    env: CRATE_DIGGER_OPENAI_API_KEY
+    file: /run/secrets/openai_api_key
+
+tidal:
+  playlist_name: Crate Digger Review
+  session_path: /config/tidal-session.json
+
+api:
+  host: 0.0.0.0
+  port: 8000
+  token:
+    env: CRATE_DIGGER_TOKEN
+    file: /run/secrets/crate_digger_token

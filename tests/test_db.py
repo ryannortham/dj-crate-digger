@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+from conftest import add_set, own, track_id
+
+from crate_digger.db import Database
+from crate_digger.db.sets import event_from_title
+from crate_digger.db.tracks import parse_credits
+
+
+def test_migrate_is_idempotent(db: Database) -> None:
+    assert db.migrate() == db.migrate()
+    with db.connect() as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.migrate()
+
+
+def test_upsert_merges_by_canonical_key_and_keeps_ownership(db: Database) -> None:
+    own(db, "Artist A & Artist B - Track (Original Mix)")
+    with db.connect() as conn:
+        same = db.tracks.upsert(conn, "artist b feat. Artist A", "Track", genre="House")
+        row = db.tracks.get(conn, same)
+    assert same == track_id(db, "Artist A & Artist B - Track")
+    assert row["owned"] == 1 and row["genre"] == "House"
+
+
+def test_credits_split_artists_and_title_remixers() -> None:
+    assert parse_credits("Odd Mob & OMNOM", "Losing It (John Summit Remix)") == [
+        ("Odd Mob", "artist"),
+        ("OMNOM", "artist"),
+        ("John Summit", "remix"),
+    ]
+
+
+def test_set_save_stores_every_track_and_replaces_on_rerun(db: Database) -> None:
+    own(db, "Owned - Tune")
+    tracks = ["Owned - Tune", "New - Tune", "ID - ID", "New - Tune"]
+    first = add_set(db, "https://example.test/set", ["DJ One", "DJ Two"], tracks)
+    second = add_set(db, "https://example.test/set", ["DJ One", "DJ Two"], tracks)
+    with db.connect() as conn:
+        stored = db.sets.tracks_in_set(conn, first)
+        djs = conn.execute("SELECT COUNT(*) FROM set_djs").fetchone()[0]
+    assert first == second
+    assert [(t["artist"], t["owned"]) for t in stored] == [("Owned", 1), ("New", 0), ("New", 0)]
+    assert djs == 2
+
+
+def test_event_comes_from_set_title() -> None:
+    title = "Disco Lines @ Desert Sky, Coachella Festival Weekend 1, United States 2026-04-09"
+    assert event_from_title(title) == "Desert Sky, Coachella Festival Weekend 1, United States"
+    assert event_from_title("Radio Show 123") is None

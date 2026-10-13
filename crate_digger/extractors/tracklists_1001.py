@@ -46,6 +46,7 @@ class ExtractionStats:
     loaded_sets: int = 0
     artist_checks: list[dict[str, object]] | None = None
     aborted: bool = False
+    blocked: bool = False
     abort_reason: str = ""
 
 
@@ -224,6 +225,14 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                     stats, current_artist, "aborted", stats.abort_reason
                 )
                 self._progress(progress, "aborted", reason=stats.abort_reason, stats=stats)
+            except TracklistsBlockedError as error:
+                stats.aborted = True
+                stats.blocked = True
+                stats.abort_reason = str(error)
+                self._record_interrupted_artist(
+                    stats, current_artist, "blocked", stats.abort_reason
+                )
+                self._progress(progress, "blocked", reason=stats.abort_reason, stats=stats)
             except TracklistsAbortedError as error:
                 stats.aborted = True
                 stats.abort_reason = str(error)
@@ -343,7 +352,9 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             if not results:
                 self._save_debug(page, f"empty-search-{artist}")
             return results
-        except (TimeoutError, TracklistsBlockedError, Error) as error:
+        except TracklistsBlockedError:
+            raise
+        except (TimeoutError, Error) as error:
             self._save_debug(page, f"failed-search-{artist}")
             raise TracklistsAbortedError(
                 "Browser timed out or was blocked by bot detection"
@@ -359,7 +370,9 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                 self._save_debug(page, f"no-tracks-{self._safe_name(url)}")
                 return None
             return page.content()
-        except (TimeoutError, TracklistsBlockedError, Error) as error:
+        except TracklistsBlockedError:
+            raise
+        except (TimeoutError, Error) as error:
             self._save_debug(page, f"blocked-tracklist-{self._safe_name(url)}")
             raise TracklistsAbortedError(
                 "Browser timed out or was blocked by bot detection"

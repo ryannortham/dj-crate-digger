@@ -1,0 +1,334 @@
+"""Scoring, the review queue, explanations and learning weights from reviews."""
+
+from __future__ import annotations
+
+import math
+import sqlite3
+from dataclasses import dataclass, field
+
+from crate_digger.cards import evidence_card, taste_card
+from crate_digger.corpus import CODE_FEATURES, Corpus
+from crate_digger.db import Database
+from crate_digger.db.settings import TasteSettings
+from crate_digger.db.traits import Trait
+from crate_digger.decisions import FIT, Judge, Question, intent_question, trait_question
+from crate_digger.learn import fit_logistic, sigmoid
+from crate_digger.timeutil import now
+
+LEARNED = (*CODE_FEATURES, "fit")
+# Every learned signal starts neutral; fit starts trusted because it reads the owner's own card.
+PRIORS = {name: 0.0 for name in CODE_FEATURES} | {"fit": 1.0}
+L2 = 1.0
+MIN_EACH_CLASS = 3
+MODEL_KEY = "model"
+
+
+@dataclass
+class Model:
+    bias: float = 0.0
+    weights: dict[str, float] = field(default_factory=lambda: dict(PRIORS))
+    version: int = 0
+    trained_at: str | None = None
+    labels: dict[str, int] = field(default_factory=dict)
+    status: str = "neutral"
+    trait_suggestions: dict[str, float] = field(default_factory=dict)
+
+    @classmethod
+    def load(cls, conn: sqlite3.Connection, db: Database) -> Model:
+        stored = db.settings.get(conn, MODEL_KEY)
+        if not stored:
+            return cls()
+        stored["weights"] = dict(PRIORS) | stored.get("weights", {})
+        return cls(**stored)
+
+    def as_dict(self) -> dict:
+        return {
+            "bias": self.bias,
+            "weights": self.weights,
+            "version": self.version,
+            "trained_at": self.trained_at,
+            "labels": self.labels,
+            "status": self.status,
+            "trait_suggestions": self.trait_suggestions,
+        }
+
+    def popularity_direction(self) -> str:
+        weight = self.weights.get("popularity", 0.0)
+        return "neutral" if abs(weight) < 0.05 else ("positive" if weight > 0 else "negative")
+
+
+def fit_feature(fit: float | None) -> float:
+    """Fit as log-odds, so a confident judgement moves the score as much as it should."""
+    if fit is None:
+        return 0.0
+    clipped = min(max(fit, 0.02), 0.98)
+    return math.log(clipped / (1 - clipped))
+
+
+def learned_vector(values: dict[str, float | None]) -> list[float]:
+    """Feature values for the learned weights; missing values are neutral (0)."""
+    return [
+        *(float(values[name] or 0.0) for name in CODE_FEATURES),
+        fit_feature(values.get("fit")),
+    ]
+
+
+@dataclass
+class Scored:
+    track_id: int
+    artist: str
+    title: str
+    score: float
+    contributions: dict[str, float]
+    excluded: str | None = None
+    exploration: bool = False
+    values: dict[str, float | None] = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        return {
+            "track_id": self.track_id,
+            "artist": self.artist,
+            "title": self.title,
+            "score": self.score,
+            "probability": round(sigmoid(self.score), 4),
+            "contributions": self.contributions,
+            "excluded": self.excluded,
+            "exploration": self.exploration,
+        }
+
+
+class Ranker:
+    """Combines facts, judgements and weights. Build one per operation."""
+
+    def __init__(self, db: Database, judge: Judge | None = None):
+        self.db = db
+        with db.connect() as conn:
+            self.settings: TasteSettings = db.settings.taste(conn)
+            self.corpus = Corpus(conn, self.settings)
+            self.model = Model.load(conn, db)
+            self.traits: list[Trait] = db.traits.all(conn)
+            self._base_taste = taste_card(conn, self.corpus)
+        self.judge = judge if self.settings.decisions_enabled else None
+
+    def taste(self, exclude_track_id: int | None) -> str:
+        if exclude_track_id is None or exclude_track_id not in self.corpus.reviews:
+            return self._base_taste
+        with self.db.connect() as conn:
+            return taste_card(conn, self.corpus, exclude_track_id)
+
+    def judgements(
+        self, track_ids: list[int], judge: Judge | None = None
+    ) -> dict[int, dict[str, float | None]]:
+        """Fit (taste + evidence) and trait (evidence only) answers per track."""
+        judge = judge or self.judge
+        if not judge or not track_ids:
+            return {track_id: {} for track_id in track_ids}
+        trait_questions = [trait_question(trait.name, trait.question) for trait in self.traits]
+        requests: list[tuple[int, str, list[Question]]] = []
+        for track_id in track_ids:
+            evidence = evidence_card(self.corpus, track_id)
+            if evidence is None:
+                continue
+            requests.append((track_id, f"{self.taste(track_id)}\n\n{evidence}", [FIT]))
+            if trait_questions:
+                requests.append((track_id, evidence, trait_questions))
+        results: dict[int, dict[str, float | None]] = {track_id: {} for track_id in track_ids}
+        for (track_id, _, _), answers in zip(requests, judge.ask_many(requests), strict=True):
+            results[track_id] |= answers
+        return results
+
+    def score(self, track_id: int, judged: dict[str, float | None] | None = None) -> Scored:
+        judged = judged or {}
+        values: dict[str, float | None] = dict(self.corpus.features(track_id))
+        values["fit"] = judged.get("fit")
+        contributions = {"baseline": self.model.bias}
+        for name, value in zip(LEARNED, learned_vector(values), strict=True):
+            contributions[name] = self.model.weights.get(name, 0.0) * value
+        blocked, adjustment, matches = self.corpus.producer(track_id)
+        contributions["producer_preferences"] = adjustment
+        contributions["dj_preferences"] = self.corpus.dj(track_id)[0]
+        excluded = None
+        if blocked:
+            names = ", ".join(m["name"] for m in matches if m["preference"] == "block")
+            excluded = f"producer blocked: {names}"
+        for trait in self.traits:
+            value = judged.get(f"trait_{trait.name}")
+            values[f"trait_{trait.name}"] = value
+            if value is None:
+                continue
+            contributions[f"trait:{trait.name}"] = (
+                trait.weight * self.settings.trait_scale * (2 * value - 1)
+            )
+            if excluded is None and trait.exclude_above is not None and value > trait.exclude_above:
+                excluded = f"trait {trait.name} {value:.2f} > {trait.exclude_above}"
+            if (
+                excluded is None
+                and trait.require_above is not None
+                and value <= trait.require_above
+            ):
+                excluded = f"trait {trait.name} {value:.2f} <= {trait.require_above}"
+        if judged.get("intent") is not None:
+            values["intent"] = judged["intent"]
+            contributions["intent"] = self.settings.intent_weight * (2 * judged["intent"] - 1)
+        contributions = {
+            name: round(float(value), 4) + 0.0 for name, value in contributions.items()
+        }
+        track = self.corpus.tracks[track_id]
+        return Scored(
+            track_id=track_id,
+            artist=track["artist"],
+            title=track["title"],
+            score=round(sum(contributions.values()), 4),
+            contributions=contributions,
+            excluded=excluded,
+            values=values,
+        )
+
+    def queue(self, size: int | None = None, intent: str | None = None) -> dict:
+        size = size or self.settings.queue_size
+        notes: list[str] = []
+        stage = [self.score(track_id) for track_id in self.corpus.candidates()]
+        excluded = [item for item in stage if item.excluded]
+        eligible = [item for item in stage if not item.excluded]
+        if self.judge:
+            judged = self.judgements([item.track_id for item in eligible])
+            if intent:
+                intent_judge = Judge(
+                    self.db, self.judge.client, persist=False, workers=self.judge.workers
+                )
+                question = intent_question(intent)
+                requests = [
+                    (item.track_id, evidence, [question])
+                    for item in eligible
+                    if (evidence := evidence_card(self.corpus, item.track_id))
+                ]
+                for (track_id, _, _), answers in zip(
+                    requests, intent_judge.ask_many(requests), strict=True
+                ):
+                    judged[track_id] |= answers
+                notes.append(f"intent scored {len(requests)} tracks; nothing saved")
+            rescored = [self.score(item.track_id, judged[item.track_id]) for item in eligible]
+            excluded += [item for item in rescored if item.excluded]
+            eligible = [item for item in rescored if not item.excluded]
+        elif intent:
+            notes.append("intent ignored: Decisions is disabled")
+        ranked = sorted(eligible, key=lambda s: (-s.score, s.track_id))
+        explore_count = round(size * self.settings.exploration_share) if size > 1 else 0
+        band = ranked[: size - explore_count]
+        rest = ranked[len(band) :]
+        explore_count = min(explore_count, len(rest))
+        # Evenly spaced picks across everything below the band, so labels cover all scores.
+        exploration = [
+            rest[int((index + 0.5) * len(rest) / explore_count)] for index in range(explore_count)
+        ]
+        for item in exploration:
+            item.exploration = True
+        items = []
+        for rank, item in enumerate(band + exploration, start=1):
+            entry = item.as_dict() | {"rank": rank}
+            entry["tidal_url"] = self.corpus.tracks[item.track_id]["tidal_url"]
+            entry["facts"] = self._summary(item.track_id)
+            items.append(entry)
+        return {
+            "items": items,
+            "candidates": len(stage),
+            "excluded": len(excluded),
+            "exploration": len(exploration),
+            "model_version": self.model.version,
+            "decisions": bool(self.judge),
+            "notes": notes,
+            "spend": self.judge.spend() if self.judge else None,
+        }
+
+    def _summary(self, track_id: int) -> dict:
+        facts = self.corpus.facts(track_id, limit=5)
+        return {key: facts[key] for key in ("sets", "djs", "events", "co_played_owned")}
+
+    def explain(self, track_id: int) -> dict:
+        if track_id not in self.corpus.tracks:
+            raise KeyError(f"No track {track_id}")
+        judged = self.judgements([track_id])[track_id]
+        scored = self.score(track_id, judged)
+        return scored.as_dict() | {
+            "values": scored.values,
+            "facts": self.corpus.facts(track_id),
+            "review": self.corpus.reviews.get(track_id),
+            "owned": bool(self.corpus.tracks[track_id]["owned"]),
+            "model_version": self.model.version,
+        }
+
+    def labelled(self, include_v1: bool = True) -> list[tuple[int, float, float]]:
+        """(track_id, label, sample weight) for every review."""
+        weights = {
+            "up": (1.0, 1.0),
+            "down": (0.0, 1.0),
+            "dismiss": (0.0, self.settings.dismissed_weight),
+        }
+        return [
+            (track_id, *weights[verdict])
+            for track_id, verdict in sorted(self.corpus.reviews.items())
+            if track_id in self.corpus.tracks
+            and (include_v1 or self.corpus.review_sources[track_id] != "v1")
+        ]
+
+    def train(self) -> dict:
+        """Refit learned weights from reviews and store a new model version.
+
+        v1 reviews are left out: v1 only showed its own top picks, so they cannot teach how
+        signals behave across all candidates. They still shape the taste card and eval.
+        """
+        labelled = self.labelled(include_v1=False)
+        judged = self.judgements([track_id for track_id, _, _ in labelled])
+        counts = {
+            verdict: sum(1 for t, _, _ in labelled if self.corpus.reviews[t] == verdict)
+            for verdict in ("up", "down", "dismiss")
+        }
+        model = Model(version=self.model.version + 1, trained_at=now(), labels=counts)
+        positives = sum(1 for _, label, _ in labelled if label == 1)
+        negatives = len(labelled) - positives
+        if positives >= MIN_EACH_CLASS and negatives >= MIN_EACH_CLASS:
+            rows = [
+                learned_vector(self.corpus.features(t) | {"fit": judged[t].get("fit")})
+                for t, _, _ in labelled
+            ]
+            prior = [PRIORS[name] for name in LEARNED]
+            bias, weights = fit_logistic(
+                rows, [label for _, label, _ in labelled], [w for _, _, w in labelled], L2, prior
+            )
+            model.bias = bias
+            model.weights = dict(zip(LEARNED, weights, strict=True))
+            model.status = "trained"
+            model.trait_suggestions = self._suggest_traits(labelled, judged, rows)
+        with self.db.connect() as conn:
+            self.db.settings.put(conn, MODEL_KEY, model.as_dict())
+        self.model = model
+        return model.as_dict() | {"popularity_direction": model.popularity_direction()}
+
+    def _suggest_traits(
+        self,
+        labelled: list[tuple[int, float, float]],
+        judged: dict[int, dict[str, float | None]],
+        rows: list[list[float]],
+    ) -> dict[str, float]:
+        """Suggest trait weights from reviews; they are reported, never applied."""
+        traits = [
+            trait
+            for trait in self.traits
+            if any(judged[t].get(f"trait_{trait.name}") is not None for t, _, _ in labelled)
+        ]
+        if not traits or not self.settings.trait_scale:
+            return {}
+        extended = [
+            row + [2 * (judged[t].get(f"trait_{trait.name}") or 0.5) - 1 for trait in traits]
+            for row, (t, _, _) in zip(rows, labelled, strict=True)
+        ]
+        prior = [PRIORS[name] for name in LEARNED] + [
+            trait.weight * self.settings.trait_scale for trait in traits
+        ]
+        _, weights = fit_logistic(
+            extended, [label for _, label, _ in labelled], [w for _, _, w in labelled], L2, prior
+        )
+        return {
+            trait.name: round(max(-1.0, min(1.0, weight / self.settings.trait_scale)), 2)
+            for trait, weight in zip(traits, weights[len(LEARNED) :], strict=True)
+        }
