@@ -1,5 +1,9 @@
 # AGENTS.md
 
+> **Frozen v1.** Active development is on branch `v2` in the worktree `~/Code/dj-crate-digger-v2`;
+> work there and read its `AGENTS.md`. Do not commit here or merge `v2` into `main` until the owner
+> cuts over.
+
 Local DJ discovery tool: reads the user's music collection and rekordbox library, mines
 1001tracklists sets for unknown tracks, ranks them with an LLM, and optionally syncs a Tidal
 review playlist. Python CLI + FastAPI backend, React/Vite UI in `ui/`.
