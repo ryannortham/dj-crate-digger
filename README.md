@@ -20,7 +20,8 @@ After the first harvest, plain `harvest` runs headless and never waits for input
 the queue reflects only freshness and preferences; learned weights start after three thumbs-up
 and three thumbs-down or dismissals.
 
-Importing a v1 database (read-only, safe to repeat):
+Importing a v1 database (read-only, safe to repeat). It brings sets, tracks, Tidal matches and
+anchor history; v1 preferences and reviews are deliberately left behind:
 
 ```sh
 uv run crate-digger import-v1 path/to/v1/crate_digger.db

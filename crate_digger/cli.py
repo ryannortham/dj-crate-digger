@@ -161,7 +161,7 @@ def import_set_command(
 
 @app.command("import-v1")
 def import_v1_command(path: Path, as_json: JsonOption = False) -> None:
-    """Import people, preferences, sets and reviews from a v1 database (read-only)."""
+    """Import sets, tracks, Tidal matches and anchor history from a v1 database (read-only)."""
     job("import-v1", {"path": str(path)}, as_json)
 
 
@@ -240,9 +240,7 @@ def eval_command(
         return
     report = run["result"]
     if not any(report["labels"].values()):
-        fail(
-            ValueError(f"No reviews in {services().db.path}; run import-v1 or review tracks first")
-        )
+        fail(ValueError(f"No reviews in {services().db.path}; review queue tracks first"))
     typer.echo(f"Labels: {report['labels']} (dismissed weight {report['dismissed_weight']})")
     typer.echo(f"{'signal':<20}{'AUC all':>10}{'AUC no-dismiss':>16}{'n':>6}")
     for row in report["signals"]:

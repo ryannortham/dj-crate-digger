@@ -191,9 +191,7 @@ class Services:
         return import_set(self.db, url=url, text=text, title=title, source=source)
 
     def import_v1(self, path: str, **_: Any) -> dict:
-        result = import_v1(self.db, Path(path))
-        model = Ranker(self.db, self.judge(offline=True)).train()
-        return result | {"model": {key: model[key] for key in ("version", "status", "weights")}}
+        return import_v1(self.db, Path(path))
 
     def train(self, **_: Any) -> dict:
         judge = self.judge()

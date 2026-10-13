@@ -1,4 +1,9 @@
-"""Idempotent, read-only import of a v1 Crate Digger database."""
+"""Idempotent, read-only import of a v1 Crate Digger database.
+
+Brings in sets, tracks, Tidal matches, anchor history and v1 scores (eval reference only).
+Preferences and reviews stay behind: v1 was used during development and its taste data is
+not trusted.
+"""
 
 from __future__ import annotations
 
@@ -9,10 +14,6 @@ from pathlib import Path
 
 from crate_digger.db import Database
 from crate_digger.db.sets import ScrapedSet, SetTrack
-
-VERDICTS = {"positive": "up", "negative": "down", "dismissed": "dismiss"}
-ROLES = {"producer": "producer", "selector": "dj"}
-PREFERENCES = {"favorite": "favourite"}
 
 
 def _open_read_only(path: Path) -> sqlite3.Connection:
@@ -29,12 +30,6 @@ def import_v1(db: Database, path: Path) -> dict:
         candidates = v1.execute(
             "SELECT id, artist, title, genre, bpm, key FROM candidate_tracks"
         ).fetchall()
-        prefs = v1.execute(
-            """
-            SELECT e.name, o.role, o.preference FROM entity_role_overrides o
-            JOIN entities e ON e.id = o.entity_id
-            """
-        ).fetchall()
         sets = v1.execute(
             "SELECT id, raw_url, raw_title, raw_context_json FROM source_sets ORDER BY id"
         ).fetchall()
@@ -44,10 +39,6 @@ def import_v1(db: Database, path: Path) -> dict:
         ).fetchall()
         discoveries = v1.execute(
             "SELECT candidate_id, source_url, context_json FROM discoveries ORDER BY id"
-        ).fetchall()
-        reviews = v1.execute(
-            "SELECT candidate_id, state, updated_at FROM candidate_reviews WHERE state IN "
-            "('positive', 'negative', 'dismissed')"
         ).fetchall()
         scores = v1.execute(
             """
@@ -73,7 +64,7 @@ def import_v1(db: Database, path: Path) -> dict:
             SetTrack(candidate["artist"], candidate["title"], cue)
         )
 
-    summary = {"tracks": 0, "prefs": 0, "sets": 0, "sets_skipped": 0, "reviews": 0, "scores": 0}
+    summary = {"tracks": 0, "sets": 0, "sets_skipped": 0, "scores": 0}
     with db.connect() as conn:
         track_ids: dict[int, int] = {}
         for row in candidates:
@@ -86,11 +77,6 @@ def import_v1(db: Database, path: Path) -> dict:
                 musical_key=row["key"],
             )
         summary["tracks"] = len(set(track_ids.values()))
-
-        for row in prefs:
-            preference = PREFERENCES.get(row["preference"], row["preference"])
-            db.people.set_pref(conn, row["name"], ROLES[row["role"]], preference)
-            summary["prefs"] += 1
 
         known = {row["url"] for row in conn.execute("SELECT url FROM sets")}
         for row in sets:
@@ -112,14 +98,6 @@ def import_v1(db: Database, path: Path) -> dict:
                 ),
             )
             summary["sets"] += 1
-
-        for row in reviews:
-            cursor = conn.execute(
-                "INSERT OR IGNORE INTO reviews (track_id, verdict, source, reviewed_at) "
-                "VALUES (?, ?, 'v1', ?)",
-                (track_ids[row["candidate_id"]], VERDICTS[row["state"]], row["updated_at"]),
-            )
-            summary["reviews"] += cursor.rowcount
 
         for row in scores:
             track_id = track_ids[row["candidate_id"]]
@@ -147,10 +125,5 @@ def import_v1(db: Database, path: Path) -> dict:
             if person_id is not None and not checked["anchor_checked_at"]:
                 db.people.record_anchor_check(conn, person_id, row["outcome"], row["checked_at"])
 
-        summary["totals"] = {
-            "reviews": db.reviews.counts(conn),
-            "dj_prefs": len(db.people.prefs(conn, "dj")),
-            "producer_prefs": len(db.people.prefs(conn, "producer")),
-            "sets": conn.execute("SELECT COUNT(*) FROM sets").fetchone()[0],
-        }
+        summary["total_sets"] = conn.execute("SELECT COUNT(*) FROM sets").fetchone()[0]
     return summary

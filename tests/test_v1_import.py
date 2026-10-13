@@ -82,16 +82,16 @@ def test_import_is_read_only_and_idempotent(db: Database, tmp_path: Path) -> Non
 
     assert checksum(v1) == before
     assert not list(tmp_path.glob("v1.db-*"))
-    assert first["totals"] == second["totals"]
-    assert first["totals"]["reviews"] == {"up": 1, "down": 1, "dismiss": 0}
-    assert first["totals"]["sets"] == 1 and second["sets_skipped"] == 1
+    assert first["total_sets"] == second["total_sets"] == 1
+    assert first["sets"] == 1 and second["sets_skipped"] == 1
     with db.connect() as conn:
-        prefs = {(p["name"], p["role"], p["preference"]) for p in db.people.prefs(conn)}
+        prefs = db.people.prefs(conn)
+        reviews = conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0]
         set_tracks = conn.execute("SELECT COUNT(*) FROM set_tracks").fetchone()[0]
         reference = db.judgements.reference(conn, "v1:")
         tidal = conn.execute("SELECT tidal_id FROM tracks WHERE tidal_id IS NOT NULL").fetchall()
         wongo = db.people.find(conn, "Wongo")
-    assert prefs == {("John Summit", "producer", "less"), ("Wongo", "dj", "favourite")}
+    assert prefs == [] and reviews == 0
     assert set_tracks == 3
     assert list(reference.values()) == [0.88]
     assert [row[0] for row in tidal] == ["123"]
