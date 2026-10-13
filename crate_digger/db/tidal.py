@@ -1,6 +1,6 @@
 import sqlite3
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from crate_digger.db.base import BaseRepository
 
@@ -158,14 +158,17 @@ class TidalRepository(BaseRepository):
 
     def active_playlist_entry(self, candidate_id: int) -> sqlite3.Row | None:
         with self.connect() as conn:
-            return conn.execute(
-                """
+            return cast(
+                sqlite3.Row | None,
+                conn.execute(
+                    """
                 SELECT * FROM playlist_entries
                 WHERE candidate_id = ? AND removed_at IS NULL
                 ORDER BY id DESC LIMIT 1
                 """,
-                (candidate_id,),
-            ).fetchone()
+                    (candidate_id,),
+                ).fetchone(),
+            )
 
     def active_playlist_entries(self, playlist_id: str) -> list[sqlite3.Row]:
         with self.connect() as conn:

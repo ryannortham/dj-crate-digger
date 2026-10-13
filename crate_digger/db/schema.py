@@ -12,6 +12,19 @@ CREATE TABLE IF NOT EXISTS runs (
     status TEXT NOT NULL,
     message TEXT
 );
+CREATE TABLE IF NOT EXISTS run_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL,
+    plan_id INTEGER,
+    event_type TEXT NOT NULL,
+    severity TEXT NOT NULL CHECK(severity IN ('info', 'warning', 'error')),
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(run_id) REFERENCES runs(id),
+    FOREIGN KEY(plan_id) REFERENCES discovery_plans(id)
+);
+CREATE INDEX IF NOT EXISTS idx_run_events_run_created
+ON run_events(run_id, created_at, id);
 CREATE TABLE IF NOT EXISTS discovery_plans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source TEXT NOT NULL,
@@ -19,6 +32,9 @@ CREATE TABLE IF NOT EXISTS discovery_plans (
     profile_json TEXT NOT NULL,
     effects_json TEXT NOT NULL,
     settings_json TEXT NOT NULL,
+    taste_intent_json TEXT,
+    taste_intent_hash TEXT,
+    planning_diagnostics_json TEXT NOT NULL DEFAULT '{}',
     cooled_down_sources INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     started_at TEXT,
@@ -86,6 +102,15 @@ CREATE TABLE IF NOT EXISTS rekordbox_imports (
     imported_at TEXT NOT NULL,
     track_count INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS collection_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_version TEXT NOT NULL,
+    source_import_id INTEGER NOT NULL,
+    profile_hash TEXT NOT NULL UNIQUE,
+    profile_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(source_import_id) REFERENCES rekordbox_imports(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS candidate_collection_matches (
     candidate_id INTEGER PRIMARY KEY,
     rekordbox_track_id TEXT,
@@ -121,6 +146,8 @@ CREATE TABLE IF NOT EXISTS candidate_tracks (
     canonical_key TEXT NOT NULL UNIQUE,
     release_date TEXT,
     genre TEXT,
+    bpm REAL,
+    key TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -251,17 +278,34 @@ CREATE TABLE IF NOT EXISTS curation_cohorts (
     contract_version TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('open', 'completed', 'fallback', 'failed')),
     max_size INTEGER NOT NULL,
+    policy_version TEXT,
+    policy_hash TEXT,
+    scorecard_schema_version TEXT,
+    scorecard_schema_hash TEXT,
+    prompt_hash TEXT,
+    context_hash TEXT,
+    allocation_seed INTEGER,
+    queue_capacity INTEGER,
+    recommendation_score_cutoff INTEGER,
+    shadow INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     completed_at TEXT,
     FOREIGN KEY(run_id) REFERENCES runs(id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_curation_cohorts_one_per_run
-ON curation_cohorts(run_id) WHERE run_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS curation_cohort_members (
     cohort_id INTEGER NOT NULL,
     candidate_id INTEGER NOT NULL,
     input_position INTEGER NOT NULL,
     scorecard_json TEXT NOT NULL,
+    lane TEXT,
+    baseline_score REAL,
+    llm_modifier INTEGER NOT NULL DEFAULT 0,
+    final_score REAL,
+    confidence REAL,
+    selection_probability REAL NOT NULL DEFAULT 1.0,
+    pre_diversity_rank INTEGER,
+    final_rank INTEGER,
+    diversity_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     PRIMARY KEY(cohort_id, candidate_id),
     UNIQUE(cohort_id, input_position),
@@ -274,9 +318,16 @@ CREATE TABLE IF NOT EXISTS curation_attempts (
     attempt_number INTEGER NOT NULL,
     provider TEXT NOT NULL,
     model_id TEXT,
+    policy_version TEXT,
     status TEXT NOT NULL CHECK(status IN ('started', 'completed', 'invalid', 'provider_failed', 'fallback')),
     fallback INTEGER NOT NULL DEFAULT 0,
     error TEXT,
+    request_json TEXT,
+    request_hash TEXT,
+    prompt_hash TEXT,
+    context_hash TEXT,
+    schema_hash TEXT,
+    policy_hash TEXT,
     response_json TEXT,
     created_at TEXT NOT NULL,
     completed_at TEXT,
@@ -298,6 +349,40 @@ CREATE TABLE IF NOT EXISTS curation_rank_history (
     FOREIGN KEY(cohort_id) REFERENCES curation_cohorts(id),
     FOREIGN KEY(attempt_id) REFERENCES curation_attempts(id),
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id)
+);
+CREATE TABLE IF NOT EXISTS recommendation_exposures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cohort_id INTEGER NOT NULL,
+    candidate_id INTEGER NOT NULL,
+    policy_version TEXT NOT NULL,
+    eligible INTEGER NOT NULL,
+    selected INTEGER NOT NULL,
+    lane_eligibility_json TEXT NOT NULL,
+    lane TEXT,
+    component_snapshot_json TEXT NOT NULL,
+    pre_diversity_rank INTEGER,
+    final_rank INTEGER,
+    selection_probability REAL NOT NULL DEFAULT 0.0,
+    allocation_seed INTEGER NOT NULL,
+    adjustments_json TEXT NOT NULL DEFAULT '[]',
+    relaxations_json TEXT NOT NULL DEFAULT '[]',
+    considered_at TEXT NOT NULL,
+    displayed_at TEXT,
+    UNIQUE(cohort_id, candidate_id),
+    FOREIGN KEY(cohort_id) REFERENCES curation_cohorts(id) ON DELETE CASCADE,
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_recommendation_exposures_candidate_displayed
+ON recommendation_exposures(candidate_id, displayed_at DESC);
+CREATE TABLE IF NOT EXISTS recommendation_outcomes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    exposure_id INTEGER NOT NULL,
+    outcome_type TEXT NOT NULL CHECK(outcome_type IN (
+        'positive', 'negative', 'dismissed', 'adopted'
+    )),
+    source_key TEXT NOT NULL UNIQUE,
+    occurred_at TEXT NOT NULL,
+    FOREIGN KEY(exposure_id) REFERENCES recommendation_exposures(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS evaluation_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -424,6 +509,30 @@ CREATE TABLE IF NOT EXISTS tidal_search_attempts (
     last_attempted_at TEXT NOT NULL,
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id)
 );
+CREATE TABLE IF NOT EXISTS candidate_media_references (
+    candidate_id INTEGER NOT NULL,
+    provider TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    source_item_id TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    PRIMARY KEY (candidate_id, provider, source_url),
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS soundcloud_matches (
+    candidate_id INTEGER PRIMARY KEY,
+    soundcloud_track_id TEXT NOT NULL,
+    soundcloud_account TEXT,
+    duration_seconds INTEGER,
+    source_url TEXT NOT NULL,
+    resolved_at TEXT NOT NULL,
+    last_attempted_at TEXT NOT NULL,
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS soundcloud_search_attempts (
+    candidate_id INTEGER PRIMARY KEY,
+    last_attempted_at TEXT NOT NULL,
+    FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS feedback_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     candidate_id INTEGER NOT NULL,
@@ -440,6 +549,7 @@ CREATE TABLE IF NOT EXISTS candidate_review_events (
     )),
     source TEXT NOT NULL DEFAULT 'user',
     created_at TEXT NOT NULL,
+    evidence_snapshot_json TEXT,
     legacy_feedback_event_id INTEGER UNIQUE,
     FOREIGN KEY(candidate_id) REFERENCES candidate_tracks(id) ON DELETE CASCADE
 );

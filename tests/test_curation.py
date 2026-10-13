@@ -10,6 +10,7 @@ from crate_digger.curation.bifrost import (
     build_rerank_summaries,
     normalise_batch_ranks,
 )
+from crate_digger.curation.errors import CurationProviderFailure
 from crate_digger.curation.prompts import SYSTEM_PROMPT
 from crate_digger.db import Database
 from crate_digger.models import CandidatePayload, CurationDecision, Discovery, RekordboxTrack
@@ -113,7 +114,7 @@ def test_blocked_role_excludes_candidate_from_curation(tmp_path: Path) -> None:
     assert db.candidates.candidate_has_blocked_role(candidate["id"])
 
 
-def test_disconnected_selector_is_not_an_exploration_anchor(tmp_path: Path) -> None:
+def test_uncalibrated_selector_is_available_for_explicit_exploration(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
     db.candidates.upsert_discovery(
@@ -126,7 +127,37 @@ def test_disconnected_selector_is_not_an_exploration_anchor(tmp_path: Path) -> N
         )
     )
 
-    assert db.library.anchor_candidates() == []
+    anchors = db.library.anchor_candidates()
+
+    assert [(anchor.name, anchor.evidence_state) for anchor in anchors] == [
+        ("Alphabetical Selector", "uncalibrated")
+    ]
+
+
+def test_unfamiliar_producer_with_two_source_sets_is_exploration_eligible(
+    tmp_path: Path,
+) -> None:
+    db = Database(tmp_path / "crate_digger.db")
+    db.init()
+    for source in ("one", "two"):
+        db.candidates.upsert_discovery(
+            Discovery(
+                artist="Unfamiliar Producer",
+                title="Candidate Track",
+                source="1001tracklists",
+                source_url=f"https://example.test/{source}",
+            )
+        )
+
+    producer = next(
+        anchor
+        for anchor in db.library.anchor_candidates()
+        if anchor.name == "Unfamiliar Producer" and anchor.entity_type == "producer"
+    )
+
+    assert producer.collection_backed is False
+    assert producer.unfamiliar_eligible is True
+    assert producer.evidence["distinct_source_sets"] == 2
 
 
 def test_selector_who_only_played_collection_producer_is_not_an_anchor(tmp_path: Path) -> None:
@@ -156,7 +187,7 @@ def test_selector_who_only_played_collection_producer_is_not_an_anchor(tmp_path:
     assert all(anchor.name != "Unknown Selector" for anchor in db.library.anchor_candidates())
 
 
-def test_dual_role_entity_is_searched_once_as_collection_producer(tmp_path: Path) -> None:
+def test_dual_role_entity_is_deduplicated_after_role_allocation(tmp_path: Path) -> None:
     db = Database(tmp_path / "crate_digger.db")
     db.init()
     db.library.upsert_rekordbox_tracks(
@@ -192,9 +223,11 @@ def test_dual_role_entity_is_searched_once_as_collection_producer(tmp_path: Path
     )
 
     anchors = db.library.anchor_candidates()
+    from crate_digger.taste import plan_discovery_sources
 
-    assert [anchor.canonical_name for anchor in anchors].count("dual role") == 1
-    assert anchors[0].entity_type == "producer"
+    assert [anchor.canonical_name for anchor in anchors].count("dual role") == 2
+    planned = plan_discovery_sources(anchors, 50, 50, 5, 0, 0)
+    assert [source.canonical_name for source in planned].count("dual role") == 1
 
 
 def test_run_curation_never_includes_historical_backlog(tmp_path: Path) -> None:
@@ -614,7 +647,7 @@ def test_closed_cohort_is_bounded_and_excess_remains_unevaluated(tmp_path: Path)
         assert conn.execute("SELECT COUNT(*) FROM evaluation_history").fetchone()[0] == 2
 
 
-def test_provider_failure_persists_attempt_and_labeled_fallback_history(tmp_path: Path) -> None:
+def test_provider_failure_preserves_queue_without_polluting_history(tmp_path: Path) -> None:
     class FailingCurator:
         def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
             raise RuntimeError("fixture outage")
@@ -633,30 +666,28 @@ def test_provider_failure_persists_attempt_and_labeled_fallback_history(tmp_path
         )
     )
 
-    result = Pipeline(config).curate(limit=1, curator=FailingCurator())[0]  # type: ignore[arg-type]
+    with pytest.raises(CurationProviderFailure, match="queue was preserved"):
+        Pipeline(config).curate(limit=1, curator=FailingCurator())  # type: ignore[arg-type]
 
-    assert result.decision.fallback
-    assert result.decision.score > 0
-    assert "fixture outage" in result.decision.reason
-    assert "Evidence-only fallback score" in result.decision.reason
-    assert result.decision.model_id == "deterministic-fallback-v1"
-    assert result.decision.risk_flags == ["llm-fallback"]
-    assert result.decision.tags == ["deterministic-fallback", "closed-cohort"]
     with db.connect() as conn:
         attempts = conn.execute(
             "SELECT status, fallback FROM curation_attempts ORDER BY attempt_number"
         ).fetchall()
-        projection = conn.execute("SELECT fallback, cohort_rank FROM evaluations").fetchone()
-        history = conn.execute("SELECT fallback, rank FROM evaluation_history").fetchone()
+        cohort = conn.execute("SELECT status FROM curation_cohorts").fetchone()
+        evaluations = conn.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0]
+        history = conn.execute("SELECT COUNT(*) FROM evaluation_history").fetchone()[0]
+        exposures = conn.execute("SELECT COUNT(*) FROM recommendation_exposures").fetchone()[0]
     assert [(row["status"], row["fallback"]) for row in attempts] == [
         ("provider_failed", 0),
-        ("fallback", 1),
     ]
-    assert tuple(projection) == (1, 1)
-    assert tuple(history) == (1, 1)
+    assert cohort["status"] == "failed"
+    assert evaluations == 0
+    assert history == 0
+    assert exposures == 0
+    assert len(db.candidates.unevaluated_candidates(10)) == 1
 
 
-def test_partial_provider_response_falls_back_for_the_complete_cohort(tmp_path: Path) -> None:
+def test_partial_provider_response_fails_closed_for_the_complete_cohort(tmp_path: Path) -> None:
     class PartialCurator:
         def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
             candidate = candidates[0]
@@ -686,28 +717,31 @@ def test_partial_provider_response_falls_back_for_the_complete_cohort(tmp_path: 
             )
         )
 
-    results = Pipeline(config).curate(limit=2, curator=PartialCurator())  # type: ignore[arg-type]
+    with pytest.raises(CurationProviderFailure, match="no scores were published"):
+        Pipeline(config).curate(limit=2, curator=PartialCurator())  # type: ignore[arg-type]
 
-    assert len(results) == 2
-    assert all(result.decision.fallback for result in results)
-    assert all(result.decision.score > 0 for result in results)
     with db.connect() as conn:
         attempts = conn.execute(
             "SELECT status FROM curation_attempts ORDER BY attempt_number"
         ).fetchall()
         evaluations = conn.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0]
-    assert [row["status"] for row in attempts] == ["provider_failed", "fallback"]
-    assert evaluations == 2
+        history = conn.execute("SELECT COUNT(*) FROM evaluation_history").fetchone()[0]
+    assert [row["status"] for row in attempts] == ["provider_failed"]
+    assert evaluations == 0
+    assert history == 0
+    assert len(db.candidates.unevaluated_candidates(10)) == 2
 
 
-def test_invalid_structured_batch_retries_once_before_fallback(tmp_path: Path) -> None:
+def test_invalid_structured_batch_retries_once_before_success(tmp_path: Path) -> None:
     class PartialThenCompleteCurator:
         def __init__(self) -> None:
             self.calls = 0
+            self.repair_calls = 0
+            self.repair_error: ValueError | None = None
 
         def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
             self.calls += 1
-            selected = candidates[:1] if self.calls == 1 else candidates
+            selected = candidates[:1]
             return {
                 candidate.candidate_id: CurationDecision(
                     approved=True,
@@ -718,6 +752,21 @@ def test_invalid_structured_batch_retries_once_before_fallback(tmp_path: Path) -
                     rank=index,
                 )
                 for index, candidate in enumerate(selected, start=1)
+            }
+
+        def repair_batch(self, candidates, error):  # type: ignore[no-untyped-def]
+            self.repair_calls += 1
+            self.repair_error = error
+            return {
+                candidate.candidate_id: CurationDecision(
+                    approved=True,
+                    score=80,
+                    reason="Recovered structured output",
+                    tags=[],
+                    risk_flags=[],
+                    rank=index,
+                )
+                for index, candidate in enumerate(candidates, start=1)
             }
 
     db_path = tmp_path / "validation-retry.sqlite"
@@ -738,9 +787,45 @@ def test_invalid_structured_batch_retries_once_before_fallback(tmp_path: Path) -
 
     results = Pipeline(config).curate(limit=2, curator=curator)  # type: ignore[arg-type]
 
-    assert curator.calls == 2
+    assert curator.calls == 1
+    assert curator.repair_calls == 1
+    assert isinstance(curator.repair_error, ValueError)
     assert len(results) == 2
     assert all(not result.decision.fallback for result in results)
+
+
+def test_pipeline_derives_approval_from_configured_cutoff(tmp_path: Path) -> None:
+    class ConflictingCurator:
+        def evaluate_batch(self, candidates):  # type: ignore[no-untyped-def]
+            candidate = candidates[0]
+            return {
+                candidate.candidate_id: CurationDecision(
+                    approved=True,
+                    score=64,
+                    reason="Provider approval conflicts with the configured cutoff",
+                    tags=[],
+                    risk_flags=[],
+                    rank=1,
+                )
+            }
+
+    config = AppConfig()
+    config.database.path = tmp_path / "cutoff.sqlite"
+    Database(config.database.path).init()
+    Database(config.database.path).candidates.upsert_discovery(
+        Discovery(
+            artist="Cutoff Artist",
+            title="Cutoff Track",
+            source="fixture",
+            source_url="https://example.test/cutoff",
+        )
+    )
+
+    result = Pipeline(config).curate(limit=1, curator=ConflictingCurator())[0]  # type: ignore[arg-type]
+
+    assert result.decision.score == 64
+    assert result.decision.approved is False
+    assert result.decision.fallback is False
 
 
 def test_duplicate_provider_ranks_are_repaired_without_losing_decisions() -> None:
@@ -853,10 +938,17 @@ def test_curation_context_uses_human_reviews_not_model_decisions(tmp_path: Path)
 
     context = db.reports.curation_context(recent_examples=10)
 
-    assert [row["artist"] for row in context["recent_examples"]["approved"]] == ["Human Positive"]
-    assert [row["artist"] for row in context["recent_examples"]["rejected"]] == ["Human Negative"]
+    assert {
+        (row["track"]["artist"], row["user_outcome"]) for row in context["recent_outcomes"]
+    } == {
+        ("Human Positive", "positive"),
+        ("Human Negative", "negative"),
+    }
+    assert all("score" not in row for row in context["recent_outcomes"])
+    assert all("reason" not in row for row in context["recent_outcomes"])
     assert context["selector_coverage_diagnostics"]["quality_signal"] is False
     assert "top_selectors" not in context
+    assert "top_trends" not in context
 
 
 def test_related_feedback_uses_latest_review_once_per_candidate(tmp_path: Path) -> None:
@@ -1141,7 +1233,7 @@ def test_run_scoped_curation_honors_limit(tmp_path: Path) -> None:
     assert len(db.candidates.candidate_report_rows("evaluated", 10)) == 1
 
 
-def test_run_scoped_curation_evaluates_every_candidate_in_configured_chunks(
+def test_run_scoped_curation_caps_cohort_and_leaves_overflow_queued(
     tmp_path: Path,
 ) -> None:
     class ApprovingCurator:
@@ -1176,6 +1268,7 @@ def test_run_scoped_curation_evaluates_every_candidate_in_configured_chunks(
     config = AppConfig()
     config.database.path = db_path
     config.curation.max_candidates_per_run = 2
+    config.curation.queue_capacity = 3
     db = Database(db_path)
     db.init()
     run_id = db.candidates.start_dig_run()
@@ -1196,17 +1289,17 @@ def test_run_scoped_curation_evaluates_every_candidate_in_configured_chunks(
         curator=curator,  # type: ignore[arg-type]
     )
 
-    assert len(results) == 5
-    assert curator.chunk_sizes == [2, 2, 1]
-    assert len(curator.rerank_ids) == 5
-    assert sorted(result.decision.rank for result in results) == [1, 2, 3, 4, 5]
+    assert len(results) == 3
+    assert curator.chunk_sizes == [2, 1]
+    assert len(curator.rerank_ids) == 3
+    assert sorted(result.decision.rank for result in results) == [1, 2, 3]
     assert all(
         result.decision.ordering_rationale.startswith("Global rationale") for result in results
     )
-    assert db.candidates.unevaluated_run_candidates(run_id) == []
+    assert len(db.candidates.unevaluated_run_candidates(run_id)) == 2
 
 
-def test_chunk_failure_falls_back_only_that_chunk_and_continues(tmp_path: Path) -> None:
+def test_chunk_failure_discards_entire_cohort_and_preserves_queue(tmp_path: Path) -> None:
     class FailingMiddleCurator:
         def __init__(self) -> None:
             self.calls = 0
@@ -1255,20 +1348,14 @@ def test_chunk_failure_falls_back_only_that_chunk_and_continues(tmp_path: Path) 
             run_id=run_id,
         )
 
-    results = Pipeline(config).curate(
-        run_id=run_id,
-        curator=FailingMiddleCurator(),  # type: ignore[arg-type]
-    )
+    with pytest.raises(CurationProviderFailure, match="middle chunk failed"):
+        Pipeline(config).curate(
+            run_id=run_id,
+            curator=FailingMiddleCurator(),  # type: ignore[arg-type]
+        )
 
-    assert len(results) == 5
-    assert [result.decision.fallback for result in results] == [False, False, True, True, False]
-    assert all("middle chunk failed" in result.decision.reason for result in results[2:4])
     with db.connect() as conn:
-        cohort = conn.execute("SELECT status FROM curation_cohorts").fetchone()
-        attempts = conn.execute(
-            "SELECT status FROM curation_attempts ORDER BY attempt_number"
-        ).fetchall()
-        evaluations = conn.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0]
-    assert cohort["status"] == "fallback"
-    assert [attempt["status"] for attempt in attempts] == ["provider_failed", "fallback"]
-    assert evaluations == 5
+        assert conn.execute("SELECT COUNT(*) FROM evaluations").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM evaluation_history").fetchone()[0] == 0
+        assert conn.execute("SELECT status FROM curation_cohorts").fetchone()[0] == "failed"
+    assert len(db.candidates.unevaluated_run_candidates(run_id)) == 5

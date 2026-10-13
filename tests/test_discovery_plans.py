@@ -176,3 +176,27 @@ def test_plan_cannot_be_started_twice(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="already been started"):
         pipeline.db.plans.start_run(int(plan["id"]))
+
+
+def test_rotation_uses_only_completed_plans_and_respects_cap(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    config.tracklists_1001.respect_anchor_cooldown = False
+    config.tracklists_1001.completed_plan_rotation_window = 3
+    config.tracklists_1001.max_source_appearances_in_window = 1
+    pipeline = Pipeline(config)
+    pipeline.init_db()
+    _seed_artists(pipeline.db)
+
+    abandoned = pipeline.create_discovery_plan()
+    assert pipeline.db.plans.completed_source_appearances(window=3) == {}
+
+    run_id = pipeline.db.plans.start_run(int(abandoned["id"]))
+    pipeline.db.plans.finish_run(int(abandoned["id"]), run_id, "completed")
+    appearances = pipeline.db.plans.completed_source_appearances(window=3)
+    first_keys = {(source["canonical_name"], source["role"]) for source in abandoned["sources"]}
+    assert all(appearances[key] == 1 for key in first_keys)
+
+    next_plan = pipeline.create_discovery_plan()
+    next_keys = {(source["canonical_name"], source["role"]) for source in next_plan["sources"]}
+    assert first_keys.isdisjoint(next_keys)
+    assert next_plan["planning_diagnostics"]["rotation_exclusions"]

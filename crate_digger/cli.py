@@ -4,14 +4,15 @@ import json
 import warnings
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import typer
 
 from crate_digger.config import AppConfig, build_effective_config
-from crate_digger.curation.bifrost import DryRunCurator, OpenAICurator
+from crate_digger.curation.bifrost import DryRunCurator, StructuredLLMCurator
 from crate_digger.db import Database
 from crate_digger.events import WorkflowObserver
+from crate_digger.loaders.soundcloud import SoundCloudResolver
 from crate_digger.loaders.tidal import TidalLoader
 from crate_digger.pipeline import Pipeline
 from crate_digger.presentation import (
@@ -45,19 +46,32 @@ ContextOutputFormat = typer.Option(
 )
 
 
-def _pipeline(config: AppConfig, dry_run: bool = False) -> Pipeline:
+def _pipeline(
+    config: AppConfig,
+    dry_run: bool = False,
+    *,
+    with_curator: bool = False,
+) -> Pipeline:
     """Build runtime collaborators from one effective configuration object."""
     db = Database(config.database.path)
     loader = TidalLoader(config.tidal, db)
     if dry_run:
         return Pipeline(config, loader=loader, curator=DryRunCurator())
 
+    if not with_curator:
+        return Pipeline(config, loader=loader)
+
     provider_config = (
         config.google_ai if config.curation.provider == "google_ai" else config.bifrost
     )
     pipeline = Pipeline(config, loader=loader)
     run_context_json = pipeline.curation_context_json() if config.curation.use_run_context else None
-    pipeline.curator = OpenAICurator(provider_config, run_context_json=run_context_json)
+    pipeline.curator = StructuredLLMCurator(
+        provider_config,
+        run_context_json=run_context_json,
+        recommendation_score_cutoff=config.curation.recommendation_score_cutoff,
+        selector_policy=config.curation.selector_recommendations,
+    )
     return pipeline
 
 
@@ -237,7 +251,7 @@ def curate(
     cfg = build_effective_config(
         config, {"curation": {"use_run_context": False}} if no_run_context else None
     )
-    results = _pipeline(cfg, dry_run=dry_run).curate(
+    results = _pipeline(cfg, dry_run=dry_run, with_curator=True).curate(
         dry_run=dry_run,
         limit=limit,
         progress=None if quiet else _curation_progress,
@@ -273,7 +287,7 @@ def recurate(
     cfg = build_effective_config(
         config, {"curation": {"use_run_context": False}} if no_run_context else None
     )
-    results = _pipeline(cfg, dry_run=dry_run).curate(
+    results = _pipeline(cfg, dry_run=dry_run, with_curator=True).curate(
         dry_run=dry_run,
         limit=limit,
         recurate_rejected=True,
@@ -424,17 +438,19 @@ def dig(
             "curation": {"use_run_context": not no_run_context},
         },
     )
-    pipeline = _pipeline(cfg, dry_run)
+    pipeline = _pipeline(cfg, dry_run, with_curator=not skip_curate)
     observer = CliWorkflowObserver()
     runner = WorkflowRunner(pipeline, observer)
     plan_id = None
     if not dry_run:
         plan_id = int(
-            pipeline.create_discovery_plan(
-                extract_anchors,
-                extract_backfill,
-                sets_per_anchor,
-            )["id"]
+            str(
+                pipeline.create_discovery_plan(
+                    extract_anchors,
+                    extract_backfill,
+                    sets_per_anchor,
+                )["id"]
+            )
         )
 
     options = DigOptions(
@@ -476,6 +492,38 @@ def tidal_auth(config: Path | None = None) -> None:
     cfg = build_effective_config(config)
     TidalLoader(cfg.tidal, Database(cfg.database.path)).authenticate()
     typer.echo("Saved Tidal session")
+
+
+@app.command("lookup-soundcloud")
+def lookup_soundcloud(
+    config: Path | None = None,
+    backfill: bool = typer.Option(False, "--backfill", help="Revisit current queue pages."),
+    force: bool = typer.Option(False, "--force", help="Ignore the one-day retry cooldown."),
+) -> None:
+    """Resolve 1001Tracklists-associated SoundCloud media for the current queue."""
+    cfg = build_effective_config(
+        config,
+        {"playwright": {"headless": False}, "tracklists_1001": {"pause_for_captcha": True}},
+    )
+    db = Database(cfg.database.path)
+    db.init()
+    resolver = SoundCloudResolver(cfg.tracklists_1001, db, cfg.playwright)
+    recent_days = cfg.curation.discovery_recent_days
+    queue_rows = db.soundcloud.current_queue_candidates(recent_days=recent_days)
+    candidate_ids = sorted({int(row["id"]) for row in queue_rows})
+    if backfill:
+        source_pages = {str(row["source_url"]) for row in queue_rows}
+        typer.echo(
+            f"Backfilling {len(candidate_ids)} current recommendation tracks "
+            f"across {len(source_pages)} source pages"
+        )
+        result = resolver.backfill(force=force, recent_days=recent_days)
+    else:
+        result = resolver.lookup_candidates(candidate_ids, force=force)
+    typer.echo(
+        f"SoundCloud: matched={result.matched} missed={result.missed} "
+        f"failed={result.failed} skipped={result.skipped}"
+    )
 
 
 @app.command("sync-entities")
@@ -539,7 +587,7 @@ def lookup_tidal(
 def run(config: Path | None = None, dry_run: bool = False) -> None:
     """Run the compact pipeline entrypoint: scan, import, optional extract, then curate."""
     cfg = build_effective_config(config)
-    summary = _pipeline(cfg, dry_run=dry_run).run(dry_run=dry_run)
+    summary = _pipeline(cfg, dry_run=dry_run, with_curator=True).run(dry_run=dry_run)
     typer.echo(json.dumps(summary, indent=2))
 
 
@@ -558,6 +606,33 @@ def status(config: Path | None = None) -> None:
     typer.echo(f"Database: {cfg.database.path}")
     typer.echo("Status only reports current state; it does not scan, extract or curate.")
     typer.echo(json.dumps(db.status(), indent=2))
+
+
+@app.command("run-log")
+def run_log(
+    run_id: int | None = typer.Option(
+        None,
+        "--run-id",
+        help="Run to inspect. Defaults to the most recent run.",
+    ),
+    config: Path | None = None,
+) -> None:
+    """Show durable lifecycle events for a dig, including curation failures."""
+    cfg = build_effective_config(config)
+    db = Database(cfg.database.path)
+    db.init()
+    selected_run_id = run_id if run_id is not None else db.observability.latest_run_id()
+    if selected_run_id is None:
+        raise typer.BadParameter("No dig runs have been recorded")
+    run_record = db.observability.run_record(selected_run_id)
+    if run_record is None:
+        raise typer.BadParameter(f"Unknown run: {selected_run_id}")
+    emit_pretty_json(
+        {
+            "run": run_record,
+            "events": db.observability.run_events(selected_run_id),
+        }
+    )
 
 
 @app.command("diagnostics")
@@ -582,6 +657,8 @@ def prune_unknowns(config: Path | None = None) -> None:
 def context_preview(
     config: Path | None = None,
     output_format: str = ContextOutputFormat,
+    run_id: int | None = typer.Option(None, "--run-id"),
+    cohort_id: int | None = typer.Option(None, "--cohort-id"),
     save: bool = typer.Option(
         False,
         "--save",
@@ -589,11 +666,31 @@ def context_preview(
     ),
 ) -> None:
     """Preview the stable curation context that can be sent before each candidate evaluation."""
-    from crate_digger.curation.prompts import SYSTEM_PROMPT
+    from crate_digger.curation.evidence import SCORER_POLICY_VERSION
+    from crate_digger.curation.prompts import (
+        EVIDENCE_GROUNDED_SCORER_PROMPT,
+        SYSTEM_PROMPT,
+    )
 
     cfg = build_effective_config(config)
+    if run_id is not None and cohort_id is not None:
+        raise typer.BadParameter("Use either --run-id or --cohort-id, not both")
     pipeline = _pipeline(cfg)
-    context = pipeline.curation_context()
+    context = cast(dict[str, Any], pipeline.curation_context())
+    preview_payload: dict[str, Any] = context
+    scorer_preview = (
+        cfg.curation.policy == SCORER_POLICY_VERSION
+        or cfg.curation.shadow_policy == SCORER_POLICY_VERSION
+        or cohort_id is not None
+    )
+    if scorer_preview:
+        try:
+            preview_payload = pipeline.evidence_request_preview(
+                run_id=run_id,
+                cohort_id=cohort_id,
+            )
+        except ValueError as error:
+            raise typer.BadParameter(str(error)) from error
     if save:
         db = Database(cfg.database.path)
         db.init()
@@ -602,34 +699,45 @@ def context_preview(
             "Curation Context",
             output_format,
             {"window_days": cfg.curation.discovery_recent_days},
-            {"context": context},
+            {"context": context, "request": preview_payload},
         )
         print_line(f"Saved report snapshot {report_id}")
     if output_format == "json":
-        emit_json(context)
+        emit_json(preview_payload)
         return
     if output_format == "pretty":
-        emit_pretty_json(context)
+        emit_pretty_json(preview_payload)
         return
     if output_format != "table":
         raise typer.BadParameter("context-preview supports table, pretty, or json")
     if output_format == "table":
         emit_section(1, "System Prompt & Core Rules")
-        typer.echo(SYSTEM_PROMPT)
+        typer.echo(EVIDENCE_GROUNDED_SCORER_PROMPT if scorer_preview else SYSTEM_PROMPT)
 
         emit_section(2, "Candidate Payload Structure")
-        typer.echo("The agent receives one bounded closed cohort with full candidate context:")
-        typer.echo(" - candidate_id, artist, title, genres, and recent_contexts")
-        typer.echo(" - normalized selectors, sets, tracklists, and matched remixers")
-        typer.echo(" - producer/selector/track feedback and baseline score inputs")
-        typer.echo(" - typed scorecard: eligibility, role evidence, circulation/exposure")
-        typer.echo(" - scorecard provenance, preferences, and Taste profile\n")
+        if scorer_preview:
+            typer.echo(
+                "The provider receives complete candidate evidence and returns the final "
+                "0-100 score; approval and rank are derived by the application:"
+            )
+            emit_pretty_json(preview_payload)
+            typer.echo("\n")
+        else:
+            typer.echo("The agent receives one bounded closed cohort with full candidate context:")
+            typer.echo(" - candidate_id, artist, title, and the serialized scorecard")
+            typer.echo(" - producer/selector/track feedback and baseline score inputs")
+            typer.echo(" - typed eligibility, role evidence, circulation, and exposure\n")
 
         db = Database(cfg.database.path)
         db.init()
         # Fetch a full batch to show what is actually sent to the agent
-        candidate_rows = db.candidates.unevaluated_candidates(
-            cfg.curation.max_candidates_per_run, recent_days=cfg.curation.candidate_recent_days
+        candidate_rows = (
+            []
+            if scorer_preview
+            else db.candidates.unevaluated_candidates(
+                cfg.curation.effective_provider_batch_size,
+                recent_days=cfg.curation.candidate_recent_days,
+            )
         )
         if candidate_rows:
             from crate_digger.models import CandidatePayload
@@ -645,7 +753,7 @@ def context_preview(
                     "producer": 0,
                     "selector": 0,
                 }
-                payload = CandidatePayload.from_db_row(row, signal, artist_priority, feedback)
+                payload = CandidatePayload.from_db_row(dict(row), signal, artist_priority, feedback)
                 payload = payload.model_copy(
                     update={
                         "scorecard": db.candidates.candidate_scorecard(
@@ -671,7 +779,6 @@ def context_preview(
             "section": "selector_coverage_diagnostics",
             "items": len(context["selector_coverage_diagnostics"]["rows"]),
         },
-        {"section": "top_trends", "items": len(context["top_trends"])},
         {
             "section": "top_artists",
             "items": len(context["collection_profile"]["top_artists"]),
@@ -681,12 +788,8 @@ def context_preview(
             "items": len(context["collection_profile"]["top_played_tracks"]),
         },
         {
-            "section": "recent_approved_examples",
-            "items": len(context["recent_examples"]["approved"]),
-        },
-        {
-            "section": "recent_rejected_examples",
-            "items": len(context["recent_examples"]["rejected"]),
+            "section": "recent_outcomes",
+            "items": len(context["recent_outcomes"]),
         },
     ]
     emit_rows(rows, output_format, title="Dynamic Context Data")
@@ -710,6 +813,66 @@ def reports(config: Path | None = None, limit: int = 50, output_format: str = Ou
         for row in db.reports.report_snapshot_rows(limit)
     ]
     emit_rows(rows, output_format, title="Saved Reports")
+
+
+@app.command("recommendation-report")
+def recommendation_report(
+    cohort_id: int = typer.Option(..., "--cohort-id"),
+    config: Path | None = None,
+) -> None:
+    """Display persisted alignment, diversity, and exposure metrics for one cohort."""
+    cfg = build_effective_config(config)
+    db = Database(cfg.database.path)
+    db.init()
+    metrics = db.recommendations.cohort_metrics(cohort_id)
+    if metrics is None:
+        raise typer.BadParameter(f"Unknown cohort: {cohort_id}")
+    emit_pretty_json(metrics)
+
+
+@app.command("recommendation-replay")
+def recommendation_replay(
+    cohort_id: int | None = typer.Option(None, "--cohort-id"),
+    latest: int = typer.Option(3, "--latest", min=1),
+    config: Path | None = None,
+) -> None:
+    """Replay reporting strictly from immutable cohort and exposure snapshots."""
+    cfg = build_effective_config(config)
+    db = Database(cfg.database.path)
+    db.init()
+    cohort_ids = (
+        [cohort_id] if cohort_id is not None else db.recommendations.latest_cohort_ids(limit=latest)
+    )
+    reports = []
+    for selected_id in cohort_ids:
+        try:
+            comparison = db.recommendations.replay_comparison(selected_id)
+        except ValueError as error:
+            raise typer.BadParameter(str(error)) from error
+        if comparison is not None:
+            reports.append(comparison)
+    emit_pretty_json(reports)
+
+
+@app.command("shadow-report")
+def shadow_report(
+    latest: int = typer.Option(3, "--latest", min=1),
+    config: Path | None = None,
+) -> None:
+    """Display evidence-grounded shadow cohorts and activation gates."""
+    cfg = build_effective_config(config)
+    db = Database(cfg.database.path)
+    db.init()
+    reports = [
+        metrics
+        for cohort_id in db.recommendations.latest_cohort_ids(shadow=True, limit=latest)
+        if (metrics := db.recommendations.cohort_metrics(cohort_id)) is not None
+    ]
+    acceptance = db.recommendations.shadow_activation_assertions(
+        cohort_limit=latest,
+        minimum_candidates=150,
+    )
+    emit_pretty_json({"cohorts": reports, "acceptance": acceptance})
 
 
 @app.command("report-view")

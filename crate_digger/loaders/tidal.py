@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable
+from typing import Any, cast
 
 from rapidfuzz import fuzz
 
@@ -61,7 +62,8 @@ class TidalLoader:
                     if not result or result[1] < self.config.match_threshold:
                         continue
                     tidal_track, score = result
-                    tidal_track_id = str(tidal_track.id)
+                    typed_track = cast(Any, tidal_track)
+                    tidal_track_id = str(typed_track.id)
                     tidal_artist = ", ".join(self._track_artist_names(tidal_track))
                     tidal_title = getattr(tidal_track, "name", "")
                     album = getattr(tidal_track, "album", None)
@@ -182,7 +184,7 @@ class TidalLoader:
             album_art_url = album.image(320) if album else None
             self.db.tidal.save_tidal_match(
                 row["id"],
-                str(tidal_track.id),
+                str(cast(Any, tidal_track).id),
                 tidal_artist,
                 tidal_title,
                 self._track_url(tidal_track),
@@ -205,8 +207,8 @@ class TidalLoader:
 
     def _lookup_rows(
         self, candidate_ids: list[int], force: bool = False, mutate: bool = True
-    ) -> list[object]:
-        rows: list[object] = []
+    ) -> list[Any]:
+        rows: list[Any] = []
         for row in self.db.candidates.candidate_rows_by_ids(candidate_ids):
             if not row["tidal_track_id"]:
                 rows.append(row)
@@ -237,7 +239,7 @@ class TidalLoader:
         if progress:
             progress(event, payload)
 
-    def _playlist(self, session: object, user: object) -> object:
+    def _playlist(self, session: Any, user: Any) -> Any:
         playlists = user.playlists()  # type: ignore[attr-defined]
         for playlist in playlists:
             if playlist.name == self.config.playlist_name:
@@ -431,7 +433,9 @@ class TidalLoader:
             artists = results.get("artists", []) if isinstance(results, dict) else []
             for candidate in artists:
                 # Use rapidfuzz to find best match name similarity
-                score = int(fuzz.token_set_ratio(entity_name.lower(), candidate.name.lower()))
+                score = int(
+                    fuzz.token_set_ratio(entity_name.casefold(), str(candidate.name).casefold())
+                )
                 if score > best_score:
                     best_score = score
                     artist = candidate

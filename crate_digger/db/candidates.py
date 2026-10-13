@@ -3,7 +3,7 @@ import sqlite3
 from datetime import UTC, datetime
 from hashlib import sha256
 from math import pow
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from crate_digger.db.base import BaseRepository
 from crate_digger.db.evidence import canonical_source_url
@@ -30,7 +30,7 @@ class CandidatesRepository(BaseRepository):
                 "INSERT INTO runs (command, started_at, status) VALUES ('dig', ?, 'running')",
                 (datetime.now(UTC).isoformat(),),
             )
-            return int(cursor.lastrowid)
+            return int(cursor.lastrowid or 0)
 
     def finish_dig_run(self, run_id: int, status: str, message: str = "") -> None:
         with self.connect() as conn:
@@ -60,9 +60,12 @@ class CandidatesRepository(BaseRepository):
                 """
                 INSERT INTO candidate_tracks (
                     artist, title, canonical_artist, canonical_title, canonical_key,
-                    release_date, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(canonical_key) DO UPDATE SET updated_at=excluded.updated_at
+                    release_date, bpm, key, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(canonical_key) DO UPDATE SET
+                    updated_at=excluded.updated_at,
+                    bpm=COALESCE(excluded.bpm, candidate_tracks.bpm),
+                    key=COALESCE(excluded.key, candidate_tracks.key)
                 """,
                 (
                     discovery.artist,
@@ -71,6 +74,8 @@ class CandidatesRepository(BaseRepository):
                     canonical_title,
                     key,
                     discovery.release_date,
+                    discovery.bpm,
+                    discovery.key,
                     now,
                     now,
                 ),
@@ -79,6 +84,18 @@ class CandidatesRepository(BaseRepository):
                 "SELECT id FROM candidate_tracks WHERE canonical_key = ?", (key,)
             ).fetchone()
             candidate_id = row["id"]
+            for provider, source_item_id in discovery.media_references.items():
+                conn.execute(
+                    """
+                    INSERT INTO candidate_media_references (
+                        candidate_id, provider, source_url, source_item_id, observed_at
+                    ) VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(candidate_id, provider, source_url) DO UPDATE SET
+                        source_item_id=excluded.source_item_id,
+                        observed_at=excluded.observed_at
+                    """,
+                    (candidate_id, provider, discovery.source_url, source_item_id, observed_at),
+                )
             if not conn.execute(
                 "SELECT 1 FROM candidate_reviews WHERE candidate_id = ?", (candidate_id,)
             ).fetchone():
@@ -94,7 +111,7 @@ class CandidatesRepository(BaseRepository):
                     INSERT INTO candidate_reviews (candidate_id, state, source, updated_at, event_id)
                     VALUES (?, 'pending', 'system', ?, ?)
                     """,
-                    (candidate_id, now, int(cursor.lastrowid)),
+                    (candidate_id, now, int(cursor.lastrowid or 0)),
                 )
 
             duplicate = conn.execute(
@@ -237,7 +254,8 @@ class CandidatesRepository(BaseRepository):
                            COUNT(DISTINCT d.source_url) AS recent_sets,
                            MAX(d.discovered_at) AS last_discovered_at,
                            tm.tidal_track_id, tm.tidal_artist, tm.tidal_title,
-                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score
+                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score,
+                           sm.soundcloud_track_id, sm.soundcloud_account
                     FROM run_candidates rc
                     JOIN candidate_tracks c ON c.id = rc.candidate_id
                     JOIN discoveries d ON d.candidate_id = c.id
@@ -246,6 +264,7 @@ class CandidatesRepository(BaseRepository):
                      LEFT JOIN candidate_reviews r ON r.candidate_id = c.id AND r.state != 'pending'
                      LEFT JOIN candidate_collection_matches cm ON cm.candidate_id = c.id
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
+                    LEFT JOIN soundcloud_matches sm ON sm.candidate_id = c.id
                      WHERE rc.run_id = ? AND e.id IS NULL AND l.id IS NULL AND cm.candidate_id IS NULL
                        AND r.candidate_id IS NULL
                        AND NOT EXISTS (
@@ -283,7 +302,8 @@ class CandidatesRepository(BaseRepository):
                             e.ordering_rationale, e.material_deviations_json,
                             e.prompt_version, e.model_id, e.fallback,
                            tm.tidal_track_id, tm.tidal_artist, tm.tidal_title,
-                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score
+                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score,
+                           sm.soundcloud_track_id, sm.soundcloud_account
                     FROM run_candidates rc
                     JOIN candidate_tracks c ON c.id = rc.candidate_id
                     JOIN discoveries d ON d.candidate_id = c.id
@@ -291,6 +311,7 @@ class CandidatesRepository(BaseRepository):
                     JOIN evaluations e ON e.candidate_id = c.id AND e.approved = 1
                                       AND e.cohort_id = cc.id
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
+                    LEFT JOIN soundcloud_matches sm ON sm.candidate_id = c.id
                     LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
                     LEFT JOIN candidate_reviews r ON r.candidate_id = c.id AND r.state != 'pending'
                     WHERE rc.run_id = ? AND l.id IS NULL AND r.candidate_id IS NULL
@@ -353,7 +374,7 @@ class CandidatesRepository(BaseRepository):
                         state=excluded.state, source=excluded.source,
                         updated_at=excluded.updated_at, event_id=excluded.event_id
                     """,
-                    (candidate_id, now, int(cursor.lastrowid)),
+                    (candidate_id, now, int(cursor.lastrowid or 0)),
                 )
             self.db.evidence.rebuild_projections(conn, projected_at=now)
             return len(candidate_ids)
@@ -435,9 +456,11 @@ class CandidatesRepository(BaseRepository):
                            tm.tidal_track_id, tm.tidal_artist, tm.tidal_title,
                            tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score,
                             CASE r.state WHEN 'positive' THEN 1 WHEN 'negative' THEN -1 ELSE 0 END AS direction,
-                            r.state AS review_state, r.updated_at as feedback_created_at
+                            r.state AS review_state, r.updated_at as feedback_created_at,
+                            re.evidence_snapshot_json
                     FROM candidate_tracks c
                     JOIN candidate_reviews r ON r.candidate_id = c.id AND r.state != 'pending'
+                    JOIN candidate_review_events re ON re.id = r.event_id
                     LEFT JOIN discoveries d ON d.candidate_id = c.id
                     LEFT JOIN evaluations e ON e.candidate_id = c.id
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
@@ -485,7 +508,8 @@ class CandidatesRepository(BaseRepository):
                            COUNT(DISTINCT d.source_url) AS recent_sets,
                            MAX(d.discovered_at) AS last_discovered_at,
                            tm.tidal_track_id, tm.tidal_artist, tm.tidal_title,
-                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score
+                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score,
+                           sm.soundcloud_track_id, sm.soundcloud_account
                     FROM candidate_tracks c
                     JOIN discoveries d ON d.candidate_id = c.id
                     LEFT JOIN evaluations e ON e.candidate_id = c.id
@@ -493,6 +517,7 @@ class CandidatesRepository(BaseRepository):
                      LEFT JOIN candidate_reviews r ON r.candidate_id = c.id AND r.state != 'pending'
                      LEFT JOIN candidate_collection_matches cm ON cm.candidate_id = c.id
                      LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
+                     LEFT JOIN soundcloud_matches sm ON sm.candidate_id = c.id
                      WHERE e.id IS NULL
                        AND l.id IS NULL
                        AND cm.candidate_id IS NULL
@@ -626,7 +651,10 @@ class CandidatesRepository(BaseRepository):
             title, self.db.library.top_affinity_artists(ensure_projection=False)
         )
         circulation = self.candidate_circulation(candidate_id, recent_days=recent_days)
-        normalized_selectors = [str(row["name"]) for row in circulation.pop("selector_rows")]
+        normalized_selectors = [
+            str(row["name"])
+            for row in cast(list[dict[str, object]], circulation.pop("selector_rows"))
+        ]
         return {
             "set_count": circulation["distinct_sets"],
             "selectors": normalized_selectors,
@@ -654,7 +682,8 @@ class CandidatesRepository(BaseRepository):
         with self.connect() as conn:
             sets = conn.execute(
                 f"""
-                SELECT ss.id, ss.canonical_url, ss.raw_url, sf.name AS source_family,
+                SELECT ss.id, ss.canonical_url, ss.raw_url, ss.raw_title,
+                       sf.name AS source_family,
                        sf.canonical_name AS canonical_family, ss.first_seen_at, ss.last_seen_at,
                        ss.parser_method, ss.parser_version, ss.verification_status
                 FROM candidate_evidence ce
@@ -713,6 +742,7 @@ class CandidatesRepository(BaseRepository):
                 "source_family": row["source_family"],
                 "canonical_url": row["canonical_url"],
                 "raw_url": row["raw_url"],
+                "title": row["raw_title"],
                 "first_seen_at": row["first_seen_at"],
                 "last_seen_at": row["last_seen_at"],
                 "parser_method": row["parser_method"],
@@ -884,13 +914,14 @@ class CandidatesRepository(BaseRepository):
             "exposure": 50,
             "freshness": 50,
         }
-        circulation = dict(signal["circulation"])
-        source_sets = circulation.pop("source_sets")
-        source_families = circulation.pop("source_families")
+        circulation = cast(dict[str, object], signal["circulation"])
+        source_sets = cast(list[dict[str, object]], circulation.pop("source_sets"))
+        source_families = cast(list[str], circulation.pop("source_families"))
         producer_evidence: dict[int, dict[str, object]] = {}
         for row in producers:
             entity_id = int(row["id"])
-            evidence = json.loads(str(row["evidence_json"] or "{}"))
+            raw_evidence = json.loads(str(row["evidence_json"] or "{}"))
+            evidence = cast(dict[str, Any], raw_evidence)
             planning_score = float(row["score"]) if row["score"] is not None else None
             evidence_score = evidence.get("evidence_score")
             if evidence_score is None and planning_score is not None:
@@ -924,11 +955,13 @@ class CandidatesRepository(BaseRepository):
                 roles.append(row["credit_type"])
         producer_rows = sorted(
             producer_evidence.values(),
-            key=lambda row: (-float(row["score"] or 0), str(row["name"]).casefold()),
+            key=lambda row: (-float(str(row["score"] or 0)), str(row["name"]).casefold()),
         )
-        producer_scores = [float(row["score"]) for row in producer_rows if row["score"] is not None]
+        producer_scores = [
+            float(str(row["score"])) for row in producer_rows if row["score"] is not None
+        ]
         aggregate_score = round(max(producer_scores, default=0.0), 2)
-        selector_rows = []
+        selector_rows: list[dict[str, object]] = []
         for row in selectors:
             evidence = json.loads(str(row["evidence_json"] or "{}"))
             planning_score = float(row["score"]) if row["score"] is not None else None
@@ -1033,14 +1066,34 @@ class CandidatesRepository(BaseRepository):
         self, run_id: int | None, payloads: list[CandidatePayload], max_size: int
     ) -> int:
         now = datetime.now(UTC).isoformat()
+        policy_hash = sha256(b"cohort_ranker_v1").hexdigest()
+        scorecard_schema_hash = sha256(
+            json.dumps(
+                CandidateScorecard.model_json_schema(),
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
         with self.connect() as conn:
             cursor = conn.execute(
                 """
                 INSERT INTO curation_cohorts (
-                    run_id, contract_version, status, max_size, created_at
-                ) VALUES (?, 'closed-cohort-v1', 'open', ?, ?)
+                    run_id, contract_version, status, max_size, policy_version,
+                    policy_hash, scorecard_schema_version, scorecard_schema_hash,
+                    queue_capacity, shadow, created_at
+                ) VALUES (
+                    ?, 'closed-cohort-v1', 'open', ?, 'cohort_ranker_v1',
+                    ?, 'candidate-scorecard-v1', ?, ?, 0, ?
+                )
                 """,
-                (run_id, max_size, now),
+                (
+                    run_id,
+                    max_size,
+                    policy_hash,
+                    scorecard_schema_hash,
+                    max_size,
+                    now,
+                ),
             )
             if cursor.lastrowid is None:
                 raise RuntimeError("Failed to create curation cohort")
@@ -1074,6 +1127,12 @@ class CandidatesRepository(BaseRepository):
     def start_curation_attempt(self, cohort_id: int, provider: str, model_id: str | None) -> int:
         now = datetime.now(UTC).isoformat()
         with self.connect() as conn:
+            cohort = conn.execute(
+                "SELECT policy_version FROM curation_cohorts WHERE id = ?",
+                (cohort_id,),
+            ).fetchone()
+            if cohort is None:
+                raise ValueError("Curation cohort not found")
             number = int(
                 conn.execute(
                     "SELECT COALESCE(MAX(attempt_number), 0) + 1 FROM curation_attempts WHERE cohort_id = ?",
@@ -1083,10 +1142,18 @@ class CandidatesRepository(BaseRepository):
             cursor = conn.execute(
                 """
                 INSERT INTO curation_attempts (
-                    cohort_id, attempt_number, provider, model_id, status, created_at
-                ) VALUES (?, ?, ?, ?, 'started', ?)
+                    cohort_id, attempt_number, provider, model_id, policy_version,
+                    status, created_at
+                ) VALUES (?, ?, ?, ?, ?, 'started', ?)
                 """,
-                (cohort_id, number, provider, model_id, now),
+                (
+                    cohort_id,
+                    number,
+                    provider,
+                    model_id,
+                    cohort["policy_version"],
+                    now,
+                ),
             )
             if cursor.lastrowid is None:
                 raise RuntimeError("Failed to create curation attempt")
@@ -1306,20 +1373,22 @@ class CandidatesRepository(BaseRepository):
                              e.ordering_rationale, e.material_deviations_json,
                              e.prompt_version, e.model_id, e.fallback,
                            tm.tidal_track_id, tm.tidal_artist, tm.tidal_title,
-                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score
+                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score,
+                           sm.soundcloud_track_id, sm.soundcloud_account
                     FROM candidate_tracks c
                     JOIN discoveries d ON d.candidate_id = c.id
                                      {recent_join_filter}
                     LEFT JOIN evaluations e ON e.candidate_id = c.id
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
+                    LEFT JOIN soundcloud_matches sm ON sm.candidate_id = c.id
                     LEFT JOIN library_tracks l ON l.canonical_key = c.canonical_key
                     LEFT JOIN candidate_reviews r ON r.candidate_id = c.id AND r.state != 'pending'
                     WHERE {where_str}
                     GROUP BY c.id
-                    ORDER BY e.score DESC,
-                             e.evaluated_at DESC,
-                             CASE WHEN e.cohort_rank IS NULL THEN 1 ELSE 0 END,
+                    ORDER BY CASE WHEN e.cohort_rank IS NULL THEN 1 ELSE 0 END,
                              e.cohort_rank ASC,
+                             e.score DESC,
+                             e.evaluated_at DESC,
                              c.canonical_key
                     LIMIT ? OFFSET ?
                     """,
@@ -1363,9 +1432,11 @@ class CandidatesRepository(BaseRepository):
                 conn.execute(
                     f"""
                     SELECT c.*, tm.tidal_track_id, tm.tidal_artist, tm.tidal_title,
-                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score
+                           tm.tidal_url, tm.album_art_url, tm.match_score AS tidal_match_score,
+                           sm.soundcloud_track_id, sm.soundcloud_account
                     FROM candidate_tracks c
                     LEFT JOIN tidal_matches tm ON tm.candidate_id = c.id
+                    LEFT JOIN soundcloud_matches sm ON sm.candidate_id = c.id
                     WHERE c.id IN ({placeholders})
                     ORDER BY c.updated_at DESC, c.artist, c.title
                     """,

@@ -206,6 +206,10 @@ def test_direct_producer_name_match_is_selector_diagnostic_only(tmp_path) -> Non
     assert diagnostic["tracks"] == 1
     assert diagnostic["diagnostic_only"] is True
     assert diagnostic["qualifies_trust"] is False
-    assert all(
-        anchor.name != "Played Selector" or anchor.entity_type != "selector" for anchor in anchors
+    selector_anchor = next(
+        anchor
+        for anchor in anchors
+        if anchor.name == "Played Selector" and anchor.entity_type == "selector"
     )
+    assert selector_anchor.evidence_state == "uncalibrated"
+    assert selector_anchor.base_score == 0

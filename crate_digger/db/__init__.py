@@ -11,9 +11,12 @@ from crate_digger.db.entities import EntitiesRepository
 from crate_digger.db.evidence import EvidenceRepository
 from crate_digger.db.feedback import FeedbackRepository
 from crate_digger.db.library import LibraryRepository
+from crate_digger.db.observability import ObservabilityRepository
 from crate_digger.db.plans import DiscoveryPlansRepository
+from crate_digger.db.recommendations import RecommendationsRepository
 from crate_digger.db.reports import ReportsRepository
 from crate_digger.db.schema import SCHEMA
+from crate_digger.db.soundcloud import SoundCloudRepository
 from crate_digger.db.tidal import TidalRepository
 from crate_digger.track_utils import selector_from_tracklist_title
 
@@ -23,9 +26,12 @@ class Database:
         self.path = path
         self.candidates = CandidatesRepository(self)
         self.library = LibraryRepository(self)
+        self.observability = ObservabilityRepository(self)
         self.plans = DiscoveryPlansRepository(self)
         self.reports = ReportsRepository(self)
+        self.recommendations = RecommendationsRepository(self)
         self.tidal = TidalRepository(self)
+        self.soundcloud = SoundCloudRepository(self)
         self.entities = EntitiesRepository(self)
         self.feedback = FeedbackRepository(self)
         self.diagnostics = DiagnosticsRepository(self)
@@ -127,11 +133,92 @@ class Database:
             if column not in plan_source_columns:
                 conn.execute(f"ALTER TABLE discovery_plan_sources ADD COLUMN {column} {definition}")
 
+        plan_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(discovery_plans)").fetchall()
+        }
+        for column, definition in (
+            ("taste_intent_json", "TEXT"),
+            ("taste_intent_hash", "TEXT"),
+            ("planning_diagnostics_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ):
+            if column not in plan_columns:
+                conn.execute(f"ALTER TABLE discovery_plans ADD COLUMN {column} {definition}")
+
         candidate_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(candidate_tracks)").fetchall()
         }
-        if "genre" not in candidate_columns:
-            conn.execute("ALTER TABLE candidate_tracks ADD COLUMN genre TEXT")
+        for column, definition in (("genre", "TEXT"), ("bpm", "REAL"), ("key", "TEXT")):
+            if column not in candidate_columns:
+                conn.execute(f"ALTER TABLE candidate_tracks ADD COLUMN {column} {definition}")
+
+        review_event_columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(candidate_review_events)").fetchall()
+        }
+        if "evidence_snapshot_json" not in review_event_columns:
+            conn.execute(
+                "ALTER TABLE candidate_review_events ADD COLUMN evidence_snapshot_json TEXT"
+            )
+
+        cohort_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(curation_cohorts)").fetchall()
+        }
+        for column, definition in (
+            ("policy_version", "TEXT"),
+            ("policy_hash", "TEXT"),
+            ("scorecard_schema_version", "TEXT"),
+            ("scorecard_schema_hash", "TEXT"),
+            ("prompt_hash", "TEXT"),
+            ("context_hash", "TEXT"),
+            ("allocation_seed", "INTEGER"),
+            ("queue_capacity", "INTEGER"),
+            ("recommendation_score_cutoff", "INTEGER"),
+            ("shadow", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if column not in cohort_columns:
+                conn.execute(f"ALTER TABLE curation_cohorts ADD COLUMN {column} {definition}")
+        conn.execute("DROP INDEX IF EXISTS idx_curation_cohorts_one_per_run")
+        conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_curation_cohorts_one_per_run_policy
+            ON curation_cohorts(run_id, shadow) WHERE run_id IS NOT NULL
+            """
+        )
+
+        member_columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(curation_cohort_members)").fetchall()
+        }
+        for column, definition in (
+            ("lane", "TEXT"),
+            ("baseline_score", "REAL"),
+            ("llm_modifier", "INTEGER NOT NULL DEFAULT 0"),
+            ("final_score", "REAL"),
+            ("confidence", "REAL"),
+            ("selection_probability", "REAL NOT NULL DEFAULT 1.0"),
+            ("pre_diversity_rank", "INTEGER"),
+            ("final_rank", "INTEGER"),
+            ("diversity_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ):
+            if column not in member_columns:
+                conn.execute(
+                    f"ALTER TABLE curation_cohort_members ADD COLUMN {column} {definition}"
+                )
+
+        attempt_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(curation_attempts)").fetchall()
+        }
+        for column in (
+            "policy_version",
+            "request_json",
+            "request_hash",
+            "prompt_hash",
+            "context_hash",
+            "schema_hash",
+            "policy_hash",
+        ):
+            if column not in attempt_columns:
+                conn.execute(f"ALTER TABLE curation_attempts ADD COLUMN {column} TEXT")
 
         collection_credit_columns = {
             row["name"]
@@ -421,7 +508,7 @@ class Database:
         )
 
     def status(self) -> dict[str, int]:
-        return self.diagnostics.snapshot()["tables"]
+        return dict(self.diagnostics.snapshot()["tables"])
 
     def owned_keys(self) -> set[str]:
         with self.connect() as conn:

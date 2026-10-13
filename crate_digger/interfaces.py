@@ -17,6 +17,8 @@ class Extractor(Protocol):
 
 
 class Loader(Protocol):
+    db: Any
+
     def authenticate(self) -> None:
         """Authenticate with the loading target."""
         ...
@@ -25,7 +27,13 @@ class Loader(Protocol):
         """Sync approved tracks to the target."""
         ...
 
-    def lookup_candidates(self, candidates: list[Any], continue_on_error: bool = True) -> int:
+    def lookup_candidates(
+        self,
+        candidates: list[int],
+        dry_run: bool = False,
+        progress: Callable[[str, dict[str, object]], None] | None = None,
+        force: bool = False,
+    ) -> int:
         """Enrich candidates with data from the loader."""
         ...
 

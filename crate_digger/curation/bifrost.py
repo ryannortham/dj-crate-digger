@@ -2,14 +2,31 @@ from __future__ import annotations
 
 import json
 import os
+from hashlib import sha256
 from typing import Any
 
 from langchain_openai import ChatOpenAI
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from crate_digger.config import LLMProviderConfig
-from crate_digger.curation.prompts import SYSTEM_PROMPT
-from crate_digger.models import CandidatePayload, CurationDecision
+from crate_digger.config import (
+    LLMProviderConfig,
+    SelectorRecommendationPolicyConfig,
+)
+from crate_digger.curation.evidence import build_scorer_request
+from crate_digger.curation.policy import (
+    packet_recommendation_evidence,
+    validate_selector_only_concentration,
+)
+from crate_digger.curation.prompts import (
+    ALIGNMENT_MODIFIER_PROMPT,
+    EVIDENCE_GROUNDED_SCORER_PROMPT,
+    SYSTEM_PROMPT,
+)
+from crate_digger.models import (
+    CandidatePayload,
+    CurationDecision,
+    LLMModifierOutput,
+)
 
 
 class CurationOutput(BaseModel):
@@ -39,6 +56,170 @@ class BatchRerankOutputItem(BaseModel):
 
 class BatchRerankOutput(BaseModel):
     results: list[BatchRerankOutputItem]
+
+
+class BatchModifierOutput(BaseModel):
+    results: list[LLMModifierOutput]
+
+
+class EvidenceScoreOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_id: int = Field(strict=True)
+    score: int = Field(ge=0, le=100, strict=True)
+    evidence_ids: list[str] = Field(default_factory=list)
+    reason: str = Field(min_length=1)
+    musical_judgment: str = ""
+    tags: list[str] = Field(default_factory=list)
+    risk_flags: list[str] = Field(default_factory=list)
+
+
+class BatchEvidenceScoreOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    results: list[EvidenceScoreOutput]
+
+
+def validate_evidence_scores(
+    output: BatchEvidenceScoreOutput,
+    packets: list[dict[str, Any]],
+    *,
+    recommendation_score_cutoff: int | None = None,
+    selector_policy: SelectorRecommendationPolicyConfig | None = None,
+) -> dict[int, EvidenceScoreOutput]:
+    expected_ids = {int(packet["candidate_id"]) for packet in packets}
+    received_ids = [item.candidate_id for item in output.results]
+    errors: list[str] = []
+    if len(received_ids) != len(set(received_ids)):
+        errors.append("duplicate candidate IDs")
+    if set(received_ids) != expected_ids:
+        errors.append(
+            f"expected candidate IDs {sorted(expected_ids)}, received {sorted(set(received_ids))}"
+        )
+    packets_by_id = {int(packet["candidate_id"]): packet for packet in packets}
+    for item in output.results:
+        packet = packets_by_id.get(item.candidate_id)
+        if packet is None:
+            continue
+        known_ids = set(packet.get("evidence_registry", {}))
+        unknown = sorted(set(item.evidence_ids) - known_ids)
+        if unknown:
+            errors.append(f"candidate {item.candidate_id} cited unknown evidence IDs {unknown}")
+        if item.reason.strip() and not item.evidence_ids:
+            errors.append(
+                f"candidate {item.candidate_id} supplied an evidence reason without evidence IDs"
+            )
+        lower_reason = item.reason.casefold()
+        metadata = packet.get("metadata", {})
+        unsupported_terms = {
+            "bpm": (" bpm", "tempo is"),
+            "key": (" in the key of ", "musical key is"),
+            "release_date": ("released in", "release date is"),
+            "genres": ("genre is", "genre:", " is house", " is techno"),
+            "commercial_status": (
+                "is commercial",
+                "is underground",
+                "mainstream track",
+            ),
+        }
+        for field, terms in unsupported_terms.items():
+            field_data = metadata.get(field, {})
+            field_available = field_data.get("availability", {}).get("status") == "present"
+            cited = f"metadata:{item.candidate_id}:{field}" in item.evidence_ids
+            if not field_available and not cited and any(term in lower_reason for term in terms):
+                errors.append(f"candidate {item.candidate_id} stated unavailable {field} as fact")
+    if errors:
+        raise ValueError("; ".join(errors))
+    if recommendation_score_cutoff is not None and selector_policy is not None:
+        validate_selector_only_concentration(
+            (packet_recommendation_evidence(packet) for packet in packets),
+            {
+                item.candidate_id
+                for item in output.results
+                if item.score >= recommendation_score_cutoff
+            },
+            max_per_source_set=selector_policy.max_per_source_set,
+            max_per_selector=selector_policy.max_per_selector,
+        )
+    return {item.candidate_id: item for item in output.results}
+
+
+def build_modifier_request(
+    candidates: list[dict[str, Any]],
+    run_context: dict[str, Any] | None,
+    *,
+    validation_error: str | None = None,
+) -> dict[str, Any]:
+    """Serialize the exact provider request without constructing a provider client."""
+    messages: list[list[str]] = [["system", ALIGNMENT_MODIFIER_PROMPT]]
+    if run_context:
+        messages.append(
+            [
+                "system",
+                "Stable curation run context:\n"
+                + json.dumps(run_context, sort_keys=True, separators=(",", ":")),
+            ]
+        )
+    messages.append(
+        [
+            "human",
+            "Review these already-selected candidates:\n"
+            + json.dumps(candidates, sort_keys=True, separators=(",", ":")),
+        ]
+    )
+    if validation_error:
+        messages.append(
+            [
+                "human",
+                "Repair the previous response. Keep the supplied candidates and evidence unchanged. "
+                f"Validation errors: {validation_error}",
+            ]
+        )
+    request = {
+        "contract_version": "alignment-modifier-v1",
+        "prompt_version": "2026-07-alignment-modifier-v1",
+        "messages": messages,
+    }
+    request["request_hash"] = sha256(
+        json.dumps(request, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return request
+
+
+def validate_modifier_output(
+    output: BatchModifierOutput,
+    candidates: list[dict[str, Any]],
+) -> dict[int, LLMModifierOutput]:
+    expected_ids = {int(candidate["candidate_id"]) for candidate in candidates}
+    received_ids = [item.candidate_id for item in output.results]
+    errors: list[str] = []
+    if len(received_ids) != len(set(received_ids)):
+        errors.append("duplicate candidate IDs")
+    if set(received_ids) != expected_ids:
+        errors.append(
+            f"expected candidate IDs {sorted(expected_ids)}, received {sorted(set(received_ids))}"
+        )
+    evidence_by_candidate = {
+        int(candidate["candidate_id"]): set(
+            candidate.get("scorecard", {}).get("evidence_registry", {})
+        )
+        for candidate in candidates
+    }
+    for item in output.results:
+        unknown = sorted(
+            set(item.evidence_ids) - evidence_by_candidate.get(item.candidate_id, set())
+        )
+        if unknown:
+            errors.append(f"candidate {item.candidate_id} cited unknown evidence IDs {unknown}")
+        if item.modifier != 0 and not item.evidence_ids:
+            errors.append(
+                f"candidate {item.candidate_id} supplied a non-zero modifier without evidence"
+            )
+        if not item.reason.strip():
+            errors.append(f"candidate {item.candidate_id} supplied an empty reason")
+    if errors:
+        raise ValueError("; ".join(errors))
+    return {item.candidate_id: item for item in output.results}
 
 
 def normalise_batch_ranks(
@@ -102,19 +283,23 @@ def build_rerank_summaries(
     return summaries
 
 
-class OpenAICurator:
+class StructuredLLMCurator:
     def __init__(
         self,
         config: LLMProviderConfig,
         run_context_json: str | None = None,
+        recommendation_score_cutoff: int = 65,
+        selector_policy: SelectorRecommendationPolicyConfig | None = None,
     ):
         api_key = os.environ.get(config.api_key_env)
         if not api_key:
             raise RuntimeError(f"Missing required environment variable: {config.api_key_env}")
         self.run_context_json = run_context_json
-        self.llm = ChatOpenAI(
+        self.recommendation_score_cutoff = recommendation_score_cutoff
+        self.selector_policy = selector_policy or SelectorRecommendationPolicyConfig()
+        self.llm = ChatOpenAI(  # type: ignore[call-arg,arg-type]
             base_url=config.base_url,
-            api_key=api_key,
+            api_key=SecretStr(api_key),
             model=config.model,
             max_tokens=config.max_output_tokens,
             reasoning_effort=config.reasoning_effort,
@@ -122,9 +307,182 @@ class OpenAICurator:
         self.structured = self.llm.with_structured_output(CurationOutput)
         self.structured_batch = self.llm.with_structured_output(BatchCurationOutput)
         self.structured_rerank = self.llm.with_structured_output(BatchRerankOutput)
+        self.structured_modifier = self.llm.with_structured_output(BatchModifierOutput)
+        self.structured_scorer = self.llm.with_structured_output(BatchEvidenceScoreOutput)
         self.model_id = config.model
+        self.last_modifier_request: dict[str, Any] | None = None
+        self.last_modifier_response: dict[str, Any] | None = None
+        self.last_modifier_repaired = False
+        self.last_scorer_requests: list[dict[str, Any]] = []
+        self.last_scorer_responses: list[dict[str, Any]] = []
+        self.last_scorer_repairs: list[bool] = []
+
+    def evaluate_scores(
+        self,
+        packets: list[dict[str, Any]],
+        *,
+        calibration: bool = False,
+    ) -> dict[int, EvidenceScoreOutput]:
+        if not packets:
+            return {}
+        validation_error: str | None = None
+        for attempt in range(2):
+            request = build_scorer_request(
+                packets,
+                EVIDENCE_GROUNDED_SCORER_PROMPT,
+                validation_error=validation_error,
+                calibration=calibration,
+            )
+            self.last_scorer_requests.append(request)
+            try:
+                result = self.structured_scorer.invoke(request["messages"])
+            except Exception as error:
+                if _is_provider_invocation_failure(error):
+                    raise RuntimeError(
+                        "Evidence scorer provider invocation failed: "
+                        f"{error.__class__.__name__}: {error}"
+                    ) from error
+                validation_error = f"{error.__class__.__name__}: {error}"[:1000]
+                continue
+            try:
+                output = (
+                    BatchEvidenceScoreOutput.model_validate(result)
+                    if isinstance(result, dict)
+                    else result
+                )
+                scores = validate_evidence_scores(
+                    output,
+                    packets,
+                    recommendation_score_cutoff=getattr(self, "recommendation_score_cutoff", 65),
+                    selector_policy=getattr(
+                        self, "selector_policy", SelectorRecommendationPolicyConfig()
+                    ),
+                )
+                self.last_scorer_responses.append(output.model_dump(mode="json"))
+                self.last_scorer_repairs.append(attempt > 0)
+                return scores
+            except Exception as error:
+                validation_error = f"{error.__class__.__name__}: {error}"[:1000]
+        raise ValueError(
+            "Invalid evidence-grounded scoring response after one repair attempt: "
+            + str(validation_error)
+        )
+
+    def calibrate_scores(
+        self,
+        packets: list[dict[str, Any]],
+        scores: dict[int, EvidenceScoreOutput],
+    ) -> dict[int, EvidenceScoreOutput]:
+        summaries = [
+            {
+                "candidate_id": packet["candidate_id"],
+                "identity": packet["identity"],
+                "score": scores[int(packet["candidate_id"])].score,
+                "reason": scores[int(packet["candidate_id"])].reason,
+                "musical_judgment": scores[int(packet["candidate_id"])].musical_judgment,
+                "evidence_ids": scores[int(packet["candidate_id"])].evidence_ids,
+                # The registry values remain available so the calibration pass cannot
+                # introduce an evidence ID that did not belong to this candidate.
+                "evidence_registry": packet["evidence_registry"],
+                "metadata": packet["metadata"],
+            }
+            for packet in packets
+        ]
+        validation_error: str | None = None
+        for attempt in range(2):
+            request = build_scorer_request(
+                summaries,
+                EVIDENCE_GROUNDED_SCORER_PROMPT,
+                validation_error=validation_error,
+                calibration=True,
+            )
+            self.last_scorer_requests.append(request)
+            try:
+                result = self.structured_scorer.invoke(request["messages"])
+            except Exception as error:
+                if _is_provider_invocation_failure(error):
+                    raise RuntimeError(
+                        "Evidence calibration provider invocation failed: "
+                        f"{error.__class__.__name__}: {error}"
+                    ) from error
+                validation_error = f"{error.__class__.__name__}: {error}"[:1000]
+                continue
+            try:
+                output = (
+                    BatchEvidenceScoreOutput.model_validate(result)
+                    if isinstance(result, dict)
+                    else result
+                )
+                calibrated = validate_evidence_scores(
+                    output,
+                    packets,
+                    recommendation_score_cutoff=getattr(self, "recommendation_score_cutoff", 65),
+                    selector_policy=getattr(
+                        self, "selector_policy", SelectorRecommendationPolicyConfig()
+                    ),
+                )
+                self.last_scorer_responses.append(output.model_dump(mode="json"))
+                self.last_scorer_repairs.append(attempt > 0)
+                return calibrated
+            except Exception as error:
+                validation_error = f"{error.__class__.__name__}: {error}"[:1000]
+        raise ValueError(
+            "Invalid evidence-grounded calibration response after one repair attempt: "
+            + str(validation_error)
+        )
+
+    def evaluate_modifiers(
+        self,
+        candidates: list[dict[str, Any]],
+        run_context: dict[str, Any] | None = None,
+    ) -> dict[int, LLMModifierOutput]:
+        if not candidates:
+            return {}
+        validation_error: str | None = None
+        self.last_modifier_repaired = False
+        for attempt in range(2):
+            request = build_modifier_request(
+                candidates,
+                run_context,
+                validation_error=validation_error,
+            )
+            self.last_modifier_request = request
+            try:
+                result = self.structured_modifier.invoke(request["messages"])
+                output = (
+                    BatchModifierOutput.model_validate(result)
+                    if isinstance(result, dict)
+                    else result
+                )
+                modifiers = validate_modifier_output(output, candidates)
+                self.last_modifier_response = output.model_dump(mode="json")
+                self.last_modifier_repaired = attempt > 0
+                return modifiers
+            except Exception as error:
+                validation_error = f"{error.__class__.__name__}: {error}"[:1000]
+        raise ValueError(
+            "Invalid alignment modifier response after one repair attempt: " + str(validation_error)
+        )
 
     def evaluate_batch(self, candidates: list[CandidatePayload]) -> dict[int, CurationDecision]:
+        return self._evaluate_batch(candidates)
+
+    def repair_batch(
+        self,
+        candidates: list[CandidatePayload],
+        validation_error: Exception,
+    ) -> dict[int, CurationDecision]:
+        """Retry invalid structured output once with the validation failure attached."""
+        return self._evaluate_batch(
+            candidates,
+            validation_error=(f"{validation_error.__class__.__name__}: {validation_error}")[:1000],
+        )
+
+    def _evaluate_batch(
+        self,
+        candidates: list[CandidatePayload],
+        validation_error: str | None = None,
+    ) -> dict[int, CurationDecision]:
         if not candidates:
             return {}
 
@@ -145,6 +503,15 @@ class OpenAICurator:
 
         batch_json = json.dumps(payloads, sort_keys=True, separators=(",", ":"))
         messages.append(("human", f"Evaluate this batch of candidates:\n{batch_json}"))
+        if validation_error:
+            messages.append(
+                (
+                    "human",
+                    "Your previous response was invalid. Return the same complete "
+                    "candidate cohort with corrected structured output. Validation "
+                    f"error: {validation_error}",
+                )
+            )
 
         result = self.structured_batch.invoke(messages)
         output = BatchCurationOutput.model_validate(result) if isinstance(result, dict) else result
@@ -288,28 +655,6 @@ class OpenAICurator:
         )
 
 
-def curation_error_decision(error: Exception) -> CurationDecision:
-    error_name = error.__class__.__name__
-    error_text = str(error)
-    lower_name = error_name.lower()
-    lower_text = error_text.lower()
-    risk_flags = ["provider-error"]
-    tags = ["curation-error"]
-    if "contentfilter" in lower_name or "content filter" in lower_text:
-        risk_flags.append("content-filter")
-        reason = "Curation failed: provider content filter rejected the request."
-    else:
-        reason = f"Curation failed: {error_name}: {error_text}".strip()
-    return CurationDecision(
-        approved=False,
-        score=0,
-        reason=reason,
-        tags=tags,
-        risk_flags=risk_flags,
-        fallback=True,
-    )
-
-
 class DryRunCurator:
     def evaluate_batch(self, candidates: list[CandidatePayload]) -> dict[int, CurationDecision]:
         decisions = {}
@@ -332,60 +677,17 @@ class DryRunCurator:
         )
 
 
-class HeuristicCurator:
-    def __init__(self, fallback_weights: dict[str, float], cause: str | None = None):
-        self.weights = {
-            "sets": 30.0,
-            "selectors": 30.0,
-            "affinity": 30.0,
-            **fallback_weights,
-        }
-        self.cause = cause
-
-    def _normalised_score(self, value: int | float, cap: int | float) -> float:
-        if cap <= 0:
-            return 0.0
-        return min(float(value), float(cap)) / float(cap)
-
-    def evaluate_batch(self, candidates: list[CandidatePayload]) -> dict[int, CurationDecision]:
-        scored = [(candidate, self.evaluate(candidate)) for candidate in candidates]
-        scored.sort(key=lambda item: (-item[1].score, item[0].candidate_id))
-        return {
-            candidate.candidate_id: decision.model_copy(update={"rank": rank})
-            for rank, (candidate, decision) in enumerate(scored, start=1)
-        }
-
-    def evaluate(self, candidate: CandidatePayload) -> CurationDecision:
-        set_cap = 10
-        selector_cap = 5
-
-        score = (
-            self._normalised_score(candidate.set_count, set_cap) * self.weights.get("sets", 30.0)
-            + self._normalised_score(len(candidate.selectors), selector_cap)
-            * self.weights.get("selectors", 30.0)
-            + self._normalised_score(candidate.artist_priority_score, 100.0)
-            * self.weights.get("affinity", 30.0)
+def _is_provider_invocation_failure(error: Exception) -> bool:
+    """Return true for failures where replaying unchanged input is not a repair."""
+    name = error.__class__.__name__.casefold()
+    return any(
+        marker in name
+        for marker in (
+            "ratelimit",
+            "timeout",
+            "connection",
+            "authentication",
+            "permission",
+            "apierror",
         )
-        score = min(int(round(score)), 100)
-        approved = score >= 50
-        evidence_reason = (
-            f"Evidence-only fallback score: {candidate.set_count} distinct set(s), "
-            f"{len(candidate.selectors)} selector(s), and producer affinity "
-            f"{candidate.artist_priority_score:.0f}/100."
-        )
-        reason = (
-            f"LLM evaluation was unavailable ({self.cause}). {evidence_reason}"
-            if self.cause
-            else evidence_reason
-        )
-        return CurationDecision(
-            approved=approved,
-            score=score,
-            reason=reason,
-            tags=["deterministic-fallback", "closed-cohort"],
-            risk_flags=["llm-fallback"] if self.cause else [],
-            prompt_version="deterministic-fallback-v1",
-            model_id="deterministic-fallback-v1",
-            ordering_rationale="Ordered by deterministic evidence score, then candidate ID.",
-            fallback=True,
-        )
+    )

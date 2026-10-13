@@ -1,7 +1,7 @@
 import json
 import sqlite3
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from crate_digger.db.base import BaseRepository
 from crate_digger.db.utils import _cutoff_iso
@@ -40,7 +40,7 @@ class ReportsRepository(BaseRepository):
                     generated_at,
                 ),
             )
-            return int(cursor.lastrowid)
+            return int(cursor.lastrowid or 0)
 
     def report_snapshot_rows(self, limit: int = 50) -> list[dict[str, object]]:
         with self.connect() as conn:
@@ -173,19 +173,23 @@ class ReportsRepository(BaseRepository):
             selector_row = selectors.setdefault(
                 selector, {"selector": selector, "sets": set(), "discoveries": 0}
             )
-            selector_row["sets"].add(row["source_url"])
-            selector_row["discoveries"] = int(selector_row["discoveries"]) + 1
+            cast(set[str], selector_row["sets"]).add(str(row["source_url"]))
+            selector_row["discoveries"] = int(str(selector_row["discoveries"])) + 1
         output = [
             {
                 "selector": str(row["selector"]),
-                "sets": len(row["sets"]),
-                "discoveries": int(row["discoveries"]),
+                "sets": len(cast(set[str], row["sets"])),
+                "discoveries": int(str(row["discoveries"])),
             }
             for row in selectors.values()
         ]
         return sorted(
             output,
-            key=lambda row: (-int(row["sets"]), -int(row["discoveries"]), str(row["selector"])),
+            key=lambda row: (
+                -int(str(row["sets"])),
+                -int(str(row["discoveries"])),
+                str(row["selector"]),
+            ),
         )[:limit]
 
     def curation_context(
@@ -198,41 +202,10 @@ class ReportsRepository(BaseRepository):
         discovery_recent_days: int | None = 120,
         examples_recent_days: int | None = 180,
     ) -> dict[str, object]:
-        trend_rows = []
-        for row in self.db.candidates.trend_rows(top_trends, recent_days=discovery_recent_days):
-            signal = self.db.candidates.candidate_signal(
-                row["id"], row["title"], recent_days=discovery_recent_days
-            )
-            trend_rows.append(
-                {
-                    "artist": row["artist"],
-                    "title": row["title"],
-                    "sets": row["sets"],
-                    "discoveries": row["discoveries"],
-                    "selectors": signal["selectors"],
-                    "matched_remixers": signal["matched_remixers"],
-                }
-            )
-
-        recent_obsessions = []
-        for cand_id in self.db.feedback.recent_feedback_candidates(10, direction=1):
-            cand_rows = self.db.candidates.candidate_rows_by_ids([cand_id])
-            if cand_rows:
-                recent_obsessions.append(f"{cand_rows[0]['artist']} - {cand_rows[0]['title']}")
-
-        recent_vetoes = []
-        for cand_id in self.db.feedback.recent_feedback_candidates(10, direction=-1):
-            cand_rows = self.db.candidates.candidate_rows_by_ids([cand_id])
-            if cand_rows:
-                recent_vetoes.append(f"{cand_rows[0]['artist']} - {cand_rows[0]['title']}")
-
         reviewed = self.db.candidates.reviewed_candidates(max(recent_examples * 4, 20))
         review_cutoff = _cutoff_iso(examples_recent_days)
         if review_cutoff:
             reviewed = [row for row in reviewed if str(row["feedback_created_at"]) >= review_cutoff]
-        positive_reviews = [row for row in reviewed if row["review_state"] == "positive"]
-        negative_reviews = [row for row in reviewed if row["review_state"] == "negative"]
-
         return {
             "source_summary": self.source_summary(recent_days=discovery_recent_days),
             "windowing": {
@@ -240,22 +213,16 @@ class ReportsRepository(BaseRepository):
                 "examples_recent_days": examples_recent_days,
                 "collection_profile": "recent rekordbox window with a small lifetime prior",
             },
-            "recent_obsessions": recent_obsessions,
-            "recent_vetoes": recent_vetoes,
             "selector_coverage_diagnostics": {
                 "quality_signal": False,
                 "description": "Observed source coverage only; never selector trust or preference.",
                 "rows": self.top_selector_rows(top_selectors, recent_days=discovery_recent_days),
             },
-            "top_trends": trend_rows,
             "collection_profile": {
                 "top_artists": self.db.library.top_affinity_artist_rows(top_artists),
                 "top_played_tracks": self.db.library.top_played_track_rows(top_played_tracks),
             },
-            "recent_examples": {
-                "approved": [self._example_row(row) for row in positive_reviews[:recent_examples]],
-                "rejected": [self._example_row(row) for row in negative_reviews[:recent_examples]],
-            },
+            "recent_outcomes": [self._example_row(row) for row in reviewed[:recent_examples]],
             "guidance": {
                 "stable_prefix": True,
                 "cache_note": (
@@ -267,8 +234,13 @@ class ReportsRepository(BaseRepository):
     @staticmethod
     def _example_row(row: sqlite3.Row) -> dict[str, object]:
         return {
-            "artist": row["artist"],
-            "title": row["title"],
-            "score": row["score"],
-            "reason": row["reason"],
+            "track": {"artist": row["artist"], "title": row["title"]},
+            "user_outcome": (
+                "dismissed" if row["review_state"] == "auto_expired" else row["review_state"]
+            ),
+            "evidence_at_review": (
+                json.loads(row["evidence_snapshot_json"])
+                if row["evidence_snapshot_json"]
+                else "unavailable"
+            ),
         }

@@ -33,8 +33,12 @@ crate-digger scan-library
 crate-digger rekordbox-locate
 crate-digger import-rekordbox
 crate-digger context-preview --format pretty
+crate-digger context-preview --cohort-id 42 --format json
 crate-digger reports
 crate-digger report-view 1 --details
+crate-digger recommendation-report --cohort-id 42
+crate-digger recommendation-replay --latest 3
+crate-digger shadow-report --latest 3
 crate-digger curate
 crate-digger recurate --rejected --limit 25
 crate-digger prune-unknowns
@@ -51,9 +55,9 @@ crate-digger reset-user-feedback
 ```
 
 Use `dig` for the guided local end-to-end workflow. It scans the library, imports rekordbox,
-extracts 1001tracklists in a headed browser, prunes unknown IDs, curates a closed cohort, enriches
-metadata, looks up Tidal URLs when configured, and saves report snapshots. Playlist sync remains a
-separate `sync-tidal` operation.
+extracts 1001tracklists in a headed browser, prunes unknown IDs, enriches available metadata,
+curates a closed cohort, looks up Tidal URLs when configured, and saves report snapshots.
+Playlist sync remains a separate `sync-tidal` operation.
 The final output is a ranked `Tracks To Investigate` list explaining why each song is worth checking.
 
 ```bash
@@ -65,11 +69,13 @@ crate-digger anchor-checks --limit 30
 ```
 
 Use `--dry-run` with `curate`, `recurate`, `sync-tidal`, `dig`, or `run` to avoid live provider or Tidal changes.
-`recurate --rejected --dry-run` is the available replay/shadow-style policy check. There is no
-separate shadow evaluator or published evaluation result in this repository.
+The configured shadow policy writes an immutable comparison cohort without changing evaluations,
+queue order, or displayed exposure.
 
 Use `context-preview --format pretty` for human-readable JSON or `--format json` for machine-readable
-output. `dig` saves the final ranked investigation report as `investigation-list`; view it later with
+output. Use `--run-id` to preview a pending run or `--cohort-id` to reopen the exact persisted
+request artifact. Context preview does not construct a provider client or require an API key.
+`dig` saves the final ranked investigation report as `investigation-list`; view it later with
 `crate-digger report-view ID --details`.
 By default, `dig` also performs lookup-only Tidal URL enrichment for the final investigation tracks
 when a saved Tidal session is available. Use `--skip-tidal-lookup` to skip this; playlist updates still
@@ -138,7 +144,14 @@ reports:
   queue_auto_dismiss_days: 90
 
 curation:
-  continue_on_error: true
+  policy: cohort_ranker_v1
+  shadow_policy: evidence_grounded_scorer_v1
+  recommendation_score_cutoff: 65
+  queue_capacity: 50
+  provider_batch_size: 50
+  selector_recommendations:
+    max_per_source_set: 3
+    max_per_selector: 4
 ```
 
 Release year is retained internally for track reports, but it is not part of the priority score.
@@ -154,9 +167,11 @@ tracklists_1001:
   max_anchor_backfill_artists: 5
   max_tracklists_per_search: 2
   respect_anchor_cooldown: true
-  anchor_cooldown_productive_hours: 12
-  anchor_cooldown_empty_hours: 72
+  anchor_cooldown_productive_hours: 168
+  anchor_cooldown_empty_hours: 336
   anchor_cooldown_error_hours: 24
+  completed_plan_rotation_window: 3
+  max_source_appearances_in_window: 1
   pause_for_captcha: true
   captcha_wait_timeout_seconds: 300
   user_data_dir: ./.local/browser/1001tracklists
@@ -229,20 +244,92 @@ tests against the only copy of `.local/crate_digger.db`. The committed
 .venv/bin/python scripts/build_phase0_fixture.py tests/fixtures/phase0_representative.sqlite
 ```
 
-The curator builds a review pile rather than an underground-only list. Recognisable tracks and
-artists are allowed when the specific track has credible DJ utility; the filter is aimed at avoiding
-over-exposed, cheesy, disposable, unknown `ID`, or weak DJ tools. 1001tracklists appearances from
-ranked/anchor DJs are treated as the main taste filter, not as weak incidental evidence.
+Taste Lab controls discovery intent. Each real dig stores an immutable `taste-intent-v2` snapshot
+and its canonical hash; preview requests are read-only and never create plans. Source rotation uses
+only completed digs, while explicit selector requests may record a cooldown or rotation override.
 
-Recommendation rows include distinct set count, selectors, normalized producer credits, scorecards,
-and model diagnostics. Use `prune-unknowns` to remove existing `ID` candidates, and
-`recurate --rejected` after prompt changes to revisit older rejected items.
+The application supplies candidate identity, metadata availability, collection relationships,
+source sets, circulation, selector evidence, direct feedback, prior displayed exposure, and the
+immutable Taste intent. Gemini assigns the final 0–100 score. The application derives approval from
+`recommendation_score_cutoff` and orders by score descending, then candidate ID ascending.
 
-Curate builds one deterministic stable run context and sends the full bounded cohort for evaluation.
-This gives the model scene-wide trends, selector patterns, and collection taste context. Inspect it with
-`context-preview --format json`; use `--no-run-context` on `curate` or `recurate` to disable it.
-If provider evaluation fails or returns an invalid closed cohort, curation records the failed attempt
-and uses the deterministic role-evidence fallback when `curation.continue_on_error` is enabled.
+Recommendation rows show the Gemini score, cutoff, circulation interpretation, collection and
+selector relationships, exposure preference, cited evidence, unavailable metadata, and provider
+diagnostics. Use `prune-unknowns` to remove existing `ID` candidates.
+
+`cohort_ranker_v1` is the rollback policy in which the provider returns score, approval, and rank.
+`evidence_grounded_scorer_v1` is the target policy and rejects provider approval, rank, lane,
+baseline, and modifier fields. Invalid target output receives one repair attempt with unchanged
+evidence. Invocation or repair failure publishes no evaluations or exposures and leaves the live
+queue unchanged.
+
+Selector trust is an attention prior, not blanket approval of a selector's tracklist. Tracks that
+have only selector provenance are capped at three recommendations from one source set and four from
+one selector per cohort. Multi-set circulation, positive direct track feedback, or a
+collection-backed producer/remixer relationship counts as independent support and does not consume
+those selector-only caps.
+
+Dig lifecycle events are persisted in `run_events`, including retries, shadow failures, live
+curation failures, and the final status. Inspect the latest run or a specific run with:
+
+```bash
+crate-digger run-log
+crate-digger run-log --run-id 14
+```
+
+When live LLM curation fails, the dig finishes as `completed_with_warnings`, skips downstream
+recommendation lookup/reporting, and preserves every candidate as unevaluated. Deterministic
+fallback scores are never published.
+
+## Recommendation Rollout
+
+The committed configuration keeps `cohort_ranker_v1` live and runs
+`evidence_grounded_scorer_v1` in shadow:
+
+```yaml
+curation:
+  policy: cohort_ranker_v1
+  shadow_policy: evidence_grounded_scorer_v1
+  recommendation_score_cutoff: 65
+```
+
+Inspect individual cohorts and replay paired live/shadow snapshots:
+
+```bash
+crate-digger recommendation-report --cohort-id 42
+crate-digger recommendation-replay --cohort-id 42
+crate-digger recommendation-replay --latest 3
+crate-digger shadow-report --latest 3
+```
+
+`shadow-report` evaluates the activation gates and reports `activation_ready`. Keep shadow mode
+until at least three completed cohorts cover at least 150 candidates and every acceptance condition
+passes, including reviewed top-10 precision not regressing. Reports disclose reviewed and
+unreviewed sample sizes; unreviewed tracks do not establish calibration. Shadow cohorts never write
+live evaluations or displayed exposures.
+
+Activate with configuration only:
+
+```yaml
+curation:
+  policy: evidence_grounded_scorer_v1
+  shadow_policy: null
+  recommendation_score_cutoff: 65
+```
+
+Rollback also changes configuration only:
+
+```yaml
+curation:
+  policy: cohort_ranker_v1
+  shadow_policy: null
+  recommendation_score_cutoff: 65
+```
+
+Cohorts, attempts, exposure snapshots, and outcomes remain immutable across activation or rollback.
+Legacy configuration names are accepted for one compatibility release with a deprecation warning;
+new configuration and new cohorts emit only the semantic policy names. Historical database values
+are never rewritten.
 
 ## Testing
 
@@ -271,6 +358,8 @@ rm -rf .local
 .venv/bin/crate-digger extract --source 1001tracklists --anchors 25 --anchor-backfill 5 --sets-per-anchor 2 --max-age-days 92
 .venv/bin/crate-digger prune-unknowns
 .venv/bin/crate-digger context-preview --format pretty
+.venv/bin/crate-digger recommendation-replay --latest 3
+.venv/bin/crate-digger shadow-report --latest 3
 .venv/bin/crate-digger reports --limit 10
 .venv/bin/crate-digger report-view 1 --details
 .venv/bin/crate-digger dig --skip-extract --skip-curate --dry-run --no-save-reports

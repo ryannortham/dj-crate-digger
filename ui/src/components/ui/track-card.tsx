@@ -33,6 +33,8 @@ export interface TrackItem {
   reason?: string;
   tidal_url?: string;
   tidal_track_id?: string;
+  soundcloud_track_id?: string;
+  soundcloud_account?: string;
   album_art_url?: string;
   previous_decision?: number;
   feedback_created_at?: string;
@@ -43,19 +45,63 @@ export interface TrackItem {
   parsed_tracklists: ParsedTracklist[];
   decision?: string | number;
   scorecard?: {
+    schema_version?: string;
     policy_version?: string;
     producers?: { name: string; state?: string; score?: number | null; preference?: string; candidate_credit_roles?: string[] }[];
     producer_affinity?: { score?: number; aggregation?: string };
     selectors?: { name: string; state?: string; score?: number | null; preference?: string; availability?: { status?: string; reason?: string | null } }[];
     circulation?: { distinct_sets?: number; distinct_selectors?: number; verified_selectors?: number; band?: string; time_weighted_sets?: number };
-    exposure?: { posture?: string; saturation_penalty?: number; circulation_band?: string };
+    exposure?: { posture?: string; instruction?: string; circulation_band?: string };
     provenance?: { source_families?: string[]; parser_versions?: string[]; verification_statuses?: string[]; availability?: { status?: string; reason?: string | null } };
     preferences?: { producers?: Record<string, string>; selectors?: Record<string, string> };
     taste_profile?: { familiarity?: number; selector_trust?: number; exposure?: number; freshness?: number };
+    metadata?: Record<string, { value?: unknown; availability?: { status?: string; reason?: string | null } }>;
+    collection_relationships?: {
+      producers?: { name: string; state?: string; score?: number | null; preference?: string; candidate_credit_roles?: string[] }[];
+      availability?: { status?: string; reason?: string | null };
+    };
+    selector_evidence?: {
+      selectors?: { name: string; state?: string; score?: number | null; preference?: string; availability?: { status?: string; reason?: string | null } }[];
+      availability?: { status?: string; reason?: string | null };
+    };
+    source_evidence?: {
+      source_families?: string[];
+      availability?: { status?: string; reason?: string | null };
+    };
+    taste_intent?: {
+      exposure_preference?: { posture?: string; instruction?: string };
+    };
+    evidence_registry?: Record<string, unknown>;
   };
   ordering_rationale?: string;
   material_deviations?: string[];
   model_diagnostics?: { model_id?: string | null; prompt_version?: string | null; fallback?: boolean };
+  recommendation?: {
+    policy_version?: string;
+    score?: number;
+    recommendation_score_cutoff?: number;
+    approved?: boolean;
+    rank?: number;
+    reason?: string;
+    musical_judgment?: string;
+    lane?: "collection_aligned" | "trusted_selector" | "adjacent_exploration" | "wildcard_exploration";
+    baseline_score?: number;
+    modifier?: number;
+    final_score?: number;
+    confidence?: number;
+    diversity_adjustments?: string[];
+    relaxations?: string[];
+    deterministic_explanation?: string;
+    llm_explanation?: string;
+    evidence_ids?: string[];
+    components?: Record<string, {
+      score: number;
+      availability?: { status?: string; reason?: string | null };
+      explanation?: string;
+    }>;
+    penalties?: Record<string, number>;
+    evidence?: { evidence_id: string }[];
+  };
 }
 
 interface TrackCardProps {
@@ -108,6 +154,14 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
             <div className="flex flex-1 items-center gap-3 min-w-0">
                 <div className="flex flex-col items-start shrink-0">
                     <Badge variant="secondary" className="tabular-nums">#{index + 1}</Badge>
+                    {item.recommendation?.lane && (
+                        <Badge
+                          variant={item.recommendation.lane.includes("exploration") ? "outline" : "secondary"}
+                          className="mt-1 whitespace-nowrap text-[10px]"
+                        >
+                          {item.recommendation.lane.replace(/_/g, " ")}
+                        </Badge>
+                    )}
                     {formattedFeedbackDate && (
                         <span className="text-[10px] text-muted-foreground mt-1 ml-1 font-medium whitespace-nowrap">
                             {formattedFeedbackDate}
@@ -184,6 +238,17 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
                         title="TIDAL Embed Player"
                     ></iframe>
                 </div>
+            ) : item.soundcloud_track_id ? (
+                <div className="w-full rounded-md overflow-hidden bg-black/10">
+                    <iframe
+                        src={`https://w.soundcloud.com/player/?url=${encodeURIComponent(`https://api.soundcloud.com/tracks/${item.soundcloud_track_id}`)}&auto_play=false&show_artwork=true&show_user=true&visual=true&single_active=true`}
+                        width="100%"
+                        height="120"
+                        frameBorder="0"
+                        allow="autoplay"
+                        title={item.soundcloud_account ? `SoundCloud player by ${item.soundcloud_account}` : "SoundCloud player"}
+                    ></iframe>
+                </div>
             ) : (
                 <div 
                     className="w-full h-[120px] bg-[#000000] rounded-[12px] border border-[rgba(255,255,255,0.1)] flex items-center relative overflow-hidden text-white group"
@@ -219,12 +284,12 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
 
                     {/* Action Button disguised as Play trigger */}
                     <a 
-                        href={item.tidal_url || `https://listen.tidal.com/search?q=${encodeURIComponent(item.artist + ' ' + item.title)}`} 
+                        href={`https://listen.tidal.com/search?q=${encodeURIComponent(item.artist + ' ' + item.title)}`}
                         target="_blank" 
                         rel="noreferrer"
-                        className="absolute right-[16px] bottom-[16px] w-[80px] h-[36px] bg-white text-black font-semibold text-[12px] rounded-full flex items-center justify-center shadow-[0_4px_8px_0_rgba(0,0,0,0.1),0_2px_16px_0_rgba(0,0,0,0.1)] hover:bg-[#e6e6e6] transition-colors"
+                        className="absolute right-[16px] bottom-[16px] w-[96px] h-[36px] bg-white text-black font-semibold text-[12px] rounded-full flex items-center justify-center shadow-[0_4px_8px_0_rgba(0,0,0,0.1),0_2px_16px_0_rgba(0,0,0,0.1)] hover:bg-[#e6e6e6] transition-colors"
                     >
-                        {item.tidal_url ? "Tidal" : "Search"}
+                        Search
                     </a>
                 </div>
             )}
@@ -272,9 +337,66 @@ export function TrackCard({ item, index, readOnly = false, decision, onFeedback 
             
             <div className="space-y-3 rounded-md bg-background/70 p-4">
               <SectionLabel className="block">Why this track</SectionLabel>
-              {item.scorecard?.producers && item.scorecard.producers.length > 0 && <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Producer affinity</p><p className="mt-1 text-sm">{item.scorecard.producers.map((producer) => `${producer.name}: ${producer.state ?? "no state"}${producer.score == null ? "" : ` ${Math.round(producer.score)}`}, ${producer.preference ?? "default"}${producer.candidate_credit_roles?.length ? ` (${producer.candidate_credit_roles.join(", ")})` : ""}`).join("; ")}.</p>{item.scorecard.producer_affinity?.aggregation && <p className="mt-1 text-xs text-muted-foreground">{item.scorecard.producer_affinity.aggregation}.</p>}</div>}
-              <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Selector state</p><p className="mt-1 text-sm text-muted-foreground">{item.scorecard?.selectors?.length ? item.scorecard.selectors.map((selector) => `${selector.name}: ${selector.state ?? selector.availability?.status ?? "missing"}${selector.score == null ? "" : ` ${Math.round(selector.score)}`}, ${selector.preference ?? "default"}`).join("; ") : "No normalized selector evidence; no baseline selector score applied."}</p></div>
-              <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Circulation and exposure</p><p className="mt-1 text-sm text-muted-foreground">{item.scorecard?.circulation ? `${item.scorecard.circulation.band ?? "unknown"} circulation across ${item.scorecard.circulation.distinct_sets ?? item.sets} sets and ${item.scorecard.circulation.distinct_selectors ?? uniqueSelectors.length} selectors (${item.scorecard.circulation.verified_selectors ?? 0} verified). ${item.scorecard.exposure?.posture ?? "Balanced"} exposure posture${item.scorecard.exposure?.saturation_penalty == null ? "" : ` with ${Math.round(item.scorecard.exposure.saturation_penalty * 100)}% saturation penalty`}.` : `${item.sets} observed sets; structured circulation was unavailable for this evaluation.`}</p></div>
+              {item.recommendation?.policy_version === "evidence_grounded_scorer_v1" ? (
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Gemini recommendation</p>
+                  <p className="mt-1 text-sm">
+                    Score {item.recommendation.score ?? item.score}/100 · cutoff{" "}
+                    {item.recommendation.recommendation_score_cutoff ?? "unavailable"} ·
+                    score-derived rank #{item.recommendation.rank ?? index + 1}.
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {item.recommendation.reason ?? item.reason}
+                    {item.recommendation.musical_judgment
+                      ? ` ${item.recommendation.musical_judgment}`
+                      : ""}
+                  </p>
+                  {item.recommendation.evidence_ids && item.recommendation.evidence_ids.length > 0 && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Cited evidence: {item.recommendation.evidence_ids.join(", ")}.
+                    </p>
+                  )}
+                </div>
+              ) : item.recommendation?.lane ? (
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Historical alignment policy</p>
+                  <p className="mt-1 text-sm">
+                    {item.recommendation.lane.replace(/_/g, " ")} lane · baseline{" "}
+                    {item.recommendation.baseline_score?.toFixed(1)} · modifier{" "}
+                    {(item.recommendation.modifier ?? 0) >= 0 ? "+" : ""}
+                    {item.recommendation.modifier ?? 0} · final{" "}
+                    {item.recommendation.final_score?.toFixed(1)}.
+                  </p>
+                </div>
+              ) : null}
+              {item.recommendation?.components && (
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Component breakdown</p>
+                  <ul className="mt-1 space-y-1 text-sm text-muted-foreground">
+                    {Object.entries(item.recommendation.components).map(([name, component]) => (
+                      <li key={name}>
+                        {name.replace(/_/g, " ")}: {component.score.toFixed(1)}
+                        {component.availability?.status === "missing"
+                          ? ` — unavailable${component.availability.reason ? `: ${component.availability.reason}` : ""}`
+                          : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  {item.recommendation.penalties && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Penalties: {Object.entries(item.recommendation.penalties)
+                        .filter(([, value]) => value > 0)
+                        .map(([name, value]) => `${name.replace(/_/g, " ")} ${value}`)
+                        .join(", ") || "none"}.
+                    </p>
+                  )}
+                </div>
+              )}
+              {(item.scorecard?.collection_relationships?.producers ?? item.scorecard?.producers)?.length ? <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Collection relationship</p><p className="mt-1 text-sm">{(item.scorecard?.collection_relationships?.producers ?? item.scorecard?.producers ?? []).map((producer) => `${producer.name}: ${producer.state ?? "no state"}${producer.score == null ? "" : ` ${Math.round(producer.score)}`}, ${producer.preference ?? "default"}${producer.candidate_credit_roles?.length ? ` (${producer.candidate_credit_roles.join(", ")})` : ""}`).join("; ")}.</p></div> : null}
+              <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Selector state and manual preference</p><p className="mt-1 text-sm text-muted-foreground">{(item.scorecard?.selector_evidence?.selectors ?? item.scorecard?.selectors)?.length ? (item.scorecard?.selector_evidence?.selectors ?? item.scorecard?.selectors ?? []).map((selector) => `${selector.name}: ${selector.state ?? selector.availability?.status ?? "missing"}${selector.score == null ? "" : ` ${Math.round(selector.score)}`}, ${selector.preference ?? "default"}`).join("; ") : "No normalized selector evidence is available."}</p></div>
+              <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Circulation and exposure</p><p className="mt-1 text-sm text-muted-foreground">{item.scorecard?.circulation ? `${item.scorecard.circulation.band ?? "unknown"} circulation across ${item.scorecard.circulation.distinct_sets ?? item.sets} sets and ${item.scorecard.circulation.distinct_selectors ?? uniqueSelectors.length} selectors (${item.scorecard.circulation.verified_selectors ?? 0} verified). ${item.scorecard.taste_intent?.exposure_preference?.posture ?? item.scorecard.exposure?.posture ?? "Balanced"} exposure preference.` : `${item.sets} observed sets; structured circulation was unavailable for this evaluation.`}</p></div>
+              {item.scorecard?.taste_intent?.exposure_preference?.instruction && <p className="text-xs text-muted-foreground">{item.scorecard.taste_intent.exposure_preference.instruction}</p>}
+              {item.scorecard?.metadata && <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Unavailable metadata</p><p className="mt-1 text-sm text-muted-foreground">{Object.entries(item.scorecard.metadata).filter(([, value]) => value.availability?.status !== "present").map(([name]) => name.replace(/_/g, " ")).join(", ") || "None"}.</p></div>}
               <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Preference effect</p><p className="mt-1 text-sm text-muted-foreground">Producer: {Object.values(item.scorecard?.preferences?.producers ?? {}).join(", ") || "default"}. Selector: {Object.values(item.scorecard?.preferences?.selectors ?? {}).join(", ") || "default"}.</p></div>
               <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Ordering rationale</p><p className="mt-1 text-sm text-muted-foreground">{item.ordering_rationale || item.reason || "No cohort ordering rationale was recorded."}</p>{item.material_deviations && item.material_deviations.length > 0 && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Material deviations: {item.material_deviations.join("; ")}</p>}</div>
               <details className="text-xs text-muted-foreground"><summary className="cursor-pointer font-medium">Model and policy diagnostics</summary><div className="mt-2 space-y-1"><p>Policy: {item.scorecard?.policy_version ?? "legacy/unavailable"}; model: {item.model_diagnostics?.model_id ?? "not recorded"}; prompt: {item.model_diagnostics?.prompt_version ?? "not recorded"}; fallback: {item.model_diagnostics?.fallback ? "yes" : "no"}.</p><p>Sources: {item.scorecard?.provenance?.source_families?.join(", ") || "unavailable"}; parser versions: {item.scorecard?.provenance?.parser_versions?.join(", ") || "unavailable"}; verification: {item.scorecard?.provenance?.verification_statuses?.join(", ") || "unavailable"}.</p></div></details>

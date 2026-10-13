@@ -1,7 +1,9 @@
-from typing import Any
+from typing import Any, cast
 
+from crate_digger.curation.errors import CurationProviderFailure
 from crate_digger.events import WorkflowObserver
 from crate_digger.html_reporter import generate_report
+from crate_digger.observability import RecordingWorkflowObserver
 from crate_digger.pipeline import Pipeline
 from crate_digger.reporting import investigation_rows
 
@@ -29,7 +31,7 @@ class WorkflowRunner:
         self.config = pipeline.config
         self.pipeline = pipeline
         self.db = pipeline.db
-        self.observer = observer
+        self.observer = RecordingWorkflowObserver(observer, self.db)
 
     def run_dig(self, options: DigOptions) -> dict[str, Any]:
         if options.dry_run:
@@ -37,11 +39,17 @@ class WorkflowRunner:
                 original_db = self.pipeline.db
                 original_loader_db = self.pipeline.loader.db if self.pipeline.loader else None
                 original_enricher_db = self.pipeline.enricher.db
+                soundcloud = getattr(self.pipeline, "soundcloud", None)
+                original_soundcloud_db = soundcloud.db if soundcloud else None
                 self.pipeline.db = dry_run_db
                 if self.pipeline.loader:
                     self.pipeline.loader.db = dry_run_db
                 self.pipeline.enricher.db = dry_run_db
+                if soundcloud:
+                    soundcloud.db = dry_run_db
                 self.db = dry_run_db
+                original_observer_db = self.observer.db
+                self.observer.db = dry_run_db
                 try:
                     return self._run_dig_with_status(options)
                 finally:
@@ -49,7 +57,10 @@ class WorkflowRunner:
                     if self.pipeline.loader and original_loader_db:
                         self.pipeline.loader.db = original_loader_db
                     self.pipeline.enricher.db = original_enricher_db
+                    if soundcloud and original_soundcloud_db:
+                        soundcloud.db = original_soundcloud_db
                     self.db = original_db
+                    self.observer.db = original_observer_db
         return self._run_dig_with_status(options)
 
     def _run_dig_with_status(self, options: DigOptions) -> dict[str, Any]:
@@ -61,6 +72,7 @@ class WorkflowRunner:
             if options.plan_id is not None
             else self.db.candidates.start_dig_run()
         )
+        self.observer.bind_run(run_id, options.plan_id)
         try:
             summary = (
                 self._run_dig(options, run_id, plan)
@@ -69,11 +81,25 @@ class WorkflowRunner:
             )
         except KeyboardInterrupt:
             self._finish_run(options.plan_id, run_id, "aborted", "Interrupted by user")
+            self.observer.finish_run(
+                "aborted",
+                {"run_id": run_id, "status": "aborted", "message": "Interrupted by user"},
+            )
             raise
         except Exception as error:
             self._finish_run(options.plan_id, run_id, "failed", str(error))
+            self.observer.finish_run(
+                "failed",
+                {"run_id": run_id, "status": "failed", "message": str(error)},
+            )
             raise
-        self._finish_run(options.plan_id, run_id, "completed")
+        status = "completed_with_warnings" if summary.get("warnings") else "completed"
+        summary["status"] = status
+        message = "; ".join(
+            str(warning.get("message", warning)) for warning in summary.get("warnings", [])
+        )[:2000]
+        self._finish_run(options.plan_id, run_id, status, message)
+        self.observer.finish_run(status, summary)
         return summary
 
     def _finish_run(self, plan_id: int | None, run_id: int, status: str, message: str = "") -> None:
@@ -181,8 +207,19 @@ class WorkflowRunner:
             "This dig only",
         )
 
-        # 6. Curating
-        self.observer.on_section_start(6, "Curating")
+        # 6. Enriching Metadata
+        self.observer.on_section_start(6, "Enriching Metadata")
+        if not options.dry_run and cfg.discogs.enabled and cfg.discogs.user_token:
+            enriched = self.pipeline.enrich_genres(progress=self.observer.on_enrich_progress)
+            summary["enriched"] = enriched
+            self.observer.on_success(f"Enriched genres for {enriched} tracks")
+        else:
+            self.observer.on_success(
+                "Metadata enrichment unavailable; missing fields remain explicit"
+            )
+
+        # 7. Curating
+        self.observer.on_section_start(7, "Curating")
         effective_report_limit = (
             options.report_limit
             if options.report_limit is not None
@@ -190,26 +227,58 @@ class WorkflowRunner:
         )
         if options.skip_curate:
             summary["curated"] = 0
+            summary["curation_status"] = "skipped"
             self.observer.on_success("Skipped curation")
         else:
             self.observer.on_success("Curating this dig's newly discovered candidates")
-            results = self.pipeline.curate(
-                dry_run=options.dry_run,
-                limit=options.curate_limit,
-                run_id=run_id,
-                progress=self.observer.on_curation_progress,
-            )
+            try:
+                results = self.pipeline.curate(
+                    dry_run=options.dry_run,
+                    limit=options.curate_limit,
+                    run_id=run_id,
+                    progress=self.observer.on_curation_progress,
+                    taste_intent=(
+                        cast(dict[str, Any], plan["taste_intent"])
+                        if plan and plan.get("taste_intent")
+                        else None
+                    ),
+                    taste_intent_hash=(
+                        str(plan["taste_intent_hash"])
+                        if plan and plan.get("taste_intent_hash")
+                        else None
+                    ),
+                )
+            except CurationProviderFailure as error:
+                warning = {
+                    "code": "live_curation_failed",
+                    "policy_version": error.policy_version,
+                    "cohort_id": error.cohort_id,
+                    "message": str(error),
+                }
+                summary["curated"] = 0
+                summary["curation_status"] = "failed"
+                summary["warnings"] = [warning]
+                summary["tidal_matched"] = 0
+                summary["soundcloud_matched"] = 0
+                summary["report_tracks"] = 0
+                self.observer.on_curation_progress(
+                    0,
+                    0,
+                    "failed",
+                    str(error),
+                )
+                if summary.get("extracted", 0) and pending_anchor_checks:
+                    self.db.library.save_anchor_search_checks(
+                        "1001tracklists", pending_anchor_checks
+                    )
+                return summary
             summary["curated"] = len(results)
+            summary["curation_status"] = "completed"
+            curation_warnings = getattr(self.pipeline, "curation_warnings", [])
+            if curation_warnings:
+                summary["curation_status"] = "completed_with_warnings"
+                summary["warnings"] = list(curation_warnings)
             self.observer.on_curation_summary(results)
-
-        # 7. Enriching Metadata
-        self.observer.on_section_start(7, "Enriching Metadata")
-        if not options.dry_run and cfg.discogs.enabled and cfg.discogs.user_token:
-            enriched = self.pipeline.enrich_genres(progress=self.observer.on_enrich_progress)
-            summary["enriched"] = enriched
-            self.observer.on_success(f"Enriched genres for {enriched} tracks")
-        else:
-            self.observer.on_success("Skipped metadata enrichment (Discogs not configured)")
 
         # 8. Looking up Tidal URLs
         self.observer.on_section_start(8, "Looking up Tidal URLs")
@@ -240,10 +309,33 @@ class WorkflowRunner:
                 self.observer.on_success(f"Skipped Tidal lookup: {error}")
         summary["tidal_matched"] = tidal_matches
 
-        # 8. Saving reports
-        self.observer.on_section_start(8, "Saving reports")
+        # 9. Resolving source-assisted SoundCloud fallbacks
+        self.observer.on_section_start(9, "Looking up SoundCloud fallbacks")
+        soundcloud_matches = 0
+        if not options.dry_run and cfg.tracklists_1001.soundcloud_lookup_during_dig:
+            candidate_ids = [
+                int(row["candidate_id"]) for row in inv_rows if not row.get("tidal_track_id")
+            ]
+            if candidate_ids:
+                result = self.pipeline.soundcloud.lookup_candidates(candidate_ids)
+                soundcloud_matches = result.matched
+                self.observer.on_success(
+                    f"Matched {result.matched} SoundCloud tracks; "
+                    f"missed {result.missed}; failed {result.failed}"
+                )
+                inv_rows = investigation_rows(
+                    self.db, cfg, effective_report_limit, details=True, run_id=run_id
+                )
+            else:
+                self.observer.on_success("No Tidal misses with SoundCloud references")
+        else:
+            self.observer.on_success("Skipped SoundCloud lookup")
+        summary["soundcloud_matched"] = soundcloud_matches
+
+        # 10. Saving reports
+        self.observer.on_section_start(10, "Saving reports")
         summary["report_tracks"] = len(inv_rows)
-        investigation_snapshot = None
+        investigation_snapshot: dict[str, object] | None = None
         if options.no_save_reports or options.dry_run:
             self.observer.on_success("Skipped report snapshots")
             investigation_snapshot = {
@@ -275,9 +367,13 @@ class WorkflowRunner:
                 f"View later: crate-digger report-view {investigation_report_id} --details"
             )
 
-        # 9. Tracks to investigate
-        self.observer.on_section_start(9, "Tracks to investigate")
+        # 11. Tracks to investigate
+        self.observer.on_section_start(11, "Tracks to investigate")
         if investigation_snapshot:
+            if not options.dry_run:
+                self.db.recommendations.mark_displayed(
+                    [int(row["candidate_id"]) for row in inv_rows]
+                )
             self.observer.on_report_snapshot(investigation_snapshot)
             if not options.no_html and not options.dry_run:
                 report_path = generate_report(inv_rows, db=self.db)

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from typing import cast
 from urllib.parse import unquote, urlparse
 
 from bs4 import BeautifulSoup
@@ -170,6 +171,9 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                         parsed = self.parse_tracklist(
                             html, result.url, max_tracks=self.config.max_tracks_per_tracklist
                         )
+                        # Make the successful load visible to later source searches in this
+                        # extractor run before another credited selector can return the same set.
+                        self._remember_loaded_tracklist(result.url)
                         tracklist_title = (
                             parsed[0].context.get("tracklist_title", result.url)
                             if parsed
@@ -286,15 +290,21 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
         browser_type = getattr(playwright, self.playwright_config.browser)
         if self.config.user_data_dir:
             self.config.user_data_dir.mkdir(parents=True, exist_ok=True)
-            return browser_type.launch_persistent_context(
-                str(self.config.user_data_dir),
+            return cast(
+                Browser | BrowserContext,
+                browser_type.launch_persistent_context(
+                    str(self.config.user_data_dir),
+                    headless=self.playwright_config.headless,
+                    slow_mo=self.playwright_config.slow_mo_ms,
+                    user_agent=self.config.user_agent,
+                ),
+            )
+        return cast(
+            Browser | BrowserContext,
+            browser_type.launch(
                 headless=self.playwright_config.headless,
                 slow_mo=self.playwright_config.slow_mo_ms,
-                user_agent=self.config.user_agent,
-            )
-        return browser_type.launch(
-            headless=self.playwright_config.headless,
-            slow_mo=self.playwright_config.slow_mo_ms,
+            ),
         )
 
     def _search_artist(self, page: Page, artist: str) -> list[TracklistSearchResult]:
@@ -325,7 +335,11 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
 
             soup = BeautifulSoup(content, "lxml")
             main_content = soup.find(id="csMiddle")
-            results = self._tracklist_links(main_content) if main_content else []
+            results = (
+                self._tracklist_links(BeautifulSoup(str(main_content), "lxml"))
+                if main_content
+                else []
+            )
             if not results:
                 self._save_debug(page, f"empty-search-{artist}")
             return results
@@ -492,6 +506,9 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             and self._normalise_tracklist_url(url) in self.known_source_urls
         )
 
+    def _remember_loaded_tracklist(self, url: str) -> None:
+        self.known_source_urls.add(self._normalise_tracklist_url(url))
+
     @staticmethod
     def _normalise_tracklist_url(url: str) -> str:
         parsed = urlparse(url)
@@ -607,12 +624,36 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                         "cue": cue,
                         "genres": genres,
                     },
+                    media_references=(
+                        {"soundcloud": soundcloud_ref}
+                        if (
+                            soundcloud_ref := OneThousandOneTracklistsExtractor._soundcloud_ref(
+                                item
+                            )
+                        )
+                        else {}
+                    ),
                     parser_method="1001tracklists-html",
                     parser_version="1",
                     confidence=0.95,
                 )
             )
         return discoveries
+
+    @staticmethod
+    def _soundcloud_ref(item: Tag) -> str | None:
+        """Extract a 1001Tracklists item id from a SoundCloud MediaViewer control."""
+        for node in item.find_all(True):
+            for value in node.attrs.values():
+                values = value if isinstance(value, list) else [value]
+                for attribute in values:
+                    match = re.search(r"MediaViewer\s*\(([^)]*)\)", str(attribute), re.I)
+                    if not match:
+                        continue
+                    numbers = re.findall(r"\d+", match.group(1))
+                    if len(numbers) >= 3 and numbers[0] == "5" and numbers[2] == "10":
+                        return str(numbers[1])
+        return None
 
     @staticmethod
     def _genres(soup: BeautifulSoup) -> list[str]:

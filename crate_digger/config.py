@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import warnings
 from pathlib import Path
 from typing import Any, Literal
 
@@ -63,7 +64,7 @@ class BifrostConfig(LLMProviderConfig):
 
 class GoogleAIConfig(LLMProviderConfig):
     base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
-    model: str = "gemini-3.5-flash"
+    model: str = "gemini-3.6-flash"
     api_key_env: str = "GEMINI_API_KEY"
     reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = "low"
     max_output_tokens: int = 32768
@@ -81,9 +82,12 @@ class Tracklists1001Config(ConfigModel):
     respect_anchor_cooldown: bool = True
     min_anchor_priority: float = 8.5
     max_cooled_down_anchors: int = 50
-    anchor_cooldown_productive_hours: int = 12
-    anchor_cooldown_empty_hours: int = 72
+    anchor_cooldown_productive_hours: int = 168
+    anchor_cooldown_empty_hours: int = 336
     anchor_cooldown_error_hours: int = 24
+    completed_plan_rotation_window: int = Field(default=3, ge=1)
+    max_source_appearances_in_window: int = Field(default=1, ge=1)
+    favorite_max_source_appearances_in_window: int = Field(default=2, ge=1)
     delay_between_artists_seconds: float = 6.0
     delay_between_tracklists_seconds: float = 3.0
     page_timeout_seconds: float = 45.0
@@ -92,6 +96,8 @@ class Tracklists1001Config(ConfigModel):
     user_data_dir: Path | None = Path("./.local/browser/1001tracklists")
     save_debug_artifacts: bool = True
     debug_dir: Path = Path("./.local/debug/1001tracklists")
+    soundcloud_lookup_during_dig: bool = True
+    soundcloud_retry_cooldown_days: int = 1
     user_agent: str = (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
@@ -104,12 +110,68 @@ class PlaywrightConfig(ConfigModel):
     slow_mo_ms: int = 0
 
 
+class AlignmentWeightsConfig(ConfigModel):
+    collection_fit: float = Field(default=0.40, ge=0.0, le=1.0)
+    selector_fit: float = Field(default=0.30, ge=0.0, le=1.0)
+    circulation_quality: float = Field(default=0.20, ge=0.0, le=1.0)
+    feedback_fit: float = Field(default=0.10, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_total(self) -> AlignmentWeightsConfig:
+        total = (
+            self.collection_fit + self.selector_fit + self.circulation_quality + self.feedback_fit
+        )
+        if abs(total - 1.0) > 1e-9:
+            raise ValueError("curation.alignment.weights must sum to 1.0")
+        return self
+
+
+class RecommendationLaneSharesConfig(ConfigModel):
+    collection_aligned: float = Field(default=0.55, ge=0.0, le=1.0)
+    trusted_selector: float = Field(default=0.25, ge=0.0, le=1.0)
+    adjacent_exploration: float = Field(default=0.15, ge=0.0, le=1.0)
+    wildcard_exploration: float = Field(default=0.05, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_total(self) -> RecommendationLaneSharesConfig:
+        total = sum(self.model_dump().values())
+        if abs(total - 1.0) > 1e-9:
+            raise ValueError("curation.alignment.lanes must sum to 1.0")
+        return self
+
+
+class AlignmentPolicyConfig(ConfigModel):
+    weights: AlignmentWeightsConfig = Field(default_factory=AlignmentWeightsConfig)
+    lanes: RecommendationLaneSharesConfig = Field(default_factory=RecommendationLaneSharesConfig)
+    minimum_exploration_share: float = Field(default=0.10, ge=0.0, le=1.0)
+    diversity_top_n: int = Field(default=20, ge=0)
+    max_primary_producer: int = Field(default=2, ge=1)
+    max_selector: int = Field(default=4, ge=1)
+    max_source_set: int = Field(default=3, ge=1)
+    max_canonical_work: int = Field(default=1, ge=1)
+
+
+class SelectorRecommendationPolicyConfig(ConfigModel):
+    """Bound selector-only recommendations without overriding evidence-backed tracks."""
+
+    max_per_source_set: int = Field(default=3, ge=1, le=50)
+    max_per_selector: int = Field(default=4, ge=1, le=50)
+
+
 class CurationConfig(ConfigModel):
     provider: Literal["bifrost", "google_ai"] = "google_ai"
-    max_candidates_per_run: int = Field(default=50, ge=1, le=100)
+    policy: Literal["cohort_ranker_v1", "evidence_grounded_scorer_v1"] = "cohort_ranker_v1"
+    shadow_policy: Literal["cohort_ranker_v1", "evidence_grounded_scorer_v1"] | None = None
+    recommendation_score_cutoff: int = Field(default=65, ge=0, le=100)
+    queue_capacity: int = Field(default=50, ge=1, le=500)
+    provider_batch_size: int = Field(default=50, ge=1, le=100)
+    max_candidates_per_run: int | None = Field(default=None, ge=1, le=100)
+    selector_recommendations: SelectorRecommendationPolicyConfig = Field(
+        default_factory=SelectorRecommendationPolicyConfig
+    )
+    alignment: AlignmentPolicyConfig = Field(default_factory=AlignmentPolicyConfig)
     fuzzy_threshold: int = 92
     use_run_context: bool = True
-    continue_on_error: bool = True
     context_top_trends: int = 30
     context_top_selectors: int = 25
     context_top_artists: int = 50
@@ -118,6 +180,55 @@ class CurationConfig(ConfigModel):
     discovery_recent_days: int = 120
     candidate_recent_days: int = 90
     examples_recent_days: int = 180
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_legacy_configuration(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        raw = dict(value)
+        policy_aliases = {
+            "llm_final_v1": "cohort_ranker_v1",
+            "alignment_v2": "evidence_grounded_scorer_v1",
+        }
+        for field in ("policy", "shadow_policy"):
+            legacy_policy = raw.get(field)
+            if legacy_policy in policy_aliases:
+                warnings.warn(
+                    f"curation.{field}={legacy_policy!r} is deprecated; "
+                    f"use {policy_aliases[legacy_policy]!r}",
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
+                raw[field] = policy_aliases[legacy_policy]
+        legacy = raw.get("max_candidates_per_run")
+        current = raw.get("provider_batch_size")
+        if legacy is not None and current is not None:
+            raise ValueError(
+                "Use only curation.provider_batch_size; max_candidates_per_run is deprecated"
+            )
+        if legacy is not None:
+            warnings.warn(
+                "curation.max_candidates_per_run is deprecated; use provider_batch_size",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            raw["provider_batch_size"] = legacy
+            raw["max_candidates_per_run"] = None
+        legacy_continue = raw.pop("continue_on_error", None)
+        if legacy_continue:
+            warnings.warn(
+                "curation.continue_on_error is ignored; provider failures now "
+                "preserve the existing queue without deterministic fallback scores",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        return raw
+
+    @property
+    def effective_provider_batch_size(self) -> int:
+        """Honor programmatic legacy assignments for one compatibility release."""
+        return self.max_candidates_per_run or self.provider_batch_size
 
 
 class ReportsConfig(ConfigModel):

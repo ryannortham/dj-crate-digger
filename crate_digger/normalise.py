@@ -47,7 +47,7 @@ def safe_split_artists(text: str, regex: re.Pattern | None = None) -> list[str]:
         return regex.split(text)
 
     text_lower = text.lower()
-    placeholders = {}
+    placeholders: dict[str, str] = {}
 
     # Simple replacement strategy
     current_text = text

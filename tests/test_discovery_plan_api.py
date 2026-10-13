@@ -36,22 +36,20 @@ def test_api_creates_and_fetches_persisted_plan(client: TestClient) -> None:
     assert created["settings"]["tracklists_1001"]["max_tracklists_per_search"] == 2
 
 
-def test_taste_and_dig_previews_return_fetchable_persisted_plans(client: TestClient) -> None:
+def test_taste_preview_is_read_only_and_dig_plan_is_persisted(client: TestClient) -> None:
     taste = client.post(
         "/api/v1/taste/preview",
         json={"familiarity": 75, "selector_trust": 25, "exposure": 100, "freshness": 0},
     )
-    dig = client.get("/api/v1/dig/plan")
-
     assert taste.status_code == 200
+    assert taste.json()["persisted"] is False
+    assert client.get("/api/v1/discovery-plans/1").status_code == 404
+
+    dig = client.get("/api/v1/dig/plan")
     assert dig.status_code == 200
-    taste_plan = client.get(f"/api/v1/discovery-plans/{taste.json()['id']}").json()
     dig_plan = client.get(f"/api/v1/discovery-plans/{dig.json()['id']}").json()
-    assert taste_plan["sources"] == taste.json()["sources"]
-    assert taste_plan["effects"] == taste.json()["effects"]
-    
     assert all(
-        source["evidence_kind"] in {"proven", "exploration"} for source in taste_plan["sources"]
+        source["evidence_kind"] in {"proven", "exploration"} for source in taste.json()["sources"]
     )
     assert dig_plan == dig.json()
 

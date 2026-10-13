@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -9,5 +10,5 @@ class BaseRepository:
     def __init__(self, db: "Database"):
         self.db = db
 
-    def connect(self) -> sqlite3.Connection:
+    def connect(self) -> AbstractContextManager[sqlite3.Connection]:
         return self.db.connect()

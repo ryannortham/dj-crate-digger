@@ -71,10 +71,14 @@ type PlanSource = {
   reason: string;
 };
 type Preview = {
-  id: number;
+  persisted: false;
   effects: {
     max_tracklist_age_days: number;
-    exposure_posture?: { posture: string; saturation_penalty: number };
+    exposure_preference: { posture: string; instruction: string };
+    source_allocation: {
+      unfamiliar_producer_share: number;
+      exploratory_selector_share: number;
+    };
   };
   primary_sources: PlanSource[];
   backfill_sources: PlanSource[];
@@ -607,16 +611,18 @@ export function TasteView() {
     const timer = window.setTimeout(async () => {
       setStatus("saving");
       try {
-        const save = await fetch(apiUrl("/api/v1/taste/profile"), {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(profile),
-        });
-        const next = await fetch(apiUrl("/api/v1/taste/preview"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(profile),
-        });
+        const [save, next] = await Promise.all([
+          fetch(apiUrl("/api/v1/taste/profile"), {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(profile),
+          }),
+          fetch(apiUrl("/api/v1/taste/preview"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(profile),
+          }),
+        ]);
         if (!save.ok || !next.ok) throw new Error();
         const result = (await next.json()) as Preview;
         if (request === version.current) {
@@ -675,7 +681,9 @@ export function TasteView() {
             <CardHeader>
               <CardTitle>Shape your next dig</CardTitle>
               <CardDescription>
-                Changes autosave and produce a new persisted plan.
+                Changes autosave and refresh a read-only preview. Favorite has highest
+                manual priority, more permits exploration, and less or block prevents
+                automatic selection; inferred evidence remains separate.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -691,11 +699,11 @@ export function TasteView() {
           </Card>
           <Card className="bg-primary/[0.03]">
             <CardHeader>
-              <CardTitle>Your exact next-dig plan</CardTitle>
+              <CardTitle>Your next-dig preview</CardTitle>
               <CardDescription>
                 {preview
-                  ? `Persisted plan #${preview.id}. Primary sources run first; backfill is conditional.`
-                  : "Persisting the next plan..."}
+                  ? "Read-only preview. Opening Dig creates the immutable plan that will run."
+                  : "Refreshing the read-only preview..."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -728,28 +736,27 @@ export function TasteView() {
                     </div>
                   </div>
                   <div className="rounded-md bg-background/60 p-3 text-sm">
-                    {preview.effects.exposure_posture ? (
-                      <>
-                        <span className="font-medium capitalize">
-                          {preview.effects.exposure_posture.posture} exposure
-                          posture
-                        </span>
-                        <span className="text-muted-foreground">
-                          ; saturation penalty{" "}
-                          {Math.round(
-                            preview.effects.exposure_posture.saturation_penalty *
-                              100,
-                          )}
-                          %; tracklists up to{" "}
-                          {preview.effects.max_tracklist_age_days} days old.
-                        </span>
-                      </>
-                    ) : (
-                      <span className="text-muted-foreground">
-                        Tracklists up to {preview.effects.max_tracklist_age_days}{" "}
-                        days old.
-                      </span>
-                    )}
+                    <span className="font-medium capitalize">
+                      {preview.effects.exposure_preference.posture} exposure
+                      preference
+                    </span>
+                    <span className="text-muted-foreground">
+                      ; {preview.effects.exposure_preference.instruction} Tracklists up
+                      to {preview.effects.max_tracklist_age_days} days old.
+                    </span>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Target unfamiliar producers{" "}
+                      {Math.round(
+                        preview.effects.source_allocation
+                          .unfamiliar_producer_share * 100,
+                      )}
+                      %; exploratory selectors{" "}
+                      {Math.round(
+                        preview.effects.source_allocation
+                          .exploratory_selector_share * 100,
+                      )}
+                      %. Shortages are reported rather than changing these targets.
+                    </p>
                   </div>
                   <PlanList title="Primary" sources={preview.primary_sources} />
                   <PlanList
@@ -759,7 +766,7 @@ export function TasteView() {
                   {preview.cooled_down_sources > 0 && (
                     <p className="text-xs text-muted-foreground">
                       {preview.cooled_down_sources} recently searched sources
-                      were excluded before this plan was persisted.
+                      were excluded from this preview.
                     </p>
                   )}
                 </>

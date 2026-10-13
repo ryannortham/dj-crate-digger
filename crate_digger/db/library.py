@@ -1,11 +1,13 @@
 import json
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from crate_digger.db.base import BaseRepository
 from crate_digger.models import LibraryTrack, RekordboxTrack
 from crate_digger.normalise import canonical_key
+from crate_digger.recommendation import build_collection_profile
 from crate_digger.rekordbox import canonical_rekordbox_artist, split_rekordbox_artists
 from crate_digger.scoring import calculate_artist_scores
 from crate_digger.taste import AnchorCandidate, plan_discovery_sources
@@ -199,42 +201,61 @@ class LibraryRepository(BaseRepository):
             rows = conn.execute(
                 """
                 SELECT e.name, e.canonical_name, re.role, re.score, re.in_recent_window,
-                       re.state, re.evidence_json, COALESCE(ero.preference, 'default') AS preference
+                       re.state, re.evidence_json,
+                       COALESCE(ero.preference, 'default') AS preference,
+                       CASE WHEN re.role = 'producer' THEN (
+                           SELECT COUNT(DISTINCT ce.source_set_id)
+                           FROM candidate_producer_credits cpc
+                           JOIN candidate_evidence ce ON ce.candidate_id = cpc.candidate_id
+                           WHERE cpc.entity_id = re.entity_id
+                       ) ELSE 0 END AS distinct_source_sets
                 FROM entity_role_evidence re
                 JOIN entities e ON e.id = re.entity_id
                 LEFT JOIN entity_role_overrides ero
                   ON ero.entity_id = re.entity_id AND ero.role = re.role
-                WHERE re.anchor_eligible = 1 AND COALESCE(ero.preference, '') != 'block'
+                WHERE COALESCE(ero.preference, '') NOT IN ('less', 'block')
+                  AND (
+                    re.anchor_eligible = 1
+                    OR re.role = 'producer'
+                    OR re.role = 'selector'
+                    OR COALESCE(ero.preference, '') IN ('more', 'favorite')
+                  )
                 ORDER BY re.role, re.score DESC, e.canonical_name
                 """
             ).fetchall()
-            candidates = [
-                AnchorCandidate(
-                    name=row["name"],
-                    canonical_name=row["canonical_name"],
-                    entity_type=row["role"],
-                    base_score=float(row["score"]),
-                    in_recent_window=bool(row["in_recent_window"]),
-                    last_seen=json.loads(row["evidence_json"]).get("latest_success_at"),
-                    is_uncalibrated=row["state"] == "uncalibrated",
-                    reason=self._anchor_reason(row["role"], row["state"], row["evidence_json"]),
-                    evidence_state=row["state"],
-                    evidence=json.loads(row["evidence_json"]),
-                    preference=row["preference"],
+            candidates = []
+            for row in rows:
+                evidence = json.loads(row["evidence_json"])
+                collection_backed = bool(evidence.get("lifetime_tracks", 0))
+                unfamiliar_eligible = bool(
+                    row["preference"] in {"more", "favorite"}
+                    or evidence.get("positive_latest_reviews", 0)
+                    or int(row["distinct_source_sets"]) >= 2
                 )
-                for row in rows
-            ]
-        # A source search is by name, so dual-role entities consume one slot. The independently
-        # scored role with the strongest applied preference/evidence explains that slot.
-        by_name: dict[str, AnchorCandidate] = {}
-        for candidate in candidates:
-            current = by_name.get(candidate.canonical_name)
-            if current is None or (candidate.base_score, candidate.entity_type == "producer") > (
-                current.base_score,
-                current.entity_type == "producer",
-            ):
-                by_name[candidate.canonical_name] = candidate
-        return list(by_name.values())
+                if row["role"] == "producer" and not collection_backed and not unfamiliar_eligible:
+                    continue
+                candidates.append(
+                    AnchorCandidate(
+                        name=row["name"],
+                        canonical_name=row["canonical_name"],
+                        entity_type=row["role"],
+                        base_score=float(row["score"]),
+                        in_recent_window=bool(row["in_recent_window"]),
+                        last_seen=json.loads(row["evidence_json"]).get("latest_success_at"),
+                        is_uncalibrated=row["state"] == "uncalibrated",
+                        reason=self._anchor_reason(row["role"], row["state"], row["evidence_json"]),
+                        evidence_state=row["state"],
+                        evidence={
+                            **evidence,
+                            "distinct_source_sets": int(row["distinct_source_sets"]),
+                        },
+                        preference=row["preference"],
+                        collection_backed=collection_backed,
+                        unfamiliar_eligible=unfamiliar_eligible,
+                    )
+                )
+        # Roles remain independent until the planner has reserved producer and selector slots.
+        return candidates
 
     @staticmethod
     def _anchor_reason(role: str, state: str, evidence_json: str) -> str:
@@ -310,7 +331,12 @@ class LibraryRepository(BaseRepository):
             ):
                 cooled_down += 1
                 continue
-            available.append(candidate)
+            available.append(
+                replace(
+                    candidate,
+                    last_searched_at=str(check["checked_at"]) if check else None,
+                )
+            )
         return available, cooled_down
 
     @staticmethod
@@ -353,10 +379,10 @@ class LibraryRepository(BaseRepository):
                         str(check["artist"]),
                         checked_at,
                         str(check["outcome"]),
-                        int(check.get("loaded", 0)),
-                        int(check.get("known", 0)),
-                        int(check.get("old", 0)),
-                        int(check.get("undated", 0)),
+                        int(str(check.get("loaded", 0) or 0)),
+                        int(str(check.get("known", 0) or 0)),
+                        int(str(check.get("old", 0) or 0)),
+                        int(str(check.get("undated", 0) or 0)),
                         str(check.get("message") or ""),
                     )
                     for check in checks
@@ -416,6 +442,8 @@ class LibraryRepository(BaseRepository):
                 (now, len(tracks)),
             )
             import_id = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+            profile = build_collection_profile(tracks, generated_at=datetime.fromisoformat(now))
+            self.db.recommendations.save_collection_profile(conn, import_id, profile)
             conn.execute("DELETE FROM rekordbox_tracks")
             conn.execute("DELETE FROM collection_producer_credits")
             conn.executemany(
@@ -476,6 +504,22 @@ class LibraryRepository(BaseRepository):
                 """,
                 (import_id,),
             )
+            adopted_rows = conn.execute(
+                """
+                SELECT candidate_id, adopted_at
+                FROM candidate_collection_matches
+                WHERE import_id = ?
+                """,
+                (import_id,),
+            ).fetchall()
+            for adopted in adopted_rows:
+                self.db.recommendations.link_outcome(
+                    conn,
+                    int(adopted["candidate_id"]),
+                    "adopted",
+                    f"adoption:{int(adopted['candidate_id'])}",
+                    str(adopted["adopted_at"]),
+                )
             conn.execute("DELETE FROM artist_scores")
             scores = calculate_artist_scores(tracks, recent_track_window, weights, caps)
             conn.executemany(

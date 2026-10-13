@@ -5,7 +5,7 @@ import re
 import threading
 from collections import deque
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from urllib.parse import quote
 
 import yaml
@@ -177,7 +177,7 @@ class AsyncQueueObserver(WorkflowObserver):
             )
         )
 
-    def on_curation_summary(self, results: dict[int, Any]) -> None:
+    def on_curation_summary(self, results: list[Any]) -> None:
         self._push(CurationSummaryEvent(count=len(results)))
 
     def on_tidal_lookup_progress(self, event: str, payload: dict[str, Any]) -> None:
@@ -373,6 +373,9 @@ async def get_queue(
         genres_filter=genres,
     )
     tracks = _enrich_tracks(inv_rows, db)
+    db.recommendations.mark_displayed(
+        [int(track["id"]) for track in tracks if track.get("id") is not None]
+    )
 
     latest_date = None
     with db.connect() as conn:
@@ -381,6 +384,17 @@ async def get_queue(
             latest_date = row["latest"]
 
     return {"latest_review_date": latest_date, "tracks": tracks}
+
+
+@app.get("/api/v1/curation/cohorts/{cohort_id}/metrics")
+async def get_curation_cohort_metrics(cohort_id: int):
+    config = build_effective_config()
+    db = Database(config.database.path)
+    db.init()
+    metrics = db.recommendations.cohort_metrics(cohort_id)
+    if metrics is None:
+        raise HTTPException(status_code=404, detail="Curation cohort not found")
+    return metrics
 
 
 @app.get("/api/v1/metadata/selectors")
@@ -470,7 +484,7 @@ async def create_entity(request: EntityCreateRequest):
     db = Database(config.database.path)
     db.init()
     try:
-        return db.entities.create(request.name.strip(), request.roles)
+        return db.entities.create(request.name.strip(), list(request.roles))
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
@@ -538,7 +552,7 @@ async def read_config():
 async def update_config(payload: dict[str, Any]):
     config_path = Path(os.environ.get("CRATE_DIGGER_CONFIG", "config.yaml"))
     # Load existing config to keep structure where possible
-    existing = {}
+    existing: dict[str, Any] = {}
     if config_path.exists():
         with config_path.open("r", encoding="utf-8") as f:
             existing = yaml.safe_load(f) or {}
@@ -622,9 +636,9 @@ async def start_dig(request: DigRequest) -> dict[str, Any]:
         observer = None
         try:
             settings = plan["settings"]
-            overrides = {**settings}
+            overrides = {**settings, "taste_profile": plan["profile"]}
             config = build_effective_config(overrides=overrides)
-            pipeline = _pipeline(config, dry_run=False)
+            pipeline = _pipeline(config, dry_run=False, with_curator=True)
             observer = AsyncQueueObserver(dig_manager, loop)
             runner = WorkflowRunner(pipeline, observer)
 
@@ -717,6 +731,20 @@ async def get_status():
     return db.status()
 
 
+@app.get("/api/v1/runs/{run_id}/events")
+async def get_run_events(run_id: int) -> dict[str, Any]:
+    config = build_effective_config()
+    db = Database(config.database.path)
+    db.init()
+    run_record = db.observability.run_record(run_id)
+    if run_record is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return {
+        "run": run_record,
+        "events": db.observability.run_events(run_id),
+    }
+
+
 def _validated_taste_profile(profile: TasteProfileRequest) -> dict[str, int]:
     values = profile.model_dump()
     from crate_digger.taste import nearest_taste_stop
@@ -769,8 +797,8 @@ async def get_discovery_plan(plan_id: int):
 async def preview_taste_profile(profile: TasteProfileRequest):
     values = _validated_taste_profile(profile)
     config = build_effective_config()
-    plan = _pipeline(config).create_discovery_plan(10, 5, 1, values)
-    sources = plan["sources"]
+    plan = _pipeline(config).preview_discovery_plan(10, 5, 1, values)
+    sources = cast(list[dict[str, Any]], plan["sources"])
     return {
         **plan,
         "selectors": [source for source in sources if source["role"] == "selector"][:12],

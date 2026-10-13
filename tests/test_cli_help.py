@@ -65,3 +65,17 @@ def test_lookup_tidal_help_explains_scope_and_debug_output() -> None:
     assert "--limit" in output
     assert "Show per-track lookup progress" in output
     assert "crate-digger lookup-tidal --dry-run --debug" in output
+
+
+def test_recommendation_commands_and_context_selectors_are_exposed() -> None:
+    root = _normalise(runner.invoke(app, ["--help"]).output)
+    context = _normalise(runner.invoke(app, ["context-preview", "--help"]).output)
+    replay = _normalise(runner.invoke(app, ["recommendation-replay", "--help"]).output)
+
+    assert "recommendation-report" in root
+    assert "recommendation-replay" in root
+    assert "shadow-report" in root
+    assert "run-log" in root
+    assert "--run-id" in context
+    assert "--cohort-id" in context
+    assert "--latest" in replay

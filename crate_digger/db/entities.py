@@ -1,7 +1,7 @@
 import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from crate_digger.db.base import BaseRepository
 from crate_digger.normalise import clean_token
@@ -274,10 +274,10 @@ class EntitiesRepository(BaseRepository):
                     details = provenance.setdefault(
                         int(item["entity_id"]), {"evidence_count": 0, "sources": []}
                     )
-                    details["evidence_count"] = int(details["evidence_count"]) + int(
-                        item["evidence_count"]
+                    details["evidence_count"] = int(str(details["evidence_count"])) + int(
+                        str(item["evidence_count"])
                     )
-                    details["sources"].append(
+                    cast(list[dict[str, object]], details["sources"]).append(
                         {
                             "parser_method": item["parser_method"],
                             "parser_version": item["parser_version"],
@@ -329,11 +329,13 @@ class EntitiesRepository(BaseRepository):
         }
 
     def list(self, role: str, query: str = "", limit: int = 100) -> list[dict[str, object]]:
-        entities = self.page(role, query=query, limit=limit)["entities"]
-        for entity in entities:  # type: ignore[union-attr]
+        entities = cast(
+            list[dict[str, object]], self.page(role, query=query, limit=limit)["entities"]
+        )
+        for entity in entities:
             if entity["preference"] == "default":
                 entity["preference"] = None
-        return entities  # type: ignore[return-value]
+        return entities
 
     def set_preference(self, entity_id: int, role: str, preference: str) -> None:
         if role not in {"producer", "selector"}:

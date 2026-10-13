@@ -2,6 +2,7 @@ from crate_digger.config import AppConfig
 from crate_digger.taste import (
     AnchorCandidate,
     apply_taste_profile,
+    build_taste_intent,
     exploration_slots,
     exposure_posture,
     nearest_taste_stop,
@@ -17,9 +18,12 @@ def test_taste_profile_effects_are_bounded() -> None:
     )
 
     assert effects == {
-        "min_anchor_priority": 18.0,
         "max_tracklist_age_days": 30,
-        "exposure_posture": exposure_posture(100),
+        "exposure_preference": exposure_posture(100),
+        "source_allocation": {
+            "unfamiliar_producer_share": 0.0,
+            "exploratory_selector_share": 0.4,
+        },
     }
 
 
@@ -43,13 +47,13 @@ def test_exposure_postures_are_five_monotonic_levels() -> None:
         "selective",
         "strict",
     ]
-    assert [posture["posture_level"] for posture in postures] == list(range(5))
-    assert [posture["saturation_penalty"] for posture in postures] == [0, 0.25, 0.5, 0.75, 1]
+    assert all("instruction" in posture for posture in postures)
+    assert all("saturation_penalty" not in posture for posture in postures)
     assert [exploration_slots(10, value) for value in (0, 25, 50, 75, 100)] == [
-        5,
+        4,
         3,
         2,
-        0,
+        1,
         0,
     ]
 
@@ -88,8 +92,23 @@ def test_apply_taste_profile_changes_next_dig_configuration() -> None:
 
     apply_taste_profile(config)
 
-    assert config.tracklists_1001.min_anchor_priority == 18.0
+    assert config.tracklists_1001.min_anchor_priority == 8.5
     assert config.tracklists_1001.max_tracklist_age_days == 30
+
+
+def test_taste_intent_is_canonical_and_versioned() -> None:
+    profile = {"familiarity": 75, "selector_trust": 25, "exposure": 75, "freshness": 0}
+
+    first = build_taste_intent(profile, policy_version="cohort_ranker_v1")
+    second = build_taste_intent(
+        dict(reversed(list(profile.items()))), policy_version="cohort_ranker_v1"
+    )
+
+    assert first.schema_version == "taste-intent-v2"
+    assert first.canonical_json() == second.canonical_json()
+    assert first.canonical_hash == second.canonical_hash
+    assert first.freshness["max_tracklist_age_days"] == 30
+    assert "saturation_penalty" not in first.exposure_preference
 
 
 def test_selector_trust_reserves_exploration_without_reversing_proven_order() -> None:
@@ -122,10 +141,7 @@ def test_exploration_candidates_use_recent_discovery_then_canonical_name() -> No
 
     plan = plan_anchors(candidates, familiarity=50, selector_trust=0, limit=4)
 
-    assert [anchor.candidate.canonical_name for anchor in plan] == [
-        "a-newer",
-        "z-newer",
-    ]
+    assert [anchor.candidate.canonical_name for anchor in plan] == ["a-newer", "z-newer"]
 
 
 def test_selector_plan_replaces_proven_slots_with_exploration_at_low_trust() -> None:
@@ -139,3 +155,71 @@ def test_selector_plan_replaces_proven_slots_with_exploration_at_low_trust() -> 
 
     assert [anchor.candidate.name for anchor in plan] == ["Proven High", "Unknown"]
     assert [anchor.kind for anchor in plan] == ["proven", "exploration"]
+
+
+def test_less_is_never_selected_automatically() -> None:
+    plan = plan_anchors(
+        [
+            AnchorCandidate(
+                "Less Producer",
+                "less-producer",
+                "producer",
+                100,
+                True,
+                preference="less",
+            ),
+            AnchorCandidate("Default Producer", "default-producer", "producer", 50, True),
+        ],
+        familiarity=100,
+        selector_trust=100,
+        limit=2,
+    )
+
+    assert [anchor.candidate.name for anchor in plan] == ["Default Producer"]
+
+
+def test_familiarity_and_selector_trust_change_source_mix() -> None:
+    candidates = (
+        [
+            AnchorCandidate(
+                f"Collection {index}",
+                f"collection-{index}",
+                "producer",
+                80 - index,
+                True,
+                collection_backed=True,
+            )
+            for index in range(5)
+        ]
+        + [
+            AnchorCandidate(
+                f"Unfamiliar {index}",
+                f"unfamiliar-{index}",
+                "producer",
+                30 - index,
+                True,
+                collection_backed=False,
+                unfamiliar_eligible=True,
+            )
+            for index in range(5)
+        ]
+        + [
+            AnchorCandidate(
+                f"Selector {index}",
+                f"selector-{index}",
+                "selector",
+                10 - index,
+                True,
+                is_uncalibrated=True,
+                collection_backed=False,
+            )
+            for index in range(5)
+        ]
+    )
+
+    exploratory = plan_anchors(candidates, familiarity=0, selector_trust=0, limit=10)
+    conservative = plan_anchors(candidates, familiarity=100, selector_trust=100, limit=10)
+
+    assert sum(anchor.candidate.unfamiliar_eligible for anchor in exploratory) == 4
+    assert sum(anchor.candidate.entity_type == "selector" for anchor in exploratory) == 4
+    assert all(anchor.kind == "proven" for anchor in conservative)

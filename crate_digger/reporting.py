@@ -44,7 +44,7 @@ def investigation_row(
             pass
 
     sets = int(signal["set_count"])  # type: ignore
-    selectors = signal["selectors"]
+    selectors = str(signal["selectors_summary"])
     reason = _row_value(row, "reason") or ""
     why = investigation_why(
         base_score,
@@ -53,6 +53,41 @@ def investigation_row(
         str(signal["matched_remixers_summary"]),
         reason,  # type: ignore
     )
+    scorecard = json.loads(_row_value(row, "scorecard_json") or "{}")
+    recommendation = scorecard.get("recommendation")
+    if recommendation and recommendation.get("policy_version") == ("evidence_grounded_scorer_v1"):
+        recommendation = {
+            **recommendation,
+            "evidence": [
+                {"evidence_id": evidence_id, **value}
+                if isinstance(value, dict)
+                else {"evidence_id": evidence_id, "value": value}
+                for evidence_id, value in scorecard.get("evidence_registry", {}).items()
+                if evidence_id in recommendation.get("evidence_ids", [])
+            ],
+        }
+    elif recommendation:
+        recommendation = {
+            **recommendation,
+            "components": {
+                name: scorecard.get(name)
+                for name in (
+                    "collection_fit",
+                    "selector_fit",
+                    "circulation_quality",
+                    "feedback_fit",
+                    "uncertainty",
+                )
+                if scorecard.get(name) is not None
+            },
+            "penalties": scorecard.get("penalty_breakdown", {}),
+            "evidence": [
+                {"evidence_id": evidence_id, **value}
+                if isinstance(value, dict)
+                else {"evidence_id": evidence_id, "value": value}
+                for evidence_id, value in scorecard.get("evidence_registry", {}).items()
+            ],
+        }
     output = {
         "rank": 0,
         "candidate_id": row["id"],
@@ -67,9 +102,12 @@ def investigation_row(
         "selectors": selectors,
         "album_art_url": _row_value(row, "album_art_url"),
         "tidal_track_id": _row_value(row, "tidal_track_id"),
+        "soundcloud_track_id": _row_value(row, "soundcloud_track_id"),
+        "soundcloud_account": _row_value(row, "soundcloud_account"),
         "tracklists": signal["tracklists"],
         "genre": _row_value(row, "genre"),
-        "scorecard": json.loads(_row_value(row, "scorecard_json") or "{}"),
+        "scorecard": scorecard,
+        "recommendation": recommendation,
         "ordering_rationale": _row_value(row, "ordering_rationale") or "",
         "material_deviations": json.loads(_row_value(row, "material_deviations_json") or "[]"),
         "model_diagnostics": {

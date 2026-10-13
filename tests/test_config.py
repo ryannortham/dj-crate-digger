@@ -55,15 +55,75 @@ def test_pipeline_does_not_reload_effective_config(monkeypatch) -> None:
     assert pipeline.config is config
 
 
-def test_google_provider_uses_low_effort_gemini_35_flash() -> None:
+def test_google_provider_uses_low_effort_gemini_36_flash() -> None:
     app_config = AppConfig()
     config = app_config.google_ai
 
-    assert config.model == "gemini-3.5-flash"
+    assert config.model == "gemini-3.6-flash"
     assert config.reasoning_effort == "low"
     assert config.max_output_tokens == 32768
     assert app_config.curation.provider == "google_ai"
-    assert app_config.curation.max_candidates_per_run == 50
+    assert app_config.curation.provider_batch_size == 50
+    assert app_config.curation.max_candidates_per_run is None
+
+
+def test_read_only_pipeline_does_not_require_provider_credentials(monkeypatch) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    config = AppConfig()
+
+    pipeline = _pipeline(config)
+
+    assert pipeline.curator is None
+
+
+def test_curation_provider_is_required_only_when_curation_is_requested(
+    monkeypatch,
+) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    config = AppConfig()
+
+    with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
+        _pipeline(config, with_curator=True)
+
+
+def test_legacy_policy_names_parse_to_semantic_names() -> None:
+    with pytest.warns(DeprecationWarning) as warnings:
+        config = AppConfig.model_validate(
+            {
+                "curation": {
+                    "policy": "llm_final_v1",
+                    "shadow_policy": "alignment_v2",
+                }
+            }
+        )
+
+    assert len(warnings) == 2
+    assert config.curation.policy == "cohort_ranker_v1"
+    assert config.curation.shadow_policy == "evidence_grounded_scorer_v1"
+    assert "llm_final_v1" not in config.model_dump_json()
+
+
+def test_config_rejects_legacy_and_current_batch_size_together(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        """
+curation:
+  max_candidates_per_run: 20
+  provider_batch_size: 30
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValidationError, match="Use only"):
+        build_effective_config(config_path)
+
+
+def test_legacy_batch_size_is_accepted_with_deprecation_warning() -> None:
+    with pytest.warns(DeprecationWarning, match="provider_batch_size"):
+        config = AppConfig.model_validate({"curation": {"max_candidates_per_run": 17}})
+
+    assert config.curation.provider_batch_size == 17
+    assert config.curation.max_candidates_per_run is None
 
 
 def test_discogs_token_is_read_from_environment(monkeypatch, tmp_path: Path) -> None:

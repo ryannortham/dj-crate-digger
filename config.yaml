@@ -30,7 +30,7 @@ bifrost:
   api_key_env: BIFROST_API_KEY
 google_ai:
   base_url: https://generativelanguage.googleapis.com/v1beta/openai/
-  model: gemini-3.5-flash
+  model: gemini-3.6-flash
   api_key_env: GEMINI_API_KEY
   reasoning_effort: low
   max_output_tokens: 32768
@@ -43,9 +43,12 @@ tracklists_1001:
   skip_undated_tracklists: false
   skip_known_tracklists: true
   respect_anchor_cooldown: true
-  anchor_cooldown_productive_hours: 12
-  anchor_cooldown_empty_hours: 72
+  anchor_cooldown_productive_hours: 168
+  anchor_cooldown_empty_hours: 336
   anchor_cooldown_error_hours: 24
+  completed_plan_rotation_window: 3
+  max_source_appearances_in_window: 1
+  favorite_max_source_appearances_in_window: 2
   delay_between_artists_seconds: 3
   delay_between_tracklists_seconds: 2
   page_timeout_seconds: 45
@@ -60,10 +63,33 @@ playwright:
   slow_mo_ms: 0
 curation:
   provider: google_ai
-  max_candidates_per_run: 50
+  policy: cohort_ranker_v1
+  shadow_policy: evidence_grounded_scorer_v1
+  recommendation_score_cutoff: 65
+  queue_capacity: 50
+  provider_batch_size: 50
+  selector_recommendations:
+    max_per_source_set: 3
+    max_per_selector: 4
+  alignment:
+    weights:
+      collection_fit: 0.4
+      selector_fit: 0.3
+      circulation_quality: 0.2
+      feedback_fit: 0.1
+    lanes:
+      collection_aligned: 0.55
+      trusted_selector: 0.25
+      adjacent_exploration: 0.15
+      wildcard_exploration: 0.05
+    minimum_exploration_share: 0.1
+    diversity_top_n: 20
+    max_primary_producer: 2
+    max_selector: 4
+    max_source_set: 3
+    max_canonical_work: 1
   fuzzy_threshold: 92
   use_run_context: true
-  continue_on_error: true
   context_top_trends: 30
   context_top_selectors: 25
   context_top_artists: 50

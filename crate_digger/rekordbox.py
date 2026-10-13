@@ -52,7 +52,7 @@ def _as_int(value: object) -> int | None:
     if value in (None, ""):
         return None
     try:
-        return int(value)  # type: ignore[arg-type]
+        return int(str(value))
     except (TypeError, ValueError):
         return None
 
@@ -61,7 +61,7 @@ def _as_float(value: object) -> float | None:
     if value in (None, ""):
         return None
     try:
-        return float(value)  # type: ignore[arg-type]
+        return float(str(value))
     except (TypeError, ValueError):
         return None
 
@@ -92,7 +92,7 @@ def _int_attr(element: ElementTree.Element, name: str) -> int | None:
     if value in (None, ""):
         return None
     try:
-        return int(value)
+        return int(str(value))
     except ValueError:
         return None
 
@@ -102,7 +102,7 @@ def _float_attr(element: ElementTree.Element, name: str) -> float | None:
     if value in (None, ""):
         return None
     try:
-        return float(value)
+        return float(str(value))
     except ValueError:
         return None
 

@@ -49,6 +49,49 @@ def test_parse_tracklist_cleans_bracketed_whitespace() -> None:
     assert discoveries[0].title == "Title (Remix)"
 
 
+def test_parse_tracklist_extracts_soundcloud_media_reference() -> None:
+    html = """
+    <div class="tlpItem">
+      <span class="trackValue">Artist - Track</span>
+      <button title="SoundCloud" class="media"
+        onclick="new MediaViewer(this, null, {idObject: 5, idItem: 941368, idSource: '10', viewSource: 1})">
+      </button>
+    </div>
+    """
+
+    discovery = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")[0]
+
+    assert discovery.media_references == {"soundcloud": "941368"}
+
+
+def test_parse_tracklist_finds_media_viewer_in_changed_attribute_order() -> None:
+    html = """
+    <div class="tlpItem">
+      <span class="trackValue">Artist - Track</span>
+      <i aria-label="play"
+        data-action="MediaViewer(this,null,{idObject:5,idItem:12345,idSource:'10'})"
+        class="soundcloud"></i>
+    </div>
+    """
+
+    discovery = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")[0]
+
+    assert discovery.media_references["soundcloud"] == "12345"
+
+
+def test_parse_tracklist_ignores_absent_or_malformed_media_viewer() -> None:
+    html = """
+    <div class="tlpItem"><span class="trackValue">A - One</span></div>
+    <div class="tlpItem">
+      <span class="trackValue">B - Two</span><i onclick="MediaViewer(nope)"></i>
+    </div>
+    """
+
+    discoveries = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")
+
+    assert [discovery.media_references for discovery in discoveries] == [{}, {}]
+
+
 def test_detects_cloudflare_turnstile_block() -> None:
     html = '<iframe src="https://challenges.cloudflare.com/turnstile/v0/api.js"></iframe>'
 
@@ -125,6 +168,20 @@ def test_known_tracklist_policy_is_configurable() -> None:
     )
 
     assert not extractor._skip_known_tracklist(known_url)
+
+
+def test_successfully_loaded_url_is_known_immediately_for_later_searches() -> None:
+    extractor = OneThousandOneTracklistsExtractor(
+        Tracklists1001Config(skip_known_tracklists=True),
+        [],
+    )
+    loaded = "https://www.1001tracklists.com/tracklist/abc/example.html?first=1"
+
+    extractor._remember_loaded_tracklist(loaded)
+
+    assert extractor._skip_known_tracklist(
+        "https://www.1001tracklists.com/tracklist/abc/example.html#different-selector"
+    )
 
 
 def test_tracklist_url_normalisation_strips_query_fragment_and_slash() -> None:

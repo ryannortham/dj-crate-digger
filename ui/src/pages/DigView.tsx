@@ -25,7 +25,12 @@ type DigEvent = {
   old?: number;
   undated?: number;
   message?: string;
-  summary?: { extracted?: number };
+  summary?: {
+    extracted?: number;
+    status?: string;
+    curation_status?: string;
+    warnings?: Array<{ code?: string; message?: string }>;
+  };
   decision?: { approved?: boolean };
 };
 
@@ -267,11 +272,21 @@ export function DigView() {
                             </span>
                         )}
                         {e.type === "curation_progress" && (
-                            <span className={e.decision?.approved ? "text-green-300" : "text-amber-400"}>
-                                {e.decision?.approved ? "✓" : "→"} {e.candidate}
+                            <span className={e.prefix === "failed" ? "text-red-400 font-bold" : e.prefix === "retry" || e.prefix === "shadow-failed" ? "text-amber-300" : e.decision?.approved ? "text-green-300" : "text-amber-400"}>
+                                {e.prefix === "failed" ? "✗" : e.decision?.approved ? "✓" : "→"} {e.candidate}
                             </span>
                         )}
-                        {e.type === "complete" && <span className="text-yellow-400 font-bold">\nDIG COMPLETE! Extracted: {e.summary?.extracted}</span>}
+                        {e.type === "complete" && e.summary?.status === "completed_with_warnings" && (
+                            <div className="text-amber-300 font-bold">
+                                <div>\nDIG FINISHED WITH WARNINGS — no fallback scores were published.</div>
+                                {e.summary.warnings?.map((warning, warningIndex) => (
+                                    <div key={warningIndex} className="font-normal mt-1">
+                                        {warning.message ?? warning.code}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        {e.type === "complete" && e.summary?.status !== "completed_with_warnings" && <span className="text-yellow-400 font-bold">\nDIG COMPLETE! Extracted: {e.summary?.extracted}</span>}
                         {e.type === "error" && <span className="text-red-500 font-bold">ERROR: {e.message}</span>}
                     </div>
                 ))}

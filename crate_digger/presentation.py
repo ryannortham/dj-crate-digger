@@ -159,7 +159,7 @@ def emit_cards(
                 title_align="left",
                 expand=True,
                 box=box.ROUNDED,
-                border_style=_panel_style(row),
+                border_style=_panel_style(row) or "white",
             )
         )
 

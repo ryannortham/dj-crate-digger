@@ -5,8 +5,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from crate_digger import api
+from crate_digger.config import build_effective_config
+from crate_digger.curation.bifrost import EvidenceScoreOutput
 from crate_digger.db import Database
 from crate_digger.models import CurationDecision, Discovery
+from crate_digger.pipeline import Pipeline
 
 
 @pytest.fixture
@@ -129,6 +132,13 @@ def test_queue_api_returns_structured_scorecard_and_cohort_diagnostics(
             material_deviations=["Ranked above a higher-circulation track."],
         ),
     )
+    db.soundcloud.save_match(
+        int(candidate["id"]),
+        "1720290579",
+        "expertsonly",
+        344,
+        "https://www.1001tracklists.com/tracklist/queue.html",
+    )
 
     response = client.get("/api/v1/queue")
 
@@ -145,3 +155,101 @@ def test_queue_api_returns_structured_scorecard_and_cohort_diagnostics(
         "prompt_version": "phase8-prompt",
         "fallback": False,
     }
+    assert track["soundcloud_track_id"] == "1720290579"
+    assert track["soundcloud_account"] == "expertsonly"
+
+
+def test_evidence_queue_api_marks_exposure_and_returns_metrics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database_path = tmp_path / "evidence-api.sqlite"
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        f"""
+database:
+  path: {database_path}
+curation:
+  policy: evidence_grounded_scorer_v1
+  queue_capacity: 1
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CRATE_DIGGER_CONFIG", str(config_path))
+    config = build_effective_config(config_path)
+    db = Database(database_path)
+    db.init()
+    db.candidates.upsert_discovery(
+        Discovery(
+            artist="API Alignment Artist",
+            title="API Alignment Track",
+            source="fixture",
+            source_url="https://example.test/api-alignment",
+        )
+    )
+
+    class Scorer:
+        model_id = "fixture-gemini"
+
+        def evaluate_scores(self, packets):  # type: ignore[no-untyped-def]
+            packet = packets[0]
+            candidate_id = int(packet["candidate_id"])
+            return {
+                candidate_id: EvidenceScoreOutput(
+                    candidate_id=candidate_id,
+                    score=78,
+                    evidence_ids=[f"candidate:{candidate_id}"],
+                    reason="Candidate identity evidence supports review.",
+                    musical_judgment="Model judgment: useful DJ material.",
+                )
+            }
+
+    Pipeline(config).curate(curator=Scorer())
+
+    with TestClient(api.app) as client:
+        response = client.get("/api/v1/queue")
+        with db.connect() as conn:
+            cohort_id = conn.execute(
+                "SELECT id FROM curation_cohorts ORDER BY id DESC LIMIT 1"
+            ).fetchone()["id"]
+        metrics = client.get(f"/api/v1/curation/cohorts/{cohort_id}/metrics")
+
+    assert response.status_code == 200
+    recommendation = response.json()["tracks"][0]["recommendation"]
+    assert recommendation["policy_version"] == "evidence_grounded_scorer_v1"
+    assert recommendation["score"] == 78
+    assert recommendation["recommendation_score_cutoff"] == 65
+    assert recommendation["rank"] == 1
+    assert "lane" not in recommendation
+    assert "baseline_score" not in recommendation
+    assert "modifier" not in recommendation
+    assert isinstance(recommendation["evidence"], list)
+    assert metrics.status_code == 200
+    assert metrics.json()["selected"] == 1
+    with db.connect() as conn:
+        displayed = conn.execute("SELECT displayed_at FROM recommendation_exposures").fetchone()[
+            "displayed_at"
+        ]
+    assert displayed is not None
+
+
+def test_run_events_api_returns_durable_log(phase8_client) -> None:  # type: ignore[no-untyped-def]
+    client, db = phase8_client
+    run_id = db.candidates.start_dig_run()
+    db.observability.record_run_event(
+        run_id=run_id,
+        plan_id=None,
+        event_type="curation_progress",
+        severity="error",
+        payload={"status": "failed", "message": "fixture outage"},
+    )
+    db.candidates.finish_dig_run(
+        run_id,
+        "completed_with_warnings",
+        "fixture outage",
+    )
+
+    response = client.get(f"/api/v1/runs/{run_id}/events")
+
+    assert response.status_code == 200
+    assert response.json()["run"]["status"] == "completed_with_warnings"
+    assert response.json()["events"][0]["payload"]["message"] == "fixture outage"

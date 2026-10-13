@@ -50,7 +50,10 @@ class Discovery(BaseModel):
     source: str
     source_url: str
     context: dict[str, Any] = Field(default_factory=dict)
+    media_references: dict[str, str] = Field(default_factory=dict)
     release_date: str | None = None
+    bpm: float | None = Field(default=None, gt=0)
+    key: str | None = None
     discovered_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     parser_method: str = "discovery-input"
     parser_version: str = "1"
@@ -150,10 +153,9 @@ class CandidateCirculation(BaseModel):
 
 class CandidateExposure(BaseModel):
     version: str
-    profile_value: int
+    value: int
     posture: Literal["permissive", "open", "balanced", "selective", "strict"]
-    posture_level: int = Field(ge=0, le=4)
-    saturation_penalty: float = Field(ge=0.0, le=1.0)
+    instruction: str
     circulation_band: Literal["emerging", "supported", "current", "saturated"]
 
 
@@ -182,6 +184,72 @@ class CandidateScorecard(BaseModel):
     taste_profile: dict[str, int]
 
 
+type RecommendationLane = Literal[
+    "collection_aligned",
+    "trusted_selector",
+    "adjacent_exploration",
+    "wildcard_exploration",
+]
+
+
+class AlignmentComponent(BaseModel):
+    """One independently inspectable alignment-policy component."""
+
+    score: float = Field(ge=0.0, le=100.0)
+    availability: EvidenceAvailability
+    evidence_ids: list[str] = Field(default_factory=list)
+    explanation: str
+
+
+class CandidateAlignmentScorecardV2(BaseModel):
+    """Complete deterministic feature and score snapshot for alignment v2."""
+
+    schema_version: Literal["candidate-alignment-scorecard-v2"] = "candidate-alignment-scorecard-v2"
+    policy_version: Literal["alignment-baseline-v1"] = "alignment-baseline-v1"
+    collection_fit: AlignmentComponent
+    selector_fit: AlignmentComponent
+    circulation_quality: AlignmentComponent
+    feedback_fit: AlignmentComponent
+    uncertainty: AlignmentComponent
+    penalties: AlignmentComponent
+    penalty_breakdown: dict[str, float] = Field(default_factory=dict)
+    exploitation_score: float = Field(ge=0.0, le=100.0)
+    confidence: float = Field(ge=0.0, le=100.0)
+    lane_eligibility: list[RecommendationLane] = Field(default_factory=list)
+    evidence_registry: dict[str, Any] = Field(default_factory=dict)
+    metadata_similarity: float | None = Field(default=None, ge=0.0, le=100.0)
+
+
+class LLMModifierOutput(BaseModel):
+    candidate_id: int
+    modifier: int = Field(ge=-10, le=10)
+    evidence_ids: list[str] = Field(default_factory=list)
+    reason: str
+    tags: list[str] = Field(default_factory=list)
+    risk_flags: list[str] = Field(default_factory=list)
+
+
+class RecommendationDecision(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    candidate_id: int
+    policy_version: Literal["alignment_v2"] = "alignment_v2"
+    lane: RecommendationLane
+    baseline_score: float = Field(ge=0.0, le=100.0)
+    modifier: int = Field(ge=-10, le=10)
+    final_score: float = Field(ge=0.0, le=100.0)
+    final_rank: int = Field(ge=1)
+    confidence: float = Field(ge=0.0, le=100.0)
+    selection_probability: float = Field(ge=0.0, le=1.0)
+    diversity_adjustments: list[str] = Field(default_factory=list)
+    relaxations: list[str] = Field(default_factory=list)
+    deterministic_explanation: str
+    llm_explanation: str = ""
+    evidence_ids: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    risk_flags: list[str] = Field(default_factory=list)
+
+
 class CurationDecision(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -196,6 +264,8 @@ class CurationDecision(BaseModel):
     rank: int | None = Field(default=None, ge=1)
     ordering_rationale: str = ""
     material_deviations: list[str] = Field(default_factory=list)
+    evidence_ids: list[str] = Field(default_factory=list)
+    musical_judgment: str = ""
     fallback: bool = False
 
 
