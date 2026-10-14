@@ -6,7 +6,6 @@ import hashlib
 import json
 import threading
 import time
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -16,6 +15,7 @@ import httpx
 from crate_digger.config import DecisionsConfig
 from crate_digger.db import Database
 from crate_digger.db.judgements import MISSING
+from crate_digger.progress import Progress
 
 FIVE_LEVELS = (
     ("Clear mismatch", "The evidence points away from it."),
@@ -150,7 +150,7 @@ class Judge:
     offline: bool = False
     persist: bool = True
     workers: int = 8
-    progress: Callable[[str, dict[str, Any]], None] | None = None
+    progress: Progress | None = None
     tokens: int = 0
     requests: int = 0
     errors: list[str] = field(default_factory=list)

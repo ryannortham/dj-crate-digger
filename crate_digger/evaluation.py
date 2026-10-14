@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
-
 from crate_digger.corpus import CODE_FEATURES
 from crate_digger.db import Database
 from crate_digger.decisions import Judge
 from crate_digger.learn import auc, fit_logistic
+from crate_digger.progress import Progress
 from crate_digger.ranking import Ranker, fit_feature
 
 CODE_SIGNALS = (*CODE_FEATURES, "producer_pref", "dj_pref")
@@ -31,7 +29,7 @@ def _loo_predictions(
 def evaluate(
     db: Database,
     judge: Judge | None = None,
-    progress: Callable[[str, dict[str, Any]], None] | None = None,
+    progress: Progress | None = None,
 ) -> dict:
     """Per-signal AUC and leave-one-out model AUC, with and without dismissed tracks."""
     ranker = Ranker(db)

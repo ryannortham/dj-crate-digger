@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
-
 from conftest import own
 
 from crate_digger import sets
-from crate_digger.config import AppConfig, Tracklists1001Config
+from crate_digger.config import AppConfig
 from crate_digger.db import Database
 from crate_digger.db.sets import ScrapedSet, SetTrack
-from crate_digger.extractors import tracklists_1001
-from crate_digger.extractors.tracklists_1001 import OneThousandOneTracklistsExtractor
 from crate_digger.sets import SearchResult, parse_pasted_tracklist
 
 
@@ -93,46 +89,3 @@ def test_pasted_tracklist_import(db: Database) -> None:
     again = sets.add(db, text=text, title="Me @ Home")
 
     assert result["tracks"] == 2 and result["set_id"] == again["set_id"]
-
-
-def test_challenge_page_ends_extraction_as_blocked_without_waiting(monkeypatch) -> None:
-    class Page:
-        url = "https://www.1001tracklists.com/"
-
-        def goto(self, *args, **kwargs) -> None: ...
-        def is_closed(self) -> bool:
-            return False
-
-        def content(self) -> str:
-            return '<iframe src="https://challenges.cloudflare.com/turnstile"></iframe>'
-
-        def title(self) -> str:
-            return "Just a moment..."
-
-        def set_default_timeout(self, timeout) -> None: ...
-
-    class Browser:
-        def new_page(self) -> Page:
-            return Page()
-
-        def close(self) -> None: ...
-
-    @contextmanager
-    def fake_playwright():
-        yield None
-
-    def no_input(*args):
-        raise AssertionError("must not wait for input")
-
-    monkeypatch.setattr(tracklists_1001, "sync_playwright", fake_playwright)
-    monkeypatch.setattr(tracklists_1001.Stealth, "apply_stealth_sync", lambda self, page: None)
-    monkeypatch.setattr(
-        OneThousandOneTracklistsExtractor, "_launch_browser", lambda self, pw: Browser()
-    )
-    monkeypatch.setattr("builtins.input", no_input)
-    config = Tracklists1001Config(save_debug_artifacts=False, delay_between_artists_seconds=0)
-
-    result = OneThousandOneTracklistsExtractor(config, ["Anchor"]).extract_with_stats()
-
-    assert result.stats.blocked and result.stats.aborted
-    assert [check["outcome"] for check in result.stats.artist_checks] == ["blocked"]

@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from crate_digger.config import AppConfig
 from crate_digger.db import Database
 from crate_digger.db.sets import ScrapedSet, SetTrack
+from crate_digger.progress import Progress
 from crate_digger.search_plan import plan_searches
 from crate_digger.timeutil import parse
 
-Progress = Callable[[str, dict[str, object]], None]
+if TYPE_CHECKING:
+    from crate_digger.tracklists_1001 import Discovery
+
 LINE_PREFIX_RE = re.compile(r"^\s*(?:\[?\d{1,2}(?::\d{2}){1,2}\]?|\d{1,3}[.)]|[-*•])\s*")
 
 
@@ -51,15 +53,15 @@ class TracklistsSource:
     def search(
         self, names: list[str], known_urls: set[str], progress: Progress | None = None
     ) -> SearchResult:
-        from crate_digger.extractors.tracklists_1001 import OneThousandOneTracklistsExtractor
+        from crate_digger.tracklists_1001 import OneThousandOneTracklistsExtractor
 
         extractor = OneThousandOneTracklistsExtractor(
             self.config, names, self.playwright, known_source_urls=known_urls
         )
-        result = extractor.extract_with_stats(progress)
+        result = extractor.search(progress)
         return SearchResult(
             sets=_group_discoveries(result.discoveries, self.name),
-            checks=result.stats.artist_checks or [],
+            checks=result.stats.artist_checks,
             blocked=result.stats.blocked,
             reason=result.stats.abort_reason,
         )
@@ -68,7 +70,7 @@ class TracklistsSource:
         from playwright.sync_api import sync_playwright
         from playwright_stealth import Stealth
 
-        from crate_digger.extractors.tracklists_1001 import OneThousandOneTracklistsExtractor
+        from crate_digger.tracklists_1001 import OneThousandOneTracklistsExtractor
 
         extractor = OneThousandOneTracklistsExtractor(self.config, [], self.playwright)
         with sync_playwright() as playwright:
@@ -89,7 +91,7 @@ class TracklistsSource:
         return sets[0]
 
 
-def _group_discoveries(discoveries: list, source: str) -> list[ScrapedSet]:
+def _group_discoveries(discoveries: list[Discovery], source: str) -> list[ScrapedSet]:
     sets: dict[str, ScrapedSet] = {}
     for discovery in discoveries:
         context = discovery.context

@@ -12,14 +12,13 @@ from rapidfuzz import fuzz
 
 from crate_digger.config import TidalConfig
 from crate_digger.db import Database
-from crate_digger.normalise import canonical_key
+from crate_digger.normalise import canonical_key, extract_title_credits
+from crate_digger.progress import Progress
 from crate_digger.timeutil import parse
-from crate_digger.track_utils import extract_title_credits
 
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="tidalapi.*")
 
 REMIX_KINDS = {"remix", "edit", "rework", "flip", "refix"}
-Progress = Callable[[str, dict[str, Any]], None]
 
 
 def search_queries(artist: str, title: str) -> list[str]:

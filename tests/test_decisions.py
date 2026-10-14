@@ -101,3 +101,15 @@ def test_rate_limits_are_retried(db: Database) -> None:
 
     assert values == {"fit": 1.0}
     assert len(api.requests) == 3
+
+
+def test_decisions_switch_on_when_a_key_is_configured(db: Database, monkeypatch) -> None:
+    assert Ranker(db, judge(db, FakeApi())).judge is not None
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "decisions_enabled", False)
+    assert Ranker(db, judge(db, FakeApi())).judge is None
+
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "decisions_enabled", None)
+    monkeypatch.delenv("CRATE_DIGGER_TEST_KEY")
+    assert Ranker(db, judge(db, FakeApi())).judge is None

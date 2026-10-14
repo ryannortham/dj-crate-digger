@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from crate_digger import collection
-from crate_digger.collection import select_rekordbox_source, sync_collection
+from crate_digger.collection import select_rekordbox_source
 from crate_digger.config import AppConfig, RekordboxConfig
 from crate_digger.db import Database
 
@@ -65,8 +65,8 @@ def test_sync_maps_paths_filters_and_marks_owned(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite")
     db.migrate()
 
-    result = sync_collection(config, db)
-    again = sync_collection(config, db)
+    result = collection.sync(config, db)
+    again = collection.sync(config, db)
 
     assert result["rekordbox_tracks"] == 3 and result["owned_tracks"] == 3
     assert again == result

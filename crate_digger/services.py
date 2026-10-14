@@ -12,8 +12,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from crate_digger import sets
-from crate_digger.collection import sync_collection
+from crate_digger import collection, sets
 from crate_digger.config import AppConfig
 from crate_digger.db import Database
 from crate_digger.db.traits import Trait
@@ -209,7 +208,7 @@ class Services:
         return {"status": fetched["status"], "collection": collection, "sets": fetched}
 
     def collection_sync(self, progress: Progress | None = None) -> dict:
-        return sync_collection(self.config, self.db, progress=progress)
+        return collection.sync(self.config, self.db, progress)
 
     def sets_fetch(
         self,

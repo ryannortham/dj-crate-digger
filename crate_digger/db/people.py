@@ -69,9 +69,6 @@ class PeopleRepository:
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def pref_map(self, conn: sqlite3.Connection, role: str) -> dict[int, str]:
-        return {row["person_id"]: row["preference"] for row in self.prefs(conn, role)}
-
     def record_anchor_check(
         self, conn: sqlite3.Connection, person_id: int, outcome: str, checked_at: str | None = None
     ) -> None:

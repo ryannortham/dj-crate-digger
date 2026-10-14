@@ -31,16 +31,6 @@ class ReviewRepository:
     def clear(self, conn: sqlite3.Connection, track_id: int) -> bool:
         return conn.execute("DELETE FROM reviews WHERE track_id = ?", (track_id,)).rowcount > 0
 
-    def all(self, conn: sqlite3.Connection) -> list[dict]:
-        rows = conn.execute(
-            """
-            SELECT r.track_id, r.verdict, r.reviewed_at, t.artist, t.title
-            FROM reviews r JOIN tracks t ON t.id = r.track_id
-            ORDER BY r.reviewed_at DESC, r.track_id DESC
-            """
-        ).fetchall()
-        return [dict(row) for row in rows]
-
     def counts(self, conn: sqlite3.Connection) -> dict[str, int]:
         rows = conn.execute("SELECT verdict, COUNT(*) AS n FROM reviews GROUP BY verdict")
         return {verdict: 0 for verdict in VERDICTS} | {row["verdict"]: row["n"] for row in rows}

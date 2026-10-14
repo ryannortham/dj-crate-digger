@@ -7,9 +7,12 @@ from dataclasses import dataclass, field
 
 from crate_digger.db.people import PeopleRepository
 from crate_digger.db.tracks import TrackRepository
-from crate_digger.normalise import safe_split_artists
+from crate_digger.normalise import (
+    is_unknown_track,
+    safe_split_artists,
+    selector_from_tracklist_title,
+)
 from crate_digger.timeutil import now
-from crate_digger.track_utils import is_unknown_track, selector_from_tracklist_title
 
 DJ_SPLIT_RE = re.compile(r"\s+(?:b2b|b3b|vs\.?|x)\s+|\s*&\s*|\s*,\s*", re.I)
 TRAILING_DATE_RE = re.compile(r"\s*\d{4}-\d{2}-\d{2}\s*$")
@@ -92,7 +95,7 @@ class SetRepository:
                 )
         position = 0
         for track in scraped.tracks:
-            if is_unknown_track(track.artist, track.title):
+            if is_unknown_track(track.title):
                 continue
             position += 1
             track_id = self.tracks.upsert(conn, track.artist, track.title, plays=track.plays)

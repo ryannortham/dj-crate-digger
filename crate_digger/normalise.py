@@ -1,18 +1,21 @@
+"""Artist and title normalisation, credit parsing and set-title helpers."""
+
 from __future__ import annotations
 
 import re
 import unicodedata
 
-from rapidfuzz import fuzz
-
 ARTIST_SPLIT_RE = re.compile(
     r"\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|x|pres\.?|presents)\s+|\s*&\s*|\s*,\s*", re.I
 )
-ARTIST_PRES_RE = re.compile(r"^(.*?)\s+pres\.?\s+(.*)$", re.I)
 ARTIST_SPLIT_NO_JOINERS_RE = re.compile(r"\s*,\s*", re.I)
 BRACKET_RE = re.compile(r"[\[(]([^\])]+)[\])]")
 PUNCT_RE = re.compile(r"[^a-z0-9\s]")
 SPACE_RE = re.compile(r"\s+")
+UNKNOWN_TRACK_RE = re.compile(r"^\s*id\s*$", re.I)
+CREDIT_KINDS = r"remix|edit|bootleg|vip|dub|rework|flip|refix"
+CREDIT_RE = re.compile(rf"^(?P<artist>.+?)\s+(?P<kind>{CREDIT_KINDS})$", re.I)
+DASH_CREDIT_RE = re.compile(rf"\s*-\s*(?P<artist>.+?)\s+(?P<kind>{CREDIT_KINDS})$", re.I)
 
 THROWAWAY_TITLE_TERMS = {
     "original mix",
@@ -40,6 +43,7 @@ def set_preserved_duos(duos: list[str]) -> None:
 
 
 def safe_split_artists(text: str, regex: re.Pattern | None = None) -> list[str]:
+    """Split on artist joiners, keeping configured duos such as 'Chase & Status' whole."""
     if regex is None:
         regex = ARTIST_SPLIT_RE
 
@@ -48,43 +52,25 @@ def safe_split_artists(text: str, regex: re.Pattern | None = None) -> list[str]:
 
     text_lower = text.lower()
     placeholders: dict[str, str] = {}
-
-    # Simple replacement strategy
     current_text = text
     for i, duo in enumerate(_PRESERVED_DUOS):
         duo_lower = _PRESERVED_DUOS_LOWER[i]
-
-        # We need a case-insensitive replace that preserves original case when restoring?
-        # For simplicity, we can restore to the canonical capitalized duo from the config
-        # or we can use re.sub with a placeholder.
-
-        # Find all occurrences of the duo
         idx = 0
         while True:
             idx = text_lower.find(duo_lower, idx)
             if idx == -1:
                 break
-
-            # Make a placeholder
             placeholder = f"__DUO_{len(placeholders)}__"
-            # Get the exact original casing for this match
-            original_case = current_text[idx : idx + len(duo)]
-            placeholders[placeholder] = original_case
-
+            placeholders[placeholder] = current_text[idx : idx + len(duo)]
             current_text = current_text[:idx] + placeholder + current_text[idx + len(duo) :]
             text_lower = text_lower[:idx] + placeholder.lower() + text_lower[idx + len(duo) :]
             idx += len(placeholder)
 
-    parts = regex.split(current_text)
-
-    # Restore placeholders
     restored_parts = []
-    for part in parts:
-        restored = part
+    for part in regex.split(current_text):
         for placeholder, original in placeholders.items():
-            restored = restored.replace(placeholder, original)
-        restored_parts.append(restored)
-
+            part = part.replace(placeholder, original)
+        restored_parts.append(part)
     return restored_parts
 
 
@@ -98,14 +84,6 @@ def clean_token(value: str) -> str:
     value = value.replace("’", "'")
     value = PUNCT_RE.sub(" ", value)
     return SPACE_RE.sub(" ", value).strip()
-
-
-def split_artist_presentation(artist: str) -> tuple[str, str | None]:
-    """Split 'Artist pres. Project' into (Artist, Project). Returns (original, None) if no match."""
-    match = ARTIST_PRES_RE.match(artist.strip())
-    if match:
-        return match.group(1).strip(), match.group(2).strip()
-    return artist, None
 
 
 def normalise_artist(artist: str, split_on_joiners: bool = True) -> str:
@@ -145,5 +123,36 @@ def canonical_key(
     return canonical_artist, canonical_title, f"{canonical_artist}:{canonical_title}"
 
 
-def fuzzy_match(left: str, right: str, threshold: int = 92) -> bool:
-    return fuzz.token_set_ratio(left, right) >= threshold
+def is_unknown_track(title: str) -> bool:
+    """An unidentified track, which 1001tracklists lists as 'ID - ID' or 'Artist - ID'."""
+    return bool(UNKNOWN_TRACK_RE.match(title))
+
+
+def selector_from_tracklist_title(title: str | None) -> str | None:
+    """The DJ part of a set title such as 'DJ @ Venue' or 'DJ - Show 012'."""
+    if not title:
+        return None
+    title = title.strip()
+    for separator in (" @ ", " - "):
+        if separator in title:
+            return title.split(separator, maxsplit=1)[0].strip() or None
+    return title or None
+
+
+def extract_title_credits(title: str) -> list[tuple[str, str]]:
+    """(artist, kind) credits such as ('Odd Mob', 'remix') from a track title."""
+    credits: list[tuple[str, str]] = []
+    for match in BRACKET_RE.finditer(title):
+        credit = CREDIT_RE.match(match.group(1).strip())
+        if not credit:
+            continue
+        artist = credit.group("artist").strip()
+        if UNKNOWN_TRACK_RE.match(artist) or artist.isdigit():
+            continue
+        credits.append((artist, credit.group("kind").lower()))
+    dash_match = DASH_CREDIT_RE.search(title)
+    if dash_match and not credits:
+        artist = dash_match.group("artist").strip()
+        if not UNKNOWN_TRACK_RE.match(artist):
+            credits.append((artist, dash_match.group("kind").lower()))
+    return credits

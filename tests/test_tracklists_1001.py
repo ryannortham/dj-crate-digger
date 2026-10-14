@@ -1,10 +1,11 @@
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 from bs4 import BeautifulSoup
 
+from crate_digger import tracklists_1001
 from crate_digger.config import Tracklists1001Config
-from crate_digger.extractors.tracklists_1001 import (
-    ExtractionStats,
+from crate_digger.tracklists_1001 import (
     OneThousandOneTracklistsExtractor,
     TracklistsAbortedError,
     TracklistSearchResult,
@@ -22,6 +23,10 @@ HTML = """
   </body>
 </html>
 """
+
+
+def extractor(**config) -> OneThousandOneTracklistsExtractor:
+    return OneThousandOneTracklistsExtractor(Tracklists1001Config(**config), [])
 
 
 def test_parse_tracklist_extracts_discovery() -> None:
@@ -55,59 +60,12 @@ def test_parse_tracklist_reads_global_play_counts() -> None:
 
 def test_parse_tracklist_cleans_bracketed_whitespace() -> None:
     html = """
-    <html>
-      <body>
-        <div class="tlpItem">
-          <span class="trackValue">Artist - Title ( Remix )</span>
-        </div>
-      </body>
-    </html>
+    <div class="tlpItem">
+      <span class="trackValue">Artist - Title ( Remix )</span>
+    </div>
     """
     discoveries = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")
     assert discoveries[0].title == "Title (Remix)"
-
-
-def test_parse_tracklist_extracts_soundcloud_media_reference() -> None:
-    html = """
-    <div class="tlpItem">
-      <span class="trackValue">Artist - Track</span>
-      <button title="SoundCloud" class="media"
-        onclick="new MediaViewer(this, null, {idObject: 5, idItem: 941368, idSource: '10', viewSource: 1})">
-      </button>
-    </div>
-    """
-
-    discovery = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")[0]
-
-    assert discovery.media_references == {"soundcloud": "941368"}
-
-
-def test_parse_tracklist_finds_media_viewer_in_changed_attribute_order() -> None:
-    html = """
-    <div class="tlpItem">
-      <span class="trackValue">Artist - Track</span>
-      <i aria-label="play"
-        data-action="MediaViewer(this,null,{idObject:5,idItem:12345,idSource:'10'})"
-        class="soundcloud"></i>
-    </div>
-    """
-
-    discovery = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")[0]
-
-    assert discovery.media_references["soundcloud"] == "12345"
-
-
-def test_parse_tracklist_ignores_absent_or_malformed_media_viewer() -> None:
-    html = """
-    <div class="tlpItem"><span class="trackValue">A - One</span></div>
-    <div class="tlpItem">
-      <span class="trackValue">B - Two</span><i onclick="MediaViewer(nope)"></i>
-    </div>
-    """
-
-    discoveries = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")
-
-    assert [discovery.media_references for discovery in discoveries] == [{}, {}]
 
 
 def test_detects_cloudflare_turnstile_block() -> None:
@@ -130,9 +88,7 @@ def test_tracklist_links_parse_dates_from_urls() -> None:
     <a href="/tracklist/abc/artist-set-united-states-2026-05-31.html">Recent set</a>
     <a href="/tracklist/def/artist-set-united-states-2024-08-03.html">Old set</a>
     """
-    results = OneThousandOneTracklistsExtractor(Tracklists1001Config(), [])._tracklist_links(
-        BeautifulSoup(html, "lxml")
-    )
+    results = extractor()._tracklist_links(BeautifulSoup(html, "lxml"))
 
     assert [result.recorded_at.isoformat() for result in results] == [
         "2026-05-31",
@@ -141,63 +97,46 @@ def test_tracklist_links_parse_dates_from_urls() -> None:
 
 
 def test_old_tracklist_result_is_skipped_before_loading() -> None:
-    extractor = OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(max_tracklist_age_days=92), []
-    )
-    old_date = datetime.now(UTC).date() - timedelta(days=120)
-    recent_date = datetime.now(UTC).date() - timedelta(days=10)
+    today = datetime.now(UTC).date()
+    old = TracklistSearchResult("https://example.test/old", today - timedelta(days=120))
+    recent = TracklistSearchResult("https://example.test/recent", today - timedelta(days=10))
 
-    assert extractor._skip_tracklist_result(
-        TracklistSearchResult("https://example.test/old", old_date)
-    )
-    assert not extractor._skip_tracklist_result(
-        TracklistSearchResult("https://example.test/recent", recent_date)
-    )
+    assert extractor(max_tracklist_age_days=92)._tracklist_result_skip_reason(old) == "old"
+    assert extractor(max_tracklist_age_days=92)._tracklist_result_skip_reason(recent) is None
 
 
 def test_undated_tracklist_policy_is_configurable() -> None:
     undated = TracklistSearchResult("https://example.test/undated", None)
 
-    assert OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(skip_undated_tracklists=True), []
-    )._skip_tracklist_result(undated)
-    assert not OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(skip_undated_tracklists=False), []
-    )._skip_tracklist_result(undated)
+    skip = extractor(skip_undated_tracklists=True)._tracklist_result_skip_reason(undated)
+    keep = extractor(skip_undated_tracklists=False)._tracklist_result_skip_reason(undated)
+
+    assert skip == "undated" and keep is None
 
 
 def test_known_tracklist_is_skipped_before_loading() -> None:
     known_url = "https://www.1001tracklists.com/tracklist/abc/test-2026-05-31.html"
-    extractor = OneThousandOneTracklistsExtractor(
+    known = OneThousandOneTracklistsExtractor(
         Tracklists1001Config(skip_known_tracklists=True),
         [],
         known_source_urls={f"{known_url}?utm=ignored#anchor"},
     )
-
-    assert extractor._skip_known_tracklist(known_url)
-
-
-def test_known_tracklist_policy_is_configurable() -> None:
-    known_url = "https://www.1001tracklists.com/tracklist/abc/test-2026-05-31.html"
-    extractor = OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(skip_known_tracklists=False),
-        [],
-        known_source_urls={known_url},
+    unchecked = OneThousandOneTracklistsExtractor(
+        Tracklists1001Config(skip_known_tracklists=False), [], known_source_urls={known_url}
     )
 
-    assert not extractor._skip_known_tracklist(known_url)
+    assert known._skip_known_tracklist(known_url)
+    assert not unchecked._skip_known_tracklist(known_url)
 
 
 def test_successfully_loaded_url_is_known_immediately_for_later_searches() -> None:
-    extractor = OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(skip_known_tracklists=True),
-        [],
+    loader = extractor(skip_known_tracklists=True)
+
+    loader._remember_loaded_tracklist(
+        "https://www.1001tracklists.com/tracklist/abc/example.html?first=1"
     )
-    loaded = "https://www.1001tracklists.com/tracklist/abc/example.html?first=1"
 
-    extractor._remember_loaded_tracklist(loaded)
-
-    assert extractor._skip_known_tracklist(
+    assert loader._skip_known_tracklist(
         "https://www.1001tracklists.com/tracklist/abc/example.html#different-selector"
     )
 
@@ -209,32 +148,6 @@ def test_tracklist_url_normalisation_strips_query_fragment_and_slash() -> None:
         )
         == "https://www.1001tracklists.com/tracklist/abc/test.html"
     )
-
-
-def test_known_tracklist_does_not_count_towards_search_limit() -> None:
-    known = TracklistSearchResult(
-        "https://www.1001tracklists.com/tracklist/known/set-2026-05-30.html"
-    )
-    fresh = TracklistSearchResult(
-        "https://www.1001tracklists.com/tracklist/fresh/set-2026-05-31.html"
-    )
-    extractor = OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(max_tracklists_per_search=1),
-        [],
-        known_source_urls={known.url},
-    )
-    loaded = 0
-    selected: list[str] = []
-
-    for result in [known, fresh]:
-        if loaded >= extractor.config.max_tracklists_per_search:
-            break
-        if extractor._skip_known_tracklist(result.url):
-            continue
-        selected.append(result.url)
-        loaded += 1
-
-    assert selected == [fresh.url]
 
 
 def test_closed_browser_page_aborts_extraction_loop() -> None:
@@ -250,18 +163,50 @@ def test_closed_browser_page_aborts_extraction_loop() -> None:
         raise AssertionError("closed page did not abort extraction")
 
 
-def test_skip_reason_updates_extraction_stats() -> None:
-    stats = ExtractionStats()
+def test_empty_artist_list_returns_without_browser() -> None:
+    result = extractor().search()
 
-    OneThousandOneTracklistsExtractor._count_skip(stats, "old")
-    OneThousandOneTracklistsExtractor._count_skip(stats, "undated")
-
-    assert stats.skipped_old_sets == 1
-    assert stats.skipped_undated_sets == 1
+    assert result.discoveries == [] and result.stats.artist_checks == []
 
 
-def test_empty_anchor_list_returns_without_browser() -> None:
-    result = OneThousandOneTracklistsExtractor(Tracklists1001Config(), []).extract_with_stats()
+def test_challenge_page_ends_search_as_blocked_without_waiting(monkeypatch) -> None:
+    class Page:
+        url = "https://www.1001tracklists.com/"
 
-    assert result.discoveries == []
-    assert result.stats.searched_artists == 0
+        def goto(self, *args, **kwargs) -> None: ...
+        def is_closed(self) -> bool:
+            return False
+
+        def content(self) -> str:
+            return '<iframe src="https://challenges.cloudflare.com/turnstile"></iframe>'
+
+        def title(self) -> str:
+            return "Just a moment..."
+
+        def set_default_timeout(self, timeout) -> None: ...
+
+    class Browser:
+        def new_page(self) -> Page:
+            return Page()
+
+        def close(self) -> None: ...
+
+    @contextmanager
+    def fake_playwright():
+        yield None
+
+    def no_input(*args):
+        raise AssertionError("must not wait for input")
+
+    monkeypatch.setattr(tracklists_1001, "sync_playwright", fake_playwright)
+    monkeypatch.setattr(tracklists_1001.Stealth, "apply_stealth_sync", lambda self, page: None)
+    monkeypatch.setattr(
+        OneThousandOneTracklistsExtractor, "_launch_browser", lambda self, pw: Browser()
+    )
+    monkeypatch.setattr("builtins.input", no_input)
+    config = Tracklists1001Config(save_debug_artifacts=False, delay_between_artists_seconds=0)
+
+    result = OneThousandOneTracklistsExtractor(config, ["Anchor"]).search()
+
+    assert result.stats.blocked
+    assert [check["outcome"] for check in result.stats.artist_checks] == ["blocked"]

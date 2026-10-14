@@ -195,8 +195,8 @@ class Ranker:
             values=values,
         )
 
-    def queue(self, size: int | None = None, intent: str | None = None) -> dict:
-        size = size or self.settings.queue_size
+    def queue(self, limit: int | None = None, intent: str | None = None) -> dict:
+        size = limit or self.settings.queue_size
         notes: list[str] = []
         stage = [self.score(track_id) for track_id in self.corpus.candidates()]
         excluded = [item for item in stage if item.excluded]

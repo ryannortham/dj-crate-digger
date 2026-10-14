@@ -4,11 +4,10 @@ import random
 import re
 import sys
 import time
-from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from typing import cast
+from typing import Any, cast
 from urllib.parse import unquote, urlparse
 
 from bs4 import BeautifulSoup
@@ -25,12 +24,21 @@ from playwright.sync_api import (
 from playwright_stealth import Stealth
 
 from crate_digger.config import PlaywrightConfig, Tracklists1001Config
-from crate_digger.extractors.base import BaseExtractor
-from crate_digger.models import Discovery
+from crate_digger.progress import Progress
 
 PLAYS_BADGE = '[title="total tracklist plays"]'
 PLAYS_FILLED_JS = f"""() => [...document.querySelectorAll('div.tlpItem {PLAYS_BADGE}')]
     .every(badge => /\\d/.test(badge.textContent))"""
+
+
+@dataclass(frozen=True)
+class Discovery:
+    """One track line of a set page; context holds the set title, date, genres, cue and plays."""
+
+    artist: str
+    title: str
+    source_url: str
+    context: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -41,15 +49,8 @@ class TracklistSearchResult:
 
 @dataclass
 class ExtractionStats:
-    searched_artists: int = 0
-    cooled_down_artists: int = 0
     productive_artists: int = 0
-    skipped_known_sets: int = 0
-    skipped_old_sets: int = 0
-    skipped_undated_sets: int = 0
-    loaded_sets: int = 0
-    artist_checks: list[dict[str, object]] | None = None
-    aborted: bool = False
+    artist_checks: list[dict[str, object]] = field(default_factory=list)
     blocked: bool = False
     abort_reason: str = ""
 
@@ -68,33 +69,27 @@ class TracklistsAbortedError(RuntimeError):
     """Raised when extraction should stop but keep collected discoveries."""
 
 
-class OneThousandOneTracklistsExtractor(BaseExtractor):
-    source = "1001tracklists"
-
+class OneThousandOneTracklistsExtractor:
     def __init__(
         self,
         config: Tracklists1001Config,
-        anchor_artists: list[str],
+        artists: list[str],
         playwright_config: PlaywrightConfig | None = None,
         known_source_urls: set[str] | None = None,
     ):
         self.config = config
         self.playwright_config = playwright_config or PlaywrightConfig()
-        self.anchor_artists = anchor_artists
+        self.artists = artists
         self.known_source_urls = {
             self._normalise_tracklist_url(url) for url in known_source_urls or set()
         }
         self.config.debug_dir.mkdir(parents=True, exist_ok=True)
 
-    def extract(self) -> list[Discovery]:
-        return self.extract_with_stats().discoveries
-
-    def extract_with_stats(
-        self, progress: Callable[[str, dict[str, object]], None] | None = None
-    ) -> ExtractionResult:
+    def search(self, progress: Progress | None = None) -> ExtractionResult:
+        """Search each artist in order and load their new sets, stopping at enough productive."""
         discoveries: list[Discovery] = []
-        stats = ExtractionStats(artist_checks=[])
-        if not self.anchor_artists:
+        stats = ExtractionStats()
+        if not self.artists:
             return ExtractionResult(discoveries=discoveries, stats=stats)
 
         with sync_playwright() as playwright:
@@ -104,7 +99,7 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             page.set_default_timeout(int(self.config.page_timeout_seconds * 1000))
             current_artist = ""
             try:
-                for artist in self.anchor_artists:
+                for artist in self.artists:
                     current_artist = artist
 
                     # Stop if we've reached our productivity goal
@@ -112,8 +107,7 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                         break
 
                     self._raise_if_closed(page)
-                    stats.searched_artists += 1
-                    self._progress(progress, "artist_start", artist=artist, stats=stats)
+                    self._progress(progress, "artist_start", artist=artist)
                     results = self._search_artist(page, artist)
                     self._progress(progress, "search_results", artist=artist, found=len(results))
                     loaded = 0
@@ -129,7 +123,6 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                             break
                         skip_reason = self._tracklist_result_skip_reason(result)
                         if skip_reason:
-                            self._count_skip(stats, skip_reason)
                             if skip_reason == "old":
                                 old += 1
                             elif skip_reason == "undated":
@@ -140,11 +133,9 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                                 artist=artist,
                                 url=result.url,
                                 reason=skip_reason,
-                                stats=stats,
                             )
                             continue
                         if self._skip_known_tracklist(result.url):
-                            stats.skipped_known_sets += 1
                             known += 1
                             self._progress(
                                 progress,
@@ -152,7 +143,6 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                                 artist=artist,
                                 url=result.url,
                                 reason="known",
-                                stats=stats,
                             )
                             continue
                         self._progress(progress, "set_loading", artist=artist, url=result.url)
@@ -164,12 +154,10 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                                 artist=artist,
                                 url=result.url,
                                 reason="no tracks on page",
-                                stats=stats,
                             )
                             continue
                         loaded_skip_reason = self._loaded_tracklist_skip_reason(html)
                         if loaded_skip_reason:
-                            self._count_skip(stats, loaded_skip_reason)
                             if loaded_skip_reason == "old":
                                 old += 1
                             elif loaded_skip_reason == "undated":
@@ -180,7 +168,6 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                                 artist=artist,
                                 url=result.url,
                                 reason=loaded_skip_reason,
-                                stats=stats,
                             )
                             continue
                         parsed = self.parse_tracklist(
@@ -196,7 +183,6 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                         )
                         discoveries.extend(parsed)
                         loaded += 1
-                        stats.loaded_sets += 1
                         self._progress(
                             progress,
                             "set_loaded",
@@ -204,22 +190,20 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                             url=result.url,
                             tracks=len(parsed),
                             title=tracklist_title,
-                            stats=stats,
                         )
                         self._jittered_sleep(self.config.delay_between_tracklists_seconds)
                     if loaded > 0:
                         stats.productive_artists += 1
-                    if stats.artist_checks is not None:
-                        stats.artist_checks.append(
-                            {
-                                "artist": artist,
-                                "outcome": "productive" if loaded > 0 else "empty",
-                                "loaded": loaded,
-                                "known": known,
-                                "old": old,
-                                "undated": undated,
-                            }
-                        )
+                    stats.artist_checks.append(
+                        {
+                            "artist": artist,
+                            "outcome": "productive" if loaded > 0 else "empty",
+                            "loaded": loaded,
+                            "known": known,
+                            "old": old,
+                            "undated": undated,
+                        }
+                    )
                     self._progress(
                         progress,
                         "artist_done",
@@ -228,32 +212,28 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                         known=known,
                         old=old,
                         undated=undated,
-                        stats=stats,
                     )
                     current_artist = ""
                     self._jittered_sleep(self.config.delay_between_artists_seconds)
             except KeyboardInterrupt:
-                stats.aborted = True
                 stats.abort_reason = "interrupted by user"
                 self._record_interrupted_artist(
                     stats, current_artist, "aborted", stats.abort_reason
                 )
-                self._progress(progress, "aborted", reason=stats.abort_reason, stats=stats)
+                self._progress(progress, "aborted", reason=stats.abort_reason)
             except TracklistsBlockedError as error:
-                stats.aborted = True
                 stats.blocked = True
                 stats.abort_reason = str(error)
                 self._record_interrupted_artist(
                     stats, current_artist, "blocked", stats.abort_reason
                 )
-                self._progress(progress, "blocked", reason=stats.abort_reason, stats=stats)
+                self._progress(progress, "blocked", reason=stats.abort_reason)
             except TracklistsAbortedError as error:
-                stats.aborted = True
                 stats.abort_reason = str(error)
                 self._record_interrupted_artist(
                     stats, current_artist, "aborted", stats.abort_reason
                 )
-                self._progress(progress, "aborted", reason=stats.abort_reason, stats=stats)
+                self._progress(progress, "aborted", reason=stats.abort_reason)
             finally:
                 with suppress(Error):
                     browser_or_context.close()
@@ -272,7 +252,7 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
     def _record_interrupted_artist(
         stats: ExtractionStats, artist: str, outcome: str, message: str
     ) -> None:
-        if not artist or stats.artist_checks is None:
+        if not artist:
             return
         if any(check.get("artist") == artist for check in stats.artist_checks):
             return
@@ -290,7 +270,7 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
 
     @staticmethod
     def _progress(
-        progress: Callable[[str, dict[str, object]], None] | None,
+        progress: Progress | None,
         event: str,
         **payload: object,
     ) -> None:
@@ -301,13 +281,6 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
     def _raise_if_closed(page: Page) -> None:
         if page.is_closed():
             raise TracklistsAbortedError("browser page was closed")
-
-    @staticmethod
-    def _count_skip(stats: ExtractionStats, reason: str) -> None:
-        if reason == "old":
-            stats.skipped_old_sets += 1
-        elif reason == "undated":
-            stats.skipped_undated_sets += 1
 
     def _launch_browser(self, playwright: Playwright) -> Browser | BrowserContext:
         browser_type = getattr(playwright, self.playwright_config.browser)
@@ -520,9 +493,6 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             )
         return results
 
-    def _skip_tracklist_result(self, result: TracklistSearchResult) -> bool:
-        return self._tracklist_result_skip_reason(result) is not None
-
     def _tracklist_result_skip_reason(self, result: TracklistSearchResult) -> str | None:
         if self._date_is_too_old(result.recorded_at):
             return "old"
@@ -546,9 +516,6 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
         netloc = parsed.netloc or "www.1001tracklists.com"
         path = unquote(parsed.path).rstrip("/")
         return f"{scheme}://{netloc}{path}"
-
-    def _skip_loaded_tracklist(self, html: str) -> bool:
-        return self._loaded_tracklist_skip_reason(html) is not None
 
     def _loaded_tracklist_skip_reason(self, html: str) -> str | None:
         soup = BeautifulSoup(html, "lxml")
@@ -644,9 +611,8 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                 cue = cue_node.get_text(" ", strip=True)
             discoveries.append(
                 Discovery(
-                    artist=artist,  # Original for presentation
+                    artist=artist,
                     title=track_title,
-                    source="1001tracklists",
                     source_url=url,
                     context={
                         "tracklist_title": title,
@@ -655,18 +621,6 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                         "genres": genres,
                         "plays": OneThousandOneTracklistsExtractor._plays(item),
                     },
-                    media_references=(
-                        {"soundcloud": soundcloud_ref}
-                        if (
-                            soundcloud_ref := OneThousandOneTracklistsExtractor._soundcloud_ref(
-                                item
-                            )
-                        )
-                        else {}
-                    ),
-                    parser_method="1001tracklists-html",
-                    parser_version="1",
-                    confidence=0.95,
                 )
             )
         return discoveries
@@ -677,21 +631,6 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
         badge = item.select_one(PLAYS_BADGE)
         text = badge.get_text(strip=True).replace(",", "") if badge else ""
         return int(text) if text.isdigit() else None
-
-    @staticmethod
-    def _soundcloud_ref(item: Tag) -> str | None:
-        """Extract a 1001Tracklists item id from a SoundCloud MediaViewer control."""
-        for node in item.find_all(True):
-            for value in node.attrs.values():
-                values = value if isinstance(value, list) else [value]
-                for attribute in values:
-                    match = re.search(r"MediaViewer\s*\(([^)]*)\)", str(attribute), re.I)
-                    if not match:
-                        continue
-                    numbers = re.findall(r"\d+", match.group(1))
-                    if len(numbers) >= 3 and numbers[0] == "5" and numbers[2] == "10":
-                        return str(numbers[1])
-        return None
 
     @staticmethod
     def _genres(soup: BeautifulSoup) -> list[str]:

@@ -48,12 +48,14 @@ answers only from cached judgements.
 - `cli.py` (+ `display.py` summaries), `api.py` (+ `static/index.html`), `mcp_server.py` –
   adapters only; `progress.py` turns progress events into readable lines for all of them
 - `db/` – `Database`, numbered `migrations.py`, one small repository per table area
-- `collection.py` – rekordbox source selection and library scan; `sets.py` – sources, fetching
-  and adding one set by hand; `search_plan.py` – whom to search, by measured yield with shrinkage
-  and exploration
-- `extractors/tracklists_1001.py`, `normalise.py`, `track_utils.py`, `rekordbox.py`, `library.py` –
-  carried over from v1; keep behaviour unchanged apart from the extractor also reading each
-  track's global play count from the set page and reporting search and load progress
+- `collection.py` – rekordbox source selection, music folder scan and collection sync;
+  `rekordbox.py` – reading a copied master.db or the XML export
+- `sets.py` – sources, fetching and adding one set by hand; `search_plan.py` – whom to search,
+  by measured yield with shrinkage and exploration
+- `tracklists_1001.py` – the Playwright extractor carried over from v1; keep its scraping
+  behaviour unchanged apart from reading each track's global play count and reporting progress
+- `normalise.py` – artist and title keys, credit parsing and set-title helpers;
+  `timeutil.py` – ISO timestamps
 - `corpus.py` – in-memory facts and code features; `cards.py` – taste and evidence cards
 - `decisions.py` – Decisions API client and cached `Judge`; `ranking.py` – scoring, queue, learner
 - `evaluation.py` – the evaluation gate; `learn.py` – logistic regression and AUC

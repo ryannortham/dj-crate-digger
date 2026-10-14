@@ -1,16 +1,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
-from conftest import FakeApi, add_set, judge, own, review, track_id
+from conftest import add_set, own, review, track_id
 
-from crate_digger.config import AppConfig, Tracklists1001Config
+from crate_digger.config import Tracklists1001Config
 from crate_digger.db import Database
-from crate_digger.ranking import Ranker
 from crate_digger.search_plan import plan_searches
-from crate_digger.services import Services
 
 CONFIG = Tracklists1001Config()
 
@@ -100,57 +97,6 @@ def test_exploration_slots_go_to_the_least_known(db: Database) -> None:
         ("Good DJ", "yield"),
         ("Collection Artist", "explore"),
     ]
-
-
-def test_decisions_switch_on_when_a_key_is_configured(db: Database, monkeypatch) -> None:
-    assert Ranker(db, judge(db, FakeApi())).judge is not None
-    with db.connect() as conn:
-        db.settings.set_taste(conn, "decisions_enabled", False)
-    assert Ranker(db, judge(db, FakeApi())).judge is None
-
-    with db.connect() as conn:
-        db.settings.set_taste(conn, "decisions_enabled", None)
-    monkeypatch.delenv("CRATE_DIGGER_TEST_KEY")
-    assert Ranker(db, judge(db, FakeApi())).judge is None
-
-
-def test_clean_install_status_lists_next_steps(tmp_path: Path) -> None:
-    config = AppConfig.model_validate(
-        {
-            "database": {"path": str(tmp_path / "db")},
-            "tracklists_1001": {"user_data_dir": str(tmp_path / "profile")},
-            "tidal": {"session_path": str(tmp_path / "tidal.json")},
-        }
-    )
-
-    steps = " ".join(Services(config).status()["next_steps"])
-
-    for expected in (
-        "crate-digger sync --headed",
-        "OPENAI_API_KEY",
-        "tidal login",
-    ):
-        assert expected in steps
-
-
-def test_reviews_record_their_queue_slot_for_eval(tmp_path: Path) -> None:
-    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
-    for index in range(20):
-        add_set(services.db, f"https://example.test/{index}", [f"DJ {index}"], [f"A{index} - T"])
-    with services.db.connect() as conn:
-        services.db.settings.set_taste(conn, "queue_size", 10)
-    items = services.queue_list()["items"]
-    top = next(i for i in items if not i["exploration"])
-    explore = next(i for i in items if i["exploration"])
-
-    services.tracks_review(top["track_id"], "up")
-    services.tracks_review(explore["track_id"], "down")
-
-    report = services.model_eval(decisions=False)["queue_reviews"]
-    assert report == {
-        "top": {"reviews": 1, "up_rate": 1.0},
-        "exploration": {"reviews": 1, "up_rate": 0.0},
-    }
 
 
 def test_exploration_alternates_collection_artists_and_discovered_djs(db: Database) -> None:
