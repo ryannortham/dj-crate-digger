@@ -10,7 +10,8 @@ static review page, and an MCP server for Hermes, all thin adapters over `servic
 All development happens in this worktree (`~/Code/dj-crate-digger-v2`, branch `v2`) until the
 owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not commit there, merge
 `v2` into it or remove this worktree without the owner's go-ahead. The local runtime (`config.yaml`,
-`.local/`) is git-ignored and lives here. There is no Git remote yet.
+`.local/`) is git-ignored and lives here. The remote is the private GitHub repository
+`ryannortham/dj-crate-digger`; push only when the owner asks.
 
 ## Commands
 
