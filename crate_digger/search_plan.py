@@ -27,7 +27,7 @@ def good_new_finds(conn: sqlite3.Connection, settings: TasteSettings) -> dict[in
     fits = dict(
         conn.execute(
             "SELECT track_id, value FROM judgements WHERE question = 'fit' "
-            "AND model NOT LIKE 'v1:%' AND value IS NOT NULL ORDER BY created_at"
+            "AND value IS NOT NULL ORDER BY created_at"
         ).fetchall()
     )
     reviews = dict(conn.execute("SELECT track_id, verdict FROM reviews").fetchall())
@@ -47,18 +47,18 @@ def good_new_finds(conn: sqlite3.Connection, settings: TasteSettings) -> dict[in
     return good
 
 
-def select_anchors(
+def plan_searches(
     conn: sqlite3.Connection,
     config: Tracklists1001Config,
     settings: TasteSettings,
     limit: int,
     at: datetime | None = None,
 ) -> list[dict]:
-    """Rank people to search by the good new finds their sets have yielded.
+    """Rank the people to search by the good new finds their sets have yielded.
 
     yield = (good new finds + prior × average per set) / (sets + prior), so thin evidence is
     pulled towards the average. DJ preferences add a visible adjustment; blocked DJs and
-    anchors on cooldown are skipped. A share of slots goes to the least-known people, and
+    people on cooldown are skipped. A share of slots goes to the least-known people, and
     collection artists never searched start at the average, ordered by the collection score.
     """
     at = at or datetime.now(UTC)
@@ -89,7 +89,7 @@ def select_anchors(
         for row in conn.execute("SELECT id, name, anchor_checked_at, anchor_outcome FROM people")
     }
 
-    anchors = []
+    candidates = []
     for person_id in (
         set(collection)
         | set(sets_by_dj)
@@ -107,7 +107,7 @@ def select_anchors(
         good = sum(good_by_set.get(s, 0) for s in sets_by_dj.get(person_id, []))
         found_yield = (good + prior * average) / (sets + prior)
         adjustment = settings.anchor_dj_adjustments.get(preference or "", 0.0)
-        anchors.append(
+        candidates.append(
             {
                 "person_id": person_id,
                 "name": person["name"],
@@ -121,9 +121,9 @@ def select_anchors(
             }
         )
 
-    ranked = sorted(anchors, key=lambda a: (-a["score"], -a["collection"], a["name"]))
+    ranked = sorted(candidates, key=lambda a: (-a["score"], -a["collection"], a["name"]))
     # Exploration alternates between collection artists never searched and DJs met in sets.
-    unknown = [a for a in anchors if a["sets"] < prior]
+    unknown = [a for a in candidates if a["sets"] < prior]
     explore_pools = [
         sorted(
             (a for a in unknown if a["collection"] > 0),
@@ -138,7 +138,7 @@ def select_anchors(
     chosen: list[dict] = []
     used: set[int] = set()
     explored = 0
-    for index in range(min(limit, len(anchors))):
+    for index in range(min(limit, len(candidates))):
         anchor = None
         if math.floor((index + 1) * share) > math.floor(index * share):
             for offset in range(len(explore_pools)):

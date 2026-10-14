@@ -7,11 +7,21 @@ from conftest import add_set
 from fastapi.testclient import TestClient
 
 from crate_digger.api import create_app
-from crate_digger.config import AppConfig
+from crate_digger.config import AppConfig, SecretRef
 from crate_digger.services import Services
 
 AUTH = {"Authorization": "Bearer secret"}
 MCP = AUTH | {"Accept": "application/json, text/event-stream"}
+
+
+def test_missing_token_is_generated_once_and_kept_private(tmp_path: Path) -> None:
+    path = tmp_path / "secrets" / "crate_digger_token"
+    ref = SecretRef(env="CRATE_DIGGER_UNSET_TOKEN", files=[path])
+
+    token = ref.ensure()
+
+    assert len(token) >= 32 and ref.ensure() == token == ref.read()
+    assert path.stat().st_mode & 0o777 == 0o600
 
 
 @pytest.fixture
@@ -45,7 +55,23 @@ def test_queue_review_and_settings_round_trip(client: TestClient) -> None:
     assert client.get("/api/queue", headers=AUTH).json()["items"] == []
     assert client.patch("/api/settings", headers=AUTH, json={"queue_size": 0}).status_code == 422
     assert client.get("/api/tracks/999", headers=AUTH).status_code == 404
-    assert client.post("/api/jobs", headers=AUTH, json={"kind": "import-v1"}).status_code == 403
+
+
+def test_runs_start_report_and_reject_unknown_kinds(client: TestClient) -> None:
+    params = {"text": "Artist - Other", "title": "Me @ Home"}
+    run = client.post("/api/runs", headers=AUTH, json={"kind": "sets-add", "params": params})
+    while run.json()["status"] == "running":
+        run = client.get(f"/api/runs/{run.json()['id']}", headers=AUTH)
+
+    assert run.json()["status"] == "done" and run.json()["result"]["tracks"] == 1
+    assert client.get("/api/runs", headers=AUTH).json()[0]["kind"] == "sets-add"
+    assert client.get("/api/sets", headers=AUTH).json()[0]["title"] == "Me @ Home"
+    bad_kind = client.post("/api/runs", headers=AUTH, json={"kind": "dig"})
+    bad_param = client.post(
+        "/api/runs", headers=AUTH, json={"kind": "sets-add", "params": {"limit": 1}}
+    )
+    assert bad_kind.status_code == 422 and bad_param.status_code == 422
+    assert client.get("/api/runs/999", headers=AUTH).status_code == 404
 
 
 def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
@@ -59,22 +85,34 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         },
     )
     tools = mcp(client, "tools/list", {}).json()["result"]["tools"]
-    call = mcp(client, "tools/call", {"name": "queue", "arguments": {"size": 1}}).json()
+    call = mcp(client, "tools/call", {"name": "queue_list", "arguments": {"limit": 1}}).json()
 
     assert init.status_code == 200
-    assert {tool["name"] for tool in tools} == {
-        "queue",
-        "explain",
-        "status",
-        "preferences",
-        "traits",
-        "job_status",
-        "review",
-        "set_preference",
-        "save_trait",
-        "update_notes",
-        "start_job",
-    }
     read_only = {tool["name"] for tool in tools if tool["annotations"].get("readOnlyHint")}
-    assert read_only == {"queue", "explain", "status", "preferences", "traits", "job_status"}
+    assert read_only == {
+        "status",
+        "queue_list",
+        "tracks_show",
+        "sets_list",
+        "prefs_list",
+        "traits_list",
+        "settings_list",
+        "runs_list",
+        "runs_show",
+    }
+    assert {tool["name"] for tool in tools} - read_only == {
+        "tracks_review",
+        "prefs_set",
+        "prefs_remove",
+        "traits_set",
+        "traits_remove",
+        "settings_set",
+        "sync",
+        "collection_sync",
+        "sets_fetch",
+        "sets_add",
+        "model_train",
+        "model_eval",
+        "tidal_match",
+    }
     assert call["result"]["structuredContent"]["items"][0]["artist"] == "Artist"

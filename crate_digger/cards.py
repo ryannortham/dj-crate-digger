@@ -65,20 +65,16 @@ def evidence_card(corpus: Corpus, track_id: int) -> str | None:
     if not facts["sets"] and not facts["metadata"]:
         return None
     credits = "; ".join(f"{credit['name']} ({credit['role']})" for credit in facts["credits"])
-    co_played = facts["co_played_owned"]
-    co_played_text = (
-        "unknown (these sets were stored without owned tracks)"
-        if co_played is None
-        else "; ".join(co_played) or "none"
-    )
+    plays = "unknown" if facts["plays"] is None else facts["plays"]
     lines = [
         f"Track: {facts['artist']} - {facts['title']}",
         f"Credits: {credits or 'unknown'}",
-        f"Played in {facts['sets']} sets by {facts['dj_count']} DJs",
+        f"Played in {facts['sets']} fetched sets by {facts['dj_count']} DJs",
+        f"Plays across all 1001tracklists sets: {plays}",
         f"DJs: {'; '.join(facts['djs']) or 'none'}",
         f"Events and venues: {'; '.join(facts['events']) or 'none'}",
         f"Set genres: {'; '.join(facts['genres']) or 'unknown'}",
-        f"Owned tracks played in the same sets: {co_played_text}",
+        f"Owned tracks played in the same sets: {'; '.join(facts['co_played_owned']) or 'none'}",
     ]
     if facts["metadata"]:
         lines.append(

@@ -36,7 +36,7 @@ class Corpus:
             row["id"]: dict(row)
             for row in conn.execute(
                 "SELECT id, artist, title, owned, genre, bpm, musical_key, year, date_added, "
-                "tidal_url FROM tracks"
+                "tidal_url, plays FROM tracks"
             )
         }
         self.people = {
@@ -47,12 +47,9 @@ class Corpus:
                 "title": row["title"],
                 "event": row["event"],
                 "genres": json.loads(row["genres"]),
-                "complete": bool(row["complete"]),
                 "date": set_date(row["recorded_at"], row["title"]),
             }
-            for row in conn.execute(
-                "SELECT id, title, event, genres, complete, recorded_at FROM sets"
-            )
+            for row in conn.execute("SELECT id, title, event, genres, recorded_at FROM sets")
         }
         self.set_djs: dict[int, list[int]] = defaultdict(list)
         for row in conn.execute("SELECT set_id, person_id FROM set_djs"):
@@ -71,11 +68,9 @@ class Corpus:
         self.prefs: dict[str, dict[int, str]] = {"producer": {}, "dj": {}}
         for row in conn.execute("SELECT person_id, role, preference FROM person_prefs"):
             self.prefs[row["role"]][row["person_id"]] = row["preference"]
-        self.reviews: dict[int, str] = {}
-        self.review_sources: dict[int, str] = {}
-        for row in conn.execute("SELECT track_id, verdict, source FROM reviews"):
-            self.reviews[row["track_id"]] = row["verdict"]
-            self.review_sources[row["track_id"]] = row["source"]
+        self.reviews: dict[int, str] = dict(
+            conn.execute("SELECT track_id, verdict FROM reviews").fetchall()
+        )
 
     def candidates(self) -> list[int]:
         """Unowned, unreviewed tracks seen in at least one counted set, in id order."""
@@ -127,14 +122,11 @@ class Corpus:
         last = self.last_played(track_id)
         return None if last is None else max((self.today - last).days, 0)
 
-    def co_played(self, track_id: int) -> Counter[int] | None:
-        """Owned tracks played in the same sets, or None when no set is complete."""
-        complete = [s for s in self.counted_sets(track_id) if self.sets[s]["complete"]]
-        if not complete:
-            return None
+    def co_played(self, track_id: int) -> Counter[int]:
+        """Owned tracks played in the same sets."""
         return Counter(
             other
-            for set_id in complete
+            for set_id in self.counted_sets(track_id)
             for other in self.set_tracks[set_id]
             if other != track_id and self.tracks[other]["owned"]
         )
@@ -147,10 +139,12 @@ class Corpus:
         own = 1 if self.tracks[track_id]["owned"] else 0
         people = dict.fromkeys(person for person, _ in self.credits.get(track_id, []))
         collection = sum(max(self.owned_by_person[person] - own, 0) for person in people)
+        plays = self.tracks[track_id]["plays"]
         return {
-            "popularity": math.log1p(len(set_ids)),
+            # Global plays, not our fetched sets, which mostly reflect whom we searched.
+            "popularity": None if plays is None else math.log1p(plays),
             "djs": math.log1p(len(line_ups)),
-            "cooccurrence": None if co_played is None else math.log1p(len(co_played)),
+            "cooccurrence": math.log1p(len(co_played)),
             "collection_artist": math.log1p(collection),
         }
 
@@ -174,14 +168,13 @@ class Corpus:
             "title": track["title"],
             "credits": credits,
             "sets": len(set_ids),
+            "plays": track["plays"],
             "last_played": (last := self.last_played(track_id)) and last.isoformat(),
             "djs": [name for name, _ in _ranked(dj_counts)[:limit]],
             "dj_count": len(dj_counts),
             "events": [name for name, _ in _ranked(events)[:limit]],
             "genres": [name for name, _ in _ranked(genres)[:5]],
-            "co_played_owned": None
-            if co_played is None
-            else [
+            "co_played_owned": [
                 f"{self.tracks[other]['artist']} - {self.tracks[other]['title']}"
                 for other, _ in sorted(co_played.items(), key=lambda item: (-item[1], item[0]))[
                     :limit

@@ -28,6 +28,10 @@ from crate_digger.config import PlaywrightConfig, Tracklists1001Config
 from crate_digger.extractors.base import BaseExtractor
 from crate_digger.models import Discovery
 
+PLAYS_BADGE = '[title="total tracklist plays"]'
+PLAYS_FILLED_JS = f"""() => [...document.querySelectorAll('div.tlpItem {PLAYS_BADGE}')]
+    .every(badge => /\\d/.test(badge.textContent))"""
+
 
 @dataclass(frozen=True)
 class TracklistSearchResult:
@@ -111,6 +115,7 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                     stats.searched_artists += 1
                     self._progress(progress, "artist_start", artist=artist, stats=stats)
                     results = self._search_artist(page, artist)
+                    self._progress(progress, "search_results", artist=artist, found=len(results))
                     loaded = 0
                     known = 0
                     old = 0
@@ -150,8 +155,17 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                                 stats=stats,
                             )
                             continue
+                        self._progress(progress, "set_loading", artist=artist, url=result.url)
                         html = self._load_tracklist(page, result.url)
                         if not html:
+                            self._progress(
+                                progress,
+                                "set_skipped",
+                                artist=artist,
+                                url=result.url,
+                                reason="no tracks on page",
+                                stats=stats,
+                            )
                             continue
                         loaded_skip_reason = self._loaded_tracklist_skip_reason(html)
                         if loaded_skip_reason:
@@ -369,6 +383,9 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
             except TimeoutError:
                 self._save_debug(page, f"no-tracks-{self._safe_name(url)}")
                 return None
+            # The page script fills play counts after the rows render; keep whatever filled.
+            with suppress(TimeoutError):
+                page.wait_for_function(PLAYS_FILLED_JS, timeout=5_000)
             return page.content()
         except TracklistsBlockedError:
             raise
@@ -636,6 +653,7 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                         "recorded_at": recorded_at,
                         "cue": cue,
                         "genres": genres,
+                        "plays": OneThousandOneTracklistsExtractor._plays(item),
                     },
                     media_references=(
                         {"soundcloud": soundcloud_ref}
@@ -652,6 +670,13 @@ class OneThousandOneTracklistsExtractor(BaseExtractor):
                 )
             )
         return discoveries
+
+    @staticmethod
+    def _plays(item: Tag) -> int | None:
+        """The track's play count across all 1001tracklists sets; unreleased IDs have none."""
+        badge = item.select_one(PLAYS_BADGE)
+        text = badge.get_text(strip=True).replace(",", "") if badge else ""
+        return int(text) if text.isdigit() else None
 
     @staticmethod
     def _soundcloud_ref(item: Tag) -> str | None:

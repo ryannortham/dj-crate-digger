@@ -1,4 +1,4 @@
-"""Harvesting sets from pluggable sources and manual import."""
+"""Fetching sets from pluggable sources, and adding one set by hand."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from crate_digger.anchors import select_anchors
 from crate_digger.config import AppConfig
 from crate_digger.db import Database
 from crate_digger.db.sets import ScrapedSet, SetTrack
+from crate_digger.search_plan import plan_searches
 from crate_digger.timeutil import parse
 
 Progress = Callable[[str, dict[str, object]], None]
@@ -20,7 +20,7 @@ LINE_PREFIX_RE = re.compile(r"^\s*(?:\[?\d{1,2}(?::\d{2}){1,2}\]?|\d{1,3}[.)]|[-
 
 
 @dataclass
-class HarvestResult:
+class SearchResult:
     sets: list[ScrapedSet] = field(default_factory=list)
     checks: list[dict] = field(default_factory=list)
     blocked: bool = False
@@ -30,9 +30,9 @@ class HarvestResult:
 class Source(Protocol):
     name: str
 
-    def harvest(
-        self, anchors: list[str], known_urls: set[str], progress: Progress | None = None
-    ) -> HarvestResult: ...
+    def search(
+        self, names: list[str], known_urls: set[str], progress: Progress | None = None
+    ) -> SearchResult: ...
 
     def fetch(self, url: str) -> ScrapedSet: ...
 
@@ -42,22 +42,22 @@ class TracklistsSource:
 
     name = "1001tracklists"
 
-    def __init__(self, config: AppConfig, interactive: bool = False):
-        self.config = config.tracklists_1001.model_copy(update={"pause_for_captcha": interactive})
+    def __init__(self, config: AppConfig, headed: bool = False):
+        self.config = config.tracklists_1001.model_copy(update={"pause_for_captcha": headed})
         self.playwright = config.playwright.model_copy(
-            update={"headless": config.playwright.headless and not interactive}
+            update={"headless": config.playwright.headless and not headed}
         )
 
-    def harvest(
-        self, anchors: list[str], known_urls: set[str], progress: Progress | None = None
-    ) -> HarvestResult:
+    def search(
+        self, names: list[str], known_urls: set[str], progress: Progress | None = None
+    ) -> SearchResult:
         from crate_digger.extractors.tracklists_1001 import OneThousandOneTracklistsExtractor
 
         extractor = OneThousandOneTracklistsExtractor(
-            self.config, anchors, self.playwright, known_source_urls=known_urls
+            self.config, names, self.playwright, known_source_urls=known_urls
         )
         result = extractor.extract_with_stats(progress)
-        return HarvestResult(
+        return SearchResult(
             sets=_group_discoveries(result.discoveries, self.name),
             checks=result.stats.artist_checks or [],
             blocked=result.stats.blocked,
@@ -104,7 +104,11 @@ def _group_discoveries(discoveries: list, source: str) -> list[ScrapedSet]:
                 genres=list(context.get("genres") or []),
             ),
         )
-        scraped.tracks.append(SetTrack(discovery.artist, discovery.title, context.get("cue", "")))
+        scraped.tracks.append(
+            SetTrack(
+                discovery.artist, discovery.title, context.get("cue", ""), context.get("plays")
+            )
+        )
     return list(sets.values())
 
 
@@ -121,30 +125,52 @@ def parse_pasted_tracklist(text: str) -> list[SetTrack]:
     return tracks
 
 
-def harvest(
+def fetch(
     config: AppConfig,
     db: Database,
     source: Source,
-    anchors: list[str] | None = None,
+    artists: list[str] | None = None,
     progress: Progress | None = None,
+    dry_run: bool = False,
 ) -> dict:
-    """Search anchors on a source and store every track of each new set."""
+    """Search a source for each anchor in the plan and store every track of each new set.
+
+    A dry run returns the plan (whom to search, in order, and why) without searching.
+    """
     backoff_key = f"backoff:{source.name}"
     with db.connect() as conn:
         until = parse(db.settings.get(conn, backoff_key))
-        if until and until > datetime.now(UTC):
-            return {"status": "blocked", "reason": f"backing off until {until.isoformat()}"}
-        limit = config.tracklists_1001.max_anchor_artists * 3
-        settings = db.settings.taste(conn)
-        chosen = anchors or [
-            anchor["name"]
-            for anchor in select_anchors(conn, config.tracklists_1001, settings, limit)
-        ]
+        backing_off = bool(until and until > datetime.now(UTC))
+        if artists:
+            plan = [{"name": name, "pool": "requested"} for name in artists]
+        else:
+            limit = config.tracklists_1001.max_anchor_artists * 3
+            settings = db.settings.taste(conn)
+            plan = plan_searches(conn, config.tracklists_1001, settings, limit)
         known = db.sets.known_urls(conn, source.name)
-    if not chosen:
-        return {"status": "done", "anchors": [], "sets": 0, "tracks": 0, "reason": "no anchors"}
+    stop_after = config.tracklists_1001.max_anchor_artists
+    if dry_run:
+        return {
+            "dry_run": True,
+            "blocked_until": until.isoformat() if backing_off and until else None,
+            "stop_after": stop_after,
+            "plan": plan,
+        }
+    if backing_off and until:
+        return {"status": "blocked", "reason": f"backing off until {until.isoformat()}"}
+    names = [entry["name"] for entry in plan]
+    if not names:
+        return {
+            "status": "done",
+            "searched": [],
+            "sets": 0,
+            "tracks": 0,
+            "reason": "nobody to search",
+        }
 
-    result = source.harvest(chosen, known, progress)
+    if progress:
+        progress("plan_chosen", {"count": len(names), "stop_after": stop_after})
+    result = source.search(names, known, progress)
 
     with db.connect() as conn:
         tracks = unidentified = 0
@@ -162,7 +188,7 @@ def harvest(
             db.settings.put(conn, backoff_key, (datetime.now(UTC) + backoff).isoformat())
     return {
         "status": "blocked" if result.blocked else "done",
-        "anchors": result.checks,
+        "searched": result.checks,
         "sets": len(result.sets),
         "tracks": tracks,
         "unidentified_tracks": unidentified,
@@ -170,7 +196,7 @@ def harvest(
     }
 
 
-def import_set(
+def add(
     db: Database,
     *,
     url: str | None = None,

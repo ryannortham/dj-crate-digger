@@ -33,7 +33,7 @@ def test_rekordbox_master_db_content_maps_to_track() -> None:
         Title = "Seismic (Original Mix)"
         GenreName = "Bass House"
         ReleaseYear = "2023"
-        BPM = "132"
+        BPM = "13200"
         StockDate = "2024-10-06 00:00:00"
         DJPlayCount = "1"
         Rating = "0"
@@ -48,6 +48,7 @@ def test_rekordbox_master_db_content_maps_to_track() -> None:
     assert track.artist == "Ac Slater, Chris Lorenzo & Fly With Us"
     assert track.date_added == "2024-10-06"
     assert track.year == 2023
+    assert track.bpm == 132.0
     assert track.play_count == 1
     assert track.canonical_artist == "ac slater chris lorenzo fly with us"
 

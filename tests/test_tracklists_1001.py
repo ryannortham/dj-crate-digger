@@ -35,6 +35,24 @@ def test_parse_tracklist_extracts_discovery() -> None:
     assert discoveries[0].context["cue"] == "12:34"
 
 
+def test_parse_tracklist_reads_global_play_counts() -> None:
+    html = """
+    <div class="tlpItem">
+      <span class="trackValue">FISHER - Losing It</span>
+      <span class="badge playC" title="total tracklist plays"><i></i><span>2,974</span></span>
+    </div>
+    <div class="tlpItem">
+      <span class="trackValue">Chris Lake - ID</span>
+    </div>
+    <div class="tlpItem">
+      <span class="trackValue">Pending - Badge</span>
+      <span class="badge playC" title="total tracklist plays"></span>
+    </div>
+    """
+    discoveries = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")
+    assert [d.context["plays"] for d in discoveries] == [2974, None, None]
+
+
 def test_parse_tracklist_cleans_bracketed_whitespace() -> None:
     html = """
     <html>

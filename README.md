@@ -1,7 +1,7 @@
 # Crate Digger
 
 Finds tracks that DJs play which are missing from your collection, then ranks them using weights
-learned from your own reviews. It reads your rekordbox library and music folder, harvests
+learned from your own reviews. It reads your rekordbox library and music folder, fetches
 tracklists from 1001tracklists, and can keep a Tidal playlist in step with the queue.
 
 ## Setup
@@ -9,54 +9,66 @@ tracklists from 1001tracklists, and can keep a Tidal playlist in step with the q
 ```sh
 make init                            # Python packages and Playwright's Chromium
 cp config.example.yaml config.yaml   # edit paths; omit keys to use Mac defaults
-export CRATE_DIGGER_OPENAI_API_KEY=…  # Decisions API; switches fit ranking on
-uv run crate-digger sync              # owned tracks from rekordbox + music folder
-uv run crate-digger harvest --interactive   # first run: solve any challenge, saving the profile
-uv run crate-digger queue
+export OPENAI_API_KEY=sk-…            # Decisions API; switches fit ranking on
 ```
 
-After the first harvest, plain `harvest` runs headless and never waits for input.
-`crate-digger status` lists the next steps for an incomplete setup. Without a Decisions API key
-the queue reflects only freshness and preferences; learned weights start after three thumbs-up
-and three thumbs-down or dismissals.
-
-Importing a v1 database (read-only, safe to repeat). It brings sets, tracks, Tidal matches and
-anchor history; v1 preferences and reviews are deliberately left behind:
+First run, in order:
 
 ```sh
-uv run crate-digger import-v1 path/to/v1/crate_digger.db
+uv run crate-digger status            # creates the database and lists what is missing
+uv run crate-digger sync --headed     # collection, then sets; solve any challenge once
+uv run crate-digger queue list        # or `serve` for the review page
 ```
+
+The browser profile saved by `--headed` lets later runs go headless; they never wait for input.
+Then, every few days: `sync`, `queue list`, and `tracks review ID up|down|dismiss` (or the review
+page). Without a Decisions API key the queue reflects only freshness and preferences; learned
+weights start after three thumbs-up and three thumbs-down or dismissals.
 
 ## Commands
 
-Every command accepts `--json` and never prompts. Run `crate-digger <command> --help` for options.
+Run `crate-digger --help`, or `--help` on any command for what it reads, writes and prints.
 
 | Command | Purpose |
 |---|---|
-| `sync` | Owned tracks from the newest healthy `master*.db` (XML fallback) plus a folder scan |
-| `anchors` / `harvest` | Show whom the next harvest searches and why, or search; `--anchor NAME`, `--interactive` for local CAPTCHA solving |
-| `import-set` | One set from `--url` or a `--file` of `Artist - Title` lines (`-` for stdin) |
-| `queue` / `explain ID` | Ranked queue with exploration picks; per-track contributions and facts |
-| `review ID up\|down\|dismiss\|clear` | Record a review and retrain |
-| `prefs`, `traits`, `settings` | Producer/DJ preferences, owner traits, taste settings |
-| `train` / `eval` | Retrain; evaluation gate (`--no-decisions` for offline) |
-| `tidal-login` / `tidal-lookup` / `sync-tidal` | Tidal device login, matching, playlist sync |
-| `runs` / `status` | Job history and counts |
-| `serve` | HTTP API, review page and MCP server |
+| `status` | Counts, model state, recent runs and the next steps |
+| `sync [--headed] [--dry-run]` | `collection sync`, then `sets fetch`, as one run |
+| `collection sync` | Owned tracks from the newest healthy `master*.db` (XML fallback) plus a folder scan |
+| `sets fetch [--artist NAME]... [--dry-run] [--headed]` | Search 1001tracklists in plan order and store new sets; `--dry-run` shows the plan and why |
+| `sets add (--url URL \| --file PATH\|-) [--title TEXT]` | One set from a link or `Artist - Title` lines |
+| `sets list [--limit N]` | Stored sets, newest first |
+| `queue list [--limit N] [--intent TEXT]` | Ranked queue with exploration picks |
+| `tracks show ID` | Every score contribution and the facts behind it |
+| `tracks review ID up\|down\|dismiss\|clear` | Record a review and retrain |
+| `prefs list\|set\|remove` | Producer and DJ preferences |
+| `traits list\|set\|remove` | Your yes/no questions about tracks |
+| `settings list\|set` | Taste settings |
+| `tidal login\|match\|sync` | Device login, matching the queue, and the review playlist |
+| `model train\|eval` | Retrain; evaluation gate (`eval --no-decisions` for offline) |
+| `runs list\|show ID` | Recorded runs of long tasks |
+| `serve` | Review page, HTTP API and MCP server |
 
-Exit codes: 0 done, 1 failed, 2 blocked (the source served a challenge page and is backing off).
+Output: stdout carries the result, a readable summary by default or the full result with
+`--json`; stderr carries timestamped progress lines. Exit codes: 0 done, 1 failed, 2 blocked (the
+source served a challenge page and is backing off) or a usage error. Commands never prompt, except
+`--headed` waiting for you to solve a challenge.
+
+Long tasks (`sync`, `collection sync`, `sets fetch`, `sets add`, `model train|eval` and
+`tidal login|match|sync`) are recorded as runs. One name covers every layer: `sets fetch` is
+service method `sets_fetch`, run kind `sets-fetch` and MCP tool `sets_fetch`.
 
 ## Scoring
 
 A track's score is the sum of contributions:
 
-- **baseline** plus learned weights × features: popularity (sets), DJ line-ups (a multi-DJ set
+- **baseline** plus learned weights × features: popularity (the track's plays across all
+  1001tracklists sets, unknown until a fetched set page reports it), DJ line-ups (a multi-DJ set
   counts once), co-occurrence with owned tracks, collection artist overlap, and Decisions **fit**
 - **producer preferences**: `block` excludes; `less`, `more` and `favourite` adjust
 - **DJ preferences**: `less`, `more` and `favourite` adjust when that DJ played the track; a
   blocked DJ's sets are ignored as evidence
 - **traits**: your yes/no questions with weights from −1 to 1 and optional thresholds
-- **intent**: a one-off request on `queue --intent`, never saved
+- **intent**: a one-off request on `queue list --intent`, never saved
 - **freshness**: a boost that halves every `freshness_half_life_days` since the latest set that
   played the track
 
@@ -72,40 +84,48 @@ Reviews train the weights (thumbs down full weight, dismiss reduced). Settings t
 | `dj_adjustments` | less −0.5, more 0.15, favourite 0.25 | Score change when a DJ with that preference played the track |
 | `freshness_weight` / `freshness_half_life_days` | 1.0 / 90 | Boost for recently played tracks, halving every 90 days since the latest set; 0 turns it off |
 | `anchor_good_fit` / `anchor_prior_sets` | 0.75 / 3 | What counts as a good find; how many sets of evidence before a DJ's own yield outweighs the average |
-| `anchor_exploration_share` | 0.2 | Share of harvest anchors reserved for little-known artists and DJs |
+| `anchor_exploration_share` | 0.2 | Share of search slots reserved for little-known artists and DJs |
 | `anchor_dj_adjustments` | less −0.5, more 0.5, favourite 1 | Added to an anchor's yield by DJ preference |
 
-## Anchors
+## Whom `sets fetch` searches
 
-A harvest searches anchors in the order `anchors` shows. Each person's **yield** is the good new
-finds per set their sets have produced: unowned tracks scoring fit ≥ `anchor_good_fit` (or
+An anchor is a person searched on 1001tracklists; `sets fetch --dry-run` shows the plan in order.
+Each person's **yield** is the good new finds per set their sets have produced: unowned tracks
+scoring fit ≥ `anchor_good_fit` (or
 reviewed up), credited only to the set where the track was first seen, so a DJ who repeats
 the same records runs dry. Yield is pulled towards the overall average until there are
 `anchor_prior_sets` sets of evidence, and DJ preferences are added on top. Every fifth slot (by
 default) is exploration, alternating between collection artists never searched and DJs met in
-harvested sets. Blocked DJs and anchors on cooldown are skipped.
+fetched sets. Blocked DJs and people searched recently are skipped.
 
 ## Configuration
 
 `config.yaml` holds infrastructure only; see [config.example.yaml](config.example.yaml) and
-`crate_digger/config.py` for every key. Secrets are read from a file or an environment variable:
+`crate_digger/config.py` for every key. Each secret comes from its environment variable or, when
+that is unset, the first file that exists:
 
-| Secret | Environment variable | File |
+| Secret | Environment variable | Files |
 |---|---|---|
-| OpenAI platform key (Decisions) | `CRATE_DIGGER_OPENAI_API_KEY` | `/run/secrets/openai_api_key` |
-| API and MCP bearer token | `CRATE_DIGGER_TOKEN` | `/run/secrets/crate_digger_token` |
+| OpenAI platform key (Decisions) | `OPENAI_API_KEY` | `/run/secrets/openai_api_key`, `.local/secrets/openai_api_key` |
+| API and MCP bearer token | `CRATE_DIGGER_TOKEN` | `/run/secrets/crate_digger_token`, `.local/secrets/crate_digger_token` |
+
+The token is Crate Digger's own password for `serve`, not an OpenAI key. When none is set, `serve`
+writes a random one to `.local/secrets/crate_digger_token`; give the same value to Hermes.
 
 ## Interfaces
 
 `crate-digger serve` exposes, on one port:
 
-- `/` – review page (enter the token once; it stays in the browser)
+- `/` – review page. Open the link `serve` prints once; it carries the token, which then stays
+  in the browser. **Sync** starts a sync run and shows its progress and result.
 - `/health` – unauthenticated health check
-- `/api/...` – queue, tracks, reviews, prefs, traits, settings and `/api/jobs`
+- `/api/...` – `status`, `queue`, `tracks/{id}` (and `/review`), `sets`, `prefs`, `traits`,
+  `settings`, and `runs`: `POST /api/runs {"kind": "sets-fetch", "params": {...}}` starts a run,
+  `GET /api/runs/{id}` reports it with live progress events
 - `/mcp` – MCP over streamable HTTP for Hermes; see [skills/crate-digger/SKILL.md](skills/crate-digger/SKILL.md)
 
-Everything except `/` and `/health` needs `Authorization: Bearer <token>`. Long tasks run as jobs,
-one at a time, with statuses `running`, `done`, `blocked` and `failed`.
+Everything except `/` and `/health` needs `Authorization: Bearer <token>`. Runs go one at a time,
+with statuses `running`, `done`, `blocked` and `failed`; `--headed` is CLI-only.
 
 ## Container
 

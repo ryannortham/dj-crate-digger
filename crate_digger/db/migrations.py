@@ -1,7 +1,7 @@
 """Numbered schema migrations. Append new scripts; never edit an applied one."""
 
 MIGRATIONS: list[str] = [
-    # 1: initial v2 schema
+    # 1: initial schema
     """
     CREATE TABLE tracks (
         id INTEGER PRIMARY KEY,
@@ -17,6 +17,7 @@ MIGRATIONS: list[str] = [
         play_count INTEGER NOT NULL DEFAULT 0,
         rating INTEGER NOT NULL DEFAULT 0,
         location TEXT,
+        plays INTEGER,
         tidal_id TEXT,
         tidal_url TEXT,
         tidal_checked_at TEXT,
@@ -89,7 +90,7 @@ MIGRATIONS: list[str] = [
     CREATE TABLE reviews (
         track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
         verdict TEXT NOT NULL CHECK (verdict IN ('up', 'down', 'dismiss')),
-        source TEXT NOT NULL DEFAULT 'user',
+        queue_slot TEXT CHECK (queue_slot IN ('top', 'exploration')),
         reviewed_at TEXT NOT NULL
     );
     CREATE TABLE settings (
@@ -108,15 +109,6 @@ MIGRATIONS: list[str] = [
         finished_at TEXT
     );
     """,
-    # 2: v1 sets hold only unowned tracks, so they cannot show what was played alongside owned ones
-    """
-    ALTER TABLE sets ADD COLUMN complete INTEGER NOT NULL DEFAULT 1;
-    UPDATE sets SET complete = 0 WHERE harvested_at <= (
-        SELECT MAX(finished_at) FROM runs WHERE kind = 'import-v1' AND status = 'done'
-    );
-    """,
-    # 3: where in the queue a reviewed track was shown, to compare exploration with the top band
-    """
-    ALTER TABLE reviews ADD COLUMN queue_slot TEXT CHECK (queue_slot IN ('top', 'exploration'));
-    """,
+    # 2: one name for fetching sets at every layer
+    "ALTER TABLE sets RENAME COLUMN harvested_at TO fetched_at;",
 ]

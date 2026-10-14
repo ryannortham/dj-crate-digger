@@ -1,0 +1,342 @@
+"""Readable summaries for the CLI. `--json` prints the full result instead."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+
+def _cell(value: Any, width: int = 50) -> str:
+    if value is None:
+        return "-"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, float):
+        return f"{value:.3f}"
+    if isinstance(value, dict | list):
+        value = json.dumps(value)
+    text = str(value)
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def table(headers: list[str], rows: list[list[Any]]) -> str:
+    if not rows:
+        return "(none)"
+    text = [[_cell(value) for value in row] for row in rows]
+    right = [
+        all(
+            value is None or (isinstance(value, int | float) and not isinstance(value, bool))
+            for value in (row[index] for row in rows)
+        )
+        for index in range(len(headers))
+    ]
+    widths = [max(len(h), *(len(row[i]) for row in text)) for i, h in enumerate(headers)]
+
+    def line(values: list[str]) -> str:
+        cells = (
+            value.rjust(width) if is_right else value.ljust(width)
+            for value, width, is_right in zip(values, widths, right, strict=True)
+        )
+        return "  ".join(cells).rstrip()
+
+    return "\n".join([line(headers), *(line(row) for row in text)])
+
+
+def fields(pairs: dict[str, Any]) -> str:
+    width = max(len(key) for key in pairs)
+    return "\n".join(f"{key.ljust(width)}  {_cell(value, 200)}" for key, value in pairs.items())
+
+
+def status(data: dict) -> str:
+    reviews = ", ".join(f"{verdict} {count}" for verdict, count in data["reviews"].items())
+    model = data["model"]
+    decisions = data["decisions"]
+    parts = [
+        fields(
+            {
+                "Owned tracks": data["owned_tracks"],
+                "Candidates": data["candidates"],
+                "Sets": data["sets"],
+                "Reviews": reviews,
+                "Traits": data["traits"],
+                "Model": f"v{model['version']} {model['status']}, popularity "
+                f"{model['popularity_direction']}",
+                "Decisions": ("on" if decisions["enabled"] else "off")
+                + (", key set" if decisions["api_key"] else ", no key"),
+                "Notes": data["notes"] or "-",
+            }
+        ),
+        "\nRecent runs:",
+        runs_list(data["last_runs"]),
+    ]
+    if data["next_steps"]:
+        parts += ["\nNext steps:", *(f"- {step}" for step in data["next_steps"])]
+    return "\n".join(parts)
+
+
+def sync(data: dict) -> str:
+    if data.get("dry_run"):
+        sources = data["collection"]
+        return (
+            f"Collection sync would read rekordbox from {sources['rekordbox_dir']} "
+            f"(or {sources['rekordbox_xml']}) and scan {sources['music_path']}.\n\n"
+            + sets_fetch(data["sets"])
+        )
+    return collection_sync(data["collection"]) + "\n\n" + sets_fetch(data["sets"])
+
+
+def collection_sync(data: dict) -> str:
+    source = data["rekordbox_source"]
+    return (
+        f"{data['owned_tracks']} owned tracks: {data['rekordbox_tracks']} from rekordbox "
+        f"({source['kind']}: {source['path']}), {data['library_tracks']} files in the music folder."
+    )
+
+
+def sets_fetch(data: dict) -> str:
+    if data.get("dry_run"):
+        lines = []
+        if data["blocked_until"]:
+            lines.append(f"Backing off until {data['blocked_until']}: a fetch now ends blocked.")
+        lines.append(
+            f"Would search in this order, stopping once {data['stop_after']} people yield sets. "
+            "Nothing is searched or stored."
+        )
+        rows = [
+            [
+                rank,
+                entry["name"],
+                entry["pool"],
+                entry.get("score"),
+                entry.get("yield"),
+                entry.get("sets"),
+                entry.get("good_finds"),
+                entry.get("collection"),
+                entry.get("preference") or "",
+            ]
+            for rank, entry in enumerate(data["plan"], start=1)
+        ]
+        headers = ["#", "name", "pool", "score", "yield", "sets", "good", "collection", "pref"]
+        return "\n".join([*lines, table(headers, rows)])
+    if "searched" not in data:
+        return f"Sets fetch {data['status']}: {data.get('reason', '')}".rstrip(": ")
+    rows = [
+        [c["artist"], c["outcome"], c.get("loaded"), c.get("known"), c.get("old"), c.get("undated")]
+        for c in data["searched"]
+    ]
+    summary = (
+        f"{data['sets']} new sets, {data['tracks']} tracks stored "
+        f"({data.get('unidentified_tracks', 0)} unidentified)."
+    )
+    if data.get("reason"):
+        summary += f" Stopped: {data['reason']}"
+    headers = ["anchor", "outcome", "loaded", "known", "old", "undated"]
+    return table(headers, rows) + "\n" + summary
+
+
+def sets_add(data: dict) -> str:
+    return (
+        f"Stored set #{data['set_id']}: {data['title']} "
+        f"({data['tracks']} tracks, {data['owned']} owned)."
+    )
+
+
+def sets_list(rows: list[dict]) -> str:
+    return table(
+        ["id", "recorded", "tracks", "owned", "title"],
+        [
+            [s["id"], (s["recorded_at"] or "")[:10], s["tracks"], s["owned"], s["title"]]
+            for s in rows
+        ],
+    )
+
+
+def queue_list(data: dict) -> str:
+    rows = [
+        [
+            item["rank"],
+            item["track_id"],
+            item["score"],
+            f"{item['artist']} - {item['title']}",
+            "explore" if item["exploration"] else "",
+        ]
+        for item in data["items"]
+    ]
+    lines = [
+        table(["#", "id", "score", "track", ""], rows),
+        f"{data['candidates']} candidates, {data['excluded']} excluded, "
+        f"model v{data['model_version']}, Decisions {'on' if data['decisions'] else 'off'}.",
+        *data["notes"],
+    ]
+    if data.get("spend") and data["spend"]["requests"]:
+        lines.append(_spend(data["spend"]))
+    return "\n".join(lines)
+
+
+def _spend(spend: dict) -> str:
+    text = f"Decisions spend: {spend['requests']} requests, ${spend['usd']}"
+    if spend["errors"]:
+        text += f", {spend['errors']} errors (first: {spend['first_error']})"
+    return text
+
+
+def tracks_show(data: dict) -> str:
+    head = f"#{data['track_id']} {data['artist']} - {data['title']}: score {data['score']:.3f}"
+    if data["excluded"]:
+        head += f", excluded ({data['excluded']})"
+    if data["review"]:
+        head += f", reviewed {data['review']}"
+    if data["owned"]:
+        head += ", owned"
+    contributions = table(
+        ["contribution", "value"], [[k, v] for k, v in data["contributions"].items()]
+    )
+    facts = data["facts"]
+    shown = {
+        "Sets": facts["sets"],
+        "Global plays": facts["plays"],
+        "Last played": facts["last_played"],
+        "DJs": "; ".join(facts["djs"]) or "-",
+        "Events": "; ".join(facts["events"]) or "-",
+        "Genres": "; ".join(facts["genres"]) or "-",
+        "Owned alongside": "; ".join(facts["co_played_owned"]) or "-",
+        "Tidal": facts["tidal_url"],
+    }
+    return f"{head}\n\n{contributions}\n\n{fields(shown)}"
+
+
+def tracks_review(data: dict) -> str:
+    track = f"#{data['track_id']} {data['artist']} - {data['title']}"
+    model = data["model"]
+    done = (
+        f"Cleared the review of {track}"
+        if data["verdict"] == "clear"
+        else (f"Recorded {data['verdict']} for {track}")
+    )
+    return f"{done}. Model v{model['version']} {model['status']}."
+
+
+def prefs_list(rows: list[dict]) -> str:
+    return table(
+        ["name", "role", "preference"], [[p["name"], p["role"], p["preference"]] for p in rows]
+    )
+
+
+def traits_list(rows: list[dict]) -> str:
+    return table(
+        ["name", "weight", "exclude above", "require above", "question"],
+        [
+            [t["name"], t["weight"], t["exclude_above"], t["require_above"], t["question"]]
+            for t in rows
+        ],
+    )
+
+
+def settings_list(data: dict) -> str:
+    return fields(data)
+
+
+def tidal_login(data: dict) -> str:
+    return "Logged in to Tidal." if data["logged_in"] else "Tidal login did not complete."
+
+
+def tidal_match(data: dict) -> str:
+    return f"Matched {data['matched']} of {data['checked']} queue tracks checked on Tidal."
+
+
+def tidal_sync(data: dict) -> str:
+    text = (
+        f"Playlist {data['playlist']}: {data['added']} added, {data['removed']} removed, "
+        f"{data['size']} tracks."
+    )
+    if data["dry_run"]:
+        text += " Dry run: the playlist was not changed."
+    if data.get("matched"):
+        text += "\n" + tidal_match(data["matched"])
+    return text
+
+
+def model_train(data: dict) -> str:
+    labels = ", ".join(f"{verdict} {count}" for verdict, count in data["labels"].items())
+    lines = [
+        f"Model v{data['version']} {data['status']}; reviews: {labels or 'none'}; "
+        f"popularity {data['popularity_direction']}.",
+        table(["weight", "value"], [["bias", data["bias"]], *data["weights"].items()]),
+    ]
+    if data["trait_suggestions"]:
+        lines.append("Suggested trait weights (not applied):")
+        lines.append(table(["trait", "weight"], list(data["trait_suggestions"].items())))
+    if data.get("spend") and data["spend"]["requests"]:
+        lines.append(_spend(data["spend"]))
+    return "\n".join(lines)
+
+
+def model_eval(data: dict) -> str:
+    if not any(data["labels"].values()):
+        return "No reviews yet: review queue tracks before evaluating."
+    lines = [
+        f"Reviews: {data['labels']} (dismissed weight {data['dismissed_weight']})",
+        table(
+            ["signal", "AUC all", "AUC no-dismiss", "n"],
+            [
+                [r["signal"], r["auc_all"], r["auc_without_dismissed"], r["n_all"]]
+                for r in data["signals"]
+            ],
+        ),
+        table(
+            ["LOO model", "AUC all", "AUC no-dismiss"],
+            [
+                [r["model"], r["loo_auc_all"], r["loo_auc_without_dismissed"]]
+                for r in data["models"]
+            ],
+        ),
+    ]
+    for slot, row in data["queue_reviews"].items():
+        lines.append(f"Queue {slot}: {row['reviews']} reviews, thumbs-up rate {row['up_rate']:.0%}")
+    if data.get("spend") and data["spend"]["requests"]:
+        lines.append(_spend(data["spend"]))
+    return "\n".join(lines)
+
+
+def runs_list(rows: list[dict]) -> str:
+    return table(
+        ["id", "kind", "status", "started", "detail"],
+        [
+            [
+                run["id"],
+                run["kind"],
+                run["status"],
+                (run["started_at"] or "")[:19].replace("T", " "),
+                run["error"] or run["result"].get("reason") or "",
+            ]
+            for run in rows
+        ],
+    )
+
+
+def runs_show(run: dict) -> str:
+    head = f"Run #{run['id']} {run['kind']}: {run['status']}"
+    if run["params"]:
+        params = ", ".join(f"{k}={v}" for k, v in run["params"].items() if k != "text")
+        head += f" ({params})" if params else ""
+    lines = [head]
+    if run["error"]:
+        lines.append(run["error"])
+    render = RESULTS.get(run["kind"])
+    if run["result"] and render:
+        lines.append(render(run["result"]))
+    return "\n".join(lines)
+
+
+RESULTS: dict[str, Callable[[Any], str]] = {
+    "sync": sync,
+    "collection-sync": collection_sync,
+    "sets-fetch": sets_fetch,
+    "sets-add": sets_add,
+    "model-train": model_train,
+    "model-eval": model_eval,
+    "tidal-login": tidal_login,
+    "tidal-match": tidal_match,
+    "tidal-sync": tidal_sync,
+}

@@ -16,6 +16,7 @@ METADATA = (
     "play_count",
     "rating",
     "location",
+    "plays",
 )
 
 

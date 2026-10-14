@@ -1,4 +1,4 @@
-"""Scoring, the review queue, explanations and learning weights from reviews."""
+"""Scoring, the review queue, score breakdowns and learning weights from reviews."""
 
 from __future__ import annotations
 
@@ -205,7 +205,11 @@ class Ranker:
             judged = self.judgements([item.track_id for item in eligible])
             if intent:
                 intent_judge = Judge(
-                    self.db, self.judge.client, persist=False, workers=self.judge.workers
+                    self.db,
+                    self.judge.client,
+                    persist=False,
+                    workers=self.judge.workers,
+                    progress=self.judge.progress,
                 )
                 question = intent_question(intent)
                 requests = [
@@ -259,9 +263,9 @@ class Ranker:
 
     def _summary(self, track_id: int) -> dict:
         facts = self.corpus.facts(track_id, limit=5)
-        return {key: facts[key] for key in ("sets", "djs", "events", "co_played_owned")}
+        return {key: facts[key] for key in ("sets", "plays", "djs", "events", "co_played_owned")}
 
-    def explain(self, track_id: int) -> dict:
+    def breakdown(self, track_id: int) -> dict:
         if track_id not in self.corpus.tracks:
             raise KeyError(f"No track {track_id}")
         judged = self.judgements([track_id])[track_id]
@@ -274,7 +278,7 @@ class Ranker:
             "model_version": self.model.version,
         }
 
-    def labelled(self, include_v1: bool = True) -> list[tuple[int, float, float]]:
+    def labelled(self) -> list[tuple[int, float, float]]:
         """(track_id, label, sample weight) for every review."""
         weights = {
             "up": (1.0, 1.0),
@@ -285,16 +289,11 @@ class Ranker:
             (track_id, *weights[verdict])
             for track_id, verdict in sorted(self.corpus.reviews.items())
             if track_id in self.corpus.tracks
-            and (include_v1 or self.corpus.review_sources[track_id] != "v1")
         ]
 
     def train(self) -> dict:
-        """Refit learned weights from reviews and store a new model version.
-
-        v1 reviews are left out: v1 only showed its own top picks, so they cannot teach how
-        signals behave across all candidates. They still shape the taste card and eval.
-        """
-        labelled = self.labelled(include_v1=False)
+        """Refit learned weights from reviews and store a new model version."""
+        labelled = self.labelled()
         judged = self.judgements([track_id for track_id, _, _ in labelled])
         counts = {
             verdict: sum(1 for t, _, _ in labelled if self.corpus.reviews[t] == verdict)

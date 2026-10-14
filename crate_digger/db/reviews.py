@@ -13,20 +13,19 @@ class ReviewRepository:
         conn: sqlite3.Connection,
         track_id: int,
         verdict: str,
-        source: str = "user",
         queue_slot: str | None = None,
     ) -> None:
         if verdict not in VERDICTS:
             raise ValueError(f"verdict must be one of {VERDICTS}")
         conn.execute(
             """
-            INSERT INTO reviews (track_id, verdict, source, reviewed_at, queue_slot)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO reviews (track_id, verdict, reviewed_at, queue_slot)
+            VALUES (?, ?, ?, ?)
             ON CONFLICT (track_id) DO UPDATE
-            SET verdict = excluded.verdict, source = excluded.source,
-                reviewed_at = excluded.reviewed_at, queue_slot = excluded.queue_slot
+            SET verdict = excluded.verdict, reviewed_at = excluded.reviewed_at,
+                queue_slot = excluded.queue_slot
             """,
-            (track_id, verdict, source, now(), queue_slot),
+            (track_id, verdict, now(), queue_slot),
         )
 
     def clear(self, conn: sqlite3.Connection, track_id: int) -> bool:
@@ -35,7 +34,7 @@ class ReviewRepository:
     def all(self, conn: sqlite3.Connection) -> list[dict]:
         rows = conn.execute(
             """
-            SELECT r.track_id, r.verdict, r.source, r.reviewed_at, t.artist, t.title
+            SELECT r.track_id, r.verdict, r.reviewed_at, t.artist, t.title
             FROM reviews r JOIN tracks t ON t.id = r.track_id
             ORDER BY r.reviewed_at DESC, r.track_id DESC
             """

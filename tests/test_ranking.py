@@ -9,7 +9,6 @@ from conftest import FakeApi, add_set, enable, judge, own, review, track_id
 from crate_digger.cards import evidence_card
 from crate_digger.corpus import set_date
 from crate_digger.db import Database
-from crate_digger.db.sets import ScrapedSet, SetTrack
 from crate_digger.db.traits import Trait
 from crate_digger.ranking import Ranker
 
@@ -37,7 +36,7 @@ def test_producer_block_excludes_even_with_high_fit(db: Database) -> None:
     ids = [item["track_id"] for item in result["items"]]
     assert track_id(db, "Pat - Banger") not in ids
     assert result["excluded"] == 1
-    assert Ranker(db).explain(track_id(db, "Pat - Banger"))["excluded"] == "producer blocked: Pat"
+    assert Ranker(db).breakdown(track_id(db, "Pat - Banger"))["excluded"] == "producer blocked: Pat"
 
 
 def test_dj_block_leaves_their_productions_eligible(db: Database) -> None:
@@ -59,16 +58,15 @@ def test_dj_block_leaves_their_productions_eligible(db: Database) -> None:
 def test_favourite_dj_always_helps_whatever_popularity_learns(db: Database) -> None:
     seed_people(db)
     with db.connect() as conn:
+        db.tracks.upsert(conn, "Third", "Track", plays=1)
         db.people.set_pref(conn, "Sam", "dj", "favourite")
         db.settings.put(conn, "model", {"weights": {"popularity": -2.0}, "version": 1})
 
     ranker = Ranker(db)
-    banger = ranker.explain(track_id(db, "Pat - Banger"))
-    third = ranker.explain(track_id(db, "Third - Track"))
+    banger = ranker.breakdown(track_id(db, "Pat - Banger"))
+    third = ranker.breakdown(track_id(db, "Third - Track"))
 
-    assert ranker.corpus.features(track_id(db, "Third - Track"))["popularity"] == pytest.approx(
-        math.log(2)
-    )
+    assert third["contributions"]["popularity"] == pytest.approx(-2.0 * math.log(2), abs=1e-4)
     assert third["contributions"]["dj_preferences"] == 0.25
     assert banger["contributions"]["dj_preferences"] == 0.25
 
@@ -96,14 +94,9 @@ def test_neutral_ordering_is_deterministic_with_labelled_exploration(db: Databas
 @pytest.mark.parametrize("liked_popular", [False, True])
 def test_learned_popularity_follows_reviews(db: Database, liked_popular: bool) -> None:
     for index in range(12):
-        sets = 1 if index < 6 else 6
-        for copy in range(sets):
-            add_set(
-                db,
-                f"https://example.test/{index}/{copy}",
-                [f"DJ {copy}"],
-                [f"Artist {index} - Track"],
-            )
+        add_set(db, f"https://example.test/{index}", ["DJ"], [f"Artist {index} - Track"])
+        with db.connect() as conn:
+            db.tracks.upsert(conn, f"Artist {index}", "Track", plays=5 if index < 6 else 500)
     for index in range(12):
         popular = index >= 6
         review(db, f"Artist {index} - Track", "up" if popular == liked_popular else "down")
@@ -115,7 +108,7 @@ def test_learned_popularity_follows_reviews(db: Database, liked_popular: bool) -
     assert model["popularity_direction"] == ("positive" if liked_popular else "negative")
 
 
-def test_explain_contributions_sum_to_the_score(db: Database) -> None:
+def test_breakdown_contributions_sum_to_the_score(db: Database) -> None:
     seed_people(db)
     enable(db)
     with db.connect() as conn:
@@ -126,11 +119,11 @@ def test_explain_contributions_sum_to_the_score(db: Database) -> None:
     ranker = Ranker(db, judge(db, FakeApi(fit=3.0)))
 
     for track in ranker.corpus.tracks:
-        explained = ranker.explain(track)
-        assert sum(explained["contributions"].values()) == pytest.approx(
-            explained["score"], abs=1e-9
+        breakdown = ranker.breakdown(track)
+        assert sum(breakdown["contributions"].values()) == pytest.approx(
+            breakdown["score"], abs=1e-9
         )
-    other = ranker.explain(track_id(db, "Other - Track"))
+    other = ranker.breakdown(track_id(db, "Other - Track"))
     assert other["contributions"]["producer_preferences"] == 1.0
     assert other["contributions"]["trait:vocal"] == pytest.approx(0.5 * 2.0 * 0.8)
     assert "Owned - Tune" in other["facts"]["co_played_owned"]
@@ -172,39 +165,30 @@ def test_every_candidate_is_judged_and_fit_counts_as_log_odds(db: Database) -> N
     assert result["items"][0]["contributions"]["fit"] == pytest.approx(math.log(3), abs=1e-4)
 
 
-def test_sets_missing_owned_tracks_leave_co_occurrence_unknown(db: Database) -> None:
-    own(db, "Owned - Tune")
+def test_popularity_comes_from_global_plays_not_fetched_sets(db: Database) -> None:
+    seed_people(db)
     with db.connect() as conn:
-        db.sets.save(
-            conn,
-            ScrapedSet(
-                source="1001tracklists",
-                url="https://example.test/v1",
-                title="DJ @ Club",
-                tracks=[SetTrack("New", "Tune"), SetTrack("Owned", "Tune")],
-                complete=False,
-            ),
-        )
-        known = db.sets.known_urls(conn, "1001tracklists")
+        db.tracks.upsert(conn, "Other", "Track", plays=999)
     ranker = Ranker(db)
-    new = track_id(db, "New - Tune")
 
-    assert ranker.corpus.features(new)["cooccurrence"] is None
-    assert "unknown" in evidence_card(ranker.corpus, new)
-    assert known == set()
+    # Pat - Banger is in two fetched sets but no set page reported its plays.
+    assert ranker.corpus.features(track_id(db, "Pat - Banger"))["popularity"] is None
+    assert ranker.corpus.features(track_id(db, "Other - Track"))["popularity"] == pytest.approx(
+        math.log(1000)
+    )
+    assert "all 1001tracklists sets: 999" in evidence_card(
+        ranker.corpus, track_id(db, "Other - Track")
+    )
 
 
-def test_v1_reviews_do_not_train_weights(db: Database) -> None:
-    for index in range(8):
-        add_set(db, f"https://example.test/{index}", ["DJ"], [f"Artist {index} - Track"])
-        with db.connect() as conn:
-            verdict = "up" if index < 4 else "down"
-            db.reviews.set(conn, track_id(db, f"Artist {index} - Track"), verdict, source="v1")
+def test_co_occurrence_counts_owned_tracks_in_the_same_sets(db: Database) -> None:
+    seed_people(db)
+    ranker = Ranker(db)
+    banger = track_id(db, "Pat - Banger")
 
-    model = Ranker(db).train()
-
-    assert model["status"] == "neutral" and model["labels"] == {"up": 0, "down": 0, "dismiss": 0}
-    assert len(Ranker(db).labelled()) == 8
+    assert ranker.corpus.features(banger)["cooccurrence"] == pytest.approx(math.log(2))
+    assert "same sets: Owned - Tune" in evidence_card(ranker.corpus, banger)
+    assert ranker.corpus.features(track_id(db, "Third - Track"))["cooccurrence"] == 0
 
 
 def test_freshness_halves_every_half_life_and_follows_the_latest_set(db: Database) -> None:
@@ -214,9 +198,9 @@ def test_freshness_halves_every_half_life_and_follows_the_latest_set(db: Databas
     today = date(2026, 10, 3)
 
     ranker = Ranker(db, today=today)
-    fresh = ranker.explain(track_id(db, "Fresh - Track"))["contributions"]
-    old = ranker.explain(track_id(db, "Old - Track"))["contributions"]
-    undated = ranker.explain(track_id(db, "Undated - Track"))["contributions"]
+    fresh = ranker.breakdown(track_id(db, "Fresh - Track"))["contributions"]
+    old = ranker.breakdown(track_id(db, "Old - Track"))["contributions"]
+    undated = ranker.breakdown(track_id(db, "Undated - Track"))["contributions"]
 
     assert fresh["freshness"] == 1.0
     assert old["freshness"] == pytest.approx(0.5)
@@ -224,7 +208,7 @@ def test_freshness_halves_every_half_life_and_follows_the_latest_set(db: Databas
 
     add_set(db, "https://example.test/replay", ["DJ"], ["Old - Track"], "DJ @ Club 2026-10-03")
     assert (
-        Ranker(db, today=today).explain(track_id(db, "Old - Track"))["contributions"]["freshness"]
+        Ranker(db, today=today).breakdown(track_id(db, "Old - Track"))["contributions"]["freshness"]
         == 1.0
     )
     assert set_date("2026-09-01", "DJ @ Club 2026-01-01") == date(2026, 9, 1)

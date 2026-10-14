@@ -1,4 +1,4 @@
-"""MCP tools for Hermes over streamable HTTP. Thin wrappers over Services."""
+"""MCP tools for Hermes over streamable HTTP. Thin wrappers over Services, named like the CLI."""
 
 from __future__ import annotations
 
@@ -7,91 +7,93 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
-from crate_digger.services import Jobs, Services
+from crate_digger.services import Runner, Services
 
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 IDEMPOTENT_WRITE = WRITE.model_copy(update={"idempotent_hint": True})
-# Tidal playlist changes and v1 import are deliberately not available over MCP.
-MCP_JOBS = ("sync", "harvest", "import-set", "train", "eval", "tidal-lookup")
+QUEUE_FIELDS = ("rank", "track_id", "artist", "title", "score", "exploration", "tidal_url", "facts")
 
 INSTRUCTIONS = """Crate Digger ranks tracks DJs play that the owner does not own yet.
-Read the queue, explain a track before recommending it, and record the owner's reviews.
-Confirm with the owner before changing preferences, traits or notes. Long tasks run as jobs:
-start one, then poll job_status until it is done, blocked or failed. Only one job runs at a time."""
+Read the queue, show a track's breakdown before recommending it, and record the owner's reviews.
+Confirm with the owner before changing preferences, traits or notes. Long tasks start a run and
+return it at once: poll runs_show until it is done, blocked or failed. One run at a time.
+Tidal playlist changes are not available here."""
 
 
-def create_mcp(services: Services, jobs: Jobs) -> MCPServer:
+def create_mcp(services: Services, runner: Runner) -> MCPServer:
     server = MCPServer("crate-digger", instructions=INSTRUCTIONS)
 
     @server.tool(annotations=READ)
-    def queue(size: int = 10, intent: str | None = None) -> dict[str, Any]:
-        """Ranked review queue. intent re-scores every candidate for this request only."""
-        result = services.queue(max(1, min(size, 50)), intent)
-        result["items"] = [
-            {
-                key: item[key]
-                for key in (
-                    "rank",
-                    "track_id",
-                    "artist",
-                    "title",
-                    "score",
-                    "exploration",
-                    "tidal_url",
-                    "facts",
-                )
-            }
-            for item in result["items"]
-        ]
-        return result
-
-    @server.tool(annotations=READ)
-    def explain(track_id: int) -> dict[str, Any]:
-        """Score contributions (they sum to the score) and the facts behind one track."""
-        return services.explain(track_id)
-
-    @server.tool(annotations=READ)
     def status() -> dict[str, Any]:
-        """Collection, candidate, review and model counts plus recent runs."""
+        """Collection, candidate, set, review and model counts, recent runs and next steps."""
         return services.status()
 
     @server.tool(annotations=READ)
-    def preferences(role: Literal["producer", "dj"] | None = None) -> list[dict[str, Any]]:
+    def queue_list(limit: int = 10, intent: str | None = None) -> dict[str, Any]:
+        """Ranked review queue. intent re-scores every candidate for this request only."""
+        result = services.queue_list(max(1, min(limit, 50)), intent)
+        result["items"] = [{key: item[key] for key in QUEUE_FIELDS} for item in result["items"]]
+        return result
+
+    @server.tool(annotations=READ)
+    def tracks_show(track_id: int) -> dict[str, Any]:
+        """Score contributions (they sum to the score) and the facts behind one track."""
+        return services.tracks_show(track_id)
+
+    @server.tool(annotations=READ)
+    def sets_list(limit: int = 20) -> list[dict[str, Any]]:
+        """Stored sets, most recently fetched first, with track and owned counts."""
+        return services.sets_list(max(1, min(limit, 100)))
+
+    @server.tool(annotations=READ)
+    def prefs_list(role: Literal["producer", "dj"] | None = None) -> list[dict[str, Any]]:
         """Producer and DJ preferences. The two roles are independent."""
-        return services.prefs(role)
+        return services.prefs_list(role)
 
     @server.tool(annotations=READ)
-    def traits() -> list[dict[str, Any]]:
+    def traits_list() -> list[dict[str, Any]]:
         """Owner-defined traits with weights and thresholds."""
-        return services.traits()
+        return services.traits_list()
 
     @server.tool(annotations=READ)
-    def job_status(run_id: int) -> dict[str, Any]:
-        """Status of a job: running, done, blocked or failed, with its result."""
-        run = jobs.status(run_id)
-        if run is None:
-            raise ValueError(f"No run {run_id}")
-        return run
+    def settings_list() -> dict[str, Any]:
+        """Taste settings, including the owner's notes."""
+        return services.settings_list()
+
+    @server.tool(annotations=READ)
+    def runs_list(limit: int = 10) -> list[dict[str, Any]]:
+        """Recent runs, newest first."""
+        return services.runs_list(max(1, min(limit, 50)))
+
+    @server.tool(annotations=READ)
+    def runs_show(run_id: int) -> dict[str, Any]:
+        """A run's status (running, done, blocked or failed), progress events and result."""
+        return runner.show(run_id)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
-    def review(track_id: int, verdict: Literal["up", "down", "dismiss", "clear"]) -> dict[str, Any]:
+    def tracks_review(
+        track_id: int, verdict: Literal["up", "down", "dismiss", "clear"]
+    ) -> dict[str, Any]:
         """Record the owner's review of a track. The model retrains afterwards."""
-        return services.review(track_id, verdict)
+        return services.tracks_review(track_id, verdict)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
-    def set_preference(
+    def prefs_set(
         name: str,
         role: Literal["producer", "dj"],
-        preference: Literal["block", "less", "more", "favourite", "clear"],
+        preference: Literal["block", "less", "more", "favourite"],
     ) -> list[dict[str, Any]]:
-        """Set or clear a producer or DJ preference. Requires owner confirmation."""
-        if preference == "clear":
-            return services.clear_pref(name, role)
-        return services.set_pref(name, role, preference)
+        """Set a producer or DJ preference. Requires owner confirmation."""
+        return services.prefs_set(name, role, preference)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
-    def save_trait(
+    def prefs_remove(name: str, role: Literal["producer", "dj"]) -> list[dict[str, Any]]:
+        """Remove a producer or DJ preference. Requires owner confirmation."""
+        return services.prefs_remove(name, role)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def traits_set(
         name: str,
         question: str,
         weight: float = 0.0,
@@ -99,7 +101,7 @@ def create_mcp(services: Services, jobs: Jobs) -> MCPServer:
         require_above: float | None = None,
     ) -> list[dict[str, Any]]:
         """Create or update a trait (weight -1 to 1). Requires owner confirmation."""
-        return services.save_trait(
+        return services.traits_set(
             name=name,
             question=question,
             weight=weight,
@@ -108,19 +110,55 @@ def create_mcp(services: Services, jobs: Jobs) -> MCPServer:
         )
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
-    def update_notes(notes: str) -> dict[str, Any]:
-        """Replace the owner's taste notes. Requires owner confirmation."""
-        return services.set_setting("notes", notes)
+    def traits_remove(name: str) -> list[dict[str, Any]]:
+        """Remove a trait. Requires owner confirmation."""
+        return services.traits_remove(name)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def settings_set(key: Literal["notes"], value: str) -> dict[str, Any]:
+        """Replace the owner's taste notes, the only setting open here. Requires confirmation."""
+        return services.settings_set(key, value)
 
     @server.tool(annotations=WRITE)
-    def start_job(
-        kind: Literal["sync", "harvest", "import-set", "train", "eval", "tidal-lookup"],
-        params: dict[str, Any] | None = None,
+    def sync() -> dict[str, Any]:
+        """Start a run: collection sync, then sets fetch. Poll runs_show for the outcome."""
+        return runner.submit("sync", {})
+
+    @server.tool(annotations=WRITE)
+    def collection_sync() -> dict[str, Any]:
+        """Start a run marking owned tracks from rekordbox and the music folder."""
+        return runner.submit("collection-sync", {})
+
+    @server.tool(annotations=WRITE)
+    def sets_fetch(artists: list[str] | None = None, dry_run: bool = False) -> dict[str, Any]:
+        """Start a run searching 1001tracklists for each anchor in the plan, or these artists.
+
+        dry_run returns the plan (whom it would search, in order, and why) without a run.
+        """
+        if dry_run:
+            return services.sets_fetch(artists, dry_run=True)
+        return runner.submit("sets-fetch", {"artists": artists})
+
+    @server.tool(annotations=WRITE)
+    def sets_add(
+        url: str | None = None, text: str | None = None, title: str | None = None
     ) -> dict[str, Any]:
-        """Start a background job and return its run; poll job_status for the outcome."""
-        if kind not in MCP_JOBS:
-            raise ValueError(f"Job {kind} is not available over MCP")
-        params = {key: value for key, value in (params or {}).items() if key != "interactive"}
-        return jobs.submit(kind, params)
+        """Start a run adding one set from a 1001tracklists URL or 'Artist - Title' lines."""
+        return runner.submit("sets-add", {"url": url, "text": text, "title": title})
+
+    @server.tool(annotations=WRITE)
+    def model_train() -> dict[str, Any]:
+        """Start a run retraining learned weights from reviews."""
+        return runner.submit("model-train", {})
+
+    @server.tool(annotations=WRITE)
+    def model_eval(decisions: bool = True) -> dict[str, Any]:
+        """Start a run of the evaluation gate (per-signal and leave-one-out AUC)."""
+        return runner.submit("model-eval", {"decisions": decisions})
+
+    @server.tool(annotations=WRITE)
+    def tidal_match(force: bool = False) -> dict[str, Any]:
+        """Start a run matching the top of the queue to Tidal; the playlist is untouched."""
+        return runner.submit("tidal-match", {"force": force})
 
     return server

@@ -28,9 +28,9 @@ decisions:
   model: gpt-6-luna
   max_concurrency: 16   # parallel requests; every candidate is judged
   max_retries: 4        # on 429 and 5xx, honouring Retry-After
-  api_key:
-    env: CRATE_DIGGER_OPENAI_API_KEY
-    file: /run/secrets/openai_api_key
+  api_key:              # the environment variable wins; otherwise the first file that exists
+    env: OPENAI_API_KEY
+    files: [/run/secrets/openai_api_key]
 
 tidal:
   playlist_name: Crate Digger Review
@@ -41,4 +41,4 @@ api:
   port: 8000
   token:
     env: CRATE_DIGGER_TOKEN
-    file: /run/secrets/crate_digger_token
+    files: [/run/secrets/crate_digger_token]

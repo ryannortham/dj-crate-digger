@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+
 from crate_digger.corpus import CODE_FEATURES
 from crate_digger.db import Database
 from crate_digger.decisions import Judge
@@ -25,14 +28,16 @@ def _loo_predictions(
     return predictions
 
 
-def evaluate(db: Database, judge: Judge | None = None) -> dict:
+def evaluate(
+    db: Database,
+    judge: Judge | None = None,
+    progress: Callable[[str, dict[str, Any]], None] | None = None,
+) -> dict:
     """Per-signal AUC and leave-one-out model AUC, with and without dismissed tracks."""
     ranker = Ranker(db)
     labelled = ranker.labelled()
     track_ids = [track_id for track_id, _, _ in labelled]
     judged = ranker.judgements(track_ids, judge=judge) if judge else {}
-    with db.connect() as conn:
-        v1 = db.judgements.reference(conn, "v1:")
 
     signals: dict[int, dict[str, float | None]] = {}
     for track_id in track_ids:
@@ -41,7 +46,6 @@ def evaluate(db: Database, judge: Judge | None = None) -> dict:
         values["dj_pref"] = ranker.corpus.dj(track_id)[0]
         fit = judged.get(track_id, {}).get("fit")
         values["fit"] = None if fit is None else fit_feature(fit)
-        values["v1_score"] = v1.get(track_id)
         signals[track_id] = values
 
     subsets = {
@@ -51,7 +55,7 @@ def evaluate(db: Database, judge: Judge | None = None) -> dict:
         ],
     }
     report_signals = []
-    for name in (*CODE_SIGNALS, "fit", "v1_score"):
+    for name in (*CODE_SIGNALS, "fit"):
         entry: dict = {"signal": name}
         for subset, items in subsets.items():
             present = [(t, y, w) for t, y, w in items if signals[t][name] is not None]
@@ -70,6 +74,8 @@ def evaluate(db: Database, judge: Judge | None = None) -> dict:
         if "fit" in features and not judge:
             continue
         entry = {"model": model, "features": list(features)}
+        if progress:
+            progress("eval_model", {"model": model, "reviews": len(labelled)})
         for subset, items in subsets.items():
             rows = [[signals[t][f] or 0.0 for f in features] for t, _, _ in items]
             labels = [y for _, y, _ in items]

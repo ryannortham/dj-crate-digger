@@ -153,13 +153,15 @@ def _content_to_track(content: Any) -> RekordboxTrack | None:
     canonical_artist, canonical_title, key = canonical_key(
         str(artist), str(title), split_artist_joiners=False
     )
+    # The database stores BPM in hundredths; the XML export stores it as is.
+    bpm = _as_float(getattr(content, "BPM", None))
     return RekordboxTrack(
         track_id=str(getattr(content, "ID", "") or ""),
         artist=str(artist),
         title=str(title),
         genre=getattr(content, "GenreName", None),
         year=_as_int(getattr(content, "ReleaseYear", None)),
-        bpm=_as_float(getattr(content, "BPM", None)),
+        bpm=bpm / 100 if bpm else None,
         date_added=_as_date(getattr(content, "StockDate", None)),
         play_count=_as_int(getattr(content, "DJPlayCount", None)) or 0,
         rating=_as_int(getattr(content, "Rating", None)) or 0,

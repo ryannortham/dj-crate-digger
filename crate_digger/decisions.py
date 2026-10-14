@@ -6,6 +6,7 @@ import hashlib
 import json
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -96,9 +97,7 @@ class DecisionsClient:
         """Return values by question name and the input tokens billed."""
         key = self.config.api_key.read()
         if not key:
-            raise DecisionsError(
-                f"No Decisions API key: set {self.config.api_key.env} or {self.config.api_key.file}"
-            )
+            raise DecisionsError(f"No Decisions API key: set {self.config.api_key.sources()}")
         payload = {
             "model": self.config.model,
             "input": text,
@@ -143,6 +142,7 @@ class Judge:
     """Answers questions about tracks, caching each answer by its exact input.
 
     offline: answer from the cache only. persist: write new answers to the cache.
+    progress: receives 'judging' events while ask_many runs.
     """
 
     db: Database
@@ -150,6 +150,7 @@ class Judge:
     offline: bool = False
     persist: bool = True
     workers: int = 8
+    progress: Callable[[str, dict[str, Any]], None] | None = None
     tokens: int = 0
     requests: int = 0
     errors: list[str] = field(default_factory=list)
@@ -205,8 +206,17 @@ class Judge:
         self, requests: list[tuple[int, str, list[Question]]]
     ) -> list[dict[str, float | None]]:
         """Run ask() for (track_id, text, questions) requests concurrently, in order."""
+        total = len(requests)
+        step = max(1, total // 10)
+        results = []
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
-            return list(pool.map(lambda request: self.ask(*request), requests))
+            for done, result in enumerate(pool.map(lambda r: self.ask(*r), requests), start=1):
+                results.append(result)
+                if self.progress and (done % step == 0 or done == total):
+                    self.progress(
+                        "judging", {"done": done, "total": total, "requests": self.requests}
+                    )
+        return results
 
     @property
     def available(self) -> bool:

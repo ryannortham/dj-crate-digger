@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 from conftest import FakeApi, add_set, judge, own, review, track_id
 
-from crate_digger.anchors import select_anchors
 from crate_digger.config import AppConfig, Tracklists1001Config
 from crate_digger.db import Database
 from crate_digger.ranking import Ranker
+from crate_digger.search_plan import plan_searches
 from crate_digger.services import Services
 
 CONFIG = Tracklists1001Config()
@@ -27,11 +27,11 @@ def fit(db: Database, track: str, value: float) -> None:
         )
 
 
-def anchors(db: Database, limit: int = 10, at: datetime | None = None, **settings) -> list[dict]:
+def plan(db: Database, limit: int = 10, at: datetime | None = None, **settings) -> list[dict]:
     with db.connect() as conn:
         for key, value in settings.items():
             db.settings.set_taste(conn, key, value)
-        return select_anchors(conn, CONFIG, db.settings.taste(conn), limit, at)
+        return plan_searches(conn, CONFIG, db.settings.taste(conn), limit, at)
 
 
 def seed_yield(db: Database) -> None:
@@ -60,8 +60,8 @@ def test_cold_start_uses_preferences_then_the_collection(db: Database) -> None:
         db.people.set_pref(conn, "Blocked DJ", "dj", "block")
         db.people.record_anchor_check(conn, db.people.find(conn, "Minor")["id"], "empty")
 
-    now = [a["name"] for a in anchors(db)]
-    later = [a["name"] for a in anchors(db, at=datetime.now(UTC) + timedelta(days=30))]
+    now = [a["name"] for a in plan(db)]
+    later = [a["name"] for a in plan(db, at=datetime.now(UTC) + timedelta(days=30))]
 
     assert now == ["Favourite DJ", "Collection Star"]
     assert later == ["Favourite DJ", "Collection Star", "Minor"]
@@ -70,7 +70,7 @@ def test_cold_start_uses_preferences_then_the_collection(db: Database) -> None:
 def test_yield_counts_good_new_finds_with_shrinkage(db: Database) -> None:
     seed_yield(db)
 
-    ranked = anchors(db, anchor_exploration_share=0.0)
+    ranked = plan(db, anchor_exploration_share=0.0)
 
     by_name = {a["name"]: a for a in ranked}
     assert [a["name"] for a in ranked] == ["Good DJ", "Collection Artist", "Plain DJ"]
@@ -86,7 +86,7 @@ def test_reviews_override_fit_in_yield(db: Database) -> None:
     for track in ("Gem 0a - Track", "Gem 0b - Track", "Gem 1a - Track", "Gem 1b - Track"):
         review(db, track, "down")
 
-    good = {a["name"]: a["good_finds"] for a in anchors(db)}
+    good = {a["name"]: a["good_finds"] for a in plan(db)}
 
     assert good["Good DJ"] == 1
 
@@ -94,7 +94,7 @@ def test_reviews_override_fit_in_yield(db: Database) -> None:
 def test_exploration_slots_go_to_the_least_known(db: Database) -> None:
     seed_yield(db)
 
-    picks = anchors(db, limit=2, anchor_exploration_share=0.5)
+    picks = plan(db, limit=2, anchor_exploration_share=0.5)
 
     assert [(a["name"], a["pool"]) for a in picks] == [
         ("Good DJ", "yield"),
@@ -126,10 +126,9 @@ def test_clean_install_status_lists_next_steps(tmp_path: Path) -> None:
     steps = " ".join(Services(config).status()["next_steps"])
 
     for expected in (
-        "crate-digger sync",
-        "harvest --interactive",
-        "CRATE_DIGGER_OPENAI_API_KEY",
-        "tidal-login",
+        "crate-digger sync --headed",
+        "OPENAI_API_KEY",
+        "tidal login",
     ):
         assert expected in steps
 
@@ -140,14 +139,14 @@ def test_reviews_record_their_queue_slot_for_eval(tmp_path: Path) -> None:
         add_set(services.db, f"https://example.test/{index}", [f"DJ {index}"], [f"A{index} - T"])
     with services.db.connect() as conn:
         services.db.settings.set_taste(conn, "queue_size", 10)
-    items = services.queue()["items"]
+    items = services.queue_list()["items"]
     top = next(i for i in items if not i["exploration"])
     explore = next(i for i in items if i["exploration"])
 
-    services.review(top["track_id"], "up")
-    services.review(explore["track_id"], "down")
+    services.tracks_review(top["track_id"], "up")
+    services.tracks_review(explore["track_id"], "down")
 
-    report = services.evaluate(decisions=False)["queue_reviews"]
+    report = services.model_eval(decisions=False)["queue_reviews"]
     assert report == {
         "top": {"reviews": 1, "up_rate": 1.0},
         "exploration": {"reviews": 1, "up_rate": 0.0},
@@ -164,7 +163,7 @@ def test_exploration_alternates_collection_artists_and_discovered_djs(db: Databa
         for track in tracks:
             fit(db, track, 0.9)
 
-    picks = anchors(db, limit=4, anchor_exploration_share=0.5)
+    picks = plan(db, limit=4, anchor_exploration_share=0.5)
 
     assert [(a["name"], a["pool"]) for a in picks] == [
         ("Second DJ", "yield"),

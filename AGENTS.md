@@ -19,28 +19,45 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 
 ## How it works
 
-1. `sync` marks owned tracks from rekordbox and the music folder.
-2. `harvest` searches anchors (`anchors.py`) and stores every track of each set.
+1. `collection sync` marks owned tracks from rekordbox and the music folder.
+2. `sets fetch` searches each anchor in the plan (`search_plan.py`) and stores every track of each
+   new set. `sync` runs both as one run.
 3. `Ranker` (`ranking.py`) builds a `Corpus` of facts, asks the `Judge` for fit and trait answers
    (cached by exact input), and sums contributions per candidate into the queue.
-4. `review` stores a verdict and retrains the learned weights; reviews also reshape the taste card.
+4. `tracks review` stores a verdict and retrains the learned weights; reviews also reshape the
+   taste card.
 
 To inspect real data without API spend, build `Ranker(db, services.judge(offline=True))`: it
 answers only from cached judgements.
 
+## Naming and output
+
+- One name per action at every layer: CLI path `sets fetch`, service method `sets_fetch`, run kind
+  `sets-fetch`, MCP tool `sets_fetch`. API routes use the same nouns (`/api/sets`, `/api/runs`).
+  Add no aliases; a new action gets a name in this scheme everywhere at once.
+- stdout carries the result (a `display.py` summary, or the full result with `--json`); stderr
+  carries timestamped progress lines from `progress.py`. Exit codes: 0 done, 1 failed, 2 blocked.
+  Commands never prompt, except `--headed` waiting for a challenge to be solved.
+- Every command's help says what it reads, writes and prints; `tests/test_cli.py` enforces this
+  and `--json` on every command. Long steps report progress events; give new events a line in
+  `progress.LINES`.
+
 ## Layout
 
-- `services.py` – core services and the one-at-a-time `Jobs` runner; every interface calls these
-- `cli.py`, `api.py` (+ `static/index.html`), `mcp_server.py` – adapters only
+- `services.py` – core services and the one-at-a-time `Runner`; every interface calls these
+- `cli.py` (+ `display.py` summaries), `api.py` (+ `static/index.html`), `mcp_server.py` –
+  adapters only; `progress.py` turns progress events into readable lines for all of them
 - `db/` – `Database`, numbered `migrations.py`, one small repository per table area
-- `collection.py` – rekordbox source selection and library scan; `harvest.py` – sources and
-  manual import; `anchors.py` – whom to search, by measured yield with shrinkage and exploration
+- `collection.py` – rekordbox source selection and library scan; `sets.py` – sources, fetching
+  and adding one set by hand; `search_plan.py` – whom to search, by measured yield with shrinkage
+  and exploration
 - `extractors/tracklists_1001.py`, `normalise.py`, `track_utils.py`, `rekordbox.py`, `library.py` –
-  carried over from v1; keep behaviour unchanged
+  carried over from v1; keep behaviour unchanged apart from the extractor also reading each
+  track's global play count from the set page and reporting search and load progress
 - `corpus.py` – in-memory facts and code features; `cards.py` – taste and evidence cards
 - `decisions.py` – Decisions API client and cached `Judge`; `ranking.py` – scoring, queue, learner
 - `evaluation.py` – the evaluation gate; `learn.py` – logistic regression and AUC
-- `tidal.py` – lookup and playlist sync; `v1_import.py` – read-only v1 importer
+- `tidal.py` – matching and playlist sync
 
 ## Glossary
 
@@ -53,35 +70,41 @@ answers only from cached judgements.
 - **Fit** – the Decisions score of a track's evidence card against the taste card, used as log-odds.
 - **Exploration** – queue items picked evenly below the top band to gather unbiased labels.
 - **Line-up** – the set of DJs credited on a set; a b2b or radio show counts once.
-- **Complete set** – a set stored with every track; v1 sets are incomplete (no owned tracks), so
-  co-occurrence is unknown for them and a harvest fetches them again.
-- **Yield** – an anchor's good new finds per set, shrunk towards the average (`anchors.py`).
+- **Yield** – an anchor's good new finds per set, shrunk towards the average (`search_plan.py`).
 - **Freshness** – a contribution that halves with days since the latest set playing the track.
+- **Global plays** – a track's play count across all of 1001tracklists, read from set pages; it is
+  the popularity signal. Our fetched set count only reflects whom we searched.
+- **Run** – one recorded execution of a long task (`runs` table), `running`, `done`, `blocked` or
+  `failed`.
 
 ## Invariants
 
 - Never open rekordbox sources for writing: databases are copied to `rekordbox.copy_dir` first.
-  The v1 importer opens its source `mode=ro&immutable=1`.
 - Taste lives in the database (`settings`, `person_prefs`, `traits`, `reviews`). `config.yaml`
   holds infrastructure only.
 - No taste is hard-coded. Learned weights start at neutral priors (`ranking.PRIORS`) and train only
-  on reviews made in v2; `import-v1` brings no preferences or reviews, as v1 data is untrusted.
+  on the owner's reviews. Nothing is imported from v1: the database starts from rekordbox and
+  freshly fetched sets.
 - Decisions judges every eligible candidate. Add no shortlists or per-set caps: the owner rejected
   hidden limits on the queue.
 - Preferences act once, as visible score adjustments; keep them off the taste card.
-- A score is the sum of its contributions, and `explain` must show every one. Explanations come
+- A score is the sum of its contributions, and `tracks show` must show every one. Reasons come
   from facts, never from model-written text.
 - A producer `block` always excludes. Decisions errors and refusals give null features, never a
   default score.
-- Scraping is non-interactive by default: a challenge page ends a harvest as `blocked` and starts a
-  per-source backoff. Add no anti-detection beyond the carried-over extractor.
-- Only `sync-tidal` (CLI or API) changes the Tidal playlist. MCP cannot start it or `import-v1`.
-- Schema changes: append a script to `db/migrations.py`; never edit an applied one.
-- Secrets come from files under `/run/secrets` or environment variables named in config.
+- Scraping is headless by default: a challenge page ends `sets fetch` as `blocked` and starts a
+  per-source backoff. Only the CLI may ask for `--headed`. Add no anti-detection beyond the
+  carried-over extractor.
+- Only `tidal sync` (CLI or API) changes the Tidal playlist. MCP cannot start it.
+- Schema changes: append a script to `db/migrations.py`; never edit an applied one. The schema
+  was squashed on 14 October 2026 for the clean slate; older databases are refused.
+- Secrets come from the environment variable named in config or, when unset, the first existing
+  file: `/run/secrets/...` in the container, git-ignored `.local/secrets/...` on the Mac.
 
 ## Conventions
 
 - British English. Python 3.12, Ruff (line length 100), uv for dependencies.
 - Tests share helpers and Decisions doubles in `tests/conftest.py`; an autouse fixture removes any
-  real `CRATE_DIGGER_OPENAI_API_KEY` so tests never reach the API.
+  real `OPENAI_API_KEY` and runs each test in a temporary directory, so neither the
+  environment nor `.local/secrets` reaches the API.
 - `skills/crate-digger/SKILL.md` is the Hermes skill; update it when MCP tools change.

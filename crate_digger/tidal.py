@@ -1,4 +1,4 @@
-"""Tidal lookup and the review playlist. Only sync() changes the playlist."""
+"""Tidal matching and the review playlist. Only sync() changes the playlist."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from crate_digger.track_utils import extract_title_credits
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="tidalapi.*")
 
 REMIX_KINDS = {"remix", "edit", "rework", "flip", "refix"}
+Progress = Callable[[str, dict[str, Any]], None]
 
 
 def search_queries(artist: str, title: str) -> list[str]:
@@ -107,7 +108,7 @@ class Tidal:
         if not self.config.session_path.exists() or not session.load_session_from_file(
             self.config.session_path
         ):
-            raise RuntimeError("Tidal session missing or expired; run crate-digger tidal-login")
+            raise RuntimeError("Tidal session missing or expired; run crate-digger tidal login")
         return session
 
     def best_match(self, session: Any, artist: str, title: str) -> tuple[Any, int] | None:
@@ -133,7 +134,13 @@ class Tidal:
                 best = (track, score)
         return best
 
-    def lookup(self, db: Database, track_ids: list[int], force: bool = False) -> dict:
+    def match(
+        self,
+        db: Database,
+        track_ids: list[int],
+        force: bool = False,
+        progress: Progress | None = None,
+    ) -> dict:
         """Match tracks to Tidal, retrying misses only after the search cooldown."""
         cooldown = timedelta(days=self.config.search_cooldown_days)
         with db.connect() as conn:
@@ -153,7 +160,7 @@ class Tidal:
             return {"checked": 0, "matched": 0}
         session = self.session()
         matched = 0
-        for row in due:
+        for index, row in enumerate(due, start=1):
             result = self.best_match(session, row["artist"], row["title"])
             found = result if result and result[1] >= self.config.match_threshold else None
             with db.connect() as conn:
@@ -164,9 +171,25 @@ class Tidal:
                     track_url(found[0]) if found else None,
                 )
             matched += bool(found)
+            if progress:
+                progress(
+                    "tidal_matched",
+                    {
+                        "done": index,
+                        "total": len(due),
+                        "track": f"{row['artist']} - {row['title']}",
+                        "outcome": "matched" if found else "no match",
+                    },
+                )
         return {"checked": len(due), "matched": matched}
 
-    def sync(self, db: Database, track_ids: list[int], dry_run: bool = False) -> dict:
+    def sync(
+        self,
+        db: Database,
+        track_ids: list[int],
+        dry_run: bool = False,
+        progress: Progress | None = None,
+    ) -> dict:
         """Make the review playlist hold exactly the matched tracks given, in queue order."""
         with db.connect() as conn:
             rows = [db.tracks.get(conn, track_id) for track_id in track_ids]
@@ -180,6 +203,15 @@ class Tidal:
         current = [str(track.id) for track in playlist.tracks_paginated()] if playlist else []
         to_add = [tidal_id for tidal_id in desired if tidal_id not in current]
         to_remove = [tidal_id for tidal_id in current if tidal_id not in desired]
+        if progress:
+            progress(
+                "tidal_playlist",
+                {
+                    "playlist": self.config.playlist_name,
+                    "add": len(to_add),
+                    "remove": len(to_remove),
+                },
+            )
         if not dry_run and (to_add or to_remove):
             if playlist is None:
                 playlist = session.user.create_playlist(

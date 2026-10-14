@@ -20,6 +20,7 @@ class SetTrack:
     artist: str
     title: str
     cue: str = ""
+    plays: int | None = None
 
 
 @dataclass
@@ -31,8 +32,6 @@ class ScrapedSet:
     recorded_at: str | None = None
     genres: list[str] = field(default_factory=list)
     djs: list[str] = field(default_factory=list)
-    # False when the source dropped some tracks, e.g. v1 sets without owned tracks.
-    complete: bool = True
 
 
 def djs_from_title(title: str) -> list[str]:
@@ -63,14 +62,13 @@ class SetRepository:
             scraped.recorded_at,
             json.dumps(scraped.genres),
             now(),
-            int(scraped.complete),
         )
         if row:
             set_id = int(row["id"])
             conn.execute(
                 """
                 UPDATE sets SET source = ?, title = ?, event = ?, recorded_at = ?, genres = ?,
-                harvested_at = ?, complete = ? WHERE id = ?
+                fetched_at = ? WHERE id = ?
                 """,
                 (*values, set_id),
             )
@@ -79,9 +77,8 @@ class SetRepository:
         else:
             cursor = conn.execute(
                 """
-                INSERT INTO sets
-                    (source, title, event, recorded_at, genres, harvested_at, complete, url)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO sets (source, title, event, recorded_at, genres, fetched_at, url)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (*values, scraped.url),
             )
@@ -98,7 +95,7 @@ class SetRepository:
             if is_unknown_track(track.artist, track.title):
                 continue
             position += 1
-            track_id = self.tracks.upsert(conn, track.artist, track.title)
+            track_id = self.tracks.upsert(conn, track.artist, track.title, plays=track.plays)
             conn.execute(
                 "INSERT INTO set_tracks (set_id, position, track_id, cue) VALUES (?, ?, ?, ?)",
                 (set_id, position, track_id, track.cue or None),
@@ -106,11 +103,23 @@ class SetRepository:
         return set_id
 
     def known_urls(self, conn: sqlite3.Connection, source: str) -> set[str]:
-        """URLs of complete sets; incomplete ones are fetched again when found."""
-        rows = conn.execute(
-            "SELECT url FROM sets WHERE source = ? AND complete = 1", (source,)
-        ).fetchall()
+        rows = conn.execute("SELECT url FROM sets WHERE source = ?", (source,)).fetchall()
         return {row["url"] for row in rows}
+
+    def recent(self, conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
+        """Stored sets, most recently fetched first, with track and owned counts."""
+        rows = conn.execute(
+            """
+            SELECT s.id, s.title, s.source, s.url, s.recorded_at, s.fetched_at,
+                   COUNT(st.track_id) AS tracks, COALESCE(SUM(t.owned), 0) AS owned
+            FROM sets s
+            LEFT JOIN set_tracks st ON st.set_id = s.id
+            LEFT JOIN tracks t ON t.id = st.track_id
+            GROUP BY s.id ORDER BY s.fetched_at DESC, s.id DESC LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def tracks_in_set(self, conn: sqlite3.Connection, set_id: int) -> list[dict]:
         rows = conn.execute(

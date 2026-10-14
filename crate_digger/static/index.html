@@ -22,6 +22,7 @@
   td { padding: 0 .8rem 0 0; }
   textarea { width: 100%; min-height: 6rem; box-sizing: border-box; }
   section[hidden] { display: none; }
+  pre { white-space: pre-wrap; font-size: .85em; border-left: 2px solid var(--accent); padding-left: .6rem; }
   #error { color: #d55; }
 </style>
 </head>
@@ -40,7 +41,9 @@
   <div class="row">
     <input id="intent" class="grow" placeholder="Optional one-off intent, e.g. sunset set, deeper">
     <button id="refresh">Refresh</button>
+    <button id="sync" title="Collection sync, then sets fetch">Sync</button>
   </div>
+  <pre id="run-log" hidden></pre>
   <p id="summary" class="muted"></p>
   <ul id="items"></ul>
 </section>
@@ -74,6 +77,12 @@
 <script>
 const $ = (selector) => document.querySelector(selector);
 const tokenInput = $("#token");
+// `serve` prints a link carrying the token in the fragment, which never reaches the server.
+const linked = new URLSearchParams(location.hash.slice(1)).get("token");
+if (linked) {
+  localStorage.setItem("crate-digger-token", linked);
+  history.replaceState(null, "", location.pathname);
+}
 tokenInput.value = localStorage.getItem("crate-digger-token") || "";
 tokenInput.addEventListener("change", () => {
   localStorage.setItem("crate-digger-token", tokenInput.value);
@@ -153,13 +162,15 @@ function renderItem(item) {
       detail.replaceChildren(
         table,
         el("p", `Played in ${facts.sets} sets by ${facts.dj_count} DJs: ${facts.djs.join(", ")}`, "muted"),
+        el("p", `Global plays: ${facts.plays ?? "unknown"}`, "muted"),
         el("p", `Events: ${facts.events.join("; ") || "none"}`, "muted"),
-        el("p", `Owned tracks in the same sets: ${facts.co_played_owned === null ? "unknown (imported set)" : facts.co_played_owned.join("; ") || "none"}`, "muted"),
+        el("p", `Owned tracks in the same sets: ${facts.co_played_owned.join("; ") || "none"}`, "muted"),
       );
     }),
   );
   const facts = item.facts;
-  li.append(head, el("div", `${facts.sets} sets · ${facts.djs.join(", ")}`, "muted"), detail);
+  const plays = facts.plays === null ? "" : ` · ${facts.plays} plays`;
+  li.append(head, el("div", `${facts.sets} sets${plays} · ${facts.djs.join(", ")}`, "muted"), detail);
   return li;
 }
 
@@ -213,6 +224,37 @@ document.querySelectorAll("nav button").forEach((tab) => tab.addEventListener("c
 }));
 
 $("#refresh").addEventListener("click", loadQueue);
+
+function runSummary(run) {
+  if (run.status === "failed") return `Sync failed: ${run.error}`;
+  const collection = run.result.collection || {};
+  const sets = run.result.sets || {};
+  const parts = [`Sync ${run.status}`];
+  if (collection.owned_tracks !== undefined) parts.push(`${collection.owned_tracks} owned tracks`);
+  if (sets.sets !== undefined) parts.push(`${sets.sets} new sets, ${sets.tracks} tracks`);
+  if (sets.reason) parts.push(sets.reason);
+  return parts.join(" · ");
+}
+
+$("#sync").addEventListener("click", async () => {
+  const syncButton = $("#sync");
+  const log = $("#run-log");
+  syncButton.disabled = true;
+  log.hidden = false;
+  log.textContent = "Starting sync…";
+  try {
+    let run = await api("/api/runs", { method: "POST", body: JSON.stringify({ kind: "sync" }) });
+    while (run.status === "running") {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      run = await api(`/api/runs/${run.id}`);
+      log.textContent = (run.events || []).slice(-12).map((event) => event.line).join("\n") || "Running…";
+    }
+    log.textContent += `\n${runSummary(run)}`;
+    loadQueue();
+  } finally {
+    syncButton.disabled = false;
+  }
+});
 if (tokenInput.value) loadQueue();
 </script>
 </body>

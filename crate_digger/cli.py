@@ -1,28 +1,73 @@
-"""Typer CLI. Every command runs non-interactively and supports --json."""
+"""Typer CLI: noun-verb commands over Services. Results go to stdout, progress to stderr."""
 
 from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, NoReturn
 
 import typer
 
+from crate_digger import display
 from crate_digger.config import load_config
-from crate_digger.services import Jobs, Services
+from crate_digger.progress import Progress, describe
+from crate_digger.services import Runner, Services
 
-app = typer.Typer(
-    help="Crate Digger: DJ discovery ranked by your own reviews.", no_args_is_help=True
-)
-prefs_app = typer.Typer(help="Producer and DJ preferences.", no_args_is_help=True)
-traits_app = typer.Typer(help="Owner-defined traits.", no_args_is_help=True)
-settings_app = typer.Typer(help="Taste settings stored in the database.", no_args_is_help=True)
-app.add_typer(prefs_app, name="prefs")
-app.add_typer(traits_app, name="traits")
-app.add_typer(settings_app, name="settings")
+HELP = """Crate Digger finds tracks DJs play that you don't own, ranked by your own reviews.
 
-JsonOption = Annotated[bool, typer.Option("--json", help="Print JSON.")]
+**First run, in order:**
+
+1. `status` – creates the database and lists what is missing.
+2. `sync --headed` – marks owned tracks from rekordbox and your music folder, then searches
+1001tracklists in a visible browser; solve any challenge once and the saved profile lets later
+runs go headless.
+3. `queue list` – the ranked review queue; or `serve` for the review page at
+http://127.0.0.1:8000.
+
+**Routine, every few days:** `sync`, then `queue list` and `tracks review ID up|down|dismiss`
+(or the review page).
+
+**Output:** stdout carries the result, a readable summary or the full result with `--json`;
+stderr carries timestamped progress. Exit codes: 0 done, 1 failed, 2 blocked. Commands never
+prompt, except `--headed` waiting for you to solve a challenge.
+
+Decisions fit ranking uses the OpenAI key in OPENAI_API_KEY (or .local/secrets/openai_api_key);
+without it the queue reflects only freshness and preferences."""
+
+app = typer.Typer(help=HELP, no_args_is_help=True, rich_markup_mode="markdown")
+GROUPS = {
+    "collection": "Your owned tracks.",
+    "sets": "DJ sets and the tracks played in them.",
+    "queue": "The ranked review queue.",
+    "tracks": "One track: its score breakdown and your review.",
+    "prefs": "Producer and DJ preferences.",
+    "traits": "Your yes/no questions about tracks, weighted in the score.",
+    "settings": "Taste settings stored in the database.",
+    "tidal": "Tidal login, matching and the review playlist.",
+    "model": "Learned weights: training and the evaluation gate.",
+    "runs": "Recorded runs of long tasks.",
+}
+groups = {name: typer.Typer(help=text, no_args_is_help=True) for name, text in GROUPS.items()}
+for name, group in groups.items():
+    app.add_typer(group, name=name)
+
+JsonOption = Annotated[bool, typer.Option("--json", help="Print the full result as JSON.")]
+DryRunOption = Annotated[
+    bool, typer.Option("--dry-run", help="Show what would happen; change nothing.")
+]
+HeadedOption = Annotated[
+    bool,
+    typer.Option(
+        "--headed",
+        help="Visible browser; if a challenge appears, solve it and press Enter. "
+        "Use for the first run.",
+    ),
+]
+LimitOption = Annotated[int, typer.Option("--limit", help="Rows to show.")]
+Role = Literal["producer", "dj"]
 state: dict[str, Any] = {}
 
 
@@ -32,6 +77,7 @@ def main(
         Path | None, typer.Option("--config", "-c", help="Config file (default config.yaml).")
     ] = None,
 ) -> None:
+    state.clear()
     state["config"] = config
 
 
@@ -41,109 +87,127 @@ def services() -> Services:
     return state["services"]
 
 
-def emit(data: Any, as_json: bool) -> None:
-    if as_json:
-        typer.echo(json.dumps(data, indent=2, default=str))
-    else:
-        typer.echo(_human(data))
+def show(data: Any, as_json: bool, render: Callable[[Any], str]) -> None:
+    typer.echo(json.dumps(data, indent=2, default=str) if as_json else render(data))
 
 
-def _human(data: Any, indent: int = 0) -> str:
-    pad = "  " * indent
-    if isinstance(data, dict):
-        lines = []
-        for key, value in data.items():
-            if isinstance(value, dict | list) and value:
-                lines.append(f"{pad}{key}:")
-                lines.append(_human(value, indent + 1))
-            else:
-                lines.append(f"{pad}{key}: {value}")
-        return "\n".join(lines)
-    if isinstance(data, list):
-        return "\n".join(
-            f"{pad}- " + _human(item, indent + 1).lstrip()
-            if isinstance(item, dict)
-            else f"{pad}- {item}"
-            for item in data
-        )
-    return f"{pad}{data}"
-
-
-def job(kind: str, params: dict[str, Any], as_json: bool) -> None:
+def printer() -> Progress:
     def progress(event: str, payload: dict[str, Any]) -> None:
-        if not as_json:
-            detail = " ".join(
-                f"{k}={v}" for k, v in payload.items() if isinstance(v, str | int | float)
-            )
-            typer.echo(f"  {event} {detail}", err=True)
+        typer.echo(f"[{datetime.now():%H:%M:%S}] {describe(event, payload)}", err=True)
 
-    run = Jobs(services()).run(kind, params, progress)
-    emit(run, as_json)
-    if run.get("status") == "failed":
-        raise typer.Exit(1)
-    if run.get("status") == "blocked":
-        raise typer.Exit(2)
+    return progress
 
 
-def fail(error: Exception) -> None:
-    typer.echo(f"Error: {error}", err=True)
+def fail(message: object) -> NoReturn:
+    typer.echo(f"Error: {message}", err=True)
     raise typer.Exit(1)
 
 
-@app.command()
-def init(as_json: JsonOption = False) -> None:
-    """Create or migrate the database."""
-    emit({"database": str(services().db.path), "schema": services().db.migrate()}, as_json)
+def attempt(action: Callable[[], Any]) -> Any:
+    """Run a service call, turning expected errors into a message and exit code 1."""
+    try:
+        return action()
+    except (KeyError, ValueError, FileNotFoundError, RuntimeError) as error:
+        fail(error.args[0] if isinstance(error, KeyError) and error.args else error)
+
+
+def start(kind: str, params: dict[str, Any], as_json: bool) -> None:
+    """Run a long task as a recorded run; exit 1 when it fails and 2 when it is blocked."""
+    run = attempt(lambda: Runner(services()).run(kind, params, printer()))
+    show(run, as_json, display.runs_show)
+    if run["status"] == "failed":
+        raise typer.Exit(1)
+    if run["status"] == "blocked":
+        raise typer.Exit(2)
 
 
 @app.command()
 def status(as_json: JsonOption = False) -> None:
-    """Counts, model state and recent runs."""
-    emit(services().status(), as_json)
+    """Counts, model state, recent runs and the next setup steps.
+
+    **Reads** the database, creating it on first use.
+
+    **Writes** nothing else.
+
+    **Prints** owned tracks, candidates, sets, reviews, the model, recent runs and what to run
+    next.
+    """
+    show(attempt(services().status), as_json, display.status)
 
 
 @app.command()
 def sync(
-    no_scan: Annotated[bool, typer.Option("--no-scan", help="Skip the music folder scan.")] = False,
-    as_json: JsonOption = False,
+    headed: HeadedOption = False, dry_run: DryRunOption = False, as_json: JsonOption = False
 ) -> None:
-    """Sync owned tracks from rekordbox and the music folder."""
-    job("sync", {"scan": not no_scan}, as_json)
+    """Collection sync, then sets fetch, recorded as one run.
 
+    **Reads** rekordbox and the music folder, then searches 1001tracklists.
 
-@app.command()
-def anchors(limit: int = 20, as_json: JsonOption = False) -> None:
-    """Show whom the next harvest would search, and why."""
-    result = services().anchors(limit)
-    if as_json:
-        emit(result, True)
+    **Writes** owned tracks, new sets with every track, and a run record.
+
+    **Prints** collection counts and each anchor searched with the sets stored; progress lines
+    go to stderr. Exit code 2 when 1001tracklists blocks the search.
+
+    **Next** `queue list`.
+    """
+    if dry_run:
+        show(attempt(lambda: services().sync(dry_run=True)), as_json, display.sync)
         return
-    typer.echo(
-        f"{'#':>3}  {'name':<24}{'pool':<9}{'score':>7}{'yield':>7}{'sets':>6}{'good':>6}  pref"
-    )
-    for rank, a in enumerate(result, start=1):
-        typer.echo(
-            f"{rank:>3}  {a['name'][:23]:<24}{a['pool']:<9}{a['score']:>7.2f}{a['yield']:>7.2f}"
-            f"{a['sets']:>6}{a['good_finds']:>6}  {a['preference'] or ''}"
-        )
+    start("sync", {"headed": headed}, as_json)
 
 
-@app.command()
-def harvest(
-    anchor: Annotated[
-        list[str] | None, typer.Option("--anchor", "-a", help="Search these instead.")
+@groups["collection"].command("sync")
+def collection_sync(as_json: JsonOption = False) -> None:
+    """Mark owned tracks from rekordbox and the music folder.
+
+    **Reads** a copy of the newest healthy rekordbox master.db (or a backup, or the XML export),
+    never the original, and scans the music folder.
+
+    **Writes** the owned flag on tracks, and a run record.
+
+    **Prints** owned-track counts and the rekordbox source used.
+
+    **Next** `sets fetch`, or `sync` to do both.
+    """
+    start("collection-sync", {}, as_json)
+
+
+@groups["sets"].command("fetch")
+def sets_fetch(
+    artist: Annotated[
+        list[str] | None,
+        typer.Option("--artist", "-a", help="Search this person instead of the plan; repeatable."),
     ] = None,
-    interactive: Annotated[
-        bool, typer.Option(help="Headed browser; wait for manual CAPTCHA solving.")
-    ] = False,
+    dry_run: DryRunOption = False,
+    headed: HeadedOption = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Search anchors on 1001tracklists and store every track of new sets."""
-    job("harvest", {"anchors": anchor or None, "interactive": interactive}, as_json)
+    """Search 1001tracklists for each anchor in the plan and store every track of new sets.
+
+    The plan orders people by the good new tracks their sets have yielded, pulled towards the
+    average until there are a few sets of evidence, with a share of slots for little-known
+    people. Each anchor gets up to two new sets from the last 92 days; the search stops once ten
+    have yielded sets. A challenge page ends a headless run as blocked and pauses fetching for a
+    day.
+
+    **Reads** 1001tracklists search and set pages.
+
+    **Writes** sets, their tracks with global play counts, anchor cooldowns, and a run record.
+
+    **Prints** each anchor's outcome and the sets stored; with `--dry-run`, the plan with each
+    anchor's pool, yield, sets and collection weight. Exit code 2 when blocked.
+
+    **Next** `queue list`.
+    """
+    if dry_run:
+        result = attempt(lambda: services().sets_fetch(artist or None, dry_run=True))
+        show(result, as_json, display.sets_fetch)
+        return
+    start("sets-fetch", {"artists": artist or None, "headed": headed}, as_json)
 
 
-@app.command("import-set")
-def import_set_command(
+@groups["sets"].command("add")
+def sets_add(
     url: Annotated[str | None, typer.Option(help="1001tracklists set URL.")] = None,
     file: Annotated[
         Path | None,
@@ -152,196 +216,139 @@ def import_set_command(
     title: Annotated[str | None, typer.Option(help="Set title, e.g. 'DJ @ Venue'.")] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Import one set from a link or a pasted tracklist."""
+    """Add one set from a 1001tracklists link or a pasted tracklist.
+
+    **Reads** the set page, or the file (stdin with `--file -`).
+
+    **Writes** the set and its tracks, and a run record.
+
+    **Prints** the stored set with its track and owned counts.
+    """
+    if not url and not file:
+        fail("Give --url or --file")
     text = None
     if file:
         text = sys.stdin.read() if str(file) == "-" else file.read_text(encoding="utf-8")
-    job("import-set", {"url": url, "text": text, "title": title}, as_json)
+    start("sets-add", {"url": url, "text": text, "title": title}, as_json)
 
 
-@app.command("import-v1")
-def import_v1_command(path: Path, as_json: JsonOption = False) -> None:
-    """Import sets, tracks, Tidal matches and anchor history from a v1 database (read-only)."""
-    job("import-v1", {"path": str(path)}, as_json)
+@groups["sets"].command("list")
+def sets_list(limit: LimitOption = 20, as_json: JsonOption = False) -> None:
+    """Stored sets, most recently fetched first.
+
+    **Reads** the database. **Writes** nothing.
+
+    **Prints** each set's id, date, track and owned counts, and title.
+    """
+    show(attempt(lambda: services().sets_list(limit)), as_json, display.sets_list)
 
 
-@app.command()
-def queue(
-    size: Annotated[int | None, typer.Option(help="Queue length.")] = None,
+@groups["queue"].command("list")
+def queue_list(
+    limit: Annotated[
+        int | None, typer.Option("--limit", help="Queue length (default: queue_size).")
+    ] = None,
     intent: Annotated[
         str | None, typer.Option(help="One-off request, e.g. 'sunset set, deeper'. Not saved.")
     ] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """The ranked review queue."""
-    result = services().queue(size, intent)
-    if as_json:
-        emit(result, True)
-        return
-    for item in result["items"]:
-        label = " [explore]" if item["exploration"] else ""
-        typer.echo(
-            f"{item['rank']:>3}. #{item['track_id']:<6} {item['score']:>7.3f}  "
-            f"{item['artist']} - {item['title']}{label}"
-        )
-    typer.echo(
-        f"{result['candidates']} candidates, {result['excluded']} excluded, "
-        f"model v{result['model_version']}"
-    )
-    for note in result["notes"]:
-        typer.echo(note)
+    """The ranked review queue: the top band plus exploration picks.
+
+    **Reads** sets, the collection, reviews and preferences, and asks the Decisions API for
+    fit when a key is set (cached after the first time; `--intent` answers are never saved).
+
+    **Writes** cached judgements and which slot each listed track held.
+
+    **Prints** rank, track id, score and track; exploration picks are marked.
+
+    **Next** `tracks show ID` for the reasons, `tracks review ID up|down|dismiss`.
+    """
+    result = attempt(lambda: services().queue_list(limit, intent, printer()))
+    show(result, as_json, display.queue_list)
 
 
-@app.command()
-def explain(track_id: int, as_json: JsonOption = False) -> None:
-    """Score breakdown and facts for one track."""
-    try:
-        emit(services().explain(track_id), as_json)
-    except KeyError as error:
-        fail(error)
+@groups["tracks"].command("show")
+def tracks_show(track_id: int, as_json: JsonOption = False) -> None:
+    """Score breakdown and facts for one track.
+
+    **Reads** the database (and Decisions for an uncached fit). **Writes** cached judgements.
+
+    **Prints** every contribution, which sum to the score, and the facts behind them.
+    """
+    show(attempt(lambda: services().tracks_show(track_id)), as_json, display.tracks_show)
 
 
-@app.command()
-def review(
+@groups["tracks"].command("review")
+def tracks_review(
     track_id: int,
-    verdict: Annotated[str, typer.Argument(help="up, down, dismiss or clear")],
+    verdict: Literal["up", "down", "dismiss", "clear"],
     as_json: JsonOption = False,
 ) -> None:
-    """Review a track; the model retrains afterwards."""
-    try:
-        emit(services().review(track_id, verdict), as_json)
-    except (KeyError, ValueError) as error:
-        fail(error)
+    """Review a track; the model retrains afterwards.
+
+    **Reads** the track. **Writes** the review and a new model version.
+
+    **Prints** the verdict recorded and the model version.
+    """
+    result = attempt(lambda: services().tracks_review(track_id, verdict))
+    show(result, as_json, display.tracks_review)
 
 
-@app.command()
-def reviews(as_json: JsonOption = False) -> None:
-    """All reviews, newest first."""
-    emit(services().reviews(), as_json)
-
-
-@app.command()
-def train(as_json: JsonOption = False) -> None:
-    """Retrain learned weights from reviews (judges reviewed tracks if Decisions is on)."""
-    job("train", {}, as_json)
-
-
-@app.command("eval")
-def eval_command(
-    no_decisions: Annotated[
-        bool, typer.Option("--no-decisions", help="Code-only signals; no network.")
-    ] = False,
-    as_json: JsonOption = False,
-) -> None:
-    """Evaluation gate: per-signal AUC and leave-one-out model comparison."""
-    run = Jobs(services()).run("eval", {"decisions": not no_decisions})
-    if as_json or run["status"] != "done":
-        emit(run, as_json)
-        return
-    report = run["result"]
-    if not any(report["labels"].values()):
-        fail(ValueError(f"No reviews in {services().db.path}; review queue tracks first"))
-    typer.echo(f"Labels: {report['labels']} (dismissed weight {report['dismissed_weight']})")
-    typer.echo(f"{'signal':<20}{'AUC all':>10}{'AUC no-dismiss':>16}{'n':>6}")
-    for row in report["signals"]:
-        typer.echo(
-            f"{row['signal']:<20}{_fmt(row['auc_all']):>10}"
-            f"{_fmt(row['auc_without_dismissed']):>16}{row['n_all']:>6}"
-        )
-    typer.echo(f"{'LOO model':<20}{'AUC all':>10}{'AUC no-dismiss':>16}")
-    for row in report["models"]:
-        typer.echo(
-            f"{row['model']:<20}{_fmt(row['loo_auc_all']):>10}"
-            f"{_fmt(row['loo_auc_without_dismissed']):>16}"
-        )
-    for slot, row in report["queue_reviews"].items():
-        typer.echo(f"Queue {slot}: {row['reviews']} reviews, thumbs-up rate {row['up_rate']:.0%}")
-    if report["spend"]:
-        typer.echo(f"Spend: {report['spend']}")
-
-
-def _fmt(value: float | None) -> str:
-    return "-" if value is None else f"{value:.3f}"
-
-
-@app.command("tidal-login")
-def tidal_login(as_json: JsonOption = False) -> None:
-    """Log in to Tidal with a device link (works headless)."""
-    job("tidal-login", {}, as_json)
-
-
-@app.command("tidal-lookup")
-def tidal_lookup(force: bool = False, as_json: JsonOption = False) -> None:
-    """Match queue tracks to Tidal without touching the playlist."""
-    job("tidal-lookup", {"force": force}, as_json)
-
-
-@app.command("sync-tidal")
-def sync_tidal(dry_run: bool = False, as_json: JsonOption = False) -> None:
-    """Make the Tidal review playlist match the top of the queue."""
-    job("sync-tidal", {"dry_run": dry_run}, as_json)
-
-
-@app.command()
-def runs(limit: int = 20, as_json: JsonOption = False) -> None:
-    """Recent job runs."""
-    emit(services().runs(limit), as_json)
-
-
-@app.command()
-def serve(
-    host: Annotated[str | None, typer.Option()] = None,
-    port: Annotated[int | None, typer.Option()] = None,
-) -> None:
-    """Run the HTTP API, review page and MCP server."""
-    import uvicorn
-
-    from crate_digger.api import create_app
-
-    config = services().config
-    uvicorn.run(
-        create_app(services()),
-        host=host or config.api.host,
-        port=port or config.api.port,
-        proxy_headers=True,
-    )
-
-
-@prefs_app.command("list")
+@groups["prefs"].command("list")
 def prefs_list(
-    role: Annotated[str | None, typer.Option(help="producer or dj")] = None,
+    role: Annotated[Role | None, typer.Option()] = None,
     as_json: JsonOption = False,
 ) -> None:
-    emit(services().prefs(role), as_json)
+    """Producer and DJ preferences.
+
+    **Reads** the database. **Writes** nothing. **Prints** name, role and preference.
+    """
+    show(attempt(lambda: services().prefs_list(role)), as_json, display.prefs_list)
 
 
-@prefs_app.command("set")
+@groups["prefs"].command("set")
 def prefs_set(
     name: str,
-    role: Annotated[str, typer.Argument(help="producer or dj")],
-    preference: Annotated[str, typer.Argument(help="block, less, more or favourite")],
+    role: Role,
+    preference: Literal["block", "less", "more", "favourite"],
     as_json: JsonOption = False,
 ) -> None:
-    try:
-        emit(services().set_pref(name, role, preference), as_json)
-    except ValueError as error:
-        fail(error)
+    """Set a producer or DJ preference. The two roles are independent.
+
+    A producer `block` hides their tracks; a DJ `block` stops their sets counting and stops
+    searching them.
+
+    **Reads** nothing else. **Writes** the preference. **Prints** the preferences for that role.
+    """
+    result = attempt(lambda: services().prefs_set(name, role, preference))
+    show(result, as_json, display.prefs_list)
 
 
-@prefs_app.command("clear")
-def prefs_clear(name: str, role: str, as_json: JsonOption = False) -> None:
-    try:
-        emit(services().clear_pref(name, role), as_json)
-    except KeyError as error:
-        fail(error)
+@groups["prefs"].command("remove")
+def prefs_remove(
+    name: str,
+    role: Role,
+    as_json: JsonOption = False,
+) -> None:
+    """Remove a producer or DJ preference.
+
+    **Reads** the preference. **Writes** its removal. **Prints** the remaining preferences for
+    that role.
+    """
+    show(attempt(lambda: services().prefs_remove(name, role)), as_json, display.prefs_list)
 
 
-@traits_app.command("list")
+@groups["traits"].command("list")
 def traits_list(as_json: JsonOption = False) -> None:
-    emit(services().traits(), as_json)
+    """Your traits with weights and thresholds.
+
+    **Reads** the database. **Writes** nothing. **Prints** each trait.
+    """
+    show(attempt(services().traits_list), as_json, display.traits_list)
 
 
-@traits_app.command("set")
+@groups["traits"].command("set")
 def traits_set(
     name: str,
     question: Annotated[str, typer.Option(help="Yes/no question about a track.")],
@@ -350,46 +357,180 @@ def traits_set(
     require_above: Annotated[float | None, typer.Option(min=0, max=1)] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Create or update a trait."""
-    try:
-        emit(
-            services().save_trait(
-                name=name,
-                question=question,
-                weight=weight,
-                exclude_above=exclude_above,
-                require_above=require_above,
-            ),
-            as_json,
+    """Create or update a trait. Traits only take effect when Decisions is on.
+
+    **Reads** nothing else. **Writes** the trait. **Prints** all traits.
+    """
+    result = attempt(
+        lambda: services().traits_set(
+            name=name,
+            question=question,
+            weight=weight,
+            exclude_above=exclude_above,
+            require_above=require_above,
         )
-    except ValueError as error:
-        fail(error)
+    )
+    show(result, as_json, display.traits_list)
 
 
-@traits_app.command("remove")
+@groups["traits"].command("remove")
 def traits_remove(name: str, as_json: JsonOption = False) -> None:
-    try:
-        emit(services().remove_trait(name), as_json)
-    except KeyError as error:
-        fail(error)
+    """Remove a trait.
+
+    **Reads** the trait. **Writes** its removal. **Prints** the remaining traits.
+    """
+    show(attempt(lambda: services().traits_remove(name)), as_json, display.traits_list)
 
 
-@settings_app.command("list")
+@groups["settings"].command("list")
 def settings_list(as_json: JsonOption = False) -> None:
-    emit(services().settings(), as_json)
+    """Taste settings and their values (README lists what each means).
+
+    **Reads** the database. **Writes** nothing. **Prints** every setting.
+    """
+    show(attempt(services().settings_list), as_json, display.settings_list)
 
 
-@settings_app.command("set")
+@groups["settings"].command("set")
 def settings_set(
     key: str,
     value: Annotated[str, typer.Argument(help="JSON value, or plain text for notes.")],
     as_json: JsonOption = False,
 ) -> None:
+    """Change one taste setting.
+
+    **Reads** the current settings. **Writes** the setting after validating it. **Prints** every
+    setting.
+    """
     try:
         parsed: Any = value if key == "notes" else json.loads(value)
     except json.JSONDecodeError:
         parsed = value
-    try:
-        emit(services().set_setting(key, parsed), as_json)
-    except ValueError as error:
-        fail(error)
+    show(attempt(lambda: services().settings_set(key, parsed)), as_json, display.settings_list)
+
+
+@groups["tidal"].command("login")
+def tidal_login(as_json: JsonOption = False) -> None:
+    """Log in to Tidal with a device link (works headless).
+
+    **Reads** Tidal's device login, waiting until you open the link.
+
+    **Writes** the Tidal session file and a run record.
+
+    **Prints** the login link to stderr, then whether login completed.
+
+    **Next** `tidal sync`.
+    """
+    start("tidal-login", {}, as_json)
+
+
+@groups["tidal"].command("match")
+def tidal_match(
+    force: Annotated[bool, typer.Option(help="Retry tracks checked recently.")] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Match the top of the queue to Tidal without touching the playlist.
+
+    **Reads** the queue and Tidal search. **Writes** Tidal links on tracks, and a run record.
+
+    **Prints** how many tracks were checked and matched.
+    """
+    start("tidal-match", {"force": force}, as_json)
+
+
+@groups["tidal"].command("sync")
+def tidal_sync(dry_run: DryRunOption = False, as_json: JsonOption = False) -> None:
+    """Make the Tidal review playlist match the top of the queue.
+
+    The only command that changes the playlist.
+
+    **Reads** the queue, Tidal search and the playlist. **Writes** Tidal links on tracks, the
+    playlist, and a run record.
+
+    **Prints** tracks added and removed.
+    """
+    if dry_run:
+        result = attempt(lambda: services().tidal_sync(dry_run=True, progress=printer()))
+        show(result, as_json, display.tidal_sync)
+        return
+    start("tidal-sync", {}, as_json)
+
+
+@groups["model"].command("train")
+def model_train(as_json: JsonOption = False) -> None:
+    """Retrain learned weights from your reviews.
+
+    Reviews retrain automatically; run this after changing traits or Decisions settings.
+
+    **Reads** reviews (and Decisions for reviewed tracks without a cached fit).
+
+    **Writes** a new model version, and a run record.
+
+    **Prints** the weights, review counts and any suggested trait weights.
+    """
+    start("model-train", {}, as_json)
+
+
+@groups["model"].command("eval")
+def model_eval(
+    no_decisions: Annotated[
+        bool, typer.Option("--no-decisions", help="Code-only signals; no network.")
+    ] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Evaluation gate: per-signal AUC and leave-one-out model comparison.
+
+    **Reads** reviews and cached or new Decisions answers. **Writes** a run record.
+
+    **Prints** AUC per signal and per model, and thumbs-up rates by queue slot.
+    """
+    start("model-eval", {"decisions": not no_decisions}, as_json)
+
+
+@groups["runs"].command("list")
+def runs_list(limit: LimitOption = 20, as_json: JsonOption = False) -> None:
+    """Recent runs of long tasks, newest first.
+
+    **Reads** the database. **Writes** nothing. **Prints** id, kind, status and start time.
+
+    **Next** `runs show ID`.
+    """
+    show(attempt(lambda: services().runs_list(limit)), as_json, display.runs_list)
+
+
+@groups["runs"].command("show")
+def runs_show(run_id: int, as_json: JsonOption = False) -> None:
+    """One run with its parameters, error and result.
+
+    **Reads** the database. **Writes** nothing. **Prints** the run's summary.
+    """
+    show(attempt(lambda: services().runs_show(run_id)), as_json, display.runs_show)
+
+
+@app.command()
+def serve(
+    host: Annotated[str | None, typer.Option(help="Default from config, 127.0.0.1.")] = None,
+    port: Annotated[int | None, typer.Option(help="Default from config, 8000.")] = None,
+) -> None:
+    """Run the review page, HTTP API and MCP server until stopped.
+
+    The token guards the page, API and MCP endpoint; Hermes sends it as a bearer token.
+
+    **Reads** the token from CRATE_DIGGER_TOKEN or .local/secrets/crate_digger_token, and the
+    Decisions key from OPENAI_API_KEY or .local/secrets/openai_api_key.
+
+    **Writes** a random token to .local/secrets/crate_digger_token when none is set, then
+    whatever the page and API ask for, as the matching commands would.
+
+    **Prints** a review page link that signs the browser in, then the server log.
+    """
+    import uvicorn
+
+    from crate_digger.api import create_app
+
+    config = services().config
+    token = config.api.token.ensure()
+    api = attempt(lambda: create_app(services(), token))
+    host, port = host or config.api.host, port or config.api.port
+    typer.echo(f"Review page: http://{host}:{port}/#token={token}", err=True)
+    uvicorn.run(api, host=host, port=port, proxy_headers=True)

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import pytest
 from conftest import add_set, own, track_id
 
 from crate_digger.db import Database
-from crate_digger.db.sets import event_from_title
+from crate_digger.db.sets import ScrapedSet, SetTrack, event_from_title
 from crate_digger.db.tracks import parse_credits
 
 
@@ -11,6 +12,13 @@ def test_migrate_is_idempotent(db: Database) -> None:
     assert db.migrate() == db.migrate()
     with db.connect() as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == db.migrate()
+
+
+def test_migrate_refuses_a_newer_schema(db: Database) -> None:
+    with db.connect() as conn:
+        conn.execute("PRAGMA user_version = 99")
+    with pytest.raises(RuntimeError, match="schema 99"):
+        db.migrate()
 
 
 def test_upsert_merges_by_canonical_key_and_keeps_ownership(db: Database) -> None:
@@ -41,6 +49,20 @@ def test_set_save_stores_every_track_and_replaces_on_rerun(db: Database) -> None
     assert first == second
     assert [(t["artist"], t["owned"]) for t in stored] == [("Owned", 1), ("New", 0), ("New", 0)]
     assert djs == 2
+
+
+def test_track_keeps_latest_reported_plays(db: Database) -> None:
+    with db.connect() as conn:
+        for url, plays in (("a", 10), ("b", None), ("c", 12)):
+            db.sets.save(
+                conn,
+                ScrapedSet(
+                    "1001tracklists", url, "DJ @ Club", [SetTrack("New", "Tune", plays=plays)]
+                ),
+            )
+            if url == "b":
+                assert db.tracks.find(conn, "New", "Tune")["plays"] == 10
+        assert db.tracks.find(conn, "New", "Tune")["plays"] == 12
 
 
 def test_event_comes_from_set_title() -> None:

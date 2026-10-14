@@ -8,12 +8,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from crate_digger.mcp_server import create_mcp
-from crate_digger.services import BusyError, Jobs, Services
+from crate_digger.services import BusyError, Runner, Services
 
 STATIC = Path(__file__).parent / "static"
 PUBLIC_PATHS = {"/", "/health"}
@@ -36,7 +36,7 @@ class TraitBody(BaseModel):
     require_above: float | None = None
 
 
-class JobBody(BaseModel):
+class RunBody(BaseModel):
     kind: str
     params: dict[str, Any] = {}
 
@@ -44,10 +44,9 @@ class JobBody(BaseModel):
 def create_app(services: Services, token: str | None = None) -> FastAPI:
     token = token if token is not None else services.config.api.token.read()
     if not token:
-        api = services.config.api.token
-        raise RuntimeError(f"Set an API token in {api.env} or {api.file} before serving")
-    jobs = Jobs(services)
-    mcp = create_mcp(services, jobs)
+        raise RuntimeError(f"Set an API token in {services.config.api.token.sources()}")
+    runner = Runner(services)
+    mcp = create_mcp(services, runner)
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/mcp", stateless_http=True, json_response=True, host="0.0.0.0"
     )
@@ -96,73 +95,69 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         return services.status()
 
     @app.get("/api/queue")
-    def queue(size: int | None = None, intent: str | None = None) -> dict:
-        return services.queue(size, intent)
+    def queue_list(limit: int | None = None, intent: str | None = None) -> dict:
+        return services.queue_list(limit, intent)
 
     @app.get("/api/tracks/{track_id}")
-    def explain(track_id: int) -> dict:
-        return services.explain(track_id)
+    def tracks_show(track_id: int) -> dict:
+        return services.tracks_show(track_id)
 
     @app.post("/api/tracks/{track_id}/review")
-    def review(track_id: int, body: ReviewBody) -> dict:
-        return services.review(track_id, body.verdict)
+    def tracks_review(track_id: int, body: ReviewBody) -> dict:
+        return services.tracks_review(track_id, body.verdict)
 
-    @app.get("/api/reviews")
-    def reviews() -> list[dict]:
-        return services.reviews()
+    @app.get("/api/sets")
+    def sets_list(limit: int = 20) -> list[dict]:
+        return services.sets_list(limit)
 
     @app.get("/api/prefs")
-    def prefs(role: Literal["producer", "dj"] | None = None) -> list[dict]:
-        return services.prefs(role)
+    def prefs_list(role: Literal["producer", "dj"] | None = None) -> list[dict]:
+        return services.prefs_list(role)
 
     @app.put("/api/prefs")
-    def set_pref(body: PrefBody) -> list[dict]:
-        return services.set_pref(body.name, body.role, body.preference)
+    def prefs_set(body: PrefBody) -> list[dict]:
+        return services.prefs_set(body.name, body.role, body.preference)
 
     @app.delete("/api/prefs")
-    def clear_pref(name: str, role: Literal["producer", "dj"]) -> list[dict]:
-        return services.clear_pref(name, role)
+    def prefs_remove(name: str, role: Literal["producer", "dj"]) -> list[dict]:
+        return services.prefs_remove(name, role)
 
     @app.get("/api/traits")
-    def traits() -> list[dict]:
-        return services.traits()
+    def traits_list() -> list[dict]:
+        return services.traits_list()
 
     @app.put("/api/traits/{name}")
-    def save_trait(name: str, body: TraitBody) -> list[dict]:
-        return services.save_trait(name=name, **body.model_dump())
+    def traits_set(name: str, body: TraitBody) -> list[dict]:
+        return services.traits_set(name=name, **body.model_dump())
 
     @app.delete("/api/traits/{name}")
-    def remove_trait(name: str) -> list[dict]:
-        return services.remove_trait(name)
+    def traits_remove(name: str) -> list[dict]:
+        return services.traits_remove(name)
 
     @app.get("/api/settings")
-    def settings() -> dict:
-        return services.settings()
+    def settings_list() -> dict:
+        return services.settings_list()
 
     @app.patch("/api/settings")
-    def update_settings(body: dict[str, Any]) -> dict:
-        result = services.settings()
+    def settings_set(body: dict[str, Any]) -> dict:
+        result = services.settings_list()
         for key, value in body.items():
-            result = services.set_setting(key, value)
+            result = services.settings_set(key, value)
         return result
 
-    @app.get("/api/jobs")
-    def runs(limit: int = 20) -> list[dict]:
-        return services.runs(limit)
+    @app.get("/api/runs")
+    def runs_list(limit: int = 20) -> list[dict]:
+        return services.runs_list(limit)
 
-    @app.post("/api/jobs", status_code=202)
-    def start_job(body: JobBody) -> dict:
-        if body.kind == "import-v1":
-            raise HTTPException(403, "import-v1 is CLI only")
-        params = {key: value for key, value in body.params.items() if key != "interactive"}
-        return jobs.submit(body.kind, params)
+    @app.post("/api/runs", status_code=202)
+    def runs_start(body: RunBody) -> dict:
+        # A headed browser waits for someone at this machine, so only the CLI may ask for one.
+        params = {key: value for key, value in body.params.items() if key != "headed"}
+        return runner.submit(body.kind, params)
 
-    @app.get("/api/jobs/{run_id}")
-    def job_status(run_id: int) -> dict:
-        run = jobs.status(run_id)
-        if run is None:
-            raise HTTPException(404, f"No run {run_id}")
-        return run
+    @app.get("/api/runs/{run_id}")
+    def runs_show(run_id: int) -> dict:
+        return runner.show(run_id)
 
     app.mount("/", mcp_app)
     return app

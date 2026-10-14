@@ -34,14 +34,3 @@ class JudgementRepository:
             """,
             (input_hash, track_id, model, question, value, input_tokens, now()),
         )
-
-    def reference(self, conn: sqlite3.Connection, model_prefix: str) -> dict[int, float]:
-        """Return the latest value per track for models starting with the given prefix."""
-        rows = conn.execute(
-            """
-            SELECT track_id, value FROM judgements
-            WHERE model LIKE ? || '%' AND value IS NOT NULL ORDER BY created_at
-            """,
-            (model_prefix,),
-        ).fetchall()
-        return {row["track_id"]: row["value"] for row in rows}

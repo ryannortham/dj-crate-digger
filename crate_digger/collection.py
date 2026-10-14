@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 from crate_digger.config import AppConfig, LibraryConfig, RekordboxConfig
@@ -87,12 +88,25 @@ def _stars(rating: int) -> int:
     return round(rating / 51) if rating > 5 else rating
 
 
-def sync_collection(config: AppConfig, db: Database, scan: bool = True) -> dict:
+def sync_collection(
+    config: AppConfig,
+    db: Database,
+    scan: bool = True,
+    progress: Callable[[str, dict], None] | None = None,
+) -> dict:
+    notify = progress or (lambda event, payload: None)
     rekordbox_tracks, source = load_rekordbox_tracks(config)
+    notify(
+        "rekordbox_read",
+        {"source": source["kind"], "path": source["path"], "tracks": len(rekordbox_tracks)},
+    )
     library_tracks = (
         scan_library(config.library.music_path, config.library.extensions)
         if scan and config.library.music_path.is_dir()
         else []
+    )
+    notify(
+        "library_scanned", {"path": str(config.library.music_path), "tracks": len(library_tracks)}
     )
     ignored = {clean_token(value) for value in config.library.ignored_artists}
     ignored |= {clean_token(value) for value in config.library.ignored_genres}

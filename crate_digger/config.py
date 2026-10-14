@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from pathlib import Path
 from typing import Literal
 
@@ -63,7 +64,7 @@ class Tracklists1001Config(ConfigModel):
     delay_between_artists_seconds: float = 6.0
     delay_between_tracklists_seconds: float = 3.0
     page_timeout_seconds: float = 45.0
-    # Manual CAPTCHA solving in a headed browser; only for local interactive runs.
+    # Manual CAPTCHA solving in a headed browser; set by --headed, never by the API.
     pause_for_captcha: bool = False
     captcha_wait_timeout_seconds: float = 300.0
     user_data_dir: Path | None = LOCAL / "browser" / "1001tracklists"
@@ -82,25 +83,45 @@ class PlaywrightConfig(ConfigModel):
 
 
 class SecretRef(ConfigModel):
-    """A secret read from a file (e.g. /run/secrets/...) or an environment variable."""
+    """A secret from an environment variable or, when that is unset, the first existing file."""
 
     env: str
-    file: Path | None = None
+    files: list[Path] = Field(default_factory=list)
 
     def read(self) -> str:
-        if self.file and self.file.exists():
-            return self.file.read_text(encoding="utf-8").strip()
-        return os.environ.get(self.env, "").strip()
+        value = os.environ.get(self.env, "").strip()
+        if value:
+            return value
+        for path in self.files:
+            if path.is_file():
+                return path.read_text(encoding="utf-8").strip()
+        return ""
+
+    def sources(self) -> str:
+        return " or ".join([self.env, *(str(path) for path in self.files)])
+
+    def ensure(self) -> str:
+        """Read the secret, generating a random one in the last file when none is set."""
+        value = self.read()
+        if value or not self.files:
+            return value
+        path = self.files[-1]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        value = secrets.token_urlsafe(24)
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+            file.write(value + "\n")
+        return value
+
+
+def secret(env: str, name: str) -> SecretRef:
+    """Environment, then a container secret, then a git-ignored local file."""
+    return SecretRef(env=env, files=[Path("/run/secrets") / name, LOCAL / "secrets" / name])
 
 
 class DecisionsConfig(ConfigModel):
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-6-luna"
-    api_key: SecretRef = Field(
-        default_factory=lambda: SecretRef(
-            env="CRATE_DIGGER_OPENAI_API_KEY", file=Path("/run/secrets/openai_api_key")
-        )
-    )
+    api_key: SecretRef = Field(default_factory=lambda: secret("OPENAI_API_KEY", "openai_api_key"))
     timeout_seconds: float = 60.0
     max_concurrency: int = Field(default=16, ge=1, le=64)
     max_retries: int = Field(default=4, ge=0, le=10)
@@ -119,9 +140,7 @@ class ApiConfig(ConfigModel):
     host: str = "127.0.0.1"
     port: int = 8000
     token: SecretRef = Field(
-        default_factory=lambda: SecretRef(
-            env="CRATE_DIGGER_TOKEN", file=Path("/run/secrets/crate_digger_token")
-        )
+        default_factory=lambda: secret("CRATE_DIGGER_TOKEN", "crate_digger_token")
     )
 
 
