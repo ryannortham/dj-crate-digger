@@ -24,7 +24,7 @@ def leaf_commands(command, path: tuple[str, ...] = ()) -> list:
 def test_every_command_has_help_and_json() -> None:
     commands = leaf_commands(typer.main.get_command(app))
 
-    assert len(commands) == 26
+    assert len(commands) == 29
     for path, command in commands:
         for part in ("**Reads**", "**Writes**", "**Prints**"):
             assert part in (command.help or ""), f"{path} help lacks {part}"
@@ -33,14 +33,16 @@ def test_every_command_has_help_and_json() -> None:
 
 
 def test_commands_print_summaries_json_and_exit_codes() -> None:
-    added = runner.invoke(app, ["sets", "add", "--file", "-", "--title", "Me @ Home"], "A - B\n")
-    listed = runner.invoke(app, ["sets", "list", "--json"])
-    plan = runner.invoke(app, ["sets", "fetch", "--dry-run", "--json"])
+    added = runner.invoke(
+        app, ["tracklists", "add", "--file", "-", "--title", "Me @ Home"], "A - B\n"
+    )
+    listed = runner.invoke(app, ["tracklists", "list", "--json"])
+    plan = runner.invoke(app, ["tracklists", "fetch", "--dry-run", "--json"])
     missing = runner.invoke(app, ["tracks", "show", "999"])
     status = runner.invoke(app, ["status"])
 
-    assert added.exit_code == 0 and "Run #1 sets-add: done" in added.stdout
-    assert "Stored set #1: Me @ Home (1 tracks, 0 owned)" in added.stdout
+    assert added.exit_code == 0 and "Run #1 tracklists-add: done" in added.stdout
+    assert "Stored tracklist #1: Me @ Home (1 tracks, 0 owned)" in added.stdout
     assert json.loads(listed.stdout)[0]["title"] == "Me @ Home"
     assert json.loads(plan.stdout)["dry_run"] is True
     assert missing.exit_code == 1 and "No track 999" in missing.stderr

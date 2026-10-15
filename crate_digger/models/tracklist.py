@@ -1,4 +1,4 @@
-"""Tracklists as every set source returns them: a DJ set or a chart, with its tracks."""
+"""Tracklists as every source returns them: a DJ set, a chart or a playlist, with its tracks."""
 
 from __future__ import annotations
 
@@ -30,20 +30,27 @@ class TracklistEntry:
     signals: dict[str, float | None] = field(default_factory=dict)
 
 
+Kind = Literal["set", "chart", "playlist"]
+
+
 @dataclass
 class Tracklist:
-    """recorded_at is the ISO date the set was played or the chart published; it drives
-    freshness. curators are the DJs (or chart authors) credited."""
+    """A DJ set, a chart or a curated playlist.
+
+    recorded_at is the ISO date the set was played or the list published; it drives freshness.
+    curators are the DJs or authors credited. feed is the followed feed it is an edition of.
+    """
 
     source: str
     url: str
     title: str
     entries: list[TracklistEntry]
-    kind: Literal["set", "chart"] = "set"
+    kind: Kind = "set"
     curators: list[str] = field(default_factory=list)
     event: str | None = None
     recorded_at: str | None = None
     genres: list[str] = field(default_factory=list)
+    feed: str | None = None
 
 
 @dataclass(frozen=True)

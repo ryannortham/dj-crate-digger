@@ -71,7 +71,7 @@ def test_migration_moves_set_source_state_under_its_source(tmp_path) -> None:
         assert [tuple(row) for row in signals] == [(1, "1001tracklists", "plays", 2974)]
         checks = conn.execute("SELECT person_id, source, outcome FROM anchor_checks")
         assert [tuple(row) for row in checks] == [(1, "1001tracklists", "empty")]
-        dates = conn.execute("SELECT url, recorded_at, kind FROM sets ORDER BY url")
+        dates = conn.execute("SELECT url, recorded_at, kind FROM tracklists ORDER BY url")
         assert [tuple(row) for row in dates] == [
             ("u1", "2026-10-07", "set"),
             ("u2", "2026-09-30", "set"),
@@ -113,6 +113,36 @@ def test_migration_keeps_tidal_matches_and_misses_as_links(tmp_path) -> None:
     assert not {"tidal_id", "tidal_url", "tidal_checked_at"} & columns
 
 
+def test_migration_renames_sets_to_tracklists_and_keeps_them(tmp_path) -> None:
+    db = Database(tmp_path / "old.db")
+    with db.connect() as conn:
+        for number, script in enumerate(MIGRATIONS[:6], start=1):
+            conn.executescript(f"{script}\nPRAGMA user_version = {number};")
+        conn.executescript(
+            """
+            INSERT INTO tracks (id, artist, title, canonical_key, created_at, updated_at)
+            VALUES (1, 'A', 'B', 'a:b', 'x', 'x');
+            INSERT INTO people (id, name, canonical_name) VALUES (1, 'DJ', 'dj');
+            INSERT INTO sets (id, source, url, title, fetched_at) VALUES (7, 's', 'u', 'T', 'x');
+            INSERT INTO set_tracks (set_id, position, track_id) VALUES (7, 1, 1);
+            INSERT INTO set_djs (set_id, person_id) VALUES (7, 1);
+            """
+        )
+
+    db.migrate()
+
+    with db.connect() as conn:
+        assert [tuple(r) for r in conn.execute("SELECT id, kind, feed FROM tracklists")] == [
+            (7, "set", None)
+        ]
+        assert db.tracklists.tracks_in(conn, 7)[0]["artist"] == "A"
+        curators = conn.execute("SELECT tracklist_id, person_id FROM tracklist_curators")
+        assert [tuple(r) for r in curators] == [(7, 1)]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        conn.execute("DELETE FROM tracklists WHERE id = 7")
+        assert conn.execute("SELECT COUNT(*) FROM tracklist_tracks").fetchone()[0] == 0
+
+
 def test_upsert_merges_by_canonical_key_and_keeps_ownership(db: Database) -> None:
     own(db, "Artist A & Artist B - Track (Original Mix)")
     with db.connect() as conn:
@@ -136,8 +166,8 @@ def test_set_save_stores_every_track_and_replaces_on_rerun(db: Database) -> None
     first = add_set(db, "https://example.test/set", ["DJ One", "DJ Two"], tracks)
     second = add_set(db, "https://example.test/set", ["DJ One", "DJ Two"], tracks)
     with db.connect() as conn:
-        stored = db.sets.tracks_in_set(conn, first)
-        djs = conn.execute("SELECT COUNT(*) FROM set_djs").fetchone()[0]
+        stored = db.tracklists.tracks_in(conn, first)
+        djs = conn.execute("SELECT COUNT(*) FROM tracklist_curators").fetchone()[0]
     assert first == second
     assert [(t["artist"], t["owned"]) for t in stored] == [("Owned", 1), ("New", 0), ("New", 0)]
     assert djs == 2
@@ -146,7 +176,7 @@ def test_set_save_stores_every_track_and_replaces_on_rerun(db: Database) -> None
 def test_signals_keep_one_current_value_per_source(db: Database) -> None:
     with db.connect() as conn:
         for url, plays, source in (("a", 10, "x"), ("b", None, "x"), ("c", 12, "x"), ("d", 3, "y")):
-            db.sets.save(
+            db.tracklists.save(
                 conn,
                 tracklist(url, ["DJ"], ["New - Tune"], source=source, plays={"New - Tune": plays}),
             )

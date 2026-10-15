@@ -22,9 +22,11 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 
 1. `collection sync` reads each enabled collection plugin (rekordbox, the music folder), stores
    its copies in `owned_copies`, and recomputes `tracks.owned` and merged metadata from them.
-2. `sets fetch` runs each enabled set source (1001tracklists): each searches the anchors in its
-   own plan (`discovery/search_plan.py`), returns `Tracklist`s with per-track signals (global
-   plays), and every track of each new set is stored. `sync` runs both as one run.
+2. `tracklists fetch` runs each enabled tracklist source (1001tracklists): one that searches
+   people searches the anchors in its own plan (`discovery/search_plan.py`), then one with feeds
+   reads the current edition of each feed the owner follows. Sources return `Tracklist`s (DJ
+   sets, charts, playlists) with per-track signals (global plays), and every track is stored.
+   `sync` runs both steps as one run.
 3. `Ranker` (`ranking/scorer.py`) builds a `Corpus` of facts, asks the `Judge` for fit and trait
    answers (cached by exact input; the active `JudgeBackend` answers), and sums contributions per
    candidate into the queue.
@@ -36,8 +38,9 @@ answers only from cached judgements.
 
 ## Naming and output
 
-- One name per action at every layer: CLI path `sets fetch`, service method `sets_fetch`, run kind
-  `sets-fetch`, MCP tool `sets_fetch`. API routes use the same nouns (`/api/sets`, `/api/runs`).
+- One name per action at every layer: CLI path `tracklists fetch`, service method
+  `tracklists_fetch`, run kind `tracklists-fetch`, MCP tool `tracklists_fetch`. API routes use the
+  same nouns (`/api/tracklists`, `/api/feeds`, `/api/runs`).
   Add no aliases; a new action gets a name in this scheme everywhere at once.
 - stdout carries the result (a `display.py` summary, or the full result with `--json`); stderr
   carries timestamped progress lines from `progress.py`. Exit codes: 0 done, 1 failed, 2 blocked.
@@ -49,7 +52,7 @@ answers only from cached judgements.
 ## Integrations
 
 Each external system is a plugin of one kind: `collection`, `source`, `judge` or `provider`. It
-subclasses the kind's protocol (`CollectionSource`, `SetSource`, `JudgeBackend`, `Provider`, with
+subclasses the kind's protocol (`CollectionSource`, `TracklistSource`, `JudgeBackend`, `Provider`, with
 `PlaylistTarget` as an optional provider capability) and has `name`, `label`, `capabilities`, its
 own pydantic config (`config_model`, `extra="forbid"`), `health()` setup hints and, with the
 `login` capability, `login()`. `status` next steps and `integrations list` come from those hints,
@@ -57,9 +60,10 @@ so shared code never names a vendor. Register a plugin in `integrations/__init__
 points); config sections are keyed by its name (`collections.<name>`, `sources.<name>` and
 `providers.<name>` with `enabled`; `judge.backend` plus `judge.<name>`).
 
-- A set source declares its `url_patterns` (routing `sets add`) and its `signals`; shared code
-  turns each signal into a learned feature, a fact and an evidence-card line, so ranking never
-  names a source.
+- A tracklist source declares capabilities `people` (`search`), `feeds` (`feeds()` and
+  `read_feed()`, raising `SourceBlocked` on a challenge) and `url` (`fetch`, routed by
+  `url_patterns` for `tracklists add`), and its `signals`; shared code turns each signal into a
+  learned feature, a fact and an evidence-card line, so ranking never names a source.
 - A provider only searches (`search(TrackRef)` returns `Candidate`s) and, as a `PlaylistTarget`,
   sets one playlist to given IDs. Shared code (`providers/`) chooses matches, stores
   `track_links` (a row without an ID is a miss, keeping the search cooldown) and shows links of
@@ -83,7 +87,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - `db/` – `Database`, numbered `migrations.py`, one small repository per table area
 - `collection/` – `source.py` (`CollectionSource` and the shared `LibraryConfig`), `filters.py`
   (root, path map and ignore filters), `sync.py` (per-collection copies and the merge)
-- `discovery/` – `source.py` (`SetSource`, `Signal`, the shared `FetchConfig`), `fetch.py`
+- `discovery/` – `source.py` (`TracklistSource`, `Feed`, `Signal`, the shared `FetchConfig`), `fetch.py`
   (fetching from each enabled source with its own backoff), `manual.py` (adding one set by hand),
   `search_plan.py` (whom each source searches, by its measured yield with shrinkage and
   exploration)
@@ -100,7 +104,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
     reading it (`library.py`); `music_folder/` – the audio tag scan
   - `tracklists_1001/` – `extractor.py`, the Playwright extractor carried over from v1 (keep its
     scraping behaviour unchanged apart from reading each track's global play count, reporting
-    progress and its public single-page `load`), and `plugin.py`, the set source that parses
+    progress and its public single-page `load`), and `plugin.py`, the source that parses
     titles into curators, event and date and reports the `plays` signal
   - `browser.py` – the shared Playwright launch helper and `BrowserConfig`
   - `openai_decisions/` – the Decisions API as the judge backend; `tidal/` – the Tidal
@@ -115,10 +119,15 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   collection's view of a track is an **owned copy**; for each field the first collection in
   config order with a value wins.
 - **Owned track** – has an owned copy in an enabled collection. **Candidate** – unowned,
-  unreviewed and seen in at least one set.
-- **Set source** – a plugin finding tracklists (DJ sets, or charts with `kind` `chart`) by
-  searching people; each has its own plan, anchor cooldowns (`anchor_checks`) and backoff.
-- **Anchor** – a person searched on a source to find their sets.
+  unreviewed and seen in at least one counted tracklist.
+- **Tracklist** – a DJ set, chart or playlist (`tracklists.kind`) with its tracks and curators.
+  DJ facts (DJs, events, line-ups, co-occurrence, DJ preferences) come from sets only; charts and
+  playlists feed the `charts` feature and card line; every kind counts towards freshness.
+- **Tracklist source** – a plugin finding tracklists by searching people and/or reading feeds;
+  each has its own plan, anchor cooldowns (`anchor_checks`) and backoff.
+- **Feed** – a chart or playlist a source publishes again and again; the owner follows feeds
+  (`feeds` table, taste) and each fetch reads the current edition after `fetch.feed_cooldown_hours`.
+- **Anchor** – a person searched on a source to find their tracklists.
 - **Producer** and **DJ** – independent roles of a person; preferences for one never affect the other.
 - **Judge** – the model answering fit, trait and intent questions through one active backend
   (OpenAI Decisions by default); `judge_enabled` switches it.
@@ -148,11 +157,11 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - A collection that fails to read keeps its previous owned copies while the others save, and
   the sync fails naming it. `legacy` copies (owned tracks from before migration 3) count until a
   sync in which every enabled collection succeeds.
-- Taste lives in the database (`settings`, `person_prefs`, `traits`, `reviews`). `config.yaml`
+- Taste lives in the database (`settings`, `person_prefs`, `traits`, `reviews`, followed `feeds`). `config.yaml`
   holds infrastructure only.
 - No taste is hard-coded. Learned weights start at neutral priors (`ranking.PRIORS`) and train only
   on the owner's reviews. Nothing is imported from v1: the database starts from the collections
-  and freshly fetched sets.
+  and freshly fetched tracklists.
 - The judge judges every eligible candidate. Add no shortlists or per-set caps: the owner rejected
   hidden limits on the queue.
 - Preferences act once, as visible score adjustments; keep them off the taste card.

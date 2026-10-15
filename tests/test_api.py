@@ -59,16 +59,16 @@ def test_queue_review_and_settings_round_trip(client: TestClient) -> None:
 
 def test_runs_start_report_and_reject_unknown_kinds(client: TestClient) -> None:
     params = {"text": "Artist - Other", "title": "Me @ Home"}
-    run = client.post("/api/runs", headers=AUTH, json={"kind": "sets-add", "params": params})
+    run = client.post("/api/runs", headers=AUTH, json={"kind": "tracklists-add", "params": params})
     while run.json()["status"] == "running":
         run = client.get(f"/api/runs/{run.json()['id']}", headers=AUTH)
 
     assert run.json()["status"] == "done" and run.json()["result"]["tracks"] == 1
-    assert client.get("/api/runs", headers=AUTH).json()[0]["kind"] == "sets-add"
-    assert client.get("/api/sets", headers=AUTH).json()[0]["title"] == "Me @ Home"
+    assert client.get("/api/runs", headers=AUTH).json()[0]["kind"] == "tracklists-add"
+    assert client.get("/api/tracklists", headers=AUTH).json()[0]["title"] == "Me @ Home"
     bad_kind = client.post("/api/runs", headers=AUTH, json={"kind": "dig"})
     bad_param = client.post(
-        "/api/runs", headers=AUTH, json={"kind": "sets-add", "params": {"limit": 1}}
+        "/api/runs", headers=AUTH, json={"kind": "tracklists-add", "params": {"limit": 1}}
     )
     assert bad_kind.status_code == 422 and bad_param.status_code == 422
     assert client.get("/api/runs/999", headers=AUTH).status_code == 404
@@ -92,9 +92,10 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
     assert read_only == {
         "status",
         "integrations_list",
+        "feeds_list",
         "queue_list",
         "tracks_show",
-        "sets_list",
+        "tracklists_list",
         "prefs_list",
         "traits_list",
         "settings_list",
@@ -108,10 +109,12 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "traits_set",
         "traits_remove",
         "settings_set",
+        "feeds_follow",
+        "feeds_unfollow",
         "sync",
         "collection_sync",
-        "sets_fetch",
-        "sets_add",
+        "tracklists_fetch",
+        "tracklists_add",
         "model_train",
         "model_eval",
         "links_match",

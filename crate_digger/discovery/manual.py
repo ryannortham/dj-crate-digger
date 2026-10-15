@@ -6,7 +6,7 @@ import hashlib
 import re
 
 from crate_digger.db import Database
-from crate_digger.discovery.source import SetSource
+from crate_digger.discovery.source import TracklistSource
 from crate_digger.models.tracklist import Tracklist, TracklistEntry, TrackRef
 from crate_digger.text.set_titles import djs_from_title, event_from_title, first_date
 
@@ -32,7 +32,7 @@ def add(
     url: str | None = None,
     text: str | None = None,
     title: str | None = None,
-    source: SetSource | None = None,
+    source: TracklistSource | None = None,
 ) -> dict:
     """Store a set from a source URL or a pasted tracklist.
 
@@ -61,10 +61,10 @@ def add(
         tracklist.event = event_from_title(title)
         tracklist.recorded_at = first_date(title) or tracklist.recorded_at
     with db.connect() as conn:
-        set_id = db.sets.save(conn, tracklist)
-        stored = db.sets.tracks_in_set(conn, set_id)
+        tracklist_id = db.tracklists.save(conn, tracklist)
+        stored = db.tracklists.tracks_in(conn, tracklist_id)
     return {
-        "set_id": set_id,
+        "tracklist_id": tracklist_id,
         "title": tracklist.title,
         "tracks": len(stored),
         "owned": sum(1 for track in stored if track["owned"]),

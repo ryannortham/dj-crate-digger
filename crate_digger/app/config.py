@@ -74,7 +74,7 @@ class AppConfig(ConfigModel):
     collections: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     fetch: FetchConfig = Field(default_factory=FetchConfig)
-    # Set sources by plugin name; `sets fetch` runs the enabled ones in this order.
+    # Tracklist sources by plugin name; `tracklists fetch` runs the enabled ones in this order.
     sources: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
     # Track providers by plugin name: links, and playlists for those that have them.

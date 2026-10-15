@@ -30,6 +30,11 @@ class PrefBody(BaseModel):
     preference: Literal["block", "less", "more", "favourite"]
 
 
+class FeedBody(BaseModel):
+    source: str
+    feed: str
+
+
 class TraitBody(BaseModel):
     question: str
     weight: float = 0.0
@@ -111,9 +116,21 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     def tracks_review(track_id: int, body: ReviewBody) -> dict:
         return services.tracks_review(track_id, body.verdict)
 
-    @app.get("/api/sets")
-    def sets_list(limit: int = 20) -> list[dict]:
-        return services.sets_list(limit)
+    @app.get("/api/tracklists")
+    def tracklists_list(limit: int = 20) -> list[dict]:
+        return services.tracklists_list(limit)
+
+    @app.get("/api/feeds")
+    def feeds_list(source: str | None = None, available: bool = False) -> dict:
+        return services.feeds_list(source, available)
+
+    @app.put("/api/feeds")
+    def feeds_follow(body: FeedBody) -> dict:
+        return services.feeds_follow(body.source, body.feed)
+
+    @app.delete("/api/feeds")
+    def feeds_unfollow(source: str, feed: str) -> dict:
+        return services.feeds_unfollow(source, feed)
 
     @app.get("/api/prefs")
     def prefs_list(role: Literal["producer", "dj"] | None = None) -> list[dict]:

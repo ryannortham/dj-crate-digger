@@ -193,3 +193,18 @@ def test_a_disabled_provider_keeps_its_links_hidden_until_enabled(tmp_path, stor
     assert labels(hidden) == ["Tidal"]
     assert [i["name"] for i in hidden.integrations_list() if i["enabled"]][-1] == "tidal"
     assert labels(shown) == ["Tidal", "Record Store"] and store.searches == []
+
+
+def test_each_provider_gets_the_queue_built_for_its_own_length(tmp_path, store) -> None:
+    app = services(tmp_path, tracks=30, tidal={"queue_tracks": 10}, store={"queue_tracks": 20})
+
+    result = app.links_match()
+
+    def queue(size: int) -> list[str]:
+        return [item["artist"] for item in app.queue_list(size)["items"]]
+
+    # A queue of 10 holds one exploration pick that the head of a queue of 20 does not.
+    assert queue(10) != queue(20)[:10]
+    assert result["providers"]["tidal"]["checked"] == 10
+    assert sorted(store.tidal_searches) == sorted(queue(10))
+    assert sorted(store.searches) == sorted(queue(20))

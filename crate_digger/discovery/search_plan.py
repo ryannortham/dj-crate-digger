@@ -36,8 +36,8 @@ def good_new_finds(
     reviews = dict(conn.execute("SELECT track_id, verdict FROM reviews").fetchall())
     first_set = dict(
         conn.execute(
-            "SELECT st.track_id, MIN(st.set_id) FROM set_tracks st "
-            "JOIN tracks t ON t.id = st.track_id JOIN sets s ON s.id = st.set_id "
+            "SELECT st.track_id, MIN(st.tracklist_id) FROM tracklist_tracks st "
+            "JOIN tracks t ON t.id = st.track_id JOIN tracklists s ON s.id = st.tracklist_id "
             "WHERE t.owned = 0 AND s.source = ? GROUP BY st.track_id",
             (source,),
         ).fetchall()
@@ -88,12 +88,14 @@ def plan_searches(
     good_by_set = good_new_finds(conn, settings, source)
     sets_by_dj: dict[int, list[int]] = defaultdict(list)
     for set_id, person_id in conn.execute(
-        "SELECT sd.set_id, sd.person_id FROM set_djs sd JOIN sets s ON s.id = sd.set_id "
+        "SELECT sd.tracklist_id, sd.person_id FROM tracklist_curators sd JOIN tracklists s ON s.id = sd.tracklist_id "
         "WHERE s.source = ?",
         (source,),
     ):
         sets_by_dj[person_id].append(set_id)
-    total_sets = conn.execute("SELECT COUNT(*) FROM sets WHERE source = ?", (source,)).fetchone()[0]
+    total_sets = conn.execute(
+        "SELECT COUNT(*) FROM tracklists WHERE source = ?", (source,)
+    ).fetchone()[0]
     average = sum(good_by_set.values()) / total_sets if total_sets else 0.0
     prior = settings.anchor_prior_sets
     prefs = dict(conn.execute("SELECT person_id, preference FROM person_prefs WHERE role = 'dj'"))
@@ -128,7 +130,7 @@ def plan_searches(
                 "person_id": person_id,
                 "name": people[person_id],
                 "preference": preference,
-                "sets": sets,
+                "tracklists": sets,
                 "good_finds": good,
                 "yield": round(found_yield, 3),
                 "adjustment": adjustment,
@@ -139,15 +141,15 @@ def plan_searches(
 
     ranked = sorted(candidates, key=lambda a: (-a["score"], -a["collection"], a["name"]))
     # Exploration alternates between collection artists never searched and DJs met in sets.
-    unknown = [a for a in candidates if a["sets"] < prior]
+    unknown = [a for a in candidates if a["tracklists"] < prior]
     explore_pools = [
         sorted(
             (a for a in unknown if a["collection"] > 0),
-            key=lambda a: (a["sets"], -a["collection"], a["name"]),
+            key=lambda a: (a["tracklists"], -a["collection"], a["name"]),
         ),
         sorted(
             (a for a in unknown if a["collection"] == 0),
-            key=lambda a: (-a["score"], a["sets"], a["name"]),
+            key=lambda a: (-a["score"], a["tracklists"], a["name"]),
         ),
     ]
     share = settings.anchor_exploration_share

@@ -62,7 +62,7 @@ def taste_card(
 def evidence_card(corpus: Corpus, track_id: int) -> str | None:
     """Describe a track through verifiable evidence; None when there is too little."""
     facts = corpus.facts(track_id)
-    if not facts["sets"] and not facts["metadata"]:
+    if not facts["sets"] and not facts["charts"] and not facts["metadata"]:
         return None
     credits = "; ".join(f"{credit['name']} ({credit['role']})" for credit in facts["credits"])
     signals = [
@@ -75,6 +75,11 @@ def evidence_card(corpus: Corpus, track_id: int) -> str | None:
         f"Credits: {credits or 'unknown'}",
         f"Played in {facts['sets']} fetched sets by {facts['dj_count']} DJs",
         *signals,
+        *(
+            [f"Listed in {facts['chart_count']} charts and playlists: {'; '.join(facts['charts'])}"]
+            if facts["charts"]
+            else []
+        ),
         f"DJs: {'; '.join(facts['djs']) or 'none'}",
         f"Events and venues: {'; '.join(facts['events']) or 'none'}",
         f"Set genres: {'; '.join(facts['genres']) or 'unknown'}",

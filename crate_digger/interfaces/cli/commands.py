@@ -22,9 +22,10 @@ HELP = """Crate Digger finds tracks DJs play that you don't own, ranked by your 
 **First run, in order:**
 
 1. `status` – creates the database and lists what is missing; `integrations list` shows what
-each collection, set source and the judge need.
-2. `sync --headed` – marks owned tracks from your enabled collections, then searches each
-enabled set source in a visible browser; solve any challenge once and the saved profile lets
+each collection, source, provider and the judge need; `feeds follow` adds charts and
+playlists to fetch.
+2. `sync --headed` – marks owned tracks from your enabled collections, then fetches tracklists
+from each enabled source in a visible browser; solve any challenge once and the saved profile lets
 later runs go headless.
 3. `queue list` – the ranked review queue; or `serve` for the review page at
 http://127.0.0.1:8000.
@@ -42,7 +43,8 @@ without it the queue reflects only freshness and preferences."""
 app = typer.Typer(help=HELP, no_args_is_help=True, rich_markup_mode="markdown")
 GROUPS = {
     "collection": "Your owned tracks.",
-    "sets": "DJ sets and the tracks played in them.",
+    "tracklists": "DJ sets, charts and playlists, with the tracks in them.",
+    "feeds": "Charts and playlists you follow, read by `tracklists fetch`.",
     "queue": "The ranked review queue.",
     "tracks": "One track: its score breakdown and your review.",
     "prefs": "Producer and DJ preferences.",
@@ -50,7 +52,7 @@ GROUPS = {
     "settings": "Taste settings stored in the database.",
     "links": "Links from queue tracks to track providers.",
     "playlist": "Provider playlists holding the top of the queue.",
-    "integrations": "Collections, set sources, the judge and providers: state, setup, login.",
+    "integrations": "Collections, sources, the judge and providers: state, setup, login.",
     "model": "Learned weights: training and the evaluation gate.",
     "runs": "Recorded runs of long tasks.",
 }
@@ -137,7 +139,7 @@ def status(as_json: JsonOption = False) -> None:
 
     **Writes** nothing else.
 
-    **Prints** owned tracks, candidates, sets, reviews, the model, recent runs and what to run
+    **Prints** owned tracks, candidates, tracklists, reviews, the model, recent runs and what to run
     next.
     """
     show(attempt(services().status), as_json, display.status)
@@ -147,13 +149,13 @@ def status(as_json: JsonOption = False) -> None:
 def sync(
     headed: HeadedOption = False, dry_run: DryRunOption = False, as_json: JsonOption = False
 ) -> None:
-    """Collection sync, then sets fetch, recorded as one run.
+    """Collection sync, then tracklists fetch, recorded as one run.
 
-    **Reads** every enabled collection, then searches every enabled set source.
+    **Reads** every enabled collection, then every enabled tracklist source.
 
-    **Writes** owned tracks, new sets with every track, and a run record.
+    **Writes** owned tracks, new tracklists with every track, and a run record.
 
-    **Prints** collection counts and each anchor searched with the sets stored; progress lines
+    **Prints** collection counts and each anchor and feed with the tracklists stored; progress lines
     go to stderr. Exit code 2 when a source blocks the search.
 
     **Next** `queue list`.
@@ -184,55 +186,62 @@ def collection_sync(
 
     **Prints** the owned-track count and what was read from each collection.
 
-    **Next** `sets fetch`, or `sync` to do both.
+    **Next** `tracklists fetch`, or `sync` to do both.
     """
     start("collection-sync", {"collection": collection}, as_json)
 
 
-@groups["sets"].command("fetch")
-def sets_fetch(
+@groups["tracklists"].command("fetch")
+def tracklists_fetch(
     artist: Annotated[
         list[str] | None,
-        typer.Option("--artist", "-a", help="Search this person instead of the plan; repeatable."),
+        typer.Option(
+            "--artist", "-a", help="Search this person instead of the plan; repeatable. No feeds."
+        ),
     ] = None,
     source: Annotated[
         str | None,
-        typer.Option("--source", help="Search only this source (see `integrations list`)."),
+        typer.Option("--source", help="Fetch only this source (see `integrations list`)."),
     ] = None,
     dry_run: DryRunOption = False,
     headed: HeadedOption = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Search each enabled set source for the anchors in its plan; store every track of new sets.
+    """Fetch new tracklists from each enabled source and store every track in them.
 
-    Each source plans on its own: people ordered by the good new tracks that source's sets have
-    yielded, pulled towards its average until there are a few sets of evidence, with a share of
-    slots for little-known people. A source stops once `fetch.max_anchor_artists` people have
-    yielded sets. A challenge page ends that source's headless search as blocked and pauses it
-    for `fetch.blocked_backoff_hours`; the other sources still run.
+    A source that searches people plans on its own: people ordered by the good new tracks that
+    source's tracklists have yielded, pulled towards its average until there are a few lists of
+    evidence, with a share of slots for little-known people. It stops once
+    `fetch.max_anchor_artists` people have yielded tracklists. A source with feeds then reads
+    the current edition of each feed you follow (`feeds list`) that it has not read for
+    `fetch.feed_cooldown_hours`. A challenge page ends that source's fetch as blocked and pauses
+    it for `fetch.blocked_backoff_hours`; the other sources still run.
 
-    **Reads** each source's search and set pages.
+    **Reads** each source's search, feed and tracklist pages.
 
-    **Writes** sets, their tracks with each source's signals (such as global play counts),
-    per-source anchor cooldowns, and a run record.
+    **Writes** tracklists and their tracks with each source's signals (such as global play
+    counts), per-source anchor cooldowns, feed checks, and a run record.
 
-    **Prints** each source's anchors with their outcome and the sets stored; with `--dry-run`,
-    each source's plan with every anchor's pool, yield, sets and collection weight. Exit code 2
-    when any source is blocked.
+    **Prints** each source's anchors and feeds with their outcome and the tracklists stored;
+    with `--dry-run`, each source's plan and the feeds due. Exit code 2 when any source is
+    blocked.
 
     **Next** `queue list`.
     """
     if dry_run:
-        result = attempt(lambda: services().sets_fetch(artist or None, source, dry_run=True))
-        show(result, as_json, display.sets_fetch)
+        result = attempt(lambda: services().tracklists_fetch(artist or None, source, dry_run=True))
+        show(result, as_json, display.tracklists_fetch)
         return
-    start("sets-fetch", {"artists": artist or None, "source": source, "headed": headed}, as_json)
+    start(
+        "tracklists-fetch", {"artists": artist or None, "source": source, "headed": headed}, as_json
+    )
 
 
-@groups["sets"].command("add")
-def sets_add(
+@groups["tracklists"].command("add")
+def tracklists_add(
     url: Annotated[
-        str | None, typer.Option(help="Set URL on an enabled source (see `integrations list`).")
+        str | None,
+        typer.Option(help="Tracklist URL on an enabled source (see `integrations list`)."),
     ] = None,
     file: Annotated[
         Path | None,
@@ -241,34 +250,80 @@ def sets_add(
     title: Annotated[str | None, typer.Option(help="Set title, e.g. 'DJ @ Venue'.")] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Add one set from a link on an enabled source, or a pasted tracklist.
+    """Add one tracklist from a link on an enabled source, or a pasted DJ set.
 
     The source whose URL patterns match reads the link. A title given here replaces the
     source's, and its DJs, event and date are read from it as 'DJ @ Venue, Event 2026-04-09'.
 
-    **Reads** the set page, or the file (stdin with `--file -`).
+    **Reads** the tracklist page, or the file (stdin with `--file -`).
 
-    **Writes** the set and its tracks, and a run record.
+    **Writes** the tracklist and its tracks, and a run record.
 
-    **Prints** the stored set with its track and owned counts.
+    **Prints** the stored tracklist with its track and owned counts.
     """
     if not url and not file:
         fail("Give --url or --file")
     text = None
     if file:
         text = sys.stdin.read() if str(file) == "-" else file.read_text(encoding="utf-8")
-    start("sets-add", {"url": url, "text": text, "title": title}, as_json)
+    start("tracklists-add", {"url": url, "text": text, "title": title}, as_json)
 
 
-@groups["sets"].command("list")
-def sets_list(limit: LimitOption = 20, as_json: JsonOption = False) -> None:
-    """Stored sets, most recently fetched first.
+@groups["tracklists"].command("list")
+def tracklists_list(limit: LimitOption = 20, as_json: JsonOption = False) -> None:
+    """Stored tracklists (sets, charts and playlists), most recently fetched first.
 
     **Reads** the database. **Writes** nothing.
 
-    **Prints** each set's id, date, track and owned counts, and title.
+    **Prints** each tracklist's id, kind, date, track and owned counts, and title.
     """
-    show(attempt(lambda: services().sets_list(limit)), as_json, display.sets_list)
+    show(attempt(lambda: services().tracklists_list(limit)), as_json, display.tracklists_list)
+
+
+@groups["feeds"].command("list")
+def feeds_list(
+    source: Annotated[
+        str | None, typer.Option("--source", help="Only this source's feeds.")
+    ] = None,
+    available: Annotated[
+        bool,
+        typer.Option("--available", help="Also ask each source which feeds it offers."),
+    ] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Feeds you follow: charts and playlists a source publishes again and again.
+
+    **Reads** the database; with `--available`, each enabled source's feed catalogue.
+
+    **Writes** nothing.
+
+    **Prints** each feed's source, id, kind, label and last check; with `--available`, also
+    the feeds you could follow.
+    """
+    result = attempt(lambda: services().feeds_list(source, available))
+    show(result, as_json, display.feeds_list)
+
+
+@groups["feeds"].command("follow")
+def feeds_follow(source: str, feed: str, as_json: JsonOption = False) -> None:
+    """Follow a feed so `tracklists fetch` reads its current edition.
+
+    **Reads** the source's feed catalogue to check the feed exists.
+
+    **Writes** the followed feed. **Prints** the feeds you follow.
+    """
+    result = attempt(lambda: services().feeds_follow(source, feed))
+    show(result, as_json, display.feeds_list)
+
+
+@groups["feeds"].command("unfollow")
+def feeds_unfollow(source: str, feed: str, as_json: JsonOption = False) -> None:
+    """Stop following a feed; tracklists already fetched stay.
+
+    **Reads** the followed feed. **Writes** its removal. **Prints** the feeds you follow.
+    """
+    result = attempt(lambda: services().feeds_unfollow(source, feed))
+    show(result, as_json, display.feeds_list)
 
 
 @groups["queue"].command("list")
@@ -283,7 +338,7 @@ def queue_list(
 ) -> None:
     """The ranked review queue: the top band plus exploration picks.
 
-    **Reads** sets, the collection, reviews and preferences, and asks the judge for fit when it
+    **Reads** tracklists, the collection, reviews and preferences, and asks the judge for fit when it
     is on (cached after the first time; `--intent` answers are never saved).
 
     **Writes** cached judgements and which slot each listed track held.
@@ -489,7 +544,7 @@ def playlist_sync(
 
 @groups["integrations"].command("list")
 def integrations_list(as_json: JsonOption = False) -> None:
-    """Every collection, set source, judge backend and provider: enabled, capabilities, hints.
+    """Every collection, source, judge backend and provider: enabled, capabilities, hints.
 
     **Reads** config and checks each enabled integration's setup (files, folders, keys) without
     reading its contents. **Writes** nothing.

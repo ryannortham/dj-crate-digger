@@ -2,7 +2,7 @@
 
 Finds tracks that DJs play which are missing from your collection, then ranks them using weights
 learned from your own reviews. It reads your collections (rekordbox and your music folder),
-fetches tracklists from set sources (1001tracklists), and links queue tracks to track providers
+fetches tracklists (DJ sets, charts and playlists) from sources such as 1001tracklists, and links queue tracks to track providers
 (Tidal), keeping a provider playlist in step with the queue. Each of these is an integration: `crate-digger integrations list` shows them with what
 each needs.
 
@@ -18,7 +18,7 @@ First run, in order:
 
 ```sh
 uv run crate-digger status            # creates the database and lists what is missing
-uv run crate-digger sync --headed     # collection, then sets; solve any challenge once
+uv run crate-digger sync --headed     # collection, then tracklists; solve any challenge once
 uv run crate-digger queue list        # or `serve` for the review page
 ```
 
@@ -35,11 +35,13 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | Command | Purpose |
 |---|---|
 | `status` | Counts, model state, recent runs and the next steps |
-| `sync [--headed] [--dry-run]` | `collection sync`, then `sets fetch`, as one run |
+| `sync [--headed] [--dry-run]` | `collection sync`, then `tracklists fetch`, as one run |
 | `collection sync [--collection NAME]` | Owned tracks from every enabled collection, or just one |
-| `sets fetch [--source NAME] [--artist NAME]... [--dry-run] [--headed]` | Search each enabled set source in its plan order and store new sets; `--dry-run` shows each plan and why |
-| `sets add (--url URL \| --file PATH\|-) [--title TEXT]` | One set from a link (read by the source whose URLs match) or `Artist - Title` lines |
-| `sets list [--limit N]` | Stored sets, newest first |
+| `tracklists fetch [--source NAME] [--artist NAME]... [--dry-run] [--headed]` | Search people in each source's plan order, then read followed feeds; store new tracklists. `--dry-run` shows each plan and the feeds due |
+| `tracklists add (--url URL \| --file PATH\|-) [--title TEXT]` | One tracklist from a link (read by the source whose URLs match) or a DJ set's `Artist - Title` lines |
+| `tracklists list [--limit N]` | Stored tracklists with their kind, newest first |
+| `feeds list [--source NAME] [--available]` | Feeds you follow, and with `--available` those the sources offer |
+| `feeds follow\|unfollow SOURCE FEED` | Follow a chart or playlist so `tracklists fetch` reads it |
 | `queue list [--limit N] [--intent TEXT]` | Ranked queue with exploration picks |
 | `tracks show ID` | Every score contribution and the facts behind it |
 | `tracks review ID up\|down\|dismiss\|clear` | Record a review and retrain |
@@ -59,9 +61,10 @@ Output: stdout carries the result, a readable summary by default or the full res
 source served a challenge page and is backing off) or a usage error. Commands never prompt, except
 `--headed` waiting for you to solve a challenge.
 
-Long tasks (`sync`, `collection sync`, `sets fetch`, `sets add`, `model train|eval` and
-`links match`, `playlist sync` and `integrations login`) are recorded as runs. One name covers every layer: `sets fetch` is
-service method `sets_fetch`, run kind `sets-fetch` and MCP tool `sets_fetch`.
+Long tasks (`sync`, `collection sync`, `tracklists fetch`, `tracklists add`, `model train|eval`,
+`links match`, `playlist sync` and `integrations login`) are recorded as runs. One name covers
+every layer: `tracklists fetch` is service method `tracklists_fetch`, run kind `tracklists-fetch`
+and MCP tool `tracklists_fetch`.
 
 ## Scoring
 
@@ -70,7 +73,8 @@ A track's score is the sum of contributions:
 - **baseline** plus learned weights × features: each source's signals as log(1 + value), such
   as `popularity_1001tracklists` (the track's plays across all 1001tracklists sets, unknown until
   a fetched set page reports it), DJ line-ups (a multi-DJ set
-  counts once), co-occurrence with owned tracks, collection artist overlap, and the judge's
+  counts once), co-occurrence with owned tracks in the same sets, collection artist overlap,
+  charts and playlists listing the track (`charts`), and the judge's
   **fit**
 - **producer preferences**: `block` excludes; `less`, `more` and `favourite` adjust
 - **DJ preferences**: `less`, `more` and `favourite` adjust when that DJ played the track; a
@@ -95,12 +99,24 @@ Reviews train the weights (thumbs down full weight, dismiss reduced). Settings t
 | `anchor_exploration_share` | 0.2 | Share of search slots reserved for little-known artists and DJs |
 | `anchor_dj_adjustments` | less −0.5, more 0.5, favourite 1 | Added to an anchor's yield by DJ preference |
 
-## Whom `sets fetch` searches
+## What `tracklists fetch` reads
 
-An anchor is a person searched on a set source; `sets fetch --dry-run` shows each source's plan
-in order. Every source plans on its own: a person's **yield** on a source is the good new finds
-per set that source's sets have produced: unowned tracks scoring fit ≥ `anchor_good_fit` (or
-reviewed up), credited only to that source's set where the track was first seen, so a DJ who
+A **tracklist** is a DJ set, a chart or a curated playlist. Sources find them in two ways:
+
+- **People.** An anchor is a person searched on a source (1001tracklists finds their DJ sets;
+  a source such as Beatport could find their charts).
+- **Feeds.** A chart or playlist a source publishes again and again, such as a genre's top 100.
+  You choose them: `feeds list --available`, then `feeds follow SOURCE FEED`. Each fetch reads
+  the current edition of every followed feed not read for `fetch.feed_cooldown_hours`; a failed
+  read is retried next time.
+
+DJ facts (DJs, events, line-ups, co-occurrence, DJ preferences) come from DJ sets only; charts and
+playlists add the `charts` feature and a line on the evidence card, and every kind counts towards
+freshness. `tracklists fetch --dry-run` shows each source's plan in order and its followed feeds.
+
+Every source plans its people on its own: a person's **yield** on a source is the good new finds
+per tracklist that source has credited to them: unowned tracks scoring fit ≥ `anchor_good_fit`
+(or reviewed up), credited only to that source's tracklist where the track was first seen, so a DJ who
 repeats the same records runs dry. A new source starts at an average of zero and leans on the
 collection order and exploration. Yield is pulled towards that source's average until there are
 `anchor_prior_sets` sets of evidence, and DJ preferences are added on top. Every fifth slot (by
@@ -129,9 +145,10 @@ naming where it moved.
 - A collection that cannot be read keeps the tracks it last reported while the others save, and
   `collection sync` fails naming it. Tracks owned before collections were tracked separately
   count until every enabled collection has synced once.
-- `fetch` holds limits every set source shares: `max_anchor_artists` (each source stops once this
-  many people yield sets), the anchor cooldowns per outcome and `blocked_backoff_hours`.
-- `sources.<name>` configures each set source, with `enabled`; `sets fetch` runs the enabled ones
+- `fetch` holds limits every source shares: `max_anchor_artists` (each source stops once this
+  many people yield tracklists), the anchor cooldowns per outcome, `feed_cooldown_hours` and
+  `blocked_backoff_hours`.
+- `sources.<name>` configures each tracklist source, with `enabled`; `tracklists fetch` runs the enabled ones
   in config order. `1001tracklists` takes the extractor's settings (`max_tracklists_per_search`,
   `max_tracklist_age_days`, delays, `user_data_dir` for the browser profile, `debug_dir`) and
   `browser` (`browser`, `headless`, `slow_mo_ms`).
@@ -160,8 +177,9 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 - `/` – review page. Open the link `serve` prints once; it carries the token, which then stays
   in the browser. **Sync** starts a sync run and shows its progress and result.
 - `/health` – unauthenticated health check
-- `/api/...` – `status`, `integrations`, `queue`, `tracks/{id}` (and `/review`), `sets`,
-  `prefs`, `traits`, `settings`, and `runs`: `POST /api/runs {"kind": "sets-fetch", "params": {...}}` starts a run,
+- `/api/...` – `status`, `integrations`, `queue`, `tracks/{id}` (and `/review`), `tracklists`,
+  `feeds`, `prefs`, `traits`, `settings`, and `runs`: `POST /api/runs {"kind":
+  "tracklists-fetch", "params": {...}}` starts a run,
   `GET /api/runs/{id}` reports it with live progress events
 - `/mcp` – MCP over streamable HTTP for Hermes; see [skills/crate-digger/SKILL.md](skills/crate-digger/SKILL.md)
 

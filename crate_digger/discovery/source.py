@@ -1,4 +1,4 @@
-"""The set source protocol, its declared signals and the limits every source shares."""
+"""The tracklist source protocol, feeds, declared signals and limits every source shares."""
 
 from __future__ import annotations
 
@@ -8,18 +8,21 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from crate_digger.app.progress import Progress
-from crate_digger.models.tracklist import Tracklist
-from crate_digger.plugins import ConfigModel, Kind, Plugin, PluginConfig
+from crate_digger.models.tracklist import Kind, Tracklist
+from crate_digger.plugins import ConfigModel, Plugin, PluginConfig
+from crate_digger.plugins import Kind as PluginKind
 
 
 class FetchConfig(ConfigModel):
-    """Limits for `sets fetch`, applied to each source."""
+    """Limits for `tracklists fetch`, applied to each source."""
 
     max_anchor_artists: int = 10
     anchor_cooldown_productive_hours: int = 168
     anchor_cooldown_empty_hours: int = 336
     anchor_cooldown_error_hours: int = 24
     blocked_backoff_hours: int = 24
+    # A followed feed is read again only after this long.
+    feed_cooldown_hours: int = 24
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,20 @@ class Signal:
     prior: float = 0.0
 
 
+@dataclass(frozen=True)
+class Feed:
+    """A chart or playlist a source publishes again and again, such as a genre's top 100."""
+
+    source: str
+    id: str
+    label: str
+    kind: Kind = "chart"
+
+
+class SourceBlocked(RuntimeError):
+    """A challenge page or rate limit: the source stops and backs off."""
+
+
 @dataclass
 class SearchResult:
     tracklists: list[Tracklist] = field(default_factory=list)
@@ -47,12 +64,17 @@ class SearchResult:
     reason: str = ""
 
 
-class SetSource(Plugin):
-    """Finds tracklists played by people (anchors), and loads one tracklist by URL."""
+class TracklistSource(Plugin):
+    """Finds tracklists: DJ sets, charts and playlists.
 
-    kind: ClassVar[Kind] = "source"
+    Capabilities say how: "people" searches people (anchors) for their tracklists, "feeds"
+    offers feeds the owner can follow and reads their current edition, and "url" loads one
+    tracklist from a link.
+    """
+
+    kind: ClassVar[PluginKind] = "source"
     signals: ClassVar[tuple[Signal, ...]] = ()
-    # Regular expressions for URLs `sets add` routes to this source.
+    # Regular expressions for URLs `tracklists add` routes to this source.
     url_patterns: ClassVar[tuple[str, ...]] = ()
 
     def __init__(self, config: PluginConfig, headed: bool = False, duos: Sequence[str] = ()):
@@ -79,4 +101,16 @@ class SetSource(Plugin):
         raise NotImplementedError
 
     def fetch(self, url: str) -> Tracklist:
+        """The tracklist at this URL (capability "url")."""
+        raise NotImplementedError
+
+    def feeds(self) -> list[Feed]:
+        """Every feed this source offers (capability "feeds")."""
+        raise NotImplementedError
+
+    def read_feed(self, feed: str) -> Tracklist:
+        """The feed's current edition, with a URL unique to that edition and feed set.
+
+        Raises SourceBlocked on a challenge page.
+        """
         raise NotImplementedError

@@ -63,7 +63,7 @@ def status(data: dict) -> str:
             {
                 "Owned tracks": data["owned_tracks"],
                 "Candidates": data["candidates"],
-                "Sets": data["sets"],
+                "Tracklists": data["tracklists"],
                 "Reviews": reviews,
                 "Traits": data["traits"],
                 "Model": f"v{model['version']} {model['status']}, "
@@ -85,8 +85,10 @@ def status(data: dict) -> str:
 def sync(data: dict) -> str:
     if data.get("dry_run"):
         reads = "; ".join(f"{c['label']}: {c['reads']}" for c in data["collection"].values())
-        return f"Collection sync would read {reads or 'nothing'}.\n\n" + sets_fetch(data["sets"])
-    return collection_sync(data["collection"]) + "\n\n" + sets_fetch(data["sets"])
+        return f"Collection sync would read {reads or 'nothing'}.\n\n" + tracklists_fetch(
+            data["tracklists"]
+        )
+    return collection_sync(data["collection"]) + "\n\n" + tracklists_fetch(data["tracklists"])
 
 
 def collection_sync(data: dict) -> str:
@@ -98,24 +100,32 @@ def collection_sync(data: dict) -> str:
     return f"{data['owned_tracks']} owned tracks: {', '.join(parts) or 'no collection read'}."
 
 
-def sets_fetch(data: dict) -> str:
+def tracklists_fetch(data: dict) -> str:
     sources = list(data["sources"].values())
     if not sources:
-        return "No set source is enabled; see `integrations list`."
+        return "No tracklist source is enabled; see `integrations list`."
     if data.get("dry_run"):
         return "\n\n".join(_fetch_plan(source) for source in sources)
     blocks = [_fetch_result(source) for source in sources]
     if len(sources) > 1:
-        blocks.append(f"{data['sets']} new sets, {data['tracks']} tracks stored in all.")
+        blocks.append(
+            f"{data['tracklists']} new tracklists, {data['tracks']} tracks stored in all."
+        )
     return "\n\n".join(blocks)
 
 
 def _fetch_plan(data: dict) -> str:
     lines = [f"{data['label']}:"]
+    feeds = [
+        [f["feed"], f["label"], "due" if f["due"] else "cooling", f["checked_at"]]
+        for f in data.get("feeds", [])
+    ]
+    if not data["plan"] and not feeds:
+        return f"{data['label']}: no people to search and no followed feeds."
     if data["blocked_until"]:
         lines.append(f"Backing off until {data['blocked_until']}: a fetch now ends blocked.")
     lines.append(
-        f"Would search in this order, stopping once {data['stop_after']} people yield sets. "
+        f"Would search in this order, stopping once {data['stop_after']} people yield tracklists. "
         "Nothing is searched or stored."
     )
     rows = [
@@ -125,15 +135,18 @@ def _fetch_plan(data: dict) -> str:
             entry["pool"],
             entry.get("score"),
             entry.get("yield"),
-            entry.get("sets"),
+            entry.get("tracklists"),
             entry.get("good_finds"),
             entry.get("collection"),
             entry.get("preference") or "",
         ]
         for rank, entry in enumerate(data["plan"], start=1)
     ]
-    headers = ["#", "name", "pool", "score", "yield", "sets", "good", "collection", "pref"]
-    return "\n".join([*lines, table(headers, rows)])
+    headers = ["#", "name", "pool", "score", "yield", "lists", "good", "collection", "pref"]
+    blocks = [*lines, table(headers, rows)] if rows else lines[:1]
+    if feeds:
+        blocks += ["Followed feeds:", table(["feed", "label", "state", "last read"], feeds)]
+    return "\n".join(blocks)
 
 
 def _fetch_result(data: dict) -> str:
@@ -143,31 +156,57 @@ def _fetch_result(data: dict) -> str:
         [c["artist"], c["outcome"], c.get("loaded"), c.get("known"), c.get("old"), c.get("undated")]
         for c in data["searched"]
     ]
+    feeds = [[f["label"], f["outcome"], f["tracks"]] for f in data.get("feeds", [])]
     summary = (
-        f"{data['label']}: {data['sets']} new sets, {data['tracks']} tracks stored "
+        f"{data['label']}: {data['tracklists']} new tracklists, {data['tracks']} tracks stored "
         f"({data.get('unidentified_tracks', 0)} unidentified)."
     )
     if data.get("reason"):
         summary += f" Stopped: {data['reason']}"
     headers = ["anchor", "outcome", "loaded", "known", "old", "undated"]
-    return table(headers, rows) + "\n" + summary
+    blocks = [table(headers, rows)] if rows else []
+    if feeds:
+        blocks.append(table(["feed", "outcome", "tracks"], feeds))
+    return "\n".join([*blocks, summary])
 
 
-def sets_add(data: dict) -> str:
+def tracklists_add(data: dict) -> str:
     return (
-        f"Stored set #{data['set_id']}: {data['title']} "
+        f"Stored tracklist #{data['tracklist_id']}: {data['title']} "
         f"({data['tracks']} tracks, {data['owned']} owned)."
     )
 
 
-def sets_list(rows: list[dict]) -> str:
+def tracklists_list(rows: list[dict]) -> str:
     return table(
-        ["id", "recorded", "tracks", "owned", "title"],
+        ["id", "kind", "recorded", "tracks", "owned", "title"],
         [
-            [s["id"], (s["recorded_at"] or "")[:10], s["tracks"], s["owned"], s["title"]]
+            [s["id"], s["kind"], (s["recorded_at"] or "")[:10], s["tracks"], s["owned"], s["title"]]
             for s in rows
         ],
     )
+
+
+def feeds_list(data: dict) -> str:
+    followed = table(
+        ["source", "feed", "kind", "label", "last read", "outcome"],
+        [
+            [
+                f["source"],
+                f["feed"],
+                f["kind"],
+                f["label"],
+                (f["checked_at"] or "")[:16],
+                f["outcome"],
+            ]
+            for f in data["followed"]
+        ],
+    )
+    lines = ["Following:", followed]
+    if "available" in data:
+        rows = [[f["source"], f["feed"], f["kind"], f["label"]] for f in data["available"]]
+        lines += ["\nAvailable:", table(["source", "feed", "kind", "label"], rows)]
+    return "\n".join(lines)
 
 
 def queue_list(data: dict) -> str:
@@ -229,8 +268,9 @@ def tracks_show(data: dict) -> str:
     facts = data["facts"]
     shown = {
         "Sets": facts["sets"],
+        "Charts and playlists": "; ".join(facts["charts"]) or "-",
         **{signal["label"]: signal["value"] for signal in facts["signals"]},
-        "Last played": facts["last_played"],
+        "Last seen": facts["last_seen"],
         "DJs": "; ".join(facts["djs"]) or "-",
         "Events": "; ".join(facts["events"]) or "-",
         "Genres": "; ".join(facts["genres"]) or "-",
@@ -381,8 +421,8 @@ def runs_show(run: dict) -> str:
 RESULTS: dict[str, Callable[[Any], str]] = {
     "sync": sync,
     "collection-sync": collection_sync,
-    "sets-fetch": sets_fetch,
-    "sets-add": sets_add,
+    "tracklists-fetch": tracklists_fetch,
+    "tracklists-add": tracklists_add,
     "model-train": model_train,
     "model-eval": model_eval,
     "links-match": links_match,

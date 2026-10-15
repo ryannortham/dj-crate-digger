@@ -59,7 +59,7 @@ def add_set(
 ) -> int:
     """Store a set from 'Artist - Title' strings."""
     with db.connect() as conn:
-        return db.sets.save(conn, tracklist(url, djs, tracks, title, source, plays))
+        return db.tracklists.save(conn, tracklist(url, djs, tracks, title, source, plays))
 
 
 def own(db: Database, *tracks: str) -> None:

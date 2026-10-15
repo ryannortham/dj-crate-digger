@@ -26,8 +26,8 @@ class Runner:
     KINDS = (
         "sync",
         "collection-sync",
-        "sets-fetch",
-        "sets-add",
+        "tracklists-fetch",
+        "tracklists-add",
         "model-train",
         "model-eval",
         "links-match",

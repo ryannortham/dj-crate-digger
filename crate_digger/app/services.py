@@ -1,7 +1,7 @@
 """Core services shared by the CLI, HTTP API and MCP server.
 
-Each public method is named after its CLI path: `sets fetch` is `sets_fetch`, run kind
-`sets-fetch` and MCP tool `sets_fetch`.
+Each public method is named after its CLI path: `tracklists fetch` is `tracklists_fetch`, run
+kind `tracklists-fetch` and MCP tool `tracklists_fetch`.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from crate_digger.db import Database
 from crate_digger.db.traits import Trait
 from crate_digger.discovery import manual
 from crate_digger.discovery.fetch import fetch
-from crate_digger.discovery.source import SetSource, Signal
+from crate_digger.discovery.source import Signal, TracklistSource
 from crate_digger.integrations import REGISTRY
 from crate_digger.judging.backend import JudgeBackend
 from crate_digger.judging.judge import Judge
@@ -47,15 +47,17 @@ class Services:
         plugin = REGISTRY.get("collection", name)
         return plugin(self.config.collections[name], self.config.library)  # type: ignore[call-arg]
 
-    def set_sources(self, only: str | None = None, headed: bool = False) -> list[SetSource]:
-        """Enabled set sources in config order, or just the one named."""
+    def tracklist_sources(
+        self, only: str | None = None, headed: bool = False
+    ) -> list[TracklistSource]:
+        """Enabled tracklist sources in config order, or just the one named."""
         enabled = self.config.enabled_sources()
         if only is not None and only not in enabled:
             names = ", ".join(enabled) or "none"
             raise ValueError(f"Source {only!r} is not enabled; enabled: {names}")
         return [self._source(name, headed) for name in ([only] if only is not None else enabled)]
 
-    def _source(self, name: str, headed: bool = False) -> SetSource:
+    def _source(self, name: str, headed: bool = False) -> TracklistSource:
         plugin = REGISTRY.get("source", name)
         config = self.config.sources[name]
         return plugin(config, headed, self.config.library.preserved_duos)  # type: ignore[call-arg]
@@ -140,10 +142,10 @@ class Services:
                 "owned_tracks": count("SELECT COUNT(*) FROM tracks WHERE owned = 1"),
                 "candidates": count(
                     "SELECT COUNT(*) FROM tracks t WHERE owned = 0 AND EXISTS "
-                    "(SELECT 1 FROM set_tracks st WHERE st.track_id = t.id) AND NOT EXISTS "
+                    "(SELECT 1 FROM tracklist_tracks st WHERE st.track_id = t.id) AND NOT EXISTS "
                     "(SELECT 1 FROM reviews r WHERE r.track_id = t.id)"
                 ),
-                "sets": count("SELECT COUNT(*) FROM sets"),
+                "tracklists": count("SELECT COUNT(*) FROM tracklists"),
                 "reviews": self.db.reviews.counts(conn),
                 "traits": count("SELECT COUNT(*) FROM traits"),
                 "model": {
@@ -168,7 +170,7 @@ class Services:
         steps = []
         integrations = self.integrations_list()
         source_hints = any(i["hints"] for i in integrations if i["kind"] == "source")
-        if (not status["owned_tracks"] or not status["sets"]) and not source_hints:
+        if (not status["owned_tracks"] or not status["tracklists"]) and not source_hints:
             steps.append("Run `crate-digger sync` to load your collection and fetch sets.")
         for integration in integrations:
             steps.extend(integration["hints"])
@@ -196,9 +198,23 @@ class Services:
     def tracks_show(self, track_id: int) -> dict:
         return self.ranker(self.judge()).breakdown(track_id)
 
-    def sets_list(self, limit: int = 20) -> list[dict]:
+    def tracklists_list(self, limit: int = 20) -> list[dict]:
         with self.db.connect() as conn:
-            return self.db.sets.recent(conn, limit)
+            return self.db.tracklists.recent(conn, limit)
+
+    def feeds_list(self, source: str | None = None, available: bool = False) -> dict:
+        """Followed feeds; with available, also every feed the enabled sources offer."""
+        with self.db.connect() as conn:
+            followed = self.db.feeds.followed(conn, source)
+        result: dict = {"followed": followed}
+        if available:
+            sources = [s for s in self.tracklist_sources(source) if "feeds" in s.capabilities]
+            result["available"] = [
+                {"source": f.source, "feed": f.id, "label": f.label, "kind": f.kind}
+                for s in sources
+                for f in s.feeds()
+            ]
+        return result
 
     def prefs_list(self, role: str | None = None) -> list[dict]:
         with self.db.connect() as conn:
@@ -244,6 +260,24 @@ class Services:
             "model": model,
         }
 
+    def feeds_follow(self, source: str, feed: str) -> dict:
+        """Follow one of the feeds an enabled source offers."""
+        [plugin] = self.tracklist_sources(source)
+        if "feeds" not in plugin.capabilities:
+            raise ValueError(f"{plugin.label} offers no feeds")
+        found = next((f for f in plugin.feeds() if f.id == feed), None)
+        if found is None:
+            raise KeyError(f"{plugin.label} offers no feed {feed!r}; see feeds list --available")
+        with self.db.connect() as conn:
+            self.db.feeds.follow(conn, source, found.id, found.label, found.kind)
+        return self.feeds_list()
+
+    def feeds_unfollow(self, source: str, feed: str) -> dict:
+        with self.db.connect() as conn:
+            if not self.db.feeds.unfollow(conn, source, feed):
+                raise KeyError(f"Not following {source} feed {feed!r}")
+        return self.feeds_list()
+
     def prefs_set(self, name: str, role: str, preference: str) -> list[dict]:
         with self.db.connect() as conn:
             self.db.people.set_pref(conn, name, role, preference)
@@ -276,7 +310,7 @@ class Services:
     def sync(
         self, headed: bool = False, dry_run: bool = False, progress: Progress | None = None
     ) -> dict:
-        """Collection sync, then sets fetch."""
+        """Collection sync, then tracklists fetch."""
         if dry_run:
             return {
                 "dry_run": True,
@@ -284,14 +318,14 @@ class Services:
                     source.name: {"label": source.label, "reads": source.describe()}
                     for source in self.collection_sources()
                 },
-                "sets": self.sets_fetch(dry_run=True),
+                "tracklists": self.tracklists_fetch(dry_run=True),
             }
         notify = progress or (lambda event, payload: None)
         notify("step", {"name": "collection sync"})
         collection = self.collection_sync(progress=progress)
-        notify("step", {"name": "sets fetch"})
-        fetched = self.sets_fetch(headed=headed, progress=progress)
-        return {"status": fetched["status"], "collection": collection, "sets": fetched}
+        notify("step", {"name": "tracklists fetch"})
+        fetched = self.tracklists_fetch(headed=headed, progress=progress)
+        return {"status": fetched["status"], "collection": collection, "tracklists": fetched}
 
     def collection_sync(
         self, collection: str | None = None, progress: Progress | None = None
@@ -300,7 +334,7 @@ class Services:
         enabled = self.config.enabled_collections()
         return sync_collections(self.db, self.config.library, sources, enabled, progress)
 
-    def sets_fetch(
+    def tracklists_fetch(
         self,
         artists: list[str] | None = None,
         source: str | None = None,
@@ -308,10 +342,10 @@ class Services:
         dry_run: bool = False,
         progress: Progress | None = None,
     ) -> dict:
-        sources = self.set_sources(source, headed)
+        sources = self.tracklist_sources(source, headed)
         return fetch(self.db, self.config.fetch, sources, artists, progress, dry_run)
 
-    def sets_add(
+    def tracklists_add(
         self,
         url: str | None = None,
         text: str | None = None,
@@ -320,8 +354,8 @@ class Services:
     ) -> dict:
         source = None
         if url and not text:
-            sources = self.set_sources()
-            source = next((s for s in sources if s.handles(url)), None)
+            sources = self.tracklist_sources()
+            source = next((s for s in sources if "url" in s.capabilities and s.handles(url)), None)
             if source is None:
                 names = ", ".join(s.label for s in sources) or "none"
                 raise ValueError(f"No enabled source reads {url}; enabled sources: {names}")
@@ -342,12 +376,12 @@ class Services:
     ) -> dict:
         """Link the top of the queue to each enabled provider (or just one)."""
         providers = self.providers(provider)
-        track_ids = self._queue_ids(providers, progress)
+        queues = self._queues(providers, progress)
         duos = self.config.library.preserved_duos
         return {
             "providers": {
                 p.name: links.match(
-                    self.db, p, track_ids[: p.config.queue_tracks], force, duos, progress
+                    self.db, p, queues[p.config.queue_tracks], force, duos, progress
                 )
                 for p in providers
             }
@@ -361,11 +395,11 @@ class Services:
         targets = [p for p in self.providers(provider) if isinstance(p, PlaylistTarget)]
         if provider and not targets:
             raise ValueError(f"{self.providers(provider)[0].label} has no playlist")
-        track_ids = self._queue_ids(targets, progress)
+        queues = self._queues(targets, progress)
         duos = self.config.library.preserved_duos
         results = {}
         for target in targets:
-            top = track_ids[: target.config.queue_tracks]
+            top = queues[target.config.queue_tracks]
             matched = None if dry_run else links.match(self.db, target, top, False, duos, progress)
             synced = links.sync_playlist(self.db, target, top, dry_run, progress)
             results[target.name] = synced | {"matched": matched}
@@ -384,9 +418,13 @@ class Services:
         instance = self._plugin(plugins[0][0], name)
         return instance.login(lambda message: notify("login", {"message": message}))
 
-    def _queue_ids(self, providers: list[Provider], progress: Progress | None) -> list[int]:
-        if not providers:
-            return []
-        size = max(p.config.queue_tracks for p in providers)
-        items = self.ranker(self.judge(progress=progress)).queue(size)["items"]
-        return [item["track_id"] for item in items]
+    def _queues(self, providers: list[Provider], progress: Progress | None) -> dict[int, list[int]]:
+        """Queue track ids by queue length, one queue per length the providers use.
+
+        A shorter queue is not the head of a longer one: exploration picks come last.
+        """
+        sizes = sorted({p.config.queue_tracks for p in providers})
+        if not sizes:
+            return {}
+        ranker = self.ranker(self.judge(progress=progress))
+        return {size: [item["track_id"] for item in ranker.queue(size)["items"]] for size in sizes}

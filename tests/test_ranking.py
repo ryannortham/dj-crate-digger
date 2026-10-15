@@ -4,13 +4,13 @@ import math
 from datetime import date
 
 import pytest
-from conftest import FakeApi, add_set, enable, judge, own, review, track_id
+from conftest import FakeApi, add_set, enable, judge, own, review, track_id, tracklist
 
 from crate_digger.db import Database
 from crate_digger.db.traits import Trait
 from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001
 from crate_digger.ranking.cards import evidence_card
-from crate_digger.ranking.corpus import set_date
+from crate_digger.ranking.corpus import tracklist_date
 from crate_digger.ranking.scorer import Ranker
 
 SIGNALS = Tracklists1001.signals
@@ -225,4 +225,33 @@ def test_freshness_halves_every_half_life_and_follows_the_latest_set(db: Databas
         Ranker(db, today=today).breakdown(track_id(db, "Old - Track"))["contributions"]["freshness"]
         == 1.0
     )
-    assert set_date("2026-09-01") == date(2026, 9, 1) and set_date(None) is None
+    assert tracklist_date("2026-09-01") == date(2026, 9, 1) and tracklist_date(None) is None
+
+
+def test_charts_make_candidates_and_count_apart_from_dj_sets(db: Database) -> None:
+    add_set(db, "https://example.test/set", ["DJ"], ["Set - Tune", "Both - Tune"])
+    chart = tracklist(
+        "https://charts.test/1",
+        [],
+        ["Chart - Tune", "Both - Tune"],
+        title="Tech House Top 100 2026-10-14",
+        source="charts",
+    )
+    chart.kind = "chart"
+    with db.connect() as conn:
+        db.tracklists.save(conn, chart)
+    ranker = Ranker(db, today=date(2026, 10, 14))
+    chart_only, both = track_id(db, "Chart - Tune"), track_id(db, "Both - Tune")
+
+    assert chart_only in ranker.corpus.candidates()
+    assert ranker.corpus.features(chart_only)["charts"] == pytest.approx(math.log(2))
+    assert ranker.corpus.features(chart_only)["djs"] == 0
+    facts = ranker.breakdown(chart_only)["facts"]
+    assert (facts["sets"], facts["djs"], facts["last_seen"]) == (0, [], "2026-10-14")
+    assert facts["charts"] == ["Tech House Top 100 2026-10-14"]
+    assert ranker.breakdown(chart_only)["contributions"]["freshness"] == 1.0
+    card = evidence_card(ranker.corpus, chart_only)
+    assert "\nListed in 1 charts and playlists: Tech House Top 100 2026-10-14\n" in card
+    assert "Played in 0 fetched sets by 0 DJs" in card
+    assert ranker.breakdown(both)["facts"]["sets"] == 1
+    assert "Listed in" not in evidence_card(ranker.corpus, track_id(db, "Set - Tune"))

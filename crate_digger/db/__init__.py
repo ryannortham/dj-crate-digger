@@ -7,6 +7,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+from crate_digger.db.feeds import FeedRepository
 from crate_digger.db.judgements import JudgementRepository
 from crate_digger.db.links import LinkRepository
 from crate_digger.db.migrations import MIGRATIONS
@@ -14,9 +15,9 @@ from crate_digger.db.owned import OwnedRepository
 from crate_digger.db.people import PeopleRepository
 from crate_digger.db.reviews import ReviewRepository
 from crate_digger.db.runs import RunRepository
-from crate_digger.db.sets import SetRepository
 from crate_digger.db.settings import SettingsRepository
 from crate_digger.db.signals import SignalRepository
+from crate_digger.db.tracklists import TracklistRepository
 from crate_digger.db.tracks import TrackRepository
 from crate_digger.db.traits import TraitRepository
 
@@ -28,8 +29,9 @@ class Database:
         self.tracks = TrackRepository(self.people, preserved_duos)
         self.owned = OwnedRepository()
         self.links = LinkRepository()
+        self.feeds = FeedRepository()
         self.signals = SignalRepository()
-        self.sets = SetRepository(self.people, self.tracks, self.signals)
+        self.tracklists = TracklistRepository(self.people, self.tracks, self.signals)
         self.reviews = ReviewRepository()
         self.traits = TraitRepository()
         self.judgements = JudgementRepository()

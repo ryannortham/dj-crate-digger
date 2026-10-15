@@ -1,4 +1,4 @@
-"""1001tracklists as a set source, through the carried-over Playwright extractor."""
+"""1001tracklists as a tracklist source, through the carried-over Playwright extractor."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import Field
 
 from crate_digger.app.progress import Progress
-from crate_digger.discovery.source import SearchResult, SetSource, Signal
+from crate_digger.discovery.source import SearchResult, Signal, TracklistSource
 from crate_digger.integrations.browser import BrowserConfig
 from crate_digger.models.tracklist import Tracklist, TracklistEntry, TrackRef
 from crate_digger.plugins import LOCAL, PluginConfig
@@ -43,10 +43,10 @@ class Tracklists1001Config(PluginConfig):
     browser: BrowserConfig = Field(default_factory=BrowserConfig)
 
 
-class Tracklists1001(SetSource):
+class Tracklists1001(TracklistSource):
     name = NAME
     label = "1001tracklists"
-    capabilities = ("search", "fetch")
+    capabilities = ("people", "url")
     config_model = Tracklists1001Config
     url_patterns = (r"https?://(www\.)?1001tracklists\.com/",)
     signals = (

@@ -1,4 +1,4 @@
-"""Per-track signals reported by set sources, such as play counts: one current value each."""
+"""Per-track signals reported by tracklist sources, such as play counts: one current value each."""
 
 from __future__ import annotations
 

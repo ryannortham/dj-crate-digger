@@ -1,4 +1,4 @@
-"""Fetching tracklists from every enabled set source, each with its own plan and backoff."""
+"""Fetching tracklists from every enabled source, each with its own plan, feeds and backoff."""
 
 from __future__ import annotations
 
@@ -7,14 +7,14 @@ from datetime import UTC, datetime, timedelta
 from crate_digger.app.progress import Progress
 from crate_digger.db import Database
 from crate_digger.discovery.search_plan import plan_searches
-from crate_digger.discovery.source import FetchConfig, SetSource
+from crate_digger.discovery.source import FetchConfig, SourceBlocked, TracklistSource
 from crate_digger.text.timeutil import parse
 
 
 def fetch(
     db: Database,
     config: FetchConfig,
-    sources: list[SetSource],
+    sources: list[TracklistSource],
     artists: list[str] | None = None,
     progress: Progress | None = None,
     dry_run: bool = False,
@@ -33,76 +33,145 @@ def fetch(
     return {
         "status": "blocked" if any(r["status"] == "blocked" for r in results.values()) else "done",
         "sources": results,
-        "sets": sum(r.get("sets", 0) for r in results.values()),
+        "tracklists": sum(r.get("tracklists", 0) for r in results.values()),
         "tracks": sum(r.get("tracks", 0) for r in results.values()),
     }
+
+
+def _due(feed: dict, config: FetchConfig, now: datetime) -> bool:
+    """A feed is due when never read, when its last read failed, or after the cooldown."""
+    checked = parse(feed["checked_at"])
+    if checked is None or feed["outcome"] != "read":
+        return True
+    return checked + timedelta(hours=config.feed_cooldown_hours) <= now
 
 
 def fetch_source(
     db: Database,
     config: FetchConfig,
-    source: SetSource,
+    source: TracklistSource,
     artists: list[str] | None = None,
     progress: Progress | None = None,
     dry_run: bool = False,
 ) -> dict:
-    """Search one source for each anchor in its plan and store every track of each new set."""
+    """Search people for one source (if it can), then read its followed feeds that are due.
+
+    Requested artists search people only. Every track of each new tracklist is stored.
+    """
     backoff_key = f"backoff:{source.name}"
     stop_after = config.max_anchor_artists
+    searches_people = "people" in source.capabilities
+    reads_feeds = "feeds" in source.capabilities and not artists
+    now = datetime.now(UTC)
     with db.connect() as conn:
         until = parse(db.settings.get(conn, backoff_key))
-        backing_off = bool(until and until > datetime.now(UTC))
-        if artists:
+        backing_off = bool(until and until > now)
+        plan: list[dict] = []
+        if artists and searches_people:
             plan = [{"name": name, "pool": "requested"} for name in artists]
-        else:
+        elif searches_people:
             settings = db.settings.taste(conn)
             plan = plan_searches(conn, config, settings, stop_after * 3, source.name)
-        known = db.sets.known_urls(conn, source.name)
+        known = db.tracklists.known_urls(conn, source.name)
+        followed = db.feeds.followed(conn, source.name) if reads_feeds else []
+    due = [feed for feed in followed if _due(feed, config, now)]
     label = {"label": source.label}
     if dry_run:
         return label | {
             "blocked_until": until.isoformat() if backing_off and until else None,
             "stop_after": stop_after,
             "plan": plan,
+            "feeds": [
+                {
+                    "feed": f["feed"],
+                    "label": f["label"],
+                    "due": f in due,
+                    "checked_at": f["checked_at"],
+                }
+                for f in followed
+            ],
         }
     if backing_off and until:
         reason = f"backing off until {until.isoformat()}"
         if progress:
             progress("source_backoff", label | {"until": until.isoformat()})
         return label | {"status": "blocked", "reason": reason}
+
+    stored = {"tracklists": 0, "tracks": 0, "unidentified_tracks": 0}
+
+    def save(conn, tracklist) -> int:
+        tracklist_id = db.tracklists.save(conn, tracklist)
+        kept = len(db.tracklists.tracks_in(conn, tracklist_id))
+        stored["tracklists"] += 1
+        stored["tracks"] += kept
+        stored["unidentified_tracks"] += len(tracklist.entries) - kept
+        return kept
+
+    def back_off(conn) -> None:
+        backoff = timedelta(hours=config.blocked_backoff_hours)
+        db.settings.put(conn, backoff_key, (datetime.now(UTC) + backoff).isoformat())
+
     names = [entry["name"] for entry in plan]
-    if not names:
-        return label | {
-            "status": "done",
-            "searched": [],
-            "sets": 0,
-            "tracks": 0,
-            "reason": "nobody to search",
+    checks: list[dict] = []
+    blocked, reason = False, ""
+    if names:
+        if progress:
+            progress("plan_chosen", label | {"count": len(names), "stop_after": stop_after})
+        result = source.search(names, known, stop_after, progress)
+        checks, blocked, reason = result.checks, result.blocked, result.reason
+        with db.connect() as conn:
+            for tracklist in result.tracklists:
+                save(conn, tracklist)
+            for check in result.checks:
+                person_id = db.people.get_or_create(conn, str(check["artist"]))
+                if person_id is not None:
+                    db.people.record_anchor_check(
+                        conn, person_id, source.name, str(check["outcome"])
+                    )
+            if blocked:
+                back_off(conn)
+
+    feeds: list[dict] = []
+    for feed in [] if blocked else due:
+        outcome, tracks, message = "read", 0, ""
+        try:
+            tracklist = source.read_feed(feed["feed"])
+        except SourceBlocked as error:
+            outcome, message, blocked, reason = "blocked", str(error), True, str(error)
+        except Exception as error:
+            outcome, message = "error", f"{type(error).__name__}: {error}"
+        with db.connect() as conn:
+            if outcome == "read":
+                tracklist.feed, tracklist.kind = feed["feed"], feed["kind"]
+                tracks = save(conn, tracklist)
+            if blocked:
+                back_off(conn)
+            db.feeds.record_check(conn, source.name, feed["feed"], outcome)
+        feeds.append(
+            {
+                "feed": feed["feed"],
+                "label": feed["label"],
+                "outcome": outcome,
+                "tracks": tracks,
+                "message": message,
+            }
+        )
+        if progress:
+            progress(
+                "feed_read", label | {"feed": feed["label"], "outcome": outcome, "tracks": tracks}
+            )
+        if blocked:
+            break
+
+    if not names and not followed:
+        reason = reason or "no people to search and no followed feeds"
+    return (
+        label
+        | stored
+        | {
+            "status": "blocked" if blocked else "done",
+            "searched": checks,
+            "feeds": feeds,
+            "reason": reason,
         }
-
-    if progress:
-        progress("plan_chosen", label | {"count": len(names), "stop_after": stop_after})
-    result = source.search(names, known, stop_after, progress)
-
-    with db.connect() as conn:
-        tracks = unidentified = 0
-        for tracklist in result.tracklists:
-            set_id = db.sets.save(conn, tracklist)
-            stored = len(db.sets.tracks_in_set(conn, set_id))
-            tracks += stored
-            unidentified += len(tracklist.entries) - stored
-        for check in result.checks:
-            person_id = db.people.get_or_create(conn, str(check["artist"]))
-            if person_id is not None:
-                db.people.record_anchor_check(conn, person_id, source.name, str(check["outcome"]))
-        if result.blocked:
-            backoff = timedelta(hours=config.blocked_backoff_hours)
-            db.settings.put(conn, backoff_key, (datetime.now(UTC) + backoff).isoformat())
-    return label | {
-        "status": "blocked" if result.blocked else "done",
-        "searched": result.checks,
-        "sets": len(result.tracklists),
-        "tracks": tracks,
-        "unidentified_tracks": unidentified,
-        "reason": result.reason,
-    }
+    )

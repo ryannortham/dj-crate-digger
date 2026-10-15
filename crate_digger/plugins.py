@@ -1,6 +1,6 @@
 """Plugin base, registry and the config primitives every plugin config builds on.
 
-A plugin is one integration of one kind (a collection, a judge backend, later a set source or a
+A plugin is one integration of one kind (a collection, a judge backend, a tracklist source or a
 track provider). Each declares a name, a label, its own config model and its capabilities, and
 reports setup hints through health(). The registry in `integrations/__init__.py` lists them.
 """

@@ -178,8 +178,8 @@ class Ranker:
         blocked, adjustment, matches = self.corpus.producer(track_id)
         contributions["producer_preferences"] = adjustment
         contributions["dj_preferences"] = self.corpus.dj(track_id)[0]
-        age = self.corpus.days_since_played(track_id)
-        values["days_since_played"] = age
+        age = self.corpus.days_since_seen(track_id)
+        values["days_since_seen"] = age
         if age is not None:
             half_life = self.settings.freshness_half_life_days
             contributions["freshness"] = self.settings.freshness_weight * 0.5 ** (age / half_life)

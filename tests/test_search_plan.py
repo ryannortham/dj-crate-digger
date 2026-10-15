@@ -136,6 +136,6 @@ def test_a_track_in_both_sources_is_credited_to_each_sources_first_set(db: Datab
     tracklists = {a["name"]: a for a in plan(db, anchor_exploration_share=0.0)}
     crates = {a["name"]: a for a in plan(db, source="crates", anchor_exploration_share=0.0)}
 
-    assert (tracklists["DJ One"]["good_finds"], tracklists["DJ One"]["sets"]) == (1, 1)
-    assert (tracklists["DJ Two"]["good_finds"], tracklists["DJ Two"]["sets"]) == (0, 1)
+    assert (tracklists["DJ One"]["good_finds"], tracklists["DJ One"]["tracklists"]) == (1, 1)
+    assert (tracklists["DJ Two"]["good_finds"], tracklists["DJ Two"]["tracklists"]) == (0, 1)
     assert set(crates) == {"DJ Two"} and crates["DJ Two"]["good_finds"] == 1

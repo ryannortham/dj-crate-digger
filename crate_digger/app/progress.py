@@ -14,6 +14,7 @@ LINES = {
     "plan_chosen": "Searching {label}: {count} people in plan order, stopping once "
     "{stop_after} yield sets",
     "source_backoff": "{label}: backing off until {until}",
+    "feed_read": "{label} feed {feed}: {outcome}, {tracks} tracks",
     "artist_start": "{artist}: searching",
     "search_results": "{artist}: {found} tracklists found",
     "set_skipped": "  skipped, {reason}: {url}",

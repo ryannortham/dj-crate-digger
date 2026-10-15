@@ -196,4 +196,25 @@ MIGRATIONS: list[str] = [
     ALTER TABLE tracks DROP COLUMN tidal_url;
     ALTER TABLE tracks DROP COLUMN tidal_checked_at;
     """,
+    # 7: sets, charts and playlists are all tracklists; feeds are lists the owner follows
+    """
+    ALTER TABLE sets RENAME TO tracklists;
+    ALTER TABLE set_tracks RENAME TO tracklist_tracks;
+    ALTER TABLE tracklist_tracks RENAME COLUMN set_id TO tracklist_id;
+    ALTER TABLE set_djs RENAME TO tracklist_curators;
+    ALTER TABLE tracklist_curators RENAME COLUMN set_id TO tracklist_id;
+    DROP INDEX set_tracks_track;
+    CREATE INDEX tracklist_tracks_track ON tracklist_tracks(track_id);
+    ALTER TABLE tracklists ADD COLUMN feed TEXT;
+    CREATE TABLE feeds (
+        source TEXT NOT NULL,
+        feed TEXT NOT NULL,
+        label TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('set', 'chart', 'playlist')),
+        followed_at TEXT NOT NULL,
+        checked_at TEXT,
+        outcome TEXT,
+        PRIMARY KEY (source, feed)
+    );
+    """,
 ]

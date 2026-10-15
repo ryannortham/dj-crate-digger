@@ -32,7 +32,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
 
     @server.tool(annotations=READ)
     def integrations_list() -> list[dict[str, Any]]:
-        """Every collection, set source, judge backend and provider: enabled, capabilities and
+        """Every collection, tracklist source, judge backend and provider: enabled, capabilities and
         setup hints."""
         return services.integrations_list()
 
@@ -49,9 +49,25 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.tracks_show(track_id)
 
     @server.tool(annotations=READ)
-    def sets_list(limit: int = 20) -> list[dict[str, Any]]:
-        """Stored sets, most recently fetched first, with track and owned counts."""
-        return services.sets_list(max(1, min(limit, 100)))
+    def tracklists_list(limit: int = 20) -> list[dict[str, Any]]:
+        """Stored tracklists (sets, charts, playlists), newest first, with track and owned counts."""
+        return services.tracklists_list(max(1, min(limit, 100)))
+
+    @server.tool(annotations=READ)
+    def feeds_list(source: str | None = None, available: bool = False) -> dict[str, Any]:
+        """Feeds the owner follows (charts and playlists read by tracklists_fetch); with
+        available, also every feed the enabled sources offer."""
+        return services.feeds_list(source, available)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def feeds_follow(source: str, feed: str) -> dict[str, Any]:
+        """Follow a feed from feeds_list(available=true). Requires owner confirmation."""
+        return services.feeds_follow(source, feed)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def feeds_unfollow(source: str, feed: str) -> dict[str, Any]:
+        """Stop following a feed. Requires owner confirmation."""
+        return services.feeds_unfollow(source, feed)
 
     @server.tool(annotations=READ)
     def prefs_list(role: Literal["producer", "dj"] | None = None) -> list[dict[str, Any]]:
@@ -128,7 +144,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
 
     @server.tool(annotations=WRITE)
     def sync() -> dict[str, Any]:
-        """Start a run: collection sync, then sets fetch. Poll runs_show for the outcome."""
+        """Start a run: collection sync, then tracklists fetch. Poll runs_show for the outcome."""
         return runner.submit("sync", {})
 
     @server.tool(annotations=WRITE)
@@ -137,25 +153,26 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return runner.submit("collection-sync", {"collection": collection})
 
     @server.tool(annotations=WRITE)
-    def sets_fetch(
+    def tracklists_fetch(
         artists: list[str] | None = None, source: str | None = None, dry_run: bool = False
     ) -> dict[str, Any]:
-        """Start a run searching each enabled set source (or only `source`) for the anchors in
-        its plan, or these artists.
+        """Start a run fetching new tracklists from each enabled source (or only `source`):
+        the people in its plan (or these artists), then the followed feeds that are due.
 
-        dry_run returns each source's plan (whom it would search, in order, and why) without a
-        run.
+        dry_run returns each source's plan (whom it would search, in order, and why) and its
+        followed feeds, without a run.
         """
         if dry_run:
-            return services.sets_fetch(artists, source, dry_run=True)
-        return runner.submit("sets-fetch", {"artists": artists, "source": source})
+            return services.tracklists_fetch(artists, source, dry_run=True)
+        return runner.submit("tracklists-fetch", {"artists": artists, "source": source})
 
     @server.tool(annotations=WRITE)
-    def sets_add(
+    def tracklists_add(
         url: str | None = None, text: str | None = None, title: str | None = None
     ) -> dict[str, Any]:
-        """Start a run adding one set from a URL on an enabled source, or 'Artist - Title' lines."""
-        return runner.submit("sets-add", {"url": url, "text": text, "title": title})
+        """Start a run adding one tracklist from a URL on an enabled source, or a DJ set's
+        'Artist - Title' lines."""
+        return runner.submit("tracklists-add", {"url": url, "text": text, "title": title})
 
     @server.tool(annotations=WRITE)
     def model_train() -> dict[str, Any]:
