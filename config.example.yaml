@@ -53,7 +53,7 @@ judge:
     max_concurrency: 16   # parallel requests; every candidate is judged
     max_retries: 4        # on 429 and 5xx, honouring Retry-After
     api_key:              # the environment variable wins; otherwise the first file that exists
-      env: OPENAI_API_KEY
+      env: CRATE_DIGGER_OPENAI_API_KEY
       files: [/run/secrets/openai_api_key]
 
 # Track providers: links from queue tracks, and playlists where a provider has one.

@@ -11,7 +11,8 @@ each needs.
 ```sh
 make init                            # Python packages and Playwright's Chromium
 cp config.example.yaml config.yaml   # edit paths; omit keys to use Mac defaults
-export OPENAI_API_KEY=sk-…            # the judge's OpenAI Decisions backend; switches fit on
+# The judge's OpenAI Decisions backend (switches fit on): an OpenAI platform key, in a file
+mkdir -p .local/secrets && pbpaste > .local/secrets/openai_api_key && chmod 600 .local/secrets/openai_api_key
 ```
 
 First run, in order:
@@ -164,7 +165,7 @@ exists:
 
 | Secret | Environment variable | Files |
 |---|---|---|
-| OpenAI platform key (judge `openai_decisions`) | `OPENAI_API_KEY` | `/run/secrets/openai_api_key`, `.local/secrets/openai_api_key` |
+| OpenAI platform key (judge `openai_decisions`) | `CRATE_DIGGER_OPENAI_API_KEY` | `/run/secrets/openai_api_key`, `.local/secrets/openai_api_key` |
 | API and MCP bearer token | `CRATE_DIGGER_TOKEN` | `/run/secrets/crate_digger_token`, `.local/secrets/crate_digger_token` |
 
 The token is Crate Digger's own password for `serve`, not an OpenAI key. When none is set, `serve`

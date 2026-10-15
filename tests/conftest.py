@@ -114,6 +114,7 @@ class FakeApi:
 def api_key(monkeypatch, tmp_path: Path) -> None:
     # A real key in the developer's shell or .local/secrets must never reach tests.
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("CRATE_DIGGER_OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("CRATE_DIGGER_TOKEN", raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CRATE_DIGGER_TEST_KEY", "test-key")

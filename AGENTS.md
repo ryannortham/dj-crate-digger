@@ -185,7 +185,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 
 - British English. Python 3.12, Ruff (line length 100), uv for dependencies.
 - Tests share helpers and Decisions doubles (through the OpenAI backend) in `tests/conftest.py`; an autouse fixture removes any
-  real `OPENAI_API_KEY` and runs each test in a temporary directory, so neither the
+  real `OPENAI_API_KEY` or `CRATE_DIGGER_OPENAI_API_KEY` and runs each test in a temporary directory, so neither the
   environment nor `.local/secrets` reaches the API.
 - Tests register fake plugins with `monkeypatch.setitem(REGISTRY.plugins, (kind, name), cls)`
   (see `tests/test_collection.py`).

@@ -17,7 +17,11 @@ from crate_digger.plugins import ConfigModel, SecretRef, secret
 class OpenAIDecisionsConfig(ConfigModel):
     base_url: str = "https://api.openai.com/v1"
     model: str = "gpt-6-luna"
-    api_key: SecretRef = Field(default_factory=lambda: secret("OPENAI_API_KEY", "openai_api_key"))
+    # Not OPENAI_API_KEY: shells often point that at a gateway key OpenAI rejects, and an
+    # environment variable wins over the key file.
+    api_key: SecretRef = Field(
+        default_factory=lambda: secret("CRATE_DIGGER_OPENAI_API_KEY", "openai_api_key")
+    )
     timeout_seconds: float = 60.0
     max_concurrency: int = Field(default=16, ge=1, le=64)
     max_retries: int = Field(default=4, ge=0, le=10)
