@@ -3,47 +3,17 @@
 from __future__ import annotations
 
 import os
-import secrets
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field, field_validator, model_validator
 
-from crate_digger.text.normalise import set_preserved_duos
+from crate_digger.collection.source import LibraryConfig
+from crate_digger.integrations import REGISTRY
+from crate_digger.plugins import LOCAL, ConfigModel, PluginConfig, SecretRef, secret
 
-LOCAL = Path("./.local")
-
-
-class ConfigModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class LibraryConfig(ConfigModel):
-    music_path: Path = Field(default_factory=lambda: Path.home() / "Music" / "Collection")
-    extensions: list[str] = Field(default_factory=lambda: [".m4a", ".mp4", ".flac", ".mp3"])
-    ignored_artists: list[str] = Field(default_factory=lambda: ["Loopmasters", "rekordbox"])
-    ignored_genres: list[str] = Field(default_factory=lambda: ["Loop Samples"])
-    preserved_duos: list[str] = Field(default_factory=list)
-    # Rewrites path prefixes recorded on another machine, e.g. {"/Users/me/Music": "/music"}.
-    path_map: dict[str, str] = Field(default_factory=dict)
-
-    def map_path(self, path: str | None) -> str | None:
-        if not path:
-            return path
-        for source, target in sorted(self.path_map.items(), key=lambda item: -len(item[0])):
-            if path.startswith(source):
-                return target + path[len(source) :]
-        return path
-
-
-class RekordboxConfig(ConfigModel):
-    source: Literal["auto", "master_db", "xml"] = "auto"
-    db_dir: Path = Field(default_factory=lambda: Path.home() / "Library" / "Pioneer" / "rekordbox")
-    xml_path: Path = Field(
-        default_factory=lambda: Path.home() / "Music" / "rekordbox" / "export.xml"
-    )
-    copy_dir: Path = LOCAL / "rekordbox"
+__all__ = ["LOCAL", "AppConfig", "LibraryConfig", "SecretRef", "load_config"]
 
 
 class DatabaseConfig(ConfigModel):
@@ -82,50 +52,39 @@ class PlaywrightConfig(ConfigModel):
     slow_mo_ms: int = 0
 
 
-class SecretRef(ConfigModel):
-    """A secret from an environment variable or, when that is unset, the first existing file."""
-
-    env: str
-    files: list[Path] = Field(default_factory=list)
-
-    def read(self) -> str:
-        value = os.environ.get(self.env, "").strip()
-        if value:
-            return value
-        for path in self.files:
-            if path.is_file():
-                return path.read_text(encoding="utf-8").strip()
-        return ""
-
-    def sources(self) -> str:
-        return " or ".join([self.env, *(str(path) for path in self.files)])
-
-    def ensure(self) -> str:
-        """Read the secret, generating a random one in the last file when none is set."""
-        value = self.read()
-        if value or not self.files:
-            return value
-        path = self.files[-1]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        value = secrets.token_urlsafe(24)
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
-            file.write(value + "\n")
-        return value
+def _default_backend() -> str:
+    return REGISTRY.of_kind("judge")[0].name
 
 
-def secret(env: str, name: str) -> SecretRef:
-    """Environment, then a container secret, then a git-ignored local file."""
-    return SecretRef(env=env, files=[Path("/run/secrets") / name, LOCAL / "secrets" / name])
+class JudgeConfig(ConfigModel):
+    """The active backend's name (default: the first registered), then a section per backend."""
 
+    backend: str = Field(default_factory=_default_backend)
+    backends: dict[str, ConfigModel] = Field(default_factory=dict, validate_default=True)
 
-class DecisionsConfig(ConfigModel):
-    base_url: str = "https://api.openai.com/v1"
-    model: str = "gpt-6-luna"
-    api_key: SecretRef = Field(default_factory=lambda: secret("OPENAI_API_KEY", "openai_api_key"))
-    timeout_seconds: float = 60.0
-    max_concurrency: int = Field(default=16, ge=1, le=64)
-    max_retries: int = Field(default=4, ge=0, le=10)
-    usd_per_million_input_tokens: float = 0.10
+    @model_validator(mode="before")
+    @classmethod
+    def _sections(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        backend = data.pop("backend", None) or _default_backend()
+        backends = data.pop("backends", None) or data
+        return {"backend": backend, "backends": backends}
+
+    @field_validator("backends", mode="before")
+    @classmethod
+    def _validate_backends(cls, value: Any) -> dict[str, ConfigModel]:
+        return REGISTRY.configs("judge", value)
+
+    @model_validator(mode="after")
+    def _known_backend(self) -> JudgeConfig:
+        REGISTRY.get("judge", self.backend)
+        return self
+
+    @property
+    def active(self) -> ConfigModel:
+        return self.backends[self.backend]
 
 
 class TidalConfig(ConfigModel):
@@ -144,15 +103,40 @@ class ApiConfig(ConfigModel):
     )
 
 
+# Shared keys that moved; each plugin declares its own in `moved_keys`.
+MOVED_KEYS = {"library.music_path": "library.root"}
+
+
 class AppConfig(ConfigModel):
     library: LibraryConfig = Field(default_factory=LibraryConfig)
-    rekordbox: RekordboxConfig = Field(default_factory=RekordboxConfig)
+    # Collections by plugin name, in precedence order; unlisted ones follow with defaults.
+    collections: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     tracklists_1001: Tracklists1001Config = Field(default_factory=Tracklists1001Config)
     playwright: PlaywrightConfig = Field(default_factory=PlaywrightConfig)
-    decisions: DecisionsConfig = Field(default_factory=DecisionsConfig)
+    judge: JudgeConfig = Field(default_factory=JudgeConfig)
     tidal: TidalConfig = Field(default_factory=TidalConfig)
     api: ApiConfig = Field(default_factory=ApiConfig)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _moved(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        for old, new in (MOVED_KEYS | REGISTRY.moved_keys()).items():
+            section, _, key = old.partition(".")
+            value = data.get(section)
+            if (key and isinstance(value, dict) and key in value) or (not key and section in data):
+                raise ValueError(f"config key `{old}` has moved to {new}")
+        return data
+
+    @field_validator("collections", mode="before")
+    @classmethod
+    def _validate_collections(cls, value: Any) -> dict[str, Any]:
+        return REGISTRY.configs("collection", value)
+
+    def enabled_collections(self) -> list[str]:
+        return [name for name, config in self.collections.items() if config.enabled]
 
 
 def load_config(path: Path | None = None) -> AppConfig:
@@ -161,6 +145,4 @@ def load_config(path: Path | None = None) -> AppConfig:
     raw = {}
     if config_path.exists():
         raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-    config = AppConfig.model_validate(raw)
-    set_preserved_duos(config.library.preserved_duos)
-    return config
+    return AppConfig.model_validate(raw)

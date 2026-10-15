@@ -4,6 +4,7 @@ import pytest
 from conftest import add_set, own, track_id
 
 from crate_digger.db import Database
+from crate_digger.db.migrations import MIGRATIONS
 from crate_digger.db.sets import ScrapedSet, SetTrack, event_from_title
 from crate_digger.db.tracks import parse_credits
 
@@ -19,6 +20,27 @@ def test_migrate_refuses_a_newer_schema(db: Database) -> None:
         conn.execute("PRAGMA user_version = 99")
     with pytest.raises(RuntimeError, match="schema 99"):
         db.migrate()
+
+
+def test_migration_keeps_owned_tracks_as_legacy_copies_and_renames_the_judge_setting(
+    tmp_path,
+) -> None:
+    db = Database(tmp_path / "old.db")
+    with db.connect() as conn:
+        for number, script in enumerate(MIGRATIONS[:2], start=1):
+            conn.executescript(f"{script}\nPRAGMA user_version = {number};")
+        db.tracks.upsert(conn, "Owned", "Tune", owned=True, genre="UKG", rating=4)
+        db.tracks.upsert(conn, "Unowned", "Tune")
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES ('decisions_enabled', 'false', '')"
+        )
+
+    db.migrate()
+
+    with db.connect() as conn:
+        copies = conn.execute("SELECT collection, genre, rating FROM owned_copies").fetchall()
+        assert [tuple(row) for row in copies] == [("legacy", "UKG", 4)]
+        assert db.settings.taste(conn).judge_enabled is False
 
 
 def test_upsert_merges_by_canonical_key_and_keeps_ownership(db: Database) -> None:

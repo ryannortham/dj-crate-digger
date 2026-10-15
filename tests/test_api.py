@@ -91,6 +91,7 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
     read_only = {tool["name"] for tool in tools if tool["annotations"].get("readOnlyHint")}
     assert read_only == {
         "status",
+        "integrations_list",
         "queue_list",
         "tracks_show",
         "sets_list",

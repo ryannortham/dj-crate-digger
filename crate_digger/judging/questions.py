@@ -1,9 +1,9 @@
-"""Questions the judge answers about tracks."""
+"""Questions the judge answers about tracks, independent of any backend."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
 FIVE_LEVELS = (
     ("Clear mismatch", "The evidence points away from it."),
@@ -16,28 +16,12 @@ FIVE_LEVELS = (
 
 @dataclass(frozen=True)
 class Question:
+    """A yes/no predicate answered as a probability, or a score on the given levels."""
+
     name: str
     instructions: str
     type: Literal["predicate", "score"] = "predicate"
     levels: tuple[tuple[str, str], ...] = ()
-
-    def payload(self) -> dict[str, Any]:
-        body: dict[str, Any] = {
-            "type": self.type,
-            "name": self.name,
-            "instructions": self.instructions,
-        }
-        if self.type == "score":
-            body["levels"] = [{"label": label, "description": text} for label, text in self.levels]
-        return body
-
-    def value(self, answer: dict[str, Any]) -> float | None:
-        """Return a 0-1 value, or None for a refusal or unexpected answer."""
-        if answer.get("type") == "predicate" and self.type == "predicate":
-            return float(answer["probability"])
-        if answer.get("type") == "score" and self.type == "score":
-            return float(answer["score"]) / (len(self.levels) - 1)
-        return None
 
 
 FIT = Question(

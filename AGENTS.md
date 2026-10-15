@@ -20,11 +20,13 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 
 ## How it works
 
-1. `collection sync` marks owned tracks from rekordbox and the music folder.
-2. `sets fetch` searches each anchor in the plan (`discovery/search_plan.py`) and stores every track of each
-   new set. `sync` runs both as one run.
-3. `Ranker` (`ranking/scorer.py`) builds a `Corpus` of facts, asks the `Judge` for fit and trait answers
-   (cached by exact input), and sums contributions per candidate into the queue.
+1. `collection sync` reads each enabled collection plugin (rekordbox, the music folder), stores
+   its copies in `owned_copies`, and recomputes `tracks.owned` and merged metadata from them.
+2. `sets fetch` searches each anchor in the plan (`discovery/search_plan.py`) and stores every
+   track of each new set. `sync` runs both as one run.
+3. `Ranker` (`ranking/scorer.py`) builds a `Corpus` of facts, asks the `Judge` for fit and trait
+   answers (cached by exact input; the active `JudgeBackend` answers), and sums contributions per
+   candidate into the queue.
 4. `tracks review` stores a verdict and retrains the learned weights; reviews also reshape the
    taste card.
 
@@ -43,9 +45,23 @@ answers only from cached judgements.
   and `--json` on every command. Long steps report progress events; give new events a line in
   `progress.LINES`.
 
+## Integrations
+
+Each external system is a plugin of one kind (`collection` or `judge` so far): a subclass of the
+kind's protocol (`CollectionSource`, `JudgeBackend`) with `name`, `label`, `capabilities`, its own
+pydantic config (`config_model`, `extra="forbid"`) and `health()` setup hints. `status` next steps
+and `integrations list` come from those hints, so shared code never names a vendor. Register a
+plugin in `integrations/__init__.py` (no entry points); config sections are keyed by its name
+(`collections.<name>` with `enabled`; `judge.backend` plus `judge.<name>`). Vendor libraries are
+imported only under `integrations/`: Ruff's banned-api rule (TID251) enforces it. When a plugin's
+settings move, list the old key in its `moved_keys` so validation names the new place.
+
 ## Layout
 
 Packages under `crate_digger/` by responsibility; vendor code lives only under `integrations/`.
+
+- `plugins.py` – `Plugin`, `PluginConfig`, the `Registry`, and config primitives (`SecretRef`)
+- `models/` – common formats with no IO, such as `OwnedTrack`
 
 - `app/` – `services.py` (core services every interface calls), `runner.py` (the one-at-a-time
   `Runner`), `config.py`, and `progress.py` (progress events as readable lines for all
@@ -53,32 +69,41 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - `interfaces/` – adapters only: `cli/` (`commands.py` + `display.py` summaries), `api/`
   (`app.py` + `static/index.html`), `mcp/server.py`
 - `db/` – `Database`, numbered `migrations.py`, one small repository per table area
-- `collection/` – collection sync and the filters shared by every collection
+- `collection/` – `source.py` (`CollectionSource` and the shared `LibraryConfig`), `filters.py`
+  (root, path map and ignore filters), `sync.py` (per-collection copies and the merge)
 - `discovery/` – `fetch.py` (the source protocol and fetching), `manual.py` (adding one set by
   hand), `search_plan.py` (whom to search, by measured yield with shrinkage and exploration)
-- `judging/` – `questions.py` and the cached `Judge` (`judge.py`)
+- `judging/` – `questions.py` (backend-neutral), `backend.py` (`JudgeBackend`) and the cached
+  `Judge` (`judge.py`)
 - `ranking/` – `corpus.py` (in-memory facts and code features), `cards.py` (taste and evidence
   cards), `scorer.py` (scoring, queue, learner), `evaluation.py` (the evaluation gate),
   `learn.py` (logistic regression and AUC)
-- `integrations/` – one folder per vendor:
+- `integrations/` – the registry, and one folder per vendor with its plugin in `plugin.py`:
   - `rekordbox/` – choosing a healthy copied master.db or the XML export (`source.py`) and
     reading it (`library.py`); `music_folder/` – the audio tag scan
   - `tracklists_1001/` – `extractor.py`, the Playwright extractor carried over from v1 (keep its
     scraping behaviour unchanged apart from reading each track's global play count and
     reporting progress), and `source.py`, its adapter for `sets fetch` and `sets add`
-  - `openai_decisions/` – the Decisions API client; `tidal/` – matching and playlist sync
+  - `openai_decisions/` – the Decisions API as the judge backend; `tidal/` – matching and
+    playlist sync
 - `text/` – `normalise.py` (artist and title keys, credit parsing and set-title helpers) and
   `timeutil.py` (ISO timestamps)
 
 ## Glossary
 
-- **Owned track** – in the collection (rekordbox or music folder). **Candidate** – unowned,
+- **Collection** – a plugin listing tracks the owner has (rekordbox, the music folder). Each
+  collection's view of a track is an **owned copy**; for each field the first collection in
+  config order with a value wins.
+- **Owned track** – has an owned copy in an enabled collection. **Candidate** – unowned,
   unreviewed and seen in at least one set.
 - **Anchor** – a person searched on a source to find their sets.
 - **Producer** and **DJ** – independent roles of a person; preferences for one never affect the other.
-- **Taste card** / **evidence card** – the only text the Decisions model sees.
-- **Judgement** – a cached model answer keyed by a hash of model, question and exact input.
-- **Fit** – the Decisions score of a track's evidence card against the taste card, used as log-odds.
+- **Judge** – the model answering fit, trait and intent questions through one active backend
+  (OpenAI Decisions by default); `judge_enabled` switches it.
+- **Taste card** / **evidence card** – the only text the judge sees.
+- **Judgement** – a cached judge answer keyed by a hash of the backend's cache material (for
+  OpenAI Decisions: model, question payload and exact input).
+- **Fit** – the judge's score of a track's evidence card against the taste card, used as log-odds.
 - **Exploration** – queue items picked evenly below the top band to gather unbiased labels.
 - **Line-up** – the set of DJs credited on a set; a b2b or radio show counts once.
 - **Yield** – an anchor's good new finds per set, shrunk towards the average (`discovery/search_plan.py`).
@@ -90,19 +115,23 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 
 ## Invariants
 
-- Never open rekordbox sources for writing: databases are copied to `rekordbox.copy_dir` first.
+- Collection plugins only read: never open a collection's source for writing. rekordbox
+  databases are copied to `collections.rekordbox.copy_dir` first.
+- A collection that fails to read keeps its previous owned copies while the others save, and
+  the sync fails naming it. `legacy` copies (owned tracks from before migration 3) count until a
+  sync in which every enabled collection succeeds.
 - Taste lives in the database (`settings`, `person_prefs`, `traits`, `reviews`). `config.yaml`
   holds infrastructure only.
 - No taste is hard-coded. Learned weights start at neutral priors (`ranking.PRIORS`) and train only
-  on the owner's reviews. Nothing is imported from v1: the database starts from rekordbox and
-  freshly fetched sets.
-- Decisions judges every eligible candidate. Add no shortlists or per-set caps: the owner rejected
+  on the owner's reviews. Nothing is imported from v1: the database starts from the collections
+  and freshly fetched sets.
+- The judge judges every eligible candidate. Add no shortlists or per-set caps: the owner rejected
   hidden limits on the queue.
 - Preferences act once, as visible score adjustments; keep them off the taste card.
 - A score is the sum of its contributions, and `tracks show` must show every one. Reasons come
   from facts, never from model-written text.
-- A producer `block` always excludes. Decisions errors and refusals give null features, never a
-  default score.
+- A producer `block` always excludes. Judge errors and refusals give null features, never a
+  default score. A backend must keep its cache material stable, or every candidate is re-judged.
 - Scraping is headless by default: a challenge page ends `sets fetch` as `blocked` and starts a
   per-source backoff. Only the CLI may ask for `--headed`. Add no anti-detection beyond the
   carried-over extractor.
@@ -115,7 +144,9 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 ## Conventions
 
 - British English. Python 3.12, Ruff (line length 100), uv for dependencies.
-- Tests share helpers and Decisions doubles in `tests/conftest.py`; an autouse fixture removes any
+- Tests share helpers and Decisions doubles (through the OpenAI backend) in `tests/conftest.py`; an autouse fixture removes any
   real `OPENAI_API_KEY` and runs each test in a temporary directory, so neither the
   environment nor `.local/secrets` reaches the API.
+- Tests register fake plugins with `monkeypatch.setitem(REGISTRY.plugins, (kind, name), cls)`
+  (see `tests/test_collection.py`).
 - `skills/crate-digger/SKILL.md` is the Hermes skill; update it when MCP tools change.

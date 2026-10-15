@@ -1,0 +1,43 @@
+"""The judge backend protocol: a model that answers questions about a text."""
+
+from __future__ import annotations
+
+from typing import ClassVar
+
+from crate_digger.judging.questions import Question
+from crate_digger.plugins import Kind, Plugin
+
+
+class JudgeError(RuntimeError):
+    pass
+
+
+class JudgeBackend(Plugin):
+    """Answers questions with values from 0 to 1. One backend is active at a time."""
+
+    kind: ClassVar[Kind] = "judge"
+    max_concurrency: int = 8
+
+    @property
+    def model(self) -> str:
+        """The model answering, stored with each cached judgement."""
+        raise NotImplementedError
+
+    def available(self) -> bool:
+        """Whether ask() can be called, e.g. a key is set."""
+        raise NotImplementedError
+
+    def cache_material(self, question: Question, text: str) -> str:
+        """Everything that determines an answer; cached judgements are keyed by its hash."""
+        raise NotImplementedError
+
+    def ask(self, text: str, questions: list[Question]) -> tuple[dict[str, float | None], int]:
+        """Values by question name (None for a refusal) and the input tokens billed.
+
+        Raises JudgeError when the request fails.
+        """
+        raise NotImplementedError
+
+    def cost(self, input_tokens: int) -> float:
+        """US dollars for this many input tokens."""
+        return 0.0

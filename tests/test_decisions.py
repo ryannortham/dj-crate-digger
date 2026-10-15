@@ -3,7 +3,7 @@ from __future__ import annotations
 from conftest import FakeApi, add_set, enable, judge, own, review, track_id
 
 from crate_digger.db import Database
-from crate_digger.judging.questions import FIT, trait_question
+from crate_digger.judging.questions import FIT, intent_question, trait_question
 from crate_digger.ranking.cards import taste_card
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.scorer import Ranker
@@ -21,7 +21,7 @@ def seed(db: Database) -> None:
 
 def test_request_shape_and_score_normalisation(db: Database) -> None:
     api = FakeApi(fit=3.0)
-    values, tokens = judge(db, api).client.ask(
+    values, tokens = judge(db, api).backend.ask(
         "evidence", [FIT, trait_question("vocal", "Has vocals?")]
     )
 
@@ -106,10 +106,36 @@ def test_rate_limits_are_retried(db: Database) -> None:
 def test_decisions_switch_on_when_a_key_is_configured(db: Database, monkeypatch) -> None:
     assert Ranker(db, judge(db, FakeApi())).judge is not None
     with db.connect() as conn:
-        db.settings.set_taste(conn, "decisions_enabled", False)
+        db.settings.set_taste(conn, "judge_enabled", False)
     assert Ranker(db, judge(db, FakeApi())).judge is None
 
     with db.connect() as conn:
-        db.settings.set_taste(conn, "decisions_enabled", None)
+        db.settings.set_taste(conn, "judge_enabled", None)
     monkeypatch.delenv("CRATE_DIGGER_TEST_KEY")
     assert Ranker(db, judge(db, FakeApi())).judge is None
+
+
+def test_judgements_cached_before_the_backend_split_stay_valid(db: Database) -> None:
+    text = "Owner notes: none\n\nTrack: Odd Mob - Left To Right (Club Mix)"
+    # Hashes computed at a403bdc, before the OpenAI client moved behind JudgeBackend.
+    before = {
+        "abe83fc997784aa29d25cbbc6cb8ff59658a8c5d6d5af4f5d646e1f9272192e9": ("fit", 0.75),
+        "f434f855ad90b2b7143f67352683ab852337729b61a3b66d0aa635ddde7f1b33": ("trait_vocal", 0.2),
+    }
+    with db.connect() as conn:
+        for input_hash, (question, value) in before.items():
+            db.judgements.put(
+                conn, input_hash, track_id=None, model="gpt-6-luna", question=question, value=value
+            )
+    api = FakeApi()
+    offline = judge(db, api, offline=True)
+
+    values = offline.ask(
+        None, text, [FIT, trait_question("vocal", "Does it have a prominent vocal?")]
+    )
+
+    assert values == {"fit": 0.75, "trait_vocal": 0.2}
+    assert api.requests == []
+    assert offline.input_hash(intent_question("sunset set"), text) == (
+        "6db7ba1ec5e221c52f18ebe6d3388b149ad9ac681fe9bc2007ed1fd5a82c43d8"
+    )

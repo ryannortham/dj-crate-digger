@@ -20,11 +20,13 @@ Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a
 `prefs_set`, `prefs_remove`, `traits_set`, `traits_remove` and `settings_set` change future rankings, so each one needs explicit owner confirmation first: restate the exact change (name, role, value, or the full notes text) and wait for a yes.
 
 - Producer and DJ roles are independent. A producer `block` hides their productions and remixes; a DJ `block` stops their sets counting as evidence and stops searching them. Confirm which role the owner means.
-- Traits are yes/no questions about a track with a weight from -1 to 1 and optional `exclude_above` or `require_above` thresholds. Traits only take effect when Decisions is enabled.
+- Traits are yes/no questions about a track with a weight from -1 to 1 and optional `exclude_above` or `require_above` thresholds. Traits only take effect when the judge is enabled.
 - `settings_set` only accepts `notes` and replaces the whole text: read the current notes with `settings_list`, then confirm the full replacement text.
 
 ## Runs
 
-Long tasks start a run and return it at once: `sync` (collection, then sets), `collection_sync`, `sets_fetch` (optional `artists`), `sets_add` (`url`, or `text` of `Artist - Title` lines with a `title`), `model_train`, `model_eval` and `tidal_match`. Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Only one run goes at a time: a busy error means another is running, so report it rather than retrying in a loop. `sets_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
+Long tasks start a run and return it at once: `sync` (collection, then sets), `collection_sync` (optional `collection` to sync just one), `sets_fetch` (optional `artists`), `sets_add` (`url`, or `text` of `Artist - Title` lines with a `title`), `model_train`, `model_eval` (`judge=false` for code-only signals) and `tidal_match`. Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Only one run goes at a time: a busy error means another is running, so report it rather than retrying in a loop. `sets_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
+
+If a run fails or `status` lists next steps, `integrations_list` shows each collection and the judge backend with any setup it still needs; pass those hints to the owner rather than guessing. A failed `collection_sync` names the collection it could not read; the others were still saved.
 
 `blocked` means 1001tracklists served a challenge page and the source is backing off; tell the owner, who can run `crate-digger sync --headed` at the Mac, and do not start another fetch. Tidal playlist changes are not available over MCP.

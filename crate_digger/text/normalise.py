@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 
 ARTIST_SPLIT_RE = re.compile(
     r"\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|x|pres\.?|presents)\s+|\s*&\s*|\s*,\s*", re.I
@@ -32,29 +33,21 @@ THROWAWAY_TITLE_TERMS = {
 SIGNAL_TERMS = {"remix", "vip", "bootleg", "edit", "dub", "rework", "mashup"}
 
 
-_PRESERVED_DUOS: list[str] = []
-_PRESERVED_DUOS_LOWER: list[str] = []
-
-
-def set_preserved_duos(duos: list[str]) -> None:
-    global _PRESERVED_DUOS, _PRESERVED_DUOS_LOWER
-    _PRESERVED_DUOS = duos
-    _PRESERVED_DUOS_LOWER = [d.lower() for d in duos]
-
-
-def safe_split_artists(text: str, regex: re.Pattern | None = None) -> list[str]:
-    """Split on artist joiners, keeping configured duos such as 'Chase & Status' whole."""
+def safe_split_artists(
+    text: str, regex: re.Pattern | None = None, duos: Sequence[str] = ()
+) -> list[str]:
+    """Split on artist joiners, keeping the given duos such as 'Chase & Status' whole."""
     if regex is None:
         regex = ARTIST_SPLIT_RE
 
-    if not _PRESERVED_DUOS:
+    if not duos:
         return regex.split(text)
 
     text_lower = text.lower()
     placeholders: dict[str, str] = {}
     current_text = text
-    for i, duo in enumerate(_PRESERVED_DUOS):
-        duo_lower = _PRESERVED_DUOS_LOWER[i]
+    for duo in duos:
+        duo_lower = duo.lower()
         idx = 0
         while True:
             idx = text_lower.find(duo_lower, idx)
@@ -86,10 +79,12 @@ def clean_token(value: str) -> str:
     return SPACE_RE.sub(" ", value).strip()
 
 
-def normalise_artist(artist: str, split_on_joiners: bool = True) -> str:
+def normalise_artist(artist: str, split_on_joiners: bool = True, duos: Sequence[str] = ()) -> str:
     splitter = ARTIST_SPLIT_RE if split_on_joiners else ARTIST_SPLIT_NO_JOINERS_RE
     parts = [
-        clean_token(part) for part in safe_split_artists(artist, splitter) if clean_token(part)
+        clean_token(part)
+        for part in safe_split_artists(artist, splitter, duos)
+        if clean_token(part)
     ]
     unique = sorted(set(parts))
     return " ".join(unique)
@@ -116,9 +111,9 @@ def normalise_title(title: str) -> str:
 
 
 def canonical_key(
-    artist: str, title: str, split_artist_joiners: bool = True
+    artist: str, title: str, split_artist_joiners: bool = True, duos: Sequence[str] = ()
 ) -> tuple[str, str, str]:
-    canonical_artist = normalise_artist(artist, split_on_joiners=split_artist_joiners)
+    canonical_artist = normalise_artist(artist, split_artist_joiners, duos)
     canonical_title = normalise_title(title)
     return canonical_artist, canonical_title, f"{canonical_artist}:{canonical_title}"
 

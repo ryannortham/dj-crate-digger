@@ -95,6 +95,10 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     def status() -> dict:
         return services.status()
 
+    @app.get("/api/integrations")
+    def integrations_list() -> list[dict]:
+        return services.integrations_list()
+
     @app.get("/api/queue")
     def queue_list(limit: int | None = None, intent: str | None = None) -> dict:
         return services.queue_list(limit, intent)

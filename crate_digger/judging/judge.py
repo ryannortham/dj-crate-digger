@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -12,7 +11,7 @@ from typing import Any
 from crate_digger.app.progress import Progress
 from crate_digger.db import Database
 from crate_digger.db.judgements import MISSING
-from crate_digger.integrations.openai_decisions.client import DecisionsClient, DecisionsError
+from crate_digger.judging.backend import JudgeBackend, JudgeError
 from crate_digger.judging.questions import Question
 
 
@@ -25,7 +24,7 @@ class Judge:
     """
 
     db: Database
-    client: DecisionsClient
+    backend: JudgeBackend
     offline: bool = False
     persist: bool = True
     workers: int = 8
@@ -36,7 +35,7 @@ class Judge:
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def input_hash(self, question: Question, text: str) -> str:
-        material = json.dumps([self.client.config.model, question.payload(), text], sort_keys=True)
+        material = self.backend.cache_material(question, text)
         return hashlib.sha256(material.encode()).hexdigest()
 
     def ask(
@@ -57,8 +56,8 @@ class Judge:
         if self.offline:
             return values | {question.name: None for question in missing}
         try:
-            answers, tokens = self.client.ask(text, missing)
-        except DecisionsError as error:
+            answers, tokens = self.backend.ask(text, missing)
+        except JudgeError as error:
             with self._lock:
                 self.errors.append(str(error))
             return values | {question.name: None for question in missing}
@@ -74,7 +73,7 @@ class Judge:
                         conn,
                         self.input_hash(question, text),
                         track_id=track_id,
-                        model=self.client.config.model,
+                        model=self.backend.model,
                         question=question.name,
                         value=answers.get(question.name),
                         input_tokens=share,
@@ -93,20 +92,25 @@ class Judge:
                 results.append(result)
                 if self.progress and (done % step == 0 or done == total):
                     self.progress(
-                        "judging", {"done": done, "total": total, "requests": self.requests}
+                        "judging",
+                        {
+                            "label": self.backend.label,
+                            "done": done,
+                            "total": total,
+                            "requests": self.requests,
+                        },
                     )
         return results
 
     @property
     def available(self) -> bool:
-        return bool(self.client.config.api_key.read())
+        return self.backend.available()
 
     def spend(self) -> dict[str, Any]:
-        rate = self.client.config.usd_per_million_input_tokens
         return {
             "requests": self.requests,
             "input_tokens": self.tokens,
-            "usd": round(self.tokens * rate / 1_000_000, 4),
+            "usd": round(self.backend.cost(self.tokens), 4),
             "errors": len(self.errors),
             "first_error": self.errors[0] if self.errors else None,
         }

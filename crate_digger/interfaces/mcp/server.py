@@ -31,6 +31,11 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.status()
 
     @server.tool(annotations=READ)
+    def integrations_list() -> list[dict[str, Any]]:
+        """Every collection and judge backend: enabled or not, capabilities, setup hints."""
+        return services.integrations_list()
+
+    @server.tool(annotations=READ)
     def queue_list(limit: int = 10, intent: str | None = None) -> dict[str, Any]:
         """Ranked review queue. intent re-scores every candidate for this request only."""
         result = services.queue_list(max(1, min(limit, 50)), intent)
@@ -126,9 +131,9 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return runner.submit("sync", {})
 
     @server.tool(annotations=WRITE)
-    def collection_sync() -> dict[str, Any]:
-        """Start a run marking owned tracks from rekordbox and the music folder."""
-        return runner.submit("collection-sync", {})
+    def collection_sync(collection: str | None = None) -> dict[str, Any]:
+        """Start a run marking owned tracks from every enabled collection, or just this one."""
+        return runner.submit("collection-sync", {"collection": collection})
 
     @server.tool(annotations=WRITE)
     def sets_fetch(artists: list[str] | None = None, dry_run: bool = False) -> dict[str, Any]:
@@ -153,9 +158,9 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return runner.submit("model-train", {})
 
     @server.tool(annotations=WRITE)
-    def model_eval(decisions: bool = True) -> dict[str, Any]:
+    def model_eval(judge: bool = True) -> dict[str, Any]:
         """Start a run of the evaluation gate (per-signal and leave-one-out AUC)."""
-        return runner.submit("model-eval", {"decisions": decisions})
+        return runner.submit("model-eval", {"judge": judge})
 
     @server.tool(annotations=WRITE)
     def tidal_match(force: bool = False) -> dict[str, Any]:

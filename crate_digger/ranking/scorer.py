@@ -112,7 +112,7 @@ class Ranker:
             self.model = Model.load(conn, db)
             self.traits: list[Trait] = db.traits.all(conn)
             self._base_taste = taste_card(conn, self.corpus)
-        enabled = self.settings.decisions_enabled
+        enabled = self.settings.judge_enabled
         if enabled is None:
             enabled = judge is not None and judge.available
         self.judge = judge if enabled else None
@@ -207,7 +207,7 @@ class Ranker:
             if intent:
                 intent_judge = Judge(
                     self.db,
-                    self.judge.client,
+                    self.judge.backend,
                     persist=False,
                     workers=self.judge.workers,
                     progress=self.judge.progress,
@@ -227,7 +227,7 @@ class Ranker:
             excluded += [item for item in rescored if item.excluded]
             eligible = [item for item in rescored if not item.excluded]
         elif intent:
-            notes.append("intent ignored: Decisions is disabled")
+            notes.append("intent ignored: the judge is disabled")
         ranked = sorted(eligible, key=lambda s: (-s.score, s.track_id))
         explore_count = round(size * self.settings.exploration_share) if size > 1 else 0
         band = ranked[: size - explore_count]
@@ -257,7 +257,7 @@ class Ranker:
             "excluded": len(excluded),
             "exploration": len(exploration),
             "model_version": self.model.version,
-            "decisions": bool(self.judge),
+            "judge": bool(self.judge),
             "notes": notes,
             "spend": self.judge.spend() if self.judge else None,
         }

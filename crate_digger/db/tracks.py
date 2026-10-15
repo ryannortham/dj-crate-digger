@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 
 from crate_digger.db.people import PeopleRepository
 from crate_digger.text.normalise import canonical_key, extract_title_credits, safe_split_artists
@@ -19,21 +20,22 @@ METADATA = (
 )
 
 
-def parse_credits(artist: str, title: str) -> list[tuple[str, str]]:
+def parse_credits(artist: str, title: str, duos: Sequence[str] = ()) -> list[tuple[str, str]]:
     """Return (name, role) pairs from the artist field and remix-style title credits."""
-    credits = [(name.strip(), "artist") for name in safe_split_artists(artist) if name.strip()]
+    split = lambda text: safe_split_artists(text, duos=duos)  # noqa: E731
+    credits = [(name.strip(), "artist") for name in split(artist) if name.strip()]
     for name, kind in extract_title_credits(title):
-        credits.extend((part.strip(), kind) for part in safe_split_artists(name) if part.strip())
+        credits.extend((part.strip(), kind) for part in split(name) if part.strip())
     return list(dict.fromkeys(credits))
 
 
 class TrackRepository:
-    def __init__(self, people: PeopleRepository):
+    def __init__(self, people: PeopleRepository, duos: Sequence[str] = ()):
         self.people = people
+        self.duos = tuple(duos)
 
-    @staticmethod
-    def key(artist: str, title: str) -> str:
-        return canonical_key(artist, title)[2]
+    def key(self, artist: str, title: str) -> str:
+        return canonical_key(artist, title, duos=self.duos)[2]
 
     def find(self, conn: sqlite3.Connection, artist: str, title: str) -> sqlite3.Row | None:
         return conn.execute(
@@ -75,7 +77,7 @@ class TrackRepository:
             (artist, title, self.key(artist, title), timestamp, timestamp, *values.values()),
         )
         track_id = int(cursor.lastrowid or 0)
-        for name, role in parse_credits(artist, title):
+        for name, role in parse_credits(artist, title, self.duos):
             person_id = self.people.get_or_create(conn, name)
             if person_id is not None:
                 conn.execute(
@@ -83,9 +85,6 @@ class TrackRepository:
                     (track_id, person_id, role),
                 )
         return track_id
-
-    def clear_owned(self, conn: sqlite3.Connection) -> None:
-        conn.execute("UPDATE tracks SET owned = 0 WHERE owned = 1")
 
     def credits(self, conn: sqlite3.Connection, track_id: int) -> list[dict]:
         rows = conn.execute(

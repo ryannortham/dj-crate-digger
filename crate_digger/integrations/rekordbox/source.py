@@ -7,8 +7,10 @@ import io
 import logging
 import shutil
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from crate_digger.app.config import RekordboxConfig
+if TYPE_CHECKING:
+    from crate_digger.integrations.rekordbox.plugin import RekordboxConfig
 
 
 def _master_db_passes_check(path: Path) -> bool:
@@ -32,7 +34,7 @@ def select_rekordbox_source(config: RekordboxConfig) -> tuple[str, Path, Path]:
 
     Databases are copied before opening so the originals are never opened at all.
     """
-    if config.source != "xml":
+    if config.mode != "xml":
         candidates = [config.db_dir / "master.db", *config.db_dir.glob("master.backup*.db")]
         existing = [path for path in candidates if path.is_file()]
         for original in sorted(existing, key=lambda path: path.stat().st_mtime, reverse=True):
@@ -41,7 +43,7 @@ def select_rekordbox_source(config: RekordboxConfig) -> tuple[str, Path, Path]:
             shutil.copy2(original, copy)
             if _master_db_passes_check(copy):
                 return "master_db", copy, original
-        if config.source == "master_db":
+        if config.mode == "master_db":
             raise FileNotFoundError(f"No readable rekordbox database in {config.db_dir}")
     if config.xml_path.is_file():
         return "xml", config.xml_path, config.xml_path

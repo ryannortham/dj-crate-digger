@@ -44,8 +44,21 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+select = ["E", "F", "I", "UP", "B", "SIM", "TID251"]
 ignore = ["E501"]
+
+# Vendor libraries are imported only under crate_digger/integrations/.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"mutagen".msg = "Vendor library: import it only under crate_digger/integrations/."
+"playwright".msg = "Vendor library: import it only under crate_digger/integrations/."
+"playwright_stealth".msg = "Vendor library: import it only under crate_digger/integrations/."
+"pyrekordbox".msg = "Vendor library: import it only under crate_digger/integrations/."
+"sqlalchemy".msg = "Vendor library (via pyrekordbox): import it only under crate_digger/integrations/."
+"tidalapi".msg = "Vendor library: import it only under crate_digger/integrations/."
+
+[tool.ruff.lint.per-file-ignores]
+"crate_digger/integrations/**" = ["TID251"]
+"tests/**" = ["TID251"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

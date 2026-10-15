@@ -1,15 +1,16 @@
 # Crate Digger
 
 Finds tracks that DJs play which are missing from your collection, then ranks them using weights
-learned from your own reviews. It reads your rekordbox library and music folder, fetches
-tracklists from 1001tracklists, and can keep a Tidal playlist in step with the queue.
+learned from your own reviews. It reads your collections (rekordbox and your music folder),
+fetches tracklists from 1001tracklists, and can keep a Tidal playlist in step with the queue. Each
+of these is an integration: `crate-digger integrations list` shows them with what each needs.
 
 ## Setup
 
 ```sh
 make init                            # Python packages and Playwright's Chromium
 cp config.example.yaml config.yaml   # edit paths; omit keys to use Mac defaults
-export OPENAI_API_KEY=sk-…            # Decisions API; switches fit ranking on
+export OPENAI_API_KEY=sk-…            # the judge's OpenAI Decisions backend; switches fit on
 ```
 
 First run, in order:
@@ -22,7 +23,8 @@ uv run crate-digger queue list        # or `serve` for the review page
 
 The browser profile saved by `--headed` lets later runs go headless; they never wait for input.
 Then, every few days: `sync`, `queue list`, and `tracks review ID up|down|dismiss` (or the review
-page). Without a Decisions API key the queue reflects only freshness and preferences; learned
+page). Without a ready judge (for OpenAI Decisions, an API key) the queue reflects only
+freshness and preferences; learned
 weights start after three thumbs-up and three thumbs-down or dismissals.
 
 ## Commands
@@ -33,7 +35,7 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 |---|---|
 | `status` | Counts, model state, recent runs and the next steps |
 | `sync [--headed] [--dry-run]` | `collection sync`, then `sets fetch`, as one run |
-| `collection sync` | Owned tracks from the newest healthy `master*.db` (XML fallback) plus a folder scan |
+| `collection sync [--collection NAME]` | Owned tracks from every enabled collection, or just one |
 | `sets fetch [--artist NAME]... [--dry-run] [--headed]` | Search 1001tracklists in plan order and store new sets; `--dry-run` shows the plan and why |
 | `sets add (--url URL \| --file PATH\|-) [--title TEXT]` | One set from a link or `Artist - Title` lines |
 | `sets list [--limit N]` | Stored sets, newest first |
@@ -44,7 +46,8 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `traits list\|set\|remove` | Your yes/no questions about tracks |
 | `settings list\|set` | Taste settings |
 | `tidal login\|match\|sync` | Device login, matching the queue, and the review playlist |
-| `model train\|eval` | Retrain; evaluation gate (`eval --no-decisions` for offline) |
+| `model train\|eval` | Retrain; evaluation gate (`eval --no-judge` for offline) |
+| `integrations list` | Every collection and judge backend: enabled, capabilities, setup hints |
 | `runs list\|show ID` | Recorded runs of long tasks |
 | `serve` | Review page, HTTP API and MCP server |
 
@@ -63,7 +66,8 @@ A track's score is the sum of contributions:
 
 - **baseline** plus learned weights × features: popularity (the track's plays across all
   1001tracklists sets, unknown until a fetched set page reports it), DJ line-ups (a multi-DJ set
-  counts once), co-occurrence with owned tracks, collection artist overlap, and Decisions **fit**
+  counts once), co-occurrence with owned tracks, collection artist overlap, and the judge's
+  **fit**
 - **producer preferences**: `block` excludes; `less`, `more` and `favourite` adjust
 - **DJ preferences**: `less`, `more` and `favourite` adjust when that DJ played the track; a
   blocked DJ's sets are ignored as evidence
@@ -78,7 +82,7 @@ Reviews train the weights (thumbs down full weight, dismiss reduced). Settings t
 |---|---|---|
 | `notes` | empty | Free text added to the taste card |
 | `queue_size` / `exploration_share` | 30 / 0.1 | Queue length and share drawn below the top band |
-| `decisions_enabled` | on when a key is set | Use the Decisions API for fit, traits and intent; `false` turns it off |
+| `judge_enabled` | on when the judge is ready | Ask the judge for fit, traits and intent; `false` turns it off |
 | `dismissed_weight` | 0.3 | Sample weight of a dismissal |
 | `producer_adjustments` | less −1, more 0.5, favourite 1 | Score change per producer preference |
 | `dj_adjustments` | less −0.5, more 0.15, favourite 0.25 | Score change when a DJ with that preference played the track |
@@ -100,13 +104,33 @@ fetched sets. Blocked DJs and people searched recently are skipped.
 
 ## Configuration
 
-`config.yaml` holds infrastructure only; see [config.example.yaml](config.example.yaml) and
-`crate_digger/app/config.py` for every key. Each secret comes from its environment variable or, when
-that is unset, the first file that exists:
+`config.yaml` holds infrastructure only; see [config.example.yaml](config.example.yaml) for every
+section. Defaults live in `crate_digger/app/config.py` and, for each integration, in its
+`crate_digger/integrations/<name>/plugin.py`. A key from an older layout fails with a message
+naming where it moved.
+
+- `library` holds what every collection shares: `root` (tracks outside it are ignored, after
+  `path_map` rewrites paths recorded on another machine), `ignored_artists`, `ignored_genres` and
+  `preserved_duos` (names such as `Chase & Status` kept whole when splitting artists).
+- `collections.<name>` configures each collection, with `enabled`. `rekordbox` takes `mode`
+  (`auto`: the newest healthy `master*.db`, falling back to the XML export; or `master_db`,
+  `xml`), `db_dir`, `xml_path`, `copy_dir` (databases are copied there and only the copy is
+  opened) and `skip_sampler` (rekordbox's bundled Loopmasters loops); `music_folder` scans
+  `library.root` for `extensions`. Collections listed first win: for each field (genre, BPM, key,
+  year, date added, play count, rating, location) the first collection with a value supplies it.
+  Unlisted collections follow in the default order, rekordbox then the music folder.
+- A collection that cannot be read keeps the tracks it last reported while the others save, and
+  `collection sync` fails naming it. Tracks owned before collections were tracked separately
+  count until every enabled collection has synced once.
+- `judge.backend` names the one active judge (default `openai_decisions`), and
+  `judge.<backend>` holds its settings, such as `model`, `max_concurrency` and `api_key`.
+
+Each secret comes from its environment variable or, when that is unset, the first file that
+exists:
 
 | Secret | Environment variable | Files |
 |---|---|---|
-| OpenAI platform key (Decisions) | `OPENAI_API_KEY` | `/run/secrets/openai_api_key`, `.local/secrets/openai_api_key` |
+| OpenAI platform key (judge `openai_decisions`) | `OPENAI_API_KEY` | `/run/secrets/openai_api_key`, `.local/secrets/openai_api_key` |
 | API and MCP bearer token | `CRATE_DIGGER_TOKEN` | `/run/secrets/crate_digger_token`, `.local/secrets/crate_digger_token` |
 
 The token is Crate Digger's own password for `serve`, not an OpenAI key. When none is set, `serve`
@@ -119,8 +143,8 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 - `/` – review page. Open the link `serve` prints once; it carries the token, which then stays
   in the browser. **Sync** starts a sync run and shows its progress and result.
 - `/health` – unauthenticated health check
-- `/api/...` – `status`, `queue`, `tracks/{id}` (and `/review`), `sets`, `prefs`, `traits`,
-  `settings`, and `runs`: `POST /api/runs {"kind": "sets-fetch", "params": {...}}` starts a run,
+- `/api/...` – `status`, `integrations`, `queue`, `tracks/{id}` (and `/review`), `sets`,
+  `prefs`, `traits`, `settings`, and `runs`: `POST /api/runs {"kind": "sets-fetch", "params": {...}}` starts a run,
   `GET /api/runs/{id}` reports it with live progress events
 - `/mcp` – MCP over streamable HTTP for Hermes; see [skills/crate-digger/SKILL.md](skills/crate-digger/SKILL.md)
 

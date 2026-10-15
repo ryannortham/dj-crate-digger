@@ -1,4 +1,4 @@
-"""Taste and evidence cards: the only text the Decisions model sees."""
+"""Taste and evidence cards: the only text the judge sees."""
 
 from __future__ import annotations
 

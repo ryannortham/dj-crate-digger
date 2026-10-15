@@ -51,7 +51,7 @@ def fields(pairs: dict[str, Any]) -> str:
 def status(data: dict) -> str:
     reviews = ", ".join(f"{verdict} {count}" for verdict, count in data["reviews"].items())
     model = data["model"]
-    decisions = data["decisions"]
+    judge = data["judge"]
     parts = [
         fields(
             {
@@ -62,8 +62,9 @@ def status(data: dict) -> str:
                 "Traits": data["traits"],
                 "Model": f"v{model['version']} {model['status']}, popularity "
                 f"{model['popularity_direction']}",
-                "Decisions": ("on" if decisions["enabled"] else "off")
-                + (", key set" if decisions["api_key"] else ", no key"),
+                "Judge": ("on, " if judge["enabled"] else "off, ")
+                + judge["label"]
+                + (" ready" if judge["ready"] else " not ready"),
                 "Notes": data["notes"] or "-",
             }
         ),
@@ -77,21 +78,18 @@ def status(data: dict) -> str:
 
 def sync(data: dict) -> str:
     if data.get("dry_run"):
-        sources = data["collection"]
-        return (
-            f"Collection sync would read rekordbox from {sources['rekordbox_dir']} "
-            f"(or {sources['rekordbox_xml']}) and scan {sources['music_path']}.\n\n"
-            + sets_fetch(data["sets"])
-        )
+        reads = "; ".join(f"{c['label']}: {c['reads']}" for c in data["collection"].values())
+        return f"Collection sync would read {reads or 'nothing'}.\n\n" + sets_fetch(data["sets"])
     return collection_sync(data["collection"]) + "\n\n" + sets_fetch(data["sets"])
 
 
 def collection_sync(data: dict) -> str:
-    source = data["rekordbox_source"]
-    return (
-        f"{data['owned_tracks']} owned tracks: {data['rekordbox_tracks']} from rekordbox "
-        f"({source['kind']}: {source['path']}), {data['library_tracks']} files in the music folder."
-    )
+    parts = [
+        f"{c['tracks']} from {c['label']} ({c['source']})"
+        for c in data["collections"].values()
+        if c["status"] == "done"
+    ]
+    return f"{data['owned_tracks']} owned tracks: {', '.join(parts) or 'no collection read'}."
 
 
 def sets_fetch(data: dict) -> str:
@@ -166,7 +164,7 @@ def queue_list(data: dict) -> str:
     lines = [
         table(["#", "id", "score", "track", ""], rows),
         f"{data['candidates']} candidates, {data['excluded']} excluded, "
-        f"model v{data['model_version']}, Decisions {'on' if data['decisions'] else 'off'}.",
+        f"model v{data['model_version']}, judge {'on' if data['judge'] else 'off'}.",
         *data["notes"],
     ]
     if data.get("spend") and data["spend"]["requests"]:
@@ -175,10 +173,26 @@ def queue_list(data: dict) -> str:
 
 
 def _spend(spend: dict) -> str:
-    text = f"Decisions spend: {spend['requests']} requests, ${spend['usd']}"
+    text = f"Judge spend: {spend['requests']} requests, ${spend['usd']}"
     if spend["errors"]:
         text += f", {spend['errors']} errors (first: {spend['first_error']})"
     return text
+
+
+def integrations_list(rows: list[dict]) -> str:
+    lines = [
+        table(
+            ["kind", "name", "label", "enabled", "capabilities"],
+            [
+                [i["kind"], i["name"], i["label"], i["enabled"], ", ".join(i["capabilities"])]
+                for i in rows
+            ],
+        )
+    ]
+    hints = [f"- {i['label']}: {hint}" for i in rows for hint in i["hints"]]
+    if hints:
+        lines += ["\nSetup:", *hints]
+    return "\n".join(lines)
 
 
 def tracks_show(data: dict) -> str:
@@ -318,7 +332,9 @@ def runs_list(rows: list[dict]) -> str:
 def runs_show(run: dict) -> str:
     head = f"Run #{run['id']} {run['kind']}: {run['status']}"
     if run["params"]:
-        params = ", ".join(f"{k}={v}" for k, v in run["params"].items() if k != "text")
+        params = ", ".join(
+            f"{k}={v}" for k, v in run["params"].items() if k != "text" and v is not None
+        )
         head += f" ({params})" if params else ""
     lines = [head]
     if run["error"]:

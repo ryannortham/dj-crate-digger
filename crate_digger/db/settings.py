@@ -17,8 +17,8 @@ class TasteSettings(BaseModel):
     notes: str = ""
     queue_size: int = Field(default=30, ge=1, le=500)
     exploration_share: float = Field(default=0.10, ge=0.0, le=0.5)
-    # None means on whenever a Decisions API key is configured.
-    decisions_enabled: bool | None = None
+    # None means on whenever the judge backend is available, e.g. its API key is set.
+    judge_enabled: bool | None = None
     dismissed_weight: float = Field(default=0.3, ge=0.0, le=1.0)
     # Score adjustments (logits) for producer preferences; block always excludes.
     producer_adjustments: dict[str, float] = Field(

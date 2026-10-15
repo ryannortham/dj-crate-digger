@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
 from crate_digger.db.judgements import JudgementRepository
 from crate_digger.db.migrations import MIGRATIONS
+from crate_digger.db.owned import OwnedRepository
 from crate_digger.db.people import PeopleRepository
 from crate_digger.db.reviews import ReviewRepository
 from crate_digger.db.runs import RunRepository
@@ -19,10 +20,11 @@ from crate_digger.db.traits import TraitRepository
 
 
 class Database:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, preserved_duos: Sequence[str] = ()):
         self.path = Path(path)
         self.people = PeopleRepository()
-        self.tracks = TrackRepository(self.people)
+        self.tracks = TrackRepository(self.people, preserved_duos)
+        self.owned = OwnedRepository()
         self.sets = SetRepository(self.people, self.tracks)
         self.reviews = ReviewRepository()
         self.traits = TraitRepository()

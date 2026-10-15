@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -38,25 +38,29 @@ def search_queries(artist: str, title: str) -> list[str]:
     return list(dict.fromkeys(queries))
 
 
-def _artist_key(name: str) -> str:
-    return canonical_key(name, "", split_artist_joiners=False)[0]
+def _artist_key(name: str, duos: Sequence[str] = ()) -> str:
+    return canonical_key(name, "", split_artist_joiners=False, duos=duos)[0]
 
 
 def version_credits_match(
-    target_title: str, tidal_title: str, tidal_artists: list[str] | None = None
+    target_title: str,
+    tidal_title: str,
+    tidal_artists: list[str] | None = None,
+    duos: Sequence[str] = (),
 ) -> bool:
     """A remix or edit only matches a Tidal track carrying the same credit."""
     target_credits = extract_title_credits(target_title)
     if not target_credits:
         return True
-    target_terms = {(_artist_key(artist), kind) for artist, kind in target_credits}
+    target_terms = {(_artist_key(artist, duos), kind) for artist, kind in target_credits}
     tidal_terms = {
-        (_artist_key(artist), kind) for artist, kind in extract_title_credits(tidal_title)
+        (_artist_key(artist, duos), kind) for artist, kind in extract_title_credits(tidal_title)
     }
     if target_terms & tidal_terms:
         return True
     return any(
-        kind in REMIX_KINDS and fuzz.token_set_ratio(_artist_key(artist), _artist_key(target)) > 90
+        kind in REMIX_KINDS
+        and fuzz.token_set_ratio(_artist_key(artist, duos), _artist_key(target, duos)) > 90
         for artist in tidal_artists or []
         for target, kind in target_credits
     )
@@ -81,8 +85,9 @@ def track_url(track: Any) -> str:
 
 
 class Tidal:
-    def __init__(self, config: TidalConfig):
+    def __init__(self, config: TidalConfig, duos: Sequence[str] = ()):
         self.config = config
+        self.duos = tuple(duos)
 
     def login(self, notify: Callable[[str], None]) -> dict:
         """Device-code login that works headless: notify() receives the link to open."""
@@ -113,7 +118,7 @@ class Tidal:
     def best_match(self, session: Any, artist: str, title: str) -> tuple[Any, int] | None:
         import tidalapi
 
-        target = canonical_key(artist, title)[2]
+        target = canonical_key(artist, title, duos=self.duos)[2]
         seen: dict[object, Any] = {}
         for query in search_queries(artist, title):
             results = session.search(query, models=[tidalapi.media.Track], limit=10)
@@ -124,10 +129,12 @@ class Tidal:
             version = getattr(track, "version", "") or ""
             full_title = f"{getattr(track, 'name', '')} - {version}".strip(" -")
             artists = track_artist_names(track)
-            if not version_credits_match(title, full_title, artists):
+            if not version_credits_match(title, full_title, artists, self.duos):
                 continue
             score = int(
-                fuzz.token_set_ratio(target, canonical_key(", ".join(artists), full_title)[2])
+                fuzz.token_set_ratio(
+                    target, canonical_key(", ".join(artists), full_title, duos=self.duos)[2]
+                )
             )
             if best is None or score > best[1]:
                 best = (track, score)

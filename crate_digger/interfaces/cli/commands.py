@@ -21,8 +21,9 @@ HELP = """Crate Digger finds tracks DJs play that you don't own, ranked by your 
 
 **First run, in order:**
 
-1. `status` – creates the database and lists what is missing.
-2. `sync --headed` – marks owned tracks from rekordbox and your music folder, then searches
+1. `status` – creates the database and lists what is missing; `integrations list` shows what
+each collection and the judge need.
+2. `sync --headed` – marks owned tracks from your enabled collections, then searches
 1001tracklists in a visible browser; solve any challenge once and the saved profile lets later
 runs go headless.
 3. `queue list` – the ranked review queue; or `serve` for the review page at
@@ -35,7 +36,7 @@ http://127.0.0.1:8000.
 stderr carries timestamped progress. Exit codes: 0 done, 1 failed, 2 blocked. Commands never
 prompt, except `--headed` waiting for you to solve a challenge.
 
-Decisions fit ranking uses the OpenAI key in OPENAI_API_KEY (or .local/secrets/openai_api_key);
+The judge ranks by fit when its backend is ready (for the default backend, an API key);
 without it the queue reflects only freshness and preferences."""
 
 app = typer.Typer(help=HELP, no_args_is_help=True, rich_markup_mode="markdown")
@@ -48,6 +49,7 @@ GROUPS = {
     "traits": "Your yes/no questions about tracks, weighted in the score.",
     "settings": "Taste settings stored in the database.",
     "tidal": "Tidal login, matching and the review playlist.",
+    "integrations": "Collections, the judge and other plugins: state and setup.",
     "model": "Learned weights: training and the evaluation gate.",
     "runs": "Recorded runs of long tasks.",
 }
@@ -84,7 +86,11 @@ def main(
 
 def services() -> Services:
     if "services" not in state:
-        state["services"] = Services(load_config(state.get("config")))
+        try:
+            config = load_config(state.get("config"))
+        except ValueError as error:
+            fail(f"invalid config: {error}")
+        state["services"] = Services(config)
     return state["services"]
 
 
@@ -142,7 +148,7 @@ def sync(
 ) -> None:
     """Collection sync, then sets fetch, recorded as one run.
 
-    **Reads** rekordbox and the music folder, then searches 1001tracklists.
+    **Reads** every enabled collection, then searches 1001tracklists.
 
     **Writes** owned tracks, new sets with every track, and a run record.
 
@@ -158,19 +164,28 @@ def sync(
 
 
 @groups["collection"].command("sync")
-def collection_sync(as_json: JsonOption = False) -> None:
-    """Mark owned tracks from rekordbox and the music folder.
+def collection_sync(
+    collection: Annotated[
+        str | None,
+        typer.Option("--collection", help="Sync only this collection (see `integrations list`)."),
+    ] = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Mark owned tracks from every enabled collection, in config order.
 
-    **Reads** a copy of the newest healthy rekordbox master.db (or a backup, or the XML export),
-    never the original, and scans the music folder.
+    A collection that cannot be read keeps its previous tracks while the others save, and the
+    run fails naming it. For each field the first collection in config order with a value wins.
 
-    **Writes** the owned flag on tracks, and a run record.
+    **Reads** each collection, never opening it for writing (databases are read from a copy).
 
-    **Prints** owned-track counts and the rekordbox source used.
+    **Writes** each collection's copies of tracks, the owned flag and merged metadata on tracks,
+    and a run record.
+
+    **Prints** the owned-track count and what was read from each collection.
 
     **Next** `sets fetch`, or `sync` to do both.
     """
-    start("collection-sync", {}, as_json)
+    start("collection-sync", {"collection": collection}, as_json)
 
 
 @groups["sets"].command("fetch")
@@ -256,8 +271,8 @@ def queue_list(
 ) -> None:
     """The ranked review queue: the top band plus exploration picks.
 
-    **Reads** sets, the collection, reviews and preferences, and asks the Decisions API for
-    fit when a key is set (cached after the first time; `--intent` answers are never saved).
+    **Reads** sets, the collection, reviews and preferences, and asks the judge for fit when it
+    is on (cached after the first time; `--intent` answers are never saved).
 
     **Writes** cached judgements and which slot each listed track held.
 
@@ -273,7 +288,7 @@ def queue_list(
 def tracks_show(track_id: int, as_json: JsonOption = False) -> None:
     """Score breakdown and facts for one track.
 
-    **Reads** the database (and Decisions for an uncached fit). **Writes** cached judgements.
+    **Reads** the database (and the judge for an uncached fit). **Writes** cached judgements.
 
     **Prints** every contribution, which sum to the score, and the facts behind them.
     """
@@ -358,7 +373,7 @@ def traits_set(
     require_above: Annotated[float | None, typer.Option(min=0, max=1)] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Create or update a trait. Traits only take effect when Decisions is on.
+    """Create or update a trait. Traits only take effect when the judge is on.
 
     **Reads** nothing else. **Writes** the trait. **Prints** all traits.
     """
@@ -457,13 +472,25 @@ def tidal_sync(dry_run: DryRunOption = False, as_json: JsonOption = False) -> No
     start("tidal-sync", {}, as_json)
 
 
+@groups["integrations"].command("list")
+def integrations_list(as_json: JsonOption = False) -> None:
+    """Every collection and judge backend: enabled or not, capabilities and setup hints.
+
+    **Reads** config and checks each enabled integration's setup (files, folders, keys) without
+    reading its contents. **Writes** nothing.
+
+    **Prints** kind, name, label, whether it is enabled and its capabilities, then setup hints.
+    """
+    show(attempt(services().integrations_list), as_json, display.integrations_list)
+
+
 @groups["model"].command("train")
 def model_train(as_json: JsonOption = False) -> None:
     """Retrain learned weights from your reviews.
 
-    Reviews retrain automatically; run this after changing traits or Decisions settings.
+    Reviews retrain automatically; run this after changing traits or judge settings.
 
-    **Reads** reviews (and Decisions for reviewed tracks without a cached fit).
+    **Reads** reviews (and the judge for reviewed tracks without a cached fit).
 
     **Writes** a new model version, and a run record.
 
@@ -474,18 +501,18 @@ def model_train(as_json: JsonOption = False) -> None:
 
 @groups["model"].command("eval")
 def model_eval(
-    no_decisions: Annotated[
-        bool, typer.Option("--no-decisions", help="Code-only signals; no network.")
+    no_judge: Annotated[
+        bool, typer.Option("--no-judge", help="Code-only signals; no network.")
     ] = False,
     as_json: JsonOption = False,
 ) -> None:
     """Evaluation gate: per-signal AUC and leave-one-out model comparison.
 
-    **Reads** reviews and cached or new Decisions answers. **Writes** a run record.
+    **Reads** reviews and cached or new judge answers. **Writes** a run record.
 
     **Prints** AUC per signal and per model, and thumbs-up rates by queue slot.
     """
-    start("model-eval", {"decisions": not no_decisions}, as_json)
+    start("model-eval", {"judge": not no_judge}, as_json)
 
 
 @groups["runs"].command("list")
@@ -517,8 +544,8 @@ def serve(
 
     The token guards the page, API and MCP endpoint; Hermes sends it as a bearer token.
 
-    **Reads** the token from CRATE_DIGGER_TOKEN or .local/secrets/crate_digger_token, and the
-    Decisions key from OPENAI_API_KEY or .local/secrets/openai_api_key.
+    **Reads** the token from CRATE_DIGGER_TOKEN or .local/secrets/crate_digger_token, and each
+    integration's secrets (`integrations list` shows any that are missing).
 
     **Writes** a random token to .local/secrets/crate_digger_token when none is set, then
     whatever the page and API ask for, as the matching commands would.

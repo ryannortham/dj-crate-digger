@@ -6,10 +6,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from crate_digger.app.config import DecisionsConfig
 from crate_digger.db import Database
 from crate_digger.db.sets import ScrapedSet, SetTrack
-from crate_digger.integrations.openai_decisions.client import DecisionsClient
+from crate_digger.integrations.openai_decisions.plugin import OpenAIDecisions, OpenAIDecisionsConfig
 from crate_digger.judging.judge import Judge
 
 
@@ -95,12 +94,12 @@ def api_key(monkeypatch, tmp_path: Path) -> None:
 
 
 def judge(db: Database, api: FakeApi, retries: int = 0, **kwargs) -> Judge:
-    config = DecisionsConfig.model_validate(
+    config = OpenAIDecisionsConfig.model_validate(
         {"api_key": {"env": "CRATE_DIGGER_TEST_KEY"}, "max_retries": retries}
     )
-    return Judge(db, DecisionsClient(config, httpx.MockTransport(api)), **kwargs)
+    return Judge(db, OpenAIDecisions(config, httpx.MockTransport(api)), **kwargs)
 
 
 def enable(db: Database) -> None:
     with db.connect() as conn:
-        db.settings.set_taste(conn, "decisions_enabled", True)
+        db.settings.set_taste(conn, "judge_enabled", True)

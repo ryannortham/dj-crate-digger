@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from crate_digger.db.people import PeopleRepository
@@ -37,9 +38,10 @@ class ScrapedSet:
     djs: list[str] = field(default_factory=list)
 
 
-def djs_from_title(title: str) -> list[str]:
+def djs_from_title(title: str, duos: Sequence[str] = ()) -> list[str]:
     selector = selector_from_tracklist_title(title) or ""
-    return [name.strip() for name in safe_split_artists(selector, DJ_SPLIT_RE) if name.strip()]
+    names = safe_split_artists(selector, DJ_SPLIT_RE, duos)
+    return [name.strip() for name in names if name.strip()]
 
 
 def event_from_title(title: str) -> str | None:
@@ -86,7 +88,7 @@ class SetRepository:
                 (*values, scraped.url),
             )
             set_id = int(cursor.lastrowid or 0)
-        for name in scraped.djs or djs_from_title(scraped.title):
+        for name in scraped.djs or djs_from_title(scraped.title, self.tracks.duos):
             person_id = self.people.get_or_create(conn, name)
             if person_id is not None:
                 conn.execute(

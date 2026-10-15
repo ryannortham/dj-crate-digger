@@ -1,0 +1,9 @@
+"""Every integration, registered explicitly. Vendor libraries are imported only below here."""
+
+from crate_digger.integrations.music_folder.plugin import MusicFolder
+from crate_digger.integrations.openai_decisions.plugin import OpenAIDecisions
+from crate_digger.integrations.rekordbox.plugin import Rekordbox
+from crate_digger.plugins import Registry
+
+# Registration order is the default config order; for collections it is metadata precedence.
+REGISTRY = Registry([Rekordbox, MusicFolder, OpenAIDecisions])

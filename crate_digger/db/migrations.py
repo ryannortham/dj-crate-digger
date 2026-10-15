@@ -111,4 +111,30 @@ MIGRATIONS: list[str] = [
     """,
     # 2: one name for fetching sets at every layer
     "ALTER TABLE sets RENAME COLUMN harvested_at TO fetched_at;",
+    # 3: each collection's copy of a track; today's owned tracks count as 'legacy' until a
+    # sync in which every enabled collection succeeds
+    """
+    CREATE TABLE owned_copies (
+        track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        collection TEXT NOT NULL,
+        location TEXT,
+        genre TEXT,
+        bpm REAL,
+        musical_key TEXT,
+        year INTEGER,
+        date_added TEXT,
+        play_count INTEGER,
+        rating INTEGER,
+        synced_at TEXT NOT NULL,
+        PRIMARY KEY (track_id, collection)
+    );
+    CREATE INDEX owned_copies_collection ON owned_copies(collection);
+    INSERT INTO owned_copies (track_id, collection, location, genre, bpm, musical_key, year,
+                              date_added, play_count, rating, synced_at)
+    SELECT id, 'legacy', location, genre, bpm, musical_key, year, date_added, play_count,
+           rating, updated_at
+    FROM tracks WHERE owned = 1;
+    """,
+    # 4: the generic name for the fit and trait model is the judge
+    "UPDATE settings SET key = 'judge_enabled' WHERE key = 'decisions_enabled';",
 ]

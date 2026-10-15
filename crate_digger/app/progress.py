@@ -9,8 +9,8 @@ Progress = Callable[[str, dict[str, Any]], None]
 
 LINES = {
     "step": "== {name} ==",
-    "rekordbox_read": "Read {tracks} tracks from rekordbox ({source}: {path})",
-    "library_scanned": "Scanned {tracks} audio files in {path}",
+    "collection_read": "Read {tracks} tracks from {label} ({source})",
+    "collection_failed": "Could not read {label}, keeping its previous tracks: {error}",
     "plan_chosen": "Searching 1001tracklists: {count} people in plan order, stopping once "
     "{stop_after} yield sets",
     "artist_start": "{artist}: searching",
@@ -22,7 +22,7 @@ LINES = {
     "{undated} undated",
     "blocked": "Blocked by 1001tracklists, backing off: {reason}",
     "aborted": "Stopped: {reason}",
-    "judging": "Judging with Decisions: {done}/{total} ({requests} new requests)",
+    "judging": "Judging with {label}: {done}/{total} ({requests} new requests)",
     "eval_model": "Leave-one-out fit of {model} over {reviews} reviews",
     "tidal_matched": "Tidal {done}/{total}: {outcome}, {track}",
     "tidal_playlist": "Tidal playlist {playlist}: {add} to add, {remove} to remove",

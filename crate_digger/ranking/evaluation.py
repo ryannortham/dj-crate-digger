@@ -1,4 +1,4 @@
-"""Evaluation gate: do Decisions fit answers separate liked from disliked tracks better?"""
+"""Evaluation gate: do the judge's fit answers separate liked from disliked tracks better?"""
 
 from __future__ import annotations
 
