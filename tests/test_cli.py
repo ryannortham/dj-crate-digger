@@ -60,3 +60,14 @@ def test_progress_lines_read_as_sentences() -> None:
 
 def test_unknown_progress_events_fall_back_to_raw_fields() -> None:
     assert describe("new_event", {"count": 3, "stats": object()}) == "new_event count=3"
+
+
+def test_judge_errors_show_even_when_no_request_succeeded() -> None:
+    from crate_digger.interfaces.cli import display
+
+    spend = {"requests": 0, "input_tokens": 0, "usd": 0.0, "errors": 3, "first_error": "401"}
+    data = {"items": [], "candidates": 0, "excluded": 0, "model_version": 0, "judge": True}
+
+    text = display.queue_list(data | {"notes": [], "spend": spend})
+
+    assert "3 errors (first: 401)" in text

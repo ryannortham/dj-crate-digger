@@ -1,0 +1,45 @@
+Built-in image generation tool
+
+Electric violet:
+Use case: ui-mockup
+Asset type: high-fidelity desktop web app UI design screenshot. Landscape 16:9, requested 2K 2048x1152.
+Primary request: a single full-bleed desktop screenshot of "Crate Digger", a personal tool a DJ uses to review tracks other DJs are playing that they do not own yet. Library concept: fast dense desk-session view, whole crate as a list, selected track in a side panel, one player at bottom. Modern 2026 product design in spirit of Linear crossed with Apple Music, Mobbin/Dribbble quality, pixel-perfect, crisp legible text, realistic content. No device frame, no browser chrome, no annotations.
+Dark theme: graphite near-black surfaces in three tonal steps: sidebar darkest, list mid, inspector lightest. No visible borders. One electric violet accent used sparingly. Modern geometric grotesk like Satoshi or General Sans, not Inter. Sentence-case labels, no all-caps, no scores, no percentages, no AI or model jargon.
+Composition: top bar, slim sidebar occupying about 15% width, main list about 60%, right inspector about 25%, full-width bottom player. Excellent alignment, intentional dense spacing, clear column hierarchy. Fit all content cleanly in the frame.
+Top bar: small "Crate Digger" wordmark; search field with placeholder "Search or ask" and "⌘K" keyboard hint; sun/moon theme toggle at far right.
+Slim left sidebar with grouped items and small counts:
+"Crates": "This week" (count "18 left", active), "Let It Roll 2026", "New drum and bass", "Kanine, last 90 days".
+"History": "Week 41", "Week 40", "April".
+"People": "Selectors", "Producers".
+"Tuning".
+Main area header: "This week" and muted "30 tracks from Sunday's sync".
+Dense track table with exactly 14 rows. Headers: "Track", "Played by", "Latest set", "When", plus a quiet review status column. Each row: 40px album cover thumbnail; title and artist stacked; 2–3 overlapping circular DJ portrait avatars under Played by; set venue; date. Some reviewed rows have a small green "Liked" tag or red "Disliked" tag. First row selected with soft violet highlight. One different row shows hover action icons heart, skip arrow, thumbs down.
+The 14 track rows:
+1. "Slow Burner" / "Interplanetary Criminal" — "Hospitality on the Beach" — "6 Oct" (selected)
+2. "Baianá" / "Nia Archives" — "Boiler Room London" — "5 Oct"
+3. "So U Kno" / "Overmono" — "Warehouse Project Manchester" — "4 Oct" — "Liked"
+4. "Prism" / "Kanine" — "Let It Roll" — "3 Oct"
+5. "Closer" / "Bou" — "fabric London" — "2 Oct" (hover actions)
+6. "Offender" / "Dimension" — "Printworks London" — "1 Oct" — "Disliked"
+7. "It Gets Better" / "Kettama" — "Boiler Room London" — "30 Sep"
+8. "Baddadan" / "Chase & Status" — "Let It Roll" — "29 Sep"
+9. "Rumble" / "Skrillex, Fred again.." — "Warehouse Project Manchester" — "28 Sep"
+10. "Shella" / "Sammy Virji" — "fabric London" — "27 Sep" — "Liked"
+11. "Touch" / "Hybrid Minds" — "Hospitality on the Beach" — "26 Sep"
+12. "Desire" / "Sub Focus & Dimension" — "Let It Roll" — "25 Sep"
+13. "Liquor & Cigarettes" / "Chase & Status" — "BBC Radio 1" — "24 Sep"
+14. "Only Human" / "Four Tet" — "fabric London" — "23 Sep"
+Right inspector panel: large square abstract dark album artwork with teal and magenta light streaks for selected "Slow Burner". Under artwork, title "Slow Burner", artist "Interplanetary Criminal". Vertical timeline titled "Played in 4 sets" with four DJ avatars, venues, dates:
+"Sherelle" / "Hospitality on the Beach" / "6 Oct"
+"Nia Archives" / "Boiler Room London" / "21 Sep"
+"Bou" / "Let It Roll" / "2 Aug"
+"Sherelle" / "BBC Radio 1" / "14 Jul"
+Then three buttons "Dislike", "Skip", "Like", using thumbs down, skip arrow and heart icons, violet Like button.
+Bottom full-width now-playing bar: cover thumbnail, "Slow Burner", "Interplanetary Criminal", previous/play-pause/next controls, thin waveform scrubber showing "0:42" and "5:18", volume, small Tidal logo.
+Mood: refined utilitarian music library, calm focused and precise. Keep body type readable, no decorative filler.
+
+Ice blue:
+Use case: style-transfer
+Create a colour variant of the Library UI concept in the immediately preceding image. Requested output 2048x1152, landscape 16:9.
+Change ONLY the interface accent colour from electric violet to ice blue (#7DD3FC). Apply ice blue consistently to the wordmark icon, active sidebar indicator and text, subtle selected-row tint, timeline dots and line, Like button, active waveform and volume track, and active theme toggle. Keep the Like button text legible against its ice blue fill using dark graphite text/icons where needed.
+Preserve the exact layout, all wording, all 14 list rows, all counts and dates, search field, sidebar grouping, typography, spacing, portraits, right inspector timeline, player and cover artwork. Keep original album artwork colours unchanged. Keep green Liked tags and red Disliked tags unchanged. Maintain three graphite tonal surfaces and no visible panel borders. No extra content or annotations.

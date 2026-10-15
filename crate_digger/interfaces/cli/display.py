@@ -226,7 +226,7 @@ def queue_list(data: dict) -> str:
         f"model v{data['model_version']}, judge {'on' if data['judge'] else 'off'}.",
         *data["notes"],
     ]
-    if data.get("spend") and data["spend"]["requests"]:
+    if data.get("spend") and (data["spend"]["requests"] or data["spend"]["errors"]):
         lines.append(_spend(data["spend"]))
     return "\n".join(lines)
 
@@ -350,7 +350,7 @@ def model_train(data: dict) -> str:
     if data["trait_suggestions"]:
         lines.append("Suggested trait weights (not applied):")
         lines.append(table(["trait", "weight"], list(data["trait_suggestions"].items())))
-    if data.get("spend") and data["spend"]["requests"]:
+    if data.get("spend") and (data["spend"]["requests"] or data["spend"]["errors"]):
         lines.append(_spend(data["spend"]))
     return "\n".join(lines)
 
@@ -377,7 +377,7 @@ def model_eval(data: dict) -> str:
     ]
     for slot, row in data["queue_reviews"].items():
         lines.append(f"Queue {slot}: {row['reviews']} reviews, thumbs-up rate {row['up_rate']:.0%}")
-    if data.get("spend") and data["spend"]["requests"]:
+    if data.get("spend") and (data["spend"]["requests"] or data["spend"]["errors"]):
         lines.append(_spend(data["spend"]))
     return "\n".join(lines)
 

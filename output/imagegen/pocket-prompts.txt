@@ -1,0 +1,47 @@
+Built-in image generation tool
+
+Three-phone presentation:
+Use case: ui-mockup
+Asset type: high-fidelity mobile web app UI design presentation. Landscape 16:9, 2K requested 2048x1152.
+Create three modern iPhone screens side by side on a plain dark presentation background, showing "Crate Digger", a personal tool a DJ uses to review tracks other DJs are playing that they don't own yet. Three equally sized phones, front-facing flat screens, realistic thin dark hardware frames, aligned and evenly spaced, all screens fully visible. Modern 2026 mobile product design, Mobbin quality, crisp legible text, realistic content. No extra presentation headlines, annotations, decorative background objects or captions.
+Dark theme: warm charcoal surfaces in tonal layers, no visible borders, coral accent (#FF7A59). Typeface a modern geometric grotesk such as Satoshi or General Sans, not Inter. Sentence-case labels, no all-caps, no scores, no percentages, no AI or model jargon.
+Every phone has a bottom tab bar with icons and labels "Review", "Crates", "People", "Tuning". Active tab coral. Use carefully fitted realistic mobile UI proportions with spacious touch targets and clearly readable hierarchy.
+
+Phone 1, active "Review":
+Header "This week, 18 left".
+Swipeable card stack: top card fills most of the screen with big square bright abstract album artwork, title "Baianá", artist "Nia Archives". Below in smaller readable text "Played by Interplanetary Criminal and Kanine" and "Latest: Warehouse Project Manchester, 12 Oct". Wrap lines naturally to fit. Two more cards peek behind top card to imply a record stack.
+Under stack a mini player with play button and thin progress line, then three round review buttons with thumbs down, skip arrow, heart (coral). Bottom tabs below.
+
+Phone 2, active "People":
+Title "Selectors".
+Segmented switch "Selectors" / "Producers" with Selectors active.
+Ranked list with large circular DJ portraits, names and stats:
+"Sherelle" — "14 liked from 14 sets" — pill "Favourite"
+"Interplanetary Criminal" — "7 liked from 6 sets" — pill "Normal"
+"Nia Archives" — "6 liked from 9 sets" — pill "More"
+"Kanine" — "5 liked from 5 sets" — pill "Normal"
+"Bou" — "3 liked from 4 sets" — pill "Normal"
+One row visibly swiped left revealing actions "Less" and "Block". Let name and stats wrap cleanly if needed; keep actions legible without collisions. Preserve only one visible copy of each person.
+
+Phone 3, active "Crates":
+Title "Crates".
+List of four large rounded tiles, each with a distinct 2x2 collage of album covers and clear title and secondary text:
+"This week" — "18 left"
+"Let It Roll 2026" — "from Hermes, 12 tracks"
+"New drum and bass" — "from Hermes, 25 tracks"
+"April" — "six months ago, 9 liked"
+Each collage is an actual small grid of four square record covers, not a single picture. Keep every tile and bottom tab visible.
+
+Mood: tactile record browsing, confident approachable mobile interface, restrained coral highlights. Preserve exact requested names and labels.
+
+Portrait swipe variation:
+Use case: ui-mockup
+Asset type: single-phone portrait mobile UI presentation. Vertical 9:16 canvas, requested 1152x2048.
+Use the immediately preceding three-phone Crate Digger presentation as the design reference. Show ONLY ONE modern iPhone centred on a plain dark presentation background, front-on with thin dark hardware frame. Entire phone visible. Focus on the left Review screen, redesigned only as needed to show a mid-swipe interaction. Match its warm charcoal tonal surfaces, coral #FF7A59 accent, geometric grotesk typography, dark mini player, round review buttons and bottom tabs. Mobbin-quality high fidelity, crisp readable text.
+Header "This week, 18 left".
+Show a swipeable record card stack caught mid-swipe RIGHT. The foreground card is visibly shifted toward the right and tilted clockwise by about 12 degrees, staying sufficiently visible to read its artwork and title. Two upright cards are revealed beneath it. This must communicate a real swipe action, not a static angled phone.
+Foreground card: bright abstract orange, coral and purple album artwork for "Baianá", artist "Nia Archives". Use energetic abstract artwork. Text beneath artwork: "Baianá", "Nia Archives", "Played by Interplanetary Criminal and Kanine", "Latest: Warehouse Project Manchester, 12 Oct". Natural clean wrapping.
+Across the upper region of the foreground album artwork, a prominent coral outlined stamp reading exactly "Liked" in sentence case, with a small heart icon, is appearing. Stamp follows the card tilt, clearly legible, semi-transparent, suggesting feedback during the swipe. No other action stamp.
+Below stack: mini player with play button and thin progress line. Three round buttons: thumbs down, skip arrow, coral heart.
+Bottom tab bar: "Review", "Crates", "People", "Tuning" with icons, Review active in coral.
+Keep the calm refined realistic mobile product aesthetic, no hands, no extra phones, no motion blur obscuring text, no scores, no percentages, no AI or model jargon, no external annotations or presentation headlines.
