@@ -3,13 +3,13 @@ from datetime import UTC, datetime, timedelta
 
 from bs4 import BeautifulSoup
 
-from crate_digger.app.config import Tracklists1001Config
 from crate_digger.integrations.tracklists_1001 import extractor as tracklists_1001
 from crate_digger.integrations.tracklists_1001.extractor import (
     OneThousandOneTracklistsExtractor,
     TracklistsAbortedError,
     TracklistSearchResult,
 )
+from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001, Tracklists1001Config
 
 HTML = """
 <html>
@@ -210,3 +210,26 @@ def test_challenge_page_ends_search_as_blocked_without_waiting(monkeypatch) -> N
 
     assert result.stats.blocked
     assert [check["outcome"] for check in result.stats.artist_checks] == ["blocked"]
+
+
+def test_the_source_reads_curators_event_date_and_plays_from_the_page() -> None:
+    html = """
+    <html><head><title>Odd Mob &amp; OMNOM @ Desert Sky, Coachella 2026-04-09</title></head>
+    <body><div class="tlpItem">
+      <span class="trackValue">FISHER - Losing It</span>
+      <span class="badge playC" title="total tracklist plays"><span>2,974</span></span>
+    </div></body></html>
+    """
+    url = "https://www.1001tracklists.com/tracklist/x/odd-mob.html"
+    source = Tracklists1001(Tracklists1001Config(), duos=["Odd Mob & OMNOM"])
+
+    [tracklist] = source._tracklists(OneThousandOneTracklistsExtractor.parse_tracklist(html, url))
+
+    assert (tracklist.source, tracklist.kind, tracklist.recorded_at) == (
+        "1001tracklists",
+        "set",
+        "2026-04-09",
+    )
+    assert tracklist.curators == ["Odd Mob & OMNOM"] and tracklist.event == "Desert Sky, Coachella"
+    assert tracklist.entries[0].signals == {"plays": 2974}
+    assert source.handles(url) and not source.handles("https://crates.test/chart/1")

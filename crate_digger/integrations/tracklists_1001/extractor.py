@@ -7,7 +7,7 @@ import time
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 from urllib.parse import unquote, urlparse
 
 from bs4 import BeautifulSoup
@@ -23,8 +23,9 @@ from playwright.sync_api import (
 )
 from playwright_stealth import Stealth
 
-from crate_digger.app.config import PlaywrightConfig, Tracklists1001Config
 from crate_digger.app.progress import Progress
+from crate_digger.integrations.browser import BrowserConfig, launch
+from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001Config
 
 PLAYS_BADGE = '[title="total tracklist plays"]'
 PLAYS_FILLED_JS = f"""() => [...document.querySelectorAll('div.tlpItem {PLAYS_BADGE}')]
@@ -74,11 +75,13 @@ class OneThousandOneTracklistsExtractor:
         self,
         config: Tracklists1001Config,
         artists: list[str],
-        playwright_config: PlaywrightConfig | None = None,
+        playwright_config: BrowserConfig | None = None,
         known_source_urls: set[str] | None = None,
+        stop_after: int = 10,
     ):
         self.config = config
-        self.playwright_config = playwright_config or PlaywrightConfig()
+        self.playwright_config = playwright_config or config.browser
+        self.stop_after = stop_after
         self.artists = artists
         self.known_source_urls = {
             self._normalise_tracklist_url(url) for url in known_source_urls or set()
@@ -103,7 +106,7 @@ class OneThousandOneTracklistsExtractor:
                     current_artist = artist
 
                     # Stop if we've reached our productivity goal
-                    if stats.productive_artists >= self.config.max_anchor_artists:
+                    if stats.productive_artists >= self.stop_after:
                         break
 
                     self._raise_if_closed(page)
@@ -283,25 +286,21 @@ class OneThousandOneTracklistsExtractor:
             raise TracklistsAbortedError("browser page was closed")
 
     def _launch_browser(self, playwright: Playwright) -> Browser | BrowserContext:
-        browser_type = getattr(playwright, self.playwright_config.browser)
-        if self.config.user_data_dir:
-            self.config.user_data_dir.mkdir(parents=True, exist_ok=True)
-            return cast(
-                Browser | BrowserContext,
-                browser_type.launch_persistent_context(
-                    str(self.config.user_data_dir),
-                    headless=self.playwright_config.headless,
-                    slow_mo=self.playwright_config.slow_mo_ms,
-                    user_agent=self.config.user_agent,
-                ),
-            )
-        return cast(
-            Browser | BrowserContext,
-            browser_type.launch(
-                headless=self.playwright_config.headless,
-                slow_mo=self.playwright_config.slow_mo_ms,
-            ),
+        return launch(
+            playwright, self.playwright_config, self.config.user_data_dir, self.config.user_agent
         )
+
+    def load(self, url: str) -> str | None:
+        """Load one tracklist page in its own browser; None when the page shows no tracks."""
+        with sync_playwright() as playwright:
+            browser = self._launch_browser(playwright)
+            try:
+                page = browser.new_page()
+                Stealth().apply_stealth_sync(page)
+                page.set_default_timeout(int(self.config.page_timeout_seconds * 1000))
+                return self._load_tracklist(page, url)
+            finally:
+                browser.close()
 
     def _search_artist(self, page: Page, artist: str) -> list[TracklistSearchResult]:
         try:

@@ -2,8 +2,9 @@
 
 Finds tracks that DJs play which are missing from your collection, then ranks them using weights
 learned from your own reviews. It reads your collections (rekordbox and your music folder),
-fetches tracklists from 1001tracklists, and can keep a Tidal playlist in step with the queue. Each
-of these is an integration: `crate-digger integrations list` shows them with what each needs.
+fetches tracklists from set sources (1001tracklists), and can keep a Tidal playlist in step with
+the queue. Each of these is an integration: `crate-digger integrations list` shows them with what
+each needs.
 
 ## Setup
 
@@ -36,8 +37,8 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `status` | Counts, model state, recent runs and the next steps |
 | `sync [--headed] [--dry-run]` | `collection sync`, then `sets fetch`, as one run |
 | `collection sync [--collection NAME]` | Owned tracks from every enabled collection, or just one |
-| `sets fetch [--artist NAME]... [--dry-run] [--headed]` | Search 1001tracklists in plan order and store new sets; `--dry-run` shows the plan and why |
-| `sets add (--url URL \| --file PATH\|-) [--title TEXT]` | One set from a link or `Artist - Title` lines |
+| `sets fetch [--source NAME] [--artist NAME]... [--dry-run] [--headed]` | Search each enabled set source in its plan order and store new sets; `--dry-run` shows each plan and why |
+| `sets add (--url URL \| --file PATH\|-) [--title TEXT]` | One set from a link (read by the source whose URLs match) or `Artist - Title` lines |
 | `sets list [--limit N]` | Stored sets, newest first |
 | `queue list [--limit N] [--intent TEXT]` | Ranked queue with exploration picks |
 | `tracks show ID` | Every score contribution and the facts behind it |
@@ -64,8 +65,9 @@ service method `sets_fetch`, run kind `sets-fetch` and MCP tool `sets_fetch`.
 
 A track's score is the sum of contributions:
 
-- **baseline** plus learned weights × features: popularity (the track's plays across all
-  1001tracklists sets, unknown until a fetched set page reports it), DJ line-ups (a multi-DJ set
+- **baseline** plus learned weights × features: each source's signals as log(1 + value), such
+  as `popularity_1001tracklists` (the track's plays across all 1001tracklists sets, unknown until
+  a fetched set page reports it), DJ line-ups (a multi-DJ set
   counts once), co-occurrence with owned tracks, collection artist overlap, and the judge's
   **fit**
 - **producer preferences**: `block` excludes; `less`, `more` and `favourite` adjust
@@ -93,14 +95,17 @@ Reviews train the weights (thumbs down full weight, dismiss reduced). Settings t
 
 ## Whom `sets fetch` searches
 
-An anchor is a person searched on 1001tracklists; `sets fetch --dry-run` shows the plan in order.
-Each person's **yield** is the good new finds per set their sets have produced: unowned tracks
-scoring fit ≥ `anchor_good_fit` (or
-reviewed up), credited only to the set where the track was first seen, so a DJ who repeats
-the same records runs dry. Yield is pulled towards the overall average until there are
+An anchor is a person searched on a set source; `sets fetch --dry-run` shows each source's plan
+in order. Every source plans on its own: a person's **yield** on a source is the good new finds
+per set that source's sets have produced: unowned tracks scoring fit ≥ `anchor_good_fit` (or
+reviewed up), credited only to that source's set where the track was first seen, so a DJ who
+repeats the same records runs dry. A new source starts at an average of zero and leans on the
+collection order and exploration. Yield is pulled towards that source's average until there are
 `anchor_prior_sets` sets of evidence, and DJ preferences are added on top. Every fifth slot (by
 default) is exploration, alternating between collection artists never searched and DJs met in
-fetched sets. Blocked DJs and people searched recently are skipped.
+fetched sets. Blocked DJs and people that source searched recently are skipped. A challenge page
+blocks only that source, which backs off for `fetch.blocked_backoff_hours`; the others still
+run.
 
 ## Configuration
 
@@ -122,6 +127,12 @@ naming where it moved.
 - A collection that cannot be read keeps the tracks it last reported while the others save, and
   `collection sync` fails naming it. Tracks owned before collections were tracked separately
   count until every enabled collection has synced once.
+- `fetch` holds limits every set source shares: `max_anchor_artists` (each source stops once this
+  many people yield sets), the anchor cooldowns per outcome and `blocked_backoff_hours`.
+- `sources.<name>` configures each set source, with `enabled`; `sets fetch` runs the enabled ones
+  in config order. `1001tracklists` takes the extractor's settings (`max_tracklists_per_search`,
+  `max_tracklist_age_days`, delays, `user_data_dir` for the browser profile, `debug_dir`) and
+  `browser` (`browser`, `headless`, `slow_mo_ms`).
 - `judge.backend` names the one active judge (default `openai_decisions`), and
   `judge.<backend>` holds its settings, such as `model`, `max_concurrency` and `api_key`.
 

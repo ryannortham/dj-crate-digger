@@ -28,10 +28,22 @@ collections:
 database:
   path: /data/crate_digger.db
 
-tracklists_1001:
-  max_anchor_artists: 10
-  user_data_dir: /data/browser/1001tracklists
-  debug_dir: /data/debug/1001tracklists
+# Limits every set source shares.
+fetch:
+  max_anchor_artists: 10      # each source stops once this many people yield sets
+  blocked_backoff_hours: 24   # a challenge page pauses only that source
+
+# Set sources, searched in this order by `sets fetch`.
+sources:
+  1001tracklists:
+    enabled: true
+    max_tracklists_per_search: 2
+    max_tracklist_age_days: 92
+    user_data_dir: /data/browser/1001tracklists
+    debug_dir: /data/debug/1001tracklists
+    browser:
+      browser: chromium
+      headless: true
 
 judge:
   backend: openai_decisions   # the one active backend

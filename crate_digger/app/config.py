@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import yaml
 from pydantic import Field, field_validator, model_validator
 
 from crate_digger.collection.source import LibraryConfig
+from crate_digger.discovery.source import FetchConfig
 from crate_digger.integrations import REGISTRY
 from crate_digger.plugins import LOCAL, ConfigModel, PluginConfig, SecretRef, secret
 
@@ -18,38 +19,6 @@ __all__ = ["LOCAL", "AppConfig", "LibraryConfig", "SecretRef", "load_config"]
 
 class DatabaseConfig(ConfigModel):
     path: Path = LOCAL / "crate_digger.db"
-
-
-class Tracklists1001Config(ConfigModel):
-    max_anchor_artists: int = 10
-    max_tracklists_per_search: int = 2
-    max_tracks_per_tracklist: int | None = None
-    max_tracklist_age_days: int = 92
-    skip_undated_tracklists: bool = False
-    skip_known_tracklists: bool = True
-    anchor_cooldown_productive_hours: int = 168
-    anchor_cooldown_empty_hours: int = 336
-    anchor_cooldown_error_hours: int = 24
-    blocked_backoff_hours: int = 24
-    delay_between_artists_seconds: float = 6.0
-    delay_between_tracklists_seconds: float = 3.0
-    page_timeout_seconds: float = 45.0
-    # Manual CAPTCHA solving in a headed browser; set by --headed, never by the API.
-    pause_for_captcha: bool = False
-    captcha_wait_timeout_seconds: float = 300.0
-    user_data_dir: Path | None = LOCAL / "browser" / "1001tracklists"
-    save_debug_artifacts: bool = True
-    debug_dir: Path = LOCAL / "debug" / "1001tracklists"
-    user_agent: str = (
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
-    )
-
-
-class PlaywrightConfig(ConfigModel):
-    browser: Literal["chromium", "firefox", "webkit"] = "chromium"
-    headless: bool = True
-    slow_mo_ms: int = 0
 
 
 def _default_backend() -> str:
@@ -112,8 +81,9 @@ class AppConfig(ConfigModel):
     # Collections by plugin name, in precedence order; unlisted ones follow with defaults.
     collections: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
-    tracklists_1001: Tracklists1001Config = Field(default_factory=Tracklists1001Config)
-    playwright: PlaywrightConfig = Field(default_factory=PlaywrightConfig)
+    fetch: FetchConfig = Field(default_factory=FetchConfig)
+    # Set sources by plugin name; `sets fetch` runs the enabled ones in this order.
+    sources: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
     tidal: TidalConfig = Field(default_factory=TidalConfig)
     api: ApiConfig = Field(default_factory=ApiConfig)
@@ -135,8 +105,16 @@ class AppConfig(ConfigModel):
     def _validate_collections(cls, value: Any) -> dict[str, Any]:
         return REGISTRY.configs("collection", value)
 
+    @field_validator("sources", mode="before")
+    @classmethod
+    def _validate_sources(cls, value: Any) -> dict[str, Any]:
+        return REGISTRY.configs("source", value)
+
     def enabled_collections(self) -> list[str]:
         return [name for name, config in self.collections.items() if config.enabled]
+
+    def enabled_sources(self) -> list[str]:
+        return [name for name, config in self.sources.items() if config.enabled]
 
 
 def load_config(path: Path | None = None) -> AppConfig:

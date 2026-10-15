@@ -14,15 +14,16 @@ from crate_digger.collection.source import CollectionSource
 from crate_digger.collection.sync import sync as sync_collections
 from crate_digger.db import Database
 from crate_digger.db.traits import Trait
-from crate_digger.discovery import fetch, manual
+from crate_digger.discovery import manual
+from crate_digger.discovery.fetch import fetch
+from crate_digger.discovery.source import SetSource, Signal
 from crate_digger.integrations import REGISTRY
 from crate_digger.integrations.tidal.client import Tidal
-from crate_digger.integrations.tracklists_1001.source import TracklistsSource
 from crate_digger.judging.backend import JudgeBackend
 from crate_digger.judging.judge import Judge
 from crate_digger.plugins import Plugin
 from crate_digger.ranking.evaluation import evaluate
-from crate_digger.ranking.scorer import LAST_QUEUE_KEY, Model, Ranker
+from crate_digger.ranking.scorer import LAST_QUEUE_KEY, Model, Ranker, priors
 
 
 class Services:
@@ -45,6 +46,29 @@ class Services:
         plugin = REGISTRY.get("collection", name)
         return plugin(self.config.collections[name], self.config.library)  # type: ignore[call-arg]
 
+    def set_sources(self, only: str | None = None, headed: bool = False) -> list[SetSource]:
+        """Enabled set sources in config order, or just the one named."""
+        enabled = self.config.enabled_sources()
+        if only is not None and only not in enabled:
+            names = ", ".join(enabled) or "none"
+            raise ValueError(f"Source {only!r} is not enabled; enabled: {names}")
+        return [self._source(name, headed) for name in ([only] if only is not None else enabled)]
+
+    def _source(self, name: str, headed: bool = False) -> SetSource:
+        plugin = REGISTRY.get("source", name)
+        config = self.config.sources[name]
+        return plugin(config, headed, self.config.library.preserved_duos)  # type: ignore[call-arg]
+
+    def signals(self) -> list[Signal]:
+        """Signals of every registered source, so learned features stay stable."""
+        return [signal for plugin in REGISTRY.of_kind("source") for signal in plugin.signals]  # type: ignore[attr-defined]
+
+    def ranker(self, judge: Judge | None = None) -> Ranker:
+        return Ranker(self.db, judge, signals=self.signals())
+
+    def ranker_priors(self) -> dict[str, float]:
+        return priors(self.signals())
+
     def judge_backend(self, name: str | None = None) -> JudgeBackend:
         name = name or self.config.judge.backend
         plugin = REGISTRY.get("judge", name)
@@ -59,6 +83,9 @@ class Services:
             if kind == "collection":
                 instance: Plugin = self._collection(name)
                 enabled = self.config.collections[name].enabled
+            elif kind == "source":
+                instance = self._source(name)
+                enabled = self.config.sources[name].enabled
             else:
                 instance = self.judge_backend(name)
                 enabled = name == self.config.judge.backend
@@ -77,7 +104,7 @@ class Services:
     def status(self) -> dict:
         with self.db.connect() as conn:
             count = lambda sql: conn.execute(sql).fetchone()[0]  # noqa: E731
-            model = Model.load(conn, self.db)
+            model = Model.load(conn, self.db, self.ranker_priors())
             taste = self.db.settings.taste(conn)
             backend = self.judge_backend()
             ready = backend.available()
@@ -96,7 +123,7 @@ class Services:
                     "version": model.version,
                     "status": model.status,
                     "trained_at": model.trained_at,
-                    "popularity_direction": model.popularity_direction(),
+                    "popularity": model.popularity(),
                 },
                 "judge": {
                     "enabled": judge,
@@ -112,16 +139,11 @@ class Services:
 
     def _next_steps(self, status: dict) -> list[str]:
         steps = []
-        if not status["owned_tracks"] or not status["sets"]:
-            profile = self.config.tracklists_1001.user_data_dir
-            fresh = not (profile and profile.is_dir() and any(profile.iterdir()))
-            steps.append(
-                "Run `crate-digger sync --headed` once: it loads your collection, then searches "
-                "1001tracklists in a visible browser where you can solve any challenge."
-                if fresh
-                else "Run `crate-digger sync` to load your collection and fetch sets."
-            )
-        for integration in self.integrations_list():
+        integrations = self.integrations_list()
+        source_hints = any(i["hints"] for i in integrations if i["kind"] == "source")
+        if (not status["owned_tracks"] or not status["sets"]) and not source_hints:
+            steps.append("Run `crate-digger sync` to load your collection and fetch sets.")
+        for integration in integrations:
             steps.extend(integration["hints"])
         if status["candidates"] and status["model"]["status"] == "neutral":
             steps.append(
@@ -144,10 +166,10 @@ class Services:
         self, limit: int | None = None, intent: str | None = None, progress: Progress | None = None
     ) -> dict:
         judge = self.judge(persist=not intent, progress=progress)
-        return Ranker(self.db, judge).queue(limit, intent)
+        return self.ranker(judge).queue(limit, intent)
 
     def tracks_show(self, track_id: int) -> dict:
-        return Ranker(self.db, self.judge()).breakdown(track_id)
+        return self.ranker(self.judge()).breakdown(track_id)
 
     def sets_list(self, limit: int = 20) -> list[dict]:
         with self.db.connect() as conn:
@@ -188,7 +210,7 @@ class Services:
             else:
                 slot = (self.db.settings.get(conn, LAST_QUEUE_KEY) or {}).get(str(track_id))
                 self.db.reviews.set(conn, track_id, verdict, queue_slot=slot)
-        model = Ranker(self.db, self.judge()).train()
+        model = self.ranker(self.judge()).train()
         return {
             "track_id": track_id,
             "artist": track["artist"],
@@ -256,12 +278,13 @@ class Services:
     def sets_fetch(
         self,
         artists: list[str] | None = None,
+        source: str | None = None,
         headed: bool = False,
         dry_run: bool = False,
         progress: Progress | None = None,
     ) -> dict:
-        source = TracklistsSource(self.config, headed=headed)
-        return fetch.fetch(self.config, self.db, source, artists, progress, dry_run)
+        sources = self.set_sources(source, headed)
+        return fetch(self.db, self.config.fetch, sources, artists, progress, dry_run)
 
     def sets_add(
         self,
@@ -270,22 +293,28 @@ class Services:
         title: str | None = None,
         progress: Progress | None = None,
     ) -> dict:
-        is_tracklist = bool(url and "1001tracklists.com" in url)
-        source = TracklistsSource(self.config) if is_tracklist else None
+        source = None
+        if url and not text:
+            sources = self.set_sources()
+            source = next((s for s in sources if s.handles(url)), None)
+            if source is None:
+                names = ", ".join(s.label for s in sources) or "none"
+                raise ValueError(f"No enabled source reads {url}; enabled sources: {names}")
         return manual.add(self.db, url=url, text=text, title=title, source=source)
 
     def model_train(self, progress: Progress | None = None) -> dict:
         judge = self.judge(progress=progress)
-        model = Ranker(self.db, judge).train()
+        model = self.ranker(judge).train()
         return model | {"spend": judge.spend()}
 
     def model_eval(self, judge: bool = True, progress: Progress | None = None) -> dict:
         """The evaluation gate; judge=False evaluates code-only signals without the network."""
-        return evaluate(self.db, self.judge(progress=progress) if judge else None, progress)
+        judge_ = self.judge(progress=progress) if judge else None
+        return evaluate(self.ranker(), judge_, progress)
 
     def tidal_match(self, force: bool = False, progress: Progress | None = None) -> dict:
         size = self.config.tidal.playlist_max_tracks
-        items = Ranker(self.db, self.judge(progress=progress)).queue(size)["items"]
+        items = self.ranker(self.judge(progress=progress)).queue(size)["items"]
         track_ids = [item["track_id"] for item in items]
         return Tidal(self.config.tidal, self.config.library.preserved_duos).match(
             self.db, track_ids, force, progress
@@ -294,7 +323,7 @@ class Services:
     def tidal_sync(self, dry_run: bool = False, progress: Progress | None = None) -> dict:
         size = self.config.tidal.playlist_max_tracks
         tidal = Tidal(self.config.tidal, self.config.library.preserved_duos)
-        items = Ranker(self.db, self.judge(progress=progress)).queue(size)["items"]
+        items = self.ranker(self.judge(progress=progress)).queue(size)["items"]
         track_ids = [item["track_id"] for item in items]
         matched = None if dry_run else tidal.match(self.db, track_ids, progress=progress)
         return tidal.sync(self.db, track_ids, dry_run, progress) | {"matched": matched}

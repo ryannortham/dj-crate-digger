@@ -70,9 +70,25 @@ class PeopleRepository:
         return [dict(row) for row in rows]
 
     def record_anchor_check(
-        self, conn: sqlite3.Connection, person_id: int, outcome: str, checked_at: str | None = None
+        self,
+        conn: sqlite3.Connection,
+        person_id: int,
+        source: str,
+        outcome: str,
+        checked_at: str | None = None,
     ) -> None:
+        """Record that a source searched this person; each source has its own cooldown."""
         conn.execute(
-            "UPDATE people SET anchor_checked_at = ?, anchor_outcome = ? WHERE id = ?",
-            (checked_at or now(), outcome, person_id),
+            """
+            INSERT INTO anchor_checks (person_id, source, checked_at, outcome) VALUES (?, ?, ?, ?)
+            ON CONFLICT (person_id, source)
+            DO UPDATE SET checked_at = excluded.checked_at, outcome = excluded.outcome
+            """,
+            (person_id, source, checked_at or now(), outcome),
         )
+
+    def anchor_checks(self, conn: sqlite3.Connection, source: str) -> dict[int, sqlite3.Row]:
+        rows = conn.execute(
+            "SELECT person_id, checked_at, outcome FROM anchor_checks WHERE source = ?", (source,)
+        )
+        return {row["person_id"]: row for row in rows}

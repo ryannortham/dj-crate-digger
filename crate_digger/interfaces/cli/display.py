@@ -48,6 +48,12 @@ def fields(pairs: dict[str, Any]) -> str:
     return "\n".join(f"{key.ljust(width)}  {_cell(value, 200)}" for key, value in pairs.items())
 
 
+def _popularity(directions: dict[str, str]) -> str:
+    return ", ".join(f"{name} {direction}" for name, direction in directions.items()) or (
+        "no popularity signals"
+    )
+
+
 def status(data: dict) -> str:
     reviews = ", ".join(f"{verdict} {count}" for verdict, count in data["reviews"].items())
     model = data["model"]
@@ -60,8 +66,8 @@ def status(data: dict) -> str:
                 "Sets": data["sets"],
                 "Reviews": reviews,
                 "Traits": data["traits"],
-                "Model": f"v{model['version']} {model['status']}, popularity "
-                f"{model['popularity_direction']}",
+                "Model": f"v{model['version']} {model['status']}, "
+                + _popularity(model["popularity"]),
                 "Judge": ("on, " if judge["enabled"] else "off, ")
                 + judge["label"]
                 + (" ready" if judge["ready"] else " not ready"),
@@ -93,38 +99,52 @@ def collection_sync(data: dict) -> str:
 
 
 def sets_fetch(data: dict) -> str:
+    sources = list(data["sources"].values())
+    if not sources:
+        return "No set source is enabled; see `integrations list`."
     if data.get("dry_run"):
-        lines = []
-        if data["blocked_until"]:
-            lines.append(f"Backing off until {data['blocked_until']}: a fetch now ends blocked.")
-        lines.append(
-            f"Would search in this order, stopping once {data['stop_after']} people yield sets. "
-            "Nothing is searched or stored."
-        )
-        rows = [
-            [
-                rank,
-                entry["name"],
-                entry["pool"],
-                entry.get("score"),
-                entry.get("yield"),
-                entry.get("sets"),
-                entry.get("good_finds"),
-                entry.get("collection"),
-                entry.get("preference") or "",
-            ]
-            for rank, entry in enumerate(data["plan"], start=1)
+        return "\n\n".join(_fetch_plan(source) for source in sources)
+    blocks = [_fetch_result(source) for source in sources]
+    if len(sources) > 1:
+        blocks.append(f"{data['sets']} new sets, {data['tracks']} tracks stored in all.")
+    return "\n\n".join(blocks)
+
+
+def _fetch_plan(data: dict) -> str:
+    lines = [f"{data['label']}:"]
+    if data["blocked_until"]:
+        lines.append(f"Backing off until {data['blocked_until']}: a fetch now ends blocked.")
+    lines.append(
+        f"Would search in this order, stopping once {data['stop_after']} people yield sets. "
+        "Nothing is searched or stored."
+    )
+    rows = [
+        [
+            rank,
+            entry["name"],
+            entry["pool"],
+            entry.get("score"),
+            entry.get("yield"),
+            entry.get("sets"),
+            entry.get("good_finds"),
+            entry.get("collection"),
+            entry.get("preference") or "",
         ]
-        headers = ["#", "name", "pool", "score", "yield", "sets", "good", "collection", "pref"]
-        return "\n".join([*lines, table(headers, rows)])
+        for rank, entry in enumerate(data["plan"], start=1)
+    ]
+    headers = ["#", "name", "pool", "score", "yield", "sets", "good", "collection", "pref"]
+    return "\n".join([*lines, table(headers, rows)])
+
+
+def _fetch_result(data: dict) -> str:
     if "searched" not in data:
-        return f"Sets fetch {data['status']}: {data.get('reason', '')}".rstrip(": ")
+        return f"{data['label']}: {data['status']}, {data.get('reason', '')}".rstrip(", ")
     rows = [
         [c["artist"], c["outcome"], c.get("loaded"), c.get("known"), c.get("old"), c.get("undated")]
         for c in data["searched"]
     ]
     summary = (
-        f"{data['sets']} new sets, {data['tracks']} tracks stored "
+        f"{data['label']}: {data['sets']} new sets, {data['tracks']} tracks stored "
         f"({data.get('unidentified_tracks', 0)} unidentified)."
     )
     if data.get("reason"):
@@ -209,7 +229,7 @@ def tracks_show(data: dict) -> str:
     facts = data["facts"]
     shown = {
         "Sets": facts["sets"],
-        "Global plays": facts["plays"],
+        **{signal["label"]: signal["value"] for signal in facts["signals"]},
         "Last played": facts["last_played"],
         "DJs": "; ".join(facts["djs"]) or "-",
         "Events": "; ".join(facts["events"]) or "-",
@@ -275,7 +295,7 @@ def model_train(data: dict) -> str:
     labels = ", ".join(f"{verdict} {count}" for verdict, count in data["labels"].items())
     lines = [
         f"Model v{data['version']} {data['status']}; reviews: {labels or 'none'}; "
-        f"popularity {data['popularity_direction']}.",
+        f"{_popularity(data['popularity'])}.",
         table(["weight", "value"], [["bias", data["bias"]], *data["weights"].items()]),
     ]
     if data["trait_suggestions"]:
@@ -341,7 +361,11 @@ def runs_show(run: dict) -> str:
         lines.append(run["error"])
     render = RESULTS.get(run["kind"])
     if run["result"] and render:
-        lines.append(render(run["result"]))
+        try:
+            lines.append(render(run["result"]))
+        except (KeyError, TypeError):
+            # Runs recorded by an older version keep their result shape.
+            lines.append(json.dumps(run["result"], indent=2, default=str))
     return "\n".join(lines)
 
 

@@ -15,6 +15,7 @@ from crate_digger.db.reviews import ReviewRepository
 from crate_digger.db.runs import RunRepository
 from crate_digger.db.sets import SetRepository
 from crate_digger.db.settings import SettingsRepository
+from crate_digger.db.signals import SignalRepository
 from crate_digger.db.tracks import TrackRepository
 from crate_digger.db.traits import TraitRepository
 
@@ -25,7 +26,8 @@ class Database:
         self.people = PeopleRepository()
         self.tracks = TrackRepository(self.people, preserved_duos)
         self.owned = OwnedRepository()
-        self.sets = SetRepository(self.people, self.tracks)
+        self.signals = SignalRepository()
+        self.sets = SetRepository(self.people, self.tracks, self.signals)
         self.reviews = ReviewRepository()
         self.traits = TraitRepository()
         self.judgements = JudgementRepository()

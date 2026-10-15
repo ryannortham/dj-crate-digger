@@ -1,4 +1,4 @@
-"""Artist and title normalisation, credit parsing and set-title helpers."""
+"""Artist and title normalisation and credit parsing."""
 
 from __future__ import annotations
 
@@ -119,19 +119,8 @@ def canonical_key(
 
 
 def is_unknown_track(title: str) -> bool:
-    """An unidentified track, which 1001tracklists lists as 'ID - ID' or 'Artist - ID'."""
+    """An unidentified track, listed as 'ID - ID' or 'Artist - ID'."""
     return bool(UNKNOWN_TRACK_RE.match(title))
-
-
-def selector_from_tracklist_title(title: str | None) -> str | None:
-    """The DJ part of a set title such as 'DJ @ Venue' or 'DJ - Show 012'."""
-    if not title:
-        return None
-    title = title.strip()
-    for separator in (" @ ", " - "):
-        if separator in title:
-            return title.split(separator, maxsplit=1)[0].strip() or None
-    return title or None
 
 
 def extract_title_credits(title: str) -> list[tuple[str, str]]:

@@ -1,0 +1,154 @@
+"""1001tracklists as a set source, through the carried-over Playwright extractor."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from pydantic import Field
+
+from crate_digger.app.progress import Progress
+from crate_digger.discovery.source import SearchResult, SetSource, Signal
+from crate_digger.integrations.browser import BrowserConfig
+from crate_digger.models.tracklist import Tracklist, TracklistEntry, TrackRef
+from crate_digger.plugins import LOCAL, PluginConfig
+from crate_digger.text.set_titles import djs_from_title, event_from_title, first_date
+
+if TYPE_CHECKING:
+    from crate_digger.integrations.tracklists_1001.extractor import Discovery
+
+NAME = "1001tracklists"
+
+
+class Tracklists1001Config(PluginConfig):
+    max_tracklists_per_search: int = 2
+    max_tracks_per_tracklist: int | None = None
+    max_tracklist_age_days: int = 92
+    skip_undated_tracklists: bool = False
+    skip_known_tracklists: bool = True
+    delay_between_artists_seconds: float = 6.0
+    delay_between_tracklists_seconds: float = 3.0
+    page_timeout_seconds: float = 45.0
+    # Manual CAPTCHA solving in a headed browser; set by --headed, never by the API.
+    pause_for_captcha: bool = False
+    captcha_wait_timeout_seconds: float = 300.0
+    user_data_dir: Path | None = LOCAL / "browser" / "1001tracklists"
+    save_debug_artifacts: bool = True
+    debug_dir: Path = LOCAL / "debug" / "1001tracklists"
+    user_agent: str = (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
+    )
+    browser: BrowserConfig = Field(default_factory=BrowserConfig)
+
+
+class Tracklists1001(SetSource):
+    name = NAME
+    label = "1001tracklists"
+    capabilities = ("search", "fetch")
+    config_model = Tracklists1001Config
+    url_patterns = (r"https?://(www\.)?1001tracklists\.com/",)
+    signals = (
+        Signal(
+            source=NAME,
+            name="plays",
+            feature="popularity_1001tracklists",
+            fact_label="1001tracklists plays",
+            card_label="Plays across all 1001tracklists sets",
+        ),
+    )
+    moved_keys = {
+        "tracklists_1001": "sources.1001tracklists; max_anchor_artists, the anchor cooldowns "
+        "and blocked_backoff_hours moved to fetch",
+        "playwright": "sources.1001tracklists.browser",
+    }
+    config: Tracklists1001Config
+
+    def __init__(
+        self, config: Tracklists1001Config, headed: bool = False, duos: Sequence[str] = ()
+    ):
+        browser = config.browser.model_copy(
+            update={"headless": config.browser.headless and not headed}
+        )
+        update = {"pause_for_captcha": headed, "browser": browser}
+        super().__init__(config.model_copy(update=update), headed, duos)
+
+    def health(self) -> list[str]:
+        profile = self.config.user_data_dir
+        if profile and profile.is_dir() and any(profile.iterdir()):
+            return []
+        return [
+            "Run `crate-digger sync --headed` once: it searches 1001tracklists in a visible "
+            "browser where you can solve any challenge, and the saved profile lets later runs go "
+            "headless."
+        ]
+
+    def search(
+        self,
+        people: list[str],
+        known_urls: set[str],
+        stop_after: int,
+        progress: Progress | None = None,
+    ) -> SearchResult:
+        from crate_digger.integrations.tracklists_1001.extractor import (
+            OneThousandOneTracklistsExtractor,
+        )
+
+        def labelled(event: str, payload: dict[str, Any]) -> None:
+            if progress:
+                progress(event, {"label": self.label} | payload)
+
+        extractor = OneThousandOneTracklistsExtractor(
+            self.config, people, known_source_urls=known_urls, stop_after=stop_after
+        )
+        result = extractor.search(labelled)
+        return SearchResult(
+            tracklists=self._tracklists(result.discoveries),
+            checks=result.stats.artist_checks,
+            blocked=result.stats.blocked,
+            reason=result.stats.abort_reason,
+        )
+
+    def fetch(self, url: str) -> Tracklist:
+        from crate_digger.integrations.tracklists_1001.extractor import (
+            OneThousandOneTracklistsExtractor,
+        )
+
+        extractor = OneThousandOneTracklistsExtractor(self.config, [])
+        html = extractor.load(url)
+        if not html:
+            raise ValueError(f"No tracklist found at {url}")
+        tracklists = self._tracklists(extractor.parse_tracklist(html, url))
+        if not tracklists:
+            raise ValueError(f"No tracks found at {url}")
+        return tracklists[0]
+
+    def _tracklists(self, discoveries: list[Discovery]) -> list[Tracklist]:
+        """Group track lines by set page; titles read 'DJ @ Venue, Event 2026-04-09'."""
+        tracklists: dict[str, Tracklist] = {}
+        for discovery in discoveries:
+            context = discovery.context
+            url = discovery.source_url
+            if url not in tracklists:
+                title = str(context.get("tracklist_title") or url)
+                tracklists[url] = Tracklist(
+                    source=self.name,
+                    url=url,
+                    title=title,
+                    entries=[],
+                    curators=djs_from_title(title, self.duos),
+                    event=event_from_title(title),
+                    recorded_at=first_date(context.get("recorded_at"), title),
+                    genres=list(context.get("genres") or []),
+                )
+            entries = tracklists[url].entries
+            entries.append(
+                TracklistEntry(
+                    position=len(entries) + 1,
+                    track=TrackRef(discovery.artist, discovery.title),
+                    cue=context.get("cue", ""),
+                    signals={"plays": context.get("plays")},
+                )
+            )
+        return list(tracklists.values())

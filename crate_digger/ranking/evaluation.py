@@ -3,14 +3,9 @@
 from __future__ import annotations
 
 from crate_digger.app.progress import Progress
-from crate_digger.db import Database
 from crate_digger.judging.judge import Judge
-from crate_digger.ranking.corpus import CODE_FEATURES
 from crate_digger.ranking.learn import auc, fit_logistic
 from crate_digger.ranking.scorer import Ranker, fit_feature
-
-CODE_SIGNALS = (*CODE_FEATURES, "producer_pref", "dj_pref")
-MODELS = {"code_only": CODE_SIGNALS, "code_plus_fit": (*CODE_SIGNALS, "fit")}
 
 
 def _loo_predictions(
@@ -27,12 +22,17 @@ def _loo_predictions(
 
 
 def evaluate(
-    db: Database,
+    ranker: Ranker,
     judge: Judge | None = None,
     progress: Progress | None = None,
 ) -> dict:
-    """Per-signal AUC and leave-one-out model AUC, with and without dismissed tracks."""
-    ranker = Ranker(db)
+    """Per-signal AUC and leave-one-out model AUC, with and without dismissed tracks.
+
+    ranker supplies the facts and features; build it without a judge so `judge` alone decides
+    whether fit is evaluated.
+    """
+    code_signals = (*ranker.corpus.feature_names, "producer_pref", "dj_pref")
+    models = {"code_only": code_signals, "code_plus_fit": (*code_signals, "fit")}
     labelled = ranker.labelled()
     track_ids = [track_id for track_id, _, _ in labelled]
     judged = ranker.judgements(track_ids, judge=judge) if judge else {}
@@ -53,7 +53,7 @@ def evaluate(
         ],
     }
     report_signals = []
-    for name in (*CODE_SIGNALS, "fit"):
+    for name in (*code_signals, "fit"):
         entry: dict = {"signal": name}
         for subset, items in subsets.items():
             present = [(t, y, w) for t, y, w in items if signals[t][name] is not None]
@@ -68,7 +68,7 @@ def evaluate(
         report_signals.append(entry)
 
     report_models = []
-    for model, features in MODELS.items():
+    for model, features in models.items():
         if "fit" in features and not judge:
             continue
         entry = {"model": model, "features": list(features)}
@@ -85,7 +85,7 @@ def evaluate(
     counts = {verdict: 0 for verdict in ("up", "down", "dismiss")}
     for verdict in ranker.corpus.reviews.values():
         counts[verdict] += 1
-    with db.connect() as conn:
+    with ranker.db.connect() as conn:
         slots = conn.execute(
             "SELECT queue_slot, COUNT(*) AS n, SUM(verdict = 'up') AS up FROM reviews "
             "WHERE queue_slot IS NOT NULL GROUP BY queue_slot"

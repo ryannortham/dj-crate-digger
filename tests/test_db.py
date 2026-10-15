@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import pytest
-from conftest import add_set, own, track_id
+from conftest import add_set, own, track_id, tracklist
 
 from crate_digger.db import Database
 from crate_digger.db.migrations import MIGRATIONS
-from crate_digger.db.sets import ScrapedSet, SetTrack, event_from_title
 from crate_digger.db.tracks import parse_credits
+from crate_digger.text.set_titles import event_from_title
 
 
 def test_migrate_is_idempotent(db: Database) -> None:
@@ -43,6 +43,47 @@ def test_migration_keeps_owned_tracks_as_legacy_copies_and_renames_the_judge_set
         assert db.settings.taste(conn).judge_enabled is False
 
 
+def test_migration_moves_set_source_state_under_its_source(tmp_path) -> None:
+    db = Database(tmp_path / "old.db")
+    with db.connect() as conn:
+        for number, script in enumerate(MIGRATIONS[:4], start=1):
+            conn.executescript(f"{script}\nPRAGMA user_version = {number};")
+        conn.executescript(
+            """
+            INSERT INTO tracks (id, artist, title, canonical_key, plays, created_at, updated_at)
+            VALUES (1, 'A', 'B', 'a:b', 2974, 'x', '2026-10-01'),
+                   (2, 'C', 'D', 'c:d', NULL, 'x', 'x');
+            INSERT INTO people (id, name, canonical_name, anchor_checked_at, anchor_outcome)
+            VALUES (1, 'DJ', 'dj', '2026-10-02T00:00:00+00:00', 'empty'), (2, 'Other', 'other', NULL, NULL);
+            INSERT INTO sets (source, url, title, recorded_at, fetched_at) VALUES
+                ('1001tracklists', 'u1', 'DJ @ Club, City 2026-10-07', NULL, 'x'),
+                ('1001tracklists', 'u2', 'DJ @ Club 2026-10-07', '2026-09-30', 'x'),
+                ('manual', 'u3', 'Radio Show', NULL, 'x');
+            INSERT INTO settings (key, value, updated_at) VALUES
+                ('model', '{"weights": {"popularity": 0.5, "djs": 0.2}, "version": 3}', 'x');
+            """
+        )
+
+    db.migrate()
+
+    with db.connect() as conn:
+        signals = conn.execute("SELECT track_id, source, name, value FROM track_signals")
+        assert [tuple(row) for row in signals] == [(1, "1001tracklists", "plays", 2974)]
+        checks = conn.execute("SELECT person_id, source, outcome FROM anchor_checks")
+        assert [tuple(row) for row in checks] == [(1, "1001tracklists", "empty")]
+        dates = conn.execute("SELECT url, recorded_at, kind FROM sets ORDER BY url")
+        assert [tuple(row) for row in dates] == [
+            ("u1", "2026-10-07", "set"),
+            ("u2", "2026-09-30", "set"),
+            ("u3", None, "set"),
+        ]
+        assert db.settings.get(conn, "model")["weights"] == {
+            "popularity_1001tracklists": 0.5,
+            "djs": 0.2,
+        }
+        assert "plays" not in {row["name"] for row in conn.execute("PRAGMA table_info(tracks)")}
+
+
 def test_upsert_merges_by_canonical_key_and_keeps_ownership(db: Database) -> None:
     own(db, "Artist A & Artist B - Track (Original Mix)")
     with db.connect() as conn:
@@ -73,18 +114,17 @@ def test_set_save_stores_every_track_and_replaces_on_rerun(db: Database) -> None
     assert djs == 2
 
 
-def test_track_keeps_latest_reported_plays(db: Database) -> None:
+def test_signals_keep_one_current_value_per_source(db: Database) -> None:
     with db.connect() as conn:
-        for url, plays in (("a", 10), ("b", None), ("c", 12)):
+        for url, plays, source in (("a", 10, "x"), ("b", None, "x"), ("c", 12, "x"), ("d", 3, "y")):
             db.sets.save(
                 conn,
-                ScrapedSet(
-                    "1001tracklists", url, "DJ @ Club", [SetTrack("New", "Tune", plays=plays)]
-                ),
+                tracklist(url, ["DJ"], ["New - Tune"], source=source, plays={"New - Tune": plays}),
             )
             if url == "b":
-                assert db.tracks.find(conn, "New", "Tune")["plays"] == 10
-        assert db.tracks.find(conn, "New", "Tune")["plays"] == 12
+                assert db.signals.all(conn)[1] == {("x", "plays"): 10}
+        assert db.signals.all(conn) == {1: {("x", "plays"): 12, ("y", "plays"): 3}}
+        assert conn.execute("SELECT COUNT(*) FROM track_signals").fetchone()[0] == 2
 
 
 def test_event_comes_from_set_title() -> None:

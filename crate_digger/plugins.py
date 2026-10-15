@@ -17,9 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 LOCAL = Path("./.local")
 
-Kind = Literal["collection", "judge"]
-# Config section holding each kind's plugins, keyed by plugin name.
-SECTIONS: dict[str, str] = {"collection": "collections", "judge": "judge"}
+Kind = Literal["collection", "judge", "source"]
 
 
 class ConfigModel(BaseModel):

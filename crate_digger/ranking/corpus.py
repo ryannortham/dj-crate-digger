@@ -4,39 +4,44 @@ from __future__ import annotations
 
 import json
 import math
-import re
 import sqlite3
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 
 from crate_digger.db.settings import TasteSettings
+from crate_digger.db.signals import SignalRepository
+from crate_digger.discovery.source import Signal
+from crate_digger.text.set_titles import first_date
 
-CODE_FEATURES = ("popularity", "djs", "cooccurrence", "collection_artist")
-ISO_DATE_RE = re.compile(r"\b(20\d{2})-(\d{2})-(\d{2})\b")
+# Features computed from stored facts; each source's signals add one feature each before these.
+CODE_FEATURES = ("djs", "cooccurrence", "collection_artist")
 
 
-def set_date(recorded_at: str | None, title: str) -> date | None:
-    """The set's recording date, falling back to the date at the end of 1001tracklists titles."""
-    for text in (recorded_at or "", title):
-        if match := ISO_DATE_RE.search(text):
-            try:
-                return date(*map(int, match.groups()))
-            except ValueError:
-                continue
-    return None
+def set_date(recorded_at: str | None) -> date | None:
+    """The date a set was played or a chart published, as its source recorded it."""
+    found = first_date(recorded_at)
+    return date.fromisoformat(found) if found else None
 
 
 class Corpus:
     def __init__(
-        self, conn: sqlite3.Connection, settings: TasteSettings, today: date | None = None
+        self,
+        conn: sqlite3.Connection,
+        settings: TasteSettings,
+        today: date | None = None,
+        signals: Sequence[Signal] = (),
     ):
         self.settings = settings
+        self.signals = tuple(signals)
+        self.feature_names = (*(signal.feature for signal in self.signals), *CODE_FEATURES)
+        self.signal_values = SignalRepository().all(conn)
         self.today = today or datetime.now(UTC).date()
         self.tracks = {
             row["id"]: dict(row)
             for row in conn.execute(
                 "SELECT id, artist, title, owned, genre, bpm, musical_key, year, date_added, "
-                "tidal_url, plays FROM tracks"
+                "tidal_url FROM tracks"
             )
         }
         self.people = {
@@ -47,7 +52,7 @@ class Corpus:
                 "title": row["title"],
                 "event": row["event"],
                 "genres": json.loads(row["genres"]),
-                "date": set_date(row["recorded_at"], row["title"]),
+                "date": set_date(row["recorded_at"]),
             }
             for row in conn.execute("SELECT id, title, event, genres, recorded_at FROM sets")
         }
@@ -131,6 +136,9 @@ class Corpus:
             if other != track_id and self.tracks[other]["owned"]
         )
 
+    def signal(self, track_id: int, signal: Signal) -> float | None:
+        return self.signal_values.get(track_id, {}).get((signal.source, signal.name))
+
     def features(self, track_id: int) -> dict[str, float | None]:
         set_ids = self.counted_sets(track_id)
         # A b2b or radio set with several credited DJs is one line-up, not several DJs.
@@ -139,10 +147,15 @@ class Corpus:
         own = 1 if self.tracks[track_id]["owned"] else 0
         people = dict.fromkeys(person for person, _ in self.credits.get(track_id, []))
         collection = sum(max(self.owned_by_person[person] - own, 0) for person in people)
-        plays = self.tracks[track_id]["plays"]
-        return {
-            # Global plays, not our fetched sets, which mostly reflect whom we searched.
-            "popularity": None if plays is None else math.log1p(plays),
+        features: dict[str, float | None] = {
+            # Sources' own signals (such as global plays), not our fetched sets, which mostly
+            # reflect whom we searched.
+            signal.feature: None
+            if (value := self.signal(track_id, signal)) is None
+            else math.log1p(value)
+            for signal in self.signals
+        }
+        return features | {
             "djs": math.log1p(len(line_ups)),
             "cooccurrence": math.log1p(len(co_played)),
             "collection_artist": math.log1p(collection),
@@ -168,7 +181,15 @@ class Corpus:
             "title": track["title"],
             "credits": credits,
             "sets": len(set_ids),
-            "plays": track["plays"],
+            "signals": [
+                {
+                    "source": signal.source,
+                    "name": signal.name,
+                    "label": signal.fact_label,
+                    "value": self.signal(track_id, signal),
+                }
+                for signal in self.signals
+            ],
             "last_played": (last := self.last_played(track_id)) and last.isoformat(),
             "djs": [name for name, _ in _ranked(dj_counts)[:limit]],
             "dj_count": len(dj_counts),

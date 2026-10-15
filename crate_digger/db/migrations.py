@@ -137,4 +137,45 @@ MIGRATIONS: list[str] = [
     """,
     # 4: the generic name for the fit and trait model is the judge
     "UPDATE settings SET key = 'judge_enabled' WHERE key = 'decisions_enabled';",
+    # 5: per-source set sources: signals, anchor checks and kinds; dates no longer parsed later
+    """
+    CREATE TABLE track_signals (
+        track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        source TEXT NOT NULL,
+        name TEXT NOT NULL,
+        value REAL NOT NULL,
+        observed_at TEXT NOT NULL,
+        PRIMARY KEY (track_id, source, name)
+    );
+    INSERT INTO track_signals (track_id, source, name, value, observed_at)
+    SELECT id, '1001tracklists', 'plays', plays, updated_at FROM tracks WHERE plays IS NOT NULL;
+    ALTER TABLE tracks DROP COLUMN plays;
+
+    CREATE TABLE anchor_checks (
+        person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        source TEXT NOT NULL,
+        checked_at TEXT NOT NULL,
+        outcome TEXT,
+        PRIMARY KEY (person_id, source)
+    );
+    INSERT INTO anchor_checks (person_id, source, checked_at, outcome)
+    SELECT id, '1001tracklists', anchor_checked_at, anchor_outcome
+    FROM people WHERE anchor_checked_at IS NOT NULL;
+    ALTER TABLE people DROP COLUMN anchor_checked_at;
+    ALTER TABLE people DROP COLUMN anchor_outcome;
+
+    ALTER TABLE sets ADD COLUMN kind TEXT NOT NULL DEFAULT 'set';
+    -- Freshness used to fall back to the date ending a 1001tracklists title; sources now fill
+    -- recorded_at themselves.
+    UPDATE sets SET recorded_at = substr(title, -10)
+    WHERE recorded_at IS NULL
+      AND substr(title, -10) GLOB '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]';
+
+    UPDATE settings
+    SET value = json_remove(
+        json_set(value, '$.weights.popularity_1001tracklists',
+                 json_extract(value, '$.weights.popularity')),
+        '$.weights.popularity')
+    WHERE key = 'model' AND json_extract(value, '$.weights.popularity') IS NOT NULL;
+    """,
 ]

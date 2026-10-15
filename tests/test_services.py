@@ -15,7 +15,7 @@ def services(tmp_path: Path, **config) -> Services:
 def test_clean_install_status_lists_next_steps(tmp_path: Path) -> None:
     fresh = services(
         tmp_path,
-        tracklists_1001={"user_data_dir": str(tmp_path / "profile")},
+        sources={"1001tracklists": {"user_data_dir": str(tmp_path / "profile")}},
         tidal={"session_path": str(tmp_path / "tidal.json")},
     )
 

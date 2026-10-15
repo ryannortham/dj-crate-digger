@@ -65,12 +65,16 @@ def evidence_card(corpus: Corpus, track_id: int) -> str | None:
     if not facts["sets"] and not facts["metadata"]:
         return None
     credits = "; ".join(f"{credit['name']} ({credit['role']})" for credit in facts["credits"])
-    plays = "unknown" if facts["plays"] is None else facts["plays"]
+    signals = [
+        f"{signal.card_label}: {'unknown' if value is None else value}"
+        for signal in corpus.signals
+        for value in [corpus.signal(track_id, signal)]
+    ]
     lines = [
         f"Track: {facts['artist']} - {facts['title']}",
         f"Credits: {credits or 'unknown'}",
         f"Played in {facts['sets']} fetched sets by {facts['dj_count']} DJs",
-        f"Plays across all 1001tracklists sets: {plays}",
+        *signals,
         f"DJs: {'; '.join(facts['djs']) or 'none'}",
         f"Events and venues: {'; '.join(facts['events']) or 'none'}",
         f"Set genres: {'; '.join(facts['genres']) or 'unknown'}",

@@ -162,15 +162,15 @@ function renderItem(item) {
       detail.replaceChildren(
         table,
         el("p", `Played in ${facts.sets} sets by ${facts.dj_count} DJs: ${facts.djs.join(", ")}`, "muted"),
-        el("p", `Global plays: ${facts.plays ?? "unknown"}`, "muted"),
+        ...facts.signals.map((s) => el("p", `${s.label}: ${s.value ?? "unknown"}`, "muted")),
         el("p", `Events: ${facts.events.join("; ") || "none"}`, "muted"),
         el("p", `Owned tracks in the same sets: ${facts.co_played_owned.join("; ") || "none"}`, "muted"),
       );
     }),
   );
   const facts = item.facts;
-  const plays = facts.plays === null ? "" : ` · ${facts.plays} plays`;
-  li.append(head, el("div", `${facts.sets} sets${plays} · ${facts.djs.join(", ")}`, "muted"), detail);
+  const signals = facts.signals.filter((s) => s.value !== null).map((s) => ` · ${s.value} ${s.label}`).join("");
+  li.append(head, el("div", `${facts.sets} sets${signals} · ${facts.djs.join(", ")}`, "muted"), detail);
   return li;
 }
 

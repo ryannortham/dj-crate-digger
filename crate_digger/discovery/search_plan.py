@@ -7,20 +7,23 @@ import sqlite3
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
-from crate_digger.app.config import Tracklists1001Config
 from crate_digger.db.settings import TasteSettings
+from crate_digger.discovery.source import FetchConfig
 from crate_digger.text.timeutil import parse
 
 
-def _cooldown_hours(config: Tracklists1001Config, outcome: str | None) -> int:
+def _cooldown_hours(config: FetchConfig, outcome: str | None) -> int:
     return {
         "productive": config.anchor_cooldown_productive_hours,
         "empty": config.anchor_cooldown_empty_hours,
     }.get(outcome or "", config.anchor_cooldown_error_hours)
 
 
-def good_new_finds(conn: sqlite3.Connection, settings: TasteSettings) -> dict[int, int]:
-    """Good unowned tracks per set, credited only to the set where each track was first seen.
+def good_new_finds(
+    conn: sqlite3.Connection, settings: TasteSettings, source: str
+) -> dict[int, int]:
+    """Good unowned tracks per set of one source, credited only to that source's set where each
+    track was first seen.
 
     A review overrides fit: up counts as good, down or dismiss does not.
     """
@@ -34,7 +37,9 @@ def good_new_finds(conn: sqlite3.Connection, settings: TasteSettings) -> dict[in
     first_set = dict(
         conn.execute(
             "SELECT st.track_id, MIN(st.set_id) FROM set_tracks st "
-            "JOIN tracks t ON t.id = st.track_id WHERE t.owned = 0 GROUP BY st.track_id"
+            "JOIN tracks t ON t.id = st.track_id JOIN sets s ON s.id = st.set_id "
+            "WHERE t.owned = 0 AND s.source = ? GROUP BY st.track_id",
+            (source,),
         ).fetchall()
     )
     good: dict[int, int] = defaultdict(int)
@@ -49,12 +54,16 @@ def good_new_finds(conn: sqlite3.Connection, settings: TasteSettings) -> dict[in
 
 def plan_searches(
     conn: sqlite3.Connection,
-    config: Tracklists1001Config,
+    config: FetchConfig,
     settings: TasteSettings,
     limit: int,
+    source: str,
     at: datetime | None = None,
 ) -> list[dict]:
-    """Rank the people to search by the good new finds their sets have yielded.
+    """Rank the people for one source to search by the good new finds their sets have yielded.
+
+    Yield, set counts and the average use only that source's sets, and cooldowns only its own
+    anchor checks, so each source plans independently.
 
     yield = (good new finds + prior × average per set) / (sets + prior), so thin evidence is
     pulled towards the average. DJ preferences add a visible adjustment; blocked DJs and
@@ -76,17 +85,24 @@ def plan_searches(
             (recent,),
         )
     }
-    good_by_set = good_new_finds(conn, settings)
+    good_by_set = good_new_finds(conn, settings, source)
     sets_by_dj: dict[int, list[int]] = defaultdict(list)
-    for set_id, person_id in conn.execute("SELECT set_id, person_id FROM set_djs"):
+    for set_id, person_id in conn.execute(
+        "SELECT sd.set_id, sd.person_id FROM set_djs sd JOIN sets s ON s.id = sd.set_id "
+        "WHERE s.source = ?",
+        (source,),
+    ):
         sets_by_dj[person_id].append(set_id)
-    total_sets = conn.execute("SELECT COUNT(*) FROM sets").fetchone()[0]
+    total_sets = conn.execute("SELECT COUNT(*) FROM sets WHERE source = ?", (source,)).fetchone()[0]
     average = sum(good_by_set.values()) / total_sets if total_sets else 0.0
     prior = settings.anchor_prior_sets
     prefs = dict(conn.execute("SELECT person_id, preference FROM person_prefs WHERE role = 'dj'"))
-    people = {
-        row["id"]: row
-        for row in conn.execute("SELECT id, name, anchor_checked_at, anchor_outcome FROM people")
+    people = dict(conn.execute("SELECT id, name FROM people").fetchall())
+    checks = {
+        row["person_id"]: row
+        for row in conn.execute(
+            "SELECT person_id, checked_at, outcome FROM anchor_checks WHERE source = ?", (source,)
+        )
     }
 
     candidates = []
@@ -95,11 +111,11 @@ def plan_searches(
         | set(sets_by_dj)
         | {p for p, pref in prefs.items() if pref in ("more", "favourite")}
     ):
-        person, preference = people[person_id], prefs.get(person_id)
-        checked = parse(person["anchor_checked_at"])
+        preference = prefs.get(person_id)
+        check = checks.get(person_id)
+        checked = parse(check["checked_at"]) if check else None
         cooling = (
-            checked
-            and checked + timedelta(hours=_cooldown_hours(config, person["anchor_outcome"])) > at
+            checked and checked + timedelta(hours=_cooldown_hours(config, check["outcome"])) > at
         )
         if preference == "block" or cooling:
             continue
@@ -110,7 +126,7 @@ def plan_searches(
         candidates.append(
             {
                 "person_id": person_id,
-                "name": person["name"],
+                "name": people[person_id],
                 "preference": preference,
                 "sets": sets,
                 "good_finds": good,

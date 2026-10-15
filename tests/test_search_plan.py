@@ -5,11 +5,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import add_set, own, review, track_id
 
-from crate_digger.app.config import Tracklists1001Config
 from crate_digger.db import Database
 from crate_digger.discovery.search_plan import plan_searches
+from crate_digger.discovery.source import FetchConfig
 
-CONFIG = Tracklists1001Config()
+CONFIG = FetchConfig()
 
 
 def fit(db: Database, track: str, value: float) -> None:
@@ -24,11 +24,17 @@ def fit(db: Database, track: str, value: float) -> None:
         )
 
 
-def plan(db: Database, limit: int = 10, at: datetime | None = None, **settings) -> list[dict]:
+def plan(
+    db: Database,
+    limit: int = 10,
+    at: datetime | None = None,
+    source: str = "1001tracklists",
+    **settings,
+) -> list[dict]:
     with db.connect() as conn:
         for key, value in settings.items():
             db.settings.set_taste(conn, key, value)
-        return plan_searches(conn, CONFIG, db.settings.taste(conn), limit, at)
+        return plan_searches(conn, CONFIG, db.settings.taste(conn), limit, source, at)
 
 
 def seed_yield(db: Database) -> None:
@@ -55,7 +61,9 @@ def test_cold_start_uses_preferences_then_the_collection(db: Database) -> None:
     with db.connect() as conn:
         db.people.set_pref(conn, "Favourite DJ", "dj", "favourite")
         db.people.set_pref(conn, "Blocked DJ", "dj", "block")
-        db.people.record_anchor_check(conn, db.people.find(conn, "Minor")["id"], "empty")
+        db.people.record_anchor_check(
+            conn, db.people.find(conn, "Minor")["id"], "1001tracklists", "empty"
+        )
 
     now = [a["name"] for a in plan(db)]
     later = [a["name"] for a in plan(db, at=datetime.now(UTC) + timedelta(days=30))]
@@ -117,3 +125,17 @@ def test_exploration_alternates_collection_artists_and_discovered_djs(db: Databa
         ("Good DJ", "yield"),
         ("Stranger", "explore"),
     ]
+
+
+def test_a_track_in_both_sources_is_credited_to_each_sources_first_set(db: Database) -> None:
+    add_set(db, "https://a.test/1", ["DJ One"], ["New - Tune"])
+    add_set(db, "https://b.test/1", ["DJ Two"], ["New - Tune"], source="crates")
+    add_set(db, "https://a.test/2", ["DJ Two"], ["New - Tune"])
+    fit(db, "New - Tune", 0.9)
+
+    tracklists = {a["name"]: a for a in plan(db, anchor_exploration_share=0.0)}
+    crates = {a["name"]: a for a in plan(db, source="crates", anchor_exploration_share=0.0)}
+
+    assert (tracklists["DJ One"]["good_finds"], tracklists["DJ One"]["sets"]) == (1, 1)
+    assert (tracklists["DJ Two"]["good_finds"], tracklists["DJ Two"]["sets"]) == (0, 1)
+    assert set(crates) == {"DJ Two"} and crates["DJ Two"]["good_finds"] == 1

@@ -11,8 +11,9 @@ LINES = {
     "step": "== {name} ==",
     "collection_read": "Read {tracks} tracks from {label} ({source})",
     "collection_failed": "Could not read {label}, keeping its previous tracks: {error}",
-    "plan_chosen": "Searching 1001tracklists: {count} people in plan order, stopping once "
+    "plan_chosen": "Searching {label}: {count} people in plan order, stopping once "
     "{stop_after} yield sets",
+    "source_backoff": "{label}: backing off until {until}",
     "artist_start": "{artist}: searching",
     "search_results": "{artist}: {found} tracklists found",
     "set_skipped": "  skipped, {reason}: {url}",
@@ -20,7 +21,7 @@ LINES = {
     "set_loaded": "  stored {tracks} tracks: {title}",
     "artist_done": "{artist}: {loaded} loaded, {known} already stored, {old} too old, "
     "{undated} undated",
-    "blocked": "Blocked by 1001tracklists, backing off: {reason}",
+    "blocked": "Blocked by {label}, backing off: {reason}",
     "aborted": "Stopped: {reason}",
     "judging": "Judging with {label}: {done}/{total} ({requests} new requests)",
     "eval_model": "Leave-one-out fit of {model} over {reviews} reviews",

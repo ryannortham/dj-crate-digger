@@ -32,7 +32,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
 
     @server.tool(annotations=READ)
     def integrations_list() -> list[dict[str, Any]]:
-        """Every collection and judge backend: enabled or not, capabilities, setup hints."""
+        """Every collection, set source and judge backend: enabled, capabilities, setup hints."""
         return services.integrations_list()
 
     @server.tool(annotations=READ)
@@ -136,20 +136,24 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return runner.submit("collection-sync", {"collection": collection})
 
     @server.tool(annotations=WRITE)
-    def sets_fetch(artists: list[str] | None = None, dry_run: bool = False) -> dict[str, Any]:
-        """Start a run searching 1001tracklists for each anchor in the plan, or these artists.
+    def sets_fetch(
+        artists: list[str] | None = None, source: str | None = None, dry_run: bool = False
+    ) -> dict[str, Any]:
+        """Start a run searching each enabled set source (or only `source`) for the anchors in
+        its plan, or these artists.
 
-        dry_run returns the plan (whom it would search, in order, and why) without a run.
+        dry_run returns each source's plan (whom it would search, in order, and why) without a
+        run.
         """
         if dry_run:
-            return services.sets_fetch(artists, dry_run=True)
-        return runner.submit("sets-fetch", {"artists": artists})
+            return services.sets_fetch(artists, source, dry_run=True)
+        return runner.submit("sets-fetch", {"artists": artists, "source": source})
 
     @server.tool(annotations=WRITE)
     def sets_add(
         url: str | None = None, text: str | None = None, title: str | None = None
     ) -> dict[str, Any]:
-        """Start a run adding one set from a 1001tracklists URL or 'Artist - Title' lines."""
+        """Start a run adding one set from a URL on an enabled source, or 'Artist - Title' lines."""
         return runner.submit("sets-add", {"url": url, "text": text, "title": title})
 
     @server.tool(annotations=WRITE)

@@ -7,9 +7,10 @@ import httpx
 import pytest
 
 from crate_digger.db import Database
-from crate_digger.db.sets import ScrapedSet, SetTrack
 from crate_digger.integrations.openai_decisions.plugin import OpenAIDecisions, OpenAIDecisionsConfig
 from crate_digger.judging.judge import Judge
+from crate_digger.models.tracklist import Tracklist, TracklistEntry, TrackRef
+from crate_digger.text.set_titles import event_from_title, first_date
 
 
 @pytest.fixture
@@ -19,21 +20,46 @@ def db(tmp_path: Path) -> Database:
     return database
 
 
+def tracklist(
+    url: str,
+    djs: list[str],
+    tracks: list[str],
+    title: str | None = None,
+    source: str = "1001tracklists",
+    plays: dict[str, int] | None = None,
+) -> Tracklist:
+    """A tracklist from 'Artist - Title' strings, dated and placed from its title."""
+    title = title or f"{' & '.join(djs)} @ Test Venue 2026-10-01"
+    return Tracklist(
+        source=source,
+        url=url,
+        title=title,
+        entries=[
+            TracklistEntry(
+                position,
+                TrackRef(*track.split(" - ", 1)),
+                signals={"plays": (plays or {}).get(track)},
+            )
+            for position, track in enumerate(tracks, start=1)
+        ],
+        curators=djs,
+        event=event_from_title(title),
+        recorded_at=first_date(title),
+    )
+
+
 def add_set(
-    db: Database, url: str, djs: list[str], tracks: list[str], title: str | None = None
+    db: Database,
+    url: str,
+    djs: list[str],
+    tracks: list[str],
+    title: str | None = None,
+    source: str = "1001tracklists",
+    plays: dict[str, int] | None = None,
 ) -> int:
     """Store a set from 'Artist - Title' strings."""
     with db.connect() as conn:
-        return db.sets.save(
-            conn,
-            ScrapedSet(
-                source="1001tracklists",
-                url=url,
-                title=title or f"{' & '.join(djs)} @ Test Venue 2026-10-01",
-                tracks=[SetTrack(*track.split(" - ", 1)) for track in tracks],
-                djs=djs,
-            ),
-        )
+        return db.sets.save(conn, tracklist(url, djs, tracks, title, source, plays))
 
 
 def own(db: Database, *tracks: str) -> None:

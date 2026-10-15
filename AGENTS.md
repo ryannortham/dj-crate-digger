@@ -22,8 +22,9 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 
 1. `collection sync` reads each enabled collection plugin (rekordbox, the music folder), stores
    its copies in `owned_copies`, and recomputes `tracks.owned` and merged metadata from them.
-2. `sets fetch` searches each anchor in the plan (`discovery/search_plan.py`) and stores every
-   track of each new set. `sync` runs both as one run.
+2. `sets fetch` runs each enabled set source (1001tracklists): each searches the anchors in its
+   own plan (`discovery/search_plan.py`), returns `Tracklist`s with per-track signals (global
+   plays), and every track of each new set is stored. `sync` runs both as one run.
 3. `Ranker` (`ranking/scorer.py`) builds a `Corpus` of facts, asks the `Judge` for fit and trait
    answers (cached by exact input; the active `JudgeBackend` answers), and sums contributions per
    candidate into the queue.
@@ -47,12 +48,15 @@ answers only from cached judgements.
 
 ## Integrations
 
-Each external system is a plugin of one kind (`collection` or `judge` so far): a subclass of the
-kind's protocol (`CollectionSource`, `JudgeBackend`) with `name`, `label`, `capabilities`, its own
+Each external system is a plugin of one kind (`collection`, `source` or `judge` so far): a
+subclass of the kind's protocol (`CollectionSource`, `SetSource`, `JudgeBackend`) with `name`, `label`, `capabilities`, its own
 pydantic config (`config_model`, `extra="forbid"`) and `health()` setup hints. `status` next steps
 and `integrations list` come from those hints, so shared code never names a vendor. Register a
 plugin in `integrations/__init__.py` (no entry points); config sections are keyed by its name
-(`collections.<name>` with `enabled`; `judge.backend` plus `judge.<name>`). Vendor libraries are
+(`collections.<name>` and `sources.<name>` with `enabled`; `judge.backend` plus `judge.<name>`).
+A set source declares its `url_patterns` (routing `sets add`) and its `signals`; shared code turns
+each signal into a learned feature, a fact and an evidence-card line, so ranking never names a
+source. Vendor libraries are
 imported only under `integrations/`: Ruff's banned-api rule (TID251) enforces it. When a plugin's
 settings move, list the old key in its `moved_keys` so validation names the new place.
 
@@ -61,7 +65,7 @@ settings move, list the old key in its `moved_keys` so validation names the new 
 Packages under `crate_digger/` by responsibility; vendor code lives only under `integrations/`.
 
 - `plugins.py` – `Plugin`, `PluginConfig`, the `Registry`, and config primitives (`SecretRef`)
-- `models/` – common formats with no IO, such as `OwnedTrack`
+- `models/` – common formats with no IO: `OwnedTrack`, `Tracklist`, `TracklistEntry`, `TrackRef`
 
 - `app/` – `services.py` (core services every interface calls), `runner.py` (the one-at-a-time
   `Runner`), `config.py`, and `progress.py` (progress events as readable lines for all
@@ -71,8 +75,10 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - `db/` – `Database`, numbered `migrations.py`, one small repository per table area
 - `collection/` – `source.py` (`CollectionSource` and the shared `LibraryConfig`), `filters.py`
   (root, path map and ignore filters), `sync.py` (per-collection copies and the merge)
-- `discovery/` – `fetch.py` (the source protocol and fetching), `manual.py` (adding one set by
-  hand), `search_plan.py` (whom to search, by measured yield with shrinkage and exploration)
+- `discovery/` – `source.py` (`SetSource`, `Signal`, the shared `FetchConfig`), `fetch.py`
+  (fetching from each enabled source with its own backoff), `manual.py` (adding one set by hand),
+  `search_plan.py` (whom each source searches, by its measured yield with shrinkage and
+  exploration)
 - `judging/` – `questions.py` (backend-neutral), `backend.py` (`JudgeBackend`) and the cached
   `Judge` (`judge.py`)
 - `ranking/` – `corpus.py` (in-memory facts and code features), `cards.py` (taste and evidence
@@ -82,12 +88,15 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   - `rekordbox/` – choosing a healthy copied master.db or the XML export (`source.py`) and
     reading it (`library.py`); `music_folder/` – the audio tag scan
   - `tracklists_1001/` – `extractor.py`, the Playwright extractor carried over from v1 (keep its
-    scraping behaviour unchanged apart from reading each track's global play count and
-    reporting progress), and `source.py`, its adapter for `sets fetch` and `sets add`
+    scraping behaviour unchanged apart from reading each track's global play count, reporting
+    progress and its public single-page `load`), and `plugin.py`, the set source that parses
+    titles into curators, event and date and reports the `plays` signal
+  - `browser.py` – the shared Playwright launch helper and `BrowserConfig`
   - `openai_decisions/` – the Decisions API as the judge backend; `tidal/` – matching and
     playlist sync
-- `text/` – `normalise.py` (artist and title keys, credit parsing and set-title helpers) and
-  `timeutil.py` (ISO timestamps)
+- `text/` – `normalise.py` (artist and title keys and credit parsing), `set_titles.py` ('DJ @
+  Venue, Event 2026-04-09' titles, used by 1001tracklists and hand-added sets) and `timeutil.py`
+  (ISO timestamps)
 
 ## Glossary
 
@@ -96,6 +105,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   config order with a value wins.
 - **Owned track** – has an owned copy in an enabled collection. **Candidate** – unowned,
   unreviewed and seen in at least one set.
+- **Set source** – a plugin finding tracklists (DJ sets, or charts with `kind` `chart`) by
+  searching people; each has its own plan, anchor cooldowns (`anchor_checks`) and backoff.
 - **Anchor** – a person searched on a source to find their sets.
 - **Producer** and **DJ** – independent roles of a person; preferences for one never affect the other.
 - **Judge** – the model answering fit, trait and intent questions through one active backend
@@ -106,10 +117,14 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - **Fit** – the judge's score of a track's evidence card against the taste card, used as log-odds.
 - **Exploration** – queue items picked evenly below the top band to gather unbiased labels.
 - **Line-up** – the set of DJs credited on a set; a b2b or radio show counts once.
-- **Yield** – an anchor's good new finds per set, shrunk towards the average (`discovery/search_plan.py`).
-- **Freshness** – a contribution that halves with days since the latest set playing the track.
-- **Global plays** – a track's play count across all of 1001tracklists, read from set pages; it is
-  the popularity signal. Our fetched set count only reflects whom we searched.
+- **Yield** – an anchor's good new finds per set of one source, credited to that source's first
+  set with the track and shrunk towards that source's average (`discovery/search_plan.py`).
+- **Freshness** – a contribution that halves with days since the latest set playing the track,
+  dated by the set's `recorded_at`, which each source fills.
+- **Signal** – a per-track value a source reports (`track_signals`, one current value per track,
+  source and name; a missing observation keeps the last). **Global plays** is 1001tracklists'
+  `plays` signal, read from set pages, and feeds the `popularity_1001tracklists` feature. Our
+  fetched set count only reflects whom we searched.
 - **Run** – one recorded execution of a long task (`runs` table), `running`, `done`, `blocked` or
   `failed`.
 
@@ -131,9 +146,11 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - A score is the sum of its contributions, and `tracks show` must show every one. Reasons come
   from facts, never from model-written text.
 - A producer `block` always excludes. Judge errors and refusals give null features, never a
-  default score. A backend must keep its cache material stable, or every candidate is re-judged.
-- Scraping is headless by default: a challenge page ends `sets fetch` as `blocked` and starts a
-  per-source backoff. Only the CLI may ask for `--headed`. Add no anti-detection beyond the
+  default score. A backend must keep its cache material stable, and a signal's `card_label` and
+  values must not change, or every candidate is re-judged.
+- Scraping is headless by default: a challenge page ends that source's search as `blocked` and
+  starts its backoff (`backoff:<source>`); the other sources still run and the run ends
+  `blocked`. Only the CLI may ask for `--headed`. Add no anti-detection beyond the
   carried-over extractor.
 - Only `tidal sync` (CLI or API) changes the Tidal playlist. MCP cannot start it.
 - Schema changes: append a script to `db/migrations.py`; never edit an applied one. The schema

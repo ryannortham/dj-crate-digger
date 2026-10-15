@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import math
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
 from crate_digger.db import Database
 from crate_digger.db.settings import TasteSettings
 from crate_digger.db.traits import Trait
+from crate_digger.discovery.source import Signal
 from crate_digger.judging.judge import Judge
 from crate_digger.judging.questions import FIT, Question, intent_question, trait_question
 from crate_digger.ranking.cards import evidence_card, taste_card
@@ -17,9 +19,17 @@ from crate_digger.ranking.corpus import CODE_FEATURES, Corpus
 from crate_digger.ranking.learn import fit_logistic, sigmoid
 from crate_digger.text.timeutil import now
 
-LEARNED = (*CODE_FEATURES, "fit")
-# Every learned signal starts neutral; fit starts trusted because it reads the owner's own card.
-PRIORS = {name: 0.0 for name in CODE_FEATURES} | {"fit": 1.0}
+
+def priors(signals: Sequence[Signal] = ()) -> dict[str, float]:
+    """Starting weights: each source signal at its declared prior, code features neutral, and
+    fit trusted because it reads the owner's own card. Order is the learned feature order."""
+    return (
+        {signal.feature: signal.prior for signal in signals}
+        | {name: 0.0 for name in CODE_FEATURES}
+        | {"fit": 1.0}
+    )
+
+
 L2 = 1.0
 MIN_EACH_CLASS = 3
 MODEL_KEY = "model"
@@ -30,7 +40,7 @@ LAST_QUEUE_KEY = "last_queue"
 @dataclass
 class Model:
     bias: float = 0.0
-    weights: dict[str, float] = field(default_factory=lambda: dict(PRIORS))
+    weights: dict[str, float] = field(default_factory=lambda: priors())
     version: int = 0
     trained_at: str | None = None
     labels: dict[str, int] = field(default_factory=dict)
@@ -38,11 +48,14 @@ class Model:
     trait_suggestions: dict[str, float] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, conn: sqlite3.Connection, db: Database) -> Model:
+    def load(
+        cls, conn: sqlite3.Connection, db: Database, start: dict[str, float] | None = None
+    ) -> Model:
+        start = start if start is not None else priors()
         stored = db.settings.get(conn, MODEL_KEY)
         if not stored:
-            return cls()
-        stored["weights"] = dict(PRIORS) | stored.get("weights", {})
+            return cls(weights=dict(start))
+        stored["weights"] = dict(start) | stored.get("weights", {})
         return cls(**stored)
 
     def as_dict(self) -> dict:
@@ -56,9 +69,13 @@ class Model:
             "trait_suggestions": self.trait_suggestions,
         }
 
-    def popularity_direction(self) -> str:
-        weight = self.weights.get("popularity", 0.0)
-        return "neutral" if abs(weight) < 0.05 else ("positive" if weight > 0 else "negative")
+    def popularity(self) -> dict[str, str]:
+        """Direction of each popularity feature's learned weight."""
+        return {
+            name: "neutral" if abs(weight) < 0.05 else ("positive" if weight > 0 else "negative")
+            for name, weight in self.weights.items()
+            if name.startswith("popularity")
+        }
 
 
 def fit_feature(fit: float | None) -> float:
@@ -69,12 +86,9 @@ def fit_feature(fit: float | None) -> float:
     return math.log(clipped / (1 - clipped))
 
 
-def learned_vector(values: dict[str, float | None]) -> list[float]:
-    """Feature values for the learned weights; missing values are neutral (0)."""
-    return [
-        *(float(values[name] or 0.0) for name in CODE_FEATURES),
-        fit_feature(values.get("fit")),
-    ]
+def learned_vector(values: dict[str, float | None], features: Sequence[str]) -> list[float]:
+    """Values for the learned weights (features, then fit); missing values are neutral (0)."""
+    return [*(float(values[name] or 0.0) for name in features), fit_feature(values.get("fit"))]
 
 
 @dataclass
@@ -104,14 +118,22 @@ class Scored:
 class Ranker:
     """Combines facts, judgements and weights. Build one per operation."""
 
-    def __init__(self, db: Database, judge: Judge | None = None, today: date | None = None):
+    def __init__(
+        self,
+        db: Database,
+        judge: Judge | None = None,
+        today: date | None = None,
+        signals: Sequence[Signal] = (),
+    ):
         self.db = db
+        self.priors = priors(signals)
         with db.connect() as conn:
             self.settings: TasteSettings = db.settings.taste(conn)
-            self.corpus = Corpus(conn, self.settings, today)
-            self.model = Model.load(conn, db)
+            self.corpus = Corpus(conn, self.settings, today, signals)
+            self.model = Model.load(conn, db, self.priors)
             self.traits: list[Trait] = db.traits.all(conn)
             self._base_taste = taste_card(conn, self.corpus)
+        self.learned = (*self.corpus.feature_names, "fit")
         enabled = self.settings.judge_enabled
         if enabled is None:
             enabled = judge is not None and judge.available
@@ -149,7 +171,8 @@ class Ranker:
         values: dict[str, float | None] = dict(self.corpus.features(track_id))
         values["fit"] = judged.get("fit")
         contributions = {"baseline": self.model.bias}
-        for name, value in zip(LEARNED, learned_vector(values), strict=True):
+        vector = learned_vector(values, self.corpus.feature_names)
+        for name, value in zip(self.learned, vector, strict=True):
             contributions[name] = self.model.weights.get(name, 0.0) * value
         blocked, adjustment, matches = self.corpus.producer(track_id)
         contributions["producer_preferences"] = adjustment
@@ -264,7 +287,7 @@ class Ranker:
 
     def _summary(self, track_id: int) -> dict:
         facts = self.corpus.facts(track_id, limit=5)
-        return {key: facts[key] for key in ("sets", "plays", "djs", "events", "co_played_owned")}
+        return {key: facts[key] for key in ("sets", "signals", "djs", "events", "co_played_owned")}
 
     def breakdown(self, track_id: int) -> dict:
         if track_id not in self.corpus.tracks:
@@ -300,26 +323,34 @@ class Ranker:
             verdict: sum(1 for t, _, _ in labelled if self.corpus.reviews[t] == verdict)
             for verdict in ("up", "down", "dismiss")
         }
-        model = Model(version=self.model.version + 1, trained_at=now(), labels=counts)
+        model = Model(
+            weights=dict(self.priors),
+            version=self.model.version + 1,
+            trained_at=now(),
+            labels=counts,
+        )
         positives = sum(1 for _, label, _ in labelled if label == 1)
         negatives = len(labelled) - positives
         if positives >= MIN_EACH_CLASS and negatives >= MIN_EACH_CLASS:
             rows = [
-                learned_vector(self.corpus.features(t) | {"fit": judged[t].get("fit")})
+                learned_vector(
+                    self.corpus.features(t) | {"fit": judged[t].get("fit")},
+                    self.corpus.feature_names,
+                )
                 for t, _, _ in labelled
             ]
-            prior = [PRIORS[name] for name in LEARNED]
+            prior = [self.priors[name] for name in self.learned]
             bias, weights = fit_logistic(
                 rows, [label for _, label, _ in labelled], [w for _, _, w in labelled], L2, prior
             )
             model.bias = bias
-            model.weights = dict(zip(LEARNED, weights, strict=True))
+            model.weights = dict(zip(self.learned, weights, strict=True))
             model.status = "trained"
             model.trait_suggestions = self._suggest_traits(labelled, judged, rows)
         with self.db.connect() as conn:
             self.db.settings.put(conn, MODEL_KEY, model.as_dict())
         self.model = model
-        return model.as_dict() | {"popularity_direction": model.popularity_direction()}
+        return model.as_dict() | {"popularity": model.popularity()}
 
     def _suggest_traits(
         self,
@@ -339,7 +370,7 @@ class Ranker:
             row + [2 * (judged[t].get(f"trait_{trait.name}") or 0.5) - 1 for trait in traits]
             for row, (t, _, _) in zip(rows, labelled, strict=True)
         ]
-        prior = [PRIORS[name] for name in LEARNED] + [
+        prior = [self.priors[name] for name in self.learned] + [
             trait.weight * self.settings.trait_scale for trait in traits
         ]
         _, weights = fit_logistic(
@@ -347,5 +378,5 @@ class Ranker:
         )
         return {
             trait.name: round(max(-1.0, min(1.0, weight / self.settings.trait_scale)), 2)
-            for trait, weight in zip(traits, weights[len(LEARNED) :], strict=True)
+            for trait, weight in zip(traits, weights[len(self.learned) :], strict=True)
         }

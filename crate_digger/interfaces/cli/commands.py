@@ -22,10 +22,10 @@ HELP = """Crate Digger finds tracks DJs play that you don't own, ranked by your 
 **First run, in order:**
 
 1. `status` – creates the database and lists what is missing; `integrations list` shows what
-each collection and the judge need.
-2. `sync --headed` – marks owned tracks from your enabled collections, then searches
-1001tracklists in a visible browser; solve any challenge once and the saved profile lets later
-runs go headless.
+each collection, set source and the judge need.
+2. `sync --headed` – marks owned tracks from your enabled collections, then searches each
+enabled set source in a visible browser; solve any challenge once and the saved profile lets
+later runs go headless.
 3. `queue list` – the ranked review queue; or `serve` for the review page at
 http://127.0.0.1:8000.
 
@@ -49,7 +49,7 @@ GROUPS = {
     "traits": "Your yes/no questions about tracks, weighted in the score.",
     "settings": "Taste settings stored in the database.",
     "tidal": "Tidal login, matching and the review playlist.",
-    "integrations": "Collections, the judge and other plugins: state and setup.",
+    "integrations": "Collections, set sources and the judge: state and setup.",
     "model": "Learned weights: training and the evaluation gate.",
     "runs": "Recorded runs of long tasks.",
 }
@@ -148,12 +148,12 @@ def sync(
 ) -> None:
     """Collection sync, then sets fetch, recorded as one run.
 
-    **Reads** every enabled collection, then searches 1001tracklists.
+    **Reads** every enabled collection, then searches every enabled set source.
 
     **Writes** owned tracks, new sets with every track, and a run record.
 
     **Prints** collection counts and each anchor searched with the sets stored; progress lines
-    go to stderr. Exit code 2 when 1001tracklists blocks the search.
+    go to stderr. Exit code 2 when a source blocks the search.
 
     **Next** `queue list`.
     """
@@ -194,37 +194,45 @@ def sets_fetch(
         list[str] | None,
         typer.Option("--artist", "-a", help="Search this person instead of the plan; repeatable."),
     ] = None,
+    source: Annotated[
+        str | None,
+        typer.Option("--source", help="Search only this source (see `integrations list`)."),
+    ] = None,
     dry_run: DryRunOption = False,
     headed: HeadedOption = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Search 1001tracklists for each anchor in the plan and store every track of new sets.
+    """Search each enabled set source for the anchors in its plan; store every track of new sets.
 
-    The plan orders people by the good new tracks their sets have yielded, pulled towards the
-    average until there are a few sets of evidence, with a share of slots for little-known
-    people. Each anchor gets up to two new sets from the last 92 days; the search stops once ten
-    have yielded sets. A challenge page ends a headless run as blocked and pauses fetching for a
-    day.
+    Each source plans on its own: people ordered by the good new tracks that source's sets have
+    yielded, pulled towards its average until there are a few sets of evidence, with a share of
+    slots for little-known people. A source stops once `fetch.max_anchor_artists` people have
+    yielded sets. A challenge page ends that source's headless search as blocked and pauses it
+    for `fetch.blocked_backoff_hours`; the other sources still run.
 
-    **Reads** 1001tracklists search and set pages.
+    **Reads** each source's search and set pages.
 
-    **Writes** sets, their tracks with global play counts, anchor cooldowns, and a run record.
+    **Writes** sets, their tracks with each source's signals (such as global play counts),
+    per-source anchor cooldowns, and a run record.
 
-    **Prints** each anchor's outcome and the sets stored; with `--dry-run`, the plan with each
-    anchor's pool, yield, sets and collection weight. Exit code 2 when blocked.
+    **Prints** each source's anchors with their outcome and the sets stored; with `--dry-run`,
+    each source's plan with every anchor's pool, yield, sets and collection weight. Exit code 2
+    when any source is blocked.
 
     **Next** `queue list`.
     """
     if dry_run:
-        result = attempt(lambda: services().sets_fetch(artist or None, dry_run=True))
+        result = attempt(lambda: services().sets_fetch(artist or None, source, dry_run=True))
         show(result, as_json, display.sets_fetch)
         return
-    start("sets-fetch", {"artists": artist or None, "headed": headed}, as_json)
+    start("sets-fetch", {"artists": artist or None, "source": source, "headed": headed}, as_json)
 
 
 @groups["sets"].command("add")
 def sets_add(
-    url: Annotated[str | None, typer.Option(help="1001tracklists set URL.")] = None,
+    url: Annotated[
+        str | None, typer.Option(help="Set URL on an enabled source (see `integrations list`).")
+    ] = None,
     file: Annotated[
         Path | None,
         typer.Option(help="Tracklist text file of 'Artist - Title' lines; - for stdin."),
@@ -232,7 +240,10 @@ def sets_add(
     title: Annotated[str | None, typer.Option(help="Set title, e.g. 'DJ @ Venue'.")] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Add one set from a 1001tracklists link or a pasted tracklist.
+    """Add one set from a link on an enabled source, or a pasted tracklist.
+
+    The source whose URL patterns match reads the link. A title given here replaces the
+    source's, and its DJs, event and date are read from it as 'DJ @ Venue, Event 2026-04-09'.
 
     **Reads** the set page, or the file (stdin with `--file -`).
 
@@ -474,7 +485,7 @@ def tidal_sync(dry_run: DryRunOption = False, as_json: JsonOption = False) -> No
 
 @groups["integrations"].command("list")
 def integrations_list(as_json: JsonOption = False) -> None:
-    """Every collection and judge backend: enabled or not, capabilities and setup hints.
+    """Every collection, set source and judge backend: enabled, capabilities, setup hints.
 
     **Reads** config and checks each enabled integration's setup (files, folders, keys) without
     reading its contents. **Writes** nothing.
