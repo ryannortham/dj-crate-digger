@@ -18,10 +18,11 @@ from crate_digger.discovery import manual
 from crate_digger.discovery.fetch import fetch
 from crate_digger.discovery.source import SetSource, Signal
 from crate_digger.integrations import REGISTRY
-from crate_digger.integrations.tidal.client import Tidal
 from crate_digger.judging.backend import JudgeBackend
 from crate_digger.judging.judge import Judge
 from crate_digger.plugins import Plugin
+from crate_digger.providers import links
+from crate_digger.providers.provider import PlaylistTarget, Provider
 from crate_digger.ranking.evaluation import evaluate
 from crate_digger.ranking.scorer import LAST_QUEUE_KEY, Model, Ranker, priors
 
@@ -64,10 +65,43 @@ class Services:
         return [signal for plugin in REGISTRY.of_kind("source") for signal in plugin.signals]  # type: ignore[attr-defined]
 
     def ranker(self, judge: Judge | None = None) -> Ranker:
-        return Ranker(self.db, judge, signals=self.signals())
+        labels = {
+            name: REGISTRY.get("provider", name).label for name in self.config.enabled_providers()
+        }
+        return Ranker(self.db, judge, signals=self.signals(), providers=labels)
 
     def ranker_priors(self) -> dict[str, float]:
         return priors(self.signals())
+
+    def providers(self, only: str | None = None) -> list[Provider]:
+        """Enabled track providers in config order, or just the one named."""
+        enabled = self.config.enabled_providers()
+        if only is not None and only not in enabled:
+            names = ", ".join(enabled) or "none"
+            raise ValueError(f"Provider {only!r} is not enabled; enabled: {names}")
+        return [
+            self._plugin("provider", name)  # type: ignore[misc]
+            for name in ([only] if only is not None else enabled)
+        ]
+
+    def _plugin(self, kind: str, name: str) -> Plugin:
+        if kind == "collection":
+            return self._collection(name)
+        if kind == "source":
+            return self._source(name)
+        if kind == "provider":
+            return REGISTRY.get(kind, name)(self.config.providers[name])
+        return self.judge_backend(name)
+
+    def _enabled(self, kind: str, name: str) -> bool:
+        if kind == "judge":
+            return name == self.config.judge.backend
+        sections = {
+            "collection": self.config.collections,
+            "source": self.config.sources,
+            "provider": self.config.providers,
+        }
+        return sections[kind][name].enabled
 
     def judge_backend(self, name: str | None = None) -> JudgeBackend:
         name = name or self.config.judge.backend
@@ -80,15 +114,8 @@ class Services:
         """Every registered plugin, whether it is enabled, its capabilities and setup hints."""
         rows = []
         for (kind, name), plugin in REGISTRY.plugins.items():
-            if kind == "collection":
-                instance: Plugin = self._collection(name)
-                enabled = self.config.collections[name].enabled
-            elif kind == "source":
-                instance = self._source(name)
-                enabled = self.config.sources[name].enabled
-            else:
-                instance = self.judge_backend(name)
-                enabled = name == self.config.judge.backend
+            enabled = self._enabled(kind, name)
+            instance = self._plugin(kind, name)
             rows.append(
                 {
                     "kind": kind,
@@ -150,8 +177,6 @@ class Services:
                 "Review with `crate-digger queue list` and `crate-digger tracks review ID up`: "
                 "learned weights start after 3 thumbs-up and 3 thumbs-down or dismissals."
             )
-        if not self.config.tidal.session_path.exists():
-            steps.append("Run `crate-digger tidal login` to sync the review playlist.")
         return steps
 
     def judge(
@@ -312,24 +337,56 @@ class Services:
         judge_ = self.judge(progress=progress) if judge else None
         return evaluate(self.ranker(), judge_, progress)
 
-    def tidal_match(self, force: bool = False, progress: Progress | None = None) -> dict:
-        size = self.config.tidal.playlist_max_tracks
-        items = self.ranker(self.judge(progress=progress)).queue(size)["items"]
-        track_ids = [item["track_id"] for item in items]
-        return Tidal(self.config.tidal, self.config.library.preserved_duos).match(
-            self.db, track_ids, force, progress
-        )
+    def links_match(
+        self, provider: str | None = None, force: bool = False, progress: Progress | None = None
+    ) -> dict:
+        """Link the top of the queue to each enabled provider (or just one)."""
+        providers = self.providers(provider)
+        track_ids = self._queue_ids(providers, progress)
+        duos = self.config.library.preserved_duos
+        return {
+            "providers": {
+                p.name: links.match(
+                    self.db, p, track_ids[: p.config.queue_tracks], force, duos, progress
+                )
+                for p in providers
+            }
+        }
 
-    def tidal_sync(self, dry_run: bool = False, progress: Progress | None = None) -> dict:
-        size = self.config.tidal.playlist_max_tracks
-        tidal = Tidal(self.config.tidal, self.config.library.preserved_duos)
-        items = self.ranker(self.judge(progress=progress)).queue(size)["items"]
-        track_ids = [item["track_id"] for item in items]
-        matched = None if dry_run else tidal.match(self.db, track_ids, progress=progress)
-        return tidal.sync(self.db, track_ids, dry_run, progress) | {"matched": matched}
+    def playlist_sync(
+        self, provider: str | None = None, dry_run: bool = False, progress: Progress | None = None
+    ) -> dict:
+        """Set each provider playlist to the top of the queue; a dry run neither searches nor
+        changes anything."""
+        targets = [p for p in self.providers(provider) if isinstance(p, PlaylistTarget)]
+        if provider and not targets:
+            raise ValueError(f"{self.providers(provider)[0].label} has no playlist")
+        track_ids = self._queue_ids(targets, progress)
+        duos = self.config.library.preserved_duos
+        results = {}
+        for target in targets:
+            top = track_ids[: target.config.queue_tracks]
+            matched = None if dry_run else links.match(self.db, target, top, False, duos, progress)
+            synced = links.sync_playlist(self.db, target, top, dry_run, progress)
+            results[target.name] = synced | {"matched": matched}
+        return {"providers": results}
 
-    def tidal_login(self, progress: Progress | None = None) -> dict:
+    def integrations_login(self, name: str, progress: Progress | None = None) -> dict:
+        """Interactive login for an integration that has one; progress receives the steps."""
         notify = progress or (lambda event, payload: None)
-        return Tidal(self.config.tidal, self.config.library.preserved_duos).login(
-            lambda message: notify("login", {"message": message})
-        )
+        plugins = [
+            (kind, plugin)
+            for (kind, plugin_name), plugin in REGISTRY.plugins.items()
+            if plugin_name == name and "login" in plugin.capabilities
+        ]
+        if not plugins:
+            raise ValueError(f"No integration {name!r} has a login")
+        instance = self._plugin(plugins[0][0], name)
+        return instance.login(lambda message: notify("login", {"message": message}))
+
+    def _queue_ids(self, providers: list[Provider], progress: Progress | None) -> list[int]:
+        if not providers:
+            return []
+        size = max(p.config.queue_tracks for p in providers)
+        items = self.ranker(self.judge(progress=progress)).queue(size)["items"]
+        return [item["track_id"] for item in items]

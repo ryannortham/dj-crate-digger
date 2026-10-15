@@ -25,8 +25,9 @@ LINES = {
     "aborted": "Stopped: {reason}",
     "judging": "Judging with {label}: {done}/{total} ({requests} new requests)",
     "eval_model": "Leave-one-out fit of {model} over {reviews} reviews",
-    "tidal_matched": "Tidal {done}/{total}: {outcome}, {track}",
-    "tidal_playlist": "Tidal playlist {playlist}: {add} to add, {remove} to remove",
+    "link_matched": "{label} {done}/{total}: {outcome}, {track}",
+    "playlist_synced": "{label} playlist {playlist}: {added} added, {removed} removed "
+    "(dry run: {dry_run})",
     "login": "{message}",
 }
 

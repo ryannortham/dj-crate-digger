@@ -30,9 +30,9 @@ class Runner:
         "sets-add",
         "model-train",
         "model-eval",
-        "tidal-login",
-        "tidal-match",
-        "tidal-sync",
+        "links-match",
+        "playlist-sync",
+        "integrations-login",
     )
     KEPT_RUNS = 10
     KEPT_EVENTS = 200

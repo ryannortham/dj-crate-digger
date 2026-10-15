@@ -48,8 +48,9 @@ GROUPS = {
     "prefs": "Producer and DJ preferences.",
     "traits": "Your yes/no questions about tracks, weighted in the score.",
     "settings": "Taste settings stored in the database.",
-    "tidal": "Tidal login, matching and the review playlist.",
-    "integrations": "Collections, set sources and the judge: state and setup.",
+    "links": "Links from queue tracks to track providers.",
+    "playlist": "Provider playlists holding the top of the queue.",
+    "integrations": "Collections, set sources, the judge and providers: state, setup, login.",
     "model": "Learned weights: training and the evaluation gate.",
     "runs": "Recorded runs of long tasks.",
 }
@@ -436,56 +437,59 @@ def settings_set(
     show(attempt(lambda: services().settings_set(key, parsed)), as_json, display.settings_list)
 
 
-@groups["tidal"].command("login")
-def tidal_login(as_json: JsonOption = False) -> None:
-    """Log in to Tidal with a device link (works headless).
-
-    **Reads** Tidal's device login, waiting until you open the link.
-
-    **Writes** the Tidal session file and a run record.
-
-    **Prints** the login link to stderr, then whether login completed.
-
-    **Next** `tidal sync`.
-    """
-    start("tidal-login", {}, as_json)
-
-
-@groups["tidal"].command("match")
-def tidal_match(
-    force: Annotated[bool, typer.Option(help="Retry tracks checked recently.")] = False,
+@groups["links"].command("match")
+def links_match(
+    provider: Annotated[
+        str | None,
+        typer.Option("--provider", help="Link only this provider (see `integrations list`)."),
+    ] = None,
+    force: Annotated[bool, typer.Option(help="Retry tracks searched recently.")] = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Match the top of the queue to Tidal without touching the playlist.
+    """Link the top of the queue to each enabled provider without touching playlists.
 
-    **Reads** the queue and Tidal search. **Writes** Tidal links on tracks, and a run record.
+    Each provider covers its `queue_tracks` top tracks; a miss is searched again only after its
+    `search_cooldown_days`.
 
-    **Prints** how many tracks were checked and matched.
+    **Reads** the queue and each provider's search. **Writes** links on tracks (misses too), and
+    a run record.
+
+    **Prints** how many tracks each provider searched and linked.
     """
-    start("tidal-match", {"force": force}, as_json)
+    start("links-match", {"provider": provider, "force": force}, as_json)
 
 
-@groups["tidal"].command("sync")
-def tidal_sync(dry_run: DryRunOption = False, as_json: JsonOption = False) -> None:
-    """Make the Tidal review playlist match the top of the queue.
+@groups["playlist"].command("sync")
+def playlist_sync(
+    provider: Annotated[
+        str | None,
+        typer.Option("--provider", help="Sync only this provider (see `integrations list`)."),
+    ] = None,
+    dry_run: DryRunOption = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Make each provider playlist hold the top of the queue, in queue order.
 
-    The only command that changes the playlist.
+    The only command that changes a provider playlist. It links the provider's top tracks
+    first; `--dry-run` searches nothing and only reports the change.
 
-    **Reads** the queue, Tidal search and the playlist. **Writes** Tidal links on tracks, the
-    playlist, and a run record.
+    **Reads** the queue, each provider's search and its playlist. **Writes** links on tracks, the
+    playlists, and a run record.
 
-    **Prints** tracks added and removed.
+    **Prints** each playlist's tracks added and removed.
     """
     if dry_run:
-        result = attempt(lambda: services().tidal_sync(dry_run=True, progress=printer()))
-        show(result, as_json, display.tidal_sync)
+        result = attempt(
+            lambda: services().playlist_sync(provider, dry_run=True, progress=printer())
+        )
+        show(result, as_json, display.playlist_sync)
         return
-    start("tidal-sync", {}, as_json)
+    start("playlist-sync", {"provider": provider}, as_json)
 
 
 @groups["integrations"].command("list")
 def integrations_list(as_json: JsonOption = False) -> None:
-    """Every collection, set source and judge backend: enabled, capabilities, setup hints.
+    """Every collection, set source, judge backend and provider: enabled, capabilities, hints.
 
     **Reads** config and checks each enabled integration's setup (files, folders, keys) without
     reading its contents. **Writes** nothing.
@@ -493,6 +497,26 @@ def integrations_list(as_json: JsonOption = False) -> None:
     **Prints** kind, name, label, whether it is enabled and its capabilities, then setup hints.
     """
     show(attempt(services().integrations_list), as_json, display.integrations_list)
+
+
+@groups["integrations"].command("login")
+def integrations_login(
+    name: Annotated[
+        str, typer.Argument(help="Integration name; `integrations list` shows which have a login.")
+    ],
+    as_json: JsonOption = False,
+) -> None:
+    """Log in to an integration that needs it, with a device link (works headless).
+
+    **Reads** the integration's login, waiting until you open the link.
+
+    **Writes** the integration's session file and a run record.
+
+    **Prints** the login link to stderr, then whether login completed.
+
+    **Next** `playlist sync`.
+    """
+    start("integrations-login", {"name": name}, as_json)
 
 
 @groups["model"].command("train")

@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 
+from crate_digger.db.links import LinkRepository
 from crate_digger.db.settings import TasteSettings
 from crate_digger.db.signals import SignalRepository
 from crate_digger.discovery.source import Signal
@@ -31,8 +32,12 @@ class Corpus:
         settings: TasteSettings,
         today: date | None = None,
         signals: Sequence[Signal] = (),
+        providers: dict[str, str] | None = None,
     ):
+        """providers maps each enabled provider's name to its label, in config order."""
         self.settings = settings
+        self.providers = dict(providers or {})
+        self.link_urls = LinkRepository().matched(conn)
         self.signals = tuple(signals)
         self.feature_names = (*(signal.feature for signal in self.signals), *CODE_FEATURES)
         self.signal_values = SignalRepository().all(conn)
@@ -40,8 +45,8 @@ class Corpus:
         self.tracks = {
             row["id"]: dict(row)
             for row in conn.execute(
-                "SELECT id, artist, title, owned, genre, bpm, musical_key, year, date_added, "
-                "tidal_url FROM tracks"
+                "SELECT id, artist, title, owned, genre, bpm, musical_key, year, date_added "
+                "FROM tracks"
             )
         }
         self.people = {
@@ -139,6 +144,15 @@ class Corpus:
     def signal(self, track_id: int, signal: Signal) -> float | None:
         return self.signal_values.get(track_id, {}).get((signal.source, signal.name))
 
+    def links(self, track_id: int) -> list[dict]:
+        """Matched links to enabled providers; disabled providers' links stay stored, unshown."""
+        urls = self.link_urls.get(track_id, {})
+        return [
+            {"provider": name, "label": label, "url": urls[name]}
+            for name, label in self.providers.items()
+            if urls.get(name)
+        ]
+
     def features(self, track_id: int) -> dict[str, float | None]:
         set_ids = self.counted_sets(track_id)
         # A b2b or radio set with several credited DJs is one line-up, not several DJs.
@@ -206,7 +220,7 @@ class Corpus:
                 for key in ("genre", "bpm", "musical_key", "year")
                 if track[key] not in (None, "")
             },
-            "tidal_url": track["tidal_url"],
+            "links": self.links(track_id),
         }
 
 

@@ -124,12 +124,13 @@ class Ranker:
         judge: Judge | None = None,
         today: date | None = None,
         signals: Sequence[Signal] = (),
+        providers: dict[str, str] | None = None,
     ):
         self.db = db
         self.priors = priors(signals)
         with db.connect() as conn:
             self.settings: TasteSettings = db.settings.taste(conn)
-            self.corpus = Corpus(conn, self.settings, today, signals)
+            self.corpus = Corpus(conn, self.settings, today, signals, providers)
             self.model = Model.load(conn, db, self.priors)
             self.traits: list[Trait] = db.traits.all(conn)
             self._base_taste = taste_card(conn, self.corpus)
@@ -265,7 +266,7 @@ class Ranker:
         items = []
         for rank, item in enumerate(band + exploration, start=1):
             entry = item.as_dict() | {"rank": rank}
-            entry["tidal_url"] = self.corpus.tracks[item.track_id]["tidal_url"]
+            entry["links"] = self.corpus.links(item.track_id)
             entry["facts"] = self._summary(item.track_id)
             items.append(entry)
         if not intent:

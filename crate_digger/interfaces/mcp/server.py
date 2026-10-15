@@ -13,13 +13,13 @@ from crate_digger.app.services import Services
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 IDEMPOTENT_WRITE = WRITE.model_copy(update={"idempotent_hint": True})
-QUEUE_FIELDS = ("rank", "track_id", "artist", "title", "score", "exploration", "tidal_url", "facts")
+QUEUE_FIELDS = ("rank", "track_id", "artist", "title", "score", "exploration", "links", "facts")
 
 INSTRUCTIONS = """Crate Digger ranks tracks DJs play that the owner does not own yet.
 Read the queue, show a track's breakdown before recommending it, and record the owner's reviews.
 Confirm with the owner before changing preferences, traits or notes. Long tasks start a run and
 return it at once: poll runs_show until it is done, blocked or failed. One run at a time.
-Tidal playlist changes are not available here."""
+Provider playlist changes and logins are not available here."""
 
 
 def create_mcp(services: Services, runner: Runner) -> MCPServer:
@@ -32,7 +32,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
 
     @server.tool(annotations=READ)
     def integrations_list() -> list[dict[str, Any]]:
-        """Every collection, set source and judge backend: enabled, capabilities, setup hints."""
+        """Every collection, set source, judge backend and provider: enabled, capabilities and
+        setup hints."""
         return services.integrations_list()
 
     @server.tool(annotations=READ)
@@ -167,8 +168,9 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return runner.submit("model-eval", {"judge": judge})
 
     @server.tool(annotations=WRITE)
-    def tidal_match(force: bool = False) -> dict[str, Any]:
-        """Start a run matching the top of the queue to Tidal; the playlist is untouched."""
-        return runner.submit("tidal-match", {"force": force})
+    def links_match(provider: str | None = None, force: bool = False) -> dict[str, Any]:
+        """Start a run linking the top of the queue to each enabled provider (or just one);
+        playlists are untouched. force retries tracks searched recently."""
+        return runner.submit("links-match", {"provider": provider, "force": force})
 
     return server

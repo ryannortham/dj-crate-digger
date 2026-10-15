@@ -84,6 +84,35 @@ def test_migration_moves_set_source_state_under_its_source(tmp_path) -> None:
         assert "plays" not in {row["name"] for row in conn.execute("PRAGMA table_info(tracks)")}
 
 
+def test_migration_keeps_tidal_matches_and_misses_as_links(tmp_path) -> None:
+    db = Database(tmp_path / "old.db")
+    with db.connect() as conn:
+        for number, script in enumerate(MIGRATIONS[:5], start=1):
+            conn.executescript(f"{script}\nPRAGMA user_version = {number};")
+        conn.executescript(
+            """
+            INSERT INTO tracks (id, artist, title, canonical_key, tidal_id, tidal_url,
+                                tidal_checked_at, created_at, updated_at)
+            VALUES (1, 'A', 'B', 'a:b', '42', 'https://tidal.com/browse/track/42', 't1', 'x', 'x'),
+                   (2, 'C', 'D', 'c:d', NULL, NULL, 't2', 'x', 'x'),
+                   (3, 'E', 'F', 'e:f', NULL, NULL, NULL, 'x', 'x');
+            """
+        )
+
+    db.migrate()
+
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT track_id, provider, external_id, url, checked_at FROM track_links"
+        ).fetchall()
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(tracks)")}
+    assert [tuple(row) for row in rows] == [
+        (1, "tidal", "42", "https://tidal.com/browse/track/42", "t1"),
+        (2, "tidal", None, None, "t2"),
+    ]
+    assert not {"tidal_id", "tidal_url", "tidal_checked_at"} & columns
+
+
 def test_upsert_merges_by_canonical_key_and_keeps_ownership(db: Database) -> None:
     own(db, "Artist A & Artist B - Track (Original Mix)")
     with db.connect() as conn:

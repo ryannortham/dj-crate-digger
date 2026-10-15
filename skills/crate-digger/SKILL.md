@@ -9,7 +9,7 @@ Crate Digger is the system of record for the owner's actionable taste: reviews, 
 
 1. Call `queue_list` (default `limit` 10). Pass `intent` for one-off requests such as "sunset set, deeper"; it re-scores every candidate for that request without saving anything, so it can take a few minutes.
 2. Before recommending a track, call `tracks_show` and describe it with its facts: sets, each source's `signals` (such as 1001tracklists plays), DJs, events, owned tracks played alongside. Every reason comes from those facts or the contribution breakdown. Items marked `exploration` are deliberate picks below the top band; say so.
-3. Share the Tidal link when present.
+3. Share the item's provider `links` (such as Tidal) when present.
 
 ## Recording reviews
 
@@ -25,8 +25,8 @@ Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a
 
 ## Runs
 
-Long tasks start a run and return it at once: `sync` (collection, then sets), `collection_sync` (optional `collection` to sync just one), `sets_fetch` (optional `artists`, and `source` to search just one set source), `sets_add` (`url`, or `text` of `Artist - Title` lines with a `title`), `model_train`, `model_eval` (`judge=false` for code-only signals) and `tidal_match`. Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Only one run goes at a time: a busy error means another is running, so report it rather than retrying in a loop. `sets_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
+Long tasks start a run and return it at once: `sync` (collection, then sets), `collection_sync` (optional `collection` to sync just one), `sets_fetch` (optional `artists`, and `source` to search just one set source), `sets_add` (`url`, or `text` of `Artist - Title` lines with a `title`), `model_train`, `model_eval` (`judge=false` for code-only signals) and `links_match` (optional `provider`; links the top of the queue to each provider without touching playlists). Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Only one run goes at a time: a busy error means another is running, so report it rather than retrying in a loop. `sets_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
 
 If a run fails or `status` lists next steps, `integrations_list` shows each collection and the judge backend with any setup it still needs; pass those hints to the owner rather than guessing. A failed `collection_sync` names the collection it could not read; the others were still saved.
 
-`blocked` means a set source served a challenge page and is backing off; the result names it under `sources`, and the other sources still ran. Tell the owner, who can run `crate-digger sync --headed` at the Mac, and do not start another fetch. Tidal playlist changes are not available over MCP.
+`blocked` means a set source served a challenge page and is backing off; the result names it under `sources`, and the other sources still ran. Tell the owner, who can run `crate-digger sync --headed` at the Mac, and do not start another fetch. Provider playlist changes and integration logins are not available over MCP; the owner runs `crate-digger playlist sync` or `crate-digger integrations login NAME` at the Mac.

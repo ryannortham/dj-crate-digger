@@ -95,11 +95,3 @@ class TrackRepository:
             (track_id,),
         ).fetchall()
         return [dict(row) for row in rows]
-
-    def set_tidal(
-        self, conn: sqlite3.Connection, track_id: int, tidal_id: str | None, url: str | None
-    ) -> None:
-        conn.execute(
-            "UPDATE tracks SET tidal_id = ?, tidal_url = ?, tidal_checked_at = ? WHERE id = ?",
-            (tidal_id, url, now(), track_id),
-        )

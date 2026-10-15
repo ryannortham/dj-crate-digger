@@ -133,9 +133,10 @@ function renderItem(item) {
   head.append(el("span", `${item.rank}.`, "muted"), title);
   if (item.exploration) head.append(el("span", "explore", "tag"));
   head.append(el("span", item.score.toFixed(2), "muted"));
-  if (item.tidal_url && item.tidal_url.startsWith("https://")) {
-    const link = el("a", "Tidal");
-    link.href = item.tidal_url;
+  for (const provider of item.links) {
+    if (!provider.url.startsWith("https://")) continue;
+    const link = el("a", provider.label);
+    link.href = provider.url;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     head.append(link);

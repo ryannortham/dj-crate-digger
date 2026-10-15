@@ -178,4 +178,22 @@ MIGRATIONS: list[str] = [
         '$.weights.popularity')
     WHERE key = 'model' AND json_extract(value, '$.weights.popularity') IS NOT NULL;
     """,
+    # 6: links to track providers; a row without an external ID records a miss
+    """
+    CREATE TABLE track_links (
+        track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL,
+        external_id TEXT,
+        url TEXT,
+        score INTEGER,
+        checked_at TEXT NOT NULL,
+        PRIMARY KEY (track_id, provider)
+    );
+    INSERT INTO track_links (track_id, provider, external_id, url, checked_at)
+    SELECT id, 'tidal', tidal_id, tidal_url, tidal_checked_at
+    FROM tracks WHERE tidal_checked_at IS NOT NULL;
+    ALTER TABLE tracks DROP COLUMN tidal_id;
+    ALTER TABLE tracks DROP COLUMN tidal_url;
+    ALTER TABLE tracks DROP COLUMN tidal_checked_at;
+    """,
 ]

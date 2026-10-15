@@ -235,7 +235,7 @@ def tracks_show(data: dict) -> str:
         "Events": "; ".join(facts["events"]) or "-",
         "Genres": "; ".join(facts["genres"]) or "-",
         "Owned alongside": "; ".join(facts["co_played_owned"]) or "-",
-        "Tidal": facts["tidal_url"],
+        **{link["label"]: link["url"] for link in facts["links"]},
     }
     return f"{head}\n\n{contributions}\n\n{fields(shown)}"
 
@@ -271,24 +271,33 @@ def settings_list(data: dict) -> str:
     return fields(data)
 
 
-def tidal_login(data: dict) -> str:
-    return "Logged in to Tidal." if data["logged_in"] else "Tidal login did not complete."
+def integrations_login(data: dict) -> str:
+    return "Logged in." if data["logged_in"] else "Login did not complete."
 
 
-def tidal_match(data: dict) -> str:
-    return f"Matched {data['matched']} of {data['checked']} queue tracks checked on Tidal."
-
-
-def tidal_sync(data: dict) -> str:
-    text = (
-        f"Playlist {data['playlist']}: {data['added']} added, {data['removed']} removed, "
-        f"{data['size']} tracks."
+def links_match(data: dict) -> str:
+    return (
+        "\n".join(
+            f"{p['label']}: linked {p['matched']} of {p['checked']} queue tracks searched."
+            for p in data["providers"].values()
+        )
+        or "No provider is enabled; see `integrations list`."
     )
-    if data["dry_run"]:
-        text += " Dry run: the playlist was not changed."
-    if data.get("matched"):
-        text += "\n" + tidal_match(data["matched"])
-    return text
+
+
+def playlist_sync(data: dict) -> str:
+    lines = []
+    for p in data["providers"].values():
+        text = (
+            f"{p['label']} playlist {p['playlist']}: {p['added']} added, {p['removed']} removed, "
+            f"{p['size']} tracks."
+        )
+        if p["dry_run"]:
+            text += " Dry run: nothing searched or changed."
+        if p.get("matched"):
+            text += f" Linked {p['matched']['matched']} of {p['matched']['checked']} searched."
+        lines.append(text)
+    return "\n".join(lines) or "No enabled provider has a playlist; see `integrations list`."
 
 
 def model_train(data: dict) -> str:
@@ -376,7 +385,7 @@ RESULTS: dict[str, Callable[[Any], str]] = {
     "sets-add": sets_add,
     "model-train": model_train,
     "model-eval": model_eval,
-    "tidal-login": tidal_login,
-    "tidal-match": tidal_match,
-    "tidal-sync": tidal_sync,
+    "links-match": links_match,
+    "playlist-sync": playlist_sync,
+    "integrations-login": integrations_login,
 }

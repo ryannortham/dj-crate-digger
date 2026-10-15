@@ -48,17 +48,25 @@ answers only from cached judgements.
 
 ## Integrations
 
-Each external system is a plugin of one kind (`collection`, `source` or `judge` so far): a
-subclass of the kind's protocol (`CollectionSource`, `SetSource`, `JudgeBackend`) with `name`, `label`, `capabilities`, its own
-pydantic config (`config_model`, `extra="forbid"`) and `health()` setup hints. `status` next steps
-and `integrations list` come from those hints, so shared code never names a vendor. Register a
-plugin in `integrations/__init__.py` (no entry points); config sections are keyed by its name
-(`collections.<name>` and `sources.<name>` with `enabled`; `judge.backend` plus `judge.<name>`).
-A set source declares its `url_patterns` (routing `sets add`) and its `signals`; shared code turns
-each signal into a learned feature, a fact and an evidence-card line, so ranking never names a
-source. Vendor libraries are
-imported only under `integrations/`: Ruff's banned-api rule (TID251) enforces it. When a plugin's
-settings move, list the old key in its `moved_keys` so validation names the new place.
+Each external system is a plugin of one kind: `collection`, `source`, `judge` or `provider`. It
+subclasses the kind's protocol (`CollectionSource`, `SetSource`, `JudgeBackend`, `Provider`, with
+`PlaylistTarget` as an optional provider capability) and has `name`, `label`, `capabilities`, its
+own pydantic config (`config_model`, `extra="forbid"`), `health()` setup hints and, with the
+`login` capability, `login()`. `status` next steps and `integrations list` come from those hints,
+so shared code never names a vendor. Register a plugin in `integrations/__init__.py` (no entry
+points); config sections are keyed by its name (`collections.<name>`, `sources.<name>` and
+`providers.<name>` with `enabled`; `judge.backend` plus `judge.<name>`).
+
+- A set source declares its `url_patterns` (routing `sets add`) and its `signals`; shared code
+  turns each signal into a learned feature, a fact and an evidence-card line, so ranking never
+  names a source.
+- A provider only searches (`search(TrackRef)` returns `Candidate`s) and, as a `PlaylistTarget`,
+  sets one playlist to given IDs. Shared code (`providers/`) chooses matches, stores
+  `track_links` (a row without an ID is a miss, keeping the search cooldown) and shows links of
+  enabled providers on queue items, facts and the review page.
+- Vendor libraries are imported only under `integrations/`: Ruff's banned-api rule (TID251)
+  enforces it. When a plugin's settings move, list the old key in its `moved_keys` so validation
+  names the new place.
 
 ## Layout
 
@@ -79,6 +87,9 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   (fetching from each enabled source with its own backoff), `manual.py` (adding one set by hand),
   `search_plan.py` (whom each source searches, by its measured yield with shrinkage and
   exploration)
+- `providers/` – `provider.py` (`Provider`, `PlaylistTarget`, `Candidate`, `ProviderConfig`),
+  `matching.py` (query variants, credit checks and fuzzy scoring), `links.py` (linking queue
+  tracks and syncing playlists)
 - `judging/` – `questions.py` (backend-neutral), `backend.py` (`JudgeBackend`) and the cached
   `Judge` (`judge.py`)
 - `ranking/` – `corpus.py` (in-memory facts and code features), `cards.py` (taste and evidence
@@ -92,8 +103,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
     progress and its public single-page `load`), and `plugin.py`, the set source that parses
     titles into curators, event and date and reports the `plays` signal
   - `browser.py` – the shared Playwright launch helper and `BrowserConfig`
-  - `openai_decisions/` – the Decisions API as the judge backend; `tidal/` – matching and
-    playlist sync
+  - `openai_decisions/` – the Decisions API as the judge backend; `tidal/` – the Tidal
+    provider (search, review playlist, device login)
 - `text/` – `normalise.py` (artist and title keys and credit parsing), `set_titles.py` ('DJ @
   Venue, Event 2026-04-09' titles, used by 1001tracklists and hand-added sets) and `timeutil.py`
   (ISO timestamps)
@@ -125,6 +136,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   source and name; a missing observation keeps the last). **Global plays** is 1001tracklists'
   `plays` signal, read from set pages, and feeds the `popularity_1001tracklists` feature. Our
   fetched set count only reflects whom we searched.
+- **Provider** – a plugin holding tracks to link to (Tidal), maybe with a review playlist. A
+  **link** is a track's match on one provider (`track_links`).
 - **Run** – one recorded execution of a long task (`runs` table), `running`, `done`, `blocked` or
   `failed`.
 
@@ -152,7 +165,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   starts its backoff (`backoff:<source>`); the other sources still run and the run ends
   `blocked`. Only the CLI may ask for `--headed`. Add no anti-detection beyond the
   carried-over extractor.
-- Only `tidal sync` (CLI or API) changes the Tidal playlist. MCP cannot start it.
+- Only `playlist sync` (CLI or API) changes a provider playlist. MCP cannot start it, nor
+  `integrations login`.
 - Schema changes: append a script to `db/migrations.py`; never edit an applied one. The schema
   was squashed on 14 October 2026 for the clean slate; older databases are refused.
 - Secrets come from the environment variable named in config or, when unset, the first existing

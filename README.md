@@ -2,8 +2,8 @@
 
 Finds tracks that DJs play which are missing from your collection, then ranks them using weights
 learned from your own reviews. It reads your collections (rekordbox and your music folder),
-fetches tracklists from set sources (1001tracklists), and can keep a Tidal playlist in step with
-the queue. Each of these is an integration: `crate-digger integrations list` shows them with what
+fetches tracklists from set sources (1001tracklists), and links queue tracks to track providers
+(Tidal), keeping a provider playlist in step with the queue. Each of these is an integration: `crate-digger integrations list` shows them with what
 each needs.
 
 ## Setup
@@ -46,7 +46,9 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `prefs list\|set\|remove` | Producer and DJ preferences |
 | `traits list\|set\|remove` | Your yes/no questions about tracks |
 | `settings list\|set` | Taste settings |
-| `tidal login\|match\|sync` | Device login, matching the queue, and the review playlist |
+| `links match [--provider NAME] [--force]` | Link the top of the queue to each enabled provider |
+| `playlist sync [--provider NAME] [--dry-run]` | Make each provider playlist hold the top of the queue (links first) |
+| `integrations login NAME` | Device login for an integration that needs one, such as `tidal` |
 | `model train\|eval` | Retrain; evaluation gate (`eval --no-judge` for offline) |
 | `integrations list` | Every collection and judge backend: enabled, capabilities, setup hints |
 | `runs list\|show ID` | Recorded runs of long tasks |
@@ -58,7 +60,7 @@ source served a challenge page and is backing off) or a usage error. Commands ne
 `--headed` waiting for you to solve a challenge.
 
 Long tasks (`sync`, `collection sync`, `sets fetch`, `sets add`, `model train|eval` and
-`tidal login|match|sync`) are recorded as runs. One name covers every layer: `sets fetch` is
+`links match`, `playlist sync` and `integrations login`) are recorded as runs. One name covers every layer: `sets fetch` is
 service method `sets_fetch`, run kind `sets-fetch` and MCP tool `sets_fetch`.
 
 ## Scoring
@@ -133,6 +135,10 @@ naming where it moved.
   in config order. `1001tracklists` takes the extractor's settings (`max_tracklists_per_search`,
   `max_tracklist_age_days`, delays, `user_data_dir` for the browser profile, `debug_dir`) and
   `browser` (`browser`, `headless`, `slow_mo_ms`).
+- `providers.<name>` configures each track provider, with `enabled`, `match_threshold` (0–100),
+  `search_cooldown_days` (before searching a miss again) and `queue_tracks` (how many top queue
+  tracks `links match` and `playlist sync` cover). `tidal` adds `playlist_name` and
+  `session_path`. Disabling a provider hides its stored links until it is enabled again.
 - `judge.backend` names the one active judge (default `openai_decisions`), and
   `judge.<backend>` holds its settings, such as `model`, `max_concurrency` and `api_key`.
 

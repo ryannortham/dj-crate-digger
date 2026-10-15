@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from crate_digger.db.judgements import JudgementRepository
+from crate_digger.db.links import LinkRepository
 from crate_digger.db.migrations import MIGRATIONS
 from crate_digger.db.owned import OwnedRepository
 from crate_digger.db.people import PeopleRepository
@@ -26,6 +27,7 @@ class Database:
         self.people = PeopleRepository()
         self.tracks = TrackRepository(self.people, preserved_duos)
         self.owned = OwnedRepository()
+        self.links = LinkRepository()
         self.signals = SignalRepository()
         self.sets = SetRepository(self.people, self.tracks, self.signals)
         self.reviews = ReviewRepository()

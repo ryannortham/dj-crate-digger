@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 LOCAL = Path("./.local")
 
-Kind = Literal["collection", "judge", "source"]
+Kind = Literal["collection", "judge", "source", "provider"]
 
 
 class ConfigModel(BaseModel):
@@ -83,6 +83,10 @@ class Plugin:
     def health(self) -> list[str]:
         """Setup hints for `status` and `integrations list`; empty when ready."""
         return []
+
+    def login(self, notify: Callable[[str], None]) -> dict:
+        """Interactive login for plugins with the "login" capability; notify() shows the steps."""
+        raise NotImplementedError(f"{self.label} has no login")
 
 
 class Registry:

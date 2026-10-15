@@ -16,12 +16,12 @@ def test_clean_install_status_lists_next_steps(tmp_path: Path) -> None:
     fresh = services(
         tmp_path,
         sources={"1001tracklists": {"user_data_dir": str(tmp_path / "profile")}},
-        tidal={"session_path": str(tmp_path / "tidal.json")},
+        providers={"tidal": {"session_path": str(tmp_path / "tidal.json")}},
     )
 
     steps = " ".join(fresh.status()["next_steps"])
 
-    for expected in ("crate-digger sync --headed", "OPENAI_API_KEY", "tidal login"):
+    for expected in ("crate-digger sync --headed", "OPENAI_API_KEY", "integrations login tidal"):
         assert expected in steps
 
 

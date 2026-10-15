@@ -44,3 +44,14 @@ class Tracklist:
     event: str | None = None
     recorded_at: str | None = None
     genres: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class TrackLink:
+    """A track's match on one provider; no external_id means the last search missed."""
+
+    provider: str
+    external_id: str | None
+    url: str | None
+    score: int | None
+    checked_at: str

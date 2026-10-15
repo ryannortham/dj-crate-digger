@@ -56,14 +56,6 @@ class JudgeConfig(ConfigModel):
         return self.backends[self.backend]
 
 
-class TidalConfig(ConfigModel):
-    playlist_name: str = "Crate Digger Review"
-    playlist_max_tracks: int = 50
-    session_path: Path = LOCAL / "tidal-session.json"
-    match_threshold: int = 85
-    search_cooldown_days: int = 7
-
-
 class ApiConfig(ConfigModel):
     host: str = "127.0.0.1"
     port: int = 8000
@@ -85,7 +77,8 @@ class AppConfig(ConfigModel):
     # Set sources by plugin name; `sets fetch` runs the enabled ones in this order.
     sources: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
-    tidal: TidalConfig = Field(default_factory=TidalConfig)
+    # Track providers by plugin name: links, and playlists for those that have them.
+    providers: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
     api: ApiConfig = Field(default_factory=ApiConfig)
 
     @model_validator(mode="before")
@@ -109,6 +102,14 @@ class AppConfig(ConfigModel):
     @classmethod
     def _validate_sources(cls, value: Any) -> dict[str, Any]:
         return REGISTRY.configs("source", value)
+
+    @field_validator("providers", mode="before")
+    @classmethod
+    def _validate_providers(cls, value: Any) -> dict[str, Any]:
+        return REGISTRY.configs("provider", value)
+
+    def enabled_providers(self) -> list[str]:
+        return [name for name, config in self.providers.items() if config.enabled]
 
     def enabled_collections(self) -> list[str]:
         return [name for name, config in self.collections.items() if config.enabled]
