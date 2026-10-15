@@ -6,11 +6,11 @@ from datetime import date
 import pytest
 from conftest import FakeApi, add_set, enable, judge, own, review, track_id
 
-from crate_digger.cards import evidence_card
-from crate_digger.corpus import set_date
 from crate_digger.db import Database
 from crate_digger.db.traits import Trait
-from crate_digger.ranking import Ranker
+from crate_digger.ranking.cards import evidence_card
+from crate_digger.ranking.corpus import set_date
+from crate_digger.ranking.scorer import Ranker
 
 
 def seed_people(db: Database) -> None:

@@ -23,8 +23,8 @@ from playwright.sync_api import (
 )
 from playwright_stealth import Stealth
 
-from crate_digger.config import PlaywrightConfig, Tracklists1001Config
-from crate_digger.progress import Progress
+from crate_digger.app.config import PlaywrightConfig, Tracklists1001Config
+from crate_digger.app.progress import Progress
 
 PLAYS_BADGE = '[title="total tracklist plays"]'
 PLAYS_FILLED_JS = f"""() => [...document.querySelectorAll('div.tlpItem {PLAYS_BADGE}')]

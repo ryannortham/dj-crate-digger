@@ -12,8 +12,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from crate_digger.mcp_server import create_mcp
-from crate_digger.services import BusyError, Runner, Services
+from crate_digger.app.runner import BusyError, Runner
+from crate_digger.app.services import Services
+from crate_digger.interfaces.mcp.server import create_mcp
 
 STATIC = Path(__file__).parent / "static"
 PUBLIC_PATHS = {"/", "/health"}

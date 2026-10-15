@@ -7,7 +7,8 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
-from crate_digger.services import Runner, Services
+from crate_digger.app.runner import Runner
+from crate_digger.app.services import Services
 
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)

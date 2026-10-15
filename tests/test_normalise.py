@@ -1,4 +1,4 @@
-from crate_digger.normalise import canonical_key, normalise_artist, normalise_title
+from crate_digger.text.normalise import canonical_key, normalise_artist, normalise_title
 
 
 def test_artist_order_and_features_are_normalised() -> None:

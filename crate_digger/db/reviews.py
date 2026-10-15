@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from crate_digger.timeutil import now
+from crate_digger.text.timeutil import now
 
 VERDICTS = ("up", "down", "dismiss")
 

@@ -1,0 +1,50 @@
+"""Choosing the rekordbox library to read: a healthy copy of master.db, or the XML export."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import logging
+import shutil
+from pathlib import Path
+
+from crate_digger.app.config import RekordboxConfig
+
+
+def _master_db_passes_check(path: Path) -> bool:
+    logging.getLogger("pyrekordbox").setLevel(logging.ERROR)
+    try:
+        from pyrekordbox import Rekordbox6Database
+        from sqlalchemy import text
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            database = Rekordbox6Database(path=str(path), db_dir=str(path.parent))
+        try:
+            return database.session.execute(text("PRAGMA quick_check")).scalar() == "ok"
+        finally:
+            database.close()
+    except Exception:
+        return False
+
+
+def select_rekordbox_source(config: RekordboxConfig) -> tuple[str, Path, Path]:
+    """Return (kind, readable copy or file, original) for the newest healthy library.
+
+    Databases are copied before opening so the originals are never opened at all.
+    """
+    if config.source != "xml":
+        candidates = [config.db_dir / "master.db", *config.db_dir.glob("master.backup*.db")]
+        existing = [path for path in candidates if path.is_file()]
+        for original in sorted(existing, key=lambda path: path.stat().st_mtime, reverse=True):
+            copy = config.copy_dir / original.name
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(original, copy)
+            if _master_db_passes_check(copy):
+                return "master_db", copy, original
+        if config.source == "master_db":
+            raise FileNotFoundError(f"No readable rekordbox database in {config.db_dir}")
+    if config.xml_path.is_file():
+        return "xml", config.xml_path, config.xml_path
+    raise FileNotFoundError(
+        f"No rekordbox database in {config.db_dir} and no XML at {config.xml_path}"
+    )

@@ -5,9 +5,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import add_set, own, review, track_id
 
-from crate_digger.config import Tracklists1001Config
+from crate_digger.app.config import Tracklists1001Config
 from crate_digger.db import Database
-from crate_digger.search_plan import plan_searches
+from crate_digger.discovery.search_plan import plan_searches
 
 CONFIG = Tracklists1001Config()
 

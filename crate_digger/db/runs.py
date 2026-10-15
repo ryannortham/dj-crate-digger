@@ -4,7 +4,7 @@ import json
 import sqlite3
 from typing import Any
 
-from crate_digger.timeutil import now
+from crate_digger.text.timeutil import now
 
 STATUSES = ("running", "done", "blocked", "failed")
 

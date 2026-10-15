@@ -11,10 +11,11 @@ from typing import Annotated, Any, Literal, NoReturn
 
 import typer
 
-from crate_digger import display
-from crate_digger.config import load_config
-from crate_digger.progress import Progress, describe
-from crate_digger.services import Runner, Services
+from crate_digger.app.config import load_config
+from crate_digger.app.progress import Progress, describe
+from crate_digger.app.runner import Runner
+from crate_digger.app.services import Services
+from crate_digger.interfaces.cli import display
 
 HELP = """Crate Digger finds tracks DJs play that you don't own, ranked by your own reviews.
 
@@ -526,7 +527,7 @@ def serve(
     """
     import uvicorn
 
-    from crate_digger.api import create_app
+    from crate_digger.interfaces.api.app import create_app
 
     config = services().config
     token = config.api.token.ensure()

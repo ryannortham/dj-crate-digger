@@ -5,10 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from crate_digger import collection
-from crate_digger.collection import select_rekordbox_source
-from crate_digger.config import AppConfig, RekordboxConfig
+from crate_digger.app.config import AppConfig, RekordboxConfig
+from crate_digger.collection.sync import sync
 from crate_digger.db import Database
+from crate_digger.integrations.rekordbox import source as rekordbox_source
+from crate_digger.integrations.rekordbox.source import select_rekordbox_source
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rekordbox_demo.xml"
 
@@ -26,7 +27,9 @@ def test_newest_healthy_database_wins_and_sources_are_untouched(tmp_path, monkey
     write_db(source / "master.backup2.db", 2_000)
     config = RekordboxConfig(db_dir=source, copy_dir=tmp_path / "copies", xml_path=FIXTURE)
     healthy = {"master.db", "master.backup2.db"}
-    monkeypatch.setattr(collection, "_master_db_passes_check", lambda path: path.name in healthy)
+    monkeypatch.setattr(
+        rekordbox_source, "_master_db_passes_check", lambda path: path.name in healthy
+    )
 
     kind, readable, original = select_rekordbox_source(config)
 
@@ -43,7 +46,7 @@ def test_xml_is_the_fallback(tmp_path, monkeypatch) -> None:
     source = tmp_path / "rekordbox"
     source.mkdir()
     write_db(source / "master.db", 1_000)
-    monkeypatch.setattr(collection, "_master_db_passes_check", lambda path: False)
+    monkeypatch.setattr(rekordbox_source, "_master_db_passes_check", lambda path: False)
     config = RekordboxConfig(db_dir=source, copy_dir=tmp_path / "copies", xml_path=FIXTURE)
 
     assert select_rekordbox_source(config)[0] == "xml"
@@ -65,8 +68,8 @@ def test_sync_maps_paths_filters_and_marks_owned(tmp_path) -> None:
     db = Database(tmp_path / "db.sqlite")
     db.migrate()
 
-    result = collection.sync(config, db)
-    again = collection.sync(config, db)
+    result = sync(config, db)
+    again = sync(config, db)
 
     assert result["rekordbox_tracks"] == 3 and result["owned_tracks"] == 3
     assert again == result

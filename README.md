@@ -101,7 +101,7 @@ fetched sets. Blocked DJs and people searched recently are skipped.
 ## Configuration
 
 `config.yaml` holds infrastructure only; see [config.example.yaml](config.example.yaml) and
-`crate_digger/config.py` for every key. Each secret comes from its environment variable or, when
+`crate_digger/app/config.py` for every key. Each secret comes from its environment variable or, when
 that is unset, the first file that exists:
 
 | Secret | Environment variable | Files |

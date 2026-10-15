@@ -2,7 +2,7 @@
 
 Crate Digger v2: finds tracks DJs play that the owner does not own, and ranks them with weights
 learned from the owner's own reviews. One user per install. Python CLI, FastAPI HTTP API with a
-static review page, and an MCP server for Hermes, all thin adapters over `services.py`.
+static review page, and an MCP server for Hermes, all thin adapters over `app/services.py`.
 [README.md](README.md) is the user-facing command and config reference.
 
 ## Where to work
@@ -21,9 +21,9 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 ## How it works
 
 1. `collection sync` marks owned tracks from rekordbox and the music folder.
-2. `sets fetch` searches each anchor in the plan (`search_plan.py`) and stores every track of each
+2. `sets fetch` searches each anchor in the plan (`discovery/search_plan.py`) and stores every track of each
    new set. `sync` runs both as one run.
-3. `Ranker` (`ranking.py`) builds a `Corpus` of facts, asks the `Judge` for fit and trait answers
+3. `Ranker` (`ranking/scorer.py`) builds a `Corpus` of facts, asks the `Judge` for fit and trait answers
    (cached by exact input), and sums contributions per candidate into the queue.
 4. `tracks review` stores a verdict and retrains the learned weights; reviews also reshape the
    taste card.
@@ -45,22 +45,30 @@ answers only from cached judgements.
 
 ## Layout
 
-- `services.py` – core services and the one-at-a-time `Runner`; every interface calls these
-- `cli.py` (+ `display.py` summaries), `api.py` (+ `static/index.html`), `mcp_server.py` –
-  adapters only; `progress.py` turns progress events into readable lines for all of them
+Packages under `crate_digger/` by responsibility; vendor code lives only under `integrations/`.
+
+- `app/` – `services.py` (core services every interface calls), `runner.py` (the one-at-a-time
+  `Runner`), `config.py`, and `progress.py` (progress events as readable lines for all
+  interfaces)
+- `interfaces/` – adapters only: `cli/` (`commands.py` + `display.py` summaries), `api/`
+  (`app.py` + `static/index.html`), `mcp/server.py`
 - `db/` – `Database`, numbered `migrations.py`, one small repository per table area
-- `collection.py` – rekordbox source selection, music folder scan and collection sync;
-  `rekordbox.py` – reading a copied master.db or the XML export
-- `sets.py` – sources, fetching and adding one set by hand; `search_plan.py` – whom to search,
-  by measured yield with shrinkage and exploration
-- `tracklists_1001.py` – the Playwright extractor carried over from v1; keep its scraping
-  behaviour unchanged apart from reading each track's global play count and reporting progress
-- `normalise.py` – artist and title keys, credit parsing and set-title helpers;
-  `timeutil.py` – ISO timestamps
-- `corpus.py` – in-memory facts and code features; `cards.py` – taste and evidence cards
-- `decisions.py` – Decisions API client and cached `Judge`; `ranking.py` – scoring, queue, learner
-- `evaluation.py` – the evaluation gate; `learn.py` – logistic regression and AUC
-- `tidal.py` – matching and playlist sync
+- `collection/` – collection sync and the filters shared by every collection
+- `discovery/` – `fetch.py` (the source protocol and fetching), `manual.py` (adding one set by
+  hand), `search_plan.py` (whom to search, by measured yield with shrinkage and exploration)
+- `judging/` – `questions.py` and the cached `Judge` (`judge.py`)
+- `ranking/` – `corpus.py` (in-memory facts and code features), `cards.py` (taste and evidence
+  cards), `scorer.py` (scoring, queue, learner), `evaluation.py` (the evaluation gate),
+  `learn.py` (logistic regression and AUC)
+- `integrations/` – one folder per vendor:
+  - `rekordbox/` – choosing a healthy copied master.db or the XML export (`source.py`) and
+    reading it (`library.py`); `music_folder/` – the audio tag scan
+  - `tracklists_1001/` – `extractor.py`, the Playwright extractor carried over from v1 (keep its
+    scraping behaviour unchanged apart from reading each track's global play count and
+    reporting progress), and `source.py`, its adapter for `sets fetch` and `sets add`
+  - `openai_decisions/` – the Decisions API client; `tidal/` – matching and playlist sync
+- `text/` – `normalise.py` (artist and title keys, credit parsing and set-title helpers) and
+  `timeutil.py` (ISO timestamps)
 
 ## Glossary
 
@@ -73,7 +81,7 @@ answers only from cached judgements.
 - **Fit** – the Decisions score of a track's evidence card against the taste card, used as log-odds.
 - **Exploration** – queue items picked evenly below the top band to gather unbiased labels.
 - **Line-up** – the set of DJs credited on a set; a b2b or radio show counts once.
-- **Yield** – an anchor's good new finds per set, shrunk towards the average (`search_plan.py`).
+- **Yield** – an anchor's good new finds per set, shrunk towards the average (`discovery/search_plan.py`).
 - **Freshness** – a contribution that halves with days since the latest set playing the track.
 - **Global plays** – a track's play count across all of 1001tracklists, read from set pages; it is
   the popularity signal. Our fetched set count only reflects whom we searched.

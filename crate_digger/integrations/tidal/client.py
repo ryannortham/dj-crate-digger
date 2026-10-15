@@ -10,11 +10,11 @@ from typing import Any
 
 from rapidfuzz import fuzz
 
-from crate_digger.config import TidalConfig
+from crate_digger.app.config import TidalConfig
+from crate_digger.app.progress import Progress
 from crate_digger.db import Database
-from crate_digger.normalise import canonical_key, extract_title_credits
-from crate_digger.progress import Progress
-from crate_digger.timeutil import parse
+from crate_digger.text.normalise import canonical_key, extract_title_credits
+from crate_digger.text.timeutil import parse
 
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="tidalapi.*")
 

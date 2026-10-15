@@ -6,10 +6,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from crate_digger.config import DecisionsConfig
+from crate_digger.app.config import DecisionsConfig
 from crate_digger.db import Database
 from crate_digger.db.sets import ScrapedSet, SetTrack
-from crate_digger.decisions import DecisionsClient, Judge
+from crate_digger.integrations.openai_decisions.client import DecisionsClient
+from crate_digger.judging.judge import Judge
 
 
 @pytest.fixture

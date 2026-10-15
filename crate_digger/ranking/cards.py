@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from crate_digger.corpus import Corpus
+from crate_digger.ranking.corpus import Corpus
 
 
 def taste_card(

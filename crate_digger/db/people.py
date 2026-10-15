@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from crate_digger.normalise import clean_token
-from crate_digger.timeutil import now
+from crate_digger.text.normalise import clean_token
+from crate_digger.text.timeutil import now
 
 ROLES = ("producer", "dj")
 PREFERENCES = ("block", "less", "more", "favourite")

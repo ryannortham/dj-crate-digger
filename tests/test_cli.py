@@ -5,8 +5,8 @@ import json
 import typer
 from typer.testing import CliRunner
 
-from crate_digger.cli import app
-from crate_digger.progress import describe
+from crate_digger.app.progress import describe
+from crate_digger.interfaces.cli.commands import app
 
 runner = CliRunner()
 

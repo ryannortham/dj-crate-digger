@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from crate_digger.timeutil import now
+from crate_digger.text.timeutil import now
 
 
 class TasteSettings(BaseModel):

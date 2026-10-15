@@ -7,9 +7,9 @@ import sqlite3
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
-from crate_digger.config import Tracklists1001Config
+from crate_digger.app.config import Tracklists1001Config
 from crate_digger.db.settings import TasteSettings
-from crate_digger.timeutil import parse
+from crate_digger.text.timeutil import parse
 
 
 def _cooldown_hours(config: Tracklists1001Config, outcome: str | None) -> int:

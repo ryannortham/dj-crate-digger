@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from crate_digger.corpus import CODE_FEATURES
+from crate_digger.app.progress import Progress
 from crate_digger.db import Database
-from crate_digger.decisions import Judge
-from crate_digger.learn import auc, fit_logistic
-from crate_digger.progress import Progress
-from crate_digger.ranking import Ranker, fit_feature
+from crate_digger.judging.judge import Judge
+from crate_digger.ranking.corpus import CODE_FEATURES
+from crate_digger.ranking.learn import auc, fit_logistic
+from crate_digger.ranking.scorer import Ranker, fit_feature
 
 CODE_SIGNALS = (*CODE_FEATURES, "producer_pref", "dj_pref")
 MODELS = {"code_only": CODE_SIGNALS, "code_plus_fit": (*CODE_SIGNALS, "fit")}

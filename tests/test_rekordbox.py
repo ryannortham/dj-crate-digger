@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from crate_digger.rekordbox import _content_to_track, parse_xml
+from crate_digger.integrations.rekordbox.library import _content_to_track, parse_xml
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rekordbox_demo.xml"
 

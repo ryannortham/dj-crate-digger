@@ -10,7 +10,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from crate_digger.normalise import set_preserved_duos
+from crate_digger.text.normalise import set_preserved_duos
 
 LOCAL = Path("./.local")
 

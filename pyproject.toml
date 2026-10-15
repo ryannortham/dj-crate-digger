@@ -30,7 +30,7 @@ dev = [
 ]
 
 [project.scripts]
-crate-digger = "crate_digger.cli:app"
+crate-digger = "crate_digger.interfaces.cli.commands:app"
 
 [build-system]
 requires = ["hatchling"]

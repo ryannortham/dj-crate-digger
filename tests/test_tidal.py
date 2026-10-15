@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 from conftest import add_set, track_id
 
-from crate_digger.config import TidalConfig
+from crate_digger.app.config import TidalConfig
 from crate_digger.db import Database
-from crate_digger.tidal import Tidal, version_credits_match
+from crate_digger.integrations.tidal.client import Tidal, version_credits_match
 
 
 class FakePlaylist:

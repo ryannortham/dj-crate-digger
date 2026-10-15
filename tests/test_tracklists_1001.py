@@ -3,9 +3,9 @@ from datetime import UTC, datetime, timedelta
 
 from bs4 import BeautifulSoup
 
-from crate_digger import tracklists_1001
-from crate_digger.config import Tracklists1001Config
-from crate_digger.tracklists_1001 import (
+from crate_digger.app.config import Tracklists1001Config
+from crate_digger.integrations.tracklists_1001 import extractor as tracklists_1001
+from crate_digger.integrations.tracklists_1001.extractor import (
     OneThousandOneTracklistsExtractor,
     TracklistsAbortedError,
     TracklistSearchResult,

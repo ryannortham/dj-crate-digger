@@ -7,12 +7,12 @@ from dataclasses import dataclass, field
 
 from crate_digger.db.people import PeopleRepository
 from crate_digger.db.tracks import TrackRepository
-from crate_digger.normalise import (
+from crate_digger.text.normalise import (
     is_unknown_track,
     safe_split_artists,
     selector_from_tracklist_title,
 )
-from crate_digger.timeutil import now
+from crate_digger.text.timeutil import now
 
 DJ_SPLIT_RE = re.compile(r"\s+(?:b2b|b3b|vs\.?|x)\s+|\s*&\s*|\s*,\s*", re.I)
 TRAILING_DATE_RE = re.compile(r"\s*\d{4}-\d{2}-\d{2}\s*$")

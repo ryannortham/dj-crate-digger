@@ -5,7 +5,7 @@ import sqlite3
 
 from pydantic import BaseModel, Field, model_validator
 
-from crate_digger.timeutil import now
+from crate_digger.text.timeutil import now
 
 NAME_RE = re.compile(r"^[a-z0-9_]{1,40}$")
 

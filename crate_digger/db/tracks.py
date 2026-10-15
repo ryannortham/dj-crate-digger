@@ -3,8 +3,8 @@ from __future__ import annotations
 import sqlite3
 
 from crate_digger.db.people import PeopleRepository
-from crate_digger.normalise import canonical_key, extract_title_credits, safe_split_artists
-from crate_digger.timeutil import now
+from crate_digger.text.normalise import canonical_key, extract_title_credits, safe_split_artists
+from crate_digger.text.timeutil import now
 
 METADATA = (
     "genre",

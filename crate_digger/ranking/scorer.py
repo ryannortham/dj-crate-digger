@@ -7,14 +7,15 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import date
 
-from crate_digger.cards import evidence_card, taste_card
-from crate_digger.corpus import CODE_FEATURES, Corpus
 from crate_digger.db import Database
 from crate_digger.db.settings import TasteSettings
 from crate_digger.db.traits import Trait
-from crate_digger.decisions import FIT, Judge, Question, intent_question, trait_question
-from crate_digger.learn import fit_logistic, sigmoid
-from crate_digger.timeutil import now
+from crate_digger.judging.judge import Judge
+from crate_digger.judging.questions import FIT, Question, intent_question, trait_question
+from crate_digger.ranking.cards import evidence_card, taste_card
+from crate_digger.ranking.corpus import CODE_FEATURES, Corpus
+from crate_digger.ranking.learn import fit_logistic, sigmoid
+from crate_digger.text.timeutil import now
 
 LEARNED = (*CODE_FEATURES, "fit")
 # Every learned signal starts neutral; fit starts trusted because it reads the owner's own card.

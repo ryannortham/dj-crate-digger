@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from conftest import FakeApi, add_set, enable, judge, own, review, track_id
 
-from crate_digger.cards import taste_card
-from crate_digger.corpus import Corpus
 from crate_digger.db import Database
-from crate_digger.decisions import FIT, trait_question
-from crate_digger.ranking import Ranker
+from crate_digger.judging.questions import FIT, trait_question
+from crate_digger.ranking.cards import taste_card
+from crate_digger.ranking.corpus import Corpus
+from crate_digger.ranking.scorer import Ranker
 
 
 def seed(db: Database) -> None:

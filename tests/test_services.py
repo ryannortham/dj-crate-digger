@@ -4,8 +4,8 @@ from pathlib import Path
 
 from conftest import add_set
 
-from crate_digger.config import AppConfig
-from crate_digger.services import Services
+from crate_digger.app.config import AppConfig
+from crate_digger.app.services import Services
 
 
 def services(tmp_path: Path, **config) -> Services:
