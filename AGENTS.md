@@ -168,7 +168,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - A score is the sum of its contributions, and `tracks show` must show every one. Reasons come
   from facts, never from model-written text.
 - A producer `block` always excludes. Judge errors and refusals give null features, never a
-  default score. A backend must keep its cache material stable, and a signal's `card_label` and
+  default score; a backend raises `JudgeUnavailable` (such as a rejected key) to stop further
+  requests in that operation. A backend must keep its cache material stable, and a signal's `card_label` and
   values must not change, or every candidate is re-judged.
 - Scraping is headless by default: a challenge page ends that source's search as `blocked` and
   starts its backoff (`backoff:<source>`); the other sources still run and the run ends

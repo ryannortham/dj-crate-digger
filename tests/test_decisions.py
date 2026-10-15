@@ -139,3 +139,17 @@ def test_judgements_cached_before_the_backend_split_stay_valid(db: Database) -> 
     assert offline.input_hash(intent_question("sunset set"), text) == (
         "6db7ba1ec5e221c52f18ebe6d3388b149ad9ac681fe9bc2007ed1fd5a82c43d8"
     )
+
+
+def test_a_rejected_key_stops_further_requests(db: Database) -> None:
+    api = FakeApi(status=401)
+    rejected = judge(db, api, workers=1)
+
+    answers = rejected.ask_many([(None, f"evidence {i}", [FIT]) for i in range(40)])
+
+    assert len(api.requests) == 1 and answers == [{"fit": None}] * 40
+    spend = rejected.spend()
+    assert spend["errors"] == 1 and "rejected the Decisions API key (401)" in spend["unavailable"]
+    assert "CRATE_DIGGER_TEST_KEY" in spend["unavailable"]
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM judgements").fetchone()[0] == 0

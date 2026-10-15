@@ -12,6 +12,10 @@ class JudgeError(RuntimeError):
     pass
 
 
+class JudgeUnavailable(JudgeError):
+    """Every request would fail, e.g. the key was rejected: stop asking for this operation."""
+
+
 class JudgeBackend(Plugin):
     """Answers questions with values from 0 to 1. One backend is active at a time."""
 

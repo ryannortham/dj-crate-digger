@@ -11,7 +11,7 @@ from typing import Any
 from crate_digger.app.progress import Progress
 from crate_digger.db import Database
 from crate_digger.db.judgements import MISSING
-from crate_digger.judging.backend import JudgeBackend, JudgeError
+from crate_digger.judging.backend import JudgeBackend, JudgeError, JudgeUnavailable
 from crate_digger.judging.questions import Question
 
 
@@ -21,6 +21,8 @@ class Judge:
 
     offline: answer from the cache only. persist: write new answers to the cache.
     progress: receives 'judging' events while ask_many runs.
+    Once the backend reports itself unavailable (such as a rejected key), later questions get
+    None without a request.
     """
 
     db: Database
@@ -32,6 +34,7 @@ class Judge:
     tokens: int = 0
     requests: int = 0
     errors: list[str] = field(default_factory=list)
+    unavailable: str | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def input_hash(self, question: Question, text: str) -> str:
@@ -53,10 +56,15 @@ class Judge:
                     values[question.name] = cached  # type: ignore[assignment]
         if not missing:
             return values
-        if self.offline:
+        if self.offline or self.unavailable:
             return values | {question.name: None for question in missing}
         try:
             answers, tokens = self.backend.ask(text, missing)
+        except JudgeUnavailable as error:
+            with self._lock:
+                self.errors.append(str(error))
+                self.unavailable = self.unavailable or str(error)
+            return values | {question.name: None for question in missing}
         except JudgeError as error:
             with self._lock:
                 self.errors.append(str(error))
@@ -113,4 +121,5 @@ class Judge:
             "usd": round(self.backend.cost(self.tokens), 4),
             "errors": len(self.errors),
             "first_error": self.errors[0] if self.errors else None,
+            "unavailable": self.unavailable,
         }

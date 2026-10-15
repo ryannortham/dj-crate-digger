@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 from pydantic import Field
 
-from crate_digger.judging.backend import JudgeBackend, JudgeError
+from crate_digger.judging.backend import JudgeBackend, JudgeError, JudgeUnavailable
 from crate_digger.judging.questions import Question
 from crate_digger.plugins import ConfigModel, SecretRef, secret
 
@@ -96,7 +96,7 @@ class OpenAIDecisions(JudgeBackend):
         """Return values by question name and the input tokens billed."""
         key = self.config.api_key.read()
         if not key:
-            raise JudgeError(f"No Decisions API key: set {self.config.api_key.sources()}")
+            raise JudgeUnavailable(f"No Decisions API key: set {self.config.api_key.sources()}")
         payload = {
             "model": self.config.model,
             "input": text,
@@ -118,6 +118,11 @@ class OpenAIDecisions(JudgeBackend):
                     ):
                         break
                     time.sleep(_retry_delay(response, attempt))
+                if response.status_code in (401, 403):
+                    raise JudgeUnavailable(
+                        f"OpenAI rejected the Decisions API key ({response.status_code}): "
+                        f"check {self.config.api_key.sources()}"
+                    )
                 response.raise_for_status()
                 body = response.json()
         except (httpx.HTTPError, ValueError) as error:

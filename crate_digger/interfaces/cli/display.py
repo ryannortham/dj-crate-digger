@@ -232,6 +232,11 @@ def queue_list(data: dict) -> str:
 
 
 def _spend(spend: dict) -> str:
+    if spend.get("unavailable"):
+        return (
+            f"Judge unavailable, so no score has fit: {spend['unavailable']}. "
+            f"Stopped after {spend['errors']} failed requests."
+        )
     text = f"Judge spend: {spend['requests']} requests, ${spend['usd']}"
     if spend["errors"]:
         text += f", {spend['errors']} errors (first: {spend['first_error']})"
