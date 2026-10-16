@@ -256,9 +256,12 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     ) -> dict[str, Any]:
         """Start a run fetching new tracklists from each enabled source (or only `source`):
         the people in its plan (or these artists), then the followed feeds that are due.
+        Automatic plans assess all eligible people in cached batches of up to 50 using stored
+        raw taste/person facts. DJ adjustments act once; blocks, cooldowns and exploration remain.
+        Missing/invalid answers or disabled/unavailable judging use the whole-source fallback.
 
-        dry_run returns each source's plan (whom it would search, in order, and why) and its
-        followed feeds, without a run.
+        dry_run returns each source's plan and current cache coverage, plus followed feeds,
+        without judging, provider calls, cache writes or a run. Explicit artists bypass selection.
         """
         if dry_run:
             return services.tracklists_fetch(artists, source, dry_run=True)

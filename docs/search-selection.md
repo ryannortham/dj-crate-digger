@@ -1,7 +1,7 @@
 # Judged search selection: comparison protocol
 
-The owner authorised implementation on 16 October 2026. Production shape and preference
-scale are awaiting the owner's decision after the comparison below. Track fit, the review-based
+The owner authorised implementation on 16 October 2026 and selected cost-effective batched
+per-person scores by saying “Proceed” after the recommendation. Track fit, the review-based
 learner, repetition policy, sources and extraction remain outside this change. Recommendation
 replay is separate. `docs/outcomes.md` owns the factual outcome definitions.
 
@@ -45,12 +45,32 @@ population-relative probability distribution. A single choice supports 2–255 u
 so it cannot cover the current 400-person pool; separately chunked probabilities must not be
 mixed. [Official API contract](https://developers.openai.com/api/reference/resources/decisions/methods/create).
 
-Recommendation pending owner selection: independent scores on the 0–4 rubric, with existing
+Selected design: independent scores on the 0–4 rubric, batched up to 50, with existing
 DJ adjustments once in those units (less −0.5, more +0.5, favourite +1). Missing, refused,
 invalid or unavailable assessments should cause the whole source batch to use the labelled
-existing deterministic fallback. No judged value is manufactured. Exact-input cache reuse
-should remain independent for each person; evidence changes invalidate that person's answer,
-and shared taste changes invalidate all affected answers.
+existing deterministic fallback. No judged value is manufactured. Exact-input caching includes the shared batch text and each person's question. A person/evidence
+change invalidates that batch's answers; shared taste changes invalidate all affected batches.
+Potential person IDs are grouped in sorted ranges of 50 before cooldown/block filtering, so a
+cooldown change affects its own batch rather than shifting every subsequent batch. Only eligible,
+non-blocked people appear in the request. New or removed potential people can reflow groups.
+
+### Batched-score benchmark
+
+The approved same 60 people were scored in two requests (50 and 10 questions), sharing evidence.
+Cost was **$0.0083**, 83,354 input tokens, 2.227 seconds, no errors; repeat used zero requests
+and 0.022 seconds. This is about 95% cheaper than individual requests for this sample. Five of
+the top ten overlapped with individual scoring; the largest normalised score difference was
+0.195. Batch context affects answers, so this does not prove equivalent or improved discovery
+quality. Results: `.local/search-selection-audit/batched-comparison.json` and its run record.
+Whole-pool cost must be measured rather than inferred from a per-question charge.
+
+Production uses the shared Judge in explicit fetch/sync only, reading cache coverage without
+requests in dry-run/API/People. Every eligible person must have a finite 0–1 answer before any
+judged normal order is used. Refusals stay null; errors can retry in a later operation. Disabled
+judging or any missing/invalid answer falls back for the whole source. A rejected backend stops
+further requests in the same run, including later sync phases, while source searches can use
+fallback. Source backoff and named-person requests skip fresh assessment. Existing track
+judgements and their cache material, review training, and repetition policy are unchanged.
 
 ## Bounded discovery comparison
 

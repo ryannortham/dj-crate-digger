@@ -527,7 +527,11 @@ class Services:
         progress: Progress | None = None,
     ) -> dict:
         sources = self.tracklist_sources(source, headed)
-        return fetch(self.db, self.config.fetch, sources, artists, progress, dry_run)
+        judge = self.judge(offline=dry_run, persist=not dry_run, progress=progress)
+        result = fetch(self.db, self.config.fetch, sources, artists, progress, dry_run, judge)
+        if not dry_run:
+            result["spend"] = judge.spend()
+        return result
 
     def tracklists_add(
         self,

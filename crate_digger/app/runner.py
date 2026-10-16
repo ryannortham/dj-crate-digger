@@ -13,6 +13,7 @@ from typing import Any
 from crate_digger.app.progress import LINES, Progress, describe
 from crate_digger.app.services import Services
 from crate_digger.db.outcomes import CURRENT_RUN
+from crate_digger.judging.judge import OPERATION_FAILURES
 
 
 def _failure_reasons(value):
@@ -170,10 +171,12 @@ class Runner:
         try:
             record("run_started", {})
             token = CURRENT_RUN.set(run_id)
+            judge_token = OPERATION_FAILURES.set({})
             try:
                 result = method(**params, progress=record)
             finally:
                 CURRENT_RUN.reset(token)
+                OPERATION_FAILURES.reset(judge_token)
             status = (
                 "blocked"
                 if result.get("status") == "blocked"

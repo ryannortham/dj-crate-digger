@@ -22,6 +22,13 @@ export function planReason(person) {
   if (person.collection) reasons.push("Their music is in your collection");
   return reasons.join(". ") + ".";
 }
+export function planCoverage(selection) {
+  if (!selection || !Number.isInteger(selection.population)) return "";
+  const coverage = `${selection.cache_coverage} of ${selection.population} people have current discovery assessments.`;
+  return selection.method === "judged"
+    ? `Search order uses those assessments. ${coverage}`
+    : `Using the existing search order. ${coverage}`;
+}
 export function addParams(url, text, title) {
   url = url.trim();
   text = text.trim();
@@ -395,6 +402,8 @@ export function createPeople({
       for (const [source, details] of sources) {
         const section = el("section", null, "panel");
         section.append(el("h3", details.label || source, "section-heading"));
+        const coverage = planCoverage(details.selection);
+        if (coverage) section.append(el("p", coverage, "muted"));
         if (details.blocked_until)
           section.append(
             el(

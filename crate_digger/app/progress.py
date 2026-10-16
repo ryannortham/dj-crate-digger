@@ -8,6 +8,7 @@ from typing import Any
 Progress = Callable[[str, dict[str, Any]], None]
 
 LINES = {
+    "search_targets_judging": "Assessing {count} search targets for {source} in {batches} batches.",
     "run_started": "Task started.",
     "run_finished": "Task finished: {status}.",
     "run_failed": "Task failed: {error}",

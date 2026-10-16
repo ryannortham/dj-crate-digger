@@ -230,3 +230,18 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - Tests register fake plugins with `monkeypatch.setitem(REGISTRY.plugins, (kind, name), cls)`
   (see `tests/test_collection.py`).
 - `skills/crate-digger/SKILL.md` is the Hermes skill; update it when MCP tools change.
+
+## Judged discovery selection
+
+- Automatic fetch/sync uses plugin-neutral cached person scores, in batches of at most 50.
+  Full potential population IDs define batch positions before block/cooldown filtering;
+  only eligible people enter evidence. Raw notes, collection/review/source facts and frozen
+  successful finds inform the judge; explicit preferences and heuristic scores stay outside.
+- `discovery/search_selection.py` uses the shared 0–4 rubric plus one existing DJ adjustment
+  for normal order, preserving exploration, blocks, source backoff/cooldowns and search limits.
+  Any unknown/invalid answer or disabled/unavailable judge causes whole-source deterministic
+  fallback. Never mix partially judged values with fallback scores or chunk-relative choices.
+- Dry-run/API plan/People paths are cache-only and read-only. Fresh assessments occur only
+  inside explicit fetch/sync, never during source backoff or named-person requests. Selected
+  plans, actual checks, logical finds and spend stay visible in runs. Track ranking, learner
+  labels and repetition policy are independent. See `docs/search-selection.md`.

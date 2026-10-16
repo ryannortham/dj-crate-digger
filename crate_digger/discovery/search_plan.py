@@ -55,24 +55,14 @@ def good_new_finds(
     return good
 
 
-def plan_searches(
+def search_candidates(
     conn: sqlite3.Connection,
     config: FetchConfig,
     settings: TasteSettings,
-    limit: int,
     source: str,
     at: datetime | None = None,
 ) -> list[dict]:
-    """Rank the people for one source to search by the good new finds their sets have yielded.
-
-    Yield, set counts and the average use only that source's sets, and cooldowns only its own
-    search target checks, so each source plans independently.
-
-    yield = (good new finds + prior × average per set) / (sets + prior), so thin evidence is
-    pulled towards the average. DJ preferences add a visible adjustment; blocked DJs and
-    people on cooldown are skipped. A share of slots goes to the least-known people, and
-    collection artists never searched start at the average, ordered by the collection score.
-    """
+    """The full potential population defines stable batches; eligibility remains source-specific."""
     at = at or datetime.now(UTC)
     recent = (at - timedelta(days=365)).date().isoformat()
     from crate_digger.ranking.corpus import Corpus
@@ -114,11 +104,12 @@ def plan_searches(
     }
 
     candidates = []
-    for person_id in (
+    population = sorted(
         set(collection)
         | set(sets_by_dj)
         | {p for p, pref in prefs.items() if pref in ("more", "favourite")}
-    ):
+    )
+    for index, person_id in enumerate(population):
         preference = prefs.get(person_id)
         check = checks.get(person_id)
         checked = parse(check["checked_at"]) if check else None
@@ -129,11 +120,12 @@ def plan_searches(
             continue
         sets = len(sets_by_dj.get(person_id, []))
         good = sum(good_by_set.get(s, 0) for s in sets_by_dj.get(person_id, []))
-        found_yield = (good + prior * average) / (sets + prior)
+        found_yield = (good + prior * average) / (sets + prior) if sets + prior else average
         adjustment = settings.search_target_dj_adjustments.get(preference or "", 0.0)
         candidates.append(
             {
                 "person_id": person_id,
+                "batch": index // 50,
                 "name": people[person_id],
                 "preference": preference,
                 "tracklists": sets,
@@ -145,7 +137,37 @@ def plan_searches(
             }
         )
 
-    ranked = sorted(candidates, key=lambda a: (-a["score"], -a["collection"], a["name"]))
+    return candidates
+
+
+def choose_searches(
+    candidates: list[dict],
+    settings: TasteSettings,
+    limit: int,
+    values: dict[int, float] | None = None,
+) -> list[dict]:
+    """Preserve exploration pools; judged values replace only the normal ordering formula."""
+    prior = settings.search_target_prior_sets
+    judged = values is not None
+    scored = (
+        [
+            a
+            | {
+                "judgement": values[a["person_id"]],
+                "score": round(4 * values[a["person_id"]] + a["adjustment"], 3),
+            }
+            for a in candidates
+        ]
+        if judged
+        else candidates
+    )
+    by_id = {a["person_id"]: a for a in scored}
+    ranked = sorted(
+        scored,
+        key=(lambda a: (-a["score"], a["name"], a["person_id"]))
+        if judged
+        else (lambda a: (-a["score"], -a["collection"], a["name"])),
+    )
     # Exploration alternates between collection artists never searched and DJs met in sets.
     unknown = [a for a in candidates if a["tracklists"] < prior]
     explore_pools = [
@@ -170,16 +192,18 @@ def plan_searches(
                 search_target = next((a for a in pool if a["person_id"] not in used), None)
                 if search_target:
                     explored += 1
-                    chosen.append(search_target | {"pool": "explore"})
+                    chosen.append(by_id[search_target["person_id"]] | {"pool": "explore"})
                     break
         if search_target is None:
             search_target = next(a for a in ranked if a["person_id"] not in used)
-            chosen.append(search_target | {"pool": "yield"})
+            chosen.append(search_target | {"pool": "judged" if judged else "yield"})
         used.add(search_target["person_id"])
     for search_target in chosen:
         search_target["reason"] = (
             "Explore a person with little evidence."
             if search_target["pool"] == "explore"
+            else "Chosen from your collection, source history and recorded reviews."
+            if judged
             else "Chosen by past good finds, with thin evidence pulled towards the source average."
         )
         if search_target["preference"]:
@@ -187,3 +211,15 @@ def plan_searches(
         if search_target["collection"]:
             search_target["reason"] += " Their music is in your collection."
     return chosen
+
+
+def plan_searches(
+    conn: sqlite3.Connection,
+    config: FetchConfig,
+    settings: TasteSettings,
+    limit: int,
+    source: str,
+    at: datetime | None = None,
+) -> list[dict]:
+    """Existing deterministic order, retained unchanged as the labelled fallback."""
+    return choose_searches(search_candidates(conn, config, settings, source, at), settings, limit)

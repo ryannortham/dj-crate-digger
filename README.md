@@ -387,3 +387,26 @@ HTTP `GET /api/outcomes/history` and MCP `outcomes_history` expose the same fact
 stage, regular/requested and top/exploration cohorts. Ninety-day adoption rates need mature,
 observed collection follow-up; absent reviews remain unknown. Existing AUC/learning stays
 review-based. [Metric definitions and study limits](docs/outcomes.md) describe the contract.
+
+## Choosing search targets
+
+Automatic `tracklists fetch` and `sync` assess every eligible source-specific search target
+through the configured judge, batching up to 50 independent score questions per request.
+The shared raw evidence includes owner notes, collection plays/ratings/addition dates, explicit
+reviews, source tracklists and frozen successful finds. Explicit producer/DJ preference values
+stay outside judge input. This evidence is sent to the configured judge only in explicit runs;
+unchanged exact batch inputs reuse cached answers. Stable batches are formed from the full
+potential person population before blocks/cooldowns, then only eligible people enter input.
+
+A 0–4 discovery rubric replaces the normal yield/collection ordering formula, with the existing
+DJ adjustment once (default less −0.5, more +0.5, favourite +1). Blocks, source cooldowns/backoff,
+exploration and productive-search limits remain enforced by code. Disabled/unavailable judging
+or any missing/invalid person answer uses the whole source's labelled deterministic fallback;
+partial probabilities are never mixed with formula scores. Null refusals remain unknown in cache.
+
+`tracklists fetch --dry-run`, API plan reads and People read current exact-input cache coverage
+without judging, provider calls or cache writes. They may show fallback until the next permitted
+explicit run fills current batches. Named `--artist` requests bypass model selection. Source
+backoff skips fresh judging too. Runs retain selected people separately from actual search checks,
+new logical tracklists/finds, top/exploration coverage and judge spend. Track ranking, explicit
+review authority and repetition policy are unchanged. [Comparison and metric details](docs/search-selection.md).

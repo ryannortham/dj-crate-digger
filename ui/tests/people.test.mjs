@@ -130,3 +130,11 @@ test("preference response after navigation does not reload the new view", async 
   await save;
   assert.equal(reads, 2);
 });
+
+
+test("search coverage explains fallback without numeric scores or internal fields", async () => {
+  const { planCoverage } = await import("../src/people.js");
+  assert.match(planCoverage({ method: "deterministic", population: 20, cache_coverage: 8 }), /existing search order.*8 of 20/);
+  assert.match(planCoverage({ method: "judged", population: 20, cache_coverage: 20 }), /uses those assessments.*20 of 20/);
+  assert.equal(planCoverage(null), "");
+});

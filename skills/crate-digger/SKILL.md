@@ -135,3 +135,19 @@ Delivery does not prove that Hermes recommended every item to the owner. Reads t
 reviewed/unknown denominators. Adoption rates use a mature 90-day window with collection
 follow-up; null means insufficient observation, not failure. Review-based AUC and learned
 weights remain authoritative. Ranking, exploration and repetition policy are unchanged.
+
+## Judged search targets
+
+Automatic `tracklists_fetch`/`sync` sends raw owner taste and person evidence to the configured
+judge in batches of up to 50 independent person-score questions. Normal selection uses a 0–4
+rubric and one DJ adjustment. Explicit preference values stay out of evidence; producer and DJ
+roles remain independent. Code preserves blocks, cooldowns, exploration and source backoff.
+
+`tracklists_fetch(dry_run=true)` reads exact-current-input cached plans and coverage only;
+it never judges, contacts providers or writes answers. Missing/invalid coverage, disabled
+judging or backend unavailability causes the whole source's labelled existing-order fallback.
+Never describe partial results as a fully judged plan. Named artists bypass model selection;
+source backoff skips fresh assessment. Run results expose selected people separately from
+actually searched people, logical tracklists/new finds, exploration coverage and spend.
+Track ranking and explicit-review learning remain unchanged. Factual successful-find history
+is evidence, not a purchase-derived label. A few fetches do not prove better discovery.

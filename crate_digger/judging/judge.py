@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -13,6 +14,8 @@ from crate_digger.db import Database
 from crate_digger.db.judgements import MISSING
 from crate_digger.judging.backend import JudgeBackend, JudgeError, JudgeUnavailable
 from crate_digger.judging.questions import ChoiceQuestion, Question
+
+OPERATION_FAILURES: ContextVar[dict[str, str] | None] = ContextVar("judge_failures", default=None)
 
 
 @dataclass
@@ -35,6 +38,9 @@ class Judge:
     requests: int = 0
     errors: list[str] = field(default_factory=list)
     unavailable: str | None = None
+    operation_failures: dict[str, str] | None = field(
+        default_factory=OPERATION_FAILURES.get, repr=False
+    )
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def input_hash(self, question: Question | ChoiceQuestion, text: str) -> str:
@@ -56,6 +62,9 @@ class Judge:
                     values[question.name] = cached  # type: ignore[assignment]
         if not missing:
             return values
+        self.unavailable = self.unavailable or (self.operation_failures or {}).get(
+            self.backend.name
+        )
         if self.offline or self.unavailable:
             return values | {question.name: None for question in missing}
         try:
@@ -64,6 +73,8 @@ class Judge:
             with self._lock:
                 self.errors.append(str(error))
                 self.unavailable = self.unavailable or str(error)
+                if self.operation_failures is not None:
+                    self.operation_failures[self.backend.name] = self.unavailable
             return values | {question.name: None for question in missing}
         except JudgeError as error:
             with self._lock:
@@ -99,6 +110,9 @@ class Judge:
             cached = {key: self.db.judgements.get(conn, h) for key, h in hashes.items()}
         if all(v is not MISSING for v in cached.values()):
             return cached
+        self.unavailable = self.unavailable or (self.operation_failures or {}).get(
+            self.backend.name
+        )
         if self.offline or self.unavailable:
             return missing
         try:
@@ -106,6 +120,8 @@ class Judge:
         except JudgeUnavailable as error:
             self.errors.append(str(error))
             self.unavailable = self.unavailable or str(error)
+            if self.operation_failures is not None:
+                self.operation_failures[self.backend.name] = self.unavailable
             return missing
         except JudgeError as error:
             self.errors.append(str(error))

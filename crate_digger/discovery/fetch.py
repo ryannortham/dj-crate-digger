@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from crate_digger.app.progress import Progress
 from crate_digger.db import Database
-from crate_digger.discovery.search_plan import plan_searches
+from crate_digger.discovery.search_selection import plan as select_searches
 from crate_digger.discovery.source import FetchConfig, SourceBlocked, TracklistSource
 from crate_digger.text.timeutil import parse
 
@@ -18,6 +18,7 @@ def fetch(
     artists: list[str] | None = None,
     progress: Progress | None = None,
     dry_run: bool = False,
+    judge=None,
 ) -> dict:
     """Run each source in turn; one blocked source does not stop the others.
 
@@ -25,7 +26,7 @@ def fetch(
     search, in order, and why) without searching.
     """
     results = {
-        source.name: fetch_source(db, config, source, artists, progress, dry_run)
+        source.name: fetch_source(db, config, source, artists, progress, dry_run, judge)
         for source in sources
     }
     if dry_run:
@@ -53,6 +54,7 @@ def fetch_source(
     artists: list[str] | None = None,
     progress: Progress | None = None,
     dry_run: bool = False,
+    judge=None,
 ) -> dict:
     """Search people for one source (if it can), then read its followed feeds that are due.
 
@@ -63,7 +65,9 @@ def fetch_source(
     searches_people = "people" in source.capabilities
     reads_feeds = "feeds" in source.capabilities and not artists
     now = datetime.now(UTC)
-    with db.read() if dry_run else db.connect() as conn:
+    selection = {"method": "requested", "fallback_reason": None}
+    before_tracks = set()
+    with db.read() as conn:
         until = parse(db.settings.get(conn, backoff_key))
         backing_off = bool(until and until > now)
         plan: list[dict] = []
@@ -74,7 +78,22 @@ def fetch_source(
             ]
         elif searches_people:
             settings = db.settings.taste(conn)
-            plan = plan_searches(conn, config, settings, stop_after * 3, source.name)
+            selected = select_searches(
+                db,
+                conn,
+                config,
+                settings,
+                stop_after * 3,
+                source.name,
+                judge,
+                refresh=not dry_run and not backing_off,
+                at=now,
+            )
+            plan, selection = selected["plan"], selected["selection"]
+        from crate_digger.ranking.corpus import Corpus
+
+        before_corpus = Corpus(conn, db.settings.taste(conn))
+        before_tracks = set(before_corpus.identity.groups)
         known = db.tracklists.known_urls(conn, source.name)
         followed = db.feeds.followed(conn, source.name) if reads_feeds else []
     due = [feed for feed in followed if _due(feed, config, now)]
@@ -84,6 +103,7 @@ def fetch_source(
             "blocked_until": until.isoformat() if backing_off and until else None,
             "stop_after": stop_after,
             "plan": plan,
+            "selection": selection,
             "feeds": [
                 {
                     "feed": f["feed"],
@@ -98,12 +118,21 @@ def fetch_source(
         reason = f"backing off until {until.isoformat()}"
         if progress:
             progress("source_backoff", label | {"until": until.isoformat()})
-        return label | {"status": "blocked", "reason": reason}
+        return label | {"status": "blocked", "reason": reason, "plan": plan, "selection": selection}
 
     stored = {"tracklists": 0, "tracks": 0, "unidentified_tracks": 0}
+    stored_ids = []
+    observed_signals = {}
 
     def save(conn, tracklist) -> int:
         tracklist_id = db.tracklists.save(conn, tracklist)
+        stored_ids.append(tracklist_id)
+        for entry in tracklist.entries:
+            for name, value in entry.signals.items():
+                if value is not None:
+                    observed_signals.setdefault(name, set()).add(
+                        (entry.track.artist, entry.track.title)
+                    )
         kept = len(db.tracklists.tracks_in(conn, tracklist_id))
         stored["tracklists"] += 1
         stored["tracks"] += kept
@@ -168,11 +197,42 @@ def fetch_source(
 
     if not names and not followed:
         reason = reason or "no people to search and no followed feeds"
+    with db.read() as conn:
+        corpus = Corpus(conn, db.settings.taste(conn))
+        found = {
+            corpus.identity.representative[t]
+            for sid in stored_ids
+            for t in corpus.list_tracks.get(sid, [])
+        }
+        eligible = set(corpus.candidates())
+        eligible = {t for t in eligible if not corpus.producer(t)[0]}
+        found &= eligible
+        new = found - before_tracks
+        selected_by_name = {p["name"]: p for p in plan}
+        actual = [selected_by_name.get(str(c.get("artist")), {}) for c in checks]
+        measurement = {
+            "reported_signals": {name: len(tracks) for name, tracks in observed_signals.items()},
+            "selected_people": len(plan),
+            "actually_searched": len(checks),
+            "searched_top": sum(p.get("pool") in ("yield", "judged") for p in actual),
+            "searched_exploration": sum(p.get("pool") == "explore" for p in actual),
+            "tracklist_ids": sorted(set(stored_ids)),
+            "logical_tracklists": len(
+                {corpus.source_identity.representative[s] for s in stored_ids}
+            ),
+            "distinct_eligible_find_ids": sorted(found),
+            "new_eligible_find_ids": sorted(new),
+            "new_finds_per_searched_person": round(len(new) / len(checks), 3) if checks else None,
+            "unknown_outcomes": len(found - set(corpus.review_labels)),
+        }
     return (
         label
         | stored
         | {
             "status": "blocked" if blocked else "done",
+            "plan": plan,
+            "selection": selection,
+            "measurement": measurement,
             "searched": checks,
             "feeds": feeds,
             "reason": reason,

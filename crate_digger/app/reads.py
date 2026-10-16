@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
-from crate_digger.discovery.search_plan import plan_searches
+from crate_digger.discovery.search_selection import plan as select_searches
 from crate_digger.ranking.corpus import Corpus
 
 if TYPE_CHECKING:
@@ -46,13 +46,15 @@ class LibraryReads:
                     if "people" in source.capabilities:
                         self.planned.update(
                             row["person_id"]
-                            for row in plan_searches(
+                            for row in select_searches(
+                                services.db,
                                 conn,
                                 services.config.fetch,
                                 settings,
                                 services.config.fetch.max_search_targets * 3,
                                 source.name,
-                            )
+                                services.judge(offline=True, persist=False),
+                            )["plan"]
                         )
         self.person_tracks: dict[str, dict[int, set[int]]] = {
             "producer": defaultdict(set),

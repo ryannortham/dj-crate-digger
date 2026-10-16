@@ -127,6 +127,14 @@ def _fetch_plan(data: dict) -> str:
     ]
     if not data["plan"] and not feeds:
         return f"{data['label']}: no people to search and no followed feeds."
+    selection = data.get("selection", {})
+    if "population" in selection:
+        lines.append(
+            f"Selection: {selection['method']}; current cache "
+            f"{selection['cache_coverage']}/{selection['population']}."
+        )
+        if selection.get("fallback_reason"):
+            lines.append(selection["fallback_reason"])
     if data["blocked_until"]:
         lines.append(f"Backing off until {data['blocked_until']}: a fetch now ends blocked.")
     lines.append(
