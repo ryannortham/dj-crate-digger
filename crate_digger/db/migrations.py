@@ -217,4 +217,35 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (source, feed)
     );
     """,
+    # 8: immutable recommendation crates and append-only verdict events
+    """
+    CREATE TABLE crates (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('regular', 'requested')),
+        request TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE crate_tracks (
+        crate_id INTEGER NOT NULL REFERENCES crates(id),
+        position INTEGER NOT NULL,
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        snapshot TEXT NOT NULL,
+        queue_slot TEXT CHECK (queue_slot IN ('top', 'exploration')),
+        PRIMARY KEY (crate_id, position),
+        UNIQUE (crate_id, track_id)
+    );
+    CREATE TABLE review_history (
+        id INTEGER PRIMARY KEY,
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        verdict TEXT NOT NULL CHECK (verdict IN ('up', 'down', 'dismiss', 'clear')),
+        reviewed_at TEXT NOT NULL,
+        queue_slot TEXT CHECK (queue_slot IN ('top', 'exploration')),
+        crate_id INTEGER REFERENCES crates(id)
+    );
+    CREATE INDEX review_history_track ON review_history(track_id, id);
+    CREATE INDEX review_history_time ON review_history(reviewed_at, id);
+    INSERT INTO review_history (track_id, verdict, reviewed_at, queue_slot)
+    SELECT track_id, verdict, reviewed_at, queue_slot FROM reviews ORDER BY reviewed_at, track_id;
+    """,
 ]

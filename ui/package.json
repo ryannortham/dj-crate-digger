@@ -1,0 +1,15 @@
+{
+  "name": "crate-digger-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts.mjs build",
+    "test": "node --test tests/*.test.mjs",
+    "lint": "node scripts.mjs lint",
+    "format": "node scripts.mjs format",
+    "dev": "node scripts.mjs build"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

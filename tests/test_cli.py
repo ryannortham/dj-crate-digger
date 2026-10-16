@@ -24,7 +24,7 @@ def leaf_commands(command, path: tuple[str, ...] = ()) -> list:
 def test_every_command_has_help_and_json() -> None:
     commands = leaf_commands(typer.main.get_command(app))
 
-    assert len(commands) == 29
+    assert len(commands) == 36
     for path, command in commands:
         for part in ("**Reads**", "**Writes**", "**Prints**"):
             assert part in (command.help or ""), f"{path} help lacks {part}"
@@ -71,3 +71,37 @@ def test_judge_errors_show_even_when_no_request_succeeded() -> None:
     text = display.queue_list(data | {"notes": [], "spend": spend})
 
     assert "3 errors (first: 401)" in text
+
+
+def test_crates_and_history_cli_json_and_summaries() -> None:
+    added = runner.invoke(
+        app, ["tracklists", "add", "--file", "-", "--title", "DJ @ Home"], "A - B\n"
+    )
+    assert added.exit_code == 0
+    made = runner.invoke(
+        app, ["crates", "create", "--selector", "DJ", "--name", "Home finds", "--json"]
+    )
+    assert made.exit_code == 0, made.output
+    crate = json.loads(made.stdout)["result"]
+    assert crate["url"] == f"http://localhost:8000/crates/{crate['id']}"
+    listed = runner.invoke(app, ["crates", "list", "--json"])
+    assert json.loads(listed.stdout)["total"] == 1
+    shown = runner.invoke(app, ["crates", "show", str(crate["id"])])
+    assert shown.exit_code == 0 and "Home finds" in shown.stdout and crate["url"] in shown.stdout
+    reviewed = runner.invoke(
+        app,
+        [
+            "tracks",
+            "review",
+            str(crate["items"][0]["track_id"]),
+            "up",
+            "--crate-id",
+            str(crate["id"]),
+            "--json",
+        ],
+    )
+    assert reviewed.exit_code == 0, reviewed.output
+    history = runner.invoke(app, ["tracks", "history", "--verdict", "up", "--json"])
+    assert json.loads(history.stdout)["items"][0]["crate_id"] == crate["id"]
+    removed = runner.invoke(app, ["queue", "list", "--intent", "deeper"])
+    assert removed.exit_code == 2

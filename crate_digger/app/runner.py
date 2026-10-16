@@ -28,6 +28,7 @@ class Runner:
         "collection-sync",
         "tracklists-fetch",
         "tracklists-add",
+        "crates-create",
         "model-train",
         "model-eval",
         "links-match",

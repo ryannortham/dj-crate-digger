@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -10,6 +11,7 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from crate_digger.app.runner import BusyError, Runner
@@ -22,6 +24,7 @@ PUBLIC_PATHS = {"/", "/health"}
 
 class ReviewBody(BaseModel):
     verdict: Literal["up", "down", "dismiss", "clear"]
+    crate_id: int | None = None
 
 
 class PrefBody(BaseModel):
@@ -68,7 +71,12 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def require_token(request: Request, call_next: Any) -> Any:
-        if request.url.path not in PUBLIC_PATHS:
+        public = (
+            request.url.path in PUBLIC_PATHS
+            or request.url.path.startswith("/assets/")
+            or re.fullmatch(r"/crates/\d+", request.url.path)
+        )
+        if not public:
             supplied = request.headers.get("authorization", "")
             if not secrets.compare_digest(supplied.encode(), f"Bearer {token}".encode()):
                 return JSONResponse({"detail": "unauthorised"}, status_code=401)
@@ -90,6 +98,12 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     def page() -> FileResponse:
         return FileResponse(STATIC / "index.html")
 
+    @app.get("/crates/{crate_id:int}", include_in_schema=False)
+    def crate_page(crate_id: int) -> FileResponse:
+        return FileResponse(STATIC / "index.html")
+
+    app.mount("/assets", StaticFiles(directory=STATIC / "assets", check_dir=False), name="assets")
+
     @app.get("/health")
     def health() -> dict:
         with services.db.connect() as conn:
@@ -105,8 +119,52 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         return services.integrations_list()
 
     @app.get("/api/queue")
-    def queue_list(limit: int | None = None, intent: str | None = None) -> dict:
-        return services.queue_list(limit, intent)
+    def queue_list(request: Request, limit: int | None = None) -> dict:
+        if "intent" in request.query_params:
+            raise ValueError("Create a saved request with the crates-create run via /api/runs")
+        return services.queue_list(limit)
+
+    @app.get("/api/tracks/reviewed")
+    def tracks_reviewed(verdict: str | None = None, limit: int = 50, offset: int = 0) -> dict:
+        return services.tracks_reviewed(verdict, limit, offset)
+
+    @app.get("/api/tracks/history")
+    def tracks_history(
+        track_id: int | None = None,
+        month: str | None = None,
+        verdict: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        return services.tracks_history(track_id, month, verdict, limit, offset)
+
+    @app.get("/api/crates")
+    def crates_list(kind: str | None = None, limit: int = 50, offset: int = 0) -> dict:
+        return services.crates_list(kind, limit, offset)
+
+    @app.get("/api/crates/{crate_id}")
+    def crates_show(crate_id: int) -> dict:
+        return services.crates_show(crate_id)
+
+    @app.get("/api/people")
+    def people_list(
+        role: str | None = None,
+        preference: str | None = None,
+        search: str = "",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        return services.people_list(role, preference, search, limit, offset)
+
+    @app.get("/api/people/{person_id}")
+    def people_show(person_id: int, role: str, limit: int = 50, offset: int = 0) -> dict:
+        return services.people_show(person_id, role, limit, offset)
+
+    @app.get("/api/tracklists/fetch")
+    def tracklists_fetch(dry_run: bool = True, source: str | None = None) -> dict:
+        if not dry_run:
+            raise ValueError("Start tracklists-fetch through /api/runs to fetch tracklists")
+        return services.tracklists_fetch(source=source, dry_run=True)
 
     @app.get("/api/tracks/{track_id}")
     def tracks_show(track_id: int) -> dict:
@@ -114,7 +172,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
 
     @app.post("/api/tracks/{track_id}/review")
     def tracks_review(track_id: int, body: ReviewBody) -> dict:
-        return services.tracks_review(track_id, body.verdict)
+        return services.tracks_review(track_id, body.verdict, body.crate_id)
 
     @app.get("/api/tracklists")
     def tracklists_list(limit: int = 20) -> list[dict]:

@@ -9,7 +9,7 @@ each needs.
 ## Setup
 
 ```sh
-make init                            # Python packages and Playwright's Chromium
+make init                            # Python packages, Chromium and the web app (Node 24+)
 cp config.example.yaml config.yaml   # edit paths; omit keys to use Mac defaults
 # The judge's OpenAI Decisions backend (switches fit on): an OpenAI platform key, in a file
 mkdir -p .local/secrets && pbpaste > .local/secrets/openai_api_key && chmod 600 .local/secrets/openai_api_key
@@ -43,9 +43,15 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `tracklists list [--limit N]` | Stored tracklists with their kind, newest first |
 | `feeds list [--source NAME] [--available]` | Feeds you follow, and with `--available` those the sources offer |
 | `feeds follow\|unfollow SOURCE FEED` | Follow a chart or playlist so `tracklists fetch` reads it |
-| `queue list [--limit N] [--intent TEXT]` | Ranked queue with exploration picks |
+| `queue list [--limit N]` | Ranked queue with exploration picks |
 | `tracks show ID` | Every score contribution and the facts behind it |
-| `tracks review ID up\|down\|dismiss\|clear` | Record a review and retrain |
+| `tracks reviewed [--verdict up\|down\|dismiss] [--limit N] [--offset N]` | Current reviewed tracks, newest first |
+| `people list [--role producer\|dj] [--preference LEVEL] [--search TEXT] [--limit N] [--offset N]` | People ordered by evidence, with separate producer and DJ preferences |
+| `people show ID --role producer\|dj [--limit N] [--offset N]` | A person's recent tracklists and reviewed tracks |
+| `tracks review ID up\|down\|dismiss\|clear [--crate-id ID]` | Record a verdict change and retrain |
+| `tracks history [--track-id ID] [--month YYYY-MM] [--verdict up\|down\|dismiss\|clear]` | Review changes with the current verdict alongside |
+| `crates create [--name TEXT] [--intent TEXT] [--selector NAME] [--event TEXT] [--genre TEXT] [--limit N]` | Save a ranked request using stored tracklists; at least one request filter is required |
+| `crates list [--kind regular\|requested]` / `crates show ID` | Saved selections in their original order, with current verdicts |
 | `prefs list\|set\|remove` | Producer and DJ preferences |
 | `traits list\|set\|remove` | Your yes/no questions about tracks |
 | `settings list\|set` | Taste settings |
@@ -63,7 +69,7 @@ source served a challenge page and is backing off) or a usage error. Commands ne
 `--headed` waiting for you to solve a challenge.
 
 Long tasks (`sync`, `collection sync`, `tracklists fetch`, `tracklists add`, `model train|eval`,
-`links match`, `playlist sync` and `integrations login`) are recorded as runs. One name covers
+`links match`, `playlist sync`, `crates create` and `integrations login`) are recorded as runs. One name covers
 every layer: `tracklists fetch` is service method `tracklists_fetch`, run kind `tracklists-fetch`
 and MCP tool `tracklists_fetch`.
 
@@ -81,7 +87,7 @@ A track's score is the sum of contributions:
 - **DJ preferences**: `less`, `more` and `favourite` adjust when that DJ played the track; a
   blocked DJ's sets are ignored as evidence
 - **traits**: your yes/no questions with weights from −1 to 1 and optional thresholds
-- **intent**: a one-off request on `queue list --intent`, never saved
+- **intent**: a request on `crates create --intent`, saved with its ranked selection
 - **freshness**: a boost that halves every `freshness_half_life_days` since the latest set that
   played the track
 
@@ -176,8 +182,10 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 
 `crate-digger serve` exposes, on one port:
 
-- `/` – review page. Open the link `serve` prints once; it carries the token, which then stays
-  in the browser. **Sync** starts a sync run and shows its progress and result.
+- `/` – Library web app. Open the link `serve` prints once; it carries the token, which then stays
+  in the browser. Review the current queue or revisit reviewed tracks, inspect where tracks were
+  played, and use Like, Skip, Dislike and Undo. **Ask** saves a requested crate;
+  **Sync** starts a sync run and shows its progress and result. The theme is remembered per device.
 - `/health` – unauthenticated health check
 - `/api/...` – `status`, `integrations`, `queue`, `tracks/{id}` (and `/review`), `tracklists`,
   `feeds`, `prefs`, `traits`, `settings`, and `runs`: `POST /api/runs {"kind":
@@ -185,8 +193,44 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
   `GET /api/runs/{id}` reports it with live progress events
 - `/mcp` – MCP over streamable HTTP for Hermes; see [skills/crate-digger/SKILL.md](skills/crate-digger/SKILL.md)
 
-Everything except `/` and `/health` needs `Authorization: Bearer <token>`. Runs go one at a time,
+Everything except `/`, `/crates/{id}`, `/assets/` and `/health` needs `Authorization: Bearer <token>`. Runs go one at a time,
 with statuses `running`, `done`, `blocked` and `failed`; `--headed` is CLI-only.
+
+Read endpoints also include `/api/tracks/reviewed` (`verdict`, `limit`, `offset`), `/api/people`
+(`role`, `preference`, `search`, `limit`, `offset`) and `/api/people/{id}` (`role`, `limit`,
+`offset`). Track detail includes each stored appearance and whether it counted towards ranking;
+queue facts include the last-seen date. `GET /api/tracklists/fetch?dry_run=true` reads the search
+plan without starting a run or opening a browser. These new reads do not request judgements.
+
+The web source is in `ui/`, using JavaScript modules and native HTML controls with no package
+dependencies. Node 24 or later builds the app with `make web`; `make serve` rebuilds before
+starting the server. Generated assets are included in the Python package, so `crate-digger serve`
+also works without Node. After editing the frontend, run `make format`, `make lint` and `make test`.
+The container builds the frontend in a separate Node stage.
+
+Tidal-linked tracks offer an external listening link. Embedded playback still needs verification
+with a signed-in Tidal account; no alternate player is assumed. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
+will be searched next. Dig a selector or add a tracklist from People. Tuning saves each control
+individually and preserves custom values; detailed adjustment tables remain available on the CLI.
+Activity shows runs and connection setup hints, starts collection/link updates and account login,
+and asks before changing a review playlist. The old settings page has been retired.
+Crates keep their original track IDs and order while showing today's verdicts. Each successful,
+non-empty sync saves one regular crate. A failed, blocked, partial or empty sync saves none, and opening
+the queue does not save a crate. Requested crates combine an optional mood with exact DJ and set
+genre filters and a partial event or tracklist-title match. Filters use stored tracklists and
+work together; they do not fetch new sets. Requests exclude owned, reviewed and blocked tracks,
+rank without exploration picks, and save at most 500 tracks (the queue size by default). An
+intent needs a working judge; failed or empty requests save nothing.
+
+Looking back keeps every verdict change, including clears, and compares the last matching
+review per track with its current verdict. Existing reviews become one historical event on
+migration. The current verdict still controls learning and queue eligibility.
+
+Set `api.base_url` to the address used by your devices so CLI and Hermes crate links point to
+the right app. Links contain no token. A new device must first open its enrolment link or enter
+the API token; the app then returns to the saved crate. `GET /api/crates`,
+`GET /api/crates/{id}` and `GET /api/tracks/history` read saved data. Create requests through
+`POST /api/runs` with kind `crates-create`; direct queue reads no longer accept an intent.
 
 ## Container
 

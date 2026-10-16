@@ -14,9 +14,21 @@ class ReviewRepository:
         track_id: int,
         verdict: str,
         queue_slot: str | None = None,
+        crate_id: int | None = None,
     ) -> None:
         if verdict not in VERDICTS:
             raise ValueError(f"verdict must be one of {VERDICTS}")
+        previous = conn.execute(
+            "SELECT queue_slot FROM reviews WHERE track_id = ?", (track_id,)
+        ).fetchone()
+        if previous is not None:
+            queue_slot = previous["queue_slot"]
+        stamp = now()
+        conn.execute(
+            "INSERT INTO review_history (track_id, verdict, reviewed_at, queue_slot, crate_id) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (track_id, verdict, stamp, queue_slot, crate_id),
+        )
         conn.execute(
             """
             INSERT INTO reviews (track_id, verdict, reviewed_at, queue_slot)
@@ -25,10 +37,26 @@ class ReviewRepository:
             SET verdict = excluded.verdict, reviewed_at = excluded.reviewed_at,
                 queue_slot = excluded.queue_slot
             """,
-            (track_id, verdict, now(), queue_slot),
+            (track_id, verdict, stamp, queue_slot),
         )
 
-    def clear(self, conn: sqlite3.Connection, track_id: int) -> bool:
+    def clear(
+        self,
+        conn: sqlite3.Connection,
+        track_id: int,
+        queue_slot: str | None = None,
+        crate_id: int | None = None,
+    ) -> bool:
+        previous = conn.execute(
+            "SELECT queue_slot FROM reviews WHERE track_id = ?", (track_id,)
+        ).fetchone()
+        if previous is not None:
+            queue_slot = previous["queue_slot"]
+        conn.execute(
+            "INSERT INTO review_history (track_id, verdict, reviewed_at, queue_slot, crate_id) "
+            "VALUES (?, 'clear', ?, ?, ?)",
+            (track_id, now(), queue_slot, crate_id),
+        )
         return conn.execute("DELETE FROM reviews WHERE track_id = ?", (track_id,)).rowcount > 0
 
     def counts(self, conn: sqlite3.Connection) -> dict[str, int]:

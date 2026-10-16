@@ -68,7 +68,10 @@ def fetch_source(
         backing_off = bool(until and until > now)
         plan: list[dict] = []
         if artists and searches_people:
-            plan = [{"name": name, "pool": "requested"} for name in artists]
+            plan = [
+                {"name": name, "pool": "requested", "reason": "Requested by name."}
+                for name in artists
+            ]
         elif searches_people:
             settings = db.settings.taste(conn)
             plan = plan_searches(conn, config, settings, stop_after * 3, source.name)

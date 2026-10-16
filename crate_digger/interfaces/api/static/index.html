@@ -1,262 +1,115 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crate Digger</title>
-<style>
-  :root { color-scheme: light dark; --muted: #888; --line: #8884; --accent: #7c6cf0; }
-  body { font: 15px/1.45 system-ui, sans-serif; max-width: 920px; margin: 0 auto; padding: 1rem; }
-  header { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
-  h1 { font-size: 1.3rem; margin: 0 auto 0 0; }
-  nav button.active { border-color: var(--accent); }
-  button, input, textarea, select { font: inherit; padding: .3rem .6rem; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; }
-  button { cursor: pointer; }
-  li { list-style: none; border-bottom: 1px solid var(--line); padding: .6rem 0; }
-  ul { padding: 0; }
-  .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-  .grow { flex: 1; min-width: 14rem; }
-  .muted { color: var(--muted); font-size: .9em; }
-  .tag { font-size: .75em; border: 1px solid var(--accent); border-radius: 4px; padding: 0 .3rem; }
-  table { border-collapse: collapse; margin-top: .4rem; }
-  td { padding: 0 .8rem 0 0; }
-  textarea { width: 100%; min-height: 6rem; box-sizing: border-box; }
-  section[hidden] { display: none; }
-  pre { white-space: pre-wrap; font-size: .85em; border-left: 2px solid var(--accent); padding-left: .6rem; }
-  #error { color: #d55; }
-</style>
-</head>
-<body>
-<header>
-  <h1>Crate Digger</h1>
-  <nav class="row">
-    <button data-tab="queue" class="active">Queue</button>
-    <button data-tab="settings">Settings</button>
-  </nav>
-  <input id="token" type="password" placeholder="API token" autocomplete="off">
-</header>
-<p id="error"></p>
-
-<section id="queue">
-  <div class="row">
-    <input id="intent" class="grow" placeholder="Optional one-off intent, e.g. sunset set, deeper">
-    <button id="refresh">Refresh</button>
-    <button id="sync" title="Collection sync, then tracklists fetch">Sync</button>
-  </div>
-  <pre id="run-log" hidden></pre>
-  <p id="summary" class="muted"></p>
-  <ul id="items"></ul>
-</section>
-
-<section id="settings" hidden>
-  <h2>Notes</h2>
-  <textarea id="notes"></textarea>
-  <button id="save-notes">Save notes</button>
-
-  <h2>Preferences</h2>
-  <form id="pref-form" class="row">
-    <input name="name" placeholder="Name" required>
-    <select name="role"><option>producer</option><option>dj</option></select>
-    <select name="preference"><option>block</option><option>less</option><option>more</option><option>favourite</option></select>
-    <button>Save</button>
-  </form>
-  <ul id="prefs"></ul>
-
-  <h2>Traits</h2>
-  <form id="trait-form" class="row">
-    <input name="name" placeholder="name" pattern="[a-z0-9_]{1,40}" required>
-    <input name="question" class="grow" placeholder="Yes/no question about a track" required>
-    <input name="weight" type="number" min="-1" max="1" step="0.1" value="0" title="Weight -1 to 1">
-    <input name="exclude_above" type="number" min="0" max="1" step="0.05" placeholder="exclude >" title="Exclude above">
-    <input name="require_above" type="number" min="0" max="1" step="0.05" placeholder="require >" title="Require above">
-    <button>Save</button>
-  </form>
-  <ul id="traits"></ul>
-</section>
-
-<script>
-const $ = (selector) => document.querySelector(selector);
-const tokenInput = $("#token");
-// `serve` prints a link carrying the token in the fragment, which never reaches the server.
-const linked = new URLSearchParams(location.hash.slice(1)).get("token");
-if (linked) {
-  localStorage.setItem("crate-digger-token", linked);
-  history.replaceState(null, "", location.pathname);
-}
-tokenInput.value = localStorage.getItem("crate-digger-token") || "";
-tokenInput.addEventListener("change", () => {
-  localStorage.setItem("crate-digger-token", tokenInput.value);
-  loadQueue();
-});
-
-async function api(path, options = {}) {
-  $("#error").textContent = "";
-  const response = await fetch(path, {
-    ...options,
-    headers: { "Authorization": `Bearer ${tokenInput.value}`, "Content-Type": "application/json" },
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    $("#error").textContent = body.detail ? JSON.stringify(body.detail) : response.statusText;
-    throw new Error(response.statusText);
-  }
-  return body;
-}
-
-function el(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-
-function button(label, onClick) {
-  const node = el("button", label);
-  node.addEventListener("click", onClick);
-  return node;
-}
-
-async function loadQueue() {
-  const intent = $("#intent").value.trim();
-  const query = intent ? `?intent=${encodeURIComponent(intent)}` : "";
-  const data = await api(`/api/queue${query}`);
-  $("#summary").textContent = `${data.candidates} candidates · ${data.excluded} excluded · model v${data.model_version}` +
-    (data.notes.length ? ` · ${data.notes.join("; ")}` : "");
-  const list = $("#items");
-  list.replaceChildren(...data.items.map(renderItem));
-}
-
-function renderItem(item) {
-  const li = el("li");
-  const head = el("div", undefined, "row");
-  const title = el("strong", `${item.artist} – ${item.title}`, "grow");
-  head.append(el("span", `${item.rank}.`, "muted"), title);
-  if (item.exploration) head.append(el("span", "explore", "tag"));
-  head.append(el("span", item.score.toFixed(2), "muted"));
-  for (const provider of item.links) {
-    if (!provider.url.startsWith("https://")) continue;
-    const link = el("a", provider.label);
-    link.href = provider.url;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    head.append(link);
-  }
-  const verdict = (value) => async () => {
-    await api(`/api/tracks/${item.track_id}/review`, { method: "POST", body: JSON.stringify({ verdict: value }) });
-    li.remove();
-  };
-  const detail = el("div");
-  head.append(
-    button("👍", verdict("up")),
-    button("👎", verdict("down")),
-    button("Dismiss", verdict("dismiss")),
-    button("Why?", async () => {
-      if (detail.childElementCount) return detail.replaceChildren();
-      const data = await api(`/api/tracks/${item.track_id}`);
-      const table = el("table");
-      for (const [name, value] of Object.entries(data.contributions)) {
-        const row = el("tr");
-        row.append(el("td", name), el("td", value.toFixed(3)));
-        table.append(row);
-      }
-      const facts = data.facts;
-      detail.replaceChildren(
-        table,
-        el("p", `Played in ${facts.sets} sets by ${facts.dj_count} DJs: ${facts.djs.join(", ")}`, "muted"),
-        ...facts.signals.map((s) => el("p", `${s.label}: ${s.value ?? "unknown"}`, "muted")),
-        el("p", `Events: ${facts.events.join("; ") || "none"}`, "muted"),
-        el("p", `Owned tracks in the same sets: ${facts.co_played_owned.join("; ") || "none"}`, "muted"),
-      );
-    }),
-  );
-  const facts = item.facts;
-  const signals = facts.signals.filter((s) => s.value !== null).map((s) => ` · ${s.value} ${s.label}`).join("");
-  li.append(head, el("div", `${facts.sets} sets${signals} · ${facts.djs.join(", ")}`, "muted"), detail);
-  return li;
-}
-
-async function loadSettings() {
-  const [settings, prefs, traits] = await Promise.all([api("/api/settings"), api("/api/prefs"), api("/api/traits")]);
-  $("#notes").value = settings.notes;
-  $("#prefs").replaceChildren(...prefs.map((pref) => {
-    const li = el("li", undefined, "row");
-    li.append(el("span", `${pref.name} — ${pref.role}: ${pref.preference}`, "grow"), button("Clear", async () => {
-      await api(`/api/prefs?name=${encodeURIComponent(pref.name)}&role=${pref.role}`, { method: "DELETE" });
-      loadSettings();
-    }));
-    return li;
-  }));
-  $("#traits").replaceChildren(...traits.map((trait) => {
-    const li = el("li", undefined, "row");
-    const limits = [trait.exclude_above !== null ? `exclude > ${trait.exclude_above}` : "", trait.require_above !== null ? `require > ${trait.require_above}` : ""].filter(Boolean).join(", ");
-    li.append(el("span", `${trait.name} (${trait.weight}) ${trait.question} ${limits}`, "grow"), button("Remove", async () => {
-      await api(`/api/traits/${encodeURIComponent(trait.name)}`, { method: "DELETE" });
-      loadSettings();
-    }));
-    return li;
-  }));
-}
-
-$("#save-notes").addEventListener("click", () => api("/api/settings", { method: "PATCH", body: JSON.stringify({ notes: $("#notes").value }) }));
-
-$("#pref-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  await api("/api/prefs", { method: "PUT", body: JSON.stringify(Object.fromEntries(new FormData(event.target))) });
-  event.target.reset();
-  loadSettings();
-});
-
-$("#trait-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = Object.fromEntries(new FormData(event.target));
-  const number = (value) => (value === "" ? null : Number(value));
-  await api(`/api/traits/${encodeURIComponent(form.name)}`, {
-    method: "PUT",
-    body: JSON.stringify({ question: form.question, weight: Number(form.weight), exclude_above: number(form.exclude_above), require_above: number(form.require_above) }),
-  });
-  event.target.reset();
-  loadSettings();
-});
-
-document.querySelectorAll("nav button").forEach((tab) => tab.addEventListener("click", () => {
-  document.querySelectorAll("nav button").forEach((other) => other.classList.toggle("active", other === tab));
-  document.querySelectorAll("section").forEach((section) => { section.hidden = section.id !== tab.dataset.tab; });
-  if (tab.dataset.tab === "settings") loadSettings(); else loadQueue();
-}));
-
-$("#refresh").addEventListener("click", loadQueue);
-
-function runSummary(run) {
-  if (run.status === "failed") return `Sync failed: ${run.error}`;
-  const collection = run.result.collection || {};
-  const sets = run.result.sets || {};
-  const parts = [`Sync ${run.status}`];
-  if (collection.owned_tracks !== undefined) parts.push(`${collection.owned_tracks} owned tracks`);
-  if (sets.sets !== undefined) parts.push(`${sets.sets} new sets, ${sets.tracks} tracks`);
-  if (sets.reason) parts.push(sets.reason);
-  return parts.join(" · ");
-}
-
-$("#sync").addEventListener("click", async () => {
-  const syncButton = $("#sync");
-  const log = $("#run-log");
-  syncButton.disabled = true;
-  log.hidden = false;
-  log.textContent = "Starting sync…";
-  try {
-    let run = await api("/api/runs", { method: "POST", body: JSON.stringify({ kind: "sync" }) });
-    while (run.status === "running") {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      run = await api(`/api/runs/${run.id}`);
-      log.textContent = (run.events || []).slice(-12).map((event) => event.line).join("\n") || "Running…";
-    }
-    log.textContent += `\n${runSummary(run)}`;
-    loadQueue();
-  } finally {
-    syncButton.disabled = false;
-  }
-});
-if (tokenInput.value) loadQueue();
-</script>
-</body>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Crate Digger</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script type="module" src="/assets/app.js"></script>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="/">◫ <span>Crate Digger</span></a>
+        <p class="library-label">Your library</p>
+        <nav aria-label="Library">
+          <button data-view="queue" class="active">Queue</button
+          ><button data-view="reviewed">Reviewed</button
+          ><button data-view="crates">Crates</button
+          ><button data-view="history">Looking back</button
+          ><button data-view="people">People</button
+          ><button data-view="tuning">Tuning</button
+          ><button data-view="activity">Activity</button>
+        </nav>
+        <div class="sidebar-bottom">
+          <button id="theme">Light theme</button
+          ><button id="connect">Connection</button>
+          <p class="keys">
+            ↑ ↓ select<br />L like · S skip · D dislike<br />U undo
+          </p>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <div>
+            <p id="eyebrow">Find your next record</p>
+            <h1 id="heading">Queue</h1>
+          </div>
+          <div class="header-actions">
+            <button id="refresh">Refresh</button><button id="sync">Sync</button>
+          </div>
+        </header>
+        <form id="ask-form">
+          <label class="sr-only" for="ask">Ask for a saved selection</label
+          ><input
+            id="ask"
+            placeholder="Ask for a sound, a mood, a set…"
+            autocomplete="off"
+          /><button>Make crate</button>
+        </form>
+        <p id="ask-help" class="muted">
+          Try “rolling 170 for a sunset set”. Asks take longer and are saved as
+          crates.
+        </p>
+        <div id="crate-info" hidden></div>
+        <div id="review-filter" hidden>
+          <label for="verdict-filter">Show</label>
+          <select id="verdict-filter">
+            <option value="">All reviews</option>
+            <option value="up">Liked</option>
+            <option value="dismiss">Skipped</option>
+            <option value="down">Disliked</option>
+          </select>
+        </div>
+        <p id="notice" role="status" hidden></p>
+        <div id="run" role="status" hidden></div>
+        <p id="error" role="alert" hidden></p>
+        <div class="list-heading">
+          <span id="count">Your listening queue</span><span>Last played</span>
+        </div>
+        <div id="tracks" aria-label="Tracks"></div>
+        <button id="more" hidden>Load more reviews</button>
+        <div id="workspace" hidden></div>
+      </main>
+      <aside id="inspector" aria-label="Selected track">
+        <button id="close-detail" class="mobile-only">Back to tracks</button>
+        <div id="detail">
+          <div class="detail-empty">
+            <span class="record">◉</span>
+            <h2>Take a closer listen</h2>
+            <p>Select a track to see who played it, where and when.</p>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <footer class="player">
+      <span class="record small">◉</span>
+      <div id="playing">
+        <strong>Select a track</strong><span>Provider links appear here</span>
+      </div>
+      <div id="player-link"></div>
+    </footer>
+    <div id="toast" role="status" hidden>
+      <span></span><button id="undo" hidden>Undo</button
+      ><button id="dismiss-toast" aria-label="Dismiss notification">×</button>
+    </div>
+    <dialog id="auth" aria-labelledby="auth-heading">
+      <form method="dialog" id="auth-form">
+        <h2 id="auth-heading">Connect your library</h2>
+        <p>
+          Open the link printed by <code>crate-digger serve</code>, or enter
+          your API token. This enrols the device once. If you opened a crate
+          link, we’ll return you to that crate.
+        </p>
+        <label for="token">API token</label
+        ><input id="token" type="password" autocomplete="off" required />
+        <p id="auth-error" role="alert"></p>
+        <div class="header-actions">
+          <button type="button" id="cancel-auth">Cancel</button
+          ><button>Connect</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
 </html>

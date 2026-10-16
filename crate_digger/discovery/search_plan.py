@@ -170,4 +170,14 @@ def plan_searches(
             anchor = next(a for a in ranked if a["person_id"] not in used)
             chosen.append(anchor | {"pool": "yield"})
         used.add(anchor["person_id"])
+    for anchor in chosen:
+        anchor["reason"] = (
+            "Explore a person with little evidence."
+            if anchor["pool"] == "explore"
+            else "Chosen by past good finds, with thin evidence pulled towards the source average."
+        )
+        if anchor["preference"]:
+            anchor["reason"] += f" DJ preference: {anchor['preference']}."
+        if anchor["collection"]:
+            anchor["reason"] += " Their music is in your collection."
     return chosen

@@ -88,7 +88,12 @@ def sync(data: dict) -> str:
         return f"Collection sync would read {reads or 'nothing'}.\n\n" + tracklists_fetch(
             data["tracklists"]
         )
-    return collection_sync(data["collection"]) + "\n\n" + tracklists_fetch(data["tracklists"])
+    text = collection_sync(data["collection"]) + "\n\n" + tracklists_fetch(data["tracklists"])
+    if crate := data.get("crate"):
+        text += f"\n\nSaved crate #{crate['id']}: {crate['name']}\n{crate['url']}"
+    if skipped := data.get("crate_skipped"):
+        text += f"\n\n{skipped}"
+    return text
 
 
 def collection_sync(data: dict) -> str:
@@ -282,7 +287,22 @@ def tracks_show(data: dict) -> str:
         "Owned alongside": "; ".join(facts["co_played_owned"]) or "-",
         **{link["label"]: link["url"] for link in facts["links"]},
     }
-    return f"{head}\n\n{contributions}\n\n{fields(shown)}"
+    appearances = table(
+        ["kind", "counted", "date", "curators", "event", "title", "url"],
+        [
+            [
+                a["kind"],
+                "yes" if a["counted"] else "no",
+                a["recorded_at"],
+                "; ".join(a["curators"]),
+                a["event"],
+                a["title"],
+                a["url"],
+            ]
+            for a in data["appearances"]
+        ],
+    )
+    return f"{head}\n\n{contributions}\n\n{fields(shown)}\n\nAppearances:\n{appearances}"
 
 
 def tracks_review(data: dict) -> str:
@@ -423,14 +443,84 @@ def runs_show(run: dict) -> str:
     return "\n".join(lines)
 
 
+def crates_list(data: dict) -> str:
+    rows = [
+        [c["id"], c["name"], c["kind"], c["created_at"], c["track_count"], c["url"]]
+        for c in data["items"]
+    ]
+    return table(["id", "name", "kind", "created", "tracks", "link"], rows) + (
+        f"\n{data['total']} crates; offset {data['offset']}."
+    )
+
+
+def crates_show(data: dict) -> str:
+    rows = [
+        [
+            item["rank"],
+            item["track_id"],
+            f"{item['artist']} - {item['title']}",
+            item.get("verdict") or "unreviewed",
+        ]
+        for item in data["items"]
+    ]
+    return f"Crate #{data['id']}: {data['name']}\n{data['url']}\n" + table(
+        ["#", "track id", "track", "verdict now"], rows
+    )
+
+
+def tracks_history(data: dict) -> str:
+    rows = [
+        [
+            r["reviewed_at"],
+            r["track_id"],
+            f"{r['artist']} - {r['title']}",
+            r["verdict"],
+            r.get("current_verdict") or "unreviewed",
+            r.get("crate_id"),
+        ]
+        for r in data["items"]
+    ]
+    return table(["when", "track id", "track", "then", "now", "crate"], rows) + (
+        f"\n{data['total']} review events; offset {data['offset']}."
+    )
+
+
 RESULTS: dict[str, Callable[[Any], str]] = {
     "sync": sync,
     "collection-sync": collection_sync,
     "tracklists-fetch": tracklists_fetch,
     "tracklists-add": tracklists_add,
+    "crates-create": crates_show,
     "model-train": model_train,
     "model-eval": model_eval,
     "links-match": links_match,
     "playlist-sync": playlist_sync,
     "integrations-login": integrations_login,
 }
+
+
+def tracks_reviewed(result: dict) -> str:
+    rows = [
+        f"{r['track_id']}  {r['artist']} - {r['title']}  {r['verdict']}  {r['reviewed_at']}"
+        for r in result["items"]
+    ]
+    return "\n".join(rows + [f"{result['total']} reviewed tracks; offset {result['offset']}."])
+
+
+def people_list(result: dict) -> str:
+    rows = [
+        f"{r['person_id']}  {r['name']} ({r['role']})  {r['preference'] or 'neutral'}; "
+        f"{r['liked_tracks']} liked, {r['owned_tracks']} owned, {r['tracklists']} tracklists"
+        for r in result["items"]
+    ]
+    return "\n".join(rows + [f"{result['total']} people and roles; offset {result['offset']}."])
+
+
+def people_show(result: dict) -> str:
+    lines = [f"{result['name']} ({result['role']}) — {result['preference'] or 'neutral'}"]
+    lines.extend(
+        f"{r['title']}  {r['recorded_at'] or 'undated'}  {r['url']}"
+        for r in result["tracklists"]["items"]
+    )
+    lines.append(tracks_reviewed(result["reviews"]))
+    return "\n".join(lines)

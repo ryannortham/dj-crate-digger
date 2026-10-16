@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from crate_digger.app import crates
 from crate_digger.app.config import AppConfig
 from crate_digger.app.progress import Progress
+from crate_digger.app.reads import LibraryReads, page
 from crate_digger.collection.source import CollectionSource
 from crate_digger.collection.sync import sync as sync_collections
 from crate_digger.db import Database
@@ -198,6 +200,58 @@ class Services:
     def tracks_show(self, track_id: int) -> dict:
         return self.ranker(self.judge()).breakdown(track_id)
 
+    def crates_create(
+        self,
+        name: str | None = None,
+        intent: str | None = None,
+        selector: str | None = None,
+        event: str | None = None,
+        genre: str | None = None,
+        limit: int | None = None,
+        progress: Progress | None = None,
+    ) -> dict:
+        return crates.create(self, name, intent, selector, event, genre, limit, progress)
+
+    def crates_list(self, kind: str | None = None, limit: int = 50, offset: int = 0) -> dict:
+        page([], limit, offset)
+        if kind not in (None, "regular", "requested"):
+            raise ValueError("kind must be regular or requested")
+        with self.db.connect() as conn:
+            result = self.db.crates.list(conn, kind, limit, offset)
+        for item in result["items"]:
+            item["url"] = crates.url(self, item["id"])
+        return result
+
+    def crates_show(self, crate_id: int) -> dict:
+        return crates.show(self, crate_id)
+
+    def tracks_history(
+        self,
+        track_id: int | None = None,
+        month: str | None = None,
+        verdict: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        return crates.history(self, track_id, month, verdict, limit, offset)
+
+    def tracks_reviewed(self, verdict: str | None = None, limit: int = 50, offset: int = 0) -> dict:
+        return LibraryReads(self).reviewed(verdict, limit, offset)
+
+    def people_list(
+        self,
+        role: str | None = None,
+        preference: str | None = None,
+        search: str = "",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        reads = LibraryReads(self, people=True)
+        return page(reads.directory(role, preference, search), limit, offset)
+
+    def people_show(self, person_id: int, role: str, limit: int = 50, offset: int = 0) -> dict:
+        return LibraryReads(self, people=True).person(person_id, role, limit, offset)
+
     def tracklists_list(self, limit: int = 20) -> list[dict]:
         with self.db.connect() as conn:
             return self.db.tracklists.recent(conn, limit)
@@ -241,16 +295,20 @@ class Services:
 
     # Writes
 
-    def tracks_review(self, track_id: int, verdict: str) -> dict:
+    def tracks_review(self, track_id: int, verdict: str, crate_id: int | None = None) -> dict:
         with self.db.connect() as conn:
             track = self.db.tracks.get(conn, track_id)
             if not track:
                 raise KeyError(f"No track {track_id}")
+            slot = (
+                self.db.crates.slot(conn, crate_id, track_id)
+                if crate_id is not None
+                else (self.db.settings.get(conn, LAST_QUEUE_KEY) or {}).get(str(track_id))
+            )
             if verdict == "clear":
-                self.db.reviews.clear(conn, track_id)
+                self.db.reviews.clear(conn, track_id, queue_slot=slot, crate_id=crate_id)
             else:
-                slot = (self.db.settings.get(conn, LAST_QUEUE_KEY) or {}).get(str(track_id))
-                self.db.reviews.set(conn, track_id, verdict, queue_slot=slot)
+                self.db.reviews.set(conn, track_id, verdict, queue_slot=slot, crate_id=crate_id)
         model = self.ranker(self.judge()).train()
         return {
             "track_id": track_id,
@@ -325,7 +383,25 @@ class Services:
         collection = self.collection_sync(progress=progress)
         notify("step", {"name": "tracklists fetch"})
         fetched = self.tracklists_fetch(headed=headed, progress=progress)
-        return {"status": fetched["status"], "collection": collection, "tracklists": fetched}
+        result = {"status": fetched["status"], "collection": collection, "tracklists": fetched}
+        partial = any(
+            source.get("status") == "failed"
+            or any(
+                check.get("outcome") in ("error", "failed")
+                for key in ("searched", "feeds")
+                for check in source.get(key, [])
+            )
+            for source in fetched.get("sources", {}).values()
+        )
+        if partial:
+            result["crate_skipped"] = (
+                "No crate saved because some tracklist searches or feeds failed."
+            )
+        elif fetched["status"] == "done":
+            queue = self.queue_list(progress=progress)
+            if queue["items"]:
+                result["crate"] = crates.save(self, "regular", None, {}, queue["items"])
+        return result
 
     def collection_sync(
         self, collection: str | None = None, progress: Progress | None = None

@@ -46,8 +46,10 @@ GROUPS = {
     "tracklists": "DJ sets, charts and playlists, with the tracks in them.",
     "feeds": "Charts and playlists you follow, read by `tracklists fetch`.",
     "queue": "The ranked review queue.",
+    "crates": "Saved recommendation lists and their review links.",
     "tracks": "One track: its score breakdown and your review.",
     "prefs": "Producer and DJ preferences.",
+    "people": "Known producers and selectors, with factual evidence.",
     "traits": "Your yes/no questions about tracks, weighted in the score.",
     "settings": "Taste settings stored in the database.",
     "links": "Links from queue tracks to track providers.",
@@ -153,10 +155,12 @@ def sync(
 
     **Reads** every enabled collection, then every enabled tracklist source.
 
-    **Writes** owned tracks, new tracklists with every track, and a run record.
+    **Writes** owned tracks, new tracklists with every track, and a run record. A successful,
+    non-empty sync also saves a regular crate.
 
     **Prints** collection counts and each anchor and feed with the tracklists stored; progress lines
-    go to stderr. Exit code 2 when a source blocks the search.
+    go to stderr. Includes the saved crate link when present. Exit code 2 when a source blocks
+    the search.
 
     **Next** `queue list`.
     """
@@ -269,6 +273,146 @@ def tracklists_add(
     start("tracklists-add", {"url": url, "text": text, "title": title}, as_json)
 
 
+@groups["tracks"].command("reviewed")
+def tracks_reviewed(
+    verdict: Annotated[Literal["up", "down", "dismiss"] | None, typer.Option()] = None,
+    limit: LimitOption = 50,
+    offset: Annotated[int, typer.Option(help="Rows to skip.")] = 0,
+    as_json: JsonOption = False,
+) -> None:
+    """Reviewed tracks, newest first, optionally filtered by verdict.
+
+    **Reads** stored reviews and track facts. **Writes** nothing.
+    **Prints** a page of tracks, verdicts and review times.
+    """
+    show(
+        attempt(lambda: services().tracks_reviewed(verdict, limit, offset)),
+        as_json,
+        display.tracks_reviewed,
+    )
+
+
+@groups["crates"].command("create")
+def crates_create(
+    name: Annotated[str | None, typer.Option(help="Name for the saved crate.")] = None,
+    intent: Annotated[
+        str | None, typer.Option(help="Request about the music; requires the judge.")
+    ] = None,
+    selector: Annotated[str | None, typer.Option(help="DJ whose stored sets to use.")] = None,
+    event: Annotated[
+        str | None, typer.Option(help="Stored event or tracklist title to match.")
+    ] = None,
+    genre: Annotated[str | None, typer.Option(help="Stored set genre to match.")] = None,
+    limit: Annotated[int | None, typer.Option(help="Tracks to save (default: queue_size).")] = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Save a requested crate from stored candidates, in ranked order.
+
+    **Reads** stored tracklists, taste and candidates; an intent also asks the judge.
+    **Writes** a crate and run record; no crate is saved on failure or when nothing matches.
+    **Prints** the saved crate and its token-free review link. Requests are never taste.
+    """
+    start(
+        "crates-create",
+        {
+            "name": name,
+            "intent": intent,
+            "selector": selector,
+            "event": event,
+            "genre": genre,
+            "limit": limit,
+        },
+        as_json,
+    )
+
+
+@groups["crates"].command("list")
+def crates_list(
+    kind: Annotated[Literal["regular", "requested"] | None, typer.Option()] = None,
+    limit: LimitOption = 50,
+    offset: Annotated[int, typer.Option(help="Rows to skip.")] = 0,
+    as_json: JsonOption = False,
+) -> None:
+    """Saved crates, newest first.
+
+    **Reads** saved crate metadata. **Writes** nothing.
+    **Prints** names, kinds, dates, track counts and review links.
+    """
+    show(attempt(lambda: services().crates_list(kind, limit, offset)), as_json, display.crates_list)
+
+
+@groups["crates"].command("show")
+def crates_show(crate_id: int, as_json: JsonOption = False) -> None:
+    """A saved crate in its original order, with today's verdicts.
+
+    **Reads** the crate, track facts and current reviews. **Writes** nothing.
+    **Prints** the crate's tracks, current verdicts and review link.
+    """
+    show(attempt(lambda: services().crates_show(crate_id)), as_json, display.crates_show)
+
+
+@groups["tracks"].command("history")
+def tracks_history(
+    track_id: Annotated[int | None, typer.Option(help="Only this track's history.")] = None,
+    month: Annotated[str | None, typer.Option(help="Review month as YYYY-MM.")] = None,
+    verdict: Annotated[Literal["up", "down", "dismiss", "clear"] | None, typer.Option()] = None,
+    limit: LimitOption = 50,
+    offset: Annotated[int, typer.Option(help="Rows to skip.")] = 0,
+    as_json: JsonOption = False,
+) -> None:
+    """Every review and clear, newest first, with optional month and verdict filters.
+
+    **Reads** append-only review history and current verdicts. **Writes** nothing.
+    **Prints** when each verdict was recorded, its crate origin and the verdict today.
+    """
+    show(
+        attempt(lambda: services().tracks_history(track_id, month, verdict, limit, offset)),
+        as_json,
+        display.tracks_history,
+    )
+
+
+@groups["people"].command("list")
+def people_list(
+    role: Annotated[Role | None, typer.Option()] = None,
+    preference: Annotated[str | None, typer.Option()] = None,
+    search: Annotated[str, typer.Option(help="Name contains this text.")] = "",
+    limit: LimitOption = 50,
+    offset: Annotated[int, typer.Option(help="Rows to skip.")] = 0,
+    as_json: JsonOption = False,
+) -> None:
+    """Known producers and selectors, with independent roles and preferences.
+
+    **Reads** credits, counted sets, preferences, reviews and the search plan.
+    **Writes** nothing. **Prints** a page ordered by liked tracks, owned tracks and tracklists.
+    """
+    show(
+        attempt(lambda: services().people_list(role, preference, search, limit, offset)),
+        as_json,
+        display.people_list,
+    )
+
+
+@groups["people"].command("show")
+def people_show(
+    person_id: int,
+    role: Annotated[Role, typer.Option(help="The independent role to inspect.")],
+    limit: LimitOption = 50,
+    offset: Annotated[int, typer.Option(help="Rows to skip in each list.")] = 0,
+    as_json: JsonOption = False,
+) -> None:
+    """One producer or selector, with recent tracklists and reviewed tracks.
+
+    **Reads** stored evidence for this role. **Writes** nothing.
+    **Prints** their evidence and pages of tracklists and reviews.
+    """
+    show(
+        attempt(lambda: services().people_show(person_id, role, limit, offset)),
+        as_json,
+        display.people_show,
+    )
+
+
 @groups["tracklists"].command("list")
 def tracklists_list(limit: LimitOption = 20, as_json: JsonOption = False) -> None:
     """Stored tracklists (sets, charts and playlists), most recently fetched first.
@@ -331,15 +475,12 @@ def queue_list(
     limit: Annotated[
         int | None, typer.Option("--limit", help="Queue length (default: queue_size).")
     ] = None,
-    intent: Annotated[
-        str | None, typer.Option(help="One-off request, e.g. 'sunset set, deeper'. Not saved.")
-    ] = None,
     as_json: JsonOption = False,
 ) -> None:
     """The ranked review queue: the top band plus exploration picks.
 
     **Reads** tracklists, the collection, reviews and preferences, and asks the judge for fit when it
-    is on (cached after the first time; `--intent` answers are never saved).
+    is on (cached after the first time). Use `crates create --intent` for a saved request.
 
     **Writes** cached judgements and which slot each listed track held.
 
@@ -347,7 +488,7 @@ def queue_list(
 
     **Next** `tracks show ID` for the reasons, `tracks review ID up|down|dismiss`.
     """
-    result = attempt(lambda: services().queue_list(limit, intent, printer()))
+    result = attempt(lambda: services().queue_list(limit, progress=printer()))
     show(result, as_json, display.queue_list)
 
 
@@ -366,15 +507,17 @@ def tracks_show(track_id: int, as_json: JsonOption = False) -> None:
 def tracks_review(
     track_id: int,
     verdict: Literal["up", "down", "dismiss", "clear"],
+    crate_id: Annotated[int | None, typer.Option(help="Crate this review came from.")] = None,
     as_json: JsonOption = False,
 ) -> None:
     """Review a track; the model retrains afterwards.
 
-    **Reads** the track. **Writes** the review and a new model version.
+    **Reads** the track and optional crate. **Writes** review history, the current verdict
+    and a new model version.
 
     **Prints** the verdict recorded and the model version.
     """
-    result = attempt(lambda: services().tracks_review(track_id, verdict))
+    result = attempt(lambda: services().tracks_review(track_id, verdict, crate_id))
     show(result, as_json, display.tracks_review)
 
 

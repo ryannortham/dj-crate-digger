@@ -2,7 +2,7 @@
 
 Crate Digger v2: finds tracks DJs play that the owner does not own, and ranks them with weights
 learned from the owner's own reviews. One user per install. Python CLI, FastAPI HTTP API with a
-static review page, and an MCP server for Hermes, all thin adapters over `app/services.py`.
+built web app, and an MCP server for Hermes, all thin adapters over `app/services.py`.
 [README.md](README.md) is the user-facing command and config reference.
 
 ## Where to work
@@ -32,6 +32,10 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
    candidate into the queue.
 4. `tracks review` stores a verdict and retrains the learned weights; reviews also reshape the
    taste card.
+5. Successful, non-empty `sync` saves a regular crate. `crates create` saves a requested selection
+   from stored tracklists. Crates keep their original IDs and order; current verdicts overlay
+   the snapshot. `review_history` records every verdict change or clear, separate from the
+   current `reviews` used by the learner. Crate origin is a separate ID, never a queue slot.
 
 To inspect real data without API spend, build `Ranker(db, services.judge(offline=True))`: it
 answers only from cached judgements.
@@ -80,7 +84,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - `models/` – common formats with no IO: `OwnedTrack`, `Tracklist`, `TracklistEntry`, `TrackRef`
 
 - `app/` – `services.py` (core services every interface calls), `runner.py` (the one-at-a-time
-  `Runner`), `config.py`, and `progress.py` (progress events as readable lines for all
+  `Runner`), `reads.py` (paged factual library views without judging), `config.py`, and
+  `progress.py` (progress events as readable lines for all
   interfaces)
 - `interfaces/` – adapters only: `cli/` (`commands.py` + `display.py` summaries), `api/`
   (`app.py` + `static/index.html`), `mcp/server.py`
@@ -183,6 +188,19 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   file: `/run/secrets/...` in the container, git-ignored `.local/secrets/...` on the Mac.
 
 ## Conventions
+
+- Web app source lives in `ui/`: dependency-free ES modules, CSS and native accessible HTML
+  controls, built with Node. This keeps the Library design independent of component-kit defaults
+  and needs no package downloads. Edit the source, then rebuild the tracked `api/static/` assets;
+  the container builds them too. `make test`, `make lint` and `make format` include the frontend.
+- The web app shows factual listening context, with scoring internals kept in CLI/MCP. Preserve
+  optimistic review reconciliation: an HTTP error can follow a successfully saved verdict.
+  People, Tuning, Activity, Crates and Looking back use separate modules and share the run
+  controller in `activity.js`. Ask creates a saved crate through that controller. Preserve crate
+  origin on review undo after navigation and preserve deep links through token enrolment.
+  Preserve custom settings/traits unless explicitly changed; save settings one field at a time.
+  Only the app shell, `/assets/` and `/health` are public; API and MCP requests require the bearer
+  token. Playlist updates require confirmation in the UI.
 
 - British English. Python 3.12, Ruff (line length 100), uv for dependencies.
 - Tests share helpers and Decisions doubles (through the OpenAI backend) in `tests/conftest.py`; an autouse fixture removes any

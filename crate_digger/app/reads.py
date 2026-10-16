@@ -1,0 +1,160 @@
+"""Factual, paged views of the stored library; never consult the judge."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import TYPE_CHECKING
+
+from crate_digger.discovery.search_plan import plan_searches
+from crate_digger.ranking.corpus import Corpus
+
+if TYPE_CHECKING:
+    from crate_digger.app.services import Services
+
+
+def page(items: list[dict], limit: int, offset: int) -> dict:
+    if not 1 <= limit <= 200 or offset < 0:
+        raise ValueError("limit must be between 1 and 200 and offset must be non-negative")
+    return {
+        "items": items[offset : offset + limit],
+        "total": len(items),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+class LibraryReads:
+    def __init__(self, services: Services, *, people: bool = False):
+        with services.db.connect() as conn:
+            settings = services.db.settings.taste(conn)
+            self.corpus = Corpus(
+                conn,
+                settings,
+                signals=services.signals(),
+                providers={p.name: p.label for p in services.providers()},
+            )
+            self.reviews = [
+                dict(row)
+                for row in conn.execute(
+                    "SELECT track_id, verdict, reviewed_at FROM reviews "
+                    "ORDER BY reviewed_at DESC, track_id DESC"
+                )
+            ]
+            self.planned: set[int] = set()
+            if people:
+                for source in services.tracklist_sources():
+                    if "people" in source.capabilities:
+                        self.planned.update(
+                            row["person_id"]
+                            for row in plan_searches(
+                                conn,
+                                services.config.fetch,
+                                settings,
+                                services.config.fetch.max_anchor_artists * 3,
+                                source.name,
+                            )
+                        )
+        self.person_tracks: dict[str, dict[int, set[int]]] = {
+            "producer": defaultdict(set),
+            "dj": defaultdict(set),
+        }
+        self.person_lists: dict[str, dict[int, set[int]]] = {
+            "producer": defaultdict(set),
+            "dj": defaultdict(set),
+        }
+        self.selectors: set[int] = set()
+        if people:
+            corpus = self.corpus
+            for track_id, credits in corpus.credits.items():
+                for person_id, _ in credits:
+                    self.person_tracks["producer"][person_id].add(track_id)
+                    self.person_lists["producer"][person_id].update(corpus.counted(track_id))
+            for list_id, curators in corpus.curators.items():
+                if corpus.tracklists[list_id]["kind"] != "set":
+                    continue
+                self.selectors.update(curators)
+                if not corpus.appearance(list_id)["counted"]:
+                    continue
+                for person_id in curators:
+                    self.person_lists["dj"][person_id].add(list_id)
+                    self.person_tracks["dj"][person_id].update(corpus.list_tracks[list_id])
+
+    def reviewed(
+        self, verdict: str | None, limit: int, offset: int, tracks: set[int] | None = None
+    ) -> dict:
+        if verdict not in (None, "up", "down", "dismiss"):
+            raise ValueError("verdict must be up, down or dismiss")
+        rows = [
+            r
+            for r in self.reviews
+            if (verdict is None or r["verdict"] == verdict)
+            and (tracks is None or r["track_id"] in tracks)
+        ]
+        result = page(rows, limit, offset)
+        result["items"] = [
+            r
+            | {
+                "artist": self.corpus.tracks[r["track_id"]]["artist"],
+                "title": self.corpus.tracks[r["track_id"]]["title"],
+                "owned": bool(self.corpus.tracks[r["track_id"]]["owned"]),
+                "facts": self.corpus.facts(r["track_id"]),
+                "links": self.corpus.links(r["track_id"]),
+            }
+            for r in result["items"]
+        ]
+        return result
+
+    def directory(self, role: str | None, preference: str | None, search: str) -> list[dict]:
+        if role not in (None, "dj", "producer"):
+            raise ValueError("role must be producer or dj")
+        if preference not in (None, "block", "less", "more", "favourite"):
+            raise ValueError("Unknown preference")
+        corpus = self.corpus
+        rows = []
+        for person_role in [role] if role else ["dj", "producer"]:
+            known = set(self.person_tracks[person_role]) | set(corpus.prefs[person_role])
+            if person_role == "dj":
+                known |= self.selectors | self.planned
+            for person_id in known:
+                pref = corpus.prefs[person_role].get(person_id)
+                name = corpus.people[person_id]
+                if preference is not None and pref != preference:
+                    continue
+                if search.casefold() not in name.casefold():
+                    continue
+                tracks = self.person_tracks[person_role][person_id]
+                rows.append(
+                    {
+                        "person_id": person_id,
+                        "name": name,
+                        "role": person_role,
+                        "preference": pref,
+                        "tracks": len(tracks),
+                        "owned_tracks": sum(bool(corpus.tracks[t]["owned"]) for t in tracks),
+                        "liked_tracks": sum(corpus.reviews.get(t) == "up" for t in tracks),
+                        "reviewed_tracks": sum(t in corpus.reviews for t in tracks),
+                        "tracklists": len(self.person_lists[person_role][person_id]),
+                    }
+                )
+        return sorted(
+            rows,
+            key=lambda r: (
+                -r["liked_tracks"],
+                -r["owned_tracks"],
+                -r["tracklists"],
+                r["name"].casefold(),
+                r["person_id"],
+                r["role"],
+            ),
+        )
+
+    def person(self, person_id: int, role: str, limit: int, offset: int) -> dict:
+        row = next((r for r in self.directory(role, None, "") if r["person_id"] == person_id), None)
+        if row is None:
+            raise KeyError(f"No {role} person {person_id}")
+        appearances = [self.corpus.appearance(t) for t in self.person_lists[role][person_id]]
+        appearances.sort(key=lambda a: (a["recorded_at"] or "", a["tracklist_id"]), reverse=True)
+        return row | {
+            "tracklists": page(appearances, limit, offset),
+            "reviews": self.reviewed(None, limit, offset, self.person_tracks[role][person_id]),
+        }

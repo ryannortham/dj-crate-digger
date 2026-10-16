@@ -223,6 +223,7 @@ class Ranker:
     def queue(self, limit: int | None = None, intent: str | None = None) -> dict:
         size = limit or self.settings.queue_size
         notes: list[str] = []
+        intent_spend: dict | None = None
         stage = [self.score(track_id) for track_id in self.corpus.candidates()]
         excluded = [item for item in stage if item.excluded]
         eligible = [item for item in stage if not item.excluded]
@@ -242,11 +243,20 @@ class Ranker:
                     for item in eligible
                     if (evidence := evidence_card(self.corpus, item.track_id))
                 ]
+                answered = 0
                 for (track_id, _, _), answers in zip(
                     requests, intent_judge.ask_many(requests), strict=True
                 ):
                     judged[track_id] |= answers
-                notes.append(f"intent scored {len(requests)} tracks; nothing saved")
+                    answered += answers.get("intent") is not None
+                intent_spend = intent_judge.spend()
+                if answered == len(requests):
+                    notes.append(f"intent scored {answered} tracks; nothing saved")
+                else:
+                    notes.append(
+                        f"intent scored {answered} of {len(requests)} tracks; "
+                        f"{len(requests) - answered} received no intent answer; nothing saved"
+                    )
             rescored = [self.score(item.track_id, judged[item.track_id]) for item in eligible]
             excluded += [item for item in rescored if item.excluded]
             eligible = [item for item in rescored if not item.excluded]
@@ -275,6 +285,13 @@ class Ranker:
             }
             with self.db.connect() as conn:
                 self.db.settings.put(conn, LAST_QUEUE_KEY, slots)
+        spend = self.judge.spend() if self.judge else None
+        if spend is not None and intent_spend is not None:
+            for key in ("requests", "input_tokens", "errors"):
+                spend[key] += intent_spend[key]
+            spend["usd"] = round(spend["usd"] + intent_spend["usd"], 4)
+            spend["first_error"] = spend["first_error"] or intent_spend["first_error"]
+            spend["unavailable"] = spend["unavailable"] or intent_spend["unavailable"]
         return {
             "items": items,
             "candidates": len(stage),
@@ -283,12 +300,15 @@ class Ranker:
             "model_version": self.model.version,
             "judge": bool(self.judge),
             "notes": notes,
-            "spend": self.judge.spend() if self.judge else None,
+            "spend": spend,
         }
 
     def _summary(self, track_id: int) -> dict:
         facts = self.corpus.facts(track_id, limit=5)
-        return {key: facts[key] for key in ("sets", "signals", "djs", "events", "co_played_owned")}
+        return {
+            key: facts[key]
+            for key in ("sets", "signals", "djs", "events", "co_played_owned", "last_seen")
+        }
 
     def breakdown(self, track_id: int) -> dict:
         if track_id not in self.corpus.tracks:
@@ -298,6 +318,7 @@ class Ranker:
         return scored.as_dict() | {
             "values": scored.values,
             "facts": self.corpus.facts(track_id),
+            "appearances": self.corpus.appearances(track_id),
             "review": self.corpus.reviews.get(track_id),
             "owned": bool(self.corpus.tracks[track_id]["owned"]),
             "model_version": self.model.version,

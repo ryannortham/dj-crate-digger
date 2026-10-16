@@ -1,19 +1,54 @@
 ---
 name: crate-digger
-description: Crate Digger music discovery over MCP. Use when the owner asks for new tracks to check out, reviews a recommendation, changes producer or DJ preferences, traits, taste notes or followed feeds, or wants a sync, tracklists fetch or evaluation run.
+description: Crate Digger music discovery over MCP. Use for track recommendations or saved crates, review history, producer or DJ preferences, traits, taste notes, followed feeds, known people, and sync, tracklist fetch or evaluation runs.
 ---
 
 Crate Digger is the system of record for the owner's actionable taste: reviews, preferences, traits, notes and learned weights. Keep conversational context in Honcho; write taste changes to Crate Digger. Tool names match the owner's CLI: tool `tracklists_fetch` is `crate-digger tracklists fetch`.
 
 ## Recommending
 
-1. Call `queue_list` (default `limit` 10). Pass `intent` for one-off requests such as "sunset set, deeper"; it re-scores every candidate for that request without saving anything, so it can take a few minutes.
+1. Call `queue_list` (default `limit` 10) for the live queue. For a request to keep and review, create a crate as below.
 2. Before recommending a track, call `tracks_show` and describe it with its facts: DJ sets, charts and playlists listing it, each source's `signals` (such as 1001tracklists plays), DJs, events, owned tracks played alongside. Every reason comes from those facts or the contribution breakdown. Items marked `exploration` are deliberate picks below the top band; say so.
 3. Share the item's provider `links` (such as Tidal) when present.
 
+## Making crates and returning links
+
+Call `crates_create` for a requested recommendation list, then poll `runs_show` until terminal.
+Use its successful `result.url` as the owner's review link. Requests are stored with the crate,
+never as taste. Examples:
+
+- "Find new drum and bass": `crates_create(intent="new drum and bass")`.
+- "What has this selector been playing?": `crates_create(selector="Selector name")`. If stored
+  sets are missing, run `tracklists_fetch(artists=["Selector name"])`, wait for completion, then
+  create the crate.
+- "Good songs at Let It Roll 2026": `crates_create(event="Let It Roll 2026")`; `event` matches
+  stored event names or tracklist titles. For a supplied set link, use `tracklists_add(url=...)`
+  first. Fetching a new festival page is not supported.
+- "Tracks from drum and bass sets": `crates_create(genre="Drum & Bass")`, matching stored set
+  genres; use `intent` instead when the request describes the music itself.
+
+Optional `name` labels the crate; `limit` sets its size. Filters may be combined. No match or an
+unavailable judge for an intent fails without saving a crate: report the run's reason, and only
+share a link returned by a successful result. `crates_list` and `crates_show` reopen saved lists
+in their original order with today's verdicts. Successful, non-empty syncs also save a regular
+crate. Ordinary queue reads save none.
+
+Crate links contain no token. An unenrolled device asks the owner to open the private token link
+printed by `crate-digger serve` once; keep that token out of the shared crate URL.
+
+## Reading stored evidence
+
+- `tracks_show` includes `appearances`: every stored tracklist, with its kind, curators, event, date, URL and `counted` flag. Count only counted sets when explaining the `sets` total. Queue facts include `last_seen` from counted tracklists.
+- `tracks_reviewed` pages through current reviews newest first; optionally filter `verdict` by `up`, `down` or `dismiss`.
+- `tracks_history` reads every verdict and clear; filter by `track_id`, `month` (`YYYY-MM`) or
+  `verdict`, including `clear`. Results include the crate origin and current verdict, plus a
+  then-versus-now summary for the matching tracks.
+- `people_list` searches names and filters by `role` (`producer` or `dj`) and `preference`. Entries are ordered by liked tracks, owned tracks and tracklists; these are evidence counts, not taste scores. `people_show(person_id, role)` returns that role's tracklists and reviewed tracks.
+- These lists accept `limit` (1–200) and `offset` and return `items` and `total`. Continue paging when the owner asks for all results.
+
 ## Recording reviews
 
-Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a verdict (`clear` undoes one). Map "love it" or "add it" to `up`, "not for me" or "avoid stuff like this" to `down`, and "skip" or "not now" to `dismiss`. A review retrains the model; report the new popularity direction only if asked.
+Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a verdict (`clear` undoes one). Include `crate_id` when reviewing a saved crate. Each call appends history, so reconcile an uncertain response with `tracks_history` before retrying. Map "love it" or "add it" to `up`, "not for me" or "avoid stuff like this" to `down`, and "skip" or "not now" to `dismiss`. A review retrains the model; report the new popularity direction only if asked.
 
 ## Changing taste
 

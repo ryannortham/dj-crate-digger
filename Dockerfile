@@ -1,3 +1,8 @@
+FROM node:24-alpine AS web
+WORKDIR /build
+COPY ui ./ui
+RUN npm --prefix ui run build
+
 FROM mcr.microsoft.com/playwright/python:v1.63.0-noble
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.13 /uv /bin/uv
@@ -10,6 +15,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY crate_digger ./crate_digger
+COPY --from=web /build/crate_digger/interfaces/api/static/ ./crate_digger/interfaces/api/static/
 RUN uv sync --frozen --no-dev
 
 # Browser profile, Tidal session and database live under /data; config and secrets under /config.

@@ -5,9 +5,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
-from pydantic import Field, field_validator, model_validator
+from pydantic import AnyHttpUrl, Field, field_validator, model_validator
 
 from crate_digger.collection.source import LibraryConfig
 from crate_digger.discovery.source import FetchConfig
@@ -59,9 +60,34 @@ class JudgeConfig(ConfigModel):
 class ApiConfig(ConfigModel):
     host: str = "127.0.0.1"
     port: int = 8000
+    base_url: str = "http://localhost:8000"
     token: SecretRef = Field(
         default_factory=lambda: secret("CRATE_DIGGER_TOKEN", "crate_digger_token")
     )
+
+    @field_validator("base_url")
+    @classmethod
+    def _base_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or "?" in value
+            or "#" in value
+            or any(character.isspace() for character in value)
+            or "\\" in value
+        ):
+            raise ValueError(
+                "base_url must be an HTTP(S) URL without credentials, query or fragment"
+            )
+        try:
+            _ = parsed.port
+        except ValueError as error:
+            raise ValueError("base_url must have a valid port") from error
+        AnyHttpUrl(value)
+        return value.rstrip("/")
 
 
 # Shared keys that moved; each plugin declares its own in `moved_keys`.

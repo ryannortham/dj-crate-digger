@@ -255,3 +255,46 @@ def test_charts_make_candidates_and_count_apart_from_dj_sets(db: Database) -> No
     assert "Played in 0 fetched sets by 0 DJs" in card
     assert ranker.breakdown(both)["facts"]["sets"] == 1
     assert "Listed in" not in evidence_card(ranker.corpus, track_id(db, "Set - Tune"))
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "error", "refusal"])
+def test_intent_failures_are_reported_without_claiming_success(db: Database, monkeypatch, failure):
+    from crate_digger.judging.backend import JudgeError, JudgeUnavailable
+
+    add_set(db, "https://example.test/intent", ["Selector"], ["Artist - Track"])
+    enable(db)
+    base = judge(db, FakeApi(), persist=False)
+    original = base.backend.ask
+
+    def ask(text, questions):
+        if questions[0].name == "intent":
+            if failure == "unavailable":
+                raise JudgeUnavailable("Intent key rejected")
+            if failure == "error":
+                raise JudgeError("Intent request failed")
+            return {"intent": None}, 20
+        return original(text, questions)
+
+    monkeypatch.setattr(base.backend, "ask", ask)
+    result = Ranker(db, base).queue(intent="sunset")
+
+    assert result["notes"] == [
+        "intent scored 0 of 1 tracks; 1 received no intent answer; nothing saved"
+    ]
+    assert "intent" not in result["items"][0]["contributions"]
+    assert result["spend"]["errors"] == (0 if failure == "refusal" else 1)
+    if failure == "unavailable":
+        assert result["spend"]["unavailable"] == "Intent key rejected"
+        assert result["spend"]["first_error"] == "Intent key rejected"
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM judgements").fetchone()[0] == 0
+
+
+def test_intent_spend_includes_both_base_and_intent_requests(db: Database) -> None:
+    add_set(db, "https://example.test/intent", ["Selector"], ["Artist - Track"])
+    enable(db)
+    api = FakeApi()
+    result = Ranker(db, judge(db, api, persist=False)).queue(intent="sunset")
+    assert len(api.requests) == result["spend"]["requests"] == 2
+    assert result["spend"]["input_tokens"] == 200
+    assert result["notes"] == ["intent scored 1 tracks; nothing saved"]

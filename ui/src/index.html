@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Crate Digger</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script type="module" src="/assets/app.js"></script>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="/">◫ <span>Crate Digger</span></a>
+        <p class="library-label">Your library</p>
+        <nav aria-label="Library">
+          <button data-view="queue" class="active">Queue</button
+          ><button data-view="reviewed">Reviewed</button
+          ><button data-view="crates">Crates</button
+          ><button data-view="history">Looking back</button
+          ><button data-view="people">People</button
+          ><button data-view="tuning">Tuning</button
+          ><button data-view="activity">Activity</button>
+        </nav>
+        <div class="sidebar-bottom">
+          <button id="theme">Light theme</button
+          ><button id="connect">Connection</button>
+          <p class="keys">
+            ↑ ↓ select<br />L like · S skip · D dislike<br />U undo
+          </p>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <div>
+            <p id="eyebrow">Find your next record</p>
+            <h1 id="heading">Queue</h1>
+          </div>
+          <div class="header-actions">
+            <button id="refresh">Refresh</button><button id="sync">Sync</button>
+          </div>
+        </header>
+        <form id="ask-form">
+          <label class="sr-only" for="ask">Ask for a saved selection</label
+          ><input
+            id="ask"
+            placeholder="Ask for a sound, a mood, a set…"
+            autocomplete="off"
+          /><button>Make crate</button>
+        </form>
+        <p id="ask-help" class="muted">
+          Try “rolling 170 for a sunset set”. Asks take longer and are saved as
+          crates.
+        </p>
+        <div id="crate-info" hidden></div>
+        <div id="review-filter" hidden>
+          <label for="verdict-filter">Show</label>
+          <select id="verdict-filter">
+            <option value="">All reviews</option>
+            <option value="up">Liked</option>
+            <option value="dismiss">Skipped</option>
+            <option value="down">Disliked</option>
+          </select>
+        </div>
+        <p id="notice" role="status" hidden></p>
+        <div id="run" role="status" hidden></div>
+        <p id="error" role="alert" hidden></p>
+        <div class="list-heading">
+          <span id="count">Your listening queue</span><span>Last played</span>
+        </div>
+        <div id="tracks" aria-label="Tracks"></div>
+        <button id="more" hidden>Load more reviews</button>
+        <div id="workspace" hidden></div>
+      </main>
+      <aside id="inspector" aria-label="Selected track">
+        <button id="close-detail" class="mobile-only">Back to tracks</button>
+        <div id="detail">
+          <div class="detail-empty">
+            <span class="record">◉</span>
+            <h2>Take a closer listen</h2>
+            <p>Select a track to see who played it, where and when.</p>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <footer class="player">
+      <span class="record small">◉</span>
+      <div id="playing">
+        <strong>Select a track</strong><span>Provider links appear here</span>
+      </div>
+      <div id="player-link"></div>
+    </footer>
+    <div id="toast" role="status" hidden>
+      <span></span><button id="undo" hidden>Undo</button
+      ><button id="dismiss-toast" aria-label="Dismiss notification">×</button>
+    </div>
+    <dialog id="auth" aria-labelledby="auth-heading">
+      <form method="dialog" id="auth-form">
+        <h2 id="auth-heading">Connect your library</h2>
+        <p>
+          Open the link printed by <code>crate-digger serve</code>, or enter
+          your API token. This enrols the device once. If you opened a crate
+          link, we’ll return you to that crate.
+        </p>
+        <label for="token">API token</label
+        ><input id="token" type="password" autocomplete="off" required />
+        <p id="auth-error" role="alert"></p>
+        <div class="header-actions">
+          <button type="button" id="cancel-auth">Cancel</button
+          ><button>Connect</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

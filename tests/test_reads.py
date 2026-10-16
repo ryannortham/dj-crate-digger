@@ -1,0 +1,118 @@
+from pathlib import Path
+
+import pytest
+from conftest import add_set, own, review, track_id, tracklist
+from fastapi.testclient import TestClient
+
+from crate_digger.app.config import AppConfig
+from crate_digger.app.services import Services
+from crate_digger.interfaces.api.app import create_app
+
+AUTH = {"Authorization": "Bearer secret"}
+
+
+@pytest.fixture
+def services(tmp_path: Path) -> Services:
+    return Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+
+
+def test_appearances_counting_and_queue_date(services: Services) -> None:
+    db = services.db
+    add_set(db, "https://test/blocked", ["Blocked"], ["Producer - Track"])
+    add_set(db, "https://test/mixed", ["Blocked", "Other"], ["Producer - Track"])
+    chart = tracklist("https://test/chart", [], ["Producer - Track"])
+    chart.kind, chart.recorded_at = "chart", "2026-10-15"
+    with db.connect() as conn:
+        db.tracklists.save(conn, chart)
+        db.people.set_pref(conn, "Blocked", "dj", "block")
+    detail = services.tracks_show(track_id(db, "Producer - Track"))
+    assert len(detail["appearances"]) == 3
+    counted = [a for a in detail["appearances"] if a["counted"] and a["kind"] == "set"]
+    assert detail["facts"]["sets"] == len(counted) == 1
+    assert (
+        next(a for a in detail["appearances"] if a["url"].endswith("blocked"))["counted"] is False
+    )
+    assert services.queue_list()["items"][0]["facts"]["last_seen"] == "2026-10-15"
+
+
+def test_reviewed_filter_paging_and_api_validation(services: Services) -> None:
+    db = services.db
+    add_set(db, "https://test/list", ["Selector"], ["A - One", "B - Two", "C - Three"])
+    for name, verdict, stamp in [
+        ("A - One", "up", "2026-10-01"),
+        ("B - Two", "down", "2026-10-02"),
+        ("C - Three", "up", "2026-10-03"),
+    ]:
+        review(db, name, verdict)
+        with db.connect() as conn:
+            conn.execute(
+                "UPDATE reviews SET reviewed_at = ? WHERE track_id = ?", (stamp, track_id(db, name))
+            )
+    with TestClient(create_app(services, token="secret")) as client:
+        result = client.get("/api/tracks/reviewed?verdict=up&limit=1&offset=1", headers=AUTH).json()
+        assert result["total"] == 2 and result["items"][0]["artist"] == "A"
+        assert result["items"][0]["facts"]["sets"] == 1
+        assert "score" not in result["items"][0]
+        assert services.tracks_reviewed()["items"][0]["artist"] == "C"
+        assert services.tracks_reviewed(offset=5)["items"] == []
+        for query in ("limit=0", "limit=201", "offset=-1", "verdict=clear"):
+            assert client.get(f"/api/tracks/reviewed?{query}", headers=AUTH).status_code == 422
+
+
+def test_people_independent_roles_evidence_filters_and_detail(services: Services) -> None:
+    db = services.db
+    add_set(db, "https://test/1", ["Both"], ["Other - Discovery", "Both - Production"])
+    add_set(db, "https://test/2", ["Blocked"], ["Other - Discovery"])
+    own(db, "Both - Production")
+    review(db, "Other - Discovery", "up")
+    review(db, "Both - Production", "down")
+    with db.connect() as conn:
+        db.people.set_pref(conn, "Both", "producer", "less")
+        db.people.set_pref(conn, "Only preference", "dj", "more")
+        db.people.set_pref(conn, "Blocked", "dj", "block")
+    rows = services.people_list(search="both")["items"]
+    assert len(rows) == 2
+    producer = next(r for r in rows if r["role"] == "producer")
+    selector = next(r for r in rows if r["role"] == "dj")
+    assert producer["preference"] == "less" and selector["preference"] is None
+    assert producer["liked_tracks"] == 0 and selector["liked_tracks"] == 1
+    assert producer["reviewed_tracks"] == 1 and selector["reviewed_tracks"] == 2
+    blocked = services.people_list(preference="block")["items"][0]
+    assert blocked["tracks"] == blocked["tracklists"] == 0
+    only_pref = services.people_list(preference="more")["items"][0]
+    assert only_pref["tracks"] == only_pref["liked_tracks"] == only_pref["owned_tracks"] == 0
+    detail = services.people_show(selector["person_id"], "dj", limit=1)
+    assert detail["reviews"]["total"] == 2 and len(detail["reviews"]["items"]) == 1
+    assert detail["tracklists"]["total"] == 1
+    assert services.people_list(role="producer", limit=1)["total"] == 2
+    assert services.people_list(role="producer", limit=1, offset=1)["items"][0] == producer
+    with TestClient(create_app(services, token="secret")) as client:
+        assert client.get("/api/people?role=other", headers=AUTH).status_code == 422
+        assert client.get("/api/people/999?role=dj", headers=AUTH).status_code == 404
+        result = client.get(f"/api/people/{selector['person_id']}?role=dj", headers=AUTH)
+        assert result.status_code == 200 and result.json()["reviews"]["total"] == 2
+
+
+def test_api_search_dry_run_has_reasons_and_no_run_or_browser(
+    services: Services, monkeypatch
+) -> None:
+    add_set(services.db, "https://test/1", ["Selector"], ["Artist - Track"])
+
+    def no_search(*args, **kwargs):
+        pytest.fail("A dry run must not search")
+
+    for source in services.tracklist_sources():
+        monkeypatch.setattr(type(source), "search", no_search)
+    with TestClient(create_app(services, token="secret")) as client:
+        result = client.get("/api/tracklists/fetch?dry_run=true", headers=AUTH)
+        assert result.status_code == 200 and result.json()["dry_run"]
+        assert all(a["reason"] for s in result.json()["sources"].values() for a in s["plan"])
+        assert client.get("/api/runs", headers=AUTH).json() == []
+        assert client.get("/api/tracklists/fetch?dry_run=false", headers=AUTH).status_code == 422
+
+
+def test_owned_producer_can_be_a_planned_selector_without_sets(services: Services) -> None:
+    own(services.db, "Unsearched - Owned")
+    rows = services.people_list(role="dj", search="Unsearched")["items"]
+    assert len(rows) == 1 and rows[0]["tracklists"] == rows[0]["tracks"] == 0
+    assert rows[0]["preference"] is None

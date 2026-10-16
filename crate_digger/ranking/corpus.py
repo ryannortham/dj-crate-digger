@@ -57,11 +57,14 @@ class Corpus:
                 "kind": row["kind"],
                 "title": row["title"],
                 "event": row["event"],
+                "url": row["url"],
+                "source": row["source"],
+                "recorded_at": row["recorded_at"],
                 "genres": json.loads(row["genres"]),
                 "date": tracklist_date(row["recorded_at"]),
             }
             for row in conn.execute(
-                "SELECT id, kind, title, event, genres, recorded_at FROM tracklists"
+                "SELECT id, kind, title, event, genres, recorded_at, url, source FROM tracklists"
             )
         }
         self.curators: dict[int, list[int]] = defaultdict(list)
@@ -109,6 +112,29 @@ class Corpus:
     def counted_charts(self, track_id: int) -> list[int]:
         """Counted charts and playlists."""
         return [t for t in self.counted(track_id) if self.tracklists[t]["kind"] != "set"]
+
+    def appearance(self, tracklist_id: int) -> dict:
+        tracklist = self.tracklists[tracklist_id]
+        curators = self.curators.get(tracklist_id, [])
+        return {
+            "tracklist_id": tracklist_id,
+            **{
+                key: tracklist[key]
+                for key in ("title", "kind", "event", "recorded_at", "url", "source")
+            },
+            "curators": [self.people[person] for person in curators],
+            "counted": not curators or any(self.prefs["dj"].get(p) != "block" for p in curators),
+        }
+
+    def appearances(self, track_id: int) -> list[dict]:
+        return [
+            self.appearance(t)
+            for t in sorted(
+                self.track_lists.get(track_id, []),
+                key=lambda t: (self.tracklists[t]["date"] or date.min, t),
+                reverse=True,
+            )
+        ]
 
     def dj(self, track_id: int) -> tuple[float, list[dict]]:
         """Return (score adjustment, matched preferences) for DJs who played the track."""

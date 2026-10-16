@@ -37,9 +37,9 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.integrations_list()
 
     @server.tool(annotations=READ)
-    def queue_list(limit: int = 10, intent: str | None = None) -> dict[str, Any]:
-        """Ranked review queue. intent re-scores every candidate for this request only."""
-        result = services.queue_list(max(1, min(limit, 50)), intent)
+    def queue_list(limit: int = 10) -> dict[str, Any]:
+        """Live ranked review queue. Use crates_create for a saved request and review link."""
+        result = services.queue_list(max(1, min(limit, 50)))
         result["items"] = [{key: item[key] for key in QUEUE_FIELDS} for item in result["items"]]
         return result
 
@@ -47,6 +47,79 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     def tracks_show(track_id: int) -> dict[str, Any]:
         """Score contributions (they sum to the score) and the facts behind one track."""
         return services.tracks_show(track_id)
+
+    @server.tool(annotations=READ)
+    def tracks_reviewed(
+        verdict: Literal["up", "down", "dismiss"] | None = None, limit: int = 50, offset: int = 0
+    ) -> dict[str, Any]:
+        """Newest-first reviewed tracks and their facts, optionally filtered by verdict."""
+        return services.tracks_reviewed(verdict, limit, offset)
+
+    @server.tool(annotations=READ)
+    def people_list(
+        role: Literal["producer", "dj"] | None = None,
+        preference: str | None = None,
+        search: str = "",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Known people by independent role, ordered by factual evidence, with paging."""
+        return services.people_list(role, preference, search, limit, offset)
+
+    @server.tool(annotations=READ)
+    def tracks_history(
+        track_id: int | None = None,
+        month: str | None = None,
+        verdict: Literal["up", "down", "dismiss", "clear"] | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Every verdict and clear, optionally filtered by track, YYYY-MM month and verdict."""
+        return services.tracks_history(track_id, month, verdict, limit, offset)
+
+    @server.tool(annotations=READ)
+    def crates_list(
+        kind: Literal["regular", "requested"] | None = None, limit: int = 50, offset: int = 0
+    ) -> dict[str, Any]:
+        """Saved crates, newest first, with track counts and token-free review links."""
+        return services.crates_list(kind, limit, offset)
+
+    @server.tool(annotations=READ)
+    def crates_show(crate_id: int) -> dict[str, Any]:
+        """A saved crate's original track order, current verdicts and review link."""
+        return services.crates_show(crate_id)
+
+    @server.tool(annotations=WRITE)
+    def crates_create(
+        name: str | None = None,
+        intent: str | None = None,
+        selector: str | None = None,
+        event: str | None = None,
+        genre: str | None = None,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        """Start a run saving a crate from stored candidates. Filters match a selector, event
+        or tracklist title, and set genre. Intent needs the judge. Poll runs_show; a successful
+        result includes the review link. No match or failed intent saves no crate.
+        """
+        return runner.submit(
+            "crates-create",
+            {
+                "name": name,
+                "intent": intent,
+                "selector": selector,
+                "event": event,
+                "genre": genre,
+                "limit": limit,
+            },
+        )
+
+    @server.tool(annotations=READ)
+    def people_show(
+        person_id: int, role: Literal["producer", "dj"], limit: int = 50, offset: int = 0
+    ) -> dict[str, Any]:
+        """One role's evidence, recent tracklists and reviewed tracks, with paging."""
+        return services.people_show(person_id, role, limit, offset)
 
     @server.tool(annotations=READ)
     def tracklists_list(limit: int = 20) -> list[dict[str, Any]]:
@@ -94,12 +167,14 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         """A run's status (running, done, blocked or failed), progress events and result."""
         return runner.show(run_id)
 
-    @server.tool(annotations=IDEMPOTENT_WRITE)
+    @server.tool(annotations=WRITE)
     def tracks_review(
-        track_id: int, verdict: Literal["up", "down", "dismiss", "clear"]
+        track_id: int,
+        verdict: Literal["up", "down", "dismiss", "clear"],
+        crate_id: int | None = None,
     ) -> dict[str, Any]:
         """Record the owner's review of a track. The model retrains afterwards."""
-        return services.tracks_review(track_id, verdict)
+        return services.tracks_review(track_id, verdict, crate_id)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
     def prefs_set(
@@ -144,7 +219,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
 
     @server.tool(annotations=WRITE)
     def sync() -> dict[str, Any]:
-        """Start a run: collection sync, then tracklists fetch. Poll runs_show for the outcome."""
+        """Start a run: collection sync, then tracklists fetch, saving a regular crate on
+        successful non-empty completion. Poll runs_show for the outcome and crate link."""
         return runner.submit("sync", {})
 
     @server.tool(annotations=WRITE)
