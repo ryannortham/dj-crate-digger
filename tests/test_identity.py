@@ -134,6 +134,58 @@ def test_owned_alias_is_not_a_good_find_and_remixer_is_a_search_target(db):
     assert next(p for p in planned if p["name"] == "Remixer")["collection"] > 0
 
 
+@pytest.mark.parametrize(
+    ("artist", "owned_title", "source_artist", "source_title", "different_title"),
+    [
+        (
+            "The Chemical Brothers",
+            "Galvanize (Chris Lake Extended Mix)",
+            "The Chemical Brothers",
+            "Galvanize (Chris Lake Remix)",
+            "Galvanize (Other Remix)",
+        ),
+        (
+            "Disclosure",
+            "You & Me (Flume Remix) (Westend X Local Singles Edit)",
+            "Disclosure ft. Eliza Doolittle",
+            "You & Me (Flume Remix / Westend & Local Singles Edit)",
+            "You & Me (Flume Remix / YDG Flip)",
+        ),
+    ],
+)
+def test_owned_version_spellings_leave_queue_without_rewriting_crates(
+    db, artist, owned_title, source_artist, source_title, different_title
+):
+    add_set(db, "u", ["DJ"], [f"{source_artist} - {source_title}"])
+    tid = track_id(db, f"{source_artist} - {source_title}")
+    with db.connect() as conn:
+        crate = db.crates.save(
+            conn, "Before sync", "regular", {}, [{"track_id": tid, "exploration": False}]
+        )
+        snapshot = [tuple(r) for r in conn.execute("SELECT * FROM crate_tracks")]
+    owned_id = duplicate(db, artist, owned_title)
+    with db.connect() as conn:
+        conn.execute("UPDATE tracks SET owned = 1 WHERE id = ?", (owned_id,))
+    add_set(db, "v", ["DJ"], [f"{source_artist} - {different_title}"])
+    different = track_id(db, f"{source_artist} - {different_title}")
+    ranker = Ranker(db)
+    assert tid != owned_id
+    assert ranker.corpus.owned(tid)
+    assert [item["track_id"] for item in ranker.queue()["items"]] == [different]
+    assert services(db).crates_show(crate)["items"][0]["owned"] is True
+    with db.connect() as conn:
+        assert [tuple(r) for r in conn.execute("SELECT * FROM crate_tracks")] == snapshot
+
+
+@pytest.mark.parametrize("version", ["Club Mix", "Radio Mix", "VIP Mix", "Dub Mix"])
+def test_generic_mix_labels_do_not_match_remixes(db, version):
+    original = duplicate(db, "Artist", f"Song ({version})")
+    remix = duplicate(db, "Artist", f"Song ({version.replace('Mix', 'Remix')})")
+    with db.connect() as conn:
+        assert TrackIdentity.load(conn).members(original) == [original]
+        assert TrackIdentity.load(conn).members(remix) == [remix]
+
+
 def test_url_identity_preserves_editions_and_observations(db):
     base = "https://www.1001tracklists.com/tracklist/abc/set.html"
     first = tracklist(base + "?utm_source=one#cue", ["DJ"], ["Artist - Song"])

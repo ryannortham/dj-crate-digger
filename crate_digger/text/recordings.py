@@ -14,17 +14,38 @@ VERSION = re.compile(
 FORMATS = {"original mix", "extended mix", "original", "extended"}
 
 
+def _version(content: str) -> str:
+    content = re.sub(r"\bextended\s+", "", content, flags=re.I).strip()
+    match = re.fullmatch(
+        r"(.+?)\s+(remix|edit|bootleg|vip|dub|rework|flip|refix|mix)", content, re.I
+    )
+    if not match:
+        return clean_token(content)
+    credit, kind = match.groups()
+    credit = normalise_artist(credit)
+    kind = kind.lower()
+    # A named mix and that person's remix are the same version. Generic format
+    # labels (Club Mix, Radio Mix, VIP Mix) carry no such artist identity.
+    if kind == "mix" and credit not in {"club", "radio", "vip", "dub", "instrumental", "live"}:
+        kind = "remix"
+    return f"{credit} {kind}"
+
+
 def recording_title(title: str) -> tuple[str, tuple[str, ...]]:
     versions = []
 
     def label(content: str) -> str:
-        content = clean_token(content)
-        if content in FORMATS:
+        cleaned = clean_token(content)
+        if cleaned in FORMATS:
             return " "
-        if VERSION.search(content):
-            versions.append(re.sub(r"\bextended\s+", "", content))
+        if VERSION.search(cleaned):
+            parts = content.split("/")
+            # Only split explicitly labelled layers, never an ambiguous slash in a name.
+            if not all(VERSION.search(clean_token(part)) for part in parts):
+                parts = [content]
+            versions.extend(_version(part.strip()) for part in parts)
             return " "
-        return " " + content + " "
+        return " " + cleaned + " "
 
     title = BRACKET_RE.sub(lambda m: label(m.group(1)), title)
     parts = re.split(r"\s+-\s+", title)
