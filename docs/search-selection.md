@@ -62,7 +62,14 @@ and 0.022 seconds. This is about 95% cheaper than individual requests for this s
 the top ten overlapped with individual scoring; the largest normalised score difference was
 0.195. Batch context affects answers, so this does not prove equivalent or improved discovery
 quality. Results: `.local/search-selection-audit/batched-comparison.json` and its run record.
-Whole-pool cost must be measured rather than inferred from a per-question charge.
+After the owner approved the full disclosure, live validation of all **400 eligible people**
+used nine requests, 402,282 input tokens, **$0.0402** and 1.431 seconds, with no errors or
+unknown answers. Stable groups are assigned before cooldown/block filtering, so the live
+population spans nine groups despite only 400 being eligible. The cache-only repeat returned
+the same plan in 0.156 seconds with zero requests. Taste, reviews and ranking facts on the
+frozen copy were unchanged. Results: `.local/search-selection-audit/full-selection.json`
+and `full-selection-run.json`. This establishes full-pool cost and coverage; discovery quality
+and successful source scraping still need later observations.
 
 Production uses the shared Judge in explicit fetch/sync only, reading cache coverage without
 requests in dry-run/API/People. Every eligible person must have a finite 0–1 answer before any
