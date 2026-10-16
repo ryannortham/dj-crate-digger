@@ -36,7 +36,8 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | Command | Purpose |
 |---|---|
 | `status` | Counts, model state, recent runs and the next steps |
-| `sync [--headed] [--dry-run]` | `collection sync`, then `tracklists fetch`, as one run |
+| `sync [--headed] [--dry-run]` | `identity repair [--dry-run]` | Preview or repair recording keys and credits; report aliases/conflicts and save a backup before applying |
+| `collection sync`, then `tracklists fetch`, as one run |
 | `collection sync [--collection NAME]` | Owned tracks from every enabled collection, or just one |
 | `tracklists fetch [--source NAME] [--artist NAME]... [--dry-run] [--headed]` | Search people in each source's plan order, then read followed feeds; store new tracklists. `--dry-run` shows each plan and the feeds due |
 | `tracklists add (--url URL \| --file PATH\|-) [--title TEXT]` | One tracklist from a link (read by the source whose URLs match) or a DJ set's `Artist - Title` lines |
@@ -69,9 +70,40 @@ source served a challenge page and is backing off) or a usage error. Commands ne
 `--headed` waiting for you to solve a challenge.
 
 Long tasks (`sync`, `collection sync`, `tracklists fetch`, `tracklists add`, `model train|eval`,
-`links match`, `playlist sync`, `crates create` and `integrations login`) are recorded as runs. One name covers
+`links match`, `playlist sync`, `crates create`, `identity repair` and `integrations login`) are recorded as runs. One name covers
 every layer: `tracklists fetch` is service method `tracklists_fetch`, run kind `tracklists-fetch`
 and MCP tool `tracklists_fetch`.
+
+## Recording identity and repair
+
+A shared recording identity keeps equivalent tracks out of recommendations when you own or
+have reviewed any variant. It tolerates reordered/redundant artist credits and extended labels,
+while preserving different remixers, edits, VIPs, acappellas and instrumentals. Ambiguous artist
+matches stay separate. Equivalent candidates appear once; sets and discovery yield count each
+recording once. `tracks show` includes the matched owned ID and the original IDs.
+
+Existing IDs, crate order, review history and provider links stay stored. Conflicting reviews
+exclude the recording from recommendations and learning until you give a new verdict on any
+of its IDs. That verdict applies across the equivalent recordings; clearing it makes the
+recording eligible again. Conflicting provider links stay stored and are reported by repair.
+
+Run `identity repair --dry-run --json` to inspect existing data without migrations, writes or
+network calls. `identity repair` saves a sibling SQLite backup, then atomically corrects derived
+keys, credits and unambiguous producer preferences. It refuses ambiguous preference moves or
+conflicting raw observations. DJ preferences stay separate. Run the preview again to verify
+there are no pending changes. Raw artist/title observations and source-page snapshots preserve
+future inputs; names discarded by older imports cannot be reconstructed.
+
+1001tracklists URL identity ignores fragments and known tracking parameters. Unknown query
+parameters and other sources' URLs are preserved. Feed editions require distinct source URLs;
+an attempted overwrite with a different feed date fails explicitly.
+
+To recover, stop every process using the database, preserve the current database and its
+`-wal`/`-shm` sidecars elsewhere, and copy the reported backup to the configured database path.
+Restart with the same code version. The backup preserves the state before repair, including
+all historical IDs. HTTP preview is `GET /api/identity/repair`; apply through the
+`identity-repair` run at `/api/runs`. MCP exposes `identity_repair(dry_run=true)` and starts a
+repair run with `dry_run=false`.
 
 ## Scoring
 

@@ -126,6 +126,7 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "model_train",
         "model_eval",
         "links_match",
+        "identity_repair",
     }
     assert call["result"]["structuredContent"]["items"][0]["artist"] == "Artist"
 
@@ -194,3 +195,21 @@ def test_mcp_create_crate_returns_a_run_and_history_reads(client: TestClient) ->
     assert "intent" not in queue["inputSchema"]["properties"]
     review = next(tool for tool in tools if tool["name"] == "tracks_review")
     assert not review["annotations"].get("idempotentHint", False)
+
+
+def test_identity_preview_and_repair_run(client: TestClient) -> None:
+    assert client.get("/api/identity/repair").status_code == 401
+    preview = client.get("/api/identity/repair", headers=AUTH)
+    assert preview.status_code == 200 and preview.json()["dry_run"]
+    assert client.get("/api/runs", headers=AUTH).json() == []
+    tool = mcp(client, "tools/call", {"name": "identity_repair", "arguments": {}}).json()
+    assert "error" not in tool
+    run = client.post(
+        "/api/runs", headers=AUTH, json={"kind": "identity-repair", "params": {"dry_run": False}}
+    ).json()
+    deadline = time.monotonic() + 5
+    while run["status"] == "running" and time.monotonic() < deadline:
+        time.sleep(0.01)
+        run = client.get(f"/api/runs/{run['id']}", headers=AUTH).json()
+    assert run["status"] == "done", run
+    assert run["result"]["applied"] and Path(run["result"]["backup"]).is_file()

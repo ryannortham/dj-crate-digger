@@ -130,3 +130,21 @@ def judge(db: Database, api: FakeApi, retries: int = 0, **kwargs) -> Judge:
 def enable(db: Database) -> None:
     with db.connect() as conn:
         db.settings.set_taste(conn, "judge_enabled", True)
+
+
+def legacy_track(conn, artist: str, title: str, **metadata) -> int:
+    """Seed an old schema without calling repositories that require the latest migration."""
+    from crate_digger.text.normalise import canonical_key
+
+    values = dict(
+        artist=artist,
+        title=title,
+        canonical_key=" | ".join(canonical_key(artist, title)),
+        created_at="2026-10-01",
+        updated_at="2026-10-01",
+        **metadata,
+    )
+    return conn.execute(
+        f"INSERT INTO tracks ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})",
+        tuple(values.values()),
+    ).lastrowid

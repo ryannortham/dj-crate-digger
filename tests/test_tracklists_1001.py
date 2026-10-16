@@ -133,7 +133,7 @@ def test_successfully_loaded_url_is_known_immediately_for_later_searches() -> No
     loader = extractor(skip_known_tracklists=True)
 
     loader._remember_loaded_tracklist(
-        "https://www.1001tracklists.com/tracklist/abc/example.html?first=1"
+        "https://www.1001tracklists.com/tracklist/abc/example.html?utm_source=search"
     )
 
     assert loader._skip_known_tracklist(
@@ -141,10 +141,10 @@ def test_successfully_loaded_url_is_known_immediately_for_later_searches() -> No
     )
 
 
-def test_tracklist_url_normalisation_strips_query_fragment_and_slash() -> None:
+def test_tracklist_url_normalisation_strips_tracking_fragment_and_slash() -> None:
     assert (
         OneThousandOneTracklistsExtractor._normalise_tracklist_url(
-            "https://www.1001tracklists.com/tracklist/abc/test.html/?x=1#cue"
+            "https://www.1001tracklists.com/tracklist/abc/test.html/?utm_source=search#cue"
         )
         == "https://www.1001tracklists.com/tracklist/abc/test.html"
     )

@@ -27,28 +27,31 @@ def good_new_finds(
 
     A review overrides fit: up counts as good, down or dismiss does not.
     """
-    fits = dict(
-        conn.execute(
-            "SELECT track_id, value FROM judgements WHERE question = 'fit' "
-            "AND value IS NOT NULL ORDER BY created_at"
-        ).fetchall()
-    )
-    reviews = dict(conn.execute("SELECT track_id, verdict FROM reviews").fetchall())
-    first_set = dict(
-        conn.execute(
-            "SELECT st.track_id, MIN(st.tracklist_id) FROM tracklist_tracks st "
-            "JOIN tracks t ON t.id = st.track_id JOIN tracklists s ON s.id = st.tracklist_id "
-            "WHERE t.owned = 0 AND s.source = ? GROUP BY st.track_id",
-            (source,),
-        ).fetchall()
-    )
+    from crate_digger.ranking.corpus import Corpus
+
+    corpus = Corpus(conn, settings)
+    identity = corpus.identity
+    fits = {}
+    for row in conn.execute(
+        "SELECT track_id, value FROM judgements WHERE question = 'fit' AND value IS NOT NULL ORDER BY created_at, track_id"
+    ):
+        if row["track_id"] in identity.representative:
+            fits[identity.representative[row["track_id"]]] = row["value"]
     good: dict[int, int] = defaultdict(int)
-    for track_id, set_id in first_set.items():
-        verdict = reviews.get(track_id)
+    conflicts = {row["track_id"] for row in corpus.review_conflicts}
+    for track_id in identity.groups:
+        if corpus.owned(track_id) or track_id in conflicts:
+            continue
+        lists = [
+            s for s in corpus.counted_sets(track_id) if corpus.tracklists[s]["source"] == source
+        ]
+        if not lists:
+            continue
+        verdict = corpus.review_labels.get(track_id)
         if verdict == "up" or (
             verdict is None and (fits.get(track_id) or 0) >= settings.anchor_good_fit
         ):
-            good[set_id] += 1
+            good[min(lists)] += 1
     return good
 
 
@@ -72,30 +75,32 @@ def plan_searches(
     """
     at = at or datetime.now(UTC)
     recent = (at - timedelta(days=365)).date().isoformat()
-    collection = {
-        row["id"]: row["score"]
-        for row in conn.execute(
-            """
-            SELECT tc.person_id AS id,
-                   SUM((1 + t.play_count * 0.25 + t.rating * 0.2)
-                       * (CASE WHEN t.date_added >= ? THEN 1.0 ELSE 0.5 END)) AS score
-            FROM track_credits tc JOIN tracks t ON t.id = tc.track_id AND t.owned = 1
-            WHERE tc.role = 'artist' GROUP BY tc.person_id
-            """,
-            (recent,),
-        )
-    }
+    from crate_digger.ranking.corpus import Corpus
+
+    corpus = Corpus(conn, settings)
+    collection = defaultdict(float)
+    # One fact per recording/person, including remixer-only collection relationships.
+    for representative, members in corpus.identity.groups.items():
+        owned = [corpus.identity.tracks[t] for t in members if corpus.identity.tracks[t]["owned"]]
+        if not owned:
+            continue
+        plays = max((t["play_count"] or 0) for t in owned)
+        rating = max((t["rating"] or 0) for t in owned)
+        added = max((t["date_added"] or "") for t in owned)
+        score = (1 + plays * 0.25 + rating * 0.2) * (1 if added >= recent else 0.5)
+        for person in {p for p, _ in corpus.credits[representative]}:
+            collection[person] += score
     good_by_set = good_new_finds(conn, settings, source)
     sets_by_dj: dict[int, list[int]] = defaultdict(list)
-    for set_id, person_id in conn.execute(
-        "SELECT sd.tracklist_id, sd.person_id FROM tracklist_curators sd JOIN tracklists s ON s.id = sd.tracklist_id "
-        "WHERE s.source = ?",
-        (source,),
-    ):
-        sets_by_dj[person_id].append(set_id)
-    total_sets = conn.execute(
-        "SELECT COUNT(*) FROM tracklists WHERE source = ?", (source,)
-    ).fetchone()[0]
+    source_sets = [
+        s
+        for s in corpus.source_identity.groups
+        if corpus.tracklists[s]["source"] == source and corpus.tracklists[s]["kind"] == "set"
+    ]
+    for set_id in source_sets:
+        for person_id in corpus.curators.get(set_id, []):
+            sets_by_dj[person_id].append(set_id)
+    total_sets = len(source_sets)
     average = sum(good_by_set.values()) / total_sets if total_sets else 0.0
     prior = settings.anchor_prior_sets
     prefs = dict(conn.execute("SELECT person_id, preference FROM person_prefs WHERE role = 'dj'"))

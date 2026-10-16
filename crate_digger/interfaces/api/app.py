@@ -124,6 +124,10 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
             raise ValueError("Create a saved request with the crates-create run via /api/runs")
         return services.queue_list(limit)
 
+    @app.get("/api/identity/repair")
+    def identity_repair() -> dict:
+        return services.identity_repair(dry_run=True)
+
     @app.get("/api/tracks/reviewed")
     def tracks_reviewed(verdict: str | None = None, limit: int = 50, offset: int = 0) -> dict:
         return services.tracks_reviewed(verdict, limit, offset)

@@ -267,4 +267,13 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         playlists are untouched. force retries tracks searched recently."""
         return runner.submit("links-match", {"provider": provider, "force": force})
 
+    @server.tool(annotations=WRITE)
+    def identity_repair(dry_run: bool = True) -> dict[str, Any]:
+        """Preview identity/credit repairs and conflicts without writes or network. With
+        dry_run=false start a backed-up repair run; poll runs_show. Preserves historical IDs.
+        """
+        if dry_run:
+            return services.identity_repair(dry_run=True)
+        return runner.submit("identity-repair", {"dry_run": False})
+
     return server

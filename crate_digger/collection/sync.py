@@ -20,7 +20,9 @@ def _copies(db: Database, conn, tracks: list[OwnedTrack]) -> dict[int, dict[str,
     """Copies by track id; when one collection holds a track twice, later values win."""
     copies: dict[int, dict[str, object]] = {}
     for track in tracks:
-        track_id = db.tracks.upsert(conn, track.artist, track.title)
+        track_id = db.tracks.upsert(
+            conn, track.artist, track.title, observation_source=f"collection:{track.collection}"
+        )
         fields = asdict(track)
         fields["musical_key"] = fields.pop("key")
         copy = copies.setdefault(track_id, {})

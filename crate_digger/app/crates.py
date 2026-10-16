@@ -30,6 +30,7 @@ def show(services: Services, crate_id: int) -> dict:
             signals=services.signals(),
             providers={p.name: p.label for p in services.providers()},
         )
+    result["review_conflicts"] = corpus.review_conflicts
     result["url"] = url(services, crate_id)
     for item in result["items"]:
         track_id = item["track_id"]
@@ -37,7 +38,7 @@ def show(services: Services, crate_id: int) -> dict:
             {
                 "crate_id": crate_id,
                 "verdict": corpus.reviews.get(track_id),
-                "owned": bool(corpus.tracks[track_id]["owned"]),
+                "owned": corpus.owned(track_id),
                 "facts": corpus.facts(track_id),
                 "links": corpus.links(track_id),
             }
@@ -190,6 +191,10 @@ def history(
                 params,
             )
         ]
+        corpus = Corpus(conn, services.db.settings.taste(conn))
+        for row in rows:
+            row["current_verdict"] = corpus.reviews.get(row["track_id"])
+            row["identity"] = corpus.identity.describe(row["track_id"])
         months = [
             r[0]
             for r in conn.execute(

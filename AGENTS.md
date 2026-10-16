@@ -159,6 +159,13 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 
 ## Invariants
 
+- Recording identity is derived in `db/identity.py` and consumed through `Corpus`. Keep raw IDs,
+  crate snapshots and review history intact; equivalent recordings share eligibility and count
+  once in evidence and learning. Conflicting reviews stay excluded until a deliberate new review.
+- `identity repair --dry-run` opens read-only without migration. Apply backs up before changing
+  derived keys/credits and refuses ambiguous preference moves. Keep repair idempotent. Source URL
+  identity belongs to each source plugin; preserve unknown query parameters and feed editions.
+
 - Collection plugins only read: never open a collection's source for writing. rekordbox
   databases are copied to `collections.rekordbox.copy_dir` first.
 - A collection that fails to read keeps its previous owned copies while the others save, and

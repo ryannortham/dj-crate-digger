@@ -66,6 +66,8 @@ class LibraryReads:
         if people:
             corpus = self.corpus
             for track_id, credits in corpus.credits.items():
+                if track_id != corpus.identity.representative[track_id]:
+                    continue
                 for person_id, _ in credits:
                     self.person_tracks["producer"][person_id].add(track_id)
                     self.person_lists["producer"][person_id].update(corpus.counted(track_id))
@@ -88,20 +90,28 @@ class LibraryReads:
             r
             for r in self.reviews
             if (verdict is None or r["verdict"] == verdict)
-            and (tracks is None or r["track_id"] in tracks)
+            and (tracks is None or self.corpus.identity.representative[r["track_id"]] in tracks)
         ]
-        result = page(rows, limit, offset)
+        seen, unique = set(), []
+        conflicts = {r["track_id"] for r in self.corpus.review_conflicts}
+        for row in rows:
+            representative = self.corpus.identity.representative[row["track_id"]]
+            if representative not in seen or representative in conflicts:
+                unique.append(row)
+                seen.add(representative)
+        result = page(unique, limit, offset)
         result["items"] = [
             r
             | {
                 "artist": self.corpus.tracks[r["track_id"]]["artist"],
                 "title": self.corpus.tracks[r["track_id"]]["title"],
-                "owned": bool(self.corpus.tracks[r["track_id"]]["owned"]),
+                "owned": self.corpus.owned(r["track_id"]),
                 "facts": self.corpus.facts(r["track_id"]),
                 "links": self.corpus.links(r["track_id"]),
             }
             for r in result["items"]
         ]
+        result["review_conflicts"] = self.corpus.review_conflicts
         return result
 
     def directory(self, role: str | None, preference: str | None, search: str) -> list[dict]:
@@ -130,7 +140,7 @@ class LibraryReads:
                         "role": person_role,
                         "preference": pref,
                         "tracks": len(tracks),
-                        "owned_tracks": sum(bool(corpus.tracks[t]["owned"]) for t in tracks),
+                        "owned_tracks": sum(corpus.owned(t) for t in tracks),
                         "liked_tracks": sum(corpus.reviews.get(t) == "up" for t in tracks),
                         "reviewed_tracks": sum(t in corpus.reviews for t in tracks),
                         "tracklists": len(self.person_lists[person_role][person_id]),

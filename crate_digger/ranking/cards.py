@@ -16,35 +16,47 @@ def taste_card(
     examples: int = 10,
 ) -> str:
     """Describe the owner's taste, leaving out the track being judged."""
-    top = conn.execute(
-        """
-        SELECT p.name, COUNT(*) AS tracks, SUM(t.play_count) AS plays FROM track_credits tc
-        JOIN tracks t ON t.id = tc.track_id AND t.owned = 1
-        JOIN people p ON p.id = tc.person_id
-        WHERE tc.role = 'artist' AND t.id != COALESCE(?, -1)
-        GROUP BY p.id ORDER BY SUM(1 + t.play_count * 0.25 + t.rating * 0.2) DESC, p.name
-        LIMIT ?
-        """,
-        (exclude_track_id, artists),
-    ).fetchall()
-    additions = conn.execute(
-        """
-        SELECT artist, title FROM tracks WHERE owned = 1 AND date_added IS NOT NULL
-        AND id != COALESCE(?, -1) ORDER BY date_added DESC, id DESC LIMIT ?
-        """,
-        (exclude_track_id, recent),
-    ).fetchall()
+    excluded = corpus.identity.representative.get(exclude_track_id)
+    scores, additions = {}, []
+    for representative, members in corpus.identity.groups.items():
+        if representative == excluded:
+            continue
+        owned = [corpus.tracks[t] for t in members if corpus.tracks[t]["owned"]]
+        if not owned:
+            continue
+        score = (
+            1 + max(t["play_count"] for t in owned) * 0.25 + max(t["rating"] for t in owned) * 0.2
+        )
+        for person in {p for t in owned for p, role in corpus.credits[t["id"]] if role == "artist"}:
+            scores[person] = scores.get(person, 0) + score
+        dated = [t for t in owned if t["date_added"] is not None]
+        if dated:
+            additions.append(max(dated, key=lambda t: (t["date_added"], t["id"])))
+    top = [
+        {"name": corpus.people[p]}
+        for p in sorted(scores, key=lambda p: (-scores[p], corpus.people[p]))[:artists]
+    ]
+    additions = sorted(additions, key=lambda t: (t["date_added"], t["id"]), reverse=True)[:recent]
 
     def reviewed(verdict: str) -> list[str]:
-        rows = conn.execute(
-            """
-            SELECT t.artist, t.title FROM taste_reviews r JOIN tracks t ON t.id = r.track_id
-            WHERE r.verdict = ? AND r.track_id != COALESCE(?, -1)
-            ORDER BY r.reviewed_at DESC, r.track_id DESC LIMIT ?
-            """,
-            (verdict, exclude_track_id, examples),
-        ).fetchall()
-        return [f"{row['artist']} - {row['title']}" for row in rows]
+        rows = list(
+            conn.execute("SELECT * FROM taste_reviews ORDER BY reviewed_at DESC, track_id DESC")
+        )
+        labels, _ = corpus.identity.reviews(rows)
+        seen, result = set(), []
+        excluded = corpus.identity.representative.get(exclude_track_id)
+        for row in rows:
+            representative = corpus.identity.representative[row["track_id"]]
+            if (
+                representative == excluded
+                or representative in seen
+                or labels.get(representative) != verdict
+            ):
+                continue
+            seen.add(representative)
+            track = corpus.tracks[row["track_id"]]
+            result.append(f"{track['artist']} - {track['title']}")
+        return result[:examples]
 
     # Producer and DJ preferences stay out: they apply once, as visible score adjustments.
     sections = [

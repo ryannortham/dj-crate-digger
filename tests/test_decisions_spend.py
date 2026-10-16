@@ -1,7 +1,7 @@
 """Count actual mock Decisions requests through the owner-facing service paths."""
 
 import pytest
-from conftest import FakeApi, add_set, judge, track_id
+from conftest import FakeApi, add_set, judge, legacy_track, track_id
 from fastapi.testclient import TestClient
 
 from crate_digger.app.config import AppConfig
@@ -154,12 +154,23 @@ def test_migration_preserves_reviews_and_seeds_the_existing_taste(tmp_path):
         for migration in MIGRATIONS[:8]:
             conn.executescript(migration)
         conn.execute("PRAGMA user_version = 8")
-        tid = db.tracks.upsert(conn, "Liked", "Track")
+        tid = legacy_track(conn, "Liked", "Track")
         db.reviews.set(conn, tid, "up", "top")
         reviews = [tuple(row) for row in conn.execute("SELECT * FROM reviews")]
         history = [tuple(row) for row in conn.execute("SELECT * FROM review_history")]
-    add_set(db, "https://fixture.test/set", ["Selector"], ["Liked - Track", "New - Track"])
-    candidate = track_id(db, "New - Track")
+    with db.connect() as conn:
+        candidate = legacy_track(conn, "New", "Track")
+        selector = db.people.get_or_create(conn, "Selector")
+        producer = db.people.get_or_create(conn, "New")
+        conn.execute("INSERT INTO track_credits VALUES (?, ?, 'artist')", (candidate, producer))
+        sid = conn.execute(
+            "INSERT INTO tracklists(source,url,title,fetched_at) VALUES ('1001tracklists','https://fixture.test/set','Set','x')"
+        ).lastrowid
+        conn.execute("INSERT INTO tracklist_curators VALUES (?, ?)", (sid, selector))
+        conn.executemany(
+            "INSERT INTO tracklist_tracks VALUES (?, ?, ?, NULL)",
+            [(sid, 1, tid), (sid, 2, candidate)],
+        )
     old_card = (
         "Owner notes: none\nCore collection artists: none\nRecent additions: none\n"
         "Liked recommendations: Liked - Track\nAvoid tracks like these: none"

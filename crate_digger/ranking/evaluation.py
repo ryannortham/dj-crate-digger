@@ -83,18 +83,22 @@ def evaluate(
         report_models.append(entry)
 
     counts = {verdict: 0 for verdict in ("up", "down", "dismiss")}
-    for verdict in ranker.corpus.reviews.values():
+    for verdict in ranker.corpus.review_labels.values():
         counts[verdict] += 1
+    slots = {}
     with ranker.db.connect() as conn:
-        slots = conn.execute(
-            "SELECT queue_slot, COUNT(*) AS n, SUM(verdict = 'up') AS up FROM reviews "
-            "WHERE queue_slot IS NOT NULL GROUP BY queue_slot"
-        ).fetchall()
-    # Similar thumbs-up rates mean the top band finds little the exploration slice does not.
-    queue_reviews = {
-        row["queue_slot"]: {"reviews": row["n"], "up_rate": round(row["up"] / row["n"], 3)}
-        for row in slots
-    }
+        for row in conn.execute("SELECT * FROM reviews ORDER BY reviewed_at DESC, track_id DESC"):
+            representative = ranker.corpus.identity.representative[row["track_id"]]
+            if representative in ranker.corpus.review_labels:
+                slots.setdefault(representative, (row["queue_slot"], row["verdict"]))
+    queue_reviews = {}
+    for slot in ("top", "exploration"):
+        verdicts = [v for s, v in slots.values() if s == slot]
+        if verdicts:
+            queue_reviews[slot] = {
+                "reviews": len(verdicts),
+                "up_rate": round(verdicts.count("up") / len(verdicts), 3),
+            }
     return {
         "labels": counts,
         "dismissed_weight": ranker.settings.dismissed_weight,

@@ -42,6 +42,7 @@ without it the queue reflects only freshness and preferences."""
 
 app = typer.Typer(help=HELP, no_args_is_help=True, rich_markup_mode="markdown")
 GROUPS = {
+    "identity": "Recording identity, derived credit repairs and ambiguity reports.",
     "collection": "Your owned tracks.",
     "tracklists": "DJ sets, charts and playlists, with the tracks in them.",
     "feeds": "Charts and playlists you follow, read by `tracklists fetch`.",
@@ -145,6 +146,25 @@ def status(as_json: JsonOption = False) -> None:
     next.
     """
     show(attempt(services().status), as_json, display.status)
+
+
+@groups["identity"].command("repair")
+def identity_repair(dry_run: DryRunOption = False, as_json: JsonOption = False) -> None:
+    """Repair derived keys and credits, retaining every historical ID.
+
+    **Reads** stored identities, observations and preferences; no network requests.
+    **Writes** corrected keys/credits and unambiguous preference moves, with a backup and run.
+    With --dry-run opens read-only, without migration, backup or run writes.
+    **Prints** changes, equivalent records, ambiguities and conflicts; apply refuses preference
+    or raw-observation conflicts. Conflicting historical reviews remain reported and untrained.
+    """
+    if dry_run:
+        result = attempt(
+            lambda: Services(load_config(state.get("config")), migrate=False).identity_repair()
+        )
+        show(result, as_json, display.identity_repair)
+    else:
+        start("identity-repair", {"dry_run": False}, as_json)
 
 
 @app.command()

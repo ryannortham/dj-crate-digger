@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import asdict
 
+from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.people import PeopleRepository
 from crate_digger.db.signals import SignalRepository
+from crate_digger.db.source_identity import canonical_url
 from crate_digger.db.tracks import TrackRepository
 from crate_digger.models.tracklist import Tracklist
 from crate_digger.text.normalise import is_unknown_track
@@ -21,7 +24,19 @@ class TracklistRepository:
 
     def save(self, conn: sqlite3.Connection, tracklist: Tracklist) -> int:
         """Store a tracklist with every identifiable track, replacing any earlier copy of it."""
-        row = conn.execute("SELECT id FROM tracklists WHERE url = ?", (tracklist.url,)).fetchone()
+        key = canonical_url(tracklist.source, tracklist.url)
+        row = next(
+            (
+                r
+                for r in conn.execute(
+                    "SELECT * FROM tracklists WHERE source = ? ORDER BY id", (tracklist.source,)
+                )
+                if canonical_url(r["source"], r["url"]) == key
+            ),
+            None,
+        )
+        if row and (row["kind"], row["feed"]) != (tracklist.kind, tracklist.feed):
+            raise ValueError("Tracklist URL already belongs to a different kind or feed")
         values = (
             tracklist.source,
             tracklist.kind,
@@ -34,6 +49,9 @@ class TracklistRepository:
         )
         if row:
             tracklist_id = int(row["id"])
+            if row["feed"] and row["recorded_at"] != tracklist.recorded_at:
+                raise ValueError("A new feed edition needs its own source URL")
+            self.snapshot(conn, tracklist_id)
             conn.execute(
                 """
                 UPDATE tracklists SET source = ?, kind = ?, title = ?, event = ?, recorded_at = ?,
@@ -66,7 +84,12 @@ class TracklistRepository:
             if is_unknown_track(entry.track.title):
                 continue
             position += 1
-            track_id = self.tracks.upsert(conn, entry.track.artist, entry.track.title)
+            track_id = self.tracks.upsert(
+                conn,
+                entry.track.artist,
+                entry.track.title,
+                observation_source=f"tracklist:{tracklist_id}",
+            )
             for name, value in entry.signals.items():
                 self.signals.observe(conn, track_id, tracklist.source, name, value)
             conn.execute(
@@ -74,11 +97,42 @@ class TracklistRepository:
                 "VALUES (?, ?, ?, ?)",
                 (tracklist_id, position, track_id, entry.cue or None),
             )
+        conn.execute(
+            "INSERT OR IGNORE INTO tracklist_observations (tracklist_id, url, payload) "
+            "VALUES (?, ?, ?)",
+            (tracklist_id, tracklist.url, json.dumps(asdict(tracklist), sort_keys=True)),
+        )
         return tracklist_id
+
+    @staticmethod
+    def snapshot(conn: sqlite3.Connection, tracklist_id: int) -> None:
+        row = dict(
+            conn.execute("SELECT * FROM tracklists WHERE id = ?", (tracklist_id,)).fetchone()
+        )
+        row["entries"] = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT st.*, t.artist, t.title FROM tracklist_tracks st "
+                "JOIN tracks t ON t.id = st.track_id WHERE tracklist_id = ? ORDER BY position",
+                (tracklist_id,),
+            )
+        ]
+        row["curators"] = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT p.id, p.name FROM tracklist_curators c JOIN people p ON p.id = c.person_id "
+                "WHERE tracklist_id = ? ORDER BY p.id",
+                (tracklist_id,),
+            )
+        ]
+        conn.execute(
+            "INSERT OR IGNORE INTO tracklist_observations VALUES (?, ?, ?)",
+            (tracklist_id, row["url"], json.dumps(row, sort_keys=True)),
+        )
 
     def known_urls(self, conn: sqlite3.Connection, source: str) -> set[str]:
         rows = conn.execute("SELECT url FROM tracklists WHERE source = ?", (source,)).fetchall()
-        return {row["url"] for row in rows}
+        return {canonical_url(source, row["url"]) for row in rows}
 
     def recent(self, conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
         """Stored tracklists, most recently fetched first, with track and owned counts."""
@@ -93,7 +147,19 @@ class TracklistRepository:
             """,
             (limit,),
         ).fetchall()
-        return [dict(row) for row in rows]
+        identity = TrackIdentity.load(conn)
+        result = []
+        for row in rows:
+            item = dict(row)
+            members = {
+                identity.representative[r[0]]
+                for r in conn.execute(
+                    "SELECT track_id FROM tracklist_tracks WHERE tracklist_id = ?", (row["id"],)
+                )
+            }
+            item.update(tracks=len(members), owned=sum(t in identity.owned for t in members))
+            result.append(item)
+        return result
 
     def tracks_in(self, conn: sqlite3.Connection, tracklist_id: int) -> list[dict]:
         rows = conn.execute(
@@ -103,4 +169,13 @@ class TracklistRepository:
             """,
             (tracklist_id,),
         ).fetchall()
-        return [dict(row) for row in rows]
+        identity = TrackIdentity.load(conn)
+        return [
+            dict(row)
+            | {
+                "stored_owned": bool(row["owned"]),
+                "owned": row["id"] in identity.owned,
+                "identity": identity.describe(row["id"]),
+            }
+            for row in rows
+        ]

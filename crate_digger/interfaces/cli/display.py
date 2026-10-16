@@ -485,7 +485,31 @@ def tracks_history(data: dict) -> str:
     )
 
 
+def identity_repair(data: dict) -> str:
+    lines = [
+        "Identity repair: " + ("applied" if data["applied"] else "preview"),
+        f"{data['key_changes']} key changes; {len(data['credit_changes'])} credit changes; "
+        f"{len(data['equivalent_tracks'])} equivalent recording groups.",
+    ]
+    for key in (
+        "ambiguous_tracks",
+        "observation_collisions",
+        "tracklist_conflicts",
+        "review_conflicts",
+        "link_conflicts",
+        "preference_conflicts",
+        "preference_moves",
+    ):
+        if data.get(key):
+            lines.append(f"{key}: {data[key]}")
+    if data.get("backup"):
+        lines.append(f"Backup: {data['backup']}")
+    lines.extend(data["limitations"])
+    return "\n".join(lines)
+
+
 RESULTS: dict[str, Callable[[Any], str]] = {
+    "identity-repair": identity_repair,
     "sync": sync,
     "collection-sync": collection_sync,
     "tracklists-fetch": tracklists_fetch,

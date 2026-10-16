@@ -9,9 +9,11 @@ from collections import Counter, defaultdict
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 
+from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.links import LinkRepository
 from crate_digger.db.settings import TasteSettings
 from crate_digger.db.signals import SignalRepository
+from crate_digger.db.source_identity import TracklistIdentity
 from crate_digger.discovery.source import Signal
 from crate_digger.text.set_titles import first_date
 
@@ -42,12 +44,10 @@ class Corpus:
         self.feature_names = (*(signal.feature for signal in self.signals), *CODE_FEATURES)
         self.signal_values = SignalRepository().all(conn)
         self.today = today or datetime.now(UTC).date()
-        self.tracks = {
-            row["id"]: dict(row)
-            for row in conn.execute(
-                "SELECT id, artist, title, owned, genre, bpm, musical_key, year, date_added "
-                "FROM tracks"
-            )
+        self.tracks = {row["id"]: dict(row) for row in conn.execute("SELECT * FROM tracks")}
+        self.identity = TrackIdentity(self.tracks)
+        self.collection_matches = {
+            t: o for t, o in self.identity.owned.items() if not self.tracks[t]["owned"]
         }
         self.people = {
             row["id"]: row["name"] for row in conn.execute("SELECT id, name FROM people")
@@ -59,14 +59,18 @@ class Corpus:
                 "event": row["event"],
                 "url": row["url"],
                 "source": row["source"],
+                "feed": row["feed"],
                 "recorded_at": row["recorded_at"],
                 "genres": json.loads(row["genres"]),
                 "date": tracklist_date(row["recorded_at"]),
             }
             for row in conn.execute(
-                "SELECT id, kind, title, event, genres, recorded_at, url, source FROM tracklists"
+                "SELECT id, kind, title, event, genres, recorded_at, url, source, feed FROM tracklists"
             )
         }
+        self.source_identity = TracklistIdentity(
+            [dict(id=t, **v) for t, v in self.tracklists.items()]
+        )
         self.curators: dict[int, list[int]] = defaultdict(list)
         for row in conn.execute("SELECT tracklist_id, person_id FROM tracklist_curators"):
             self.curators[row["tracklist_id"]].append(row["person_id"])
@@ -75,25 +79,67 @@ class Corpus:
         for row in conn.execute("SELECT DISTINCT tracklist_id, track_id FROM tracklist_tracks"):
             self.track_lists[row["track_id"]].append(row["tracklist_id"])
             self.list_tracks[row["tracklist_id"]].append(row["track_id"])
-        self.credits: dict[int, list[tuple[int, str]]] = defaultdict(list)
-        self.owned_by_person: Counter[int] = Counter()
+        # Union appearances across aliases, once per logical recording and source page.
+        source_rep = self.source_identity.representative
+        curator_sets = defaultdict(set)
+        for t, people in self.curators.items():
+            curator_sets[source_rep[t]].update(people)
+        self.curators = defaultdict(list, {t: sorted(people) for t, people in curator_sets.items()})
+        appearances = defaultdict(set)
+        for t, lists in self.track_lists.items():
+            appearances[self.identity.representative[t]].update(source_rep[s] for s in lists)
+        self.track_lists = defaultdict(
+            list, {t: sorted(appearances[self.identity.representative[t]]) for t in self.tracks}
+        )
+        self.list_tracks = defaultdict(list)
+        for t, lists in appearances.items():
+            for list_id in sorted(lists):
+                self.list_tracks[list_id].append(t)
+        credits = defaultdict(dict)
         for row in conn.execute("SELECT track_id, person_id, role FROM track_credits"):
-            self.credits[row["track_id"]].append((row["person_id"], row["role"]))
-            if self.tracks.get(row["track_id"], {}).get("owned"):
-                self.owned_by_person[row["person_id"]] += 1
+            credits[self.identity.representative[row["track_id"]]].setdefault(
+                (row["person_id"], row["role"]), None
+            )
+        self.credits = {t: list(credits[self.identity.representative[t]]) for t in self.tracks}
+        self.owned_by_person: Counter[int] = Counter()
+        for representative in self.identity.groups:
+            if representative in self.identity.owned:
+                self.owned_by_person.update({p for p, _ in self.credits[representative]})
+        # Latest observed signal wins across aliases; do not sum global play counts.
+        merged_signals = defaultdict(dict)
+        for row in conn.execute("SELECT * FROM track_signals ORDER BY observed_at, track_id"):
+            merged_signals[self.identity.representative[row["track_id"]]][
+                (row["source"], row["name"])
+            ] = int(row["value"]) if float(row["value"]).is_integer() else row["value"]
+        self.signal_values = {
+            t: merged_signals[self.identity.representative[t]] for t in self.tracks
+        }
         self.prefs: dict[str, dict[int, str]] = {"producer": {}, "dj": {}}
         for row in conn.execute("SELECT person_id, role, preference FROM person_prefs"):
             self.prefs[row["role"]][row["person_id"]] = row["preference"]
-        self.reviews: dict[int, str] = dict(
-            conn.execute("SELECT track_id, verdict FROM reviews").fetchall()
-        )
+        review_rows = list(conn.execute("SELECT track_id, verdict FROM reviews"))
+        self.review_labels, self.review_conflicts = self.identity.reviews(review_rows)
+        self.reviewed_ids = {
+            member for row in review_rows for member in self.identity.members(row["track_id"])
+        }
+        self.reviews = {
+            t: self.review_labels[self.identity.representative[t]]
+            for t in self.tracks
+            if self.identity.representative[t] in self.review_labels
+        }
+
+    def owned(self, track_id: int) -> bool:
+        return track_id in self.identity.owned
 
     def candidates(self) -> list[int]:
         """Unowned, unreviewed tracks seen in at least one counted tracklist, in id order."""
         return sorted(
             track_id
             for track_id, track in self.tracks.items()
-            if not track["owned"] and track_id not in self.reviews and self.counted(track_id)
+            if track_id == self.identity.representative[track_id]
+            and not self.owned(track_id)
+            and track_id not in self.reviewed_ids
+            and self.counted(track_id)
         )
 
     def counted(self, track_id: int) -> list[int]:
@@ -115,12 +161,17 @@ class Corpus:
 
     def appearance(self, tracklist_id: int) -> dict:
         tracklist = self.tracklists[tracklist_id]
-        curators = self.curators.get(tracklist_id, [])
+        representative = self.source_identity.representative[tracklist_id]
+        curators = self.curators.get(representative, [])
         return {
             "tracklist_id": tracklist_id,
+            "equivalent_ids": self.source_identity.groups[representative],
+            "source_urls": [
+                self.tracklists[t]["url"] for t in self.source_identity.groups[representative]
+            ],
             **{
                 key: tracklist[key]
-                for key in ("title", "kind", "event", "recorded_at", "url", "source")
+                for key in ("title", "kind", "event", "recorded_at", "url", "source", "feed")
             },
             "curators": [self.people[person] for person in curators],
             "counted": not curators or any(self.prefs["dj"].get(p) != "block" for p in curators),
@@ -176,7 +227,7 @@ class Corpus:
             other
             for set_id in self.counted_sets(track_id)
             for other in self.list_tracks[set_id]
-            if other != track_id and self.tracks[other]["owned"]
+            if other != self.identity.representative[track_id] and self.owned(other)
         )
 
     def signal(self, track_id: int, signal: Signal) -> float | None:
@@ -184,7 +235,13 @@ class Corpus:
 
     def links(self, track_id: int) -> list[dict]:
         """Matched links to enabled providers; disabled providers' links stay stored, unshown."""
-        urls = self.link_urls.get(track_id, {})
+        urls = {}
+        for provider in self.providers:
+            options = {
+                self.link_urls.get(t, {}).get(provider) for t in self.identity.members(track_id)
+            } - {None}
+            if len(options) == 1:
+                urls[provider] = options.pop()
         return [
             {"provider": name, "label": label, "url": urls[name]}
             for name, label in self.providers.items()
@@ -196,7 +253,7 @@ class Corpus:
         # A b2b or radio set with several credited DJs is one line-up, not several DJs.
         line_ups = {frozenset(self.curators.get(set_id, [])) or set_id for set_id in set_ids}
         co_played = self.co_played(track_id)
-        own = 1 if self.tracks[track_id]["owned"] else 0
+        own = 1 if self.owned(track_id) else 0
         people = dict.fromkeys(person for person, _ in self.credits.get(track_id, []))
         collection = sum(max(self.owned_by_person[person] - own, 0) for person in people)
         features: dict[str, float | None] = {
@@ -237,6 +294,7 @@ class Corpus:
         ]
         return {
             "track_id": track_id,
+            "identity": self.identity.describe(track_id),
             "artist": track["artist"],
             "title": track["title"],
             "credits": credits,

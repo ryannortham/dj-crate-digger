@@ -258,4 +258,21 @@ MIGRATIONS: list[str] = [
     INSERT INTO taste_reviews (track_id, verdict, reviewed_at)
     SELECT track_id, verdict, reviewed_at FROM reviews WHERE verdict IN ('up', 'down');
     """,
+    # 10: retain raw identities; derived equivalence never rewrites historical references.
+    """
+    CREATE TABLE track_observations (
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        source TEXT NOT NULL,
+        artist TEXT NOT NULL,
+        title TEXT NOT NULL,
+        PRIMARY KEY (track_id, source, artist, title)
+    );
+    INSERT INTO track_observations SELECT id, 'legacy', artist, title FROM tracks;
+    CREATE TABLE tracklist_observations (
+        tracklist_id INTEGER NOT NULL REFERENCES tracklists(id),
+        url TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        PRIMARY KEY (tracklist_id, url, payload)
+    );
+    """,
 ]

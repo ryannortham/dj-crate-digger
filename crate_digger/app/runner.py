@@ -24,6 +24,7 @@ class Runner:
     """
 
     KINDS = (
+        "identity-repair",
         "sync",
         "collection-sync",
         "tracklists-fetch",

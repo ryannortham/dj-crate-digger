@@ -1,6 +1,6 @@
 ---
 name: crate-digger
-description: Crate Digger music discovery over MCP. Use for track recommendations or saved crates, review history, producer or DJ preferences, traits, taste notes, followed feeds, known people, and sync, tracklist fetch or evaluation runs.
+description: Crate Digger music discovery over MCP. Use for track recommendations or saved crates, review history, producer or DJ preferences, traits, taste notes, followed feeds, known people, identity and data-quality repair, and sync, tracklist fetch or evaluation runs.
 ---
 
 Crate Digger is the system of record for the owner's actionable taste: reviews, preferences, traits, notes and learned weights. Keep conversational context in Honcho; write taste changes to Crate Digger. Tool names match the owner's CLI: tool `tracklists_fetch` is `crate-digger tracklists fetch`.
@@ -45,6 +45,17 @@ printed by `crate-digger serve` once; keep that token out of the shared crate UR
   then-versus-now summary for the matching tracks.
 - `people_list` searches names and filters by `role` (`producer` or `dj`) and `preference`. Entries are ordered by liked tracks, owned tracks and tracklists; these are evidence counts, not taste scores. `people_show(person_id, role)` returns that role's tracklists and reviewed tracks.
 - These lists accept `limit` (1–200) and `offset` and return `items` and `total`. Continue paging when the owner asks for all results.
+
+## Identity and data quality
+
+`tracks_show.identity` explains equivalent IDs and any matched owned recording. Queue/crate
+eligibility and discovery yield use this same identity. Historical crates keep their IDs/order.
+For duplicate or malformed records, call `identity_repair(dry_run=true)` to inspect equivalence,
+credit changes and review/preference/link conflicts without writes or network calls. When the
+owner asks to fix the data, call `identity_repair(dry_run=false)` and poll `runs_show`; the result
+includes a recovery backup path. Report unresolved conflicts. Ambiguous preference moves and
+conflicting raw observations stop repair. A new `tracks_review` verdict on any equivalent ID
+resolves conflicting current reviews; prior history stays intact. Use the owner's verdict.
 
 ## Recording reviews
 

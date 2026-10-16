@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from conftest import FakeApi, add_set, enable, judge, track_id, tracklist
+from conftest import FakeApi, add_set, enable, judge, legacy_track, own, track_id, tracklist
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.runner import Runner
@@ -32,6 +32,18 @@ def seed(services):
         db.tracklists.save(conn, first)
     add_set(db, "https://test/2", ["Other"], ["B - Two", "C - Three"])
     return [track_id(db, name) for name in ["A - One", "B - Two", "C - Three"]]
+
+
+def test_requested_crates_exclude_collection_metadata_variants(services):
+    own(services.db, "John Summit, Venbee - Palm of My Hands (Odd Mob Extended Remix)")
+    add_set(
+        services.db,
+        "https://test/owned-variant",
+        ["Selector"],
+        ["John Summit & venbee - Palm of My Hands (Odd Mob Remix)", "Other - New song"],
+    )
+    crate = services.crates_create(selector="Selector")
+    assert [item["title"] for item in crate["items"]] == ["New song"]
 
 
 @pytest.mark.parametrize(
@@ -142,7 +154,7 @@ def test_migration_backfills_without_changing_current_reviews(tmp_path):
         for script in MIGRATIONS[:7]:
             conn.executescript(script)
         conn.execute("PRAGMA user_version = 7")
-        tid = db.tracks.upsert(conn, "Artist", "Title")
+        tid = legacy_track(conn, "Artist", "Title")
         conn.execute("INSERT INTO reviews VALUES (?, 'up', 'exploration', '2025-04-01')", (tid,))
         before = tuple(conn.execute("SELECT * FROM reviews").fetchone())
     db.migrate()

@@ -8,7 +8,6 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
-from urllib.parse import unquote, urlparse
 
 from bs4 import BeautifulSoup
 from bs4.element import Tag
@@ -510,11 +509,9 @@ class OneThousandOneTracklistsExtractor:
 
     @staticmethod
     def _normalise_tracklist_url(url: str) -> str:
-        parsed = urlparse(url)
-        scheme = parsed.scheme or "https"
-        netloc = parsed.netloc or "www.1001tracklists.com"
-        path = unquote(parsed.path).rstrip("/")
-        return f"{scheme}://{netloc}{path}"
+        from crate_digger.integrations.tracklists_1001.urls import canonical_url
+
+        return canonical_url(url)
 
     def _loaded_tracklist_skip_reason(self, html: str) -> str | None:
         soup = BeautifulSoup(html, "lxml")

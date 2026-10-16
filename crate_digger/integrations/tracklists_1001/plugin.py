@@ -11,6 +11,7 @@ from pydantic import Field
 from crate_digger.app.progress import Progress
 from crate_digger.discovery.source import SearchResult, Signal, TracklistSource
 from crate_digger.integrations.browser import BrowserConfig
+from crate_digger.integrations.tracklists_1001.urls import canonical_url
 from crate_digger.models.tracklist import Tracklist, TracklistEntry, TrackRef
 from crate_digger.plugins import LOCAL, PluginConfig
 from crate_digger.text.set_titles import djs_from_title, event_from_title, first_date
@@ -44,6 +45,7 @@ class Tracklists1001Config(PluginConfig):
 
 
 class Tracklists1001(TracklistSource):
+    canonical_url = staticmethod(canonical_url)
     name = NAME
     label = "1001tracklists"
     capabilities = ("people", "url")

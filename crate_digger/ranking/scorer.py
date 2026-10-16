@@ -135,7 +135,9 @@ class Ranker:
             self.traits: list[Trait] = db.traits.all(conn)
             self._base_taste = taste_card(conn, self.corpus)
             self._taste_review_ids = {
-                row[0] for row in conn.execute("SELECT track_id FROM taste_reviews")
+                member
+                for row in conn.execute("SELECT track_id FROM taste_reviews")
+                for member in self.corpus.identity.members(row[0])
             }
         self.learned = (*self.corpus.feature_names, "fit")
         enabled = self.settings.judge_enabled
@@ -187,7 +189,10 @@ class Ranker:
             half_life = self.settings.freshness_half_life_days
             contributions["freshness"] = self.settings.freshness_weight * 0.5 ** (age / half_life)
         excluded = None
-        if blocked:
+        owned_id = self.corpus.collection_matches.get(track_id)
+        if self.corpus.tracks[track_id]["owned"] or owned_id is not None:
+            excluded = f"already in collection: track {owned_id or track_id}"
+        elif blocked:
             names = ", ".join(m["name"] for m in matches if m["preference"] == "block")
             excluded = f"producer blocked: {names}"
         for trait in self.traits:
@@ -226,6 +231,10 @@ class Ranker:
     def queue(self, limit: int | None = None, intent: str | None = None) -> dict:
         size = limit or self.settings.queue_size
         notes: list[str] = []
+        if self.corpus.review_conflicts:
+            notes.append(
+                "Conflicting reviews on equivalent tracks are excluded from learning; run identity repair --dry-run for details."
+            )
         intent_spend: dict | None = None
         stage = [self.score(track_id) for track_id in self.corpus.candidates()]
         excluded = [item for item in stage if item.excluded]
@@ -324,7 +333,10 @@ class Ranker:
             "facts": self.corpus.facts(track_id),
             "appearances": self.corpus.appearances(track_id),
             "review": self.corpus.reviews.get(track_id),
-            "owned": bool(self.corpus.tracks[track_id]["owned"]),
+            "owned": self.corpus.owned(track_id),
+            "stored_owned": bool(self.corpus.tracks[track_id]["owned"]),
+            "identity": self.corpus.identity.describe(track_id),
+            "review_conflicts": self.corpus.review_conflicts,
             "model_version": self.model.version,
         }
 
@@ -337,7 +349,7 @@ class Ranker:
         }
         return [
             (track_id, *weights[verdict])
-            for track_id, verdict in sorted(self.corpus.reviews.items())
+            for track_id, verdict in sorted(self.corpus.review_labels.items())
             if track_id in self.corpus.tracks
         ]
 

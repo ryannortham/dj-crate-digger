@@ -68,7 +68,9 @@ def safe_split_artists(
 
 
 def ascii_fold(value: str) -> str:
-    normalised = unicodedata.normalize("NFKD", value)
+    normalised = unicodedata.normalize(
+        "NFKD", value.translate(str.maketrans({"æ": "ae", "Æ": "AE"}))
+    )
     return normalised.encode("ascii", "ignore").decode("ascii")
 
 
@@ -130,13 +132,35 @@ def extract_title_credits(title: str) -> list[tuple[str, str]]:
         credit = CREDIT_RE.match(match.group(1).strip())
         if not credit:
             continue
-        artist = credit.group("artist").strip()
+        artist = re.sub(r"\s+extended(?:\s+mix)?$", "", credit.group("artist"), flags=re.I).strip()
+        if clean_token(artist) in {
+            "extended",
+            "original",
+            "radio",
+            "club",
+            "drum bass",
+            "drum and bass",
+            "dnb",
+        }:
+            continue
         if UNKNOWN_TRACK_RE.match(artist) or artist.isdigit():
             continue
         credits.append((artist, credit.group("kind").lower()))
     dash_match = DASH_CREDIT_RE.search(title)
     if dash_match and not credits:
-        artist = dash_match.group("artist").strip()
+        artist = re.sub(
+            r"\s+extended(?:\s+mix)?$", "", dash_match.group("artist"), flags=re.I
+        ).strip()
+        if clean_token(artist) in {
+            "extended",
+            "original",
+            "radio",
+            "club",
+            "drum bass",
+            "drum and bass",
+            "dnb",
+        }:
+            return credits
         if not UNKNOWN_TRACK_RE.match(artist):
             credits.append((artist, dash_match.group("kind").lower()))
     return credits

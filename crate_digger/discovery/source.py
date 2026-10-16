@@ -87,6 +87,11 @@ class TracklistSource(Plugin):
     def handles(self, url: str) -> bool:
         return any(re.match(pattern, url) for pattern in self.url_patterns)
 
+    @staticmethod
+    def canonical_url(url: str) -> str:
+        """Source identity; default preserves every parameter and fragment."""
+        return url
+
     def search(
         self,
         people: list[str],

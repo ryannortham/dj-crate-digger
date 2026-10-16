@@ -6,7 +6,9 @@ kind `tracklists-fetch` and MCP tool `tracklists_fetch`.
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
+from uuid import uuid4
 
 from crate_digger.app import crates
 from crate_digger.app.config import AppConfig
@@ -15,6 +17,8 @@ from crate_digger.app.reads import LibraryReads, page
 from crate_digger.collection.source import CollectionSource
 from crate_digger.collection.sync import sync as sync_collections
 from crate_digger.db import Database
+from crate_digger.db.identity import TrackIdentity
+from crate_digger.db.repair import repair
 from crate_digger.db.traits import Trait
 from crate_digger.discovery import manual
 from crate_digger.discovery.fetch import fetch
@@ -25,15 +29,38 @@ from crate_digger.judging.judge import Judge
 from crate_digger.plugins import Plugin
 from crate_digger.providers import links
 from crate_digger.providers.provider import PlaylistTarget, Provider
+from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.evaluation import evaluate
 from crate_digger.ranking.scorer import LAST_QUEUE_KEY, Model, Ranker, priors
 
 
 class Services:
-    def __init__(self, config: AppConfig):
+    def __init__(self, config: AppConfig, *, migrate: bool = True):
         self.config = config
         self.db = Database(config.database.path, config.library.preserved_duos)
-        self.db.migrate()
+        if migrate:
+            self.db.migrate()
+
+    def identity_repair(self, dry_run: bool = True, progress: Progress | None = None) -> dict:
+        """Preview without writes; apply atomically after saving a recoverable SQLite backup."""
+        if dry_run:
+            conn = sqlite3.connect(f"file:{self.db.path.resolve()}?mode=ro", uri=True)
+            conn.row_factory = sqlite3.Row
+            try:
+                return repair(conn, self.db)
+            finally:
+                conn.close()
+        with self.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            backup = self.db.path.with_name(
+                self.db.path.name + f".before-identity-{uuid4().hex[:8]}"
+            )
+            with sqlite3.connect(self.db.path) as source, sqlite3.connect(backup) as destination:
+                source.backup(destination)
+            result = repair(conn, self.db, apply=True)
+        if progress:
+            progress("identity_repaired", {"backup": str(backup)})
+        return result | {"backup": str(backup)}
 
     # Plugins
 
@@ -140,15 +167,16 @@ class Services:
             backend = self.judge_backend()
             ready = backend.available()
             judge = ready if taste.judge_enabled is None else taste.judge_enabled
+            corpus = Corpus(conn, taste, signals=self.signals())
             status = {
-                "owned_tracks": count("SELECT COUNT(*) FROM tracks WHERE owned = 1"),
-                "candidates": count(
-                    "SELECT COUNT(*) FROM tracks t WHERE owned = 0 AND EXISTS "
-                    "(SELECT 1 FROM tracklist_tracks st WHERE st.track_id = t.id) AND NOT EXISTS "
-                    "(SELECT 1 FROM reviews r WHERE r.track_id = t.id)"
-                ),
-                "tracklists": count("SELECT COUNT(*) FROM tracklists"),
-                "reviews": self.db.reviews.counts(conn),
+                "owned_tracks": sum(corpus.owned(t) for t in corpus.identity.groups),
+                "candidates": len(corpus.candidates()),
+                "tracklists": len(corpus.source_identity.groups),
+                "reviews": {
+                    v: sum(label == v for label in corpus.review_labels.values())
+                    for v in ("up", "down", "dismiss")
+                },
+                "review_conflicts": corpus.review_conflicts,
                 "traits": count("SELECT COUNT(*) FROM traits"),
                 "model": {
                     "version": model.version,
@@ -305,6 +333,11 @@ class Services:
                 if crate_id is not None
                 else (self.db.settings.get(conn, LAST_QUEUE_KEY) or {}).get(str(track_id))
             )
+            # A deliberate new review resolves aliases, without rewriting historical events.
+            members = TrackIdentity.load(conn).members(track_id)
+            for member in members:
+                if member != track_id:
+                    conn.execute("DELETE FROM reviews WHERE track_id = ?", (member,))
             if verdict == "clear":
                 self.db.reviews.clear(conn, track_id, queue_slot=slot, crate_id=crate_id)
             else:

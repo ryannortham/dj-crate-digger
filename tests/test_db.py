@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import add_set, own, track_id, tracklist
+from conftest import add_set, legacy_track, own, track_id, tracklist
 
 from crate_digger.db import Database
 from crate_digger.db.migrations import MIGRATIONS
@@ -29,8 +29,8 @@ def test_migration_keeps_owned_tracks_as_legacy_copies_and_renames_the_judge_set
     with db.connect() as conn:
         for number, script in enumerate(MIGRATIONS[:2], start=1):
             conn.executescript(f"{script}\nPRAGMA user_version = {number};")
-        db.tracks.upsert(conn, "Owned", "Tune", owned=True, genre="UKG", rating=4)
-        db.tracks.upsert(conn, "Unowned", "Tune")
+        legacy_track(conn, "Owned", "Tune", owned=True, genre="UKG", rating=4)
+        legacy_track(conn, "Unowned", "Tune")
         conn.execute(
             "INSERT INTO settings (key, value, updated_at) VALUES ('decisions_enabled', 'false', '')"
         )
