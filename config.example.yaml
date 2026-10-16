@@ -21,9 +21,6 @@ collections:
     xml_path: /music/rekordbox/export.xml
     copy_dir: /data/rekordbox # databases are copied here; only the copy is opened
     skip_sampler: true        # rekordbox's bundled Loopmasters loops
-  music_folder:
-    enabled: true
-    extensions: [.m4a, .mp4, .flac, .mp3]   # scanned under library.root
 
 database:
   path: /data/crate_digger.db

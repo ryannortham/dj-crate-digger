@@ -13,12 +13,17 @@ if TYPE_CHECKING:
     from crate_digger.integrations.rekordbox.plugin import RekordboxConfig
 
 
+# rekordbox keeps playlist metadata beside master.db; pyrekordbox warns when a copy lacks it.
+SIDECARS = ("masterPlaylists6.xml",)
+
+
 def _master_db_passes_check(path: Path) -> bool:
-    logging.getLogger("pyrekordbox").setLevel(logging.ERROR)
     try:
         from pyrekordbox import Rekordbox6Database
         from sqlalchemy import text
 
+        # pyrekordbox sets its own level on import, so this must follow the import.
+        logging.getLogger("pyrekordbox").setLevel(logging.ERROR)
         with contextlib.redirect_stdout(io.StringIO()):
             database = Rekordbox6Database(path=str(path), db_dir=str(path.parent))
         try:
@@ -41,6 +46,9 @@ def select_rekordbox_source(config: RekordboxConfig) -> tuple[str, Path, Path]:
             copy = config.copy_dir / original.name
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(original, copy)
+            for name in SIDECARS:
+                if (sidecar := config.db_dir / name).is_file():
+                    shutil.copy2(sidecar, config.copy_dir / name)
             if _master_db_passes_check(copy):
                 return "master_db", copy, original
         if config.mode == "master_db":

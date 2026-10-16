@@ -32,6 +32,7 @@ def test_newest_healthy_database_wins_and_sources_are_untouched(tmp_path, monkey
     write_db(source / "master.db", 1_000)
     write_db(source / "master.backup.db", 3_000)
     write_db(source / "master.backup2.db", 2_000)
+    write_db(source / "masterPlaylists6.xml", 500)
     config = RekordboxConfig(db_dir=source, copy_dir=tmp_path / "copies", xml_path=FIXTURE)
     healthy = {"master.db", "master.backup2.db"}
     monkeypatch.setattr(
@@ -42,10 +43,12 @@ def test_newest_healthy_database_wins_and_sources_are_untouched(tmp_path, monkey
 
     assert (kind, original.name) == ("master_db", "master.backup2.db")
     assert readable.parent == tmp_path / "copies"
+    assert (readable.parent / "masterPlaylists6.xml").is_file()
     assert {p.name: p.stat().st_mtime for p in source.iterdir()} == {
         "master.db": 1_000,
         "master.backup.db": 3_000,
         "master.backup2.db": 2_000,
+        "masterPlaylists6.xml": 500,
     }
 
 
@@ -90,13 +93,13 @@ def shelf(monkeypatch) -> None:
 
 
 def services(tmp_path: Path, **collections: dict) -> Services:
-    """Services over the rekordbox XML fixture and an empty music folder.
+    """Services over the rekordbox XML fixture.
 
     Sections given come first, in keyword order; defaults fill in the rest.
     """
     root = tmp_path / "music" / "Collection"
     root.mkdir(parents=True, exist_ok=True)
-    defaults = {"rekordbox": {"mode": "xml", "xml_path": str(FIXTURE)}, "music_folder": {}}
+    defaults = {"rekordbox": {"mode": "xml", "xml_path": str(FIXTURE)}}
     config = AppConfig.model_validate(
         {
             "library": {
@@ -129,7 +132,6 @@ def test_sync_maps_paths_filters_and_marks_owned(tmp_path) -> None:
     again = app.collection_sync()
 
     assert result["collections"]["rekordbox"]["tracks"] == 3 and result["owned_tracks"] == 3
-    assert result["collections"]["music_folder"]["tracks"] == 0
     assert again == result
     row = owned(app.db)["Anti Up, Chris Lake - Do You Know"]
     assert row["rating"] == 5 and row["bpm"] == 128.0
@@ -142,11 +144,10 @@ def test_a_registered_collection_syncs_alongside_the_others(tmp_path, shelf) -> 
 
     result = app.collection_sync()
 
-    assert list(result["collections"]) == ["shelf", "rekordbox", "music_folder"]
+    assert list(result["collections"]) == ["shelf", "rekordbox"]
     assert result["owned_tracks"] == 4 and "Odd Mob - Get Up" in owned(app.db)
     assert [i["name"] for i in app.integrations_list() if i["kind"] == "collection"] == [
         "rekordbox",
-        "music_folder",
         "shelf",
     ]
 
@@ -197,7 +198,9 @@ def test_legacy_ownership_lasts_until_every_collection_has_synced(tmp_path, shel
         app.collection_sync()
     assert "Old Artist - Old Tune" in owned(app.db)
 
-    app = services(tmp_path, shelf={"enabled": False})
+    # The shelf is healthy now but remains enabled: syncing only rekordbox is still partial.
+    app = services(tmp_path, shelf={"fail": False})
+    assert set(app.config.enabled_collections()) == {"rekordbox", "shelf"}
     app.collection_sync(collection="rekordbox")
     assert "Old Artist - Old Tune" in owned(app.db)
 

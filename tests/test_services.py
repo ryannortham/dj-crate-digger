@@ -30,18 +30,19 @@ def test_clean_install_status_lists_next_steps(tmp_path: Path) -> None:
 
 
 def test_integration_health_hints_become_next_steps(tmp_path: Path) -> None:
+    missing = tmp_path / "missing"
     app = services(
         tmp_path,
-        library={"root": str(tmp_path / "missing")},
-        collections={"rekordbox": {"enabled": False}},
+        collections={"rekordbox": {"db_dir": str(missing), "xml_path": str(missing / "x.xml")}},
+        providers={"tidal": {"enabled": False, "session_path": str(missing / "tidal.json")}},
     )
 
     listed = {item["name"]: item for item in app.integrations_list()}
     steps = " ".join(app.status()["next_steps"])
 
-    assert listed["rekordbox"]["enabled"] is False and listed["rekordbox"]["hints"] == []
-    assert "does not exist" in listed["music_folder"]["hints"][0]
-    assert str(tmp_path / "missing") in steps and "No rekordbox library" not in steps
+    assert listed["tidal"]["enabled"] is False and listed["tidal"]["hints"] == []
+    assert "No rekordbox library" in listed["rekordbox"]["hints"][0]
+    assert str(missing) in steps and "integrations login tidal" not in steps
     assert app.status()["judge"] == {
         "enabled": False,
         "backend": "openai_decisions",

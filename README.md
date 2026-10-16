@@ -1,7 +1,7 @@
 # Crate Digger
 
 Finds tracks that DJs play which are missing from your collection, then ranks them using weights
-learned from your own reviews. It reads your collections (rekordbox and your music folder),
+learned from your own reviews. It reads your collection (rekordbox),
 fetches tracklists (DJ sets, charts and playlists) from sources such as 1001tracklists, and links queue tracks to track providers
 (Tidal), keeping a provider playlist in step with the queue. Each of these is an integration: `crate-digger integrations list` shows them with what
 each needs.
@@ -139,10 +139,11 @@ naming where it moved.
 - `collections.<name>` configures each collection, with `enabled`. `rekordbox` takes `mode`
   (`auto`: the newest healthy `master*.db`, falling back to the XML export; or `master_db`,
   `xml`), `db_dir`, `xml_path`, `copy_dir` (databases are copied there and only the copy is
-  opened) and `skip_sampler` (rekordbox's bundled Loopmasters loops); `music_folder` scans
-  `library.root` for `extensions`. Collections listed first win: for each field (genre, BPM, key,
-  year, date added, play count, rating, location) the first collection with a value supplies it.
-  Unlisted collections follow in the default order, rekordbox then the music folder.
+  opened, along with `masterPlaylists6.xml`) and `skip_sampler` (rekordbox's bundled Loopmasters
+  loops). rekordbox is the only collection built in; when more are registered, those listed
+  first win: for each field (genre, BPM, key, year, date added, play count, rating, location) the
+  first collection with a value supplies it, and unlisted collections follow in registration
+  order.
 - A collection that cannot be read keeps the tracks it last reported while the others save, and
   `collection sync` fails naming it. Tracks owned before collections were tracked separately
   count until every enabled collection has synced once.

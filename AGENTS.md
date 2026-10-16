@@ -20,7 +20,7 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 
 ## How it works
 
-1. `collection sync` reads each enabled collection plugin (rekordbox, the music folder), stores
+1. `collection sync` reads each enabled collection plugin (rekordbox), stores
    its copies in `owned_copies`, and recomputes `tracks.owned` and merged metadata from them.
 2. `tracklists fetch` runs each enabled tracklist source (1001tracklists): one that searches
    people searches the anchors in its own plan (`discovery/search_plan.py`), then one with feeds
@@ -101,7 +101,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   `learn.py` (logistic regression and AUC)
 - `integrations/` – the registry, and one folder per vendor with its plugin in `plugin.py`:
   - `rekordbox/` – choosing a healthy copied master.db or the XML export (`source.py`) and
-    reading it (`library.py`); `music_folder/` – the audio tag scan
+    reading it (`library.py`)
   - `tracklists_1001/` – `extractor.py`, the Playwright extractor carried over from v1 (keep its
     scraping behaviour unchanged apart from reading each track's global play count, reporting
     progress and its public single-page `load`), and `plugin.py`, the source that parses
@@ -115,7 +115,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 
 ## Glossary
 
-- **Collection** – a plugin listing tracks the owner has (rekordbox, the music folder). Each
+- **Collection** – a plugin listing tracks the owner has (rekordbox). Each
   collection's view of a track is an **owned copy**; for each field the first collection in
   config order with a value wins.
 - **Owned track** – has an owned copy in an enabled collection. **Candidate** – unowned,
