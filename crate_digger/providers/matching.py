@@ -8,7 +8,8 @@ from collections.abc import Sequence
 from rapidfuzz import fuzz
 
 from crate_digger.providers.provider import Candidate
-from crate_digger.text.normalise import canonical_key, extract_title_credits
+from crate_digger.text.normalise import normalise_artist
+from crate_digger.text.recordings import recording_title
 
 REMIX_KINDS = {"remix", "edit", "rework", "flip", "refix"}
 
@@ -30,10 +31,6 @@ def search_queries(artist: str, title: str) -> list[str]:
     return list(dict.fromkeys(queries))
 
 
-def _artist_key(name: str, duos: Sequence[str] = ()) -> str:
-    return canonical_key(name, "", split_artist_joiners=False, duos=duos)[0]
-
-
 def version_credits_match(
     target_title: str,
     candidate_title: str,
@@ -41,21 +38,9 @@ def version_credits_match(
     duos: Sequence[str] = (),
 ) -> bool:
     """A remix or edit only matches a candidate carrying the same credit."""
-    target_credits = extract_title_credits(target_title)
-    if not target_credits:
-        return True
-    target_terms = {(_artist_key(artist, duos), kind) for artist, kind in target_credits}
-    candidate_terms = {
-        (_artist_key(artist, duos), kind) for artist, kind in extract_title_credits(candidate_title)
-    }
-    if target_terms & candidate_terms:
-        return True
-    return any(
-        kind in REMIX_KINDS
-        and fuzz.token_set_ratio(_artist_key(artist, duos), _artist_key(target, duos)) > 90
-        for artist in candidate_artists or []
-        for target, kind in target_credits
-    )
+    # A provider's artist list can include uploaders, featured artists or remixers. It is
+    # insufficient proof of a version: require the same explicit recording label.
+    return recording_title(target_title)[1] == recording_title(candidate_title)[1]
 
 
 def best_match(
@@ -63,14 +48,19 @@ def best_match(
 ) -> tuple[Candidate, int] | None:
     """The candidate scoring highest (0-100) against the track, among those whose remix or edit
     credits agree."""
-    target = canonical_key(artist, title, duos=duos)[2]
+    target = recording_title(title)[0]
+    artist_key = normalise_artist(artist, duos=duos)
     best: tuple[Candidate, int] | None = None
     for candidate in candidates:
         full_title = f"{candidate.title} - {candidate.version}".strip(" -")
         if not version_credits_match(title, full_title, candidate.artists, duos):
             continue
-        key = canonical_key(", ".join(candidate.artists), full_title, duos=duos)[2]
-        score = int(fuzz.token_set_ratio(target, key))
+        key = recording_title(full_title)[0]
+        artist_score = fuzz.token_set_ratio(
+            artist_key, normalise_artist(", ".join(candidate.artists), duos=duos)
+        )
+        title_score = fuzz.ratio(target, key)
+        score = int(min(artist_score, title_score))
         if best is None or score > best[1]:
             best = (candidate, score)
     return best

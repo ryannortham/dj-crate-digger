@@ -151,6 +151,9 @@ class Tracklists1001(TracklistSource):
                     track=TrackRef(discovery.artist, discovery.title),
                     cue=context.get("cue", ""),
                     signals={"plays": context.get("plays")},
+                    media_references={"soundcloud": context["soundcloud_ref"]}
+                    if context.get("soundcloud_ref")
+                    else {},
                 )
             )
         return list(tracklists.values())

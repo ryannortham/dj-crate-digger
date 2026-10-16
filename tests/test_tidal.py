@@ -68,7 +68,7 @@ def test_sync_is_idempotent_and_follows_the_queue(db: Database, monkeypatch) -> 
 def test_remix_credits_must_match() -> None:
     assert version_credits_match("Track (Artist B Remix)", "Track - Artist B Remix")
     assert not version_credits_match("Track (Artist B Remix)", "Track - Original Mix")
-    assert version_credits_match("Track (Artist B Remix)", "Track", ["Artist B"])
+    assert not version_credits_match("Track (Artist B Remix)", "Track", ["Artist B"])
     assert version_credits_match("Track", "Track - Extended Mix")
 
 

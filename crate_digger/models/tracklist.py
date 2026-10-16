@@ -28,6 +28,7 @@ class TracklistEntry:
     cue: str = ""
     # Values of the source's declared signals for this track, e.g. {"plays": 2974}.
     signals: dict[str, float | None] = field(default_factory=dict)
+    media_references: dict[str, str] = field(default_factory=dict)
 
 
 Kind = Literal["set", "chart", "playlist"]
@@ -62,3 +63,4 @@ class TrackLink:
     url: str | None
     score: int | None
     checked_at: str
+    evidence: dict | None = None

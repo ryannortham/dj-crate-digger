@@ -8,6 +8,7 @@ from typing import Any
 Progress = Callable[[str, dict[str, Any]], None]
 
 LINES = {
+    "media_backfill": "{label}: media references {outcome}: {url}",
     "identity_repaired": "Identity repair complete; backup: {backup}",
     "step": "== {name} ==",
     "collection_read": "Read {tracks} tracks from {label} ({source})",

@@ -33,6 +33,7 @@ class Runner:
         "model-train",
         "model-eval",
         "links-match",
+        "links-backfill",
         "playlist-sync",
         "integrations-login",
     )
@@ -127,7 +128,13 @@ class Runner:
 
         try:
             result = method(**params, progress=record)
-            status = "blocked" if result.get("status") == "blocked" else "done"
+            status = (
+                "blocked"
+                if result.get("status") == "blocked"
+                else "failed"
+                if result.get("status") in ("partial", "failed")
+                else "done"
+            )
             with db.connect() as conn:
                 db.runs.finish(conn, run_id, status, result)
         except Exception as error:

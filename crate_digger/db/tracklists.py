@@ -52,6 +52,7 @@ class TracklistRepository:
             if row["feed"] and row["recorded_at"] != tracklist.recorded_at:
                 raise ValueError("A new feed edition needs its own source URL")
             self.snapshot(conn, tracklist_id)
+            conn.execute("DELETE FROM media_references WHERE tracklist_id = ?", (tracklist_id,))
             conn.execute(
                 """
                 UPDATE tracklists SET source = ?, kind = ?, title = ?, event = ?, recorded_at = ?,
@@ -90,6 +91,11 @@ class TracklistRepository:
                 entry.track.title,
                 observation_source=f"tracklist:{tracklist_id}",
             )
+            for provider, reference in entry.media_references.items():
+                conn.execute(
+                    "INSERT OR IGNORE INTO media_references VALUES (?, ?, ?, ?)",
+                    (track_id, tracklist_id, provider, reference),
+                )
             for name, value in entry.signals.items():
                 self.signals.observe(conn, track_id, tracklist.source, name, value)
             conn.execute(

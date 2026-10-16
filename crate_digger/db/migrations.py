@@ -275,4 +275,33 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (tracklist_id, url, payload)
     );
     """,
+    # 11: provider identity evidence and independent error attempts preserve working links.
+    """
+    ALTER TABLE track_links ADD COLUMN evidence TEXT;
+    CREATE TABLE link_attempts (
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        provider TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        error TEXT,
+        attempted_at TEXT NOT NULL,
+        PRIMARY KEY (track_id, provider)
+    );
+    CREATE TABLE media_references (
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        tracklist_id INTEGER NOT NULL REFERENCES tracklists(id),
+        provider TEXT NOT NULL,
+        reference TEXT NOT NULL,
+        PRIMARY KEY (track_id, tracklist_id, provider, reference)
+    );
+    """,
+    # 12: page-reference refresh attempts have their own cooldown, separate from resolution.
+    """
+    CREATE TABLE media_checks (
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        provider TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        checked_at TEXT NOT NULL,
+        PRIMARY KEY (track_id, provider)
+    );
+    """,
 ]

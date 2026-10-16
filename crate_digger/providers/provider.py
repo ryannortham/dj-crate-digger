@@ -16,6 +16,9 @@ class ProviderConfig(PluginConfig):
     search_cooldown_days: int = 7
     # How many tracks from the top of the queue `links match` and `playlist sync` cover.
     queue_tracks: int = 50
+    error_cooldown_hours: float = 1
+    # Resolve only tracks lacking a link from another enabled, non-fallback provider.
+    fallback_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -27,6 +30,7 @@ class Candidate:
     title: str
     artists: list[str] = field(default_factory=list)
     version: str = ""
+    provenance: dict[str, str] = field(default_factory=dict)
 
 
 class Provider(Plugin):
@@ -36,6 +40,14 @@ class Provider(Plugin):
     config: ProviderConfig
 
     def search(self, track: TrackRef) -> list[Candidate]:
+        raise NotImplementedError
+
+
+class ReferenceResolver:
+    """Resolve source-provided references, rather than search a catalogue by name."""
+
+    def resolve(self, track: TrackRef, references: list[dict]) -> Candidate | None:
+        """Return a source-backed link, None for a confirmed miss, or raise on failure."""
         raise NotImplementedError
 
 

@@ -10,8 +10,7 @@ from crate_digger.db import Database
 from crate_digger.db.migrations import MIGRATIONS
 from crate_digger.interfaces.api.app import create_app
 from crate_digger.judging.questions import FIT
-from crate_digger.ranking.cards import evidence_card, taste_card
-from crate_digger.ranking.corpus import Corpus
+from crate_digger.ranking.cards import taste_card
 from crate_digger.ranking.scorer import Ranker
 
 
@@ -178,8 +177,13 @@ def test_migration_preserves_reviews_and_seeds_the_existing_taste(tmp_path):
     api = FakeApi()
     cached_judge = judge(db, api)
     with db.connect() as conn:
-        corpus = Corpus(conn, db.settings.taste(conn))
-        old_input = f"{old_card}\n\n{evidence_card(corpus, candidate)}"
+        old_evidence = (
+            "Track: New - Track\nCredits: New (artist)\n"
+            "Played in 1 fetched sets by 1 DJs\nDJs: Selector\n"
+            "Events and venues: none\nSet genres: unknown\n"
+            "Owned tracks played in the same sets: none"
+        )
+        old_input = f"{old_card}\n\n{old_evidence}"
         db.judgements.put(
             conn,
             cached_judge.input_hash(FIT, old_input),

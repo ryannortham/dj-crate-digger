@@ -343,7 +343,10 @@ def integrations_login(data: dict) -> str:
 def links_match(data: dict) -> str:
     return (
         "\n".join(
-            f"{p['label']}: linked {p['matched']} of {p['checked']} queue tracks searched."
+            f"{p['label']}: linked {p['matched']} of {p['checked']} queue tracks searched; "
+            f"{p.get('missed', 0)} missed, {p.get('unavailable', 0)} missing references, "
+            f"{p.get('replaced', 0)} replaced, {p.get('failed', 0)} failed, "
+            f"{p.get('invalidated', 0)} invalidated."
             for p in data["providers"].values()
         )
         or "No provider is enabled; see `integrations list`."
@@ -508,6 +511,13 @@ def identity_repair(data: dict) -> str:
     return "\n".join(lines)
 
 
+def links_backfill(data: dict) -> str:
+    return (
+        f"{data['provider']}: found references for {data['found']} of {data['checked']} tracks; "
+        f"{data['failed']} failed ({data['status']})."
+    )
+
+
 RESULTS: dict[str, Callable[[Any], str]] = {
     "identity-repair": identity_repair,
     "sync": sync,
@@ -518,6 +528,7 @@ RESULTS: dict[str, Callable[[Any], str]] = {
     "model-train": model_train,
     "model-eval": model_eval,
     "links-match": links_match,
+    "links-backfill": links_backfill,
     "playlist-sync": playlist_sync,
     "integrations-login": integrations_login,
 }

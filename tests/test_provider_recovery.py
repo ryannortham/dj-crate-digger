@@ -1,0 +1,390 @@
+from dataclasses import asdict
+
+import httpx
+import pytest
+from conftest import add_set, track_id, tracklist
+
+from crate_digger.app.runner import Runner
+from crate_digger.db import Database
+from crate_digger.db.migrations import MIGRATIONS
+from crate_digger.integrations.soundcloud.plugin import SoundCloud, SoundCloudConfig
+from crate_digger.integrations.tracklists_1001.extractor import OneThousandOneTracklistsExtractor
+from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001, Tracklists1001Config
+from crate_digger.models.tracklist import TrackRef
+from crate_digger.providers import links
+from crate_digger.providers.matching import best_match
+from crate_digger.providers.provider import Candidate, Provider, ProviderConfig
+
+
+class Store(Provider):
+    name = "store"
+    label = "Store"
+    config_model = ProviderConfig
+
+    def __init__(self):
+        super().__init__(ProviderConfig())
+        self.result = [Candidate("new", "https://store.test/new", "Song", ["Artist"])]
+        self.calls = []
+
+    def search(self, track):
+        self.calls.append(track.title)
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+def setup(db):
+    add_set(db, "u", ["DJ"], ["Artist - Song"])
+    tid = track_id(db, "Artist - Song")
+    with db.connect() as conn:
+        db.links.set(conn, tid, "store", "old", "https://store.test/old", 99)
+    return tid, Store()
+
+
+def test_force_replaces_success_and_keeps_normal_idempotence(db):
+    tid, provider = setup(db)
+    assert links.match(db, provider, [tid])["checked"] == 0
+    report = links.match(db, provider, [tid], force=True)
+    assert report["replaced"] == 1 and report["matched"] == 1
+    with db.connect() as conn:
+        saved = db.links.for_provider(conn, "store")[tid]
+    assert saved.external_id == "new"
+    assert saved.evidence["candidate"] == asdict(provider.result[0])
+    assert links.match(db, provider, [tid])["checked"] == 0
+
+
+def test_failure_preserves_link_then_confirmed_miss_invalidates(db):
+    tid, provider = setup(db)
+    provider.result = TimeoutError("offline")
+    with db.connect() as conn:
+        before = dict(conn.execute("SELECT * FROM track_links").fetchone())
+    report = links.match(db, provider, [tid], force=True)
+    assert report["failed"] == 1 and report["outcomes"][0]["preserved_link"]
+    with db.connect() as conn:
+        assert dict(conn.execute("SELECT * FROM track_links").fetchone()) == before
+    assert links.match(db, provider, [tid])["checked"] == 0
+    provider.result = []
+    report = links.match(db, provider, [tid], force=True)
+    assert report["invalidated"] == 1 and report["missed"] == 1
+    with db.connect() as conn:
+        assert db.links.for_provider(conn, "store")[tid].external_id is None
+    assert links.match(db, provider, [tid])["checked"] == 0
+
+
+def test_per_track_failures_do_not_stop_later_tracks(db):
+    add_set(db, "u", ["DJ"], ["Artist - Broken", "Artist - Song"])
+
+    class Partial(Store):
+        def search(self, track):
+            if track.title == "Broken":
+                raise RuntimeError("temporary")
+            return super().search(track)
+
+    report = links.match(
+        db, Partial(), [track_id(db, "Artist - Broken"), track_id(db, "Artist - Song")]
+    )
+    assert report["failed"] == 1 and report["matched"] == 1 and report["status"] == "partial"
+
+
+@pytest.mark.parametrize(
+    "target,version",
+    [
+        ("Song", "One Remix"),
+        ("Song (One Remix)", "Two Remix"),
+        ("Song (VIP)", ""),
+        ("Song (Instrumental)", ""),
+        ("Song (Club Mix)", ""),
+        ("Song (Radio Edit)", ""),
+    ],
+)
+def test_provider_matching_preserves_versions(target, version):
+    candidate = Candidate("1", "https://store.test/1", "Song", ["Artist"], version)
+    assert best_match([candidate], "Artist", target) is None
+
+
+def test_explicit_extended_remix_matches_and_wrong_artist_does_not():
+    candidate = Candidate("1", "https://store.test/1", "Song", ["Artist"], "One Extended Remix")
+    assert best_match([candidate], "Artist", "Song (One Remix)")[1] == 100
+    assert best_match([candidate], "Unrelated", "Song (One Remix)")[1] < 85
+
+
+def test_invalid_url_preserves_old_link(db):
+    tid, provider = setup(db)
+    provider.result = [Candidate("x", "javascript:alert(1)", "Song", ["Artist"])]
+    assert links.match(db, provider, [tid], force=True)["failed"] == 1
+    with db.connect() as conn:
+        assert db.links.for_provider(conn, "store")[tid].external_id == "old"
+
+
+def test_revalidates_stored_candidate_when_target_changes(db):
+    tid, provider = setup(db)
+    links.match(db, provider, [tid], force=True)
+    with db.connect() as conn:
+        conn.execute("UPDATE tracks SET title='Song (VIP)' WHERE id=?", (tid,))
+    report = links.match(db, provider, [tid])
+    assert report["invalidated"] == 1
+
+
+def test_migration_keeps_legacy_matches_and_misses_unverified(tmp_path):
+    db = Database(tmp_path / "old.db")
+    with db.connect() as conn:
+        for script in MIGRATIONS[:10]:
+            conn.executescript(script)
+        conn.execute("PRAGMA user_version=10")
+        for i in (1, 2):
+            conn.execute(
+                "INSERT INTO tracks(id,artist,title,canonical_key,created_at,updated_at) VALUES (?,'Artist','Song',?,'x','x')",
+                (i, str(i)),
+            )
+        conn.execute(
+            "INSERT INTO track_links VALUES (1,'store','old','https://store.test/old',90,'x')"
+        )
+        conn.execute("INSERT INTO track_links VALUES (2,'store',NULL,NULL,NULL,'x')")
+    db.migrate()
+    with db.connect() as conn:
+        result = db.links.for_provider(conn, "store")
+        assert result[1].external_id == "old" and result[1].evidence is None
+        assert result[2].external_id is None and result[2].checked_at == "x"
+
+
+def soundcloud(transport):
+    return SoundCloud(SoundCloudConfig(enabled=True), httpx.MockTransport(transport))
+
+
+def refs():
+    return [
+        dict(
+            source="1001tracklists",
+            reference="123",
+            source_url="https://www.1001tracklists.com/tracklist/example.html",
+            tracklist_id=1,
+        )
+    ]
+
+
+def test_soundcloud_validates_reference_without_reading_iframe():
+    calls = []
+
+    def transport(request):
+        calls.append(str(request.url))
+        if "get_medialink" in request.url.path:
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "data": [
+                        {"source": "10", "playerId": "2", "isDeleted": True},
+                        {"source": "10", "playerId": "<script>", "isDeleted": False},
+                        {
+                            "source": "10",
+                            "playerId": "3",
+                            "isDeleted": False,
+                            "url": "https://evil.test/track",
+                            "player": "<script>danger</script>",
+                        },
+                    ],
+                },
+            )
+        assert request.url.params["url"] == "https://api.soundcloud.com/tracks/3"
+        return httpx.Response(
+            200,
+            json={
+                "provider_name": "SoundCloud",
+                "title": "Song by Artist",
+                "html": "<script>danger</script>",
+            },
+        )
+
+    result = soundcloud(transport).resolve(TrackRef("Artist", "Song"), refs())
+    assert result.external_id == "3" and result.url.startswith("https://w.soundcloud.com/player/")
+    assert result.provenance["reference"] == "123" and len(calls) == 2
+    assert "danger" not in str(asdict(result))
+
+
+def test_soundcloud_deleted_missing_malformed_and_errors():
+    assert (
+        soundcloud(lambda r: httpx.Response(200, json={"success": True, "data": []})).resolve(
+            TrackRef("A", "B"), refs()
+        )
+        is None
+    )
+    with pytest.raises(RuntimeError, match="Malformed"):
+        soundcloud(lambda r: httpx.Response(200, json=[])).resolve(TrackRef("A", "B"), refs())
+
+    def deleted(request):
+        return (
+            httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "data": [{"source": "10", "playerId": "3", "isDeleted": False}],
+                },
+            )
+            if "get_medialink" in request.url.path
+            else httpx.Response(404)
+        )
+
+    assert soundcloud(deleted).resolve(TrackRef("A", "B"), refs()) is None
+    assert (
+        soundcloud(lambda r: pytest.fail("No reference should call network")).resolve(
+            TrackRef("A", "B"), []
+        )
+        is None
+    )
+
+
+def test_extracted_media_reference_keeps_provenance(db):
+    html = """<title>DJ @ Club 2026-10-01</title><div class="tlpItem"><span class="trackValue">Artist - Song</span><button onclick="MediaViewer(5,123,10)">play</button></div>"""
+    discoveries = OneThousandOneTracklistsExtractor.parse_tracklist(
+        html, "https://www.1001tracklists.com/tracklist/example.html"
+    )
+    [listing] = Tracklists1001(Tracklists1001Config())._tracklists(discoveries)
+    assert listing.entries[0].media_references == {"soundcloud": "123"}
+    with db.connect() as conn:
+        sid = db.tracklists.save(conn, listing)
+        saved = list(conn.execute("SELECT * FROM media_references"))
+        assert (
+            len(saved) == 1 and saved[0]["tracklist_id"] == sid and saved[0]["reference"] == "123"
+        )
+
+
+def test_reference_backfill_is_scoped_idempotent_and_respects_challenges(db):
+    from crate_digger.discovery.source import FetchConfig, SourceBlocked, TracklistSource
+    from crate_digger.plugins import PluginConfig
+    from crate_digger.providers.references import backfill
+
+    source_lists = {}
+
+    class Source(TracklistSource):
+        name = "sample"
+        label = "Sample"
+        capabilities = ("url",)
+        calls = []
+
+        def fetch(self, url):
+            self.calls.append(url)
+            value = source_lists[url]
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+    a = add_set(db, "a", ["DJ"], ["Artist - Song", "Other - New"], source="sample")
+    add_set(db, "b", ["DJ"], ["Unrequested - Song"], source="sample")
+    requested = track_id(db, "Artist - Song")
+    loaded = tracklist("a", ["DJ"], ["Artist - Song", "Other - New"], source="sample")
+    for entry in loaded.entries:
+        entry.media_references = {"soundcloud": "123"}
+    source_lists["a"] = loaded
+    source = Source(PluginConfig())
+    provider = SoundCloud(SoundCloudConfig(enabled=True))
+    first = backfill(db, [source], provider, [requested], FetchConfig())
+    assert first["found"] == 1 and source.calls == ["a"]
+    with db.connect() as conn:
+        assert [tuple(r)[:2] for r in conn.execute("SELECT * FROM media_references")] == [
+            (requested, a)
+        ]
+        assert conn.execute("SELECT COUNT(*) FROM tracklist_tracks").fetchone()[0] == 3
+    assert backfill(db, [source], provider, [requested], FetchConfig())["checked"] == 0
+    other = track_id(db, "Other - New")
+    source_lists["a"] = SourceBlocked("challenge")
+    assert backfill(db, [source], provider, [other], FetchConfig())["status"] == "blocked"
+    source.calls.clear()
+    assert (
+        backfill(db, [source], provider, [other], FetchConfig(), force=True)["status"] == "blocked"
+    )
+    assert source.calls == []
+
+
+def test_fallback_policy_and_partial_failures_are_visible(tmp_path, monkeypatch):
+    from crate_digger.app.config import AppConfig
+    from crate_digger.app.services import Services
+    from crate_digger.integrations import REGISTRY
+
+    class EnabledStore(Store):
+        def __init__(self, config):
+            super().__init__()
+            self.config = config
+
+    monkeypatch.setitem(REGISTRY.plugins, ("provider", "store"), EnabledStore)
+    calls = []
+
+    def resolve(self, track, references):
+        calls.append(track.title)
+        return Candidate(
+            "sc", "https://soundcloud.com/artist/song", track.title, provenance={"source": "sample"}
+        )
+
+    monkeypatch.setattr(SoundCloud, "resolve", resolve)
+    config = AppConfig.model_validate(
+        {
+            "database": {"path": str(tmp_path / "db")},
+            "providers": {
+                "tidal": {"enabled": False},
+                "store": {},
+                "soundcloud": {"enabled": True},
+            },
+        }
+    )
+    svc = Services(config)
+    sid = add_set(svc.db, "u", ["DJ"], ["Artist - Song"])
+    with svc.db.connect() as conn:
+        conn.execute("INSERT INTO media_references VALUES (1, ?, 'soundcloud', '123')", (sid,))
+    result = svc.links_match()
+    assert result["providers"]["store"]["matched"] == 1
+    assert result["providers"]["soundcloud"]["checked"] == 0 and calls == []
+    config.providers["store"].enabled = False
+    result = svc.links_match()
+    assert result["providers"]["soundcloud"]["matched"] == 1 and calls == ["Song"]
+
+    def failed(*args):
+        raise RuntimeError("network unavailable")
+
+    monkeypatch.setattr(SoundCloud, "resolve", failed)
+    run = Runner(svc).run("links-match", {"force": True})
+    assert run["status"] == "failed" and run["result"]["providers"]["soundcloud"]["failed"] == 1
+    with svc.db.connect() as conn:
+        assert svc.db.links.for_provider(conn, "soundcloud")[1].external_id == "sc"
+
+
+def test_successful_alias_link_is_reused_and_force_repairs_all_aliases(db):
+    from conftest import legacy_track
+
+    tid, provider = setup(db)
+    with db.connect() as conn:
+        alias = legacy_track(conn, "Artist", "Song (Extended Mix)")
+        db.links.set(conn, alias, "store", "old", "https://store.test/old", 99)
+        conn.execute("DELETE FROM track_links WHERE track_id=?", (tid,))
+    assert links.match(db, provider, [tid])["checked"] == 0
+    assert links.match(db, provider, [tid], force=True)["replaced"] == 1
+    with db.connect() as conn:
+        saved = db.links.for_provider(conn, "store")
+        assert saved[tid].external_id == saved[alias].external_id == "new"
+
+
+def test_quoted_media_control_and_refresh_replace_current_reference(db):
+    html = """<div class="tlpItem"><span class="trackValue">Artist - Song</span><button onclick="MediaViewer('5','123','10')">play</button></div>"""
+    source = Tracklists1001(Tracklists1001Config())
+    [listing] = source._tracklists(
+        OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://www.1001tracklists.com/x")
+    )
+    assert listing.entries[0].media_references == {"soundcloud": "123"}
+    with db.connect() as conn:
+        db.tracklists.save(conn, listing)
+        listing.entries[0].media_references = {"soundcloud": "456"}
+        db.tracklists.save(conn, listing)
+        assert [r[0] for r in conn.execute("SELECT reference FROM media_references")] == ["456"]
+        assert any(
+            "123" in r[0] for r in conn.execute("SELECT payload FROM tracklist_observations")
+        )
+
+
+def test_missing_references_do_not_invalidate_a_working_link(db):
+    add_set(db, "u", ["DJ"], ["Artist - Song"])
+    tid = track_id(db, "Artist - Song")
+    with db.connect() as conn:
+        db.links.set(conn, tid, "soundcloud", "old", "https://soundcloud.com/artist/song", None)
+    provider = soundcloud(lambda r: pytest.fail("No reference must not make a request"))
+    report = links.match(db, provider, [tid], force=True)
+    assert report["unavailable"] == 1 and report["invalidated"] == 0
+    with db.connect() as conn:
+        assert db.links.for_provider(conn, "soundcloud")[tid].external_id == "old"

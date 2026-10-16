@@ -616,10 +616,25 @@ class OneThousandOneTracklistsExtractor:
                         "cue": cue,
                         "genres": genres,
                         "plays": OneThousandOneTracklistsExtractor._plays(item),
+                        "soundcloud_ref": OneThousandOneTracklistsExtractor._soundcloud_ref(item),
                     },
                 )
             )
         return discoveries
+
+    @staticmethod
+    def _soundcloud_ref(item: Tag) -> str | None:
+        """Read the media control's item ID, without executing its JavaScript."""
+        for node in item.find_all(True):
+            for value in node.attrs.values():
+                for attribute in value if isinstance(value, list) else [value]:
+                    match = re.search(r"MediaViewer\s*\(([^)]*)\)", str(attribute), re.I)
+                    if not match:
+                        continue
+                    numbers = re.findall(r"\d+", match.group(1))
+                    if len(numbers) >= 3 and numbers[0] == "5" and numbers[2] == "10":
+                        return numbers[1]
+        return None
 
     @staticmethod
     def _plays(item: Tag) -> int | None:

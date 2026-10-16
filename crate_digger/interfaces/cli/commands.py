@@ -666,7 +666,9 @@ def links_match(
         str | None,
         typer.Option("--provider", help="Link only this provider (see `integrations list`)."),
     ] = None,
-    force: Annotated[bool, typer.Option(help="Retry tracks searched recently.")] = False,
+    force: Annotated[
+        bool, typer.Option(help="Recheck successful links and recent misses/errors.")
+    ] = False,
     as_json: JsonOption = False,
 ) -> None:
     """Link the top of the queue to each enabled provider without touching playlists.
@@ -677,9 +679,32 @@ def links_match(
     **Reads** the queue and each provider's search. **Writes** links on tracks (misses too), and
     a run record.
 
-    **Prints** how many tracks each provider searched and linked.
+    **Prints** matches, misses, replacements, invalidations and per-track failures.
     """
     start("links-match", {"provider": provider, "force": force}, as_json)
+
+
+@groups["links"].command("backfill")
+def links_backfill(
+    provider: Annotated[str, typer.Option(help="Enabled reference provider.")],
+    track_id: Annotated[
+        list[int] | None,
+        typer.Option(
+            "--track-id", help="Track to refresh; repeat for several. Default: cached queue."
+        ),
+    ] = None,
+    force: Annotated[
+        bool, typer.Option(help="Ignore reference refresh cooldowns, but respect source backoff.")
+    ] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Refresh missing source media references for requested tracks or the current cached queue.
+
+    **Reads** stored appearances and their source pages through normal loaders; no paid judging.
+    **Writes** source references, page observations, cooldowns/backoff and a run record.
+    **Prints** found references, failures and per-page outcomes. No playlist is changed.
+    """
+    start("links-backfill", {"provider": provider, "track_ids": track_id, "force": force}, as_json)
 
 
 @groups["playlist"].command("sync")

@@ -59,7 +59,7 @@ answers only from cached judgements.
 
 Each external system is a plugin of one kind: `collection`, `source`, `judge` or `provider`. It
 subclasses the kind's protocol (`CollectionSource`, `TracklistSource`, `JudgeBackend`, `Provider`, with
-`PlaylistTarget` as an optional provider capability) and has `name`, `label`, `capabilities`, its
+`PlaylistTarget` and `ReferenceResolver` as optional provider capabilities) and has `name`, `label`, `capabilities`, its
 own pydantic config (`config_model`, `extra="forbid"`), `health()` setup hints and, with the
 `login` capability, `login()`. `status` next steps and `integrations list` come from those hints,
 so shared code never names a vendor. Register a plugin in `integrations/__init__.py` (no entry
@@ -70,10 +70,16 @@ points); config sections are keyed by its name (`collections.<name>`, `sources.<
   `read_feed()`, raising `SourceBlocked` on a challenge) and `url` (`fetch`, routed by
   `url_patterns` for `tracklists add`), and its `signals`; shared code turns each signal into a
   learned feature, a fact and an evidence-card line, so ranking never names a source.
-- A provider only searches (`search(TrackRef)` returns `Candidate`s) and, as a `PlaylistTarget`,
-  sets one playlist to given IDs. Shared code (`providers/`) chooses matches, stores
-  `track_links` (a row without an ID is a miss, keeping the search cooldown) and shows links of
-  enabled providers on queue items, facts and the review page.
+- A provider searches (`search(TrackRef)` returns `Candidate`s), or implements
+  `ReferenceResolver.resolve` for source-backed links. `PlaylistTarget` is the only playlist
+  capability. Shared `providers/` code applies matching, fallback policy and cooldowns. Keep
+  vendor HTTP under `integrations/`; never execute returned media HTML. Raw media references
+  retain tracklist provenance. `links backfill` loads only selected/current-queue source pages.
+- Link evidence records candidate identity and provenance. Force rechecks successful links;
+  errors preserve them, confirmed misses invalidate them, and replacements save atomically.
+  Partial lookup runs retain outcomes and end failed. Playlist sync stops before writes when
+  link lookups fail. Keep disabled providers' stored links.
+
 - Vendor libraries are imported only under `integrations/`: Ruff's banned-api rule (TID251)
   enforces it. When a plugin's settings move, list the old key in its `moved_keys` so validation
   names the new place.

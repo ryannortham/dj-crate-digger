@@ -40,6 +40,10 @@ class Corpus:
         self.settings = settings
         self.providers = dict(providers or {})
         self.link_urls = LinkRepository().matched(conn)
+        self.link_evidence = {
+            (r["track_id"], r["provider"]): json.loads(r["evidence"]) if r["evidence"] else None
+            for r in conn.execute("SELECT track_id, provider, evidence FROM track_links")
+        }
         self.signals = tuple(signals)
         self.feature_names = (*(signal.feature for signal in self.signals), *CODE_FEATURES)
         self.signal_values = SignalRepository().all(conn)
@@ -243,7 +247,20 @@ class Corpus:
             if len(options) == 1:
                 urls[provider] = options.pop()
         return [
-            {"provider": name, "label": label, "url": urls[name]}
+            {
+                "provider": name,
+                "label": label,
+                "url": urls[name],
+                "evidence": next(
+                    (
+                        self.link_evidence.get((t, name))
+                        for t in self.identity.members(track_id)
+                        if self.link_urls.get(t, {}).get(name) == urls[name]
+                        and self.link_evidence.get((t, name))
+                    ),
+                    None,
+                ),
+            }
             for name, label in self.providers.items()
             if urls.get(name)
         ]

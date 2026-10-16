@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 from crate_digger.app.progress import Progress
 from crate_digger.db import Database
+from crate_digger.db.identity import TrackIdentity
 from crate_digger.models.tracklist import TrackRef
-from crate_digger.providers.matching import best_match
-from crate_digger.providers.provider import PlaylistTarget, Provider
+from crate_digger.providers.matching import best_match, version_credits_match
+from crate_digger.providers.provider import Candidate, PlaylistTarget, Provider, ReferenceResolver
 from crate_digger.text.timeutil import parse
 
 
@@ -27,32 +30,140 @@ def match(
     """
     cooldown = timedelta(days=provider.config.search_cooldown_days)
     with db.connect() as conn:
-        rows = [db.tracks.get(conn, track_id) for track_id in track_ids]
-        links = db.links.for_provider(conn, provider.name)
+        rows = [db.tracks.get(conn, track_id) for track_id in dict.fromkeys(track_ids)]
+        stored = db.links.for_provider(conn, provider.name)
+        attempts = {
+            r["track_id"]: dict(r)
+            for r in conn.execute("SELECT * FROM link_attempts WHERE provider=?", (provider.name,))
+        }
+        identity = TrackIdentity.load(conn)
+        references = (
+            {
+                r["id"]: db.links.references(conn, identity.members(r["id"]), provider.name)
+                for r in rows
+                if r
+            }
+            if isinstance(provider, ReferenceResolver)
+            else {}
+        )
 
-    def is_due(track_id: int) -> bool:
-        link = links.get(track_id)
+    def group_links(track_id):
+        return [stored[t] for t in identity.members(track_id) if t in stored]
+
+    def current(track_id):
+        known = group_links(track_id)
+        successful = [link for link in known if link.external_id]
+        return max(successful or known, key=lambda link: link.checked_at, default=None)
+
+    def is_due(row) -> bool:
+        if force:
+            return True
+        attempt = attempts.get(row["id"])
+        if attempt and attempt["outcome"] == "failed":
+            attempted = parse(attempt["attempted_at"])
+            if attempted and attempted + timedelta(
+                hours=provider.config.error_cooldown_hours
+            ) > datetime.now(UTC):
+                return False
+        if attempt and attempt["outcome"] == "unavailable" and not references.get(row["id"]):
+            attempted = parse(attempt["attempted_at"])
+            if attempted and attempted + cooldown > datetime.now(UTC):
+                return False
+        known = group_links(row["id"])
+        if len({(link.external_id, link.url) for link in known if link.external_id}) > 1:
+            return True
+        link = current(row["id"])
         if link and link.external_id:
+            if link.evidence and link.evidence.get("method") == "search":
+                candidate = Candidate(**link.evidence["candidate"])
+                result = best_match([candidate], row["artist"], row["title"], duos)
+                return result is None or result[1] < provider.config.match_threshold
             return False
         checked = parse(link.checked_at) if link else None
-        return force or not checked or checked + cooldown < datetime.now(UTC)
+        return not checked or checked + cooldown < datetime.now(UTC)
 
-    due = [row for row in rows if row and is_due(row["id"])]
-    matched = 0
+    due = [row for row in rows if row and is_due(row)]
+    counts = dict(matched=0, missed=0, failed=0, replaced=0, invalidated=0, unavailable=0)
+    outcomes = []
     for index, row in enumerate(due, start=1):
-        candidates = provider.search(TrackRef(row["artist"], row["title"]))
-        result = best_match(candidates, row["artist"], row["title"], duos)
-        found = result if result and result[1] >= provider.config.match_threshold else None
-        with db.connect() as conn:
-            db.links.set(
-                conn,
-                row["id"],
-                provider.name,
-                found[0].external_id if found else None,
-                found[0].url if found else None,
-                result[1] if result else None,
+        old = current(row["id"])
+        found, score, evidence = None, None, None
+        if isinstance(provider, ReferenceResolver) and not references[row["id"]]:
+            with db.connect() as conn:
+                db.links.attempt(conn, row["id"], provider.name, "unavailable")
+            counts["unavailable"] += 1
+            outcomes.append(
+                {
+                    "track_id": row["id"],
+                    "outcome": "unavailable",
+                    "reason": "No source media reference; use links backfill",
+                    "preserved_link": bool(old and old.external_id),
+                }
             )
-        matched += bool(found)
+            continue
+        try:
+            track = TrackRef(row["artist"], row["title"])
+            if isinstance(provider, ReferenceResolver):
+                found = provider.resolve(track, references[row["id"]])
+                if found and not version_credits_match(track.title, found.title):
+                    found = None
+                method = "reference"
+            else:
+                result = best_match(provider.search(track), row["artist"], row["title"], duos)
+                score = result[1] if result else None
+                found = result[0] if result and score >= provider.config.match_threshold else None
+                method = "search"
+            if found:
+                parsed = urlsplit(found.url)
+                if (
+                    not found.external_id
+                    or parsed.scheme != "https"
+                    or not parsed.hostname
+                    or parsed.username
+                    or parsed.password
+                ):
+                    raise ValueError("Provider returned an invalid link")
+                evidence = {
+                    "method": method,
+                    "candidate": asdict(found),
+                    "target": {"artist": row["artist"], "title": row["title"]},
+                }
+            outcome = "matched" if found else "missed"
+            with db.connect() as conn:
+                for member in set(
+                    [row["id"], *(t for t in identity.members(row["id"]) if t in stored)]
+                ):
+                    db.links.set(
+                        conn,
+                        member,
+                        provider.name,
+                        found.external_id if found else None,
+                        found.url if found else None,
+                        score,
+                        evidence,
+                    )
+                db.links.attempt(conn, row["id"], provider.name, outcome)
+            counts[outcome] += 1
+            if old and old.external_id:
+                counts["invalidated"] += not bool(found)
+                counts["replaced"] += bool(
+                    found and (found.external_id, found.url) != (old.external_id, old.url)
+                )
+            entry = {"track_id": row["id"], "outcome": outcome}
+        except Exception as error:
+            # A failed request is not evidence that a working match disappeared.
+            outcome = "failed"
+            message = f"{type(error).__name__}: {error}"
+            with db.connect() as conn:
+                db.links.attempt(conn, row["id"], provider.name, outcome, message)
+            counts["failed"] += 1
+            entry = {
+                "track_id": row["id"],
+                "outcome": outcome,
+                "error": message,
+                "preserved_link": bool(old and old.external_id),
+            }
+        outcomes.append(entry)
         if progress:
             progress(
                 "link_matched",
@@ -61,10 +172,17 @@ def match(
                     "done": index,
                     "total": len(due),
                     "track": f"{row['artist']} - {row['title']}",
-                    "outcome": "matched" if found else "no match",
+                    "outcome": outcome,
                 },
             )
-    return {"label": provider.label, "checked": len(due), "matched": matched}
+    return {
+        "label": provider.label,
+        "checked": len(due),
+        "skipped": len(rows) - len(due),
+        **counts,
+        "outcomes": outcomes,
+        "status": "partial" if counts["failed"] else "done",
+    }
 
 
 def sync_playlist(
@@ -79,12 +197,18 @@ def sync_playlist(
         raise ValueError(f"{provider.label} has no playlist")
     with db.connect() as conn:
         links = db.links.for_provider(conn, provider.name)
+        identity = TrackIdentity.load(conn)
+        effective = {}
+        for tid in track_ids:
+            ids = {
+                links[t].external_id
+                for t in identity.members(tid)
+                if t in links and links[t].external_id
+            }
+            if len(ids) == 1:
+                effective[tid] = ids.pop()
     ordered = list(
-        dict.fromkeys(
-            str(link.external_id)
-            for track_id in track_ids
-            if (link := links.get(track_id)) and link.external_id
-        )
+        dict.fromkeys(str(effective[track_id]) for track_id in track_ids if track_id in effective)
     )[: provider.config.queue_tracks]
     result = provider.sync(ordered, provider.playlist_name, dry_run)
     if progress:

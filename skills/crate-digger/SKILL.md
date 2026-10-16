@@ -57,6 +57,21 @@ includes a recovery backup path. Report unresolved conflicts. Ambiguous preferen
 conflicting raw observations stop repair. A new `tracks_review` verdict on any equivalent ID
 resolves conflicting current reviews; prior history stays intact. Use the owner's verdict.
 
+## Repairing and finding listening links
+
+For a wrong provider link, use `links_match(provider=..., force=true)` and poll the run. Force
+rechecks successful links as well as misses. Errors keep old links; a confirmed miss invalidates
+one. Failed runs retain per-track results, so report partial success accurately. Stored link
+`evidence` describes the checked candidate or source reference; null means an unverified legacy
+link. Link confidence does not establish ownership.
+
+Optional SoundCloud resolves source references for tracks lacking a preferred listening link.
+For requested tracks missing references, run `links_backfill(provider="soundcloud", track_ids=[...])`
+and poll; omitted IDs use the cached queue. It loads only relevant source pages and honours
+challenge/backoff handling, without paid judging. Then use `links_match(provider="soundcloud")`.
+Share returned external links. Embedded playback is not implemented. These tools never change
+playlists.
+
 ## Recording reviews
 
 Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a verdict (`clear` undoes one). Include `crate_id` when reviewing a saved crate. Each call appends history, so reconcile an uncertain response with `tracks_history` before retrying. Map "love it" or "add it" to `up`, "not for me" or "avoid stuff like this" to `down`, and "skip" or "not now" to `dismiss`. A review retrains local weights from cached answers without paid calls; report the new popularity direction only if asked. Review examples stay stable until a successful `sync` or explicit `model_train` applies them. Those operations can require new assessments; do not invoke them after every review.

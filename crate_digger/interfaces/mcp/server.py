@@ -264,8 +264,22 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     @server.tool(annotations=WRITE)
     def links_match(provider: str | None = None, force: bool = False) -> dict[str, Any]:
         """Start a run linking the top of the queue to each enabled provider (or just one);
-        playlists are untouched. force retries tracks searched recently."""
+        playlists are untouched. force rechecks successful links and recent misses/errors.
+        Failed lookups preserve old links; confirmed misses invalidate them. Partial results
+        remain in the failed run."""
         return runner.submit("links-match", {"provider": provider, "force": force})
+
+    @server.tool(annotations=WRITE)
+    def links_backfill(
+        provider: str, track_ids: list[int] | None = None, force: bool = False
+    ) -> dict[str, Any]:
+        """Start a refresh of missing media references for explicit tracks or the cached queue.
+        Reads source pages with normal challenge/backoff handling, without paid judging or
+        playlist changes. Poll runs_show; failures and blocked pages are reported.
+        """
+        return runner.submit(
+            "links-backfill", {"provider": provider, "track_ids": track_ids, "force": force}
+        )
 
     @server.tool(annotations=WRITE)
     def identity_repair(dry_run: bool = True) -> dict[str, Any]:

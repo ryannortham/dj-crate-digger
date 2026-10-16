@@ -27,8 +27,8 @@ from crate_digger.integrations import REGISTRY
 from crate_digger.judging.backend import JudgeBackend
 from crate_digger.judging.judge import Judge
 from crate_digger.plugins import Plugin
-from crate_digger.providers import links
-from crate_digger.providers.provider import PlaylistTarget, Provider
+from crate_digger.providers import links, references
+from crate_digger.providers.provider import PlaylistTarget, Provider, ReferenceResolver
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.evaluation import evaluate
 from crate_digger.ranking.scorer import LAST_QUEUE_KEY, Model, Ranker, priors
@@ -490,14 +490,52 @@ class Services:
         providers = self.providers(provider)
         queues = self._queues(providers, progress)
         duos = self.config.library.preserved_duos
+        results = {}
+        preferred = {p.name for p in self.providers() if not p.config.fallback_only}
+        for p in sorted(providers, key=lambda p: p.config.fallback_only):
+            ids = queues[p.config.queue_tracks]
+            if p.config.fallback_only:
+                with self.db.connect() as conn:
+                    identity = TrackIdentity.load(conn)
+                    matched = self.db.links.matched(conn)
+                ids = [
+                    t
+                    for t in ids
+                    if not any(
+                        set(matched.get(member, {})) & (preferred - {p.name})
+                        for member in identity.members(t)
+                    )
+                ]
+            results[p.name] = links.match(self.db, p, ids, force, duos, progress)
         return {
-            "providers": {
-                p.name: links.match(
-                    self.db, p, queues[p.config.queue_tracks], force, duos, progress
-                )
-                for p in providers
-            }
+            "providers": results,
+            "status": "partial" if any(r["failed"] for r in results.values()) else "done",
         }
+
+    def links_backfill(
+        self,
+        provider: str,
+        track_ids: list[int] | None = None,
+        force: bool = False,
+        progress: Progress | None = None,
+    ) -> dict:
+        """Refresh missing media references for explicit IDs or the cached current queue."""
+        [target] = self.providers(provider)
+        if not isinstance(target, ReferenceResolver):
+            raise ValueError(f"{target.label} does not resolve source references")
+        ids = (
+            list(dict.fromkeys(track_ids))
+            if track_ids is not None
+            else [
+                item["track_id"]
+                for item in self.ranker(self.judge(offline=True)).queue(target.config.queue_tracks)[
+                    "items"
+                ]
+            ]
+        )
+        return references.backfill(
+            self.db, self.tracklist_sources(), target, ids, self.config.fetch, force, progress
+        )
 
     def playlist_sync(
         self, provider: str | None = None, dry_run: bool = False, progress: Progress | None = None
@@ -513,6 +551,10 @@ class Services:
         for target in targets:
             top = queues[target.config.queue_tracks]
             matched = None if dry_run else links.match(self.db, target, top, False, duos, progress)
+            if matched and matched["failed"]:
+                raise RuntimeError(
+                    f"{target.label}: {matched['failed']} link lookups failed; playlist unchanged"
+                )
             synced = links.sync_playlist(self.db, target, top, dry_run, progress)
             results[target.name] = synced | {"matched": matched}
         return {"providers": results}

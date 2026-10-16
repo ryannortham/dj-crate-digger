@@ -3,7 +3,7 @@
 Finds tracks that DJs play which are missing from your collection, then ranks them using weights
 learned from your own reviews. It reads your collection (rekordbox),
 fetches tracklists (DJ sets, charts and playlists) from sources such as 1001tracklists, and links queue tracks to track providers
-(Tidal), keeping a provider playlist in step with the queue. Each of these is an integration: `crate-digger integrations list` shows them with what
+(Tidal and optional source-backed SoundCloud), keeping a provider playlist in step with the queue. Each of these is an integration: `crate-digger integrations list` shows them with what
 each needs.
 
 ## Setup
@@ -56,7 +56,8 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `prefs list\|set\|remove` | Producer and DJ preferences |
 | `traits list\|set\|remove` | Your yes/no questions about tracks |
 | `settings list\|set` | Taste settings |
-| `links match [--provider NAME] [--force]` | Link the top of the queue to each enabled provider |
+| `links match [--provider NAME] [--force]` | Link the queue; force rechecks successful links as well as misses |
+| `links backfill --provider NAME [--track-id ID] [--force]` | Refresh missing source media references for explicit IDs or the cached current queue |
 | `playlist sync [--provider NAME] [--dry-run]` | Make each provider playlist hold the top of the queue (links first) |
 | `integrations login NAME` | Device login for an integration that needs one, such as `tidal` |
 | `model train\|eval` | Retrain; evaluation gate (`eval --no-judge` for offline) |
@@ -104,6 +105,40 @@ Restart with the same code version. The backup preserves the state before repair
 all historical IDs. HTTP preview is `GET /api/identity/repair`; apply through the
 `identity-repair` run at `/api/runs`. MCP exposes `identity_repair(dry_run=true)` and starts a
 repair run with `dry_run=false`.
+
+## Listening links and recovery
+
+`links match --force` can replace a wrong successful link. Ordinary runs keep working links
+and respect miss/error cooldowns. Stored candidate title, artist, version and provenance explain
+each checked link; legacy links with no evidence remain unverified until checked. Explicit
+recording versions must agree, even when a provider lists the remixer among its artists.
+
+A transient failure preserves the old link. A completed search with no valid match explicitly
+invalidates it; replacements save atomically. Missing source references preserve existing links
+and are reported as unavailable, with an explicit backfill next step. Results list matched, missed, replaced, invalidated
+and failed tracks. Other lookups continue after an individual failure, and a partial run is marked
+failed with its results retained. Playlist sync stops before playlist writes if lookups fail.
+Only `playlist sync` writes a playlist; MCP cannot start it.
+
+SoundCloud is optional: set `providers.soundcloud.enabled: true`. It resolves media references
+provided by 1001tracklists, checks deletion flags and SoundCloud's oEmbed response, and returns a
+safe external SoundCloud player link or supplied permalink. It never renders returned iframe
+HTML. This is source-backed listening, not a catalogue search or proof of collection ownership.
+[SoundCloud's oEmbed contract](https://developers.soundcloud.com/docs/oembed) describes the
+metadata check. No SoundCloud login is required.
+
+`fallback_only` is shared provider configuration (true by default for SoundCloud): resolve only
+queue tracks without a link from an enabled non-fallback provider. Disabled providers' links are
+retained. Future source loads save media references automatically. For older data, use
+`links backfill --provider soundcloud --track-id ID` (repeat `--track-id` as needed), or omit IDs
+for the cached current queue. This explicit operation loads only relevant stored source pages,
+respects source challenges/backoff, and updates references without replacing tracklists or
+importing the rest of a fetched page. `--force` bypasses reference retry cooldowns, not source
+backoff. Then run `links match --provider soundcloud` to resolve the references.
+
+HTTP uses `links-backfill` through `/api/runs`; MCP uses `links_backfill`. Both return a run to
+poll. Backfill uses cached judgements only. Ordinary link matching retains normal queue ranking,
+which may assess uncached candidates.
 
 ## Scoring
 
@@ -211,7 +246,8 @@ naming where it moved.
 - `providers.<name>` configures each track provider, with `enabled`, `match_threshold` (0–100),
   `search_cooldown_days` (before searching a miss again) and `queue_tracks` (how many top queue
   tracks `links match` and `playlist sync` cover). `tidal` adds `playlist_name` and
-  `session_path`. Disabling a provider hides its stored links until it is enabled again.
+  `session_path`. Shared `error_cooldown_hours` defaults to 1; `fallback_only` defaults to false.
+  `soundcloud` defaults to disabled with fallback-only resolution and a 20-second request timeout. Disabling a provider hides its stored links until it is enabled again.
 - `judge.backend` names the one active judge (default `openai_decisions`), and
   `judge.<backend>` holds its settings, such as `model`, `max_concurrency` and `api_key`.
 

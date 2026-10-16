@@ -126,6 +126,7 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "model_train",
         "model_eval",
         "links_match",
+        "links_backfill",
         "identity_repair",
     }
     assert call["result"]["structuredContent"]["items"][0]["artist"] == "Artist"
