@@ -56,6 +56,18 @@ class Database:
         finally:
             conn.close()
 
+    @contextmanager
+    def read(self) -> Iterator[sqlite3.Connection]:
+        """Read existing storage without creation, migration or accidental writes."""
+        conn = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON")
+        try:
+            conn.execute("BEGIN")
+            yield conn
+        finally:
+            conn.close()
+
     def migrate(self) -> int:
         """Apply pending migrations in order and return the resulting schema version."""
         with self.connect() as conn:

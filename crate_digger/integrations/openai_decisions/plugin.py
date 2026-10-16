@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 from typing import Any
 
@@ -10,7 +11,7 @@ import httpx
 from pydantic import Field
 
 from crate_digger.judging.backend import JudgeBackend, JudgeError, JudgeUnavailable
-from crate_digger.judging.questions import Question
+from crate_digger.judging.questions import ChoiceQuestion, Question
 from crate_digger.plugins import ConfigModel, SecretRef, secret
 
 
@@ -28,13 +29,17 @@ class OpenAIDecisionsConfig(ConfigModel):
     usd_per_million_input_tokens: float = 0.10
 
 
-def question_payload(question: Question) -> dict[str, Any]:
+def question_payload(question: Question | ChoiceQuestion) -> dict[str, Any]:
     body: dict[str, Any] = {
-        "type": question.type,
+        "type": "choice" if isinstance(question, ChoiceQuestion) else question.type,
         "name": question.name,
         "instructions": question.instructions,
     }
-    if question.type == "score":
+    if isinstance(question, ChoiceQuestion):
+        body["choices"] = [
+            {"value": value, "description": text} for value, text in question.choices
+        ]
+    elif question.type == "score":
         body["levels"] = [{"label": label, "description": text} for label, text in question.levels]
     return body
 
@@ -61,7 +66,7 @@ def _retry_delay(response: httpx.Response, attempt: int) -> float:
 class OpenAIDecisions(JudgeBackend):
     name = "openai_decisions"
     label = "OpenAI Decisions"
-    capabilities = ("predicate", "score")
+    capabilities = ("predicate", "score", "choice")
     config_model = OpenAIDecisionsConfig
     moved_keys = {"decisions": "judge.openai_decisions"}
     config: OpenAIDecisionsConfig
@@ -86,21 +91,20 @@ class OpenAIDecisions(JudgeBackend):
             "without it the queue only reflects freshness and preferences."
         ]
 
-    def cache_material(self, question: Question, text: str) -> str:
+    def cache_material(self, question: Question | ChoiceQuestion, text: str) -> str:
         return json.dumps([self.config.model, question_payload(question), text], sort_keys=True)
 
     def cost(self, input_tokens: int) -> float:
         return input_tokens * self.config.usd_per_million_input_tokens / 1_000_000
 
-    def ask(self, text: str, questions: list[Question]) -> tuple[dict[str, float | None], int]:
-        """Return values by question name and the input tokens billed."""
+    def _request(self, text: str, questions: list[dict]) -> tuple[dict, int]:
         key = self.config.api_key.read()
         if not key:
             raise JudgeUnavailable(f"No Decisions API key: set {self.config.api_key.sources()}")
         payload = {
             "model": self.config.model,
             "input": text,
-            "questions": [question_payload(question) for question in questions],
+            "questions": questions,
         }
         try:
             with httpx.Client(
@@ -127,6 +131,13 @@ class OpenAIDecisions(JudgeBackend):
                 body = response.json()
         except (httpx.HTTPError, ValueError) as error:
             raise JudgeError(f"Decisions request failed: {error}") from error
+        usage = body.get("usage") or {}
+        tokens = int(usage.get("input_tokens") or usage.get("total_tokens") or len(text) // 4)
+        return body, tokens
+
+    def ask(self, text: str, questions: list[Question]) -> tuple[dict[str, float | None], int]:
+        """Return values by question name and the input tokens billed."""
+        body, tokens = self._request(text, [question_payload(q) for q in questions])
         by_name = {question.name: question for question in questions}
         values: dict[str, float | None] = {question.name: None for question in questions}
         for answer in body.get("answers", []):
@@ -136,6 +147,25 @@ class OpenAIDecisions(JudgeBackend):
                     values[question.name] = value(question, answer)
                 except (KeyError, TypeError, ValueError):
                     values[question.name] = None
-        usage = body.get("usage") or {}
-        tokens = int(usage.get("input_tokens") or usage.get("total_tokens") or len(text) // 4)
         return values, tokens
+
+    def choose(self, text: str, question: ChoiceQuestion) -> tuple[dict[str, float | None], int]:
+        body, tokens = self._request(text, [question_payload(question)])
+        missing = {key: None for key, _ in question.choices}
+        for answer in body.get("answers", []):
+            if answer.get("name") != question.name or answer.get("type") != "choice":
+                continue
+            try:
+                rows = answer["probabilities"]
+                values = {row["value"]: float(row["probability"]) for row in rows}
+                if (
+                    set(values) != set(missing)
+                    or len(rows) != len(values)
+                    or any(not math.isfinite(v) or not 0 <= v <= 1 for v in values.values())
+                    or not math.isclose(sum(values.values()), 1.0, abs_tol=0.01)
+                ):
+                    return missing, tokens
+                return values, tokens
+            except (KeyError, ValueError, TypeError):
+                return missing, tokens
+        return missing, tokens

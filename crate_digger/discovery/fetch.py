@@ -63,7 +63,7 @@ def fetch_source(
     searches_people = "people" in source.capabilities
     reads_feeds = "feeds" in source.capabilities and not artists
     now = datetime.now(UTC)
-    with db.connect() as conn:
+    with db.read() if dry_run else db.connect() as conn:
         until = parse(db.settings.get(conn, backoff_key))
         backing_off = bool(until and until > now)
         plan: list[dict] = []

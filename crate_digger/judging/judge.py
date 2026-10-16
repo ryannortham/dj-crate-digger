@@ -12,7 +12,7 @@ from crate_digger.app.progress import Progress
 from crate_digger.db import Database
 from crate_digger.db.judgements import MISSING
 from crate_digger.judging.backend import JudgeBackend, JudgeError, JudgeUnavailable
-from crate_digger.judging.questions import Question
+from crate_digger.judging.questions import ChoiceQuestion, Question
 
 
 @dataclass
@@ -37,7 +37,7 @@ class Judge:
     unavailable: str | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
-    def input_hash(self, question: Question, text: str) -> str:
+    def input_hash(self, question: Question | ChoiceQuestion, text: str) -> str:
         material = self.backend.cache_material(question, text)
         return hashlib.sha256(material.encode()).hexdigest()
 
@@ -88,8 +88,47 @@ class Judge:
                     )
         return values
 
+    def choose(self, text: str, question: ChoiceQuestion) -> dict[str, float | None]:
+        """Cache a whole batch distribution atomically in the existing scalar-answer store."""
+        base = self.input_hash(question, text)
+        hashes = {
+            key: hashlib.sha256(f"{base}:{key}".encode()).hexdigest() for key, _ in question.choices
+        }
+        missing = {key: None for key in hashes}
+        with self.db.connect() as conn:
+            cached = {key: self.db.judgements.get(conn, h) for key, h in hashes.items()}
+        if all(v is not MISSING for v in cached.values()):
+            return cached
+        if self.offline or self.unavailable:
+            return missing
+        try:
+            answers, tokens = self.backend.choose(text, question)
+        except JudgeUnavailable as error:
+            self.errors.append(str(error))
+            self.unavailable = self.unavailable or str(error)
+            return missing
+        except JudgeError as error:
+            self.errors.append(str(error))
+            return missing
+        self.tokens += tokens
+        self.requests += 1
+        values = {key: answers.get(key) for key in hashes}
+        if self.persist:
+            with self.db.connect() as conn:
+                for key, h in hashes.items():
+                    self.db.judgements.put(
+                        conn,
+                        h,
+                        track_id=None,
+                        model=self.backend.model,
+                        question=question.name,
+                        value=values[key],
+                        input_tokens=tokens // len(hashes),
+                    )
+        return values
+
     def ask_many(
-        self, requests: list[tuple[int, str, list[Question]]]
+        self, requests: list[tuple[int | None, str, list[Question]]]
     ) -> list[dict[str, float | None]]:
         """Run ask() for (track_id, text, questions) requests concurrently, in order."""
         total = len(requests)

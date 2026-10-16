@@ -25,7 +25,7 @@ def page(items: list[dict], limit: int, offset: int) -> dict:
 
 class LibraryReads:
     def __init__(self, services: Services, *, people: bool = False):
-        with services.db.connect() as conn:
+        with services.db.read() as conn:
             settings = services.db.settings.taste(conn)
             self.corpus = Corpus(
                 conn,

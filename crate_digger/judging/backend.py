@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from crate_digger.judging.questions import Question
+from crate_digger.judging.questions import ChoiceQuestion, Question
 from crate_digger.plugins import Kind, Plugin
 
 
@@ -31,7 +31,7 @@ class JudgeBackend(Plugin):
         """Whether ask() can be called, e.g. a key is set."""
         raise NotImplementedError
 
-    def cache_material(self, question: Question, text: str) -> str:
+    def cache_material(self, question: Question | ChoiceQuestion, text: str) -> str:
         """Everything that determines an answer; cached judgements are keyed by its hash."""
         raise NotImplementedError
 
@@ -41,6 +41,10 @@ class JudgeBackend(Plugin):
         Raises JudgeError when the request fails.
         """
         raise NotImplementedError
+
+    def choose(self, text: str, question: ChoiceQuestion) -> tuple[dict[str, float | None], int]:
+        """One distribution over the exact options; unsupported backends fail explicitly."""
+        raise JudgeError(f"{self.label} does not support choice questions")
 
     def cost(self, input_tokens: int) -> float:
         """US dollars for this many input tokens."""
