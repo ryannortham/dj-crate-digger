@@ -28,7 +28,7 @@ export function planCoverage(selection) {
   const coverage = `${selection.cache_coverage} of ${selection.population} people have current discovery assessments.`;
   return selection.method === "judged"
     ? `Search order uses those assessments. ${coverage}`
-    : `Using the existing search order. ${coverage}`;
+    : `Provisional search order from your collection and stored finds. ${coverage} The next permitted search refreshes assessments; use Search guidance in Taste & settings to steer them.`;
 }
 export function addParams(url, text, title) {
   url = url.trim();

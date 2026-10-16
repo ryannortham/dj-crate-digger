@@ -6,6 +6,7 @@ import json
 from collections import defaultdict
 
 from crate_digger.ranking.corpus import Corpus
+from crate_digger.text.recordings import recording_title
 
 
 def evidence(conn, settings, source: str, person_ids: list[int]) -> tuple[str, dict[int, str]]:
@@ -18,6 +19,11 @@ def evidence(conn, settings, source: str, person_ids: list[int]) -> tuple[str, d
             "track_id": t,
             "artist": corpus.tracks[t]["artist"],
             "title": corpus.tracks[t]["title"],
+            "versions": list(recording_title(corpus.tracks[t]["title"])[1]),
+            "credits": [
+                {"person_id": p, "name": corpus.people[p], "role": role}
+                for p, role in corpus.credits[t]
+            ],
             "owned_copies": [
                 {k: row[k] for k in ("id", "play_count", "rating", "date_added", "genre")}
                 for row in owned
@@ -27,6 +33,7 @@ def evidence(conn, settings, source: str, person_ids: list[int]) -> tuple[str, d
         }
     taste = {
         "owner_notes": settings.notes,
+        "owner_search_guidance": settings.search_target_notes,
         "owned_recordings": [v for v in tracks.values() if v["owned_copies"]],
         "explicit_reviews": [v for v in tracks.values() if v["review"] or v["review_conflict"]],
         "unknowns": "Absent reviews are unknown. Collection addition is not a review.",
@@ -48,6 +55,7 @@ def evidence(conn, settings, source: str, person_ids: list[int]) -> tuple[str, d
             "recorded_at": row["recorded_at"],
             "event": row["event"],
             "lineup": lineup,
+            "genres": row["genres"],
             "tracks": sorted({identity.representative[t] for t in corpus.list_tracks[s]}),
         }
         for p in corpus.curators.get(s, []):
@@ -78,6 +86,15 @@ def evidence(conn, settings, source: str, person_ids: list[int]) -> tuple[str, d
             "person_id": p,
             "person": corpus.people[p],
             "credited_recordings": sorted(credits[p]),
+            "collection_relationships": [
+                {
+                    "track_id": t,
+                    "roles": sorted(role for person, role in corpus.credits[t] if person == p),
+                    "versions": tracks[t]["versions"],
+                }
+                for t in sorted(credits[p])
+                if tracks[t]["owned_copies"]
+            ],
             "source_tracklists": lists[p],
             "recordings": [tracks[t] for t in sorted(related)],
             "historical_successful_finds": successes[p],

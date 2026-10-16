@@ -3,7 +3,7 @@
 from urllib.parse import urlsplit
 
 import pytest
-from conftest import add_set
+from conftest import add_set, own
 from fastapi.testclient import TestClient
 from playwright.sync_api import Error, expect, sync_playwright
 
@@ -75,6 +75,7 @@ def library_page(tmp_path):
 
 def test_people_preferences_round_trip_and_reorder_search_plan(library_page):
     page, services = library_page
+    own(services.db, "Alpha - Collected", "Beta - Collected")
 
     def plan():
         return services.tracklists_fetch(dry_run=True)["sources"]["1001tracklists"]["plan"]

@@ -6,7 +6,7 @@ import pytest
 from conftest import add_set, own, review, track_id
 
 from crate_digger.db import Database
-from crate_digger.discovery.search_plan import plan_searches
+from crate_digger.discovery.search_plan import plan_searches, search_candidates
 from crate_digger.discovery.source import FetchConfig
 
 CONFIG = FetchConfig()
@@ -56,7 +56,7 @@ def seed_yield(db: Database) -> None:
         fit(db, f"Filler {index} - Track", 0.3)
 
 
-def test_cold_start_uses_preferences_then_the_collection(db: Database) -> None:
+def test_cold_start_uses_collection_support_and_explicit_preferences(db: Database) -> None:
     own(db, "Collection Star - One", "Collection Star - Two", "Minor - One", "Blocked DJ - One")
     with db.connect() as conn:
         db.people.set_pref(conn, "Favourite DJ", "dj", "favourite")
@@ -68,8 +68,8 @@ def test_cold_start_uses_preferences_then_the_collection(db: Database) -> None:
     now = [a["name"] for a in plan(db)]
     later = [a["name"] for a in plan(db, at=datetime.now(UTC) + timedelta(days=30))]
 
-    assert now == ["Favourite DJ", "Collection Star"]
-    assert later == ["Favourite DJ", "Collection Star", "Minor"]
+    assert now == ["Collection Star", "Favourite DJ"]
+    assert later == ["Collection Star", "Favourite DJ", "Minor"]
 
 
 def test_yield_counts_good_new_finds_with_shrinkage(db: Database) -> None:
@@ -78,9 +78,9 @@ def test_yield_counts_good_new_finds_with_shrinkage(db: Database) -> None:
     ranked = plan(db, search_target_exploration_share=0.0)
 
     by_name = {a["name"]: a for a in ranked}
-    assert [a["name"] for a in ranked] == ["Good DJ", "Collection Artist", "Plain DJ"]
+    assert [a["name"] for a in ranked] == ["Good DJ", "Collection Artist"]
     # Shared - Track was first seen in Good DJ's set, so Plain DJ gets no credit for it.
-    assert by_name["Good DJ"]["good_finds"] == 5 and by_name["Plain DJ"]["good_finds"] == 0
+    assert by_name["Good DJ"]["good_finds"] == 5
     average = 5 / 6
     assert by_name["Good DJ"]["yield"] == pytest.approx((5 + 3 * average) / (3 + 3), abs=1e-3)
     assert by_name["Collection Artist"]["yield"] == pytest.approx(average, abs=1e-3)
@@ -137,5 +137,49 @@ def test_a_track_in_both_sources_is_credited_to_each_sources_first_set(db: Datab
     crates = {a["name"]: a for a in plan(db, source="crates", search_target_exploration_share=0.0)}
 
     assert (tracklists["DJ One"]["good_finds"], tracklists["DJ One"]["tracklists"]) == (1, 1)
-    assert (tracklists["DJ Two"]["good_finds"], tracklists["DJ Two"]["tracklists"]) == (0, 1)
+    with db.read() as conn:
+        candidates = search_candidates(conn, CONFIG, db.settings.taste(conn), "1001tracklists")
+    two = next(r for r in candidates if r["name"] == "DJ Two")
+    assert (two["good_finds"], two["tracklists"]) == (0, 1)
+    assert "DJ Two" not in tracklists  # no collection support or demonstrated finds here
     assert set(crates) == {"DJ Two"} and crates["DJ Two"]["good_finds"] == 1
+
+
+def test_unsearched_people_get_collection_support_but_no_inherited_success(db):
+    seed_yield(db)
+    own(db, "Collection Star - One", "Collection Star - Two")
+    ranked = plan(db, search_target_exploration_share=0)
+    star = next(r for r in ranked if r["name"] == "Collection Star")
+    assert ranked[0]["name"] == "Collection Star"
+    assert star["good_finds"] == 0 and star["yield"] > 0
+    assert star["score"] == star["collection"]
+
+
+def test_source_only_unknowns_appear_only_in_explicit_exploration_slots(db):
+    for n in range(8):
+        add_set(db, f"unknown:{n}", [f"Stranger {n}"], [f"Unowned {n} - Tune"])
+    assert plan(db, search_target_exploration_share=0) == []
+    picks = plan(db, limit=8, search_target_exploration_share=0.5)
+    assert len(picks) == 4
+    assert all(r["pool"] == "explore" and r["collection"] == 0 for r in picks)
+
+
+def test_collection_exploration_respects_negative_dj_feedback(db):
+    own(db, "Earlier - One", "Later - One", "Strong - One", "Strong - Two")
+    with db.connect() as conn:
+        db.people.set_pref(conn, "Earlier", "dj", "less")
+    picks = plan(db, limit=3, search_target_exploration_share=0.5)
+    assert picks[0]["name"] == "Strong"
+    assert picks[1]["name"] == "Later" and picks[1]["pool"] == "explore"
+    assert picks[2]["name"] == "Earlier"  # less remains a soft preference, not a block
+
+
+def test_owned_remix_supports_its_remixer_not_the_original_artists_sets(db):
+    own(db, "Original Artist - Song (Remixer Remix)", "Uncredited Artist - Song (Remix)")
+    picks = plan(db, search_target_exploration_share=0)
+    assert [r["name"] for r in picks] == ["Remixer"]
+    with db.read() as conn:
+        population = search_candidates(conn, CONFIG, db.settings.taste(conn), "1001tracklists")
+    assert {r["name"] for r in population} == {"Original Artist", "Uncredited Artist", "Remixer"}
+    own(db, "Original Artist - Their Own Track")
+    assert "Original Artist" in {r["name"] for r in plan(db, search_target_exploration_share=0)}

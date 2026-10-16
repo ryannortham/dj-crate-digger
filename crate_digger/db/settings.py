@@ -15,6 +15,7 @@ class TasteSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     notes: str = ""
+    search_target_notes: str = ""
     queue_size: int = Field(default=30, ge=1, le=500)
     exploration_share: float = Field(default=0.10, ge=0.0, le=0.5)
     # None means on whenever the judge backend is available, e.g. its API key is set.
@@ -33,11 +34,11 @@ class TasteSettings(BaseModel):
     # Boost for recently played tracks: weight × 0.5^(days since the latest set / half-life).
     freshness_weight: float = Field(default=1.0, ge=0.0, le=10.0)
     freshness_half_life_days: int = Field(default=90, ge=1, le=3650)
-    # Search targets: yield is good new finds per set, pulled towards the average by prior sets.
+    # Reported yield is shrunk towards the average; fallback rewards observed finds only.
     search_target_good_fit: float = Field(default=0.75, ge=0.0, le=1.0)
     search_target_prior_sets: float = Field(default=3.0, ge=0.0, le=50.0)
     search_target_exploration_share: float = Field(default=0.2, ge=0.0, le=0.5)
-    # Added to yield (good finds per set) by DJ preference.
+    # Added once to the search score by DJ preference (judged rubric uses 0-4 units).
     search_target_dj_adjustments: dict[str, float] = Field(
         default_factory=lambda: {"less": -0.5, "more": 0.5, "favourite": 1.0}
     )

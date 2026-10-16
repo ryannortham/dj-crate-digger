@@ -235,8 +235,9 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.traits_remove(name)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
-    def settings_set(key: Literal["notes"], value: str) -> dict[str, Any]:
-        """Replace the owner's taste notes, the only setting open here. Requires confirmation."""
+    def settings_set(key: Literal["notes", "search_target_notes"], value: str) -> dict[str, Any]:
+        """Replace taste notes or search guidance. Search guidance affects only selector
+        assessments, not track ranking. Requires confirmation of the full replacement text."""
         return services.settings_set(key, value)
 
     @server.tool(annotations=WRITE)

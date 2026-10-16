@@ -716,7 +716,7 @@ def settings_set(
     setting.
     """
     try:
-        parsed: Any = value if key == "notes" else json.loads(value)
+        parsed: Any = value if key in {"notes", "search_target_notes"} else json.loads(value)
     except json.JSONDecodeError:
         parsed = value
     show(attempt(lambda: services().settings_set(key, parsed)), as_json, display.settings_list)

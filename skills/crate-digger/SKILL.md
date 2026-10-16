@@ -90,7 +90,7 @@ Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a
 - Producer and DJ roles are independent. A producer `block` hides their productions and remixes; a DJ `block` stops their sets counting as evidence and stops searching them. Confirm which role the owner means.
 - Traits are yes/no questions about a track with a weight from -1 to 1 and optional `exclude_above` or `require_above` thresholds. Traits only take effect when the judge is enabled.
 - Feeds are charts and playlists a source publishes repeatedly, such as a genre's top 100. `feeds_list` shows those followed; with `available=true` it also lists what each source offers. `feeds_follow` and `feeds_unfollow` change what `tracklists_fetch` reads, so confirm the source and feed first.
-- `settings_set` only accepts `notes` and replaces the whole text: read the current notes with `settings_list`, then confirm the full replacement text.
+- `settings_set` accepts `notes` (track taste) or `search_target_notes` (selector search guidance), replacing only that field's whole text. Read `settings_list`, then confirm the full replacement text. Search guidance changes selector assessments only; saving makes no paid calls.
 
 ## Runs
 
@@ -155,7 +155,12 @@ roles remain independent. Code preserves blocks, cooldowns, exploration and sour
 
 `tracklists_fetch(dry_run=true)` reads exact-current-input cached plans and coverage only;
 it never judges, contacts providers or writes answers. Missing/invalid coverage, disabled
-judging or backend unavailability causes the whole source's labelled existing-order fallback.
+judging or backend unavailability causes the whole source's labelled collection-backed fallback.
+Fallback normal picks need collection support, demonstrated finds or an explicit positive DJ
+preference. Source-only unknowns use exploration slots; untested people receive no average-yield
+reward. Search evidence includes credit roles and versions so an owned remix is not mistaken
+for endorsement of the original artist's selections. `search_target_notes` supplies the owner's
+search direction separately from track taste. It invalidates only search assessments.
 Never describe partial results as a fully judged plan. Named artists bypass model selection;
 source backoff skips fresh assessment. Run results expose selected people separately from
 actually searched people, logical tracklists/new finds, exploration coverage and spend.

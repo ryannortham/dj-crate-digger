@@ -48,11 +48,49 @@ mixed. [Official API contract](https://developers.openai.com/api/reference/resou
 Selected design: independent scores on the 0–4 rubric, batched up to 50, with existing
 DJ adjustments once in those units (less −0.5, more +0.5, favourite +1). Missing, refused,
 invalid or unavailable assessments should cause the whole source batch to use the labelled
-existing deterministic fallback. No judged value is manufactured. Exact-input caching includes the shared batch text and each person's question. A person/evidence
+collection-backed deterministic fallback. No judged value is manufactured. Exact-input caching includes the shared batch text and each person's question. A person/evidence
 change invalidates that batch's answers; shared taste changes invalidate all affected batches.
 Potential person IDs are grouped in sorted ranges of 50 before cooldown/block filtering, so a
 cooldown change affects its own batch rather than shifting every subsequent batch. Only eligible,
 non-blocked people appear in the request. New or removed potential people can reflow groups.
+
+### Collection fallback and owner guidance
+
+The fallback adds the existing log collection support to `good_finds / (sets + prior)` and
+one DJ adjustment. Reported shrunk yield remains available, but its population-average prior
+does not reward untested people. Normal fallback picks need collection support, demonstrated
+finds or an explicit positive DJ preference. Source-only unknowns can occupy the existing
+exploration slots, which are counted against the requested slot budget even when normal slots
+cannot be filled; the plan may be shorter. Blocks, cooldowns and source backoff still apply.
+Collection support for a remix/edit belongs to its credited version maker; an incidental
+original-artist credit alone supplies no fallback endorsement. Uncredited remixes remain
+unknown. All owned credit names remain in the full judge population. Exploration keeps its
+existing share and alternating pools, with the existing DJ adjustment respected within the
+collection pool as well as normal ordering.
+
+`search_target_notes` is owner-written search guidance, separate from track taste notes. Save
+it in Taste & settings, CLI settings, API or MCP; saving spends nothing. It changes only search
+assessment inputs, not track-fit cards, reviews, learned weights or repetition. The next
+permitted explicit fetch/sync refreshes affected exact-input batches. Reads still show fallback
+until current assessments exist in the production database; a successful audit on a copy does
+not populate that cache.
+
+Raw evidence now retains each recording's credit roles and version labels, each person's owned
+collection relationships, and source genres. The rubric distinguishes direct collection support
+and demonstrated selections from an incidental original-artist credit on someone else's remix.
+Sparse indirect evidence belongs at Limited; stronger levels require relevant direct collection
+or selector evidence in the owner's stated direction. No artist-specific taste is hard-coded.
+Old live benchmarks above/below measure the earlier rubric's cost and coverage, not discovery
+quality or acceptance of its choices. New rubric/evidence inputs invalidate search scores only.
+
+A live synthetic contrastive check of the revised rubric scored a relevant selector with
+demonstrated sets/finds at 0.91 versus 0.2375 for an incidental original-artist credit on an
+owned remix. One request, 1,348 input tokens, $0.0001. This checks that particular distinction,
+not personalised quality. Results: `.local/search-guidance-audit/synthetic-result.json`.
+Automatic approval review rejected sending a new private-evidence validation payload under
+the previous experiment's approval; no revised private payload was sent. A fresh owner approval
+is needed for that comparison. Production assessments are refreshed only by permitted explicit
+fetch/sync; source backoff is retained.
 
 ### Batched-score benchmark
 

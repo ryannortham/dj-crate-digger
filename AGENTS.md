@@ -256,6 +256,11 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   for normal order, preserving exploration, blocks, source backoff/cooldowns and search limits.
   Any unknown/invalid answer or disabled/unavailable judge causes whole-source deterministic
   fallback. Never mix partially judged values with fallback scores or chunk-relative choices.
+- Fallback adds collection support, demonstrated finds / (sets + prior) and one DJ adjustment;
+  average yield is reporting only. Normal fallback needs collection support, demonstrated finds
+  or a positive DJ preference; source-only unknowns use exploration. `search_target_notes` guides
+  search assessments only. Preserve credit roles/versions in evidence so remix ownership does
+  not imply endorsement of the original artist's sets.
 - Dry-run/API plan/People paths are cache-only and read-only. Fresh assessments occur only
   inside explicit fetch/sync, never during source backoff or named-person requests. Selected
   plans, actual checks, logical finds and spend stay visible in runs. Track ranking, learner

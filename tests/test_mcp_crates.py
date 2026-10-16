@@ -133,6 +133,16 @@ def test_mcp_http_request_returns_saved_token_free_crate_link(crate_server):
     assert shown["items"][0]["title"] == "Mobile Find"
 
 
+def test_mcp_search_guidance_replaces_only_its_field(crate_server):
+    _, client = crate_server
+    call_tool(client, "settings_set", {"key": "notes", "value": "Existing track taste"})
+    result = call_tool(
+        client, "settings_set", {"key": "search_target_notes", "value": "Percussion-led sets"}
+    )
+    assert result["notes"] == "Existing track taste"
+    assert result["search_target_notes"] == "Percussion-led sets"
+
+
 def test_mcp_crate_link_opens_enrolled_mobile_and_explains_enrolment(crate_server):
     base, client = crate_server
     crate = saved_crate(client)

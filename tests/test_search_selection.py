@@ -158,7 +158,9 @@ def test_blocks_and_cooldowns_apply_before_judging_and_exploration_is_retained(d
     names = {q["name"] for req in api.requests for q in req["questions"]}
     assert f"search_target_{ids['Person 000']}" not in names
     assert f"search_target_{ids['Person 001']}" not in names
-    assert all(f'"person_id":{ids["Person 000"]},' not in req["input"] for req in api.requests)
+    for req in api.requests:
+        person_cards = req["input"].split("\n\nPerson evidence:\n")[1].splitlines()
+        assert ids["Person 000"] not in {json.loads(card)["person_id"] for card in person_cards}
 
 
 def test_disabled_judging_does_not_call_backend_and_other_source_cache_is_distinct(db):

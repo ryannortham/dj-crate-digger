@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import math
+import re
 import sqlite3
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
 from crate_digger.db.settings import TasteSettings
 from crate_digger.discovery.source import FetchConfig
+from crate_digger.text.recordings import recording_title
 from crate_digger.text.timeutil import parse
 
 
@@ -69,6 +71,7 @@ def search_candidates(
 
     corpus = Corpus(conn, settings)
     collection = defaultdict(float)
+    collection_people = set()
     # One fact per recording/person, including remixer-only collection relationships.
     for representative, members in corpus.identity.groups.items():
         owned = [corpus.identity.tracks[t] for t in members if corpus.identity.tracks[t]["owned"]]
@@ -78,7 +81,20 @@ def search_candidates(
         rating = max((t["rating"] or 0) for t in owned)
         added = max((t["date_added"] or "") for t in owned)
         score = (1 + plays * 0.25 + rating * 0.2) * (1 if added >= recent else 0.5)
-        for person in {p for p, _ in corpus.credits[representative]}:
+        credits = corpus.credits[representative]
+        people = {p for p, _ in credits}
+        collection_people.update(people)
+        versions = recording_title(corpus.tracks[representative]["title"])[1]
+        remixed = any(
+            re.search(r"\b(remix|edit|bootleg|rework|flip|refix)\b", v)
+            and v not in {"radio edit", "clean edit", "dirty edit"}
+            for v in versions
+        )
+        # Ownership of someone else's version supports its credited maker, not an
+        # assumed endorsement of the original artist's selections. All credit names
+        # remain in the full assessment population, including unknown remix credits.
+        supported = {p for p, role in credits if role != "artist"} if remixed else people
+        for person in supported:
             collection[person] += score
     good_by_set = good_new_finds(conn, settings, source)
     sets_by_dj: dict[int, list[int]] = defaultdict(list)
@@ -105,7 +121,7 @@ def search_candidates(
 
     candidates = []
     population = sorted(
-        set(collection)
+        collection_people
         | set(sets_by_dj)
         | {p for p, pref in prefs.items() if pref in ("more", "favourite")}
     )
@@ -121,6 +137,10 @@ def search_candidates(
         sets = len(sets_by_dj.get(person_id, []))
         good = sum(good_by_set.get(s, 0) for s in sets_by_dj.get(person_id, []))
         found_yield = (good + prior * average) / (sets + prior) if sets + prior else average
+        # Unsearched people have no demonstrated yield. The population average is
+        # uncertainty for reporting, never a reward that displaces collection evidence.
+        observed_yield = good / (sets + prior) if sets + prior else 0.0
+        collection_score = math.log1p(collection.get(person_id, 0.0))
         adjustment = settings.search_target_dj_adjustments.get(preference or "", 0.0)
         candidates.append(
             {
@@ -132,8 +152,8 @@ def search_candidates(
                 "good_finds": good,
                 "yield": round(found_yield, 3),
                 "adjustment": adjustment,
-                "score": round(found_yield + adjustment, 3),
-                "collection": round(math.log1p(collection.get(person_id, 0.0)), 3),
+                "score": round(collection_score + observed_yield + adjustment, 3),
+                "collection": round(collection_score, 3),
             }
         )
 
@@ -163,7 +183,14 @@ def choose_searches(
     )
     by_id = {a["person_id"]: a for a in scored}
     ranked = sorted(
-        scored,
+        (
+            a
+            for a in scored
+            if judged
+            or a["collection"] > 0
+            or a["good_finds"] > 0
+            or a["preference"] in ("more", "favourite")
+        ),
         key=(lambda a: (-a["score"], a["name"], a["person_id"]))
         if judged
         else (lambda a: (-a["score"], -a["collection"], a["name"])),
@@ -173,10 +200,10 @@ def choose_searches(
     explore_pools = [
         sorted(
             (a for a in unknown if a["collection"] > 0),
-            key=lambda a: (a["tracklists"], -a["collection"], a["name"]),
+            key=lambda a: (a["tracklists"], -(a["collection"] + a["adjustment"]), a["name"]),
         ),
         sorted(
-            (a for a in unknown if a["collection"] == 0),
+            (a for a in unknown if a["collection"] == 0 and a["tracklists"] > 0),
             key=lambda a: (-a["score"], a["tracklists"], a["name"]),
         ),
     ]
@@ -195,7 +222,9 @@ def choose_searches(
                     chosen.append(by_id[search_target["person_id"]] | {"pool": "explore"})
                     break
         if search_target is None:
-            search_target = next(a for a in ranked if a["person_id"] not in used)
+            search_target = next((a for a in ranked if a["person_id"] not in used), None)
+            if search_target is None:
+                continue
             chosen.append(search_target | {"pool": "judged" if judged else "yield"})
         used.add(search_target["person_id"])
     for search_target in chosen:
@@ -204,7 +233,8 @@ def choose_searches(
             if search_target["pool"] == "explore"
             else "Chosen from your collection, source history and recorded reviews."
             if judged
-            else "Chosen by past good finds, with thin evidence pulled towards the source average."
+            else "Chosen from collection support and demonstrated good finds, without rewarding "
+            "untested selectors with average yield."
         )
         if search_target["preference"]:
             search_target["reason"] += f" DJ preference: {search_target['preference']}."
@@ -221,5 +251,5 @@ def plan_searches(
     source: str,
     at: datetime | None = None,
 ) -> list[dict]:
-    """Existing deterministic order, retained unchanged as the labelled fallback."""
+    """Collection-backed fallback; source-only unknowns are reserved for exploration."""
     return choose_searches(search_candidates(conn, config, settings, source, at), settings, limit)

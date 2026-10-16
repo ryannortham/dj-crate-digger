@@ -92,9 +92,10 @@ def plan(db, conn, config, settings, limit, source, judge=None, *, refresh=False
         reason = (
             "Judging is disabled."
             if not enabled
-            else "Judge unavailable; using the existing search order."
+            else "Judge unavailable; using collection support and recorded finds."
             if judge is None or judge.unavailable or not available
-            else "Cached assessments are incomplete or outdated; using the existing search order."
+            else "Cached assessments are incomplete or outdated; using collection support "
+            "and recorded finds."
         )
     rows = choose_searches(candidates, settings, limit, values if use_judged else None)
     for row in rows:
@@ -102,7 +103,7 @@ def plan(db, conn, config, settings, limit, source, judge=None, *, refresh=False
         row["input_hash"] = hashes.get(row["person_id"])
         if not use_judged:
             row["judgement"] = None
-            row["reason"] += " Existing search order (fallback)."
+            row["reason"] += " Provisional collection-backed order (fallback)."
     return {
         "plan": rows,
         "selection": {

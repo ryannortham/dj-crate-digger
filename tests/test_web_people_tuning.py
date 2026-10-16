@@ -238,6 +238,20 @@ def test_late_tuning_response_does_not_replace_people_view(app_page):
     expect(app_page.get_by_role("button", name="Save your notes", exact=True)).to_have_count(0)
 
 
+def test_search_guidance_saves_one_field_without_changing_track_taste_or_starting_run(app_page):
+    data = mock_app(app_page)
+    app_page.locator('[data-view="tuning"]').first.click()
+    expect(app_page.get_by_label("Search guidance", exact=True)).to_have_value("")
+    app_page.get_by_label("Search guidance", exact=True).fill("Percussion-led club sets")
+    app_page.get_by_role("button", name="Save search guidance", exact=True).click()
+    expect(app_page.locator("#toast span")).to_contain_text("saved")
+    assert data["settings"]["search_target_notes"] == "Percussion-led club sets"
+    assert data["settings"]["notes"] == "Rolling tracks"
+    writes = [(path, json.loads(body)) for method, path, body in data["calls"] if method == "PATCH"]
+    assert writes == [("/api/settings", {"search_target_notes": "Percussion-led club sets"})]
+    assert not any(method == "POST" for method, _, _ in data["calls"])
+
+
 def test_people_dig_and_add_tracklist_submit_explicit_run_params(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="People", exact=True).click()

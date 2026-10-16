@@ -181,6 +181,7 @@ Settings to know:
 | Setting | Default | Meaning |
 |---|---|---|
 | `notes` | empty | Free text added to the taste card |
+| `search_target_notes` | empty | Owner's search guidance; affects selector assessments only, not track ranking |
 | `queue_size` / `exploration_share` | 30 / 0.1 | Queue length and share drawn below the top band |
 | `judge_enabled` | on when the judge is ready | Ask the judge for fit, traits and intent; `false` turns it off |
 | `dismissed_weight` | 0.3 | Sample weight of a dismissal |
@@ -189,7 +190,7 @@ Settings to know:
 | `freshness_weight` / `freshness_half_life_days` | 1.0 / 90 | Boost for recently played tracks, halving every 90 days since the latest set; 0 turns it off |
 | `search_target_good_fit` / `search_target_prior_sets` | 0.75 / 3 | What counts as a good find; how many sets of evidence before a DJ's own yield outweighs the average |
 | `search_target_exploration_share` | 0.2 | Share of search slots reserved for little-known artists and DJs |
-| `search_target_dj_adjustments` | less −0.5, more 0.5, favourite 1 | Added to a search target's yield by DJ preference |
+| `search_target_dj_adjustments` | less −0.5, more 0.5, favourite 1 | Added once to the search score by DJ preference |
 
 ### Upgrading discovery names
 
@@ -259,13 +260,19 @@ freshness. `tracklists fetch --dry-run` shows each source's plan in order and it
 Every source plans its people on its own: a person's **yield** on a source is the good new finds
 per tracklist that source has credited to them: unowned tracks scoring fit ≥ `search_target_good_fit`
 (or reviewed up), credited only to that source's tracklist where the track was first seen, so a DJ who
-repeats the same records runs dry. A new source starts at an average of zero and leans on the
-collection order and exploration. Yield is pulled towards that source's average until there are
-`search_target_prior_sets` sets of evidence, and DJ preferences are added on top. Every fifth slot (by
+repeats the same records runs dry. Reported yield is pulled towards that source's average.
+The deterministic fallback instead adds collection support to demonstrated finds divided by
+`sets + search_target_prior_sets`, plus one DJ adjustment. Untested people receive no inherited
+success. Normal fallback picks need collection support, demonstrated finds or an explicit
+positive DJ preference; source-only unknowns appear only through exploration. Every fifth slot (by
 default) is exploration, alternating between collection artists never searched and DJs met in
 fetched sets. Blocked DJs and people that source searched recently are skipped. A challenge page
 blocks only that source, which backs off for `fetch.blocked_backoff_hours`; the others still
 run.
+
+For fallback collection support, an owned remix/edit counts for its credited version maker,
+not automatically for the original artist. Unknown remix credits stay unknown. The existing DJ
+adjustment also guides collection exploration; a `less` preference remains soft.
 
 ## Configuration
 
@@ -419,6 +426,14 @@ reviews, source tracklists and frozen successful finds. Explicit producer/DJ pre
 stay outside judge input. This evidence is sent to the configured judge only in explicit runs;
 unchanged exact batch inputs reuse cached answers. Stable batches are formed from the full
 potential person population before blocks/cooldowns, then only eligible people enter input.
+
+Use **Search guidance** under Taste & settings, or
+`settings set search_target_notes 'Percussion-led club sets; avoid pop crossover sets'`, to
+describe what the searches should favour or avoid. This field affects search assessments only;
+it does not alter track taste, reviews or ranking. Saving is free; the next permitted fetch/sync
+uses the new guidance. Recording credits and version labels distinguish an original artist from
+the remixer whose version you own. The rubric treats incidental credits as weak evidence and
+requires relevant collection or selector evidence for stronger scores.
 
 A 0–4 discovery rubric replaces the normal yield/collection ordering formula, with the existing
 DJ adjustment once (default less −0.5, more +0.5, favourite +1). Blocks, source cooldowns/backoff,
