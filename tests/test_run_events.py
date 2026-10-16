@@ -10,6 +10,7 @@ from crate_digger.app.runner import Runner
 from crate_digger.app.services import Services
 from crate_digger.db import runs
 from crate_digger.db.migrations import MIGRATIONS
+from crate_digger.plugins import SecretRef
 
 
 def test_credential_redaction_is_idempotent_for_saved_and_reloaded_values():
@@ -37,6 +38,14 @@ def test_credential_redaction_is_idempotent_for_saved_and_reloaded_values():
 
 def services(tmp_path):
     return Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+
+
+def test_unreadable_secret_file_does_not_block_stored_data_diagnostics(tmp_path, monkeypatch):
+    def unreadable(_):
+        raise PermissionError("Unavailable credential file")
+
+    monkeypatch.setattr(SecretRef, "read", unreadable)
+    assert services(tmp_path).diagnostics_show()["status"] == "ok"
 
 
 def test_events_and_failure_survive_a_new_service_and_runner(tmp_path, monkeypatch):

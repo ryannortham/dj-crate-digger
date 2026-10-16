@@ -23,7 +23,12 @@ class Redactor:
 
         def visit(value):
             if isinstance(value, SecretRef):
-                if secret := value.read():
+                try:
+                    secret = value.read()
+                except (OSError, UnicodeError):
+                    # An unreadable credential must not prevent stored-data diagnosis.
+                    secret = ""
+                if secret:
                     self.secrets.add(secret)
             elif isinstance(value, BaseModel):
                 for key in type(value).model_fields:
