@@ -6,11 +6,13 @@ kind `tracklists-fetch` and MCP tool `tracklists_fetch`.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
 from typing import Any
 from uuid import uuid4
 
-from crate_digger.app import crates
+from crate_digger.app import crates, outcomes
 from crate_digger.app.config import AppConfig
 from crate_digger.app.diagnostics import inspect as inspect_diagnostics
 from crate_digger.app.progress import Progress
@@ -19,6 +21,7 @@ from crate_digger.app.redaction import Redactor
 from crate_digger.collection.source import CollectionSource
 from crate_digger.collection.sync import sync as sync_collections
 from crate_digger.db import Database
+from crate_digger.db import outcomes as observations
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.repair import repair
 from crate_digger.db.traits import Trait
@@ -226,7 +229,56 @@ class Services:
         self, limit: int | None = None, intent: str | None = None, progress: Progress | None = None
     ) -> dict:
         judge = self.judge(progress=progress)
-        return self.ranker(judge).queue(limit, intent)
+        ranker = self.ranker(judge)
+        result = ranker.queue(limit, intent)
+        outcomes.assessments(ranker)
+        return result
+
+    def outcomes_history(
+        self, track_id: int | None = None, limit: int = 50, offset: int = 0
+    ) -> dict:
+        """Factual discovery, collection, exposure, success and review chronology."""
+        page([], limit, offset)
+        with self.db.connect() as conn:
+            result = page(observations.history(conn, track_id), limit, offset)
+        assessments = [
+            r
+            for r in result["items"]
+            if r["event"] == "successful_find" and r["basis"]["type"] == "assessment"
+        ]
+        if assessments:
+            ranker = self.ranker(self.judge(offline=True))
+            # Hash inspection remains possible when paid judging has been switched off.
+            ranker.judge = ranker.judge or self.judge(offline=True)
+            for event in assessments:
+                event["basis_status"] = outcomes.assessment_status(ranker, event)
+        return result
+
+    def outcomes_display(self, presentation_id: str, track_ids: list[int]) -> dict:
+        """Idempotent receipt from the web interface for actually visible tracks."""
+        with self.db.connect() as conn:
+            return observations.display(conn, presentation_id, track_ids)
+
+    def delivered(
+        self, result: dict, surface: str, crate_id: int | None = None, session: str | None = None
+    ) -> dict:
+        """Called only by adapters returning recommendation items, never background readers."""
+        presentation_id = None
+        if session:
+            if len(session) > 128:
+                raise ValueError("Presentation session is too long")
+            material = [surface, session, crate_id]
+            presentation_id = hashlib.sha256(json.dumps(material).encode()).hexdigest()
+        with self.db.connect() as conn:
+            key = observations.presentation(
+                conn,
+                result["items"],
+                surface,
+                result.get("kind", "regular"),
+                crate_id,
+                presentation_id,
+            )
+        return result | {"presentation_id": key}
 
     def tracks_show(self, track_id: int) -> dict:
         return self.ranker(self.judge(offline=True)).breakdown(track_id)
@@ -349,6 +401,21 @@ class Services:
                 self.db.reviews.clear(conn, track_id, queue_slot=slot, crate_id=crate_id)
             else:
                 self.db.reviews.set(conn, track_id, verdict, queue_slot=slot, crate_id=crate_id)
+            if verdict == "up":
+                corpus = Corpus(conn, self.db.settings.taste(conn), signals=self.signals())
+                review_id = conn.execute("SELECT MAX(id) FROM review_history").fetchone()[0]
+                observations.successful(
+                    conn,
+                    corpus,
+                    track_id,
+                    f"review:{review_id}",
+                    {
+                        "type": "review",
+                        "review_id": review_id,
+                        "verdict": "up",
+                        "crate_id": crate_id,
+                    },
+                )
         model = self.ranker(self.judge(offline=True)).train()
         return {
             "track_id": track_id,

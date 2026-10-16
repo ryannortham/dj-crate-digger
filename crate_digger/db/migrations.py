@@ -339,4 +339,76 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (run_id, sequence)
     );
     """,
+    # 15: optional provider artwork, including durable misses and errors for people.
+    """
+    CREATE TABLE person_artwork (
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        provider TEXT NOT NULL,
+        external_id TEXT,
+        matched_name TEXT,
+        url TEXT,
+        outcome TEXT NOT NULL,
+        error TEXT,
+        checked_at TEXT NOT NULL,
+        PRIMARY KEY (person_id, provider)
+    );
+    """,
+    # 16: prospective factual outcomes; no historical ownership or exposure backfill.
+    """
+    CREATE TABLE collection_observation_state (
+        collection TEXT PRIMARY KEY,
+        active INTEGER NOT NULL,
+        baseline_at TEXT NOT NULL,
+        checked_at TEXT NOT NULL
+    );
+    CREATE TABLE discovery_observations (
+        track_id INTEGER PRIMARY KEY REFERENCES tracks(id),
+        tracklist_id INTEGER NOT NULL REFERENCES tracklists(id),
+        observed_at TEXT NOT NULL,
+        unowned INTEGER NOT NULL,
+        identity TEXT NOT NULL,
+        run_id INTEGER REFERENCES runs(id)
+    );
+    CREATE TABLE collection_outcomes (
+        id INTEGER PRIMARY KEY,
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        collection TEXT NOT NULL,
+        observed_at TEXT NOT NULL,
+        collection_date TEXT,
+        classification TEXT NOT NULL,
+        discovery_track_id INTEGER REFERENCES discovery_observations(track_id),
+        identity TEXT NOT NULL,
+        run_id INTEGER REFERENCES runs(id),
+        UNIQUE(track_id, collection)
+    );
+    CREATE TABLE recommendation_presentations (
+        id TEXT PRIMARY KEY,
+        surface TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        crate_id INTEGER REFERENCES crates(id),
+        run_id INTEGER REFERENCES runs(id),
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE recommendation_exposures (
+        presentation_id TEXT NOT NULL REFERENCES recommendation_presentations(id),
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        stage TEXT NOT NULL CHECK(stage IN ('delivered', 'displayed')),
+        observed_at TEXT NOT NULL,
+        queue_slot TEXT,
+        identity TEXT NOT NULL,
+        PRIMARY KEY(presentation_id, track_id, stage)
+    );
+    CREATE TABLE successful_finds (
+        id INTEGER PRIMARY KEY,
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        tracklist_id INTEGER NOT NULL REFERENCES tracklists(id),
+        source TEXT NOT NULL,
+        observed_at TEXT NOT NULL,
+        basis_key TEXT NOT NULL,
+        basis TEXT NOT NULL,
+        identity TEXT NOT NULL,
+        run_id INTEGER REFERENCES runs(id),
+        UNIQUE(track_id, source, basis_key)
+    );
+    """,
 ]

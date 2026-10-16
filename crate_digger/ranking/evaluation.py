@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from crate_digger.app.progress import Progress
+from crate_digger.db.outcomes import metrics
 from crate_digger.judging.judge import Judge
 from crate_digger.ranking.learn import auc, fit_logistic
 from crate_digger.ranking.scorer import Ranker, fit_feature
@@ -99,7 +100,10 @@ def evaluate(
                 "reviews": len(verdicts),
                 "up_rate": round(verdicts.count("up") / len(verdicts), 3),
             }
+    with ranker.db.connect() as conn:
+        outcomes = metrics(conn)
     return {
+        "outcomes": outcomes,
         "labels": counts,
         "dismissed_weight": ranker.settings.dismissed_weight,
         "signals": report_signals,

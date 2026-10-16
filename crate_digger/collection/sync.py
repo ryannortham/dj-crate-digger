@@ -7,7 +7,7 @@ from dataclasses import asdict
 from crate_digger.app.progress import Progress
 from crate_digger.collection.filters import keep
 from crate_digger.collection.source import CollectionSource, LibraryConfig
-from crate_digger.db import Database
+from crate_digger.db import Database, outcomes
 from crate_digger.db.owned import LEGACY
 from crate_digger.models.owned import OwnedTrack
 
@@ -27,6 +27,7 @@ def _copies(db: Database, conn, tracks: list[OwnedTrack]) -> dict[int, dict[str,
         fields["musical_key"] = fields.pop("key")
         copy = copies.setdefault(track_id, {})
         copy.update({name: value for name, value in fields.items() if value is not None})
+        copy.setdefault("observation_dates", []).append(track.date_added)
     return copies
 
 
@@ -47,6 +48,8 @@ def sync(
     notify = progress or (lambda event, payload: None)
     results: dict[str, dict] = {}
     failed: dict[str, str] = {}
+    with db.connect() as conn:
+        outcomes.configure_collections(conn, enabled)
     for source in sources:
         try:
             read = source.read()
@@ -57,7 +60,9 @@ def sync(
             continue
         kept = [mapped for track in read.tracks if (mapped := keep(track, library))]
         with db.connect() as conn:
-            db.owned.replace(conn, source.name, _copies(db, conn, kept))
+            copies = _copies(db, conn, kept)
+            outcomes.observe_collection(conn, source.name, copies)
+            db.owned.replace(conn, source.name, copies)
         results[source.name] = {
             "label": source.label,
             "status": "done",

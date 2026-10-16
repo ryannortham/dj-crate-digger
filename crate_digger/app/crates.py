@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from crate_digger.app import outcomes
 from crate_digger.app.reads import page
 from crate_digger.judging.judge import Judge
 from crate_digger.judging.questions import intent_question
@@ -145,6 +146,7 @@ def create(
         "genre": genre,
         "limit": size,
     }
+    outcomes.assessments(ranker)
     result = save(services, "requested", name, request, items)
     spend = judge.spend()
     if intent_spend:

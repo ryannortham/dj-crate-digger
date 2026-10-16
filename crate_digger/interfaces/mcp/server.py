@@ -47,7 +47,23 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         """Live ranked review queue. Use crates_create for a saved request and review link."""
         result = services.queue_list(max(1, min(limit, 50)))
         result["items"] = [{key: item[key] for key in QUEUE_FIELDS} for item in result["items"]]
-        return result
+        return services.delivered(result, "mcp")
+
+    @server.tool(annotations=READ)
+    def outcomes_history(
+        track_id: int | None = None, limit: int = 50, offset: int = 0
+    ) -> dict[str, Any]:
+        """Factual discovery, collection, successful-find, delivery/display and review chronology.
+        Tool delivery is observable; owner display, listening and purchase causation are unknown.
+        """
+        return services.outcomes_history(track_id, limit, offset)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def outcomes_display(presentation_id: str, track_ids: list[int]) -> dict[str, Any]:
+        """Record a web client's observed visibility receipt. Only for an existing web
+        presentation: never infer owner display or listening from an MCP tool response.
+        """
+        return services.outcomes_display(presentation_id, track_ids)
 
     @server.tool(annotations=READ)
     def tracks_show(track_id: int) -> dict[str, Any]:
@@ -93,7 +109,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     @server.tool(annotations=READ)
     def crates_show(crate_id: int) -> dict[str, Any]:
         """A saved crate's original track order, current verdicts and review link."""
-        return services.crates_show(crate_id)
+        return services.delivered(services.crates_show(crate_id), "mcp", crate_id)
 
     @server.tool(annotations=WRITE)
     def crates_create(

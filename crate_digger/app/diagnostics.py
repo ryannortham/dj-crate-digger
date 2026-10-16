@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.migrations import MIGRATIONS
+from crate_digger.db.outcomes import metrics
 from crate_digger.db.repair import repair
 from crate_digger.db.runs import KEPT_EVENT_RUNS, KEPT_EVENTS
 from crate_digger.providers.matching import best_match, version_credits_match
@@ -135,6 +136,7 @@ def inspect(services) -> dict:
                     "scope": "Stored answers only; exact-current-input validity is not assessed.",
                 },
             )
+            check("outcomes", "ok", metrics(conn))
             event_count = conn.execute("SELECT COUNT(*) FROM run_events").fetchone()[0]
             check(
                 "run_events",

@@ -384,8 +384,6 @@ def model_train(data: dict) -> str:
 
 
 def model_eval(data: dict) -> str:
-    if not any(data["labels"].values()):
-        return "No reviews yet: review queue tracks before evaluating."
     lines = [
         f"Reviews: {data['labels']} (dismissed weight {data['dismissed_weight']})",
         table(
@@ -407,6 +405,15 @@ def model_eval(data: dict) -> str:
         lines.append(f"Queue {slot}: {row['reviews']} reviews, thumbs-up rate {row['up_rate']:.0%}")
     if data.get("spend") and (data["spend"]["requests"] or data["spend"]["errors"]):
         lines.append(_spend(data["spend"]))
+    factual = data.get("outcomes", {})
+    lines.append(f"Observed collection adoptions: {factual.get('observed_adoptions', 0)}")
+    for cohort, row in factual.get("cohorts", {}).items():
+        lines.append(
+            f"{cohort}: {row['logical_tracks']} logical tracks, {row['reviewed']} reviewed, "
+            f"{row['unknown']} unknown; {row['adopted_within_90_days']}/"
+            f"{row['mature_90_day_tracks']} adopted in mature 90-day cohorts"
+        )
+    lines.append("Descriptive chronology; unknowns are not dislikes. Purchases are not labels.")
     return "\n".join(lines)
 
 
@@ -573,3 +580,14 @@ def people_show(result: dict) -> str:
     )
     lines.append(tracks_reviewed(result["reviews"]))
     return "\n".join(lines)
+
+
+def outcomes_history(data: dict) -> str:
+    return (
+        "\n".join(
+            f"{i['observed_at']} {i['event']} track {i['track_id']}: "
+            f"{i.get('classification') or i.get('verdict') or i.get('basis', {}).get('type', '')}"
+            for i in data["items"]
+        )
+        or "No outcome observations recorded."
+    )

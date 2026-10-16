@@ -115,3 +115,23 @@ Repeated crate requests reuse exact-input assessment answers; creating a crate n
 If a run fails or `status` lists next steps, `integrations_list` shows each collection and the judge backend with any setup it still needs; pass those hints to the owner rather than guessing. A failed `collection_sync` names the collection it could not read; the others were still saved.
 
 `blocked` means a source served a challenge page and is backing off; the result names it under `sources`, and the other sources still ran. Tell the owner, who can run `crate-digger sync --headed` at the Mac, and do not start another fetch. Provider playlist changes and integration logins are not available over MCP; the owner runs `crate-digger playlist sync` or `crate-digger integrations login NAME` at the Mac.
+
+## Factual outcomes
+
+`outcomes_history(track_id=..., limit=..., offset=...)` shows discovery, first collection
+observations, delivered/displayed recommendations, frozen successful-find bases and review
+changes across equivalent IDs. Baselines, uncertain dates and ambiguous identity are explicit.
+Ownership and collection adoption never imply a review or become learner labels. A successful
+find's historical review or exact cached assessment remains even after ownership or a clear;
+current review conflicts and superseded assessment inputs are reported separately.
+
+`queue_list` and `crates_show` record MCP delivery only. A saved crate or returned review URL
+proves generation, not owner display or listening. `outcomes_display` accepts a web client's
+actual visibility receipt for its existing presentation; do not call it based on an MCP reply.
+Delivery does not prove that Hermes recommended every item to the owner. Reads through
+`runs_show` do not manufacture exposures. Never infer purchase causation from chronology.
+
+`model_eval(judge=false)` adds descriptive, logical-recording outcome cohorts and explicit
+reviewed/unknown denominators. Adoption rates use a mature 90-day window with collection
+follow-up; null means insufficient observation, not failure. Review-based AUC and learned
+weights remain authoritative. Ranking, exploration and repetition policy are unchanged.

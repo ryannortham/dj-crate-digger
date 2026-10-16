@@ -22,6 +22,11 @@ STATIC = Path(__file__).parent / "static"
 PUBLIC_PATHS = {"/", "/health"}
 
 
+class DisplayBody(BaseModel):
+    presentation_id: str
+    track_ids: list[int]
+
+
 class ReviewBody(BaseModel):
     verdict: Literal["up", "down", "dismiss", "clear"]
     crate_id: int | None = None
@@ -126,7 +131,9 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     def queue_list(request: Request, limit: int | None = None) -> dict:
         if "intent" in request.query_params:
             raise ValueError("Create a saved request with the crates-create run via /api/runs")
-        return services.queue_list(limit)
+        result = services.queue_list(limit)
+        session = request.headers.get("x-presentation-session")
+        return services.delivered(result, "web", session=session) if session else result
 
     @app.get("/api/identity/repair")
     def identity_repair() -> dict:
@@ -151,8 +158,18 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         return services.crates_list(kind, limit, offset)
 
     @app.get("/api/crates/{crate_id}")
-    def crates_show(crate_id: int) -> dict:
-        return services.crates_show(crate_id)
+    def crates_show(crate_id: int, request: Request) -> dict:
+        result = services.crates_show(crate_id)
+        session = request.headers.get("x-presentation-session")
+        return services.delivered(result, "web", crate_id, session) if session else result
+
+    @app.get("/api/outcomes/history")
+    def outcomes_history(track_id: int | None = None, limit: int = 50, offset: int = 0) -> dict:
+        return services.outcomes_history(track_id, limit, offset)
+
+    @app.post("/api/outcomes/display")
+    def outcomes_display(body: DisplayBody) -> dict:
+        return services.outcomes_display(body.presentation_id, body.track_ids)
 
     @app.get("/api/people")
     def people_list(

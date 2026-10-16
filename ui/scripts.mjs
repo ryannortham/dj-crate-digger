@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 const files = [
   "src/app.js",
   "src/core.js",
+  "src/outcomes.js",
   "src/crates.js",
   "src/people.js",
   "src/tuning.js",

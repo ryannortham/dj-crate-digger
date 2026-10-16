@@ -31,10 +31,15 @@ def snapshot(db: Database) -> dict[str, list[tuple]]:
         }
 
 
-def test_search_target_migration_preserves_custom_settings_and_populated_history(previous_db):
+def test_search_target_migration_preserves_custom_settings_and_populated_history(
+    previous_db, monkeypatch
+):
     db = previous_db
     own(db, "Collection Artist - Owned")
-    add_set(db, "https://example.test/1", ["DJ"], ["Collection Artist - Owned", "New - Find"])
+    # Seed the old schema without invoking hooks added for later tables.
+    with monkeypatch.context() as patch:
+        patch.setattr("crate_digger.db.tracklists.outcomes.discover", lambda *args: None)
+        add_set(db, "https://example.test/1", ["DJ"], ["Collection Artist - Owned", "New - Find"])
     tid = track_id(db, "New - Find")
     review(db, "New - Find", "up")
     custom = {
@@ -73,12 +78,17 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
 
     expected = dict(before)
     expected["run_events"] = []
+    expected["person_artwork"] = []
     expected["search_target_checks"] = expected.pop("anchor_checks")
     expected["settings"] = [
         (key.replace("anchor_", "search_target_", 1) if key in custom else key, value, timestamp)
         for key, value, timestamp in expected["settings"]
     ]
-    assert snapshot(db) == expected
+    actual = snapshot(db)
+    for table in actual.keys() - expected.keys():
+        assert actual[table] == []
+        expected[table] = []
+    assert actual == expected
     assert db.migrate() == len(MIGRATIONS)
     assert snapshot(db) == expected
     with db.connect() as conn:

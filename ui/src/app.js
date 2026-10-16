@@ -1,3 +1,4 @@
+import { createOutcomeObserver } from "./outcomes.js";
 import { labels, safeUrl, dateLabel, queueNotice, saveReview } from "./core.js";
 import { createPeople } from "./people.js";
 import { createTuning } from "./tuning.js";
@@ -152,12 +153,36 @@ function showError(message) {
   $("#error").textContent = message;
   $("#error").hidden = !message;
 }
+function presentationSessionId() {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    value => value.toString(16).padStart(2, "0")).join("");
+}
+const outcomeSession = (() => {
+  try {
+    const key = "crate-digger-presentation-session";
+    const value = sessionStorage.getItem(key) || presentationSessionId();
+    sessionStorage.setItem(key, value);
+    return value;
+  } catch {
+    return presentationSessionId();
+  }
+})();
+const outcomeObserver = createOutcomeObserver({
+  document,
+  Observer: IntersectionObserver,
+  send: (presentation_id, track_ids) => api("/api/outcomes/display", {
+    method: "POST", body: JSON.stringify({ presentation_id, track_ids }),
+  }),
+});
+
 async function api(path, options = {}) {
   const response = await fetch(path, {
     ...options,
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
+      ...options.headers,
     },
   });
   if (response.status === 401) {
@@ -237,6 +262,7 @@ function actions(item) {
   return group;
 }
 function renderList() {
+  outcomeObserver.start(state.presentationId);
   const container = $("#tracks");
   container.replaceChildren();
   $("#count").textContent =
@@ -301,6 +327,7 @@ function renderList() {
     if (item.verdict) row.append(el("span", labels[item.verdict], "verdict"));
     else row.append(actions(item));
     container.append(row);
+    outcomeObserver.observe(row, item.track_id);
   }
   $("#count").textContent =
     `${state.total} ${state.view === "reviewed" ? "reviewed tracks" : state.view === "crate" ? "tracks in this crate" : "tracks to discover"}`;
@@ -499,6 +526,7 @@ async function review(item, verdict) {
   }
 }
 async function load(append = false) {
+  outcomeObserver.start(null);
   if (views[state.view]) {
     $("#refresh").disabled = false;
     return views[state.view].mount($("#workspace"));
@@ -523,7 +551,9 @@ async function load(append = false) {
         : state.view === "crate"
           ? `/api/crates/${state.crateId}`
           : "/api/queue";
-    const data = await api(query);
+    const data = await api(query, state.view === "reviewed" ? {} : {
+      headers: { "X-Presentation-Session": outcomeSession },
+    });
     if (generation !== state.generation) return;
     const incoming =
       state.view === "crate"
@@ -557,6 +587,7 @@ async function load(append = false) {
       remember("crate-digger-return-path", "");
       enrolledCrate = null;
     }
+    state.presentationId = data.presentation_id || null;
     state.total = data.total ?? state.items.length;
     state.details.clear();
     state.uncertain.clear();
@@ -640,6 +671,7 @@ const crates = createCrates({
 const lookingBack = createHistory({ api, el, button, openCrate });
 const views = { people, tuning, activity, crates, history: lookingBack };
 function changeView(view, crateId = null, push = true) {
+  outcomeObserver.start(null);
   closeSheet(false);
   for (const module of Object.values(views)) module.unmount();
   state.generation++;

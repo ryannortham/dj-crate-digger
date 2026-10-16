@@ -4,6 +4,7 @@ import json
 import sqlite3
 from dataclasses import asdict
 
+from crate_digger.db import outcomes
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.people import PeopleRepository
 from crate_digger.db.signals import SignalRepository
@@ -108,6 +109,7 @@ class TracklistRepository:
             "VALUES (?, ?, ?)",
             (tracklist_id, tracklist.url, json.dumps(asdict(tracklist), sort_keys=True)),
         )
+        outcomes.discover(conn, tracklist_id)
         return tracklist_id
 
     @staticmethod

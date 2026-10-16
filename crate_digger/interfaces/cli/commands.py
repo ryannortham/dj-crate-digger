@@ -42,6 +42,7 @@ without it the queue reflects only freshness and preferences."""
 
 app = typer.Typer(help=HELP, no_args_is_help=True, rich_markup_mode="markdown")
 GROUPS = {
+    "outcomes": "Factual discovery, collection and recommendation observations.",
     "diagnostics": "Read-only stored-data integrity and coverage checks.",
     "identity": "Recording identity, derived credit repairs and ambiguity reports.",
     "collection": "Your owned tracks.",
@@ -110,6 +111,43 @@ def printer() -> Progress:
         typer.echo(f"[{datetime.now():%H:%M:%S}] {describe(event, payload)}", err=True)
 
     return progress
+
+
+@groups["outcomes"].command("history")
+def outcomes_history(
+    track_id: Annotated[int | None, typer.Option(help="Only this recording's chronology.")] = None,
+    limit: LimitOption = 50,
+    offset: Annotated[int, typer.Option(help="Rows to skip.")] = 0,
+    as_json: JsonOption = False,
+) -> None:
+    """Factual outcome chronology, including equivalent recording IDs.
+
+    **Reads** discovery, collection, recommendation, successful-find and review observations.
+    **Writes** nothing. **Prints** a page of events, timestamps and linked IDs.
+    """
+    show(
+        attempt(lambda: services().outcomes_history(track_id, limit, offset)),
+        as_json,
+        display.outcomes_history,
+    )
+
+
+@groups["outcomes"].command("display")
+def outcomes_display(
+    presentation_id: str,
+    track_id: Annotated[list[int], typer.Option(help="Track actually visible in the web client.")],
+    as_json: JsonOption = False,
+) -> None:
+    """Record a web client's observed visibility receipt, idempotently.
+
+    **Reads** an existing web presentation. **Writes** displayed receipts only for delivered IDs.
+    **Prints** the receipt. CLI output and MCP delivery alone never establish owner display.
+    """
+    show(
+        attempt(lambda: services().outcomes_display(presentation_id, track_id)),
+        as_json,
+        lambda data: f"Recorded display receipt for {data['displayed']} tracks.",
+    )
 
 
 @groups["diagnostics"].command("show")
@@ -386,10 +424,12 @@ def crates_list(
 def crates_show(crate_id: int, as_json: JsonOption = False) -> None:
     """A saved crate in its original order, with today's verdicts.
 
-    **Reads** the crate, track facts and current reviews. **Writes** nothing.
+    **Reads** the crate, track facts and current reviews. **Writes** a delivery receipt.
     **Prints** the crate's tracks, current verdicts and review link.
     """
-    show(attempt(lambda: services().crates_show(crate_id)), as_json, display.crates_show)
+    result = attempt(lambda: services().crates_show(crate_id))
+    show(result, as_json, display.crates_show)
+    attempt(lambda: services().delivered(result, "cli", crate_id))
 
 
 @groups["tracks"].command("history")
@@ -523,7 +563,7 @@ def queue_list(
     **Reads** tracklists, the collection, reviews and preferences, and asks the judge for fit when it
     is on (cached after the first time). Use `crates create --intent` for a saved request.
 
-    **Writes** cached judgements and which slot each listed track held.
+    **Writes** cached judgements, observed fit successes, queue slots and a delivery receipt.
 
     **Prints** rank, track id, score and track; exploration picks are marked.
 
@@ -531,6 +571,7 @@ def queue_list(
     """
     result = attempt(lambda: services().queue_list(limit, progress=printer()))
     show(result, as_json, display.queue_list)
+    attempt(lambda: services().delivered(result, "cli"))
 
 
 @groups["tracks"].command("show")
@@ -811,9 +852,9 @@ def model_eval(
 ) -> None:
     """Evaluation gate: per-signal AUC and leave-one-out model comparison.
 
-    **Reads** reviews and cached or new judge answers. **Writes** a run record.
+    **Reads** reviews, factual outcomes and cached or new judge answers. **Writes** a run record.
 
-    **Prints** AUC per signal and per model, and thumbs-up rates by queue slot.
+    **Prints** AUC per signal/model, review rates and factual cohorts with explicit unknowns.
     """
     start("model-eval", {"judge": not no_judge}, as_json)
 

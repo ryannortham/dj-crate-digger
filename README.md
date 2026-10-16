@@ -60,6 +60,8 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `links backfill --provider NAME [--track-id ID] [--force]` | Refresh missing source media references for explicit IDs or the cached current queue |
 | `playlist sync [--provider NAME] [--dry-run]` | Make each provider playlist hold the top of the queue (links first) |
 | `integrations login NAME` | Device login for an integration that needs one, such as `tidal` |
+| `outcomes history [--track-id ID]` | Factual discovery, collection, exposure, success and review chronology |
+| `outcomes display PRESENTATION --track-id ID` | Idempotent receipt for an observed web display |
 | `model train\|eval` | Retrain; evaluation gate (`eval --no-judge` for offline) |
 | `integrations list` | Every collection and judge backend: enabled, capabilities, setup hints |
 | `runs list\|show ID` | Recorded runs of long tasks |
@@ -368,3 +370,20 @@ the API token; the app then returns to the saved crate. `GET /api/crates`,
 
 [compose.yaml](compose.yaml) runs the image as UID/GID 568 with `/config`, `/data`, read-only
 music and rekordbox mounts, and the two secrets. Put `config.yaml` in `/config`.
+
+## Collection outcomes and evaluation
+
+Collection sync records first observed copies prospectively, separating baseline imports,
+known later additions and uncertain dates. Collection additions never create reviews or
+train weights. Removed copies leave their outcome history intact. Saved crates prove generation;
+CLI/MCP receipts prove delivery only; foreground web rows at least half visible record separate,
+idempotent display receipts. None proves listening or purchase causation.
+
+`outcomes history --track-id ID --json` reads chronology across equivalent IDs, with crate/run
+links and frozen review or exact-input assessment bases for successful finds. Later reviews,
+identity conflicts and changed assessment inputs are shown alongside the original evidence.
+HTTP `GET /api/outcomes/history` and MCP `outcomes_history` expose the same factual record.
+`model eval --no-judge --json` adds logical-track review/unknown denominators and separate
+stage, regular/requested and top/exploration cohorts. Ninety-day adoption rates need mature,
+observed collection follow-up; absent reviews remain unknown. Existing AUC/learning stays
+review-based. [Metric definitions and study limits](docs/outcomes.md) describe the contract.
