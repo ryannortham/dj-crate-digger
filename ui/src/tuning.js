@@ -161,7 +161,8 @@ export function createTuning({ api, el, button, notify }) {
     select.append(item);
   }
   function settingForm(spec) {
-    const form = el("form", null, "panel");
+    const form = el("form", null, "panel setting-form");
+    if (spec.key === "notes") form.classList.add("notes-form");
     const input = el(spec.key === "notes" ? "textarea" : "input");
     input.value = settings[spec.key];
     let select;
@@ -191,6 +192,8 @@ export function createTuning({ api, el, button, notify }) {
     form.append(el("p", spec.help, "muted"));
     const save = button(`Save ${spec.label.toLowerCase()}`, null, "primary");
     save.type = "submit";
+    save.setAttribute("aria-label", `Save ${spec.label.toLowerCase()}`);
+    save.textContent = "Save";
     form.append(save);
     form.onsubmit = async (event) => {
       event.preventDefault();
@@ -218,7 +221,7 @@ export function createTuning({ api, el, button, notify }) {
           result.error.message +
             (result.settings
               ? " Stored value reloaded."
-              : " Could not reload the stored value. Reopen Tuning before trying again."),
+              : " Could not reload the stored value. Reopen Taste & settings before trying again."),
         );
       } else {
         message(form, "Saved.");
@@ -235,7 +238,7 @@ export function createTuning({ api, el, button, notify }) {
       exclude_above: null,
       require_above: null,
     };
-    const form = el("form", null, "panel");
+    const form = el("form", null, "panel trait-form");
     const name = el("input");
     name.value = original.name;
     name.required = true;
@@ -316,7 +319,7 @@ export function createTuning({ api, el, button, notify }) {
           if (current(g))
             message(
               form,
-              `${error.message} Could not reload stored traits. Reopen Tuning before trying again.`,
+              `${error.message} Could not reload stored traits. Reopen Taste & settings before trying again.`,
             );
         }
       } finally {
@@ -365,10 +368,33 @@ export function createTuning({ api, el, button, notify }) {
         "muted",
       ),
     );
-    for (const spec of settingFields) root.append(settingForm(spec));
+    const navigation = el("nav", null, "section-nav");
+    navigation.setAttribute("aria-label", "Tuning sections");
+    for (const [id, label] of [["discovery-settings", "Discovery"], ["taste-notes", "Your taste"], ["taste-traits", "Traits"]]) {
+      const link = el("a", label);
+      link.href = `#${id}`;
+      link.onclick = (event) => {
+        event.preventDefault();
+        const section = root.querySelector(`#${id}`);
+        section.scrollIntoView({ block: "start" });
+        section.focus({ preventScroll: true });
+      };
+      navigation.append(link);
+    }
+    root.prepend(navigation);
+    const settingsList = el("section", null, "settings-list");
+    settingsList.id = "discovery-settings";
+    settingsList.tabIndex = -1;
+    settingsList.append(el("h2", "Discovery", "section-heading"));
+    settingsList.setAttribute("aria-label", "Discovery settings");
+    for (const spec of settingFields) settingsList.append(settingForm(spec));
+    root.append(settingsList);
     const available = status.judge?.enabled && status.judge?.ready;
+    const tasteHeading = el("h2", "Describe your taste", "section-heading");
+    tasteHeading.id = "taste-notes";
+    tasteHeading.tabIndex = -1;
     root.append(
-      el("h3", "Describe your taste"),
+      tasteHeading,
       el(
         "p",
         available
@@ -386,6 +412,8 @@ export function createTuning({ api, el, button, notify }) {
     );
     const section = el("section");
     section.setAttribute("data-traits", "");
+    section.id = "taste-traits";
+    section.tabIndex = -1;
     root.append(section);
     renderTraits();
   }

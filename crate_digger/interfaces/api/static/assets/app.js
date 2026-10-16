@@ -1,4 +1,5 @@
 import { createOutcomeObserver } from "./outcomes.js";
+import { cover, portrait, embedUrl } from "./media.js";
 import { labels, safeUrl, dateLabel, queueNotice, saveReview } from "./core.js";
 import { createPeople } from "./people.js";
 import { createTuning } from "./tuning.js";
@@ -16,9 +17,10 @@ function openSheet(trackId) {
   inspector.classList.add("open");
   inspector.setAttribute("role", "dialog");
   inspector.setAttribute("aria-modal", "true");
-  for (const node of document.querySelectorAll("main,.sidebar,.player"))
+  for (const node of document.querySelectorAll("main,.sidebar,.player,.topbar"))
     node.inert = true;
   inspector.append($("#toast"));
+  placeEmbed();
   $("#close-detail").focus();
 }
 function closeSheet(restore = true) {
@@ -28,11 +30,12 @@ function closeSheet(restore = true) {
   inspector.classList.remove("open");
   inspector.removeAttribute("role");
   inspector.removeAttribute("aria-modal");
-  for (const node of document.querySelectorAll("main,.sidebar,.player"))
+  for (const node of document.querySelectorAll("main,.sidebar,.player,.topbar"))
     node.inert = false;
   if (wasOpen) document.body.append($("#toast"));
   if (wasOpen && restore)
     document.querySelector(`[data-track-id="${sheetOrigin}"]`)?.focus();
+  placeEmbed();
   sheetOrigin = null;
 }
 function keepSheetFocus() {
@@ -45,6 +48,7 @@ function keepSheetFocus() {
 }
 phoneLayout.addEventListener("change", () => {
   if (!phoneLayout.matches) closeSheet();
+  placeEmbed();
 });
 document.addEventListener("focusin", keepSheetFocus);
 document.addEventListener(
@@ -60,7 +64,7 @@ document.addEventListener(
     if (event.key !== "Tab") return;
     const focusable = [
       ...$("#inspector").querySelectorAll(
-        'button,a[href],input,select,textarea,[tabindex="0"]',
+        'button,a[href],input,select,textarea,iframe,[tabindex="0"]',
       ),
     ].filter(
       (node) =>
@@ -133,7 +137,9 @@ function resumeRoute() {
 function theme(value) {
   document.documentElement.dataset.theme = value;
   remember("crate-digger-theme", value);
-  $("#theme").textContent = value === "dark" ? "Light theme" : "Dark theme";
+  $("#theme").textContent = value === "dark" ? "☼" : "☾";
+  $("#theme").setAttribute("aria-label", value === "dark" ? "Light theme" : "Dark theme");
+  $("#theme").title = value === "dark" ? "Light theme" : "Dark theme";
 }
 theme(stored("crate-digger-theme") || "dark");
 $("#theme").onclick = () =>
@@ -144,6 +150,29 @@ function el(tag, text, cls) {
   if (cls) node.className = cls;
   return node;
 }
+function icon(name) {
+  const paths = {
+    up: "M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z",
+    dismiss: "m6 5 10 7L6 19Z M19 5v14",
+    down: "M7 14V3H3v11h4Zm0-9h10a2 2 0 0 1 2 2l-1 7h-6l1 5c0 2-2 3-3 1l-3-6",
+    queue: "M3 6h18M3 12h18M3 18h12",
+    reviewed: "m5 12 4 4L19 6",
+    crates: "M3 6h6l2 3h10v11H3Z M3 6V3h6l2 3h10v3",
+    history: "M3 5v5h5 M3 10a9 9 0 1 1 1 8 M12 7v5l3 2",
+    people: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 4a4 4 0 0 1 0 7 M22 21v-2a4 4 0 0 0-3-4",
+    tuning: "M3 6h18M3 12h18M3 18h18 M7 3v6M16 9v6M10 15v6",
+    activity: "m2 12 5 0 3-8 4 16 3-8h5",
+  };
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "icon");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", paths[name] || paths.crates);
+  svg.append(path);
+  return svg;
+}
+$(".brand").firstChild.replaceWith(icon("activity"));
 function button(text, action, cls) {
   const b = el("button", text, cls);
   b.onclick = action;
@@ -199,7 +228,7 @@ async function api(path, options = {}) {
               ? body.detail
               : (body.detail || []).map((issue) => issue.msg).join("; ")) ||
             "Check the values and try again."
-          : "The request could not be completed. Try again or check Activity.",
+          : "The request could not be completed. Try again or check Sync status.",
     );
   return body;
 }
@@ -209,7 +238,7 @@ function openAuth() {
   $("#token").value = token;
   if (!$("#auth").open) $("#auth").showModal();
 }
-$("#connect").onclick = openAuth;
+
 $("#cancel-auth").onclick = () => $("#auth").close();
 $("#auth-form").onsubmit = async (event) => {
   event.preventDefault();
@@ -254,6 +283,10 @@ function actions(item) {
       },
       value === "up" ? "like" : "",
     );
+    const symbol = icon(value);
+    symbol.setAttribute("aria-hidden", "true");
+    b.replaceChildren(symbol, el("span", label, "review-label"));
+    b.title = label;
     b.disabled =
       state.pending.has(item.track_id) || state.uncertain.has(item.track_id);
     b.setAttribute("aria-label", `${label} ${item.title}`);
@@ -288,7 +321,7 @@ function renderList() {
     container.append(empty);
     return;
   }
-  for (const item of state.items) {
+  for (const [index, item] of state.items.entries()) {
     const row = el(
       "div",
       null,
@@ -302,14 +335,21 @@ function renderList() {
     const title = el("div", null, "track-title");
     title.append(el("strong", item.title), el("span", item.artist));
     const facts = el("div", null, "track-facts");
-    facts.append(
-      el("span", item.facts?.djs?.join(", ") || "No DJ credits"),
-      el("span", item.facts?.events?.join(", ") || ""),
-    );
+    const djs = item.facts?.dj_people || [];
+    const names = item.facts?.djs || djs.map(person => person.name);
+    facts.title = names.join(", ") || "No DJ credits";
+    facts.setAttribute("aria-label", facts.title);
+    for (const person of djs.slice(0, 3)) facts.append(portrait(person));
+    if (!djs.length) facts.append(el("span", names.join(", ") || "—"));
+    if (djs.length > 3) facts.append(el("span", `+${djs.length - 3}`, "portrait-count"));
+    const latestSet = el("span", item.facts?.latest_set || "—", "track-set");
+    latestSet.title = item.facts?.latest_set || "";
     select.append(
-      el("span", "◉", "record small"),
+      el("span", String(index + 1), "row-number"),
+      cover(item, "row-cover"),
       title,
       facts,
+      latestSet,
       el(
         "time",
         dateLabel(
@@ -324,7 +364,7 @@ function renderList() {
       state.selected === item.track_id ? "true" : "false",
     );
     row.append(select);
-    if (item.verdict) row.append(el("span", labels[item.verdict], "verdict"));
+    if (item.verdict) row.append(el("span", labels[item.verdict], `verdict verdict-${item.verdict}`));
     else row.append(actions(item));
     container.append(row);
     outcomeObserver.observe(row, item.track_id);
@@ -341,13 +381,26 @@ async function selectTrack(id, mobile = false) {
     generation === state.generation &&
     request === state.detailRequest &&
     state.selected === id;
+  const changed = state.selected !== id;
   state.selected = id;
-  renderList();
+  for (const row of document.querySelectorAll(".track-select")) {
+    const selected = row.dataset.trackId === String(id);
+    row.setAttribute("aria-current", selected ? "true" : "false");
+    row.parentElement.classList.toggle("selected", selected);
+  }
   if (mobile) openSheet(id);
   const item = currentItem();
   if (!item) return;
   renderPlayer(item);
-  $("#detail").replaceChildren(el("p", "Loading track details…", "muted"));
+  if (changed) $("#inspector").scrollTop = 0;
+  renderTrackHeading(item);
+  $("#detail-actions").replaceChildren(actions(item));
+  if (!state.details.has(id)) {
+    const content = $("#detail-content");
+    content.style.minHeight = `${content.getBoundingClientRect().height}px`;
+    content.setAttribute("aria-busy", "true");
+    content.replaceChildren(el("p", "Loading track details…", "detail-loading muted"));
+  }
   try {
     let detail = state.details.get(id);
     if (!detail) {
@@ -358,13 +411,52 @@ async function selectTrack(id, mobile = false) {
     if (current()) renderDetail(item, detail);
   } catch (error) {
     if (current())
-      $("#detail").replaceChildren(
+      $("#detail-content").replaceChildren(
         el("p", error.message),
         button("Try again", () => selectTrack(id)),
       );
+  } finally {
+    if (current()) {
+      $("#detail-content").style.minHeight = "";
+      $("#detail-content").removeAttribute("aria-busy");
+    }
   }
 }
+let activeEmbed = null;
+let activeEmbedUrl = null;
+function clearPlayer() {
+  activeEmbed?.remove();
+  activeEmbed = null;
+  activeEmbedUrl = null;
+  document.body.classList.remove("has-player");
+  $("#playing").onclick = null;
+}
+function placeEmbed() {
+  if (!activeEmbed) return;
+  const target = phoneLayout.matches ? $("#sheet-embed") : $("#desktop-embed");
+  if (target && (!phoneLayout.matches || sheetOpen)) {
+    if (activeEmbed.parentElement !== target) target.append(activeEmbed);
+  }
+  else activeEmbed.remove();
+}
 function renderPlayer(item) {
+  const url = (item.links || []).map(link => embedUrl(link.embed_url)).find(Boolean);
+  if (url !== activeEmbedUrl) {
+    activeEmbed?.remove();
+    activeEmbed = null;
+    activeEmbedUrl = url;
+    if (url) {
+      activeEmbed = document.createElement("iframe");
+      activeEmbed.src = url;
+      activeEmbed.title = `Play ${item.title} in Tidal`;
+      activeEmbed.allow = "autoplay; encrypted-media; fullscreen; clipboard-write";
+      activeEmbed.referrerPolicy = "strict-origin-when-cross-origin";
+      activeEmbed.className = "tidal-embed";
+    }
+  }
+  document.body.classList.toggle("has-player", Boolean(url));
+  placeEmbed();
+  $("#playing").onclick = () => { if (phoneLayout.matches) selectTrack(item.track_id, true); };
   $("#playing").replaceChildren(
     el("strong", item.title),
     el("span", item.artist),
@@ -395,25 +487,32 @@ function curatorNames(appearance) {
   const names = el("div", null, "curator-names");
   if (appearance.kind === "set" && appearance.curators?.length) {
     for (const name of appearance.curators)
-      names.append(people.preferenceControl(name, "dj"));
+      {
+        const person = appearance.curator_people?.find(p => p.name === name);
+        if (person) names.append(portrait(person));
+        names.append(people.preferenceControl(name, "dj"));
+      }
   } else
     names.append(
       el("strong", appearance.curators?.join(", ") || appearance.title),
     );
   return names;
 }
+function renderTrackHeading(item) {
+  const root = $("#detail-heading");
+  const signature = JSON.stringify([item.track_id, item.title, item.artist, item.links]);
+  if (root.dataset.signature === signature) return;
+  root.dataset.signature = signature;
+  root.replaceChildren(cover(item, "hero-cover"), el("h2", item.title), el("p", item.artist, "artist"));
+}
 function renderDetail(item, detail) {
   const facts = (state.view === "crate" ? item.facts : detail.facts) || {};
-  const root = $("#detail");
+  const root = $("#detail-content");
   root.replaceChildren();
-  root.append(
-    el("div", "◉", "record hero-record"),
-    el("h2", item.title),
-    el("p", item.artist, "artist"),
-    actions(item),
-  );
+  renderTrackHeading(item);
+  $("#detail-actions").replaceChildren(actions(item));
   if (item.verdict || detail.review) {
-    root.append(
+    $("#detail-actions").append(
       el("p", labels[item.verdict || detail.review], "verdict"),
       button("Clear review", () => review(item, "clear")),
     );
@@ -427,7 +526,7 @@ function renderDetail(item, detail) {
     const entry = el("div", null, "appearance");
     entry.append(
       curatorNames(appearance),
-      el("span", appearance.event || appearance.title),
+      el("span", appearance.event || appearance.title, "appearance-event"),
       el("time", dateLabel(appearance.recorded_at)),
     );
     if (safeUrl(appearance.url)) {
@@ -444,14 +543,19 @@ function renderDetail(item, detail) {
     .filter((signal) => signal.value != null)
     .map((signal) => `${signal.value} ${signal.label}`);
   if (signals.length) root.append(section("Around the scene", signals));
-  if (facts.co_played_owned?.length)
-    root.append(section("Alongside your records", facts.co_played_owned));
+  if (facts.co_played_owned?.length) {
+    const related = el("details", null, "fact-section related-records");
+    related.append(el("summary", `Alongside your records (${facts.co_played_owned.length})`),
+      ...facts.co_played_owned.map(name => el("p", name)));
+    root.append(related);
+  }
   if (facts.credits?.length) {
     const credits = el("section", null, "fact-section");
     credits.append(el("h3", "Credits"));
     for (const credit of facts.credits) {
       const line = el("div", null, "credit-line");
       line.append(
+        portrait(credit),
         people.preferenceControl(credit.name, "producer"),
         el("span", credit.role, "muted"),
       );
@@ -463,6 +567,14 @@ function renderDetail(item, detail) {
     root.append(section("Set genres", [facts.genres.join(", ")]));
   if (facts.charts?.length)
     root.append(section("Charts and playlists", facts.charts));
+  const sheetEmbed = el("div");
+  sheetEmbed.id = "sheet-embed";
+  root.prepend(sheetEmbed);
+  placeEmbed();
+  if (activeEmbed) {
+    const hint = el("p", "For full tracks, sign in using the Tidal player.", "muted player-hint");
+    root.append(hint);
+  }
   const listening = el("div", null, "mobile-listening");
   for (const provider of item.links || []) {
     if (!safeUrl(provider.url)) continue;
@@ -603,9 +715,13 @@ async function load(append = false) {
       );
     else {
       state.selected = null;
+      clearPlayer();
       $("#playing").replaceChildren(el("strong", "Select a track"));
       $("#player-link").replaceChildren();
-      $("#detail").replaceChildren(
+      $("#detail-heading").replaceChildren();
+      delete $("#detail-heading").dataset.signature;
+      $("#detail-actions").replaceChildren();
+      $("#detail-content").replaceChildren(
         el("p", "Choose a track when your list is ready.", "empty"),
       );
       const status = await api("/api/status");
@@ -633,8 +749,14 @@ const activity = createActivity({
   button,
   notify: toast,
   progressRoot: $("#run"),
+  onOpenActivity: () => changeView("activity"),
+  onDismiss: () => ($("#activity-panel").open ? $("#close-activity") : $("#sync")).focus(),
+  onStatus: (run) => {
+    $("#sync-status").textContent = run.status === "running" ? "Sync status · Running" : run.status === "done" ? "Sync status · Complete" : "Sync status · Needs attention";
+  },
   onComplete: async (run) => {
     state.details.clear();
+
     if (run.kind === "crates-create") {
       if (run.status === "done" && run.result?.id)
         changeView("crate", run.result.id);
@@ -669,8 +791,41 @@ const crates = createCrates({
   openCrate,
 });
 const lookingBack = createHistory({ api, el, button, openCrate });
-const views = { people, tuning, activity, crates, history: lookingBack };
+const connections = {
+  mount(target) {
+    const device = el("section", null, "panel");
+    device.append(el("h2", "This device", "section-heading"), el("p", "Manage this browser’s access to your library.", "muted"), button("Connection", openAuth));
+    const providers = el("div");
+    target.replaceChildren(device, providers);
+    activity.mount(providers, { section: "connections" });
+  },
+  unmount() { activity.unmount(); },
+};
+const views = { people, tuning, connections, crates, history: lookingBack };
+function openActivity() {
+  if ($("#activity-panel").open) return;
+  $("#activity-progress").append($("#run"));
+  activity.mount($("#activity-content"), { section: "activity" });
+  $("#activity-panel").showModal();
+}
+$("#sync-status").onclick = openActivity;
+$("#close-activity").onclick = () => $("#activity-panel").close();
+$("#activity-panel").onclose = () => {
+  $("#run-home").append($("#run"));
+  activity.unmount();
+  if (state.view === "connections") connections.mount($("#workspace"));
+};
+$("#refresh-activity").onclick = () => activity.refresh();
+$("#activity-connections").onclick = () => {
+  $("#activity-panel").close();
+  changeView("connections");
+};
+$("#mobile-settings").onclick = () => changeView("tuning");
+$("#shortcuts").onclick = () => $("#shortcut-panel").showModal();
+$("#close-shortcuts").onclick = () => $("#shortcut-panel").close();
 function changeView(view, crateId = null, push = true) {
+  if (view === "activity") { openActivity(); return; }
+  if (push && state.view === view && state.crateId === crateId) return;
   outcomeObserver.start(null);
   closeSheet(false);
   for (const module of Object.values(views)) module.unmount();
@@ -681,6 +836,7 @@ function changeView(view, crateId = null, push = true) {
   if (push && location.pathname !== path) history.pushState(null, "", path);
   if (!push && location.pathname !== path) history.replaceState(null, "", path);
   if (view !== "crate") remember("crate-digger-return-path", "");
+  clearPlayer();
   state.selected = null;
   state.items = [];
   state.total = 0;
@@ -689,46 +845,47 @@ function changeView(view, crateId = null, push = true) {
     queue: ["Queue", "Find your next record"],
     reviewed: ["Reviewed", "Your recent listening"],
     people: ["People", "Selectors and producers"],
-    tuning: ["Tuning", "Make room for your taste"],
+    tuning: ["Taste & settings", "Make room for your taste"],
+    connections: ["Taste & settings", "Your connected services"],
     activity: ["Activity", "Your library at work"],
     crates: ["Crates", "Saved selections"],
     crate: ["Saved crate", "Your selection"],
-    history: ["Looking back", "Your listening over time"],
+    history: ["Review history", "Your listening over time"],
   };
   $("#heading").textContent = titles[view][0];
   $("#eyebrow").textContent = titles[view][1];
-  $(".list-heading span:last-child").textContent =
+  $("#date-heading").textContent =
     view === "reviewed" ? "Reviewed" : "Last played";
   $("#ask-form").hidden = view !== "queue";
   $("#ask-help").hidden = view !== "queue";
+  $("#listening-tabs").hidden = !["queue", "reviewed", "history"].includes(view);
+  $('#listening-tabs [data-view="history"]').hidden = view === "queue";
+  $("#settings-tabs").hidden = !["tuning", "connections"].includes(view);
   $("#review-filter").hidden = view !== "reviewed";
   $("#crate-info").hidden = view !== "crate";
   $("#crate-info").replaceChildren();
   for (const selector of [".list-heading", "#tracks", "#inspector"])
     $(selector).hidden = !listening;
+  $("#count").hidden = !listening;
   $("#workspace").hidden = listening;
+  $("#workspace").dataset.view = view;
+  $("main").scrollTop = 0;
   $("#more").hidden = true;
   $("#notice").hidden = true;
   $(".shell").classList.toggle("wide", !listening);
   document.querySelectorAll("[data-view]").forEach((b) => {
-    b.classList.toggle(
-      "active",
-      b.dataset.view === view ||
-        (view === "crate" && b.dataset.view === "crates"),
-    );
-    b.setAttribute(
-      "aria-current",
-      b.dataset.view === view ||
-        (view === "crate" && b.dataset.view === "crates")
-        ? "page"
-        : "false",
-    );
+    const parentView = ["reviewed", "history"].includes(view) ? "queue" : view === "crate" ? "crates" : view === "connections" ? "tuning" : view;
+    const selected = b.dataset.view === (b.closest(".sidebar") ? parentView : view);
+    b.classList.toggle("active", selected);
+    b.setAttribute("aria-current", selected ? "page" : "false");
   });
   $("#inspector").classList.remove("open");
   showError("");
   load();
+
 }
 document.querySelectorAll("[data-view]").forEach((b) => {
+  if (b.closest(".sidebar")) b.prepend(icon(b.dataset.view));
   b.onclick = () => changeView(b.dataset.view);
 });
 $("#refresh").onclick = () => load();

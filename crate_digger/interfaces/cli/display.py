@@ -93,7 +93,7 @@ def sync(data: dict) -> str:
         text += f"\n\nSaved crate #{crate['id']}: {crate['name']}\n{crate['url']}"
     if skipped := data.get("crate_skipped"):
         text += f"\n\n{skipped}"
-    return text
+    return text + enrichment_summary(data)
 
 
 def collection_sync(data: dict) -> str:
@@ -348,17 +348,27 @@ def integrations_login(data: dict) -> str:
     return "Logged in." if data["logged_in"] else "Login did not complete."
 
 
+def enrichment_summary(data: dict) -> str:
+    report = data.get("enrichment")
+    if not report:
+        return ""
+    text = f"\nArtwork: {report.get('used', 0)}/{report.get('budget', 0)} catalogue requests; {report.get('failed', 0)} failed, {report.get('deferred', 0)} deferred."
+    if report.get("error"):
+        text += f" {report['error']}"
+    return text
+
+
 def links_match(data: dict) -> str:
     return (
         "\n".join(
             f"{p['label']}: linked {p['matched']} of {p['checked']} queue tracks searched; "
             f"{p.get('missed', 0)} missed, {p.get('unavailable', 0)} missing references, "
             f"{p.get('replaced', 0)} replaced, {p.get('failed', 0)} failed, "
-            f"{p.get('invalidated', 0)} invalidated."
+            f"{p.get('invalidated', 0)} invalidated, {p.get('deferred', 0)} deferred."
             for p in data["providers"].values()
         )
         or "No provider is enabled; see `integrations list`."
-    )
+    ) + enrichment_summary(data)
 
 
 def playlist_sync(data: dict) -> str:
@@ -495,8 +505,10 @@ def crates_show(data: dict) -> str:
         ]
         for item in data["items"]
     ]
-    return f"Crate #{data['id']}: {data['name']}\n{data['url']}\n" + table(
-        ["#", "track id", "track", "verdict now"], rows
+    return (
+        f"Crate #{data['id']}: {data['name']}\n{data['url']}\n"
+        + table(["#", "track id", "track", "verdict now"], rows)
+        + enrichment_summary(data)
     )
 
 

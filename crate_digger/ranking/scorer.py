@@ -320,7 +320,18 @@ class Ranker:
         facts = self.corpus.facts(track_id, limit=5)
         return {
             key: facts[key]
-            for key in ("sets", "signals", "djs", "events", "co_played_owned", "last_seen")
+            for key in (
+                "sets",
+                "signals",
+                "djs",
+                "dj_people",
+                "credits",
+                "events",
+                "latest_set",
+                "co_played_owned",
+                "last_seen",
+                "links",
+            )
         }
 
     def breakdown(self, track_id: int) -> dict:

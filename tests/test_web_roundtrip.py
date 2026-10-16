@@ -27,12 +27,12 @@ def test_activity_opens_stored_progress_safely_without_starting_a_run(library_pa
             {},
         )
         services.db.runs.finish(conn, run_id, "failed", error="Source unavailable")
-    page.get_by_role("button", name="Activity", exact=True).click()
-    expect(page.locator("#workspace")).to_contain_text("Source unavailable")
+    page.get_by_role("button", name="Sync status", exact=True).click()
+    expect(page.locator("#activity-content")).to_contain_text("Source unavailable")
     page.get_by_role("button", name="Show saved progress", exact=True).click()
-    expect(page.locator("#workspace")).to_contain_text("source page")
+    expect(page.locator("#activity-content")).to_contain_text("source page")
     assert page.evaluate("window.progressExecuted") is None
-    assert page.locator("#workspace img[src=x]").count() == 0
+    assert page.locator("#activity-content img[src=x]").count() == 0
     page.get_by_role("button", name="Hide saved progress", exact=True).click()
     with services.db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 1
@@ -103,7 +103,7 @@ def test_people_preferences_round_trip_and_reorder_search_plan(library_page):
 
 def test_tuning_fields_and_trait_round_trip_without_overwriting_custom(library_page):
     page, services = library_page
-    page.get_by_role("button", name="Tuning", exact=True).click()
+    page.get_by_role("button", name="Taste & settings", exact=True).click()
     expect(page.get_by_role("combobox", name="Wildcards", exact=True)).to_have_value("custom")
     page.get_by_role("combobox", name="Tracks per queue", exact=True).select_option("50")
     page.get_by_role("button", name="Save tracks per queue", exact=True).click()
@@ -162,7 +162,9 @@ def test_requested_crate_review_and_undo_keep_origin_across_views(library_page):
     assert [event["verdict"] for event in events] == ["clear", "up"]
     assert all(event["crate_id"] == crate["id"] for event in events)
     assert all(event["queue_slot"] is None for event in events)
-    page.get_by_role("button", name="Looking back", exact=True).click()
+    page.get_by_role("button", name="Queue", exact=True).click()
+    page.get_by_role("button", name="Reviewed", exact=True).click()
+    page.get_by_role("button", name="Review history", exact=True).click()
     expect(page.locator(".history-summary")).to_contain_text("Now: 1 unreviewed")
     page.get_by_role("combobox", name="Historical verdict", exact=True).select_option("up")
     expect(page.locator(".history-summary")).to_contain_text("Then: 1 liked")
@@ -212,7 +214,9 @@ def test_history_month_switch_keeps_current_verdicts_and_resets_paging(library_p
             tuple(row) for row in conn.execute("SELECT * FROM reviews ORDER BY track_id")
         ]
 
-    page.get_by_role("button", name="Looking back", exact=True).click()
+    page.get_by_role("button", name="Queue", exact=True).click()
+    page.get_by_role("button", name="Reviewed", exact=True).click()
+    page.get_by_role("button", name="Review history", exact=True).click()
     month = page.get_by_role("combobox", name="Review month", exact=True)
     verdict = page.get_by_role("combobox", name="Historical verdict", exact=True)
     rows = page.locator("#workspace .list-row")
@@ -241,8 +245,8 @@ def test_history_month_switch_keeps_current_verdicts_and_resets_paging(library_p
     expect(rows.filter(has_text="Other — Second")).to_contain_text("Liked then · Liked now")
     expect(summary).to_contain_text("Then: 1 liked, 1 disliked")
     expect(summary).to_contain_text("Now: 1 liked, 1 disliked")
-    expect(previous).to_be_disabled()
-    expect(next_page).to_be_disabled()
+    expect(previous).to_have_count(0)
+    expect(next_page).to_have_count(0)
     verdict.select_option("down")
     expect(rows).to_have_count(1)
     expect(summary).to_contain_text("Then: 1 disliked")
@@ -257,6 +261,10 @@ def test_history_month_switch_keeps_current_verdicts_and_resets_paging(library_p
     expect(summary).to_contain_text("Then: 1 liked")
     expect(summary).to_contain_text("Now: 1 disliked")
     expect(previous).to_be_disabled()
+    page.get_by_role("button", name="Clear filters", exact=True).click()
+    expect(month).to_have_value("")
+    expect(verdict).to_have_value("")
+    expect(rows).to_have_count(50)
     with services.db.connect() as conn:
         assert [
             tuple(row) for row in conn.execute("SELECT * FROM reviews ORDER BY track_id")

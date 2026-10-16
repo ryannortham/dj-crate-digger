@@ -9,6 +9,9 @@ Progress = Callable[[str, dict[str, Any]], None]
 
 LINES = {
     "search_targets_judging": "Assessing {count} search targets for {source} in {batches} batches.",
+    "person_artwork": "{label}: photo {outcome}, {name} {error}",
+    "artwork_enriched": "Artwork: {used}/{budget} catalogue requests, {failed} failed, {deferred} deferred ({seconds}s)",
+    "artwork_failed": "Artwork deferred: {error}",
     "run_started": "Task started.",
     "run_finished": "Task finished: {status}.",
     "run_failed": "Task failed: {error}",
@@ -33,7 +36,7 @@ LINES = {
     "aborted": "Stopped: {reason}",
     "judging": "Judging with {label}: {done}/{total} ({requests} new requests)",
     "eval_model": "Leave-one-out fit of {model} over {reviews} reviews",
-    "link_matched": "{label} {done}/{total}: {outcome}, {track}",
+    "link_matched": "{label} {done}/{total}: {outcome}, {track} {error}",
     "playlist_synced": "{label} playlist {playlist}: {added} added, {removed} removed "
     "(dry run: {dry_run})",
     "login": "{message}",

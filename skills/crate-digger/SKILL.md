@@ -116,6 +116,16 @@ If a run fails or `status` lists next steps, `integrations_list` shows each coll
 
 `blocked` means a source served a challenge page and is backing off; the result names it under `sources`, and the other sources still ran. Tell the owner, who can run `crate-digger sync --headed` at the Mac, and do not start another fetch. Provider playlist changes and integration logins are not available over MCP; the owner runs `crate-digger playlist sync` or `crate-digger integrations login NAME` at the Mac.
 
+## Artwork and embedded listening
+
+Queue, track, crate and reviewed reads expose stored link `artwork_url` and `embed_url`.
+Credits, `dj_people` and `curator_people` carry `person_id`, `name` and provider `artwork`.
+People reads include the same photos. Reads never call a provider. Sync and crate creation
+optionally enrich their exact saved tracks, then people; `links_match` also refreshes legacy
+artwork. The shared request budget can defer items, and optional failures do not fail a saved
+crate. Report enrichment failures/deferred counts and login hints. Do not claim full playback
+from a catalogue login: the web embed has its own Tidal browser sign-in and supports previews.
+
 ## Factual outcomes
 
 `outcomes_history(track_id=..., limit=..., offset=...)` shows discovery, first collection

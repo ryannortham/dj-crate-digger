@@ -43,10 +43,21 @@ export function runOutcome(run) {
   if (run.status === "done")
     return `${label} complete.${run.result?.crate_skipped ? ` ${run.result.crate_skipped}` : ""}`;
   if (run.status === "blocked")
-    return `${label} needs attention. A source may need a browser challenge completed with the CLI’s --headed option. Check the connection hints below.`;
+    return `${label} needs attention. A source may need a browser challenge completed with the CLI’s --headed option. Check Connections in Settings.`;
   const reason = readableMessage(run.error).trim();
-  return `${label} failed.${reason ? ` ${reason}` : ""} Check connections in Activity and try again.`;
+  return `${label} failed.${reason ? ` ${reason}` : ""} Check Connections in Settings and try again.`;
 }
+export function runSummary(run) {
+  const result = run.result || {};
+  const parts = [];
+  const crate = result.crate || (run.kind === "crates-create" && result);
+  if (crate?.id) parts.push(`${crate.track_count ?? crate.items?.length ?? 0} tracks saved in ${crate.name || "your crate"}.`);
+  const enrichment = result.enrichment;
+  if (enrichment?.failed) parts.push(`${enrichment.failed} artwork ${enrichment.failed === 1 ? "lookup" : "lookups"} failed. Open Sync status for next steps.`);
+  if (enrichment?.deferred) parts.push(`${enrichment.deferred} artwork ${enrichment.deferred === 1 ? "lookup" : "lookups"} deferred until a later run.`);
+  return parts.join(" ");
+}
+
 export function loginLink(message) {
   return safeUrl(message?.match(/https:\/\/[^\s)]+/)?.[0]);
 }
@@ -58,12 +69,16 @@ export function createActivity({
   notify,
   onComplete,
   progressRoot,
+  onOpenActivity,
+  onDismiss,
+  onStatus,
 }) {
   let root = null,
     generation = 0,
     active = null,
     submitting = false,
     following = false;
+  let completionTimer = null;
   let historyRoot = null,
     integrationsRoot = null;
   const controls = new Set(),
@@ -74,19 +89,80 @@ export function createActivity({
   function updateControls() {
     for (const control of controls) control.disabled = busy();
   }
-  function progress(run) {
+  function clearCompletionTimer() {
+    clearTimeout(completionTimer);
+    completionTimer = null;
+  }
+  function dismiss() {
+    clearCompletionTimer();
+    const focused = progressRoot.contains?.(globalThis.document?.activeElement);
+    progressRoot.hidden = true;
+    if (focused) onDismiss?.();
+  }
+  function statusPanel(message, { terminal = false, retry = null } = {}) {
+    clearCompletionTimer();
     progressRoot.hidden = false;
-    progressRoot.replaceChildren(el("p", runOutcome(run)));
-    for (const event of (run.events || []).slice(-4)) {
-      if (event.line)
-        progressRoot.append(
-          el("p", readableMessage(event.line, true), "muted"),
-        );
+    const heading = el("div", null, "run-heading");
+    const text = el("p", message, "run-title");
+    text.setAttribute("role", "status");
+    heading.append(text);
+    const actions = el("div", null, "run-actions");
+    if (retry) actions.append(button("Check again", retry));
+    if (onOpenActivity) actions.append(button("View activity", () => {
+      dismiss();
+      onOpenActivity();
+    }));
+    if (terminal) actions.append(button("Dismiss", dismiss));
+    heading.append(actions);
+    progressRoot.replaceChildren(heading);
+  }
+  function progress(run) {
+    onStatus?.(run);
+    const focused = progressRoot.contains?.(globalThis.document?.activeElement)
+      ? globalThis.document.activeElement.textContent : null;
+    const restoreFocus = () => {
+      if (!focused) return;
+      const controls = [...progressRoot.querySelectorAll("button,summary,a")];
+      (controls.find(node => node.textContent === focused) || controls[0])?.focus({ preventScroll: true });
+    };
+    const terminal = run.status !== "running";
+    statusPanel(runOutcome(run), { terminal });
+    if (terminal) {
+      const summary = runSummary(run);
+      if (summary) progressRoot.append(el("p", summary, "run-summary"));
+      // Success gets out of the way. Problems remain until acknowledged.
+      if (run.status === "done" && !run.result?.crate_skipped &&
+          !run.result?.enrichment?.failed && !run.result?.enrichment?.deferred) {
+        const expire = () => {
+          if (progressRoot.contains?.(globalThis.document?.activeElement) ||
+              progressRoot.matches?.(":hover")) {
+            completionTimer = setTimeout(expire, 8000);
+            completionTimer?.unref?.();
+            return;
+          }
+          progressRoot.hidden = true;
+          completionTimer = null;
+        };
+        completionTimer = setTimeout(expire, 8000);
+        completionTimer?.unref?.();
+      }
+      restoreFocus();
+      return;
     }
-    // Keep the device link visible even after newer progress replaces its line.
-    const login = [...(run.events || [])]
-      .reverse()
-      .find((event) => event.event === "login");
+    const events = (run.events || []).filter(event => event.line && event.event !== "login");
+    const latest = events.at(-1);
+    if (latest) progressRoot.append(el("p", readableMessage(latest.line, true), "run-summary"));
+    if (events.length > 1) {
+      const details = el("details", null, "run-progress");
+      details.open = progressRootExpanded;
+      details.ontoggle = () => { progressRootExpanded = details.open; };
+      details.append(el("summary", "Recent progress"));
+      for (const event of events.slice(-4))
+        details.append(el("p", readableMessage(event.line, true), "muted"));
+      progressRoot.append(details);
+    }
+    // Account connection is actionable and must stay visible while it is running.
+    const login = [...(run.events || [])].reverse().find(event => event.event === "login");
     if (login) {
       const message = login.message || login.line || "";
       progressRoot.append(el("p", message));
@@ -99,7 +175,9 @@ export function createActivity({
         progressRoot.append(link);
       }
     }
+    restoreFocus();
   }
+  let progressRootExpanded = false;
   async function follow(run) {
     if (following) return null;
     following = true;
@@ -114,7 +192,6 @@ export function createActivity({
         progress(run);
       }
       active = null;
-      notify(runOutcome(run));
       if (onComplete) await onComplete(run);
       if (root) await refresh();
       return run;
@@ -123,12 +200,10 @@ export function createActivity({
         active?.status === "running"
           ? "Could not check this task. It may still be running. Check again before starting another."
           : error.message;
-      progressRoot.hidden = false;
-      progressRoot.replaceChildren(el("p", message));
-      if (active?.status === "running") {
-        progressRoot.append(button("Check again", () => follow(active)));
-      }
-      notify(message);
+      statusPanel(message, {
+        terminal: active?.status !== "running",
+        retry: active?.status === "running" ? () => follow(active) : null,
+      });
       return null;
     } finally {
       following = false;
@@ -149,10 +224,8 @@ export function createActivity({
       return null;
     submitting = true;
     updateControls();
-    progressRoot.hidden = false;
-    progressRoot.replaceChildren(
-      el("p", `Starting ${runLabel(kind).toLowerCase()}…`),
-    );
+    progressRootExpanded = false;
+    statusPanel(`Starting ${runLabel(kind).toLowerCase()}…`);
     let run;
     try {
       run = await api("/api/runs", {
@@ -160,8 +233,7 @@ export function createActivity({
         body: JSON.stringify({ kind, params }),
       });
     } catch (error) {
-      progressRoot.replaceChildren(el("p", error.message));
-      notify(error.message);
+      statusPanel(error.message, { terminal: true });
       return null;
     } finally {
       submitting = false;
@@ -190,13 +262,14 @@ export function createActivity({
       if (!runs.length)
         historyRoot.append(el("p", "No activity yet.", "muted"));
       for (const run of runs) {
-        const row = el("div", null, "list-row");
+        const row = el("div", null, "list-row activity-row");
+        row.setAttribute("data-status", run.status);
         row.append(
           el("strong", runLabel(run.kind)),
-          el("p", runOutcome(run)),
+          el("p", runOutcome(run), "activity-outcome"),
           el("time", dateLabel(run.started_at)),
         );
-        const saved = el("div");
+        const saved = el("div", null, "saved-progress");
         saved.hidden = true;
         let loaded = false;
         const details = button("Show saved progress", async () => {
@@ -234,7 +307,7 @@ export function createActivity({
         el("h2", "Connections", "section-heading"),
       );
       for (const integration of integrations) {
-        const row = el("section", null, "panel");
+        const row = el("section", null, "panel connection-panel");
         row.append(
           el("h3", integration.label),
           el("p", integration.enabled ? "Enabled" : "Not enabled", "muted"),
@@ -266,21 +339,25 @@ export function createActivity({
       }
     }
   }
-  function mount(target) {
+  function mount(target, { section = "all" } = {}) {
     unmount();
     root = target;
     const actions = el("section", null, "panel");
     actions.append(el("h2", "Keep your library up to date", "section-heading"));
-    const row = el("div", null, "form-row");
-    row.append(
-      taskButton("Update collection", "collection-sync"),
-      taskButton("Find listening links", "links-match"),
-      taskButton("Update review playlist", "playlist-sync"),
-    );
+    const row = el("div", null, "activity-tasks");
+    for (const [label, kind, help] of [
+      ["Update collection", "collection-sync", "Refresh the music you already own."],
+      ["Find listening links", "links-match", "Match your queue to tracks you can play."],
+      ["Update review playlist", "playlist-sync", "Replace your provider playlist with the current queue."],
+    ]) {
+      const card = el("div", null, "task-card");
+      card.append(taskButton(label, kind), el("p", help, "muted"));
+      row.append(card);
+    }
     actions.append(row);
     historyRoot = el("section", null, "panel");
-    integrationsRoot = el("section", null, "panel");
-    root.replaceChildren(actions, historyRoot, integrationsRoot);
+    integrationsRoot = el("section", null, "panel connections-list");
+    root.replaceChildren(...(section === "connections" ? [integrationsRoot] : section === "activity" ? [actions, historyRoot] : [actions, integrationsRoot, historyRoot]));
     void refresh();
   }
   function unmount() {
@@ -289,5 +366,5 @@ export function createActivity({
     controls.clear();
     integrationControls.clear();
   }
-  return { mount, unmount, startRun };
+  return { mount, unmount, startRun, refresh };
 }

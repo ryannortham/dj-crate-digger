@@ -210,8 +210,11 @@ backup before manually resolving such a conflict.
 ## Durable progress and diagnostics
 
 `runs show RUN_ID` (or `--json`) reads saved progress after restart: event sequence, UTC time,
-elapsed seconds, readable line and selected factual fields. Activity's **Show saved progress**
-opens the same history. Failed runs retain their cause; runs interrupted by process shutdown
+elapsed seconds, readable line and selected factual fields. Sync status’s **Show saved progress**
+opens the same history. Live tasks show their latest status with expandable recent progress.
+Completed tasks leave one dismissible receipt with a link to Sync status; successful receipts clear
+after eight seconds, while failures and partial artwork results stay until dismissed. Run
+completion does not also create a toast. Failed runs retain their cause; runs interrupted by process shutdown
 are marked failed on the next runner start and keep their last useful progress.
 
 Each run retains its last 200 events, including lifecycle notices. Event tails are kept for the
@@ -341,12 +344,31 @@ starting the server. Generated assets are included in the Python package, so `cr
 also works without Node. After editing the frontend, run `make format`, `make lint` and `make test`.
 The container builds the frontend in a separate Node stage.
 
-Tidal-linked tracks offer an external listening link. Embedded playback still needs verification
-with a signed-in Tidal account; no alternate player is assumed. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
-will be searched next. Dig a selector or add a tracklist from People. Tuning saves each control
+Tidal-linked tracks show album covers and one embedded player, in the desktop listening panel or
+phone track sheet. The desktop queue uses compact rows with DJ portraits, the latest set and
+review controls. Crates are available from the main navigation; review buttons stay at the bottom of
+the listening panel. Use the player’s Tidal sign-in for full tracks with a subscription; signed-out
+previews are supported. Browser sign-in is separate from `integrations login tidal`, which
+authorises catalogue searches and playlist updates. “Open in Tidal” remains available.
+
+Sync and requested crate creation enrich their saved tracks and people automatically.
+`links match` also refreshes legacy artwork for already-linked tracks in the latest regular and
+requested crates and reviewed tracks. These lookups share `enrichment.lookup_budget` (default 200
+catalogue requests per run; a third reserved for people photos). Deferred items continue on
+subsequent runs. No limit applies to
+judging, track storage or crate size. Photos require a whole-name match, including duos. When a name is ambiguous, matched
+track credits can establish the provider artist ID; an ambiguous name-only result is never used.
+Missing covers retry after the provider cooldown, and saved portraits refresh after 30 days.
+Image load failures try a smaller rendition of the same verified image once; unavailable artwork
+uses stable coloured initials. Images load directly from `resources.tidal.com`, and playback from
+`embed.tidal.com`. API/MCP reads use stored artwork only. Optional enrichment errors report their
+login or failure hints without failing a saved sync/crate; explicit `links match` reports failures. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
+will be searched next. Dig a selector or add a tracklist from People. Taste & settings saves each control
 individually and preserves custom values; detailed adjustment tables remain available on the CLI.
-Activity shows runs and connection setup hints, starts collection/link updates and account login,
-and asks before changing a review playlist. The old settings page has been retired.
+The sidebar has Queue, Crates and People. Queue contains Reviewed and Review history.
+Sync status opens a dismissible panel over the current screen, with saved run progress and
+collection/link updates; playlist updates still require confirmation. Connections and account login
+are under Taste & settings. Keyboard shortcuts are available from the help button.
 Crates keep their original track IDs and order while showing today's verdicts. Each successful,
 non-empty sync saves one regular crate. A failed, blocked, partial or empty sync saves none, and opening
 the queue does not save a crate. Requested crates combine an optional mood with exact DJ and set
@@ -356,7 +378,7 @@ rank without exploration picks, and save at most 500 tracks (the queue size by d
 intent needs a working judge; failed or empty requests save no crate. Successful answers are
 cached even when a later step fails, so retrying does not repeat completed assessments.
 
-Looking back keeps every verdict change, including clears, and compares the last matching
+Review history keeps every verdict change, including clears, and compares the last matching
 review per track with its current verdict. Existing reviews become one historical event on
 migration. The current verdict still controls learning and queue eligibility.
 

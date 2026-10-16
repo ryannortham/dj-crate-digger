@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from time import monotonic
 from typing import Any
 from uuid import uuid4
 
@@ -32,8 +33,14 @@ from crate_digger.integrations import REGISTRY
 from crate_digger.judging.backend import JudgeBackend
 from crate_digger.judging.judge import Judge
 from crate_digger.plugins import Plugin
-from crate_digger.providers import links, references
-from crate_digger.providers.provider import PlaylistTarget, Provider, ReferenceResolver
+from crate_digger.providers import artwork, links, references
+from crate_digger.providers.provider import (
+    ArtworkProvider,
+    LookupBudget,
+    PlaylistTarget,
+    Provider,
+    ReferenceResolver,
+)
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.evaluation import evaluate
 from crate_digger.ranking.scorer import LAST_QUEUE_KEY, Model, Ranker, priors
@@ -509,6 +516,10 @@ class Services:
             queue = self.queue_list(progress=progress)
             if queue["items"]:
                 result["crate"] = crates.save(self, "regular", None, {}, queue["items"])
+                result["enrichment"] = artwork.optional(
+                    self, [i["track_id"] for i in queue["items"]], progress
+                )
+                result["crate"] = crates.show(self, result["crate"]["id"])
         return result
 
     def collection_sync(
@@ -565,13 +576,18 @@ class Services:
         self, provider: str | None = None, force: bool = False, progress: Progress | None = None
     ) -> dict:
         """Link the top of the queue to each enabled provider (or just one)."""
+        started = monotonic()
         providers = self.providers(provider)
-        queues = self._queues(providers, progress)
-        duos = self.config.library.preserved_duos
+        queues = self._queues(providers, progress, offline=True)
         results = {}
+        budget = LookupBudget(self.config.enrichment.lookup_budget)
+        all_ids = []
         preferred = {p.name for p in self.providers() if not p.config.fallback_only}
         for p in sorted(providers, key=lambda p: p.config.fallback_only):
             ids = queues[p.config.queue_tracks]
+            if isinstance(p, ArtworkProvider):
+                with self.db.connect() as conn:
+                    ids = artwork.backfill_ids(self, ids, conn)
             if p.config.fallback_only:
                 with self.db.connect() as conn:
                     identity = TrackIdentity.load(conn)
@@ -584,10 +600,30 @@ class Services:
                         for member in identity.members(t)
                     )
                 ]
-            results[p.name] = links.match(self.db, p, ids, force, duos, progress)
+            all_ids.extend(ids)
+            results[p.name] = artwork.match_visible_tracks(self, p, ids, budget, force, progress)
+        enrichment = artwork.enrich(
+            self,
+            all_ids,
+            progress,
+            providers=providers,
+            budget=budget,
+            match_tracks=False,
+            force=force,
+        )
+        for name, report in enrichment["providers"].items():
+            report["tracks"] = results[name]
+            enrichment["failed"] += results[name]["failed"]
+            enrichment["deferred"] += results[name]["deferred"]
+        enrichment["seconds"] = round(monotonic() - started, 2)
+        if progress:
+            progress("artwork_enriched", enrichment)
         return {
             "providers": results,
-            "status": "partial" if any(r["failed"] for r in results.values()) else "done",
+            "enrichment": enrichment,
+            "status": "partial"
+            if enrichment["failed"] or any(r["failed"] for r in results.values())
+            else "done",
         }
 
     def links_backfill(
@@ -650,7 +686,9 @@ class Services:
         instance = self._plugin(plugins[0][0], name)
         return instance.login(lambda message: notify("login", {"message": message}))
 
-    def _queues(self, providers: list[Provider], progress: Progress | None) -> dict[int, list[int]]:
+    def _queues(
+        self, providers: list[Provider], progress: Progress | None, *, offline: bool = False
+    ) -> dict[int, list[int]]:
         """Queue track ids by queue length, one queue per length the providers use.
 
         A shorter queue is not the head of a longer one: exploration picks come last.
@@ -658,5 +696,5 @@ class Services:
         sizes = sorted({p.config.queue_tracks for p in providers})
         if not sizes:
             return {}
-        ranker = self.ranker(self.judge(progress=progress))
+        ranker = self.ranker(self.judge(progress=progress, offline=offline))
         return {size: [item["track_id"] for item in ranker.queue(size)["items"]] for size in sizes}

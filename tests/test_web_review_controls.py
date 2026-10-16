@@ -64,8 +64,12 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
         path = url.path
         if path == "/api/queue":
             request.fulfill(json={"items": items, "notes": []})
+        elif path == "/api/crates":
+            request.fulfill(json={"items": [], "total": 0})
         elif path == "/api/status":
             request.fulfill(json={"next_steps": []})
+        elif path in {"/api/settings", "/api/traits", "/api/integrations", "/api/runs"}:
+            request.fulfill(json={} if path == "/api/settings" else [])
         elif path == "/api/prefs":
             request.fulfill(json=[])
         elif path.startswith("/api/tracks/"):
@@ -108,7 +112,7 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto("http://crate.test/#token=fixture-only")
-    expect(page.locator("#detail > h2")).to_have_text("Track 1")
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     return page, verdicts, reviews, provider_requests, errors
 
 
@@ -118,7 +122,7 @@ def test_ten_tracks_reviewed_with_keyboard_and_last_review_undone(review_browser
     for track_id in range(1, 11):
         key, verdict = choices[(track_id - 1) % len(choices)]
         page.keyboard.press(key)
-        expect(page.locator("#detail > h2")).to_have_text(f"Track {track_id + 1}")
+        expect(page.locator("#detail-heading h2")).to_have_text(f"Track {track_id + 1}")
         expect(page.locator("#undo")).to_be_visible()
         expect(page.locator(".track-row > .verdict")).to_have_count(track_id)
         assert verdicts[track_id] == verdict
@@ -133,7 +137,7 @@ def test_ten_tracks_reviewed_with_keyboard_and_last_review_undone(review_browser
 
 
 def swipe(page, start, end):
-    page.locator("#detail > h2").evaluate(
+    page.locator("#detail-heading h2").evaluate(
         """(element, points) => {
             for (const [type, point] of [['touchstart', points[0]], ['touchend', points[1]]]) {
                 const event = new Event(type, {bubbles: true});
@@ -159,11 +163,11 @@ def test_phone_swipes_review_and_scroll_does_not(review_browser, theme):
     swipe(page, [80, 220], [110, 390])
     assert reviews == []
     swipe(page, [80, 220], [260, 230])
-    expect(page.locator("#detail > h2")).to_have_text("Track 2")
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
     expect(page.locator("#undo")).to_be_visible()
     assert verdicts[1] == "up"
     swipe(page, [280, 220], [90, 230])
-    expect(page.locator("#detail > h2")).to_have_text("Track 3")
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 3")
     expect(page.locator("#undo")).to_be_visible()
     assert verdicts[2] == "dismiss"
     page.locator("#undo").click()
@@ -206,7 +210,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(review_bro
             "document.querySelector('#inspector').contains(document.activeElement)"
         )
     page.locator("#detail").get_by_role("button", name="Like Track 1", exact=True).click()
-    expect(page.locator("#detail > h2")).to_have_text("Track 2")
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
     expect(page.locator("#undo")).to_be_visible()
     assert page.evaluate("document.querySelector('#inspector').contains(document.activeElement)")
     # Undo stays inside the modal focus boundary after optimistic auto-advance.
@@ -226,11 +230,13 @@ def test_phone_inspector_resize_releases_background_and_names_auth(review_browse
     page, _, _, _, errors = open_review_page(review_browser, phone=True)
     page.locator('[data-track-id="1"]').click()
     expect(page.locator("#inspector")).to_have_attribute("aria-modal", "true")
-    assert page.locator("[inert]").count() == 3
+    assert page.locator("[inert]").count() == 4
     page.set_viewport_size({"width": 1440, "height": 1000})
     expect(page.locator("#inspector")).not_to_have_attribute("aria-modal", "true")
     assert page.locator("[inert]").count() == 0
-    page.locator("#connect").click()
+    page.get_by_role("button", name="Taste & settings", exact=True).click()
+    page.get_by_role("button", name="Connections", exact=True).click()
+    page.get_by_role("button", name="Connection", exact=True).click()
     expect(page.get_by_role("dialog", name="Connect your library", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
     page.set_viewport_size({"width": 390, "height": 844})

@@ -69,3 +69,7 @@ api:
   token:
     env: CRATE_DIGGER_TOKEN
     files: [/run/secrets/crate_digger_token]
+
+# Optional covers and people photos; bounds catalogue searches only, never judging or crates.
+enrichment:
+  lookup_budget: 200  # A third is reserved for people photos.

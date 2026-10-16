@@ -1,3 +1,4 @@
+import { portrait, cover } from "./media.js";
 import { dateLabel, labels, safeUrl } from "./core.js";
 
 export const preferenceLevels = [
@@ -266,13 +267,14 @@ export function createPeople({
           ),
         );
       for (const person of data.items) {
-        const row = el("div", null, "list-row");
+        const row = el("div", null, "list-row person-row");
         const summary = el("div");
         summary.append(
-          button(person.name, () => loadPerson(person, 0)),
+          button(person.name, () => loadPerson(person, 0), "text-button"),
           el("p", evidence(person), "muted"),
         );
         row.append(
+          portrait(person),
           summary,
           preferenceControl(person.name, person.role, person.preference),
         );
@@ -301,18 +303,15 @@ export function createPeople({
         `/api/people/${person.person_id}?${new URLSearchParams({ role: person.role, limit: "20", offset: String(pageOffset) })}`,
       );
       if (!valid(ticket)) return;
-      content.replaceChildren(
-        button("Back to people", loadDirectory),
-        el("h2", data.name),
-        el(
-          "p",
-          `${person.role === "dj" ? "DJ" : "Producer"} preferences apply only to this role.`,
-          "muted",
-        ),
-        el("p", evidence(data)),
-        preferenceControl(data.name, data.role, data.preference),
-      );
-      if (data.role === "dj") content.append(dig(data.name));
+      const profile = el("section", null, "person-profile");
+      const identity = el("div");
+      identity.append(el("h2", data.name), el("p", evidence(data), "muted"));
+      const controls = el("div", null, "profile-controls");
+      controls.append(preferenceControl(data.name, data.role, data.preference));
+      if (data.role === "dj") controls.append(dig(data.name));
+      profile.append(portrait(data, "hero-portrait"), identity, controls,
+        el("p", `${person.role === "dj" ? "DJ" : "Producer"} preferences apply only to this role.`, "muted"));
+      content.replaceChildren(button("Back to people", loadDirectory), profile);
       const sets = el("section", null, "panel");
       sets.append(el("h3", "Recent tracklists", "section-heading"));
       if (!data.tracklists.items.length)
@@ -347,6 +346,7 @@ export function createPeople({
       for (const item of data.reviews.items) {
         const row = el("div", null, "list-row");
         row.append(
+          cover(item),
           el("strong", `${item.artist} — ${item.title}`),
           el(
             "span",
@@ -383,6 +383,7 @@ export function createPeople({
       const data = await api("/api/tracklists/fetch?dry_run=true");
       if (!valid(ticket)) return;
       content.replaceChildren(
+        button("Back to people", loadDirectory, "text-button"),
         el("h2", "Who we’ll search next"),
         el(
           "p",
@@ -395,7 +396,7 @@ export function createPeople({
         content.append(
           el(
             "p",
-            "Connect a tracklist source in Activity to discover more sets.",
+            "Connect a tracklist source in Settings to discover more sets.",
             "panel",
           ),
         );
@@ -408,7 +409,7 @@ export function createPeople({
           section.append(
             el(
               "p",
-              `Searching is paused until ${new Date(details.blocked_until).toLocaleString("en-GB")}. Check Activity for next steps.`,
+              `Searching is paused until ${new Date(details.blocked_until).toLocaleString("en-GB")}. Check Sync status for next steps.`,
               "muted",
             ),
           );
@@ -485,7 +486,7 @@ export function createPeople({
         message.textContent =
           result?.status === "done"
             ? "Tracklist added. New finds are available in the queue."
-            : "Check Activity for the outcome and next steps.";
+            : "Check Sync status for the outcome and next steps.";
       } catch (error) {
         message.textContent = error.message;
       } finally {
@@ -498,7 +499,7 @@ export function createPeople({
   function mount(target) {
     unmount();
     root = target;
-    const toolbar = el("form", null, "form-row");
+    const toolbar = el("form", null, "form-row directory-toolbar");
     const roles = select([
       ["dj", "DJs"],
       ["producer", "Producers"],
@@ -529,11 +530,20 @@ export function createPeople({
       offset = 0;
       loadDirectory();
     };
+    const clear = button("Clear filters", () => {
+      filter.value = "";
+      searchInput.value = "";
+      toolbar.requestSubmit();
+    }, "text-button");
+    clear.type = "button";
+    toolbar.append(clear);
     roles.onchange = filter.onchange = () => toolbar.requestSubmit();
     const next = button("Who we’ll search next", loadPlan);
     next.type = "button";
     content = el("div");
-    root.replaceChildren(toolbar, next, addForm(), content);
+    const tools = el("div", null, "directory-tools");
+    tools.append(next, addForm());
+    root.replaceChildren(toolbar, tools, content);
     loadDirectory();
   }
   function unmount() {

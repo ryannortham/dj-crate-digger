@@ -9,6 +9,7 @@ from crate_digger.app import outcomes
 from crate_digger.app.reads import page
 from crate_digger.judging.judge import Judge
 from crate_digger.judging.questions import intent_question
+from crate_digger.providers import artwork
 from crate_digger.ranking.cards import evidence_card
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.text.timeutil import now
@@ -155,7 +156,8 @@ def create(
         spend["usd"] = round(spend["usd"] + intent_spend["usd"], 4)
         spend["first_error"] = spend["first_error"] or intent_spend["first_error"]
         spend["unavailable"] = spend["unavailable"] or intent_spend["unavailable"]
-    return result | {"spend": spend}
+    enrichment = artwork.optional(services, [i["track_id"] for i in items], progress)
+    return show(services, result["id"]) | {"spend": spend, "enrichment": enrichment}
 
 
 def history(

@@ -11,7 +11,16 @@ from typing import Any
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import LOCAL
 from crate_digger.providers.matching import search_queries
-from crate_digger.providers.provider import Candidate, PlaylistTarget, Provider, ProviderConfig
+from crate_digger.providers.provider import (
+    ArtworkProvider,
+    Candidate,
+    LookupBudget,
+    PersonArtwork,
+    PlaylistTarget,
+    Provider,
+    ProviderConfig,
+)
+from crate_digger.text.normalise import clean_token
 
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="tidalapi.*")
 
@@ -39,10 +48,32 @@ def track_url(track: Any) -> str:
     return f"https://tidal.com/browse/track/{track.id}"
 
 
-class Tidal(Provider, PlaylistTarget):
+def artwork_url(item: Any) -> str | None:
+    from urllib.parse import urlsplit
+
+    from tidalapi.album import DEFAULT_ALBUM_IMG
+    from tidalapi.artist import DEFAULT_ARTIST_IMG
+
+    image_id = (getattr(item, "cover", None) or getattr(item, "picture", None)) if item else None
+    if not image_id or image_id in (DEFAULT_ALBUM_IMG, DEFAULT_ARTIST_IMG):
+        return None
+    value = item.image(320)
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme == "https"
+        and parsed.hostname == "resources.tidal.com"
+        and not parsed.username
+        and not parsed.password
+        and not parsed.port
+    ):
+        return value
+    return None
+
+
+class Tidal(Provider, PlaylistTarget, ArtworkProvider):
     name = "tidal"
     label = "Tidal"
-    capabilities = ("links", "playlist", "login")
+    capabilities = ("links", "playlist", "login", "artwork", "playback")
     config_model = TidalConfig
     moved_keys = {"tidal": "providers.tidal, with playlist_max_tracks renamed to queue_tracks"}
     config: TidalConfig
@@ -96,11 +127,20 @@ class Tidal(Provider, PlaylistTarget):
         return self._session
 
     def search(self, track: TrackRef) -> list[Candidate]:
+        return self._search(track)
+
+    def search_artwork(self, track: TrackRef, budget: LookupBudget) -> list[Candidate]:
+        return self._search(track, budget)
+
+    def _search(self, track: TrackRef, budget: LookupBudget | None = None) -> list[Candidate]:
         import tidalapi
 
+        queries = search_queries(track.artist, track.title)
+        if budget:
+            budget.take(len(queries))
         session = self.session()
         seen: dict[object, Any] = {}
-        for query in search_queries(track.artist, track.title):
+        for query in queries:
             results = session.search(query, models=[tidalapi.media.Track], limit=10)
             for found in results.get("tracks", []) if isinstance(results, dict) else []:
                 seen.setdefault(getattr(found, "id", None), found)
@@ -111,9 +151,59 @@ class Tidal(Provider, PlaylistTarget):
                 title=getattr(found, "name", "") or "",
                 artists=track_artist_names(found),
                 version=getattr(found, "version", "") or "",
+                artwork_url=artwork_url(getattr(found, "album", None)),
+                embed_url=f"https://embed.tidal.com/tracks/{found.id}"
+                if str(found.id).isdigit()
+                else None,
             )
             for found in seen.values()
         ]
+
+    def person_artwork(self, name: str, budget: LookupBudget) -> PersonArtwork | None:
+        import tidalapi
+
+        budget.take()
+        results = self.session().search(name, models=[tidalapi.artist.Artist], limit=10)
+        artists = results.get("artists", []) if isinstance(results, dict) else []
+        # Resolve identity before considering photos: an imageless namesake still
+        # makes a name-only search ambiguous. Never substitute one member of a duo.
+        target = clean_token(name)
+        matches = {
+            str(artist.id): artist
+            for artist in artists
+            if target
+            and clean_token(getattr(artist, "name", "")) == target
+            and getattr(artist, "id", None) is not None
+        }
+        if len(matches) != 1:
+            return None
+        artist = next(iter(matches.values()))
+        url = artwork_url(artist)
+        return PersonArtwork(str(artist.id), artist.name, url) if url else None
+
+    def person_artwork_from_tracks(
+        self, name: str, track_ids: list[str], budget: LookupBudget
+    ) -> PersonArtwork | None:
+        target = clean_token(name)
+        matches = {}
+        for track_id in dict.fromkeys(track_ids[:3]):
+            budget.take()
+            track = self.session().track(track_id)
+            for artist in getattr(track, "artists", None) or []:
+                if target and clean_token(getattr(artist, "name", "")) == target:
+                    matches[str(artist.id)] = artist
+        if len(matches) > 1:
+            return None
+        if not matches:
+            return self.person_artwork(name, budget)
+        artist = next(iter(matches.values()))
+        if not (url := artwork_url(artist)):
+            budget.take()
+            artist = self.session().artist(artist.id)
+            if clean_token(artist.name) != target:
+                return None
+            url = artwork_url(artist)
+        return PersonArtwork(str(artist.id), artist.name, url) if url else None
 
     def sync(self, ordered_ids: list[str], name: str, dry_run: bool = False) -> dict:
         """Make the named playlist hold exactly these track IDs, in order."""

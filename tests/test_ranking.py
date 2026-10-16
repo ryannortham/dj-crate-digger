@@ -298,3 +298,20 @@ def test_intent_spend_includes_both_base_and_intent_requests(db: Database) -> No
     assert len(api.requests) == result["spend"]["requests"] == 2
     assert result["spend"]["input_tokens"] == 200
     assert result["notes"] == ["intent scored 1 tracks; no crate saved"]
+
+
+def test_latest_set_is_chronological_not_most_frequent_event(db: Database) -> None:
+    for index in range(2):
+        add_set(
+            db,
+            f"https://example.test/old-{index}",
+            ["DJ"],
+            ["Artist - Track"],
+            "DJ @ Frequent Venue 2026-09-01",
+        )
+    add_set(
+        db, "https://example.test/new", ["DJ"], ["Artist - Track"], "DJ @ Recent Venue 2026-10-15"
+    )
+    item = Ranker(db).queue()["items"][0]
+    assert item["facts"]["events"][0] == "Frequent Venue"
+    assert item["facts"]["latest_set"] == "Recent Venue"

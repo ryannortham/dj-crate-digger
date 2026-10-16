@@ -231,6 +231,21 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   (see `tests/test_collection.py`).
 - `skills/crate-digger/SKILL.md` is the Hermes skill; update it when MCP tools change.
 
+## Artwork and playback
+
+- `ArtworkProvider` is an optional provider capability. Candidates carry optional `artwork_url`
+  and `embed_url` in existing link evidence; `person_artwork` stores provider-specific photos,
+  misses and errors. Providers return metadata and never write the database.
+- `providers/artwork.py` enriches explicit ordered track IDs inside sync, crate creation and
+  links match. A shared `enrichment.lookup_budget` (default 200, a third reserved for photos)
+  bounds catalogue requests only; reads never
+  look up artwork. Optional failure preserves a saved crate; explicit matching stays honest
+  about failures. Backfill covers already-linked tracks in the latest crates and reviewed list.
+- Tidal placeholders are never stored. The UI allows only resources.tidal.com images and
+  embed.tidal.com track frames. One frame follows selection and moves between the desktop bar
+  and phone sheet. Leave Tidal's browser login flow intact; its session is independent of the
+  catalogue/device login. Only playlist sync writes playlists.
+
 ## Judged discovery selection
 
 - Automatic fetch/sync uses plugin-neutral cached person scores, in batches of at most 50.

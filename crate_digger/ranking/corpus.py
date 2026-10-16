@@ -56,6 +56,17 @@ class Corpus:
         self.people = {
             row["id"]: row["name"] for row in conn.execute("SELECT id, name FROM people")
         }
+        self.people_by_name = {name: pid for pid, name in self.people.items()}
+        self.person_images = defaultdict(list)
+        for row in conn.execute("SELECT * FROM person_artwork WHERE url IS NOT NULL"):
+            if row["provider"] in self.providers:
+                self.person_images[row["person_id"]].append(
+                    {
+                        "provider": row["provider"],
+                        "url": row["url"],
+                        "external_id": row["external_id"],
+                    }
+                )
         self.tracklists = {
             row["id"]: {
                 "kind": row["kind"],
@@ -163,6 +174,13 @@ class Corpus:
         """Counted charts and playlists."""
         return [t for t in self.counted(track_id) if self.tracklists[t]["kind"] != "set"]
 
+    def person(self, person_id: int) -> dict:
+        return {
+            "person_id": person_id,
+            "name": self.people[person_id],
+            "artwork": self.person_images.get(person_id, []),
+        }
+
     def appearance(self, tracklist_id: int) -> dict:
         tracklist = self.tracklists[tracklist_id]
         representative = self.source_identity.representative[tracklist_id]
@@ -178,6 +196,7 @@ class Corpus:
                 for key in ("title", "kind", "event", "recorded_at", "url", "source", "feed")
             },
             "curators": [self.people[person] for person in curators],
+            "curator_people": [self.person(person) for person in curators],
             "counted": not curators or any(self.prefs["dj"].get(p) != "block" for p in curators),
         }
 
@@ -246,7 +265,7 @@ class Corpus:
             } - {None}
             if len(options) == 1:
                 urls[provider] = options.pop()
-        return [
+        result = [
             {
                 "provider": name,
                 "label": label,
@@ -264,6 +283,11 @@ class Corpus:
             for name, label in self.providers.items()
             if urls.get(name)
         ]
+        for link in result:
+            candidate = (link["evidence"] or {}).get("candidate", {})
+            link["artwork_url"] = candidate.get("artwork_url")
+            link["embed_url"] = candidate.get("embed_url")
+        return result
 
     def features(self, track_id: int) -> dict[str, float | None]:
         set_ids = self.counted_sets(track_id)
@@ -303,11 +327,13 @@ class Corpus:
             key=lambda t: (self.tracklists[t]["date"] or date.min, t),
             reverse=True,
         )
+        latest_set = max(
+            set_ids, key=lambda t: (self.tracklists[t]["date"] or date.min, t), default=None
+        )
         co_played = self.co_played(track_id)
         track = self.tracks[track_id]
         credits = [
-            {"name": self.people[person], "role": role}
-            for person, role in self.credits.get(track_id, [])
+            self.person(person) | {"role": role} for person, role in self.credits.get(track_id, [])
         ]
         return {
             "track_id": track_id,
@@ -329,8 +355,16 @@ class Corpus:
             "chart_count": len(charts),
             "last_seen": (last := self.last_seen(track_id)) and last.isoformat(),
             "djs": [name for name, _ in _ranked(dj_counts)[:limit]],
+            "dj_people": [
+                self.person(self.people_by_name[name]) for name, _ in _ranked(dj_counts)[:limit]
+            ],
             "dj_count": len(dj_counts),
             "events": [name for name, _ in _ranked(events)[:limit]],
+            "latest_set": (
+                self.tracklists[latest_set]["event"] or self.tracklists[latest_set]["title"]
+                if latest_set is not None
+                else None
+            ),
             "genres": [name for name, _ in _ranked(genres)[:5]],
             "co_played_owned": [
                 f"{self.tracks[other]['artist']} - {self.tracks[other]['title']}"

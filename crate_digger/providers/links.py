@@ -12,7 +12,15 @@ from crate_digger.db import Database
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.providers.matching import best_match, version_credits_match
-from crate_digger.providers.provider import Candidate, PlaylistTarget, Provider, ReferenceResolver
+from crate_digger.providers.provider import (
+    ArtworkProvider,
+    Candidate,
+    LookupBudget,
+    LookupDeferred,
+    PlaylistTarget,
+    Provider,
+    ReferenceResolver,
+)
 from crate_digger.text.timeutil import parse
 
 
@@ -23,6 +31,8 @@ def match(
     force: bool = False,
     duos: Sequence[str] = (),
     progress: Progress | None = None,
+    budget: LookupBudget | None = None,
+    artwork: bool = False,
 ) -> dict:
     """Link tracks to the provider, searching misses again only after its cooldown.
 
@@ -74,6 +84,19 @@ def match(
             return True
         link = current(row["id"])
         if link and link.external_id:
+            if (
+                artwork
+                and isinstance(provider, ArtworkProvider)
+                and (
+                    not (link.evidence or {}).get("artwork_checked")
+                    or (
+                        not (link.evidence or {}).get("candidate", {}).get("artwork_url")
+                        and (checked := parse(link.checked_at)) is not None
+                        and checked + cooldown < datetime.now(UTC)
+                    )
+                )
+            ):
+                return True
             if link.evidence and link.evidence.get("method") == "search":
                 candidate = Candidate(**link.evidence["candidate"])
                 result = best_match([candidate], row["artist"], row["title"], duos)
@@ -82,8 +105,15 @@ def match(
         checked = parse(link.checked_at) if link else None
         return not checked or checked + cooldown < datetime.now(UTC)
 
-    due = [row for row in rows if row and is_due(row)]
-    counts = dict(matched=0, missed=0, failed=0, replaced=0, invalidated=0, unavailable=0)
+    due = []
+    seen = set()
+    for row in rows:
+        if row and identity.representative[row["id"]] not in seen and is_due(row):
+            due.append(row)
+            seen.add(identity.representative[row["id"]])
+    counts = dict(
+        matched=0, missed=0, failed=0, replaced=0, invalidated=0, unavailable=0, deferred=0
+    )
     outcomes = []
     for index, row in enumerate(due, start=1):
         old = current(row["id"])
@@ -109,7 +139,12 @@ def match(
                     found = None
                 method = "reference"
             else:
-                result = best_match(provider.search(track), row["artist"], row["title"], duos)
+                candidates = (
+                    provider.search_artwork(track, budget)
+                    if budget is not None and isinstance(provider, ArtworkProvider)
+                    else provider.search(track)
+                )
+                result = best_match(candidates, row["artist"], row["title"], duos)
                 score = result[1] if result else None
                 found = result[0] if result and score >= provider.config.match_threshold else None
                 method = "search"
@@ -124,6 +159,7 @@ def match(
                 ):
                     raise ValueError("Provider returned an invalid link")
                 evidence = {
+                    "artwork_checked": isinstance(provider, ArtworkProvider),
                     "method": method,
                     "candidate": asdict(found),
                     "target": {"artist": row["artist"], "title": row["title"]},
@@ -150,6 +186,10 @@ def match(
                     found and (found.external_id, found.url) != (old.external_id, old.url)
                 )
             entry = {"track_id": row["id"], "outcome": outcome}
+        except LookupDeferred:
+            outcome = "deferred"
+            counts["deferred"] += 1
+            entry = {"track_id": row["id"], "outcome": "deferred"}
         except Exception as error:
             # A failed request is not evidence that a working match disappeared.
             outcome = "failed"
@@ -173,11 +213,12 @@ def match(
                     "total": len(due),
                     "track": f"{row['artist']} - {row['title']}",
                     "outcome": outcome,
+                    "error": entry.get("error", ""),
                 },
             )
     return {
         "label": provider.label,
-        "checked": len(due),
+        "checked": len(due) - counts["deferred"],
         "skipped": len(rows) - len(due),
         **counts,
         "outcomes": outcomes,

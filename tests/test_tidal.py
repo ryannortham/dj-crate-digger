@@ -83,7 +83,12 @@ def test_tidal_search_turns_results_into_candidates(monkeypatch) -> None:
     [candidate] = tidal.search(TrackRef("FISHER", "Losing It"))
 
     assert candidate == Candidate(
-        "7", "https://tidal.com/browse/track/7", "Losing It", ["FISHER"], "Extended Mix"
+        "7",
+        "https://tidal.com/browse/track/7",
+        "Losing It",
+        ["FISHER"],
+        "Extended Mix",
+        embed_url="https://embed.tidal.com/tracks/7",
     )
     assert best_match([candidate], "FISHER", "Losing It")[1] == 100
 
@@ -130,6 +135,10 @@ def store(monkeypatch) -> type[Store]:
         ]
 
     monkeypatch.setattr(Tidal, "search", tidal_search)
+    monkeypatch.setattr(
+        Tidal, "search_artwork", lambda self, track, budget: tidal_search(self, track)
+    )
+    monkeypatch.setattr(Tidal, "person_artwork", lambda self, name, budget: None)
     monkeypatch.setattr(Store, "tidal_searches", tidal_searches, raising=False)
     return Store
 

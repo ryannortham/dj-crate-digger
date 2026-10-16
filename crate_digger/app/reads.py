@@ -137,7 +137,7 @@ class LibraryReads:
                 tracks = self.person_tracks[person_role][person_id]
                 rows.append(
                     {
-                        "person_id": person_id,
+                        **corpus.person(person_id),
                         "name": name,
                         "role": person_role,
                         "preference": pref,

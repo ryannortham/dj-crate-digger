@@ -5,6 +5,7 @@ import {
   loginLink,
   runOutcome,
   readableMessage,
+  runSummary,
 } from "../src/activity.js";
 
 function element(tag, text) {
@@ -13,6 +14,8 @@ function element(tag, text) {
     text,
     children: [],
     hidden: false,
+    attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
     append(...nodes) {
       this.children.push(...nodes);
     },
@@ -36,6 +39,7 @@ function fixture(api, onComplete = () => {}) {
   return { ...activity, messages, progressRoot };
 }
 const turn = () => new Promise((resolve) => setImmediate(resolve));
+const all = node => [node, ...node.children.flatMap(all)];
 
 
 test("past task progress is fetched on demand without starting a run", async () => {
@@ -150,32 +154,32 @@ test("poll failure stays busy and offers checking again rather than a duplicate 
     throw new Error("Disconnected");
   });
   assert.equal(await activity.startRun("sync"), null);
-  assert.match(activity.messages[0], /may still be running/);
-  assert.equal(activity.progressRoot.children[1].text, "Check again");
+  assert.ok(all(activity.progressRoot).some(node => /may still be running/.test(node.text)));
+  assert.ok(all(activity.progressRoot).some(node => node.text === "Check again"));
   await activity.startRun("sync");
   assert.equal(calls, 2);
 });
 
-test("login progress exposes its HTTPS link and device code", async () => {
-  const activity = fixture(async () => ({
-    id: 2,
-    kind: "integrations-login",
-    status: "done",
-    events: [
-      {
-        event: "login",
-        message: "Open https://login.example/device to log in (code ABCD)",
-      },
-    ],
-  }));
-  await activity.startRun("integrations-login", { name: "example" });
-  assert.ok(
-    activity.progressRoot.children.some((node) => node.text?.includes("ABCD")),
-  );
-  assert.equal(
-    activity.progressRoot.children.at(-1).href,
-    "https://login.example/device",
-  );
+test("login instructions stay visible during connection and disappear on completion", async (t) => {
+  const original = globalThis.setTimeout;
+  globalThis.setTimeout = (callback) => { queueMicrotask(callback); };
+  t.after(() => { globalThis.setTimeout = original; });
+  let finish;
+  let calls = 0;
+  const activity = fixture(async () => {
+    if (++calls === 1) return {
+      id: 2, kind: "integrations-login", status: "running",
+      events: [{ event: "login", message: "Open https://login.example/device to log in (code ABCD)" }],
+    };
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const task = activity.startRun("integrations-login", { name: "example" });
+  await turn();
+  assert.ok(all(activity.progressRoot).some(node => node.text?.includes("ABCD")));
+  assert.equal(activity.progressRoot.children.at(-1).href, "https://login.example/device");
+  finish({ id: 2, kind: "integrations-login", status: "done" });
+  await task;
+  assert.ok(!all(activity.progressRoot).some(node => node.text?.includes("ABCD")));
   assert.equal(loginLink("javascript:alert(1)"), null);
 });
 
@@ -254,7 +258,7 @@ test("refresh forgets detached connection buttons", async () => {
   );
   activity.mount(root);
   await turn();
-  const oldButton = root.children[2].children[1].children.at(-1);
+  const oldButton = all(root).find(node => node.text === "Connect Example");
   await activity.startRun("collection-sync");
   Object.defineProperty(oldButton, "disabled", {
     set() {
@@ -263,4 +267,68 @@ test("refresh forgets detached connection buttons", async () => {
   });
   // A newly submitted task updates only the currently mounted controls.
   await activity.startRun("collection-sync");
+});
+
+
+test("completion has one dismissible receipt without a duplicate toast", async () => {
+  const activity = fixture(async () => ({ id: 1, kind: "sync", status: "done", events: [{line: "Old log"}] }));
+  await activity.startRun("sync");
+  assert.deepEqual(activity.messages, []);
+  assert.ok(!all(activity.progressRoot).some(node => node.text === "Old log"));
+  const dismiss = all(activity.progressRoot).find(node => node.text === "Dismiss");
+  assert.ok(dismiss);
+  dismiss.onclick();
+  assert.equal(activity.progressRoot.hidden, true);
+});
+
+test("successful receipts expire; failed receipts wait for dismissal", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const success = fixture(async () => ({ id: 1, kind: "sync", status: "done" }));
+  await success.startRun("sync");
+  assert.equal(success.progressRoot.hidden, false);
+  t.mock.timers.tick(8000);
+  assert.equal(success.progressRoot.hidden, true);
+  const failed = fixture(async () => ({ id: 2, kind: "sync", status: "failed", error: "Missing library" }));
+  await failed.startRun("sync");
+  t.mock.timers.tick(8000);
+  assert.equal(failed.progressRoot.hidden, false);
+  assert.ok(all(failed.progressRoot).some(node => node.text?.includes("Missing library")));
+  all(failed.progressRoot).find(node => node.text === "Dismiss").onclick();
+  assert.equal(failed.progressRoot.hidden, true);
+});
+
+test("an earlier completion timer cannot hide a newer running task", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let calls = 0, finish;
+  const activity = fixture(async () => {
+    if (++calls === 1) return { id: 1, kind: "sync", status: "done" };
+    return new Promise(resolve => { finish = resolve; });
+  });
+  await activity.startRun("sync");
+  const second = activity.startRun("links-match");
+  t.mock.timers.tick(8000);
+  assert.equal(activity.progressRoot.hidden, false);
+  finish({ id: 2, kind: "links-match", status: "done" });
+  await second;
+});
+
+test("receipts summarise crates and retain artwork problems", () => {
+  const text = runSummary({ kind: "sync", result: { crate: { id: 3, name: "Discovery", items: [1,2] }, enrichment: { failed: 1, deferred: 4 } } });
+  assert.match(text, /2 tracks saved in Discovery/);
+  assert.match(text, /1 artwork lookup failed/);
+  assert.match(text, /4 artwork lookups deferred/);
+});
+
+
+test("success expiry waits while the receipt is being used", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const activity = fixture(async () => ({ id: 1, kind: "sync", status: "done" }));
+  let hovering = true;
+  activity.progressRoot.matches = () => hovering;
+  await activity.startRun("sync");
+  t.mock.timers.tick(8000);
+  assert.equal(activity.progressRoot.hidden, false);
+  hovering = false;
+  t.mock.timers.tick(8000);
+  assert.equal(activity.progressRoot.hidden, true);
 });

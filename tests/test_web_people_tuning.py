@@ -55,6 +55,8 @@ def mock_app(page):
             body = {"items": [item], "notes": []}
         elif path == "/api/tracks/1":
             body = {**item, "appearances": []}
+        elif path == "/api/crates":
+            body = {"items": [], "total": 0}
         elif path == "/api/status":
             body = {"next_steps": [], "judge": {"enabled": False, "ready": False}}
         elif path == "/api/people":
@@ -140,6 +142,7 @@ def mock_app(page):
                     "events": [],
                 }
                 if change["kind"] == "integrations-login":
+                    body["status"] = "running"
                     body["events"] = [
                         {
                             "event": "login",
@@ -149,6 +152,8 @@ def mock_app(page):
                 data["runs"].append(body)
             else:
                 body = data["runs"]
+        elif path.startswith("/api/runs/"):
+            body = data["runs"][int(path.rsplit("/", 1)[-1]) - 1]
         else:
             raise AssertionError(f"Unexpected request: {method} {path}")
         request.fulfill(status=status, json=body)
@@ -161,8 +166,7 @@ def mock_app(page):
 
 def test_activity_confirms_playlist_and_displays_device_login(app_page):
     data = mock_app(app_page)
-    app_page.get_by_role("button", name="Activity", exact=True).click()
-    expect(app_page.get_by_role("button", name="Connect Tidal")).to_be_visible()
+    app_page.get_by_role("button", name="Sync status", exact=True).click()
     app_page.once("dialog", lambda dialog: dialog.dismiss())
     app_page.get_by_role("button", name="Update review playlist", exact=True).click()
     assert data["runs"] == []
@@ -170,11 +174,16 @@ def test_activity_confirms_playlist_and_displays_device_login(app_page):
     app_page.get_by_role("button", name="Update review playlist", exact=True).click()
     expect(app_page.locator("#run")).to_contain_text("complete")
     assert data["runs"][0]["kind"] == "playlist-sync"
+    app_page.locator("#activity-connections").click()
     app_page.get_by_role("button", name="Connect Tidal").click()
     expect(app_page.locator("#run")).to_contain_text("ABCD")
     expect(app_page.get_by_role("link", name="Open account connection")).to_have_attribute(
         "href", "https://login.example/device"
     )
+    data["runs"][-1]["status"] = "done"
+    expect(app_page.locator("#run")).to_contain_text("Connect account complete")
+    expect(app_page.locator("#run")).not_to_contain_text("ABCD")
+    expect(app_page.get_by_role("link", name="Open account connection")).to_have_count(0)
 
 
 def test_people_preferences_are_independent_and_normal_refreshes_plan(app_page):
@@ -195,7 +204,7 @@ def test_people_preferences_are_independent_and_normal_refreshes_plan(app_page):
 
 def test_tuning_preserves_custom_values_and_reconciles_validation_error(app_page):
     data = mock_app(app_page)
-    app_page.get_by_role("button", name="Tuning", exact=True).click()
+    app_page.get_by_role("button", name="Taste & settings", exact=True).click()
     expect(app_page.get_by_role("combobox", name="Tracks per queue", exact=True)).to_have_value(
         "custom"
     )
@@ -217,7 +226,7 @@ def test_tuning_preserves_custom_values_and_reconciles_validation_error(app_page
 def test_late_tuning_response_does_not_replace_people_view(app_page):
     data = mock_app(app_page)
     data["hold_settings"] = True
-    app_page.get_by_role("button", name="Tuning", exact=True).click()
+    app_page.get_by_role("button", name="Taste & settings", exact=True).click()
     expect(app_page.locator("#workspace")).to_contain_text("Loading your tuning")
     app_page.get_by_role("button", name="People", exact=True).click()
     expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_visible()
@@ -279,3 +288,37 @@ def test_old_track_detail_does_not_replace_refreshed_context(app_page):
     )
     expect(app_page.locator("#detail")).to_contain_text("Fresh context")
     expect(app_page.locator("#detail")).not_to_contain_text("Stale context")
+
+
+@pytest.mark.parametrize("width", [1136, 390])
+def test_secondary_navigation_and_layout(app_page, width):
+    app_page.set_viewport_size({"width": width, "height": 844})
+    data = mock_app(app_page)
+    if width == 390:
+        nav = app_page.locator(".sidebar nav").bounding_box()
+        status = app_page.locator("#sync-status").bounding_box()
+        assert status["x"] >= nav["x"] + nav["width"]
+        assert status["y"] + status["height"] <= 844
+    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Who we’ll search next").click()
+    app_page.get_by_role("button", name="Back to people", exact=True).click()
+    expect(app_page.get_by_role("button", name="Both", exact=True)).to_be_visible()
+    app_page.get_by_label("Name", exact=True).fill("Nobody")
+    app_page.get_by_role("button", name="Clear filters", exact=True).click()
+    expect(app_page.get_by_label("Name", exact=True)).to_have_value("")
+    app_page.get_by_role("button", name="Crates", exact=True).click()
+    expect(app_page.get_by_text("0 saved crates", exact=True)).to_be_visible()
+    expect(app_page.get_by_role("button", name="Previous", exact=True)).to_have_count(0)
+    app_page.locator(".crate-builder > summary").click()
+    expect(app_page.get_by_label("Name (optional)", exact=True)).to_be_visible()
+    app_page.get_by_role("button", name="Taste & settings", exact=True).click()
+    app_page.get_by_role("link", name="Your taste", exact=True).click()
+    expect(app_page.locator("#taste-notes")).to_be_focused()
+    expect(app_page.locator("#workspace")).to_be_visible()
+    app_page.get_by_role("button", name="Sync status", exact=True).click()
+    expect(app_page.get_by_role("heading", name="Recent activity", exact=True)).to_be_visible()
+    app_page.locator("#activity-connections").click()
+    expect(app_page.get_by_role("heading", name="Connections", exact=True)).to_be_visible()
+    expect(app_page.get_by_role("button", name="Connect Tidal")).to_be_visible()
+    assert app_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert not any(method != "GET" for method, _, _ in data["calls"])

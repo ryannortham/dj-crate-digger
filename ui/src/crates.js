@@ -71,22 +71,22 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
         list.append(
           el(
             "p",
-            "No crates here yet. A successful sync saves a regular crate. Make a request below to save a selection of your own.",
+            "No crates here yet. A successful sync saves a regular crate. Choose Make a crate to save a selection of your own.",
             "panel",
           ),
         );
       for (const crate of data.items) {
-        const row = el("div", null, "list-row");
+        const row = el("div", null, "list-row crate-row");
         const title = el("div");
         title.append(
-          button(crate.name || "Untitled crate", () => openCrate(crate.id)),
+          button(crate.name || "Untitled crate", () => openCrate(crate.id), "text-button"),
           el(
             "p",
-            `${crate.kind === "regular" ? "Regular" : "Requested"} · ${dateLabel(crate.created_at)} · ${crate.track_count} tracks`,
+            `${crate.kind === "regular" ? "Regular" : "Requested"} · ${dateLabel(crate.created_at)}`,
             "muted",
           ),
         );
-        row.append(title);
+        row.append(title, el("span", `${crate.track_count} tracks`, "crate-count"));
         list.append(row);
       }
       const previous = button("Previous", () => {
@@ -100,7 +100,8 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
       previous.disabled = !offset;
       next.disabled = offset + 30 >= data.total;
       const paging = el("div", null, "paging");
-      paging.append(previous, el("span", `${data.total} saved crates`), next);
+      paging.append(el("span", `${data.total} saved ${data.total === 1 ? "crate" : "crates"}`));
+      if (data.total > 30) paging.append(previous, next);
       list.append(paging);
     } catch (error) {
       if (root && generation === ticket)
@@ -136,7 +137,7 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
       "muted",
     );
     list = el("section");
-    const panel = el("details", null, "panel");
+    const panel = el("details", null, "panel crate-builder");
     panel.append(el("summary", "Make a crate"));
     const form = el("form", null, "crate-form");
     form.append(
@@ -170,7 +171,7 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
         status.textContent =
           run?.status === "done"
             ? "Crate saved."
-            : "No crate was saved. See Activity above for details.";
+            : "No crate was saved. Open Sync status for details.";
       } catch (error) {
         status.textContent = error.message;
       } finally {
@@ -178,7 +179,9 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
       }
     };
     panel.append(form);
-    root.replaceChildren(filter, intro, list, panel);
+    const toolbar = el("div", null, "crate-toolbar");
+    toolbar.append(filter, panel);
+    root.replaceChildren(intro, toolbar, list);
     refresh();
   }
   function unmount() {
@@ -240,7 +243,7 @@ export function createHistory({ api, el, button, openCrate }) {
           el("p", "No reviews match this period and verdict.", "panel"),
         );
       for (const item of data.items) {
-        const row = el("div", null, "list-row");
+        const row = el("div", null, "list-row history-row");
         const title = el("div");
         title.append(
           el("strong", `${item.artist} — ${item.title}`),
@@ -269,7 +272,8 @@ export function createHistory({ api, el, button, openCrate }) {
       previous.disabled = !offset;
       next.disabled = offset + 50 >= data.total;
       const paging = el("div", null, "paging");
-      paging.append(previous, el("span", `${data.total} review changes`), next);
+      paging.append(el("span", `${data.total} review ${data.total === 1 ? "change" : "changes"}`));
+      if (data.total > 50) paging.append(previous, next);
       content.append(paging);
     } catch (error) {
       if (root && generation === ticket)
@@ -282,7 +286,7 @@ export function createHistory({ api, el, button, openCrate }) {
   function mount(target) {
     unmount();
     root = target;
-    const controls = el("div", null, "form-row");
+    const controls = el("div", null, "form-row history-filters");
     monthControl = el("select");
     monthControl.setAttribute("aria-label", "Review month");
     monthControl.append(el("option", "All months"));
@@ -310,7 +314,17 @@ export function createHistory({ api, el, button, openCrate }) {
       offset = 0;
       refresh();
     };
-    controls.append(monthControl, verdictControl);
+    const monthField = el("label", null, "field");
+    monthField.append(el("span", "Period"), monthControl);
+    const verdictField = el("label", null, "field");
+    verdictField.append(el("span", "Review"), verdictControl);
+    const reset = button("Clear filters", () => {
+      month = verdict = "";
+      offset = 0;
+      monthControl.value = verdictControl.value = "";
+      refresh();
+    }, "text-button");
+    controls.append(monthField, verdictField, reset);
     content = el("section");
     root.replaceChildren(controls, content);
     refresh();

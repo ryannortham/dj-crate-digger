@@ -18,6 +18,10 @@ from crate_digger.plugins import LOCAL, ConfigModel, PluginConfig, SecretRef, se
 __all__ = ["LOCAL", "AppConfig", "LibraryConfig", "SecretRef", "load_config"]
 
 
+class EnrichmentConfig(ConfigModel):
+    lookup_budget: int = Field(default=200, ge=0, le=500)
+
+
 class DatabaseConfig(ConfigModel):
     path: Path = LOCAL / "crate_digger.db"
 
@@ -101,6 +105,7 @@ MOVED_KEYS = {
 
 
 class AppConfig(ConfigModel):
+    enrichment: EnrichmentConfig = Field(default_factory=EnrichmentConfig)
     library: LibraryConfig = Field(default_factory=LibraryConfig)
     # Collections by plugin name, in precedence order; unlisted ones follow with defaults.
     collections: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)

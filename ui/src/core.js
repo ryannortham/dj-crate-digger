@@ -24,11 +24,11 @@ export function queueNotice(notes, ask, spend) {
   );
   if (!problems.length && !spend?.errors && !spend?.unavailable) return "";
   if (ask && problems.some((note) => note.startsWith("intent ignored:"))) {
-    return "Your ask could not be applied. Showing the normal queue. Check connection and setup in Activity.";
+    return "Your ask could not be applied. Showing the normal queue. Check Connections in Settings.";
   }
   return ask
-    ? "Your ask could not be applied to every track. Some results may not reflect it. Try again or check Activity."
-    : "Some recommendations could not be refreshed. You can still review the available tracks. Check connection and setup in Activity.";
+    ? "Your ask could not be applied to every track. Some results may not reflect it. Try again or check Sync status."
+    : "Some recommendations could not be refreshed. You can still review the available tracks. Check Connections in Settings.";
 }
 // A review can be saved before the API reports a training error. Always reconcile it.
 export async function saveReview(api, id, verdict, crateId) {

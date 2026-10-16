@@ -4,6 +4,7 @@ const files = [
   "src/app.js",
   "src/core.js",
   "src/outcomes.js",
+  "src/media.js",
   "src/crates.js",
   "src/people.js",
   "src/tuning.js",

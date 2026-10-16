@@ -31,6 +31,8 @@ class Candidate:
     artists: list[str] = field(default_factory=list)
     version: str = ""
     provenance: dict[str, str] = field(default_factory=dict)
+    artwork_url: str | None = None
+    embed_url: str | None = None
 
 
 class Provider(Plugin):
@@ -62,3 +64,41 @@ class PlaylistTarget:
         """Make the named playlist hold exactly these IDs in order; return the playlist name,
         how many were added and removed, and its size. A dry run changes nothing."""
         raise NotImplementedError
+
+
+class LookupDeferred(Exception):
+    """The optional enrichment request budget is exhausted."""
+
+
+@dataclass
+class LookupBudget:
+    limit: int
+    used: int = 0
+
+    def take(self, count: int = 1) -> None:
+        if self.used + count > self.limit:
+            raise LookupDeferred
+        self.used += count
+
+
+@dataclass(frozen=True)
+class PersonArtwork:
+    external_id: str
+    name: str
+    url: str
+
+
+class ArtworkProvider:
+    """Optional artwork lookup; implementations account for each catalogue request."""
+
+    def search_artwork(self, track: TrackRef, budget: LookupBudget) -> list[Candidate]:
+        raise NotImplementedError
+
+    def person_artwork(self, name: str, budget: LookupBudget) -> PersonArtwork | None:
+        raise NotImplementedError
+
+    def person_artwork_from_tracks(
+        self, name: str, track_ids: list[str], budget: LookupBudget
+    ) -> PersonArtwork | None:
+        """Optionally corroborate a person against already-matched catalogue tracks."""
+        return self.person_artwork(name, budget)
