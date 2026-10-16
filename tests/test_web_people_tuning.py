@@ -32,7 +32,7 @@ def mock_app(page):
             "exploration_share": 0.17,
             "freshness_weight": 1,
             "freshness_half_life_days": 90,
-            "anchor_exploration_share": 0.2,
+            "search_target_exploration_share": 0.2,
             "notes": "Rolling tracks",
         },
         "hold_settings": False,

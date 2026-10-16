@@ -16,10 +16,10 @@ from crate_digger.plugins import Kind as PluginKind
 class FetchConfig(ConfigModel):
     """Limits for `tracklists fetch`, applied to each source."""
 
-    max_anchor_artists: int = 10
-    anchor_cooldown_productive_hours: int = 168
-    anchor_cooldown_empty_hours: int = 336
-    anchor_cooldown_error_hours: int = 24
+    max_search_targets: int = 10
+    search_target_cooldown_productive_hours: int = 168
+    search_target_cooldown_empty_hours: int = 336
+    search_target_cooldown_error_hours: int = 24
     blocked_backoff_hours: int = 24
     # A followed feed is read again only after this long.
     feed_cooldown_hours: int = 24
@@ -67,7 +67,7 @@ class SearchResult:
 class TracklistSource(Plugin):
     """Finds tracklists: DJ sets, charts and playlists.
 
-    Capabilities say how: "people" searches people (anchors) for their tracklists, "feeds"
+    Capabilities say how: "people" searches people (search targets) for their tracklists, "feeds"
     offers feeds the owner can follow and reads their current edition, and "url" loads one
     tracklist from a link.
     """

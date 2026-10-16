@@ -61,7 +61,7 @@ def test_cold_start_uses_preferences_then_the_collection(db: Database) -> None:
     with db.connect() as conn:
         db.people.set_pref(conn, "Favourite DJ", "dj", "favourite")
         db.people.set_pref(conn, "Blocked DJ", "dj", "block")
-        db.people.record_anchor_check(
+        db.people.record_search_target_check(
             conn, db.people.find(conn, "Minor")["id"], "1001tracklists", "empty"
         )
 
@@ -75,7 +75,7 @@ def test_cold_start_uses_preferences_then_the_collection(db: Database) -> None:
 def test_yield_counts_good_new_finds_with_shrinkage(db: Database) -> None:
     seed_yield(db)
 
-    ranked = plan(db, anchor_exploration_share=0.0)
+    ranked = plan(db, search_target_exploration_share=0.0)
 
     by_name = {a["name"]: a for a in ranked}
     assert [a["name"] for a in ranked] == ["Good DJ", "Collection Artist", "Plain DJ"]
@@ -99,7 +99,7 @@ def test_reviews_override_fit_in_yield(db: Database) -> None:
 def test_exploration_slots_go_to_the_least_known(db: Database) -> None:
     seed_yield(db)
 
-    picks = plan(db, limit=2, anchor_exploration_share=0.5)
+    picks = plan(db, limit=2, search_target_exploration_share=0.5)
 
     assert [(a["name"], a["pool"]) for a in picks] == [
         ("Good DJ", "yield"),
@@ -117,7 +117,7 @@ def test_exploration_alternates_collection_artists_and_discovered_djs(db: Databa
         for track in tracks:
             fit(db, track, 0.9)
 
-    picks = plan(db, limit=4, anchor_exploration_share=0.5)
+    picks = plan(db, limit=4, search_target_exploration_share=0.5)
 
     assert [(a["name"], a["pool"]) for a in picks] == [
         ("Second DJ", "yield"),
@@ -133,8 +133,8 @@ def test_a_track_in_both_sources_is_credited_to_each_sources_first_set(db: Datab
     add_set(db, "https://a.test/2", ["DJ Two"], ["New - Tune"])
     fit(db, "New - Tune", 0.9)
 
-    tracklists = {a["name"]: a for a in plan(db, anchor_exploration_share=0.0)}
-    crates = {a["name"]: a for a in plan(db, source="crates", anchor_exploration_share=0.0)}
+    tracklists = {a["name"]: a for a in plan(db, search_target_exploration_share=0.0)}
+    crates = {a["name"]: a for a in plan(db, source="crates", search_target_exploration_share=0.0)}
 
     assert (tracklists["DJ One"]["good_finds"], tracklists["DJ One"]["tracklists"]) == (1, 1)
     assert (tracklists["DJ Two"]["good_finds"], tracklists["DJ Two"]["tracklists"]) == (0, 1)

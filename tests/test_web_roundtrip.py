@@ -94,7 +94,7 @@ def test_tuning_fields_and_trait_round_trip_without_overwriting_custom(library_p
     for label, value, key in (
         ("How much recent plays matter", "2", "freshness_weight"),
         ("How long recent plays matter", "180", "freshness_half_life_days"),
-        ("Try new selectors", "0.35", "anchor_exploration_share"),
+        ("Try new selectors", "0.35", "search_target_exploration_share"),
     ):
         page.get_by_role("combobox", name=label, exact=True).select_option(value)
         page.get_by_role("button", name=f"Save {label.lower()}", exact=True).click()

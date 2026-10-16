@@ -69,7 +69,7 @@ def test_migration_moves_set_source_state_under_its_source(tmp_path) -> None:
     with db.connect() as conn:
         signals = conn.execute("SELECT track_id, source, name, value FROM track_signals")
         assert [tuple(row) for row in signals] == [(1, "1001tracklists", "plays", 2974)]
-        checks = conn.execute("SELECT person_id, source, outcome FROM anchor_checks")
+        checks = conn.execute("SELECT person_id, source, outcome FROM search_target_checks")
         assert [tuple(row) for row in checks] == [(1, "1001tracklists", "empty")]
         dates = conn.execute("SELECT url, recorded_at, kind FROM tracklists ORDER BY url")
         assert [tuple(row) for row in dates] == [

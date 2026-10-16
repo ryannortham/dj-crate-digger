@@ -123,7 +123,7 @@ def test_ambiguous_artist_bridge_stays_separate():
     assert identity.owned == {1: 1}
 
 
-def test_owned_alias_is_not_a_good_find_and_remixer_is_an_anchor(db):
+def test_owned_alias_is_not_a_good_find_and_remixer_is_a_search_target(db):
     add_set(db, "u", ["DJ"], ["Artist feat. Singer - Song (Remixer Remix)"])
     tid = track_id(db, "Artist feat. Singer - Song (Remixer Remix)")
     own(db, "Artist - Song (Remixer Extended Remix)")

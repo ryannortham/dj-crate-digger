@@ -91,7 +91,13 @@ class ApiConfig(ConfigModel):
 
 
 # Shared keys that moved; each plugin declares its own in `moved_keys`.
-MOVED_KEYS = {"library.music_path": "library.root"}
+MOVED_KEYS = {
+    "library.music_path": "library.root",
+    "fetch.max_anchor_artists": "fetch.max_search_targets",
+    "fetch.anchor_cooldown_productive_hours": "fetch.search_target_cooldown_productive_hours",
+    "fetch.anchor_cooldown_empty_hours": "fetch.search_target_cooldown_empty_hours",
+    "fetch.anchor_cooldown_error_hours": "fetch.search_target_cooldown_error_hours",
+}
 
 
 class AppConfig(ConfigModel):

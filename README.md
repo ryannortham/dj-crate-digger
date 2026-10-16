@@ -185,15 +185,31 @@ Settings to know:
 | `producer_adjustments` | less −1, more 0.5, favourite 1 | Score change per producer preference |
 | `dj_adjustments` | less −0.5, more 0.15, favourite 0.25 | Score change when a DJ with that preference played the track |
 | `freshness_weight` / `freshness_half_life_days` | 1.0 / 90 | Boost for recently played tracks, halving every 90 days since the latest set; 0 turns it off |
-| `anchor_good_fit` / `anchor_prior_sets` | 0.75 / 3 | What counts as a good find; how many sets of evidence before a DJ's own yield outweighs the average |
-| `anchor_exploration_share` | 0.2 | Share of search slots reserved for little-known artists and DJs |
-| `anchor_dj_adjustments` | less −0.5, more 0.5, favourite 1 | Added to an anchor's yield by DJ preference |
+| `search_target_good_fit` / `search_target_prior_sets` | 0.75 / 3 | What counts as a good find; how many sets of evidence before a DJ's own yield outweighs the average |
+| `search_target_exploration_share` | 0.2 | Share of search slots reserved for little-known artists and DJs |
+| `search_target_dj_adjustments` | less −0.5, more 0.5, favourite 1 | Added to a search target's yield by DJ preference |
+
+### Upgrading discovery names
+
+Search targets were previously called "anchors". On the next normal database open, schema 13
+renames the saved discovery settings to `search_target_*` and the per-source check table to
+`search_target_checks`. Values, timestamps and history are preserved; selection behaviour is
+unchanged. Stop older server/CLI processes before upgrading: older code uses the old table.
+
+In `config.yaml`, rename `fetch.max_anchor_artists` to `fetch.max_search_targets` and each
+`fetch.anchor_cooldown_*` key to `fetch.search_target_cooldown_*`, keeping its value. Old config
+keys are rejected with their replacement location; aliases are not accepted. Saved taste
+settings (`anchor_good_fit`, `anchor_prior_sets`, `anchor_exploration_share` and
+`anchor_dj_adjustments`) migrate automatically. If both an old and corresponding new saved key
+exist, migration stops and rolls back rather than choosing a value. Inspect the two rows in
+`settings`, retain the intended value under one key, then retry. Keep a consistent SQLite
+backup before manually resolving such a conflict.
 
 ## What `tracklists fetch` reads
 
 A **tracklist** is a DJ set, a chart or a curated playlist. Sources find them in two ways:
 
-- **People.** An anchor is a person searched on a source (1001tracklists finds their DJ sets;
+- **People.** A search target is a person searched on a source (1001tracklists finds their DJ sets;
   a source such as Beatport could find their charts).
 - **Feeds.** A chart or playlist a source publishes again and again, such as a genre's top 100.
   You choose them: `feeds list --available`, then `feeds follow SOURCE FEED`. Each fetch reads
@@ -205,11 +221,11 @@ playlists add the `charts` feature and a line on the evidence card, and every ki
 freshness. `tracklists fetch --dry-run` shows each source's plan in order and its followed feeds.
 
 Every source plans its people on its own: a person's **yield** on a source is the good new finds
-per tracklist that source has credited to them: unowned tracks scoring fit ≥ `anchor_good_fit`
+per tracklist that source has credited to them: unowned tracks scoring fit ≥ `search_target_good_fit`
 (or reviewed up), credited only to that source's tracklist where the track was first seen, so a DJ who
 repeats the same records runs dry. A new source starts at an average of zero and leans on the
 collection order and exploration. Yield is pulled towards that source's average until there are
-`anchor_prior_sets` sets of evidence, and DJ preferences are added on top. Every fifth slot (by
+`search_target_prior_sets` sets of evidence, and DJ preferences are added on top. Every fifth slot (by
 default) is exploration, alternating between collection artists never searched and DJs met in
 fetched sets. Blocked DJs and people that source searched recently are skipped. A challenge page
 blocks only that source, which backs off for `fetch.blocked_backoff_hours`; the others still
@@ -236,8 +252,8 @@ naming where it moved.
 - A collection that cannot be read keeps the tracks it last reported while the others save, and
   `collection sync` fails naming it. Tracks owned before collections were tracked separately
   count until every enabled collection has synced once.
-- `fetch` holds limits every source shares: `max_anchor_artists` (each source stops once this
-  many people yield tracklists), the anchor cooldowns per outcome, `feed_cooldown_hours` and
+- `fetch` holds limits every source shares: `max_search_targets` (each source stops once this
+  many people yield tracklists), the search target cooldowns per outcome, `feed_cooldown_hours` and
   `blocked_backoff_hours`.
 - `sources.<name>` configures each tracklist source, with `enabled`; `tracklists fetch` runs the enabled ones
   in config order. `1001tracklists` takes the extractor's settings (`max_tracklists_per_search`,

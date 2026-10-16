@@ -304,4 +304,26 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (track_id, provider)
     );
     """,
+    # 13: search targets name the people each source searches; retain values and history.
+    """
+    CREATE TEMP TRIGGER search_target_setting_conflict
+    BEFORE UPDATE OF key ON settings
+    WHEN NEW.key IN (
+        'search_target_good_fit', 'search_target_prior_sets',
+        'search_target_exploration_share', 'search_target_dj_adjustments'
+    ) AND EXISTS (SELECT 1 FROM settings WHERE key = NEW.key)
+    BEGIN
+        SELECT RAISE(ABORT, 'Cannot rename discovery settings: both anchor_* and search_target_* keys exist; resolve duplicate settings before retrying');
+    END;
+    UPDATE settings SET key = CASE key
+        WHEN 'anchor_good_fit' THEN 'search_target_good_fit'
+        WHEN 'anchor_prior_sets' THEN 'search_target_prior_sets'
+        WHEN 'anchor_exploration_share' THEN 'search_target_exploration_share'
+        WHEN 'anchor_dj_adjustments' THEN 'search_target_dj_adjustments'
+    END WHERE key IN (
+        'anchor_good_fit', 'anchor_prior_sets', 'anchor_exploration_share', 'anchor_dj_adjustments'
+    );
+    DROP TRIGGER search_target_setting_conflict;
+    ALTER TABLE anchor_checks RENAME TO search_target_checks;
+    """,
 ]

@@ -61,7 +61,7 @@ class Tracklists1001(TracklistSource):
         ),
     )
     moved_keys = {
-        "tracklists_1001": "sources.1001tracklists; max_anchor_artists, the anchor cooldowns "
+        "tracklists_1001": "sources.1001tracklists; max_search_targets, the search target cooldowns "
         "and blocked_backoff_hours moved to fetch",
         "playwright": "sources.1001tracklists.browser",
     }

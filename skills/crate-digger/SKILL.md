@@ -87,6 +87,12 @@ Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a
 
 ## Runs
 
+A **search target** is a person a source searches to find tracklists, independently of their
+producer/DJ roles. Each source keeps its own search checks and cooldowns. Settings use the
+`search_target_*` names, including `search_target_exploration_share`; `settings_list` returns
+the current names. Fetch arguments such as `artists` and result fields such as `person_id`,
+`plan` and `searched` are unchanged.
+
 Long tasks start a run and return it at once: `sync` (collection, then tracklists), `collection_sync` (optional `collection` to sync just one), `tracklists_fetch` (optional `artists`, which searches people only, and `source` to fetch just one source), `tracklists_add` (`url`, or `text` of a DJ set's `Artist - Title` lines with a `title`), `model_train`, `model_eval` (`judge=false` for code-only signals) and `links_match` (optional `provider`; links the top of the queue to each provider without touching playlists). Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Only one run goes at a time: a busy error means another is running, so report it rather than retrying in a loop. `tracklists_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
 
 Repeated crate requests reuse exact-input assessment answers; creating a crate never adds its request to taste. The result includes `spend` for new requests and tokens, with a configured cost estimate.

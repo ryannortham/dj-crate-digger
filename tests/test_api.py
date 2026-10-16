@@ -75,6 +75,23 @@ def test_runs_start_report_and_reject_unknown_kinds(client: TestClient) -> None:
     assert client.get("/api/runs/999", headers=AUTH).status_code == 404
 
 
+def test_search_target_settings_are_shared_by_api_and_mcp(client: TestClient) -> None:
+    changed = client.patch(
+        "/api/settings", headers=AUTH, json={"search_target_exploration_share": 0.37}
+    )
+    assert changed.status_code == 200
+    settings = mcp(client, "tools/call", {"name": "settings_list", "arguments": {}}).json()
+    values = settings["result"]["structuredContent"]
+    assert values["search_target_exploration_share"] == 0.37
+    assert not any(key.startswith("anchor_") for key in values)
+    assert (
+        client.patch(
+            "/api/settings", headers=AUTH, json={"anchor_exploration_share": 0.4}
+        ).status_code
+        == 422
+    )
+
+
 def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
     init = mcp(
         client,

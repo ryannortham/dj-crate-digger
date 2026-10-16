@@ -14,9 +14,9 @@ from crate_digger.text.timeutil import parse
 
 def _cooldown_hours(config: FetchConfig, outcome: str | None) -> int:
     return {
-        "productive": config.anchor_cooldown_productive_hours,
-        "empty": config.anchor_cooldown_empty_hours,
-    }.get(outcome or "", config.anchor_cooldown_error_hours)
+        "productive": config.search_target_cooldown_productive_hours,
+        "empty": config.search_target_cooldown_empty_hours,
+    }.get(outcome or "", config.search_target_cooldown_error_hours)
 
 
 def good_new_finds(
@@ -49,7 +49,7 @@ def good_new_finds(
             continue
         verdict = corpus.review_labels.get(track_id)
         if verdict == "up" or (
-            verdict is None and (fits.get(track_id) or 0) >= settings.anchor_good_fit
+            verdict is None and (fits.get(track_id) or 0) >= settings.search_target_good_fit
         ):
             good[min(lists)] += 1
     return good
@@ -66,7 +66,7 @@ def plan_searches(
     """Rank the people for one source to search by the good new finds their sets have yielded.
 
     Yield, set counts and the average use only that source's sets, and cooldowns only its own
-    anchor checks, so each source plans independently.
+    search target checks, so each source plans independently.
 
     yield = (good new finds + prior × average per set) / (sets + prior), so thin evidence is
     pulled towards the average. DJ preferences add a visible adjustment; blocked DJs and
@@ -102,13 +102,14 @@ def plan_searches(
             sets_by_dj[person_id].append(set_id)
     total_sets = len(source_sets)
     average = sum(good_by_set.values()) / total_sets if total_sets else 0.0
-    prior = settings.anchor_prior_sets
+    prior = settings.search_target_prior_sets
     prefs = dict(conn.execute("SELECT person_id, preference FROM person_prefs WHERE role = 'dj'"))
     people = dict(conn.execute("SELECT id, name FROM people").fetchall())
     checks = {
         row["person_id"]: row
         for row in conn.execute(
-            "SELECT person_id, checked_at, outcome FROM anchor_checks WHERE source = ?", (source,)
+            "SELECT person_id, checked_at, outcome FROM search_target_checks WHERE source = ?",
+            (source,),
         )
     }
 
@@ -129,7 +130,7 @@ def plan_searches(
         sets = len(sets_by_dj.get(person_id, []))
         good = sum(good_by_set.get(s, 0) for s in sets_by_dj.get(person_id, []))
         found_yield = (good + prior * average) / (sets + prior)
-        adjustment = settings.anchor_dj_adjustments.get(preference or "", 0.0)
+        adjustment = settings.search_target_dj_adjustments.get(preference or "", 0.0)
         candidates.append(
             {
                 "person_id": person_id,
@@ -157,32 +158,32 @@ def plan_searches(
             key=lambda a: (-a["score"], a["tracklists"], a["name"]),
         ),
     ]
-    share = settings.anchor_exploration_share
+    share = settings.search_target_exploration_share
     chosen: list[dict] = []
     used: set[int] = set()
     explored = 0
     for index in range(min(limit, len(candidates))):
-        anchor = None
+        search_target = None
         if math.floor((index + 1) * share) > math.floor(index * share):
             for offset in range(len(explore_pools)):
                 pool = explore_pools[(explored + offset) % len(explore_pools)]
-                anchor = next((a for a in pool if a["person_id"] not in used), None)
-                if anchor:
+                search_target = next((a for a in pool if a["person_id"] not in used), None)
+                if search_target:
                     explored += 1
-                    chosen.append(anchor | {"pool": "explore"})
+                    chosen.append(search_target | {"pool": "explore"})
                     break
-        if anchor is None:
-            anchor = next(a for a in ranked if a["person_id"] not in used)
-            chosen.append(anchor | {"pool": "yield"})
-        used.add(anchor["person_id"])
-    for anchor in chosen:
-        anchor["reason"] = (
+        if search_target is None:
+            search_target = next(a for a in ranked if a["person_id"] not in used)
+            chosen.append(search_target | {"pool": "yield"})
+        used.add(search_target["person_id"])
+    for search_target in chosen:
+        search_target["reason"] = (
             "Explore a person with little evidence."
-            if anchor["pool"] == "explore"
+            if search_target["pool"] == "explore"
             else "Chosen by past good finds, with thin evidence pulled towards the source average."
         )
-        if anchor["preference"]:
-            anchor["reason"] += f" DJ preference: {anchor['preference']}."
-        if anchor["collection"]:
-            anchor["reason"] += " Their music is in your collection."
+        if search_target["preference"]:
+            search_target["reason"] += f" DJ preference: {search_target['preference']}."
+        if search_target["collection"]:
+            search_target["reason"] += " Their music is in your collection."
     return chosen

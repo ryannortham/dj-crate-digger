@@ -206,7 +206,7 @@ def test_challenge_page_ends_search_as_blocked_without_waiting(monkeypatch) -> N
     monkeypatch.setattr("builtins.input", no_input)
     config = Tracklists1001Config(save_debug_artifacts=False, delay_between_artists_seconds=0)
 
-    result = OneThousandOneTracklistsExtractor(config, ["Anchor"]).search()
+    result = OneThousandOneTracklistsExtractor(config, ["Search target"]).search()
 
     assert result.stats.blocked
     assert [check["outcome"] for check in result.stats.artist_checks] == ["blocked"]

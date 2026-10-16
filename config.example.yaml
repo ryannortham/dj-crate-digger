@@ -27,7 +27,7 @@ database:
 
 # Limits every tracklist source shares.
 fetch:
-  max_anchor_artists: 10      # each source stops once this many people yield tracklists
+  max_search_targets: 10      # each source stops once this many people yield tracklists
   feed_cooldown_hours: 24     # a followed feed is read again after this long
   blocked_backoff_hours: 24   # a challenge page pauses only that source
 

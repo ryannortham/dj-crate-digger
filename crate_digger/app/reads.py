@@ -50,7 +50,7 @@ class LibraryReads:
                                 conn,
                                 services.config.fetch,
                                 settings,
-                                services.config.fetch.max_anchor_artists * 3,
+                                services.config.fetch.max_search_targets * 3,
                                 source.name,
                             )
                         )

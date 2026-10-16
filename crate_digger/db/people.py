@@ -69,7 +69,7 @@ class PeopleRepository:
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def record_anchor_check(
+    def record_search_target_check(
         self,
         conn: sqlite3.Connection,
         person_id: int,
@@ -80,15 +80,16 @@ class PeopleRepository:
         """Record that a source searched this person; each source has its own cooldown."""
         conn.execute(
             """
-            INSERT INTO anchor_checks (person_id, source, checked_at, outcome) VALUES (?, ?, ?, ?)
+            INSERT INTO search_target_checks (person_id, source, checked_at, outcome) VALUES (?, ?, ?, ?)
             ON CONFLICT (person_id, source)
             DO UPDATE SET checked_at = excluded.checked_at, outcome = excluded.outcome
             """,
             (person_id, source, checked_at or now(), outcome),
         )
 
-    def anchor_checks(self, conn: sqlite3.Connection, source: str) -> dict[int, sqlite3.Row]:
+    def search_target_checks(self, conn: sqlite3.Connection, source: str) -> dict[int, sqlite3.Row]:
         rows = conn.execute(
-            "SELECT person_id, checked_at, outcome FROM anchor_checks WHERE source = ?", (source,)
+            "SELECT person_id, checked_at, outcome FROM search_target_checks WHERE source = ?",
+            (source,),
         )
         return {row["person_id"]: row for row in rows}

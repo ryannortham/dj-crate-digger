@@ -117,7 +117,7 @@ def test_fetch_stores_whole_sets_with_owned_tracks_flagged(db: Database) -> None
             "ORDER BY st.position"
         ).fetchall()
         person = db.people.find(conn, "Owned")
-        checks = db.people.anchor_checks(conn, "1001tracklists")
+        checks = db.people.search_target_checks(conn, "1001tracklists")
     assert [tuple(row) for row in rows] == [("Owned", 1, None), ("New", 0, "12:00")]
     assert checks[person["id"]]["outcome"] == "productive"
 

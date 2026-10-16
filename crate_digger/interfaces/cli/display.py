@@ -168,7 +168,7 @@ def _fetch_result(data: dict) -> str:
     )
     if data.get("reason"):
         summary += f" Stopped: {data['reason']}"
-    headers = ["anchor", "outcome", "loaded", "known", "old", "undated"]
+    headers = ["search target", "outcome", "loaded", "known", "old", "undated"]
     blocks = [table(headers, rows)] if rows else []
     if feeds:
         blocks.append(table(["feed", "outcome", "tracks"], feeds))

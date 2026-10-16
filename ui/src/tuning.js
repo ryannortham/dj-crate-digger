@@ -55,7 +55,7 @@ export const settingFields = [
     step: 1,
   },
   {
-    key: "anchor_exploration_share",
+    key: "search_target_exploration_share",
     label: "Try new selectors",
     help: "How often a search tries selectors with little evidence so far.",
     values: [

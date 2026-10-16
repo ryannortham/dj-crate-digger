@@ -131,7 +131,7 @@ test("custom fractional settings accept full stored precision and presets disabl
   for (const key of [
     "exploration_share",
     "freshness_weight",
-    "anchor_exploration_share",
+    "search_target_exploration_share",
   ]) {
     const field = settingFields.find((field) => field.key === key);
     assert.equal(field.step, "any");

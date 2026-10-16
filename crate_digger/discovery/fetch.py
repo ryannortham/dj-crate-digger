@@ -59,7 +59,7 @@ def fetch_source(
     Requested artists search people only. Every track of each new tracklist is stored.
     """
     backoff_key = f"backoff:{source.name}"
-    stop_after = config.max_anchor_artists
+    stop_after = config.max_search_targets
     searches_people = "people" in source.capabilities
     reads_feeds = "feeds" in source.capabilities and not artists
     now = datetime.now(UTC)
@@ -128,7 +128,7 @@ def fetch_source(
             for check in result.checks:
                 person_id = db.people.get_or_create(conn, str(check["artist"]))
                 if person_id is not None:
-                    db.people.record_anchor_check(
+                    db.people.record_search_target_check(
                         conn, person_id, source.name, str(check["outcome"])
                     )
             if blocked:

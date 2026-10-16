@@ -11,6 +11,17 @@ from crate_digger.interfaces.cli.commands import app
 runner = CliRunner()
 
 
+def test_search_target_settings_use_current_names_without_aliases() -> None:
+    changed = runner.invoke(
+        app, ["settings", "set", "search_target_exploration_share", "0.37", "--json"]
+    )
+    assert changed.exit_code == 0, changed.output
+    listed = runner.invoke(app, ["settings", "list", "--json"])
+    assert json.loads(listed.stdout)["search_target_exploration_share"] == 0.37
+    rejected = runner.invoke(app, ["settings", "set", "anchor_exploration_share", "0.4", "--json"])
+    assert rejected.exit_code == 1 and "unknown setting" in rejected.stderr
+
+
 def leaf_commands(command, path: tuple[str, ...] = ()) -> list:
     if hasattr(command, "commands"):
         return [

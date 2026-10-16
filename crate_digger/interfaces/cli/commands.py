@@ -179,7 +179,7 @@ def sync(
     **Writes** owned tracks, new tracklists with every track, and a run record. A successful,
     non-empty sync also saves a regular crate. Refreshes taste examples and learned weights.
 
-    **Prints** collection counts and each anchor and feed with the tracklists stored; progress lines
+    **Prints** collection counts and each search target and feed with the tracklists stored; progress lines
     go to stderr. Includes the saved crate link when present. Exit code 2 when a source blocks
     the search.
 
@@ -237,7 +237,7 @@ def tracklists_fetch(
     A source that searches people plans on its own: people ordered by the good new tracks that
     source's tracklists have yielded, pulled towards its average until there are a few lists of
     evidence, with a share of slots for little-known people. It stops once
-    `fetch.max_anchor_artists` people have yielded tracklists. A source with feeds then reads
+    `fetch.max_search_targets` people have yielded tracklists. A source with feeds then reads
     the current edition of each feed you follow (`feeds list`) that it has not read for
     `fetch.feed_cooldown_hours`. A challenge page ends that source's fetch as blocked and pauses
     it for `fetch.blocked_backoff_hours`; the other sources still run.
@@ -245,9 +245,9 @@ def tracklists_fetch(
     **Reads** each source's search, feed and tracklist pages.
 
     **Writes** tracklists and their tracks with each source's signals (such as global play
-    counts), per-source anchor cooldowns, feed checks, and a run record.
+    counts), per-source search target cooldowns, feed checks, and a run record.
 
-    **Prints** each source's anchors and feeds with their outcome and the tracklists stored;
+    **Prints** each source's search targets and feeds with their outcome and the tracklists stored;
     with `--dry-run`, each source's plan and the feeds due. Exit code 2 when any source is
     blocked.
 
