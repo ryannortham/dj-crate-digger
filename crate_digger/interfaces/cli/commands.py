@@ -153,10 +153,11 @@ def sync(
 ) -> None:
     """Collection sync, then tracklists fetch, recorded as one run.
 
-    **Reads** every enabled collection, then every enabled tracklist source.
+    **Reads** every enabled collection, then every enabled tracklist source. After a successful
+    fetch, applies current review examples and asks the judge for uncached assessments.
 
     **Writes** owned tracks, new tracklists with every track, and a run record. A successful,
-    non-empty sync also saves a regular crate.
+    non-empty sync also saves a regular crate. Refreshes taste examples and learned weights.
 
     **Prints** collection counts and each anchor and feed with the tracklists stored; progress lines
     go to stderr. Includes the saved crate link when present. Exit code 2 when a source blocks
@@ -308,7 +309,8 @@ def crates_create(
 ) -> None:
     """Save a requested crate from stored candidates, in ranked order.
 
-    **Reads** stored tracklists, taste and candidates; an intent also asks the judge.
+    **Reads** stored tracklists, taste and candidates; asks the judge only for uncached fit,
+    traits and any intent. Identical inputs reuse previous answers.
     **Writes** a crate and run record; no crate is saved on failure or when nothing matches.
     **Prints** the saved crate and its token-free review link. Requests are never taste.
     """
@@ -496,7 +498,8 @@ def queue_list(
 def tracks_show(track_id: int, as_json: JsonOption = False) -> None:
     """Score breakdown and facts for one track.
 
-    **Reads** the database (and the judge for an uncached fit). **Writes** cached judgements.
+    **Reads** the database and cached judgements only, with no API calls. **Writes** nothing.
+    Uncached assessment features remain unknown until the queue or an assessment run fills them.
 
     **Prints** every contribution, which sum to the score, and the facts behind them.
     """
@@ -510,7 +513,9 @@ def tracks_review(
     crate_id: Annotated[int | None, typer.Option(help="Crate this review came from.")] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Review a track; the model retrains afterwards.
+    """Review a track; learned weights retrain from cached answers, without API calls.
+
+    Sync or `model train` applies the latest review examples to future assessments.
 
     **Reads** the track and optional crate. **Writes** review history, the current verdict
     and a new model version.
@@ -721,11 +726,12 @@ def integrations_login(
 def model_train(as_json: JsonOption = False) -> None:
     """Retrain learned weights from your reviews.
 
-    Reviews retrain automatically; run this after changing traits or judge settings.
+    Reviews retrain automatically using cached answers. This explicit run also applies the latest
+    likes and dislikes to the taste card. Sync does the same after a successful fetch.
 
     **Reads** reviews (and the judge for reviewed tracks without a cached fit).
 
-    **Writes** a new model version, and a run record.
+    **Writes** the review-example snapshot, cached answers, a new model version and a run record.
 
     **Prints** the weights, review counts and any suggested trait weights.
     """

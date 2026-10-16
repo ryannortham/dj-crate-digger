@@ -252,7 +252,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
 
     @server.tool(annotations=WRITE)
     def model_train() -> dict[str, Any]:
-        """Start a run retraining learned weights from reviews."""
+        """Apply latest review examples and retrain; uncached assessments can spend API calls.
+        Ordinary review writes retrain from the cache only."""
         return runner.submit("model-train", {})
 
     @server.tool(annotations=WRITE)

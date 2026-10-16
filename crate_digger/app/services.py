@@ -194,11 +194,11 @@ class Services:
     def queue_list(
         self, limit: int | None = None, intent: str | None = None, progress: Progress | None = None
     ) -> dict:
-        judge = self.judge(persist=not intent, progress=progress)
+        judge = self.judge(progress=progress)
         return self.ranker(judge).queue(limit, intent)
 
     def tracks_show(self, track_id: int) -> dict:
-        return self.ranker(self.judge()).breakdown(track_id)
+        return self.ranker(self.judge(offline=True)).breakdown(track_id)
 
     def crates_create(
         self,
@@ -309,7 +309,7 @@ class Services:
                 self.db.reviews.clear(conn, track_id, queue_slot=slot, crate_id=crate_id)
             else:
                 self.db.reviews.set(conn, track_id, verdict, queue_slot=slot, crate_id=crate_id)
-        model = self.ranker(self.judge()).train()
+        model = self.ranker(self.judge(offline=True)).train()
         return {
             "track_id": track_id,
             "artist": track["artist"],
@@ -398,6 +398,7 @@ class Services:
                 "No crate saved because some tracklist searches or feeds failed."
             )
         elif fetched["status"] == "done":
+            result["model"] = self.model_train(progress=progress)
             queue = self.queue_list(progress=progress)
             if queue["items"]:
                 result["crate"] = crates.save(self, "regular", None, {}, queue["items"])
@@ -438,6 +439,8 @@ class Services:
         return manual.add(self.db, url=url, text=text, title=title, source=source)
 
     def model_train(self, progress: Progress | None = None) -> dict:
+        with self.db.connect() as conn:
+            self.db.reviews.refresh_taste(conn)
         judge = self.judge(progress=progress)
         model = self.ranker(judge).train()
         return model | {"spend": judge.spend()}

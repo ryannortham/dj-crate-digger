@@ -38,7 +38,7 @@ def taste_card(
     def reviewed(verdict: str) -> list[str]:
         rows = conn.execute(
             """
-            SELECT t.artist, t.title FROM reviews r JOIN tracks t ON t.id = r.track_id
+            SELECT t.artist, t.title FROM taste_reviews r JOIN tracks t ON t.id = r.track_id
             WHERE r.verdict = ? AND r.track_id != COALESCE(?, -1)
             ORDER BY r.reviewed_at DESC, r.track_id DESC LIMIT ?
             """,

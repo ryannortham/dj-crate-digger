@@ -109,7 +109,7 @@ test("checked-in assets match sources", async () => {
 
 test("successful ask informational notes do not show a failure", () => {
   assert.equal(
-    queueNotice(["intent scored 30 tracks; nothing saved"], true),
+    queueNotice(["intent scored 30 tracks; no crate saved"], true),
     "",
   );
 });

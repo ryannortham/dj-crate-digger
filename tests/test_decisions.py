@@ -56,6 +56,7 @@ def test_taste_card_leaves_out_the_judged_track(db: Database) -> None:
     seed(db)
     review(db, "Liked - Tune", "up")
     with db.connect() as conn:
+        db.reviews.refresh_taste(conn)
         corpus = Corpus(conn, db.settings.taste(conn))
         included = taste_card(conn, corpus)
         excluded = taste_card(conn, corpus, track_id(db, "Liked - Tune"))

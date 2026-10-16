@@ -134,6 +134,9 @@ class Ranker:
             self.model = Model.load(conn, db, self.priors)
             self.traits: list[Trait] = db.traits.all(conn)
             self._base_taste = taste_card(conn, self.corpus)
+            self._taste_review_ids = {
+                row[0] for row in conn.execute("SELECT track_id FROM taste_reviews")
+            }
         self.learned = (*self.corpus.feature_names, "fit")
         enabled = self.settings.judge_enabled
         if enabled is None:
@@ -141,7 +144,7 @@ class Ranker:
         self.judge = judge if enabled else None
 
     def taste(self, exclude_track_id: int | None) -> str:
-        if exclude_track_id is None or exclude_track_id not in self.corpus.reviews:
+        if exclude_track_id is None or exclude_track_id not in self._taste_review_ids:
             return self._base_taste
         with self.db.connect() as conn:
             return taste_card(conn, self.corpus, exclude_track_id)
@@ -233,7 +236,8 @@ class Ranker:
                 intent_judge = Judge(
                     self.db,
                     self.judge.backend,
-                    persist=False,
+                    offline=self.judge.offline,
+                    persist=self.judge.persist,
                     workers=self.judge.workers,
                     progress=self.judge.progress,
                 )
@@ -251,11 +255,11 @@ class Ranker:
                     answered += answers.get("intent") is not None
                 intent_spend = intent_judge.spend()
                 if answered == len(requests):
-                    notes.append(f"intent scored {answered} tracks; nothing saved")
+                    notes.append(f"intent scored {answered} tracks; no crate saved")
                 else:
                     notes.append(
                         f"intent scored {answered} of {len(requests)} tracks; "
-                        f"{len(requests) - answered} received no intent answer; nothing saved"
+                        f"{len(requests) - answered} received no intent answer; no crate saved"
                     )
             rescored = [self.score(item.track_id, judged[item.track_id]) for item in eligible]
             excluded += [item for item in rescored if item.excluded]
@@ -340,7 +344,6 @@ class Ranker:
     def train(self) -> dict:
         """Refit learned weights from reviews and store a new model version."""
         labelled = self.labelled()
-        judged = self.judgements([track_id for track_id, _, _ in labelled])
         counts = {
             verdict: sum(1 for t, _, _ in labelled if self.corpus.reviews[t] == verdict)
             for verdict in ("up", "down", "dismiss")
@@ -354,6 +357,7 @@ class Ranker:
         positives = sum(1 for _, label, _ in labelled if label == 1)
         negatives = len(labelled) - positives
         if positives >= MIN_EACH_CLASS and negatives >= MIN_EACH_CLASS:
+            judged = self.judgements([track_id for track_id, _, _ in labelled])
             rows = [
                 learned_vector(
                     self.corpus.features(t) | {"fit": judged[t].get("fit")},

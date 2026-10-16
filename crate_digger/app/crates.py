@@ -72,7 +72,7 @@ def create(
     ]
     if not any((intent, selector, event, genre)):
         raise ValueError("Give an intent, selector, event or genre to create a requested crate")
-    judge = services.judge(persist=False, progress=progress)
+    judge = services.judge(progress=progress)
     ranker = services.ranker(judge)
     size = limit if limit is not None else ranker.settings.queue_size
     if not 1 <= size <= 500:
@@ -106,6 +106,7 @@ def create(
             "No matching unowned, unreviewed tracks in stored tracklists; fetch or add tracklists first"
         )
     judged = ranker.judgements(candidates)
+    intent_spend = None
     if intent:
         if judge.unavailable:
             raise ValueError(f"Intent could not be applied: {judge.unavailable}")
@@ -113,13 +114,14 @@ def create(
             services.db,
             judge.backend,
             offline=judge.offline,
-            persist=False,
+            persist=judge.persist,
             workers=judge.workers,
             progress=progress,
         )
         question = intent_question(intent)
         requests = [(t, evidence_card(corpus, t), [question]) for t in candidates]
         answers = intent_judge.ask_many(requests)
+        intent_spend = intent_judge.spend()
         if any(answer.get("intent") is None for answer in answers) or intent_judge.errors:
             reason = intent_judge.unavailable or next(
                 iter(intent_judge.errors), "missing or refused answers"
@@ -142,7 +144,15 @@ def create(
         "genre": genre,
         "limit": size,
     }
-    return save(services, "requested", name, request, items)
+    result = save(services, "requested", name, request, items)
+    spend = judge.spend()
+    if intent_spend:
+        for key in ("requests", "input_tokens", "errors"):
+            spend[key] += intent_spend[key]
+        spend["usd"] = round(spend["usd"] + intent_spend["usd"], 4)
+        spend["first_error"] = spend["first_error"] or intent_spend["first_error"]
+        spend["unavailable"] = spend["unavailable"] or intent_spend["unavailable"]
+    return result | {"spend": spend}
 
 
 def history(

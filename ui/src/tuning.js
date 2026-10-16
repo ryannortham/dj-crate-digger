@@ -358,6 +358,13 @@ export function createTuning({ api, el, button, notify }) {
         "muted",
       ),
     );
+    root.append(
+      el(
+        "p",
+        "Reviews teach your preferences immediately without paid calls. Sync also uses your latest likes and dislikes to reassess recommendations; that can use paid calls.",
+        "muted",
+      ),
+    );
     for (const spec of settingFields) root.append(settingForm(spec));
     const available = status.judge?.enabled && status.judge?.ready;
     root.append(
@@ -365,7 +372,7 @@ export function createTuning({ api, el, button, notify }) {
       el(
         "p",
         available
-          ? "Notes and traits help assess each track against your taste."
+          ? "Notes and traits help assess each track against your taste. Changing notes or questions can require paid calls when recommendations next load."
           : "Notes and traits have no effect until music assessment is available and enabled. You can still save them for later.",
         "muted",
       ),

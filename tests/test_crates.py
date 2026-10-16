@@ -139,9 +139,9 @@ def test_history_preserves_set_clear_slot_and_current_training_view(services):
 def test_migration_backfills_without_changing_current_reviews(tmp_path):
     db = Database(tmp_path / "old.db")
     with db.connect() as conn:
-        for script in MIGRATIONS[:-1]:
+        for script in MIGRATIONS[:7]:
             conn.executescript(script)
-        conn.execute(f"PRAGMA user_version = {len(MIGRATIONS) - 1}")
+        conn.execute("PRAGMA user_version = 7")
         tid = db.tracks.upsert(conn, "Artist", "Title")
         conn.execute("INSERT INTO reviews VALUES (?, 'up', 'exploration', '2025-04-01')", (tid,))
         before = tuple(conn.execute("SELECT * FROM reviews").fetchone())

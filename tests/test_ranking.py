@@ -145,7 +145,7 @@ def test_intent_rescoring_saves_nothing(db: Database) -> None:
 
     result = ranker.queue(intent="sunset set, deeper")
 
-    assert any("nothing saved" in note for note in result["notes"])
+    assert any("no crate saved" in note for note in result["notes"])
     assert all(item["contributions"].get("intent") == 2.0 for item in result["items"])
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM judgements").fetchone()[0] == 0
@@ -279,7 +279,7 @@ def test_intent_failures_are_reported_without_claiming_success(db: Database, mon
     result = Ranker(db, base).queue(intent="sunset")
 
     assert result["notes"] == [
-        "intent scored 0 of 1 tracks; 1 received no intent answer; nothing saved"
+        "intent scored 0 of 1 tracks; 1 received no intent answer; no crate saved"
     ]
     assert "intent" not in result["items"][0]["contributions"]
     assert result["spend"]["errors"] == (0 if failure == "refusal" else 1)
@@ -297,4 +297,4 @@ def test_intent_spend_includes_both_base_and_intent_requests(db: Database) -> No
     result = Ranker(db, judge(db, api, persist=False)).queue(intent="sunset")
     assert len(api.requests) == result["spend"]["requests"] == 2
     assert result["spend"]["input_tokens"] == 200
-    assert result["notes"] == ["intent scored 1 tracks; nothing saved"]
+    assert result["notes"] == ["intent scored 1 tracks; no crate saved"]

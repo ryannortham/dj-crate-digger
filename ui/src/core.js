@@ -20,7 +20,7 @@ export function dateLabel(value) {
 }
 export function queueNotice(notes, ask, spend) {
   const problems = (notes || []).filter(
-    (note) => !/^intent scored \d+ tracks; nothing saved$/.test(note),
+    (note) => !/^intent scored \d+ tracks; no crate saved$/.test(note),
   );
   if (!problems.length && !spend?.errors && !spend?.unavailable) return "";
   if (ask && problems.some((note) => note.startsWith("intent ignored:"))) {

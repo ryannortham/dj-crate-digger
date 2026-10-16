@@ -8,6 +8,14 @@ VERDICTS = ("up", "down", "dismiss")
 
 
 class ReviewRepository:
+    def refresh_taste(self, conn: sqlite3.Connection) -> None:
+        """Apply current likes/dislikes to assessment only at an explicit refresh."""
+        conn.execute("DELETE FROM taste_reviews")
+        conn.execute(
+            "INSERT INTO taste_reviews (track_id, verdict, reviewed_at) "
+            "SELECT track_id, verdict, reviewed_at FROM reviews WHERE verdict IN ('up', 'down')"
+        )
+
     def set(
         self,
         conn: sqlite3.Connection,

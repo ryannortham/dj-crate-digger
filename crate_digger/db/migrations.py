@@ -248,4 +248,14 @@ MIGRATIONS: list[str] = [
     INSERT INTO review_history (track_id, verdict, reviewed_at, queue_slot)
     SELECT track_id, verdict, reviewed_at, queue_slot FROM reviews ORDER BY reviewed_at, track_id;
     """,
+    # 9: keep review examples stable between deliberate taste reassessments
+    """
+    CREATE TABLE taste_reviews (
+        track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+        verdict TEXT NOT NULL CHECK (verdict IN ('up', 'down')),
+        reviewed_at TEXT NOT NULL
+    );
+    INSERT INTO taste_reviews (track_id, verdict, reviewed_at)
+    SELECT track_id, verdict, reviewed_at FROM reviews WHERE verdict IN ('up', 'down');
+    """,
 ]

@@ -91,7 +91,23 @@ A track's score is the sum of contributions:
 - **freshness**: a boost that halves every `freshness_half_life_days` since the latest set that
   played the track
 
-Reviews train the weights (thumbs down full weight, dismiss reduced). Settings to know:
+Reviews train the weights immediately (thumbs down full weight, dismiss reduced), using cached
+answers only. Track details, review writes and undo never call the judge. A missing assessment
+stays unknown; these reads do not buy an answer just to display the track.
+
+Review examples in the taste card stay stable during listening. A successful `sync`, or explicit
+`model train`, applies the latest likes and dislikes and refreshes learned weights; the next
+ranking assesses every eligible candidate against that updated taste. Blocked, failed and partial
+fetches do not apply new review examples. Migration preserves existing examples and cached answers.
+Notes, question text, collection/evidence changes and model changes can still invalidate relevant
+cached answers. New uncached queue candidates and new asks can therefore spend API calls.
+
+Requested crates persist fit, trait and intent answers by exact input. Repeating the same request
+reuses them; changing the request or evidence asks only the affected questions again. A request is
+never added to taste. Crate-creation results include request/token usage and the configured cost
+estimate. This is caching, not a spending cap.
+
+Settings to know:
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -220,7 +236,8 @@ the queue does not save a crate. Requested crates combine an optional mood with 
 genre filters and a partial event or tracklist-title match. Filters use stored tracklists and
 work together; they do not fetch new sets. Requests exclude owned, reviewed and blocked tracks,
 rank without exploration picks, and save at most 500 tracks (the queue size by default). An
-intent needs a working judge; failed or empty requests save nothing.
+intent needs a working judge; failed or empty requests save no crate. Successful answers are
+cached even when a later step fails, so retrying does not repeat completed assessments.
 
 Looking back keeps every verdict change, including clears, and compares the last matching
 review per track with its current verdict. Existing reviews become one historical event on

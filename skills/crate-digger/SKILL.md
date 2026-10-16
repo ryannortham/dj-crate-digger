@@ -38,7 +38,7 @@ printed by `crate-digger serve` once; keep that token out of the shared crate UR
 
 ## Reading stored evidence
 
-- `tracks_show` includes `appearances`: every stored tracklist, with its kind, curators, event, date, URL and `counted` flag. Count only counted sets when explaining the `sets` total. Queue facts include `last_seen` from counted tracklists.
+- `tracks_show` reads cached assessments only, never spending API calls. Uncached assessment features stay unknown. It includes `appearances`: every stored tracklist, with its kind, curators, event, date, URL and `counted` flag. Count only counted sets when explaining the `sets` total. Queue facts include `last_seen` from counted tracklists.
 - `tracks_reviewed` pages through current reviews newest first; optionally filter `verdict` by `up`, `down` or `dismiss`.
 - `tracks_history` reads every verdict and clear; filter by `track_id`, `month` (`YYYY-MM`) or
   `verdict`, including `clear`. Results include the crate origin and current verdict, plus a
@@ -48,7 +48,7 @@ printed by `crate-digger serve` once; keep that token out of the shared crate UR
 
 ## Recording reviews
 
-Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a verdict (`clear` undoes one). Include `crate_id` when reviewing a saved crate. Each call appends history, so reconcile an uncertain response with `tracks_history` before retrying. Map "love it" or "add it" to `up`, "not for me" or "avoid stuff like this" to `down`, and "skip" or "not now" to `dismiss`. A review retrains the model; report the new popularity direction only if asked.
+Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a verdict (`clear` undoes one). Include `crate_id` when reviewing a saved crate. Each call appends history, so reconcile an uncertain response with `tracks_history` before retrying. Map "love it" or "add it" to `up`, "not for me" or "avoid stuff like this" to `down`, and "skip" or "not now" to `dismiss`. A review retrains local weights from cached answers without paid calls; report the new popularity direction only if asked. Review examples stay stable until a successful `sync` or explicit `model_train` applies them. Those operations can require new assessments; do not invoke them after every review.
 
 ## Changing taste
 
@@ -62,6 +62,8 @@ Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a
 ## Runs
 
 Long tasks start a run and return it at once: `sync` (collection, then tracklists), `collection_sync` (optional `collection` to sync just one), `tracklists_fetch` (optional `artists`, which searches people only, and `source` to fetch just one source), `tracklists_add` (`url`, or `text` of a DJ set's `Artist - Title` lines with a `title`), `model_train`, `model_eval` (`judge=false` for code-only signals) and `links_match` (optional `provider`; links the top of the queue to each provider without touching playlists). Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Only one run goes at a time: a busy error means another is running, so report it rather than retrying in a loop. `tracklists_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
+
+Repeated crate requests reuse exact-input assessment answers; creating a crate never adds its request to taste. The result includes `spend` for new requests and tokens, with a configured cost estimate.
 
 If a run fails or `status` lists next steps, `integrations_list` shows each collection and the judge backend with any setup it still needs; pass those hints to the owner rather than guessing. A failed `collection_sync` names the collection it could not read; the others were still saved.
 

@@ -30,8 +30,10 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 3. `Ranker` (`ranking/scorer.py`) builds a `Corpus` of facts, asks the `Judge` for fit and trait
    answers (cached by exact input; the active `JudgeBackend` answers), and sums contributions per
    candidate into the queue.
-4. `tracks review` stores a verdict and retrains the learned weights; reviews also reshape the
-   taste card.
+4. `tracks review` stores a verdict and retrains learned weights from cached answers only.
+   `taste_reviews` freezes the review examples used in assessment. Successful `sync` and explicit
+   `model train` refresh that snapshot; ordinary reads/reviews never refresh it. Track details
+   are cache-only too. Exclude each judged track from the snapshot even after its review is cleared.
 5. Successful, non-empty `sync` saves a regular crate. `crates create` saves a requested selection
    from stored tracklists. Crates keep their original IDs and order; current verdicts overlay
    the snapshot. `review_history` records every verdict change or clear, separate from the
@@ -167,6 +169,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - No taste is hard-coded. Learned weights start at neutral priors (`ranking.PRIORS`) and train only
   on the owner's reviews. Nothing is imported from v1: the database starts from the collections
   and freshly fetched tracklists.
+- Crate assessments persist exact-input fit, trait and intent answers. Requests never become taste.
+  Keep unknown cached features null, and never make review/undo/track-detail reads spend API calls.
 - The judge judges every eligible candidate. Add no shortlists or per-set caps: the owner rejected
   hidden limits on the queue.
 - Preferences act once, as visible score adjustments; keep them off the taste card.
