@@ -72,6 +72,7 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
     assert db.migrate() == len(MIGRATIONS)
 
     expected = dict(before)
+    expected["run_events"] = []
     expected["search_target_checks"] = expected.pop("anchor_checks")
     expected["settings"] = [
         (key.replace("anchor_", "search_target_", 1) if key in custom else key, value, timestamp)

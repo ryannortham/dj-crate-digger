@@ -4,18 +4,65 @@ import json
 import sqlite3
 from typing import Any
 
+from crate_digger.app.redaction import Redactor
 from crate_digger.text.timeutil import now
 
 STATUSES = ("running", "done", "blocked", "failed")
+KEPT_EVENT_RUNS = 100
+KEPT_EVENTS = 200
 
 
 class RunRepository:
+    def __init__(self):
+        self.redactor = Redactor()
+
     def start(self, conn: sqlite3.Connection, kind: str, params: dict[str, Any]) -> int:
         cursor = conn.execute(
             "INSERT INTO runs (kind, status, params, started_at) VALUES (?, 'running', ?, ?)",
-            (kind, json.dumps(params), now()),
+            (kind, json.dumps(self.redactor.clean(params)), now()),
         )
-        return int(cursor.lastrowid or 0)
+        run_id = int(cursor.lastrowid or 0)
+        # Summaries are kept; only event tails of older runs expire, on this write path.
+        conn.execute(
+            "DELETE FROM run_events WHERE run_id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT ?)",
+            (KEPT_EVENT_RUNS,),
+        )
+        return run_id
+
+    def record(
+        self, conn, run_id: int, event: str, elapsed: float, line: str, payload: dict
+    ) -> dict:
+        sequence = conn.execute(
+            "SELECT COALESCE(MAX(sequence), 0) + 1 FROM run_events WHERE run_id = ?", (run_id,)
+        ).fetchone()[0]
+        timestamp = now()
+        clean = {}
+        for key, value in list(self.redactor.clean(payload).items())[:16]:
+            if key in {"sequence", "recorded_at", "elapsed", "event", "line"} or not isinstance(
+                value, str | int | float | bool
+            ):
+                continue
+            candidate = clean | {key[:64]: value[:512] if isinstance(value, str) else value}
+            if len(json.dumps(candidate).encode()) > 4096:
+                break
+            clean = candidate
+        event, line = self.redactor.text(event, 64), self.redactor.text(line, 1024)
+        conn.execute(
+            "INSERT INTO run_events VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (run_id, sequence, timestamp, elapsed, event, line, json.dumps(clean)),
+        )
+        conn.execute(
+            "DELETE FROM run_events WHERE run_id = ? AND sequence <= ?",
+            (run_id, sequence - KEPT_EVENTS),
+        )
+        return {
+            "sequence": sequence,
+            "recorded_at": timestamp,
+            "elapsed": elapsed,
+            "event": event,
+            "line": line,
+            **clean,
+        }
 
     def finish(
         self,
@@ -29,28 +76,69 @@ class RunRepository:
             raise ValueError(f"status must be one of {STATUSES}")
         conn.execute(
             "UPDATE runs SET status = ?, result = ?, error = ?, finished_at = ? WHERE id = ?",
-            (status, json.dumps(result if result is not None else {}), error, now(), run_id),
+            (
+                status,
+                json.dumps(self.redactor.clean(result if result is not None else {})),
+                self.redactor.text(error) if error else error,
+                now(),
+                run_id,
+            ),
         )
 
     def fail_interrupted(self, conn: sqlite3.Connection) -> None:
         """Mark runs left 'running' by a previous process as failed."""
+        interrupted = conn.execute("SELECT id FROM runs WHERE status = 'running'").fetchall()
+        for row in interrupted:
+            last = conn.execute(
+                "SELECT elapsed FROM run_events WHERE run_id = ? ORDER BY sequence DESC LIMIT 1",
+                (row["id"],),
+            ).fetchone()
+            self.record(
+                conn,
+                row["id"],
+                "run_interrupted",
+                last[0] if last else 0,
+                "Interrupted before completion.",
+                {},
+            )
         conn.execute(
             "UPDATE runs SET status = 'failed', error = 'interrupted', finished_at = ? "
             "WHERE status = 'running'",
             (now(),),
         )
+        if interrupted:
+            conn.execute(
+                "DELETE FROM run_events WHERE run_id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT ?)",
+                (KEPT_EVENT_RUNS,),
+            )
 
     def get(self, conn: sqlite3.Connection, run_id: int) -> dict | None:
         row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
-        return self._decode(row) if row else None
+        if row is None:
+            return None
+        result = self._decode(row)
+        result["events"] = [
+            {
+                "sequence": r["sequence"],
+                "recorded_at": r["recorded_at"],
+                "elapsed": r["elapsed"],
+                "event": r["event"],
+                "line": r["line"],
+                **json.loads(r["payload"]),
+            }
+            for r in conn.execute(
+                "SELECT * FROM run_events WHERE run_id = ? ORDER BY sequence", (run_id,)
+            )
+        ]
+        result["events_truncated"] = bool(result["events"] and result["events"][0]["sequence"] > 1)
+        return self.redactor.clean(result)
 
     def recent(self, conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
         rows = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [self._decode(row) for row in rows]
 
-    @staticmethod
-    def _decode(row: sqlite3.Row) -> dict:
+    def _decode(self, row: sqlite3.Row) -> dict:
         data = dict(row)
         data["params"] = json.loads(data["params"])
         data["result"] = json.loads(data["result"])
-        return data
+        return self.redactor.clean(data)

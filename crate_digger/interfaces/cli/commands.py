@@ -42,6 +42,7 @@ without it the queue reflects only freshness and preferences."""
 
 app = typer.Typer(help=HELP, no_args_is_help=True, rich_markup_mode="markdown")
 GROUPS = {
+    "diagnostics": "Read-only stored-data integrity and coverage checks.",
     "identity": "Recording identity, derived credit repairs and ambiguity reports.",
     "collection": "Your owned tracks.",
     "tracklists": "DJ sets, charts and playlists, with the tracks in them.",
@@ -109,6 +110,24 @@ def printer() -> Progress:
         typer.echo(f"[{datetime.now():%H:%M:%S}] {describe(event, payload)}", err=True)
 
     return progress
+
+
+@groups["diagnostics"].command("show")
+def diagnostics_show(as_json: JsonOption = False) -> None:
+    """Inspect stored data without changing it or calling integrations.
+
+    **Reads** the configured database schema, integrity, identities, ownership, credits,
+    source URLs, stored link evidence, judgement coverage and event retention.
+    **Writes** nothing: no database creation, migration, pruning, judging or provider calls.
+    **Prints** findings and coverage, or the full report with --json. Exit 0 when checks pass,
+    1 for findings and 2 when the database is unavailable or its schema is incompatible.
+    """
+    result = attempt(
+        lambda: Services(load_config(state.get("config")), migrate=False).diagnostics_show()
+    )
+    show(result, as_json, display.diagnostics_show)
+    if result["status"] != "ok":
+        raise typer.Exit(2 if result["status"] in {"incompatible", "unavailable"} else 1)
 
 
 def fail(message: object) -> NoReturn:

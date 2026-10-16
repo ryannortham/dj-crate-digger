@@ -37,6 +37,32 @@ function fixture(api, onComplete = () => {}) {
 }
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 
+
+test("past task progress is fetched on demand without starting a run", async () => {
+  const calls = [];
+  const activity = fixture(async (path) => {
+    calls.push(path);
+    if (path === "/api/runs") return [{ id: 7, kind: "sync", status: "failed", error: "Source unavailable" }];
+    if (path === "/api/integrations") return [];
+    if (path === "/api/runs/7") return { events_truncated: true, events: [
+      { recorded_at: "2026-10-16T04:00:00Z", line: "Read 3 tracks from collection" },
+    ] };
+    assert.fail(`Unexpected request ${path}`);
+  });
+  const root = element("div");
+  activity.mount(root);
+  await turn();
+  function all(node) { return [node, ...node.children.flatMap(all)]; }
+  const control = all(root).find((node) => node.text === "Show saved progress");
+  assert.ok(control);
+  assert.deepEqual(calls.sort(), ["/api/integrations", "/api/runs"]);
+  await control.onclick();
+  assert.ok(all(root).some((node) => node.text?.includes("Read 3 tracks")));
+  assert.ok(all(root).some((node) => node.text?.includes("Earlier progress expired")));
+  await control.onclick();
+  assert.equal(calls.filter((path) => path === "/api/runs/7").length, 1);
+});
+
 test("playlist mutation requires confirmation and cancellation makes no request", async (t) => {
   const original = globalThis.confirm;
   t.after(() => {

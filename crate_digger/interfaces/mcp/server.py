@@ -37,6 +37,12 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.integrations_list()
 
     @server.tool(annotations=READ)
+    def diagnostics_show() -> dict[str, Any]:
+        """Read-only schema/integrity, identity, ownership, link-evidence and cache checks.
+        Does not migrate, prune, call providers/judges or reproduce recommendations."""
+        return services.diagnostics_show()
+
+    @server.tool(annotations=READ)
     def queue_list(limit: int = 10) -> dict[str, Any]:
         """Live ranked review queue. Use crates_create for a saved request and review link."""
         result = services.queue_list(max(1, min(limit, 50)))

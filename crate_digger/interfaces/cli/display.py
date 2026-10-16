@@ -436,6 +436,10 @@ def runs_show(run: dict) -> str:
     lines = [head]
     if run["error"]:
         lines.append(run["error"])
+    if run.get("events_truncated"):
+        lines.append("Earlier progress expired; showing the retained event tail.")
+    for event in run.get("events", []):
+        lines.append(f"{event['recorded_at']} (+{event['elapsed']:g}s) {event['line']}")
     render = RESULTS.get(run["kind"])
     if run["result"] and render:
         try:
@@ -443,6 +447,16 @@ def runs_show(run: dict) -> str:
         except (KeyError, TypeError):
             # Runs recorded by an older version keep their result shape.
             lines.append(json.dumps(run["result"], indent=2, default=str))
+    return "\n".join(lines)
+
+
+def diagnostics_show(report: dict) -> str:
+    lines = [
+        f"Diagnostics: {report['status']} (schema {report['schema']}; expected {report['expected_schema']})"
+    ]
+    for check in report["checks"]:
+        lines.append(f"{check['name']}: {check['status']}")
+        lines.append(json.dumps(check["details"], ensure_ascii=False))
     return "\n".join(lines)
 
 

@@ -54,7 +54,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     token = token if token is not None else services.config.api.token.read()
     if not token:
         raise RuntimeError(f"Set an API token in {services.config.api.token.sources()}")
-    runner = Runner(services)
+    runner = Runner(services, secrets=(token,))
     mcp = create_mcp(services, runner)
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/mcp", stateless_http=True, json_response=True, host="0.0.0.0"
@@ -113,6 +113,10 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     @app.get("/api/status")
     def status() -> dict:
         return services.status()
+
+    @app.get("/api/diagnostics")
+    def diagnostics_show() -> dict:
+        return services.diagnostics_show()
 
     @app.get("/api/integrations")
     def integrations_list() -> list[dict]:

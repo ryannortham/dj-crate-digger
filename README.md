@@ -205,6 +205,37 @@ exist, migration stops and rolls back rather than choosing a value. Inspect the 
 `settings`, retain the intended value under one key, then retry. Keep a consistent SQLite
 backup before manually resolving such a conflict.
 
+## Durable progress and diagnostics
+
+`runs show RUN_ID` (or `--json`) reads saved progress after restart: event sequence, UTC time,
+elapsed seconds, readable line and selected factual fields. Activity's **Show saved progress**
+opens the same history. Failed runs retain their cause; runs interrupted by process shutdown
+are marked failed on the next runner start and keep their last useful progress.
+
+Each run retains its last 200 events, including lifecycle notices. Event tails are kept for the
+newest 100 runs; summaries/results remain. `events_truncated` identifies a retained partial
+tail. Older runs, including those recorded before this feature, may have no saved events.
+Pruning happens on run/event writes, never reads. Event payloads are bounded to 4 KiB, lines
+to 1,024 characters, and raw HTTP/debug bodies are omitted. Freed SQLite pages remain available
+for reuse; reads do not vacuum the file.
+
+Configured secrets and common credential patterns are redacted before saving run parameters,
+results, errors and events. Live device-login instructions remain available only during the
+active login flow; the saved event contains a connection notice without the code or link.
+
+`diagnostics show --json` opens the configured database read-only, without creating it or
+applying migrations. It checks schema/integrity, foreign keys, stored ownership/copies,
+recording identity, credits, source URL collisions, stored provider-link evidence and cache
+coverage. Exit codes are 0 for completed checks without findings, 1 for findings and 2 for an
+unavailable database or incompatible schema. API `GET /api/diagnostics` and MCP
+`diagnostics_show` return the same report and require authentication.
+
+Checks do not repair data, prune events, contact integrations or spend judge requests.
+Equivalent recording IDs remain intentionally retained. Link checks inspect stored evidence,
+and cache counts describe stored answers rather than exact-current-input validity. Use
+`identity repair --dry-run` for a repair preview or explicit `links match` for live link checks.
+This feature does not capture replay manifests or reproduce past recommendations.
+
 ## What `tracklists fetch` reads
 
 A **tracklist** is a DJ set, a chart or a curated playlist. Sources find them in two ways:

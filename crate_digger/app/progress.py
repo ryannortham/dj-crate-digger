@@ -8,6 +8,10 @@ from typing import Any
 Progress = Callable[[str, dict[str, Any]], None]
 
 LINES = {
+    "run_started": "Task started.",
+    "run_finished": "Task finished: {status}.",
+    "run_failed": "Task failed: {error}",
+    "run_interrupted": "Interrupted before completion.",
     "media_backfill": "{label}: media references {outcome}: {url}",
     "identity_repaired": "Identity repair complete; backup: {backup}",
     "step": "== {name} ==",

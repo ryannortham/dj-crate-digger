@@ -12,8 +12,10 @@ from uuid import uuid4
 
 from crate_digger.app import crates
 from crate_digger.app.config import AppConfig
+from crate_digger.app.diagnostics import inspect as inspect_diagnostics
 from crate_digger.app.progress import Progress
 from crate_digger.app.reads import LibraryReads, page
+from crate_digger.app.redaction import Redactor
 from crate_digger.collection.source import CollectionSource
 from crate_digger.collection.sync import sync as sync_collections
 from crate_digger.db import Database
@@ -38,6 +40,7 @@ class Services:
     def __init__(self, config: AppConfig, *, migrate: bool = True):
         self.config = config
         self.db = Database(config.database.path, config.library.preserved_duos)
+        self.db.runs.redactor = Redactor(config)
         if migrate:
             self.db.migrate()
 
@@ -313,6 +316,10 @@ class Services:
     def runs_list(self, limit: int = 20) -> list[dict]:
         with self.db.connect() as conn:
             return self.db.runs.recent(conn, limit)
+
+    def diagnostics_show(self) -> dict:
+        """Inspect stored data read-only, including incompatible schemas, without network IO."""
+        return inspect_diagnostics(self)
 
     def runs_show(self, run_id: int) -> dict:
         with self.db.connect() as conn:

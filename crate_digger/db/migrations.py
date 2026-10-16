@@ -326,4 +326,17 @@ MIGRATIONS: list[str] = [
     DROP TRIGGER search_target_setting_conflict;
     ALTER TABLE anchor_checks RENAME TO search_target_checks;
     """,
+    # 14: bounded, redacted progress tails survive process restarts under existing run IDs.
+    """
+    CREATE TABLE run_events (
+        run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        sequence INTEGER NOT NULL,
+        recorded_at TEXT NOT NULL,
+        elapsed REAL NOT NULL,
+        event TEXT NOT NULL,
+        line TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        PRIMARY KEY (run_id, sequence)
+    );
+    """,
 ]

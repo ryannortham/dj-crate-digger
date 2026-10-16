@@ -196,6 +196,36 @@ export function createActivity({
           el("p", runOutcome(run)),
           el("time", dateLabel(run.started_at)),
         );
+        const saved = el("div");
+        saved.hidden = true;
+        let loaded = false;
+        const details = button("Show saved progress", async () => {
+          if (loaded) {
+            saved.hidden = !saved.hidden;
+            details.textContent = saved.hidden ? "Show saved progress" : "Hide saved progress";
+            return;
+          }
+          details.disabled = true;
+          try {
+            const history = await api(`/api/runs/${run.id}`);
+            if (!root || version !== generation) return;
+            saved.replaceChildren();
+            if (history.events_truncated)
+              saved.append(el("p", "Earlier progress expired; showing the saved tail.", "muted"));
+            if (!history.events?.length)
+              saved.append(el("p", "No saved progress is available for this task.", "muted"));
+            for (const event of history.events || [])
+              saved.append(el("p", `${event.recorded_at || ""} ${readableMessage(event.line, true)}`.trim(), "muted"));
+            loaded = true;
+            saved.hidden = false;
+            details.textContent = "Hide saved progress";
+          } catch (error) {
+            if (root && version === generation) notify(error.message);
+          } finally {
+            details.disabled = false;
+          }
+        });
+        row.append(details, saved);
         historyRoot.append(row);
       }
       for (const control of integrationControls) controls.delete(control);

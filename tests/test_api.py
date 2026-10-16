@@ -15,6 +15,32 @@ AUTH = {"Authorization": "Bearer secret"}
 MCP = AUTH | {"Accept": "application/json, text/event-stream"}
 
 
+def test_diagnostics_are_authenticated_and_readable_over_api_and_mcp(client: TestClient) -> None:
+    assert client.get("/api/diagnostics").status_code == 401
+    report = client.get("/api/diagnostics", headers=AUTH)
+    assert report.status_code == 200 and report.json()["status"] == "ok"
+    response = mcp(client, "tools/call", {"name": "diagnostics_show", "arguments": {}}).json()
+    assert response["result"]["structuredContent"] == report.json()
+
+
+def test_api_reads_saved_events_after_application_restart(tmp_path, monkeypatch) -> None:
+    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+
+    def fetch(progress):
+        progress("set_loading", {"url": "https://example.test/failed"})
+        raise RuntimeError("Readable source failure")
+
+    monkeypatch.setattr(services, "tracklists_fetch", fetch)
+    with TestClient(create_app(services, token="secret")) as first:
+        run = first.post("/api/runs", headers=AUTH, json={"kind": "tracklists-fetch"}).json()
+        run = finished_run(first, run)
+    with TestClient(create_app(Services(services.config), token="secret")) as restarted:
+        restored = restarted.get(f"/api/runs/{run['id']}", headers=AUTH).json()
+        assert restored == run
+        assert restored["events"][1]["event"] == "set_loading"
+        assert "Readable source failure" in restored["events"][-1]["line"]
+
+
 def test_missing_token_is_generated_once_and_kept_private(tmp_path: Path) -> None:
     path = tmp_path / "secrets" / "crate_digger_token"
     ref = SecretRef(env="CRATE_DIGGER_UNSET_TOKEN", files=[path])
@@ -108,6 +134,7 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
     assert init.status_code == 200
     read_only = {tool["name"] for tool in tools if tool["annotations"].get("readOnlyHint")}
     assert read_only == {
+        "diagnostics_show",
         "status",
         "integrations_list",
         "feeds_list",

@@ -3,13 +3,27 @@
 from __future__ import annotations
 
 import inspect
+import re
 import threading
 import time
 from collections.abc import Callable
+from string import Formatter
 from typing import Any
 
-from crate_digger.app.progress import Progress, describe
+from crate_digger.app.progress import LINES, Progress, describe
 from crate_digger.app.services import Services
+
+
+def _failure_reasons(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in {"error", "reason"} and isinstance(item, str) and item:
+                yield item
+            elif isinstance(item, dict | list):
+                yield from _failure_reasons(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _failure_reasons(item)
 
 
 class BusyError(RuntimeError):
@@ -19,8 +33,8 @@ class BusyError(RuntimeError):
 class Runner:
     """Runs long tasks one at a time, recording each in the runs table.
 
-    A result with status 'blocked' marks the run blocked; exceptions mark it failed. Progress
-    events of recent runs are kept in memory so `runs_show` can report them while a run is live.
+    A result with status 'blocked' marks the run blocked; exceptions mark it failed. Redacted
+    progress is stored under the run ID. Only active device-login instructions are transient.
     """
 
     KINDS = (
@@ -37,14 +51,14 @@ class Runner:
         "playlist-sync",
         "integrations-login",
     )
-    KEPT_RUNS = 10
-    KEPT_EVENTS = 200
 
-    def __init__(self, services: Services):
+    def __init__(self, services: Services, secrets: tuple[str, ...] = ()):
         self.services = services
         self._lock = threading.Lock()
         self.current: int | None = None
-        self.events: dict[int, list[dict[str, Any]]] = {}
+        self._event_lock = threading.Lock()
+        self._login: dict[int, dict] = {}
+        services.db.runs.redactor.secrets.update(filter(None, secrets))
         with services.db.connect() as conn:
             services.db.runs.fail_interrupted(conn)
 
@@ -108,25 +122,52 @@ class Runner:
         db = self.services.db
         with db.connect() as conn:
             run_id = db.runs.start(conn, kind, params)
-        events: list[dict[str, Any]] = []
-        self.events[run_id] = events
-        for old in list(self.events)[: -self.KEPT_RUNS]:
-            del self.events[old]
         self.current = run_id
         if on_start:
             on_start(run_id)
         started = time.monotonic()
 
         def record(event: str, payload: dict[str, Any]) -> None:
-            clean = {k: v for k, v in payload.items() if isinstance(v, str | int | float | bool)}
-            elapsed = round(time.monotonic() - started, 1)
-            line = describe(event, payload)
-            events.append({"event": event, "elapsed": elapsed, "line": line} | clean)
-            del events[: -self.KEPT_EVENTS]
+            fields = {
+                name for _, name, _, _ in Formatter().parse(LINES.get(event, "")) if name
+            } or {
+                "count",
+                "done",
+                "total",
+                "outcome",
+                "reason",
+                "error",
+                "label",
+                "name",
+                "track_id",
+                "tracks",
+                "url",
+            }
+            redactor = db.runs.redactor
+            clean = {
+                k: redactor.text(v, 512) if isinstance(v, str) else v
+                for k, v in payload.items()
+                if k in fields and isinstance(v, str | int | float | bool)
+            }
+            if event == "login":
+                redactor.secrets.update(
+                    re.findall(r"\bcode\s+([\w-]+)", str(payload.get("message", "")), re.I)
+                )
+                clean = {"message": "Account connection requested; use the current login session."}
+            with self._event_lock, db.connect() as conn:
+                elapsed = round(time.monotonic() - started, 3)
+                conn.execute("BEGIN IMMEDIATE")
+                saved = db.runs.record(conn, run_id, event, elapsed, describe(event, clean), clean)
+            if event == "login":
+                self._login[run_id] = saved | {
+                    "message": payload.get("message", ""),
+                    "line": describe(event, payload),
+                }
             if progress:
-                progress(event, payload)
+                progress(event, payload if event == "login" else clean)
 
         try:
+            record("run_started", {})
             result = method(**params, progress=record)
             status = (
                 "blocked"
@@ -135,16 +176,32 @@ class Runner:
                 if result.get("status") in ("partial", "failed")
                 else "done"
             )
+            error = None
+            if status == "failed":
+                reasons = list(dict.fromkeys(_failure_reasons(result)))
+                error = (
+                    "; ".join(reasons[:3])
+                    or "Task reported incomplete results; inspect the saved run result."
+                )
+                record("run_failed", {"error": error})
+            else:
+                record("run_finished", {"status": status})
             with db.connect() as conn:
-                db.runs.finish(conn, run_id, status, result)
+                db.runs.finish(conn, run_id, status, result, error)
         except Exception as error:
+            record("run_failed", {"error": f"{type(error).__name__}: {error}"})
             with db.connect() as conn:
                 db.runs.finish(conn, run_id, "failed", error=f"{type(error).__name__}: {error}")
+        finally:
+            self._login.pop(run_id, None)
         return self.show(run_id)
 
     def show(self, run_id: int) -> dict:
-        """The run record, with its progress events when this process ran it."""
+        """Stored events survive restart; a running login may overlay transient instructions."""
         run = self.services.runs_show(run_id)
-        if run_id in self.events:
-            run["events"] = list(self.events[run_id])
+        if run["status"] == "running" and run_id in self._login:
+            run["events"] = [
+                self._login[run_id] if e["sequence"] == self._login[run_id]["sequence"] else e
+                for e in run["events"]
+            ]
         return run

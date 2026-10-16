@@ -12,6 +12,32 @@ from crate_digger.app.services import Services
 from crate_digger.interfaces.api.app import create_app
 
 
+@pytest.mark.parametrize("width", [1280, 390])
+def test_activity_opens_stored_progress_safely_without_starting_a_run(library_page, width):
+    page, services = library_page
+    page.set_viewport_size({"width": width, "height": 844})
+    with services.db.connect() as conn:
+        run_id = services.db.runs.start(conn, "tracklists-fetch", {})
+        services.db.runs.record(
+            conn,
+            run_id,
+            "set_loading",
+            3.5,
+            '<img src=x onerror="window.progressExecuted=true"> source page',
+            {},
+        )
+        services.db.runs.finish(conn, run_id, "failed", error="Source unavailable")
+    page.get_by_role("button", name="Activity", exact=True).click()
+    expect(page.locator("#workspace")).to_contain_text("Source unavailable")
+    page.get_by_role("button", name="Show saved progress", exact=True).click()
+    expect(page.locator("#workspace")).to_contain_text("source page")
+    assert page.evaluate("window.progressExecuted") is None
+    assert page.locator("#workspace img[src=x]").count() == 0
+    page.get_by_role("button", name="Hide saved progress", exact=True).click()
+    with services.db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 1
+
+
 @pytest.fixture
 def library_page(tmp_path):
     services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))

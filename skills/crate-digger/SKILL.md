@@ -48,6 +48,13 @@ printed by `crate-digger serve` once; keep that token out of the shared crate UR
 
 ## Identity and data quality
 
+Use `diagnostics_show` for read-only schema/integrity, ownership, identity/credit, source URL,
+stored link-evidence and cache-coverage checks. It never migrates, prunes, judges or contacts
+providers. An incompatible/unavailable database is reported explicitly. Equivalent IDs are
+retained intentionally; stored fit coverage does not prove exact-current-input cache validity.
+Do not turn missing judgements into dislikes or claim that a stored link was checked live.
+Recommendation replay is separate and is not implemented by this tool.
+
 `tracks_show.identity` explains equivalent IDs and any matched owned recording. Queue/crate
 eligibility and discovery yield use this same identity. Historical crates keep their IDs/order.
 For duplicate or malformed records, call `identity_repair(dry_run=true)` to inspect equivalence,
@@ -86,6 +93,14 @@ Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a
 - `settings_set` only accepts `notes` and replaces the whole text: read the current notes with `settings_list`, then confirm the full replacement text.
 
 ## Runs
+
+`runs_show` includes ordered, timestamped saved progress and failure context after restart.
+The last 200 events of each of the newest 100 runs are retained; run summaries remain.
+Pruning occurs only on event/run writes. `events_truncated` marks a partial tail; older runs
+or runs predating event storage may have no saved events. Interrupted runs retain their last
+useful progress and are marked failed. Credentials are redacted; device-login instructions
+are transient and disappear after completion/restart. Use the owner's current login session
+instead of treating a historical connection notice as an active device code.
 
 A **search target** is a person a source searches to find tracklists, independently of their
 producer/DJ roles. Each source keeps its own search checks and cooldowns. Settings use the

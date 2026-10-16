@@ -201,6 +201,10 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   `integrations login`.
 - Schema changes: append a script to `db/migrations.py`; never edit an applied one. The schema
   was squashed on 14 October 2026 for the clean slate; older databases are refused.
+- Run events are redacted before persistence under existing run IDs. Keep the last 200 events
+  for the newest 100 runs, pruning only on writes; retain run summaries. Login instructions
+  remain transient. `diagnostics show` opens read-only without migration, creation, pruning,
+  judging or provider calls, and reports incompatible schemas. Replay is separate.
 - Secrets come from the environment variable named in config or, when unset, the first existing
   file: `/run/secrets/...` in the container, git-ignored `.local/secrets/...` on the Mac.
 
