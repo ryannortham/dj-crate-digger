@@ -35,11 +35,11 @@ test("search reasons use evidence without model terminology", () => {
     collection: 2,
   });
   assert.match(reason, /favourites/);
-  assert.match(reason, /tracks you liked/);
+  assert.match(reason, /collection and listening evidence/);
   assert.doesNotMatch(reason, /yield|score|model|explor|fit/i);
   assert.match(
     planReason({ pool: "explore", tracklists: 0 }),
-    /discover someone new/,
+    /credited in your collection/,
   );
 });
 test("tracklist add accepts a link or pasted tracks without ambiguous payloads", () => {

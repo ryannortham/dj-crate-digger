@@ -226,9 +226,24 @@ def identity_repair(dry_run: DryRunOption = False, as_json: JsonOption = False) 
 
 @app.command()
 def sync(
-    headed: HeadedOption = False, dry_run: DryRunOption = False, as_json: JsonOption = False
+    headed: HeadedOption = False,
+    dry_run: DryRunOption = False,
+    as_json: JsonOption = False,
+    prepare_only: Annotated[
+        bool, typer.Option(help="Assess suggestions without searching sets or saving a crate.")
+    ] = False,
+    artist: Annotated[
+        list[str] | None,
+        typer.Option("--artist", "-a", help="Search these people in order; repeatable. No feeds."),
+    ] = None,
+    source: Annotated[
+        str | None, typer.Option("--source", help="Search only this tracklist source.")
+    ] = None,
 ) -> None:
     """Collection sync, then tracklists fetch, recorded as one run.
+
+    With --prepare-only, assess eligible people and print suggestions without searching sources
+    or training/saving a crate. Dry-run remains cache-only. Cannot combine with --artist.
 
     **Reads** every enabled collection, then every enabled tracklist source. After a successful
     fetch, applies current review examples and asks the judge for uncached assessments.
@@ -243,9 +258,21 @@ def sync(
     **Next** `queue list`.
     """
     if dry_run:
-        show(attempt(lambda: services().sync(dry_run=True)), as_json, display.sync)
+        show(
+            attempt(
+                lambda: services().sync(
+                    dry_run=True, artists=artist, source=source, prepare_only=prepare_only
+                )
+            ),
+            as_json,
+            display.sync,
+        )
         return
-    start("sync", {"headed": headed}, as_json)
+    start(
+        "sync",
+        {"headed": headed, "artists": artist, "source": source, "prepare_only": prepare_only},
+        as_json,
+    )
 
 
 @groups["collection"].command("sync")
@@ -288,6 +315,9 @@ def tracklists_fetch(
     dry_run: DryRunOption = False,
     headed: HeadedOption = False,
     as_json: JsonOption = False,
+    prepare_only: Annotated[
+        bool, typer.Option(help="Assess suggestions without searching sets or saving a crate.")
+    ] = False,
 ) -> None:
     """Fetch new tracklists from each enabled source and store every track in them.
 
@@ -299,6 +329,9 @@ def tracklists_fetch(
     the current edition of each feed you follow (`feeds list`) that it has not read for
     `fetch.feed_cooldown_hours`. A challenge page ends that source's fetch as blocked and pauses
     it for `fetch.blocked_backoff_hours`; the other sources still run.
+
+    With --prepare-only, assess eligible people and print suggestions without searching sources
+    or training/saving a crate. Dry-run remains cache-only. Cannot combine with --artist.
 
     **Reads** stored raw taste/person facts, the judge for missing batch assessments, and each
     source's search, feed and tracklist pages. Dry-run reads the exact-input cache only.
@@ -313,11 +346,22 @@ def tracklists_fetch(
     **Next** `queue list`.
     """
     if dry_run:
-        result = attempt(lambda: services().tracklists_fetch(artist or None, source, dry_run=True))
+        result = attempt(
+            lambda: services().tracklists_fetch(
+                artist or None, source, dry_run=True, prepare_only=prepare_only
+            )
+        )
         show(result, as_json, display.tracklists_fetch)
         return
     start(
-        "tracklists-fetch", {"artists": artist or None, "source": source, "headed": headed}, as_json
+        "tracklists-fetch",
+        {
+            "artists": artist or None,
+            "source": source,
+            "headed": headed,
+            "prepare_only": prepare_only,
+        },
+        as_json,
     )
 
 

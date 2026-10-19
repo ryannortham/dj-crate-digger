@@ -1,4 +1,4 @@
-"""Raw, stable person evidence for source discovery; explicit preference values stay outside."""
+"""Collection and explicit-review evidence for discovery; fetched sets never establish taste."""
 
 from __future__ import annotations
 
@@ -16,6 +16,12 @@ def evidence(conn, settings, source: str, person_ids: list[int]) -> tuple[str, d
     tracks = {}
     for t, members in identity.groups.items():
         owned = [corpus.tracks[m] for m in members if corpus.tracks[m]["owned"]]
+        if (
+            not owned
+            and t not in corpus.review_labels
+            and not any(row["track_id"] == t for row in corpus.review_conflicts)
+        ):
+            continue
         tracks[t] = {
             "track_id": t,
             "artist": corpus.tracks[t]["artist"],
@@ -40,50 +46,21 @@ def evidence(conn, settings, source: str, person_ids: list[int]) -> tuple[str, d
         "unknowns": "Absent reviews are unknown. Collection addition is not a review.",
     }
     if settings.taste_model == "activity":
-        taste["activity_context"] = profile(capture(conn, corpus), settings)
+        snapshot = capture(conn, corpus)
+        for row in snapshot["recordings"]:
+            row["selectors"] = []
+            row["review"] = corpus.review_labels.get(row["track_id"])
+        activity = profile(snapshot, settings)
+        for row in activity["recordings"]:
+            row.pop("selectors", None)
+        taste["activity_context"] = activity
     credits = defaultdict(set)
-    for t in identity.groups:
+    for t in tracks:
         for p, _ in corpus.credits[t]:
             credits[p].add(t)
-    lists = defaultdict(list)
-    for s in sorted(corpus.source_identity.groups):
-        row = corpus.tracklists[s]
-        if row["source"] != source:
-            continue
-        lineup = [corpus.people[p] for p in corpus.curators.get(s, [])]
-        entry = {
-            "tracklist_id": s,
-            "title": row["title"],
-            "kind": row["kind"],
-            "recorded_at": row["recorded_at"],
-            "event": row["event"],
-            "lineup": lineup,
-            "genres": row["genres"],
-            "tracks": sorted({identity.representative[t] for t in corpus.list_tracks[s]}),
-        }
-        for p in corpus.curators.get(s, []):
-            lists[p].append(entry)
-    successes = defaultdict(list)
-    for row in conn.execute(
-        "SELECT * FROM successful_finds WHERE source = ? ORDER BY id", (source,)
-    ):
-        basis = json.loads(row["basis"])
-        s = row["tracklist_id"]
-        for p in corpus.curators.get(s, []):
-            successes[p].append(
-                {
-                    "track_id": identity.representative[row["track_id"]],
-                    "tracklist_id": s,
-                    "observed_at": row["observed_at"],
-                    "basis": basis,
-                    "current_review": corpus.review_labels.get(
-                        identity.representative[row["track_id"]]
-                    ),
-                }
-            )
     cards = {}
     for p in sorted(person_ids):
-        related = credits[p] | {t for row in lists[p] for t in row["tracks"]}
+        related = credits[p]
         card = {
             "source": source,
             "person_id": p,
@@ -98,9 +75,7 @@ def evidence(conn, settings, source: str, person_ids: list[int]) -> tuple[str, d
                 for t in sorted(credits[p])
                 if tracks[t]["owned_copies"]
             ],
-            "source_tracklists": lists[p],
             "recordings": [tracks[t] for t in sorted(related)],
-            "historical_successful_finds": successes[p],
         }
         cards[p] = json.dumps(card, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return json.dumps(taste, ensure_ascii=False, sort_keys=True, separators=(",", ":")), cards

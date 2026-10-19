@@ -1,7 +1,7 @@
 import { safeUrl, dateLabel } from "./core.js";
 
 const names = {
-  sync: "Sync",
+  sync: "Dig",
   "crates-create": "Make crate",
   "collection-sync": "Update collection",
   "tracklists-fetch": "Find tracklists",
@@ -38,7 +38,7 @@ export function readableMessage(value, progress = false) {
     .replace(/\bprobability\b/gi, "likelihood");
 }
 export function runOutcome(run) {
-  const label = runLabel(run.kind);
+  const label = run.params?.prepare_only ? "Suggestions" : runLabel(run.kind);
   if (run.status === "running") return `${label} is running…`;
   if (run.status === "done")
     return `${label} complete.${run.result?.crate_skipped ? ` ${run.result.crate_skipped}` : ""}`;
@@ -53,7 +53,7 @@ export function runSummary(run) {
   const crate = result.crate || (run.kind === "crates-create" && result);
   if (crate?.id) parts.push(`${crate.track_count ?? crate.items?.length ?? 0} tracks saved in ${crate.name || "your crate"}.`);
   const enrichment = result.enrichment;
-  if (enrichment?.failed) parts.push(`${enrichment.failed} artwork ${enrichment.failed === 1 ? "lookup" : "lookups"} failed. Open Sync status for next steps.`);
+  if (enrichment?.failed) parts.push(`${enrichment.failed} artwork ${enrichment.failed === 1 ? "lookup" : "lookups"} failed. Open Dig activity for next steps.`);
   if (enrichment?.deferred) parts.push(`${enrichment.deferred} artwork ${enrichment.deferred === 1 ? "lookup" : "lookups"} deferred until a later run.`);
   return parts.join(" ");
 }

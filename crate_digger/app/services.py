@@ -27,7 +27,7 @@ from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.repair import repair
 from crate_digger.db.traits import Trait
 from crate_digger.discovery import manual
-from crate_digger.discovery.fetch import fetch
+from crate_digger.discovery.fetch import fetch, requested_artists
 from crate_digger.discovery.source import Signal, TracklistSource
 from crate_digger.integrations import REGISTRY
 from crate_digger.judging.backend import JudgeBackend
@@ -514,9 +514,20 @@ class Services:
     # Long-running tasks, normally started through Runner so each is recorded as a run
 
     def sync(
-        self, headed: bool = False, dry_run: bool = False, progress: Progress | None = None
+        self,
+        headed: bool = False,
+        dry_run: bool = False,
+        progress: Progress | None = None,
+        artists: list[str] | None = None,
+        source: str | None = None,
+        prepare_only: bool = False,
     ) -> dict:
-        """Collection sync, then tracklists fetch."""
+        """Collection sync, then assess suggestions or fetch the reviewed list."""
+        artists = requested_artists(artists)
+        if prepare_only and artists is not None:
+            raise ValueError("Preparing suggestions cannot include an explicit artist list.")
+        if source is not None:
+            self.tracklist_sources(source)
         if dry_run:
             return {
                 "dry_run": True,
@@ -524,14 +535,24 @@ class Services:
                     source.name: {"label": source.label, "reads": source.describe()}
                     for source in self.collection_sources()
                 },
-                "tracklists": self.tracklists_fetch(dry_run=True),
+                "tracklists": self.tracklists_fetch(
+                    artists=artists, source=source, dry_run=True, prepare_only=prepare_only
+                ),
             }
         notify = progress or (lambda event, payload: None)
         notify("step", {"name": "collection sync"})
         collection = self.collection_sync(progress=progress)
         notify("step", {"name": "tracklists fetch"})
-        fetched = self.tracklists_fetch(headed=headed, progress=progress)
+        fetched = self.tracklists_fetch(
+            artists=artists,
+            source=source,
+            headed=headed,
+            progress=progress,
+            prepare_only=prepare_only,
+        )
         result = {"status": fetched["status"], "collection": collection, "tracklists": fetched}
+        if prepare_only:
+            return result | {"prepared": True}
         partial = any(
             source.get("status") == "failed"
             or any(
@@ -570,10 +591,13 @@ class Services:
         headed: bool = False,
         dry_run: bool = False,
         progress: Progress | None = None,
+        prepare_only: bool = False,
     ) -> dict:
         sources = self.tracklist_sources(source, headed)
         judge = self.judge(offline=dry_run, persist=not dry_run, progress=progress)
-        result = fetch(self.db, self.config.fetch, sources, artists, progress, dry_run, judge)
+        result = fetch(
+            self.db, self.config.fetch, sources, artists, progress, dry_run, judge, prepare_only
+        )
         if not dry_run:
             result["spend"] = judge.spend()
         return result

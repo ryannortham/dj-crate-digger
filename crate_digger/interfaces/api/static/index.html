@@ -30,14 +30,13 @@
       <aside class="sidebar" id="library-sidebar">
         <div class="sidebar-heading"><p class="library-label">Your library</p><button id="toggle-nav" class="panel-toggle" aria-controls="library-navigation" aria-expanded="true" aria-label="Collapse library sidebar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="panel-chevron" d="m14 6-6 6 6 6"/></svg></button></div>
         <nav id="library-navigation" aria-label="Library">
-          <button data-view="queue" class="active"><span class="nav-label">Queue</span></button>
-          <button data-view="crates"><span class="nav-label">Crates</span></button>
+          <button data-view="queue" class="active"><span class="nav-label">Listen</span></button>
+          <button data-view="crates"><span class="nav-label">Digs</span></button>
           <button data-view="people"><span class="nav-label">People</span></button>
         </nav>
-        <section id="recent-crates" aria-label="Saved crates" hidden></section>
         <div class="sidebar-bottom">
           <button data-view="tuning"><span class="nav-label">Taste &amp; settings</span></button>
-          <button id="sync-status"><span class="nav-label">Sync status</span></button>
+          <button id="sync-status"><span class="nav-label">Dig activity</span></button>
           <button id="shortcuts" aria-label="Keyboard shortcuts"><span class="shortcut-symbol" aria-hidden="true">?</span><span class="nav-label">Shortcuts</span></button>
         </div>
       </aside>
@@ -46,10 +45,10 @@
         <header>
           <div>
             <p id="eyebrow">Find your next record</p>
-            <h1 id="heading">Queue</h1><span id="count" class="muted">Your listening queue</span>
+            <h1 id="heading">Listen</h1><span id="count" class="muted">Your listening queue</span>
           </div>
           <div class="header-actions">
-            <button id="refresh">Refresh</button><button id="sync">Sync</button>
+            <button id="refresh">Refresh</button><button id="sync">New dig</button>
           </div>
         </header>
         <nav id="listening-tabs" aria-label="Listening">
@@ -104,7 +103,7 @@
       ><button id="dismiss-toast" aria-label="Dismiss notification">×</button>
     </div>
     <dialog id="activity-panel" aria-labelledby="activity-heading">
-      <div class="panel-heading"><h2 id="activity-heading">Sync status</h2><button id="close-activity">Close</button></div>
+      <div class="panel-heading"><h2 id="activity-heading">Dig activity</h2><button id="close-activity">Close</button></div>
       <div id="activity-progress"></div>
       <div class="panel-tools"><button id="activity-connections">Connections</button><button id="refresh-activity">Refresh activity</button></div>
       <div id="activity-content"></div>

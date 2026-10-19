@@ -1725,3 +1725,24 @@ main { container-type: inline-size; container-name: workspace; }
 
 .tidal-logo { width: 28px; height: 28px; fill: currentColor; display: block; }
 #player-link a:has(.tidal-logo) { display: grid; place-items: center; min-width: 44px; min-height: 44px; color: var(--text); }
+
+/* A dig is an editable running order, with actions next to each person. */
+.dig-intro { max-width: 46rem; margin-bottom: 1.5rem; }
+.dig-controls { border: 0; padding: 0; margin: 0; min-width: 0; }
+.dig-add { display: flex; align-items: end; gap: .75rem; flex-wrap: wrap; }
+.dig-add .field { flex: 1 1 18rem; }
+#workspace .dig-list { padding-left: 2rem; }
+.dig-row { padding: .85rem 0 .85rem .5rem; border-bottom: 1px solid var(--border, #35353f); }
+.dig-row::marker { color: var(--muted, #aaa); }
+.dig-row > div:first-child { display: inline-block; width: calc(100% - 12rem); vertical-align: middle; }
+.dig-row p { margin: .35rem 0 0; }
+.dig-row-actions { display: inline-flex; gap: .4rem; vertical-align: middle; justify-content: end; width: 12rem; }
+.dig-matches { max-height: 20rem; overflow-y: auto; }
+.dig-editor > .primary { margin-top: .75rem; }
+@media (max-width: 600px) {
+  .dig-row > div:first-child { display: block; width: auto; }
+  .dig-row-actions { width: auto; margin-top: .65rem; }
+}
+
+.dig-waiting { margin-top: 1rem; }
+.dig-waiting-list { max-height: 22rem; overflow-y: auto; }

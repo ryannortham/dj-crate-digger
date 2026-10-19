@@ -102,8 +102,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   (root, path map and ignore filters), `sync.py` (per-collection copies and the merge)
 - `discovery/` – `source.py` (`TracklistSource`, `Feed`, `Signal`, the shared `FetchConfig`), `fetch.py`
   (fetching from each enabled source with its own backoff), `manual.py` (adding one set by hand),
-  `search_plan.py` (whom each source searches, by its measured yield with shrinkage and
-  exploration)
+  `search_plan.py` (collection-backed candidate population, fallback order and exploration)
 - `providers/` – `provider.py` (`Provider`, `PlaylistTarget`, `Candidate`, `ProviderConfig`),
   `matching.py` (query variants, credit checks and fuzzy scoring), `links.py` (linking queue
   tracks and syncing playlists)
@@ -250,19 +249,23 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 
 - Automatic fetch/sync uses plugin-neutral cached person scores, in batches of at most 50.
   Full potential population IDs define batch positions before block/cooldown filtering;
-  only eligible people enter evidence. Raw notes, collection/review/source facts and frozen
-  successful finds inform the judge; explicit preferences and heuristic scores stay outside.
+  only eligible people enter evidence. Notes, collection credits, plays, listening sessions,
+  ratings and explicit reviews inform the judge; explicit preferences and heuristic scores stay
+  outside. Fetched sets, selector associations and predicted finds never influence selection.
 - `discovery/search_selection.py` uses the shared 0–4 rubric plus one existing DJ adjustment
   for normal order, preserving exploration, blocks, source backoff/cooldowns and search limits.
   Any unknown/invalid answer or disabled/unavailable judge causes whole-source deterministic
   fallback. Never mix partially judged values with fallback scores or chunk-relative choices.
-- Fallback adds collection support, demonstrated finds / (sets + prior) and one DJ adjustment;
-  average yield is reporting only. Normal fallback needs collection support, demonstrated finds
-  or a positive DJ preference; source-only unknowns use exploration. `search_target_notes` guides
+- Fallback adds collection support and one DJ adjustment. Automatic candidates are collection
+  credits and positive DJ preferences; source-only people need a positive preference or manual
+  addition. Collection credits remain eligible for exploration at any assessment score.
+  Artist-search cooldowns default to seven days for every outcome. `search_target_notes` guides
   search assessments only. Preserve credit roles/versions in evidence so remix ownership does
   not imply endorsement of the original artist's sets.
 - Dry-run/API plan/People paths are cache-only and read-only. Fresh assessments occur only
-  inside explicit fetch/sync, never during source backoff or named-person requests. Selected
+  inside explicit fetch/sync, including prepare-only runs, never during source backoff or
+  named-person requests. Explicit artist lists preserve their supplied order and skip feeds;
+  an empty list is invalid. Preparation never searches sources or saves crates. Selected
   plans, actual checks, logical finds and spend stay visible in runs. Track ranking, learner
   labels and repetition policy are independent. See `docs/search-selection.md`.
 

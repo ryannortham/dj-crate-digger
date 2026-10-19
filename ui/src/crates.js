@@ -60,7 +60,7 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
   }
   async function refresh() {
     const ticket = ++generation;
-    list.replaceChildren(el("p", "Loading crates…", "muted"));
+    list.replaceChildren(el("p", "Loading dig results…", "muted"));
     try {
       const data = await api(
         `/api/crates?${new URLSearchParams({ limit: "30", offset: String(offset), ...(kind ? { kind } : {}) })}`,
@@ -71,7 +71,7 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
         list.append(
           el(
             "p",
-            "No crates here yet. A successful sync saves a regular crate. Choose Make a crate to save a selection of your own.",
+            "No results yet. Start a New dig to search people, or make a selection from tracklists already stored.",
             "panel",
           ),
         );
@@ -82,7 +82,7 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
           button(crate.name || "Untitled crate", () => openCrate(crate.id), "text-button"),
           el(
             "p",
-            `${crate.kind === "regular" ? "Regular" : "Requested"} · ${dateLabel(crate.created_at)}`,
+            `${crate.kind === "regular" ? "Dig result" : "Saved selection"} · ${dateLabel(crate.created_at)}`,
             "muted",
           ),
         );
@@ -100,7 +100,7 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
       previous.disabled = !offset;
       next.disabled = offset + 30 >= data.total;
       const paging = el("div", null, "paging");
-      paging.append(el("span", `${data.total} saved ${data.total === 1 ? "crate" : "crates"}`));
+      paging.append(el("span", `${data.total} saved ${data.total === 1 ? "result" : "results"}`));
       if (data.total > 30) paging.append(previous, next);
       list.append(paging);
     } catch (error) {
@@ -117,9 +117,9 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
     const filter = el("select");
     filter.setAttribute("aria-label", "Crate kind");
     for (const [value, label] of [
-      ["", "All past crates"],
-      ["regular", "Regular crates"],
-      ["requested", "Requested crates"],
+      ["", "All results"],
+      ["regular", "Dig results"],
+      ["requested", "Saved selections"],
     ]) {
       const option = el("option", label);
       option.value = value;
@@ -133,7 +133,7 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
     };
     const intro = el(
       "p",
-      "Each crate keeps its original tracks and order, with your latest verdicts alongside.",
+      "Previous digs and saved selections keep their original tracks and order, with your latest reviews alongside.",
       "muted",
     );
     list = el("section");
@@ -171,7 +171,7 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
         status.textContent =
           run?.status === "done"
             ? "Crate saved."
-            : "No crate was saved. Open Sync status for details.";
+            : "No crate was saved. Open Dig activity for details.";
       } catch (error) {
         status.textContent = error.message;
       } finally {

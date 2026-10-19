@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from crate_digger.discovery.search_selection import plan as select_searches
+from crate_digger.discovery.search_plan import cooldown_hours
 from crate_digger.ranking.corpus import Corpus
+from crate_digger.text.timeutil import parse
 
 if TYPE_CHECKING:
     from crate_digger.app.services import Services
@@ -40,22 +42,21 @@ class LibraryReads:
                     "ORDER BY reviewed_at DESC, track_id DESC"
                 )
             ]
-            self.planned: set[int] = set()
+            self.search_waits: dict[int, list[dict]] = defaultdict(list)
             if people:
-                for source in services.tracklist_sources():
-                    if "people" in source.capabilities:
-                        self.planned.update(
-                            row["person_id"]
-                            for row in select_searches(
-                                services.db,
-                                conn,
-                                services.config.fetch,
-                                settings,
-                                services.config.fetch.max_search_targets * 3,
-                                source.name,
-                                services.judge(offline=True, persist=False),
-                            )["plan"]
+                enabled = {s.name: s.label for s in services.tracklist_sources()}
+                for check in conn.execute("SELECT * FROM search_target_checks"):
+                    checked = parse(check["checked_at"])
+                    if checked is None or check["source"] not in enabled:
+                        continue
+                    due = checked + timedelta(
+                        hours=cooldown_hours(services.config.fetch, check["outcome"])
+                    )
+                    if due > datetime.now(UTC):
+                        self.search_waits[check["person_id"]].append(
+                            {"source": enabled[check["source"]], "until": due.isoformat()}
                         )
+        self.collection_tracks: dict[int, set[int]] = defaultdict(set)
         self.person_tracks: dict[str, dict[int, set[int]]] = {
             "producer": defaultdict(set),
             "remixer": defaultdict(set),
@@ -72,6 +73,9 @@ class LibraryReads:
             for track_id in corpus.credits:
                 if track_id != corpus.identity.representative[track_id]:
                     continue
+                if corpus.owned(track_id):
+                    for person_id, _ in corpus.credits[track_id]:
+                        self.collection_tracks[person_id].add(track_id)
                 for role, people in corpus.production_roles(track_id).items():
                     for person_id in people:
                         self.person_tracks[role][person_id].add(track_id)
@@ -129,7 +133,7 @@ class LibraryReads:
         for person_role in [role] if role else ["dj", "producer", "remixer"]:
             known = set(self.person_tracks[person_role]) | set(corpus.prefs[person_role])
             if person_role == "dj":
-                known |= self.selectors | self.planned
+                known |= self.selectors | set(self.collection_tracks)
             for person_id in known:
                 pref = corpus.prefs[person_role].get(person_id)
                 name = corpus.people[person_id]
@@ -137,7 +141,7 @@ class LibraryReads:
                     continue
                 if search.casefold() not in name.casefold():
                     continue
-                tracks = self.person_tracks[person_role][person_id]
+                tracks = self.person_tracks[person_role].get(person_id, set())
                 rows.append(
                     {
                         **corpus.person(person_id),
@@ -147,16 +151,26 @@ class LibraryReads:
                         "preference_scope": corpus.pref_scopes.get((person_id, person_role)),
                         "tracks": len(tracks),
                         "owned_tracks": sum(corpus.owned(t) for t in tracks),
+                        "collection_tracks": len(self.collection_tracks.get(person_id, ())),
+                        "search_waits": self.search_waits[person_id] if person_role == "dj" else [],
+                        "owned_productions": sum(
+                            corpus.owned(t)
+                            for t in self.person_tracks["producer"].get(person_id, ())
+                        ),
+                        "owned_remixes": sum(
+                            corpus.owned(t)
+                            for t in self.person_tracks["remixer"].get(person_id, ())
+                        ),
                         "liked_tracks": sum(corpus.reviews.get(t) == "up" for t in tracks),
                         "reviewed_tracks": sum(t in corpus.reviews for t in tracks),
-                        "tracklists": len(self.person_lists[person_role][person_id]),
+                        "tracklists": len(self.person_lists[person_role].get(person_id, ())),
                     }
                 )
         return sorted(
             rows,
             key=lambda r: (
                 -r["liked_tracks"],
-                -r["owned_tracks"],
+                -r["collection_tracks"] if r["role"] == "dj" else -r["owned_tracks"],
                 -r["tracklists"],
                 r["name"].casefold(),
                 r["person_id"],

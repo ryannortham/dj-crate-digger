@@ -9,6 +9,7 @@ const files = [
   "src/playback.js",
   "src/crates.js",
   "src/people.js",
+  "src/dig.js",
   "src/tuning.js",
   "src/activity.js",
   "src/style.css",

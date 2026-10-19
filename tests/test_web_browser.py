@@ -78,6 +78,16 @@ def open_app(
                 run_state["kind"] = json.loads(request.request.post_data)["kind"]
                 status = 409 if run_status == "busy" else 200
                 body = {"id": 1, "kind": run_state["kind"], "status": "running"}
+            elif path == "/api/tracklists/fetch":
+                body = {
+                    "sources": {
+                        "test": {
+                            "stop_after": 1,
+                            "selection": {"method": "judged", "population": 1},
+                            "plan": [{"name": "Selector", "tracklists": 1}],
+                        }
+                    }
+                }
             elif path == "/api/runs/1":
                 body = {
                     "id": 1,
@@ -114,15 +124,16 @@ def open_app(
 @pytest.mark.parametrize(
     "status,message",
     [
-        ("done", "Sync complete"),
-        ("blocked", "Sync needs attention"),
-        ("failed", "Sync failed"),
+        ("done", "Dig complete"),
+        ("blocked", "Dig needs attention"),
+        ("failed", "Dig failed"),
         ("busy", "Another task is running"),
     ],
 )
 def test_sync_terminal_states(browser_page, status, message):
     calls = open_app(browser_page, run_status=status)
     browser_page.locator("#sync").click()
+    browser_page.get_by_role("button", name="Start dig", exact=True).click()
     expect(browser_page.locator("#run")).to_contain_text(message)
     expect(browser_page.locator("#sync")).to_be_enabled()
     assert ("POST", "/api/runs") in calls
@@ -164,7 +175,7 @@ def test_failed_ask_saves_no_crate_and_explains_reason(browser_page, reason):
     browser_page.locator("#ask-form").get_by_role("button", name="Make crate", exact=True).click()
     expect(browser_page.locator("#run")).to_contain_text("Make crate failed")
     expect(browser_page.locator("#run")).to_contain_text(reason.split(": ", 1)[1])
-    expect(browser_page.locator("#heading")).to_have_text("Queue")
+    expect(browser_page.locator("#heading")).to_have_text("Listen")
     expect(
         browser_page.locator("#ask-form").get_by_role("button", name="Make crate")
     ).to_be_enabled()
@@ -178,7 +189,8 @@ def test_completed_sync_is_one_dismissible_receipt(browser_page, width):
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page, run_events=[{"line": "Old progress that belongs in Activity"}])
     page.locator("#sync").click()
-    expect(page.locator("#run")).to_contain_text("Sync complete")
+    page.get_by_role("button", name="Start dig", exact=True).click()
+    expect(page.locator("#run")).to_contain_text("Dig complete")
     expect(page.locator("#toast")).to_be_hidden()
     expect(page.locator("#run")).not_to_contain_text("Old progress")
     page.locator("#run").get_by_role("button", name="Dismiss", exact=True).click()
@@ -191,16 +203,18 @@ def test_success_receipt_auto_hides_and_activity_keeps_history(browser_page):
     page.clock.install()
     open_app(page)
     page.locator("#sync").click()
+    page.get_by_role("button", name="Start dig", exact=True).click()
     page.clock.fast_forward(1300)
-    expect(page.locator("#run")).to_contain_text("Sync complete")
+    expect(page.locator("#run")).to_contain_text("Dig complete")
     page.clock.fast_forward(8100)
     expect(page.locator("#run")).to_be_hidden()
     page.locator("#sync").click()
+    page.get_by_role("button", name="Start dig", exact=True).click()
     page.clock.fast_forward(1300)
     page.locator("#run").get_by_role("button", name="View activity").click()
-    expect(page.get_by_role("dialog", name="Sync status", exact=True)).to_be_visible()
+    expect(page.get_by_role("dialog", name="Dig activity", exact=True)).to_be_visible()
     expect(page.locator("#run")).to_be_hidden()
-    expect(page.locator("#activity-content")).to_contain_text("Sync complete")
+    expect(page.locator("#activity-content")).to_contain_text("Dig complete")
 
 
 def test_failed_sync_can_be_dismissed_without_hiding_the_error_early(browser_page):
@@ -208,6 +222,7 @@ def test_failed_sync_can_be_dismissed_without_hiding_the_error_early(browser_pag
     page.clock.install()
     open_app(page, run_status="failed", run_error="RuntimeError: Library folder missing")
     page.locator("#sync").click()
+    page.get_by_role("button", name="Start dig", exact=True).click()
     page.clock.fast_forward(1300)
     expect(page.locator("#run")).to_contain_text("Library folder missing")
     page.clock.fast_forward(15000)
@@ -228,6 +243,7 @@ def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
         ],
     )
     page.locator("#sync").click()
+    page.get_by_role("button", name="Start dig", exact=True).click()
     page.clock.fast_forward(1300)
     summary = page.locator("#run summary")
     expect(summary).to_have_text("Recent progress")

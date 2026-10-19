@@ -15,12 +15,10 @@ export function planReason(person) {
     reasons.push("You asked for more from this DJ");
   else if (person.preference === "less")
     reasons.push("You asked for less from this DJ");
-  if (person.pool === "explore" || !person.tracklists)
-    reasons.push("A chance to discover someone new");
-  else if (person.good_finds)
-    reasons.push("Their sets have brought tracks you liked or may enjoy");
-  else reasons.push("More sets to discover");
+  if (person.pool === "explore") reasons.push("Explore someone credited in your collection");
+  else reasons.push("Suggested from your collection and listening evidence");
   if (person.collection) reasons.push("Their music is in your collection");
+  else if (person.collection_credit) reasons.push("Credited on a version in your collection");
   return reasons.join(". ") + ".";
 }
 export function planCoverage(selection) {
@@ -28,7 +26,7 @@ export function planCoverage(selection) {
   const coverage = `${selection.cache_coverage} of ${selection.population} people have current discovery assessments.`;
   return selection.method === "judged"
     ? `Search order uses those assessments. ${coverage}`
-    : `Provisional search order from your collection and stored finds. ${coverage} The next permitted search refreshes assessments; use Search guidance in Taste & settings to steer them.`;
+    : `Provisional search order from your collection and explicit preferences. ${coverage} The next permitted search refreshes assessments; use Search guidance in Taste & settings to steer them.`;
 }
 export function addParams(url, text, title) {
   url = url.trim();
@@ -67,6 +65,7 @@ export function createPeople({
   startRun,
   notify,
   onPreferenceChange = () => {},
+  onDig = () => {},
 }) {
   let root = null,
     content = null,
@@ -202,15 +201,9 @@ export function createPeople({
       trigger.disabled = false;
     }
   }
-  function dig(name, source) {
-    const b = button("Dig now", () =>
-      run(
-        "tracklists-fetch",
-        { artists: [name], ...(source ? { source } : {}) },
-        b,
-      ),
-    );
-    b.setAttribute("aria-label", `Dig ${name} now`);
+  function dig(name) {
+    const b = button("Plan a dig", () => onDig([name]));
+    b.setAttribute("aria-label", `Plan a dig with ${name}`);
     return b;
   }
   function paging(data, loadPage) {
@@ -242,6 +235,15 @@ export function createPeople({
     return root && ticket === generation;
   }
   function evidence(person) {
+    if (person.role === "dj") {
+      const total = person.collection_tracks ?? 0;
+      const sets = typeof person.tracklists === "number" ? person.tracklists : person.tracklists.total;
+      const credits = [`${total} collection ${total === 1 ? "track" : "tracks"}`];
+      if (person.owned_productions) credits.push(`${person.owned_productions} original productions`);
+      if (person.owned_remixes) credits.push(`${person.owned_remixes} remixes / edits`);
+      credits.push(sets ? `${sets} known sets · ${person.liked_tracks} liked tracks in their sets` : "No sets fetched yet");
+      return credits.join(" · ");
+    }
     return `${person.liked_tracks} liked tracks · ${person.owned_tracks} in your collection · ${typeof person.tracklists === "number" ? person.tracklists : person.tracklists.total} tracklists`;
   }
   async function loadDirectory() {
@@ -261,7 +263,7 @@ export function createPeople({
       content.replaceChildren(
         el(
           "p",
-          "Ordered by tracks you liked, music you own and tracklists we know.",
+          "Everyone credited in your collection, plus people from known sets and your preferences. Ordered by liked tracks, collection credits and known sets.",
           "muted",
         ),
       );
@@ -280,6 +282,9 @@ export function createPeople({
           button(person.name, () => loadPerson(person, 0), "text-button"),
           el("p", evidence(person), "muted"),
         );
+        for (const wait of person.search_waits || []) {
+          summary.append(el("p", `${wait.source}: next automatic search after ${new Date(wait.until).toLocaleString("en-GB")}`, "muted"));
+        }
         row.append(
           portrait(person),
           summary,
@@ -382,81 +387,6 @@ export function createPeople({
         );
     }
   }
-  async function loadPlan() {
-    if (!root) return;
-    refreshView = loadPlan;
-    const ticket = begin();
-    try {
-      const data = await api("/api/tracklists/fetch?dry_run=true");
-      if (!valid(ticket)) return;
-      content.replaceChildren(
-        button("Back to people", loadDirectory, "text-button"),
-        el("h2", "Who we’ll search next"),
-        el(
-          "p",
-          "Search order changes as you review tracks and adjust DJ preferences. Recently searched DJs wait before their next turn.",
-          "muted",
-        ),
-      );
-      const sources = Object.entries(data.sources || {});
-      if (!sources.length)
-        content.append(
-          el(
-            "p",
-            "Connect a tracklist source in Settings to discover more sets.",
-            "panel",
-          ),
-        );
-      for (const [source, details] of sources) {
-        const section = el("section", null, "panel");
-        section.append(el("h3", details.label || source, "section-heading"));
-        const coverage = planCoverage(details.selection);
-        if (coverage) section.append(el("p", coverage, "muted"));
-        if (details.blocked_until)
-          section.append(
-            el(
-              "p",
-              `Searching is paused until ${new Date(details.blocked_until).toLocaleString("en-GB")}. Check Sync status for next steps.`,
-              "muted",
-            ),
-          );
-        if (details.stop_after) {
-          section.append(
-            el(
-              "p",
-              `Stops once ${details.stop_after} searches find tracklists.`,
-              "muted",
-            ),
-          );
-        }
-        const list = el("ol");
-        for (const person of details.plan || []) {
-          const row = el("li", null, "list-row");
-          const summary = el("div");
-          summary.append(
-            el("strong", person.name),
-            el("p", planReason(person), "muted"),
-          );
-          row.append(
-            summary,
-            preferenceControl(person.name, "dj", person.preference),
-            dig(person.name, source),
-          );
-          list.append(row);
-        }
-        if (!list.children.length)
-          section.append(el("p", "No DJs are due for a search yet.", "muted"));
-        section.append(list);
-        content.append(section);
-      }
-    } catch (error) {
-      if (valid(ticket))
-        content.replaceChildren(
-          el("p", error.message),
-          button("Try again", loadPlan),
-        );
-    }
-  }
   function addForm() {
     const details = el("details", null, "panel");
     details.append(el("summary", "Add a tracklist"));
@@ -508,7 +438,7 @@ export function createPeople({
     root = target;
     const toolbar = el("form", null, "form-row directory-toolbar");
     const roles = select([
-      ["dj", "DJs"],
+      ["dj", "People to search"],
       ["producer", "Original producers"],
       ["remixer", "Remixers / editors"],
     ]);
@@ -546,7 +476,7 @@ export function createPeople({
     clear.type = "button";
     toolbar.append(clear);
     roles.onchange = filter.onchange = () => toolbar.requestSubmit();
-    const next = button("Who we’ll search next", loadPlan);
+    const next = button("Plan next dig", () => onDig());
     next.type = "button";
     content = el("div");
     const tools = el("div", null, "directory-tools");

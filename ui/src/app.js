@@ -1,3 +1,4 @@
+import { createDig } from "./dig.js";
 import { createPlayback } from "./playback.js";
 import "./layout.js";
 import { createOutcomeObserver } from "./outcomes.js";
@@ -234,7 +235,7 @@ async function api(path, options = {}) {
               ? body.detail
               : (body.detail || []).map((issue) => issue.msg).join("; ")) ||
             "Check the values and try again."
-          : "The request could not be completed. Try again or check Sync status.",
+          : "The request could not be completed. Try again or check Dig activity.",
     );
   return body;
 }
@@ -314,7 +315,7 @@ function renderList() {
         "p",
         state.view === "reviewed"
           ? "Reviews will appear here as you listen."
-          : "Sync your collection and tracklists to find more music.",
+          : "Start a new dig to find more music.",
       ),
     );
     container.append(empty);
@@ -738,34 +739,6 @@ async function load(append = false) {
     if (generation === state.generation) $("#refresh").disabled = false;
   }
 }
-async function refreshRecentCrates() {
-  const root = $("#recent-crates");
-  try {
-    const data = await api("/api/crates?limit=8");
-    root.replaceChildren(el("h2", "Saved crates", "library-label"));
-    for (const crate of data.items || []) {
-      const link = el("a");
-      link.href = `/crates/${crate.id}`;
-      link.dataset.crateId = String(crate.id);
-      link.append(icon("crates"), el("span", crate.name), el("span", String(crate.track_count ?? "")));
-      link.title = crate.name;
-      link.onclick = event => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault(); changeView("crate", crate.id);
-      };
-      root.append(link);
-    }
-    root.hidden = !data.items?.length;
-    highlightRecentCrate();
-  } catch { root.hidden = true; }
-}
-function highlightRecentCrate() {
-  for (const link of document.querySelectorAll("#recent-crates a")) {
-    const active = state.view === "crate" && link.dataset.crateId === String(state.crateId);
-    link.classList.toggle("active", active);
-    if (active) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
-  }
-}
 const activity = createActivity({
   api,
   el,
@@ -775,15 +748,18 @@ const activity = createActivity({
   onOpenActivity: () => changeView("activity"),
   onDismiss: () => ($("#activity-panel").open ? $("#close-activity") : $("#sync")).focus(),
   onStatus: (run) => {
-    const syncLabel = run.status === "running" ? "Sync status · Running" : run.status === "done" ? "Sync status · Complete" : "Sync status · Needs attention";
+    const syncLabel = run.status === "running" ? "Dig activity · Running" : run.status === "done" ? "Dig activity · Complete" : "Dig activity · Needs attention";
     $("#sync-status .nav-label").textContent = syncLabel;
     $("#sync-status").title = syncLabel;
     $("#sync-status").setAttribute("aria-description", syncLabel);
   },
   onComplete: async (run) => {
     state.details.clear();
-    await refreshRecentCrates();
 
+    if (run.kind === "sync" && run.status === "done" && run.result?.crate?.id) {
+      changeView("crate", run.result.crate.id);
+      return;
+    }
     if (run.kind === "crates-create") {
       if (run.status === "done" && run.result?.id)
         changeView("crate", run.result.id);
@@ -798,6 +774,7 @@ const people = createPeople({
   button,
   startRun: activity.startRun,
   notify: toast,
+  onDig: (names) => openDig(names),
   onPreferenceChange: () => {
     state.details.clear();
     if (
@@ -825,7 +802,14 @@ const connections = {
   },
   unmount() { activity.unmount(); },
 };
-const views = { people, tuning, connections, crates };
+const dig = createDig({ api, el, button, startRun: activity.startRun, notify: toast,
+  back: () => changeView("people") });
+function openDig(names = null) {
+  dig.prepare(names);
+  if (state.view === "dig") dig.mount($("#workspace"));
+  else changeView("dig");
+}
+const views = { people, tuning, connections, crates, dig };
 function openActivity() {
   if ($("#activity-panel").open) return;
   $("#activity-progress").append($("#run"));
@@ -856,7 +840,6 @@ function changeView(view, crateId = null, push = true) {
   state.generation++;
   state.view = view;
   state.crateId = crateId;
-  highlightRecentCrate();
   const path = view === "crate" ? `/crates/${crateId}` : "/";
   if (push && location.pathname !== path) history.pushState(null, "", path);
   if (!push && location.pathname !== path) history.replaceState(null, "", path);
@@ -866,13 +849,14 @@ function changeView(view, crateId = null, push = true) {
   state.total = 0;
   const listening = ["queue", "reviewed", "crate"].includes(view);
   const titles = {
-    queue: ["Queue", "Find your next record"],
+    queue: ["Listen", "Find your next record"],
     reviewed: ["Reviewed", "Your recent listening"],
     people: ["People", "Selectors and producers"],
     tuning: ["Taste & settings", "Make room for your taste"],
     connections: ["Taste & settings", "Your connected services"],
     activity: ["Activity", "Your library at work"],
-    crates: ["Crates", "Saved selections"],
+    crates: ["Digs", "Previous dig results and saved selections"],
+    dig: ["New dig", "Your search, your order"],
     crate: ["Saved crate", "Your selection"],
   };
   $("#heading").textContent = titles[view][0];
@@ -1001,17 +985,9 @@ document.addEventListener("keydown", (event) => {
     }
   }
 });
-$("#sync").onclick = async () => {
-  $("#sync").disabled = true;
-  try {
-    await activity.startRun("sync");
-  } finally {
-    $("#sync").disabled = false;
-  }
-};
+$("#sync").onclick = () => openDig();
 window.addEventListener("popstate", () => {
   const id = crateIdFromPath(location.pathname);
   changeView(id ? "crate" : "queue", id, false);
 });
 resumeRoute();
-refreshRecentCrates();

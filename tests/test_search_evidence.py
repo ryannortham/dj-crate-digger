@@ -1,4 +1,4 @@
-"""Raw source-specific search evidence keeps policy outside the judge's input."""
+"""Discovery evidence uses collection activity and explicit reviews, never fetched sets."""
 
 import json
 
@@ -26,12 +26,11 @@ def test_raw_evidence_preserves_roles_dates_unknowns_and_source_boundaries(db):
     entries = [json.loads(c) for c in people.values()]
     producer = next(c for c in entries if c["person"] == "Producer")
     selector = next(c for c in entries if c["person"] == "Selector")
-    assert producer["credited_recordings"] and producer["source_tracklists"] == []
+    assert producer["credited_recordings"] and "source_tracklists" not in producer
     assert selector["credited_recordings"] == []
-    assert selector["source_tracklists"][0]["lineup"] == ["Selector"]
-    assert selector["source_tracklists"][0]["recorded_at"] == "2026-10-01"
-    assert not any(c["source_tracklists"] for c in entries if c["person"] == "Elsewhere")
-    unknown = next(r for r in selector["recordings"] if r["artist"] == "Producer")
+    assert selector["recordings"] == []
+    assert all("source_tracklists" not in entry for entry in entries)
+    unknown = producer["recordings"][0]
     assert unknown["review"] is None
 
 
@@ -45,7 +44,7 @@ def test_preference_changes_do_not_change_person_or_taste_input(db):
     assert cards(db) == before
 
 
-def test_successful_find_evidence_survives_ownership_and_review_changes(db):
+def test_successful_find_history_is_excluded_but_current_explicit_review_is_retained(db):
     from crate_digger.db.outcomes import successful
 
     add_set(db, "source:one", ["Selector"], ["Producer - Find"])
@@ -63,8 +62,10 @@ def test_successful_find_evidence_survives_ownership_and_review_changes(db):
     review(db, "Producer - Find", "down")
     _, people = cards(db)
     selector = next(json.loads(c) for c in people.values() if json.loads(c)["person"] == "Selector")
-    assert selector["historical_successful_finds"][0]["basis"]["verdict"] == "up"
-    assert selector["historical_successful_finds"][0]["current_review"] == "down"
+    assert "historical_successful_finds" not in selector
+    assert selector["recordings"] == []
+    producer = next(json.loads(c) for c in people.values() if json.loads(c)["person"] == "Producer")
+    assert producer["recordings"][0]["review"] == "down"
 
 
 def test_collection_relationships_distinguish_original_artist_and_remixer(db):
@@ -98,3 +99,52 @@ def test_search_guidance_changes_only_search_input_not_track_taste_or_reviews(db
     with db.read() as conn:
         assert taste_card(conn, Corpus(conn, db.settings.taste(conn))) == before_track
         assert [tuple(r) for r in conn.execute("SELECT * FROM reviews")] == reviews
+
+
+def test_activity_context_and_exact_inputs_ignore_fetched_sets_and_model_predictions(db):
+    from crate_digger.discovery.search_plan import search_candidates
+    from crate_digger.discovery.search_selection import requests_for
+    from crate_digger.discovery.source import FetchConfig
+
+    own(db, "Producer - Owned", "Producer - Another")
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "taste_model", "activity")
+
+    def inputs():
+        with db.read() as conn:
+            settings = db.settings.taste(conn)
+            population = search_candidates(conn, FetchConfig(), settings, "1001tracklists")
+            taste, people = evidence(
+                conn, settings, "1001tracklists", [p["person_id"] for p in population]
+            )
+            return population, taste, requests_for(taste, people, population)
+
+    before = inputs()
+    for n in range(4):
+        add_set(
+            db, f"source:{n}", ["Producer", "Source Only"], ["Producer - Owned", "Other - Find"]
+        )
+    with db.connect() as conn:
+        db.judgements.put(
+            conn,
+            "old-fit",
+            track_id=track_id(db, "Other - Find"),
+            model="test",
+            question="fit",
+            value=1,
+        )
+        from crate_digger.db.outcomes import successful
+
+        successful(
+            conn,
+            Corpus(conn, db.settings.taste(conn)),
+            track_id(db, "Other - Find"),
+            "assessment:test",
+            {"type": "assessment", "value": 1},
+        )
+    assert inputs() == before
+    activity = json.loads(before[1])["activity_context"]
+    assert not any("selectors" in r for r in activity["recordings"])
+    assert not any(r["role"] == "dj" for r in activity["role_evidence"])
+    assert "Source Only" not in before[1]
+    assert "Other" not in before[1]

@@ -92,10 +92,10 @@ def plan(db, conn, config, settings, limit, source, judge=None, *, refresh=False
         reason = (
             "Judging is disabled."
             if not enabled
-            else "Judge unavailable; using collection support and recorded finds."
+            else "Judge unavailable; using collection support and explicit preferences."
             if judge is None or judge.unavailable or not available
             else "Cached assessments are incomplete or outdated; using collection support "
-            "and recorded finds."
+            "and explicit preferences."
         )
     rows = choose_searches(candidates, settings, limit, values if use_judged else None)
     for row in rows:

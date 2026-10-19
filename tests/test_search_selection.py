@@ -38,7 +38,7 @@ class Scores:
                     else {
                         "name": q["name"],
                         "type": "score",
-                        "score": self.values.get(q["name"], 2),
+                        "score": self.values.get(q["name"], 3),
                     }
                     for q in body["questions"]
                 ],
@@ -264,3 +264,105 @@ def test_full_400_person_population_is_assessed_without_a_shortlist(db):
     assert len(api.requests) == 8
     assert sum(len(r["questions"]) for r in api.requests) == 400
     assert len(result["plan"]) == 30
+
+
+def test_uncertain_collection_artists_fill_exploration_without_becoming_strong_picks(db):
+    ids = seed(db, 15)
+    scores = {f"search_target_{p}": 1 for p in ids.values()}
+    scores[f"search_target_{ids['Person 010']}"] = 4
+    scores[f"search_target_{ids['Person 011']}"] = 3
+    scores[f"search_target_{ids['Person 012']}"] = 2
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "search_target_exploration_share", 0.2)
+    result = select(db, judge(db, Scores(scores)), refresh=True, limit=10)
+    assert len(result["plan"]) == 10
+    assert [(r["name"], r["pool"]) for r in result["plan"][:3]] == [
+        ("Person 010", "judged"),
+        ("Person 011", "judged"),
+        ("Person 012", "explore"),
+    ]
+    assert all(r["pool"] == "explore" for r in result["plan"][2:])
+    assert [r["position"] for r in result["plan"]] == list(range(1, 11))
+    assert result["selection"]["cache_coverage"] == 15
+
+
+def test_prepare_assesses_all_due_people_without_searching_and_reports_waiting(db):
+    from test_tracklists import OneSource
+
+    from crate_digger.discovery.fetch import fetch
+    from crate_digger.discovery.source import SearchResult
+
+    ids = seed(db, 65)
+    with db.connect() as conn:
+        db.people.record_search_target_check(conn, ids["Person 000"], "1001tracklists", "empty")
+        db.people.set_pref(conn, "Person 001", "dj", "block")
+    source = OneSource(SearchResult())
+    api = Scores()
+    cached = judge(db, api)
+    result = fetch(db, CONFIG, [source], judge=cached, prepare_only=True)
+    details = result["sources"][source.name]
+    assert result["prepared"] and result["status"] == "done"
+    assert len(details["plan"]) == CONFIG.max_search_targets
+    assert details["selection"]["cache_coverage"] == 63
+    assert source.calls == []
+    assert [r["name"] for r in details["waiting"]] == ["Person 000"]
+    assessed = {q["name"] for req in api.requests for q in req["questions"]}
+    assert f"search_target_{ids['Person 000']}" not in assessed
+    assert f"search_target_{ids['Person 001']}" not in assessed
+    calls = len(api.requests)
+    repeat = fetch(db, CONFIG, [source], judge=cached, prepare_only=True)
+    assert repeat["sources"][source.name]["plan"] == details["plan"]
+    assert len(api.requests) == calls
+    with db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM search_target_checks").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM tracklists").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM person_prefs").fetchone()[0] == 1
+
+
+def test_prepare_dry_run_and_source_backoff_never_assess_or_search(db):
+    from test_tracklists import OneSource
+
+    from crate_digger.discovery.fetch import fetch
+    from crate_digger.discovery.source import SearchResult
+
+    seed(db)
+    api = Scores()
+    source = OneSource(SearchResult())
+    cached = judge(db, api)
+    fetch(db, CONFIG, [source], judge=cached, prepare_only=True, dry_run=True)
+    assert not api.requests and not source.calls
+    with db.connect() as conn:
+        db.settings.put(conn, "backoff:1001tracklists", "2099-01-01T00:00:00+00:00")
+    result = fetch(db, CONFIG, [source], judge=cached, prepare_only=True)
+    assert result["status"] == "blocked"
+    assert not api.requests and not source.calls
+    with pytest.raises(ValueError, match="explicit artist list"):
+        fetch(db, CONFIG, [source], artists=["Named"], judge=cached, prepare_only=True)
+
+
+def test_low_scored_collection_people_remain_explorable_with_blocks_and_cooldowns(db):
+    from conftest import add_set
+
+    ids = seed(db, 15)
+    own(db, "Original Credit - Song (Version Maker Remix)")
+    # Some prior sets without positive evidence must not veto collection exploration.
+    for index in range(4):
+        add_set(db, f"https://sets/{index}", ["Person 014", "Source Only"], ["Unowned - Track"])
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "search_target_exploration_share", 0.2)
+        db.people.set_pref(conn, "Person 000", "dj", "block")
+        db.people.record_search_target_check(conn, ids["Person 001"], "1001tracklists", "empty")
+        all_ids = [r[0] for r in conn.execute("SELECT id FROM people")]
+    api = Scores({f"search_target_{p}": 0 for p in all_ids})
+    result = select(db, judge(db, api), refresh=True, limit=30)
+    names = {r["name"] for r in result["plan"]}
+    assert "Person 000" not in names and "Person 001" not in names
+    assert "Person 014" in names
+    assert "Original Credit" in names and "Version Maker" in names
+    assert "Source Only" not in names
+    assert len(result["plan"]) == 15
+    assert all(r["pool"] == "explore" and r["collection_credit"] for r in result["plan"])
+    assert all(r["judgement"] == 0 for r in result["plan"])
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "search_target_exploration_share", 0)
+    assert select(db, judge(db, api), limit=30)["plan"] == []

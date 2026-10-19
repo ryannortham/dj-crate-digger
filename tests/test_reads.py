@@ -116,3 +116,23 @@ def test_owned_producer_can_be_a_planned_selector_without_sets(services: Service
     rows = services.people_list(role="dj", search="Unsearched")["items"]
     assert len(rows) == 1 and rows[0]["tracklists"] == rows[0]["tracks"] == 0
     assert rows[0]["preference"] is None
+    assert rows[0]["collection_tracks"] == rows[0]["owned_productions"] == 1
+
+
+def test_directory_keeps_entire_collection_including_cooldowns_and_remix_credits(
+    services, monkeypatch
+):
+    own(services.db, *(f"Artist {i:03d} - Song" for i in range(70)))
+    own(services.db, "Original - Song (Version Maker Remix)")
+    with services.db.connect() as conn:
+        p = services.db.people.find(conn, "Artist 069")
+        services.db.people.record_search_target_check(conn, p["id"], "1001tracklists", "empty")
+    monkeypatch.setattr(services, "judge", lambda **kwargs: pytest.fail("Directory must not judge"))
+    rows = services.people_list(role="dj", limit=200)["items"]
+    assert len(rows) == 72
+    by_name = {r["name"]: r for r in rows}
+    assert by_name["Artist 069"]["search_waits"]
+    assert by_name["Original"]["collection_tracks"] == 1
+    assert by_name["Original"]["owned_productions"] == 0
+    assert by_name["Version Maker"]["owned_remixes"] == 1
+    assert services.people_list(role="dj", search="Artist 069")["total"] == 1

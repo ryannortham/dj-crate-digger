@@ -300,3 +300,64 @@ def test_regular_crate_uses_current_recommendations(services):
     result = services.crates_create(name="Review now")
     assert result["kind"] == "regular"
     assert result["items"]
+
+
+def test_sync_preserves_reviewed_search_list_after_collection_update(services, monkeypatch):
+    seed(services)
+    names = ["Second", "First", "Added"]
+    seen = []
+    monkeypatch.setattr(
+        services,
+        "collection_sync",
+        lambda **kwargs: own(services.db, "Newly Imported - Song") or {},
+    )
+    monkeypatch.setattr(
+        services, "tracklists_fetch", lambda **kwargs: seen.append(kwargs) or {"status": "done"}
+    )
+    services.sync(artists=names)
+    assert seen[0]["artists"] == names
+    assert services.crates_list()["total"] == 1
+
+
+def test_empty_sync_selection_rejected_before_collection_writes(services, monkeypatch):
+    monkeypatch.setattr(
+        services, "collection_sync", lambda **kwargs: pytest.fail("Must validate first")
+    )
+    with pytest.raises(ValueError, match="Choose at least one"):
+        services.sync(artists=[])
+
+
+def test_preparation_updates_collection_before_assessment_without_training_or_crates(
+    services, monkeypatch
+):
+    from test_search_selection import Scores
+    from test_tracklists import OneSource
+
+    from crate_digger.discovery.source import SearchResult
+
+    source = OneSource(SearchResult())
+    api = Scores()
+    monkeypatch.setattr(services, "tracklist_sources", lambda *args: [source])
+    monkeypatch.setattr(services, "judge", lambda **kw: judge(services.db, api, **kw))
+    monkeypatch.setattr(
+        services, "model_train", lambda **kw: pytest.fail("No training in preparation")
+    )
+    monkeypatch.setattr(
+        services, "queue_list", lambda **kw: pytest.fail("No track ranking in preparation")
+    )
+    monkeypatch.setattr(
+        services, "collection_sync", lambda **kw: own(services.db, "Newly Imported - Song") or {}
+    )
+    enable(services.db)
+    run = Runner(services).run("sync", {"prepare_only": True})
+    assert run["status"] == "done", run.get("error")
+    details = run["result"]["tracklists"]["sources"][source.name]
+    assert [r["name"] for r in details["plan"]] == ["Newly Imported"]
+    assert source.calls == [] and len(api.requests) == 1
+    assert services.crates_list()["total"] == 0
+    assert run["result"]["prepared"]
+    monkeypatch.setattr(
+        services, "collection_sync", lambda **kw: pytest.fail("Validate before writes")
+    )
+    with pytest.raises(ValueError, match="explicit artist list"):
+        services.sync(artists=["Named"], prepare_only=True)

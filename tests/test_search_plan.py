@@ -2,11 +2,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
 from conftest import add_set, own, review, track_id
 
 from crate_digger.db import Database
-from crate_digger.discovery.search_plan import plan_searches, search_candidates
+from crate_digger.discovery.search_plan import good_new_finds, plan_searches, search_candidates
 from crate_digger.discovery.source import FetchConfig
 
 CONFIG = FetchConfig()
@@ -72,77 +71,48 @@ def test_cold_start_uses_collection_support_and_explicit_preferences(db: Databas
     assert later == ["Collection Star", "Favourite DJ", "Minor"]
 
 
-def test_yield_counts_good_new_finds_with_shrinkage(db: Database) -> None:
+def test_fetched_sets_and_predicted_finds_never_supply_candidates_or_scores(db):
+    own(db, "Collection Artist - Owned")
+    before = plan(db)
     seed_yield(db)
-
-    ranked = plan(db, search_target_exploration_share=0.0)
-
-    by_name = {a["name"]: a for a in ranked}
-    assert [a["name"] for a in ranked] == ["Good DJ", "Collection Artist"]
-    # Shared - Track was first seen in Good DJ's set, so Plain DJ gets no credit for it.
-    assert by_name["Good DJ"]["good_finds"] == 5
-    average = 5 / 6
-    assert by_name["Good DJ"]["yield"] == pytest.approx((5 + 3 * average) / (3 + 3), abs=1e-3)
-    assert by_name["Collection Artist"]["yield"] == pytest.approx(average, abs=1e-3)
+    assert plan(db) == before
+    assert [r["name"] for r in before] == ["Collection Artist"]
+    assert all("good_finds" not in r and "yield" not in r and "tracklists" not in r for r in before)
 
 
-def test_reviews_override_fit_in_yield(db: Database) -> None:
+def test_reviews_of_source_finds_do_not_become_selector_preferences(db):
     seed_yield(db)
+    before = plan(db)
     for track in ("Gem 0a - Track", "Gem 0b - Track", "Gem 1a - Track", "Gem 1b - Track"):
-        review(db, track, "down")
-
-    good = {a["name"]: a["good_finds"] for a in plan(db)}
-
-    assert good["Good DJ"] == 1
+        review(db, track, "up")
+    assert plan(db) == before
 
 
-def test_exploration_slots_go_to_the_least_known(db: Database) -> None:
+def test_collection_exploration_does_not_depend_on_number_of_fetched_sets(db):
+    own(db, "First - Owned", "Second - Owned")
+    before = plan(db, limit=2, search_target_exploration_share=0.5)
+    assert [(r["name"], r["pool"]) for r in before] == [("First", "yield"), ("Second", "explore")]
+    for n in range(10):
+        add_set(db, f"set:{n}", ["First", "Stranger"], ["Other - Tune"])
+    assert plan(db, limit=2, search_target_exploration_share=0.5) == before
+
+
+def test_source_only_person_requires_an_explicit_positive_preference(db):
     seed_yield(db)
-
-    picks = plan(db, limit=2, search_target_exploration_share=0.5)
-
-    assert [(a["name"], a["pool"]) for a in picks] == [
-        ("Good DJ", "yield"),
-        ("Collection Artist", "explore"),
-    ]
+    assert {r["name"] for r in plan(db)} == {"Collection Artist"}
+    with db.connect() as conn:
+        db.people.set_pref(conn, "Good DJ", "dj", "more")
+    assert {r["name"] for r in plan(db)} == {"Good DJ", "Collection Artist"}
 
 
-def test_exploration_alternates_collection_artists_and_discovered_djs(db: Database) -> None:
-    seed_yield(db)
-    add_set(db, "https://example.test/new-dj", ["Stranger"], ["Stranger - Track"])
-    fit(db, "Stranger - Track", 0.3)
-    for index in range(3):
-        tracks = [f"Second {index}a - Track", f"Second {index}b - Track"]
-        add_set(db, f"https://example.test/second/{index}", ["Second DJ"], tracks)
-        for track in tracks:
-            fit(db, track, 0.9)
-
-    picks = plan(db, limit=4, search_target_exploration_share=0.5)
-
-    assert [(a["name"], a["pool"]) for a in picks] == [
-        ("Second DJ", "yield"),
-        ("Collection Artist", "explore"),
-        ("Good DJ", "yield"),
-        ("Stranger", "explore"),
-    ]
-
-
-def test_a_track_in_both_sources_is_credited_to_each_sources_first_set(db: Database) -> None:
+def test_good_finds_remain_a_reporting_fact_without_affecting_selection(db):
     add_set(db, "https://a.test/1", ["DJ One"], ["New - Tune"])
     add_set(db, "https://b.test/1", ["DJ Two"], ["New - Tune"], source="crates")
-    add_set(db, "https://a.test/2", ["DJ Two"], ["New - Tune"])
     fit(db, "New - Tune", 0.9)
-
-    tracklists = {a["name"]: a for a in plan(db, search_target_exploration_share=0.0)}
-    crates = {a["name"]: a for a in plan(db, source="crates", search_target_exploration_share=0.0)}
-
-    assert (tracklists["DJ One"]["good_finds"], tracklists["DJ One"]["tracklists"]) == (1, 1)
     with db.read() as conn:
-        candidates = search_candidates(conn, CONFIG, db.settings.taste(conn), "1001tracklists")
-    two = next(r for r in candidates if r["name"] == "DJ Two")
-    assert (two["good_finds"], two["tracklists"]) == (0, 1)
-    assert "DJ Two" not in tracklists  # no collection support or demonstrated finds here
-    assert set(crates) == {"DJ Two"} and crates["DJ Two"]["good_finds"] == 1
+        assert sum(good_new_finds(conn, db.settings.taste(conn), "1001tracklists").values()) == 1
+        assert sum(good_new_finds(conn, db.settings.taste(conn), "crates").values()) == 1
+    assert plan(db) == plan(db, source="crates") == []
 
 
 def test_unsearched_people_get_collection_support_but_no_inherited_success(db):
@@ -151,17 +121,16 @@ def test_unsearched_people_get_collection_support_but_no_inherited_success(db):
     ranked = plan(db, search_target_exploration_share=0)
     star = next(r for r in ranked if r["name"] == "Collection Star")
     assert ranked[0]["name"] == "Collection Star"
-    assert star["good_finds"] == 0 and star["yield"] > 0
+    assert "good_finds" not in star and "yield" not in star
     assert star["score"] == star["collection"]
 
 
-def test_source_only_unknowns_appear_only_in_explicit_exploration_slots(db):
+def test_source_only_unknowns_do_not_enter_automatic_exploration(db):
     for n in range(8):
         add_set(db, f"unknown:{n}", [f"Stranger {n}"], [f"Unowned {n} - Tune"])
     assert plan(db, search_target_exploration_share=0) == []
     picks = plan(db, limit=8, search_target_exploration_share=0.5)
-    assert len(picks) == 4
-    assert all(r["pool"] == "explore" and r["collection"] == 0 for r in picks)
+    assert picks == []
 
 
 def test_collection_exploration_respects_negative_dj_feedback(db):
@@ -183,3 +152,12 @@ def test_owned_remix_supports_its_remixer_not_the_original_artists_sets(db):
     assert {r["name"] for r in population} == {"Original Artist", "Uncredited Artist", "Remixer"}
     own(db, "Original Artist - Their Own Track")
     assert "Original Artist" in {r["name"] for r in plan(db, search_target_exploration_share=0)}
+
+
+def test_indirect_collection_credits_can_be_explored_without_inventing_support(db):
+    own(db, "Original - Tune (Remixer Remix)", "Uncredited - Tune (Remix)")
+    own(db, "Strong A - Song", "Strong B - Song", "Strong C - Song")
+    picks = plan(db, limit=6, search_target_exploration_share=0.5)
+    assert {"Original", "Remixer", "Uncredited"} <= {r["name"] for r in picks}
+    assert all(r["pool"] == "explore" for r in picks if r["name"] in {"Original", "Uncredited"})
+    assert all(r["collection"] == 0 for r in picks if r["name"] in {"Original", "Uncredited"})

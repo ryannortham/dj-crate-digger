@@ -43,7 +43,7 @@ printed by `crate-digger serve` once; keep that token out of the shared crate UR
 - `tracks_history` reads every verdict and clear; filter by `track_id`, `month` (`YYYY-MM`) or
   `verdict`, including `clear`. Results include the crate origin and current verdict, plus a
   then-versus-now summary for the matching tracks.
-- `people_list` searches names and filters by `role` (`producer`, `remixer` or `dj`) and `preference`. Entries are ordered by liked tracks, owned tracks and tracklists; these are evidence counts, not taste scores. `people_show(person_id, role)` returns that role's tracklists and reviewed tracks.
+- `people_list` searches names and filters by `role` (`producer`, `remixer` or `dj`) and `preference`. The DJ directory includes every collection credit, known selector and DJ preference, independently of the next search plan or cooldowns. `collection_tracks`, `owned_productions` and `owned_remixes` describe collection relationships; DJ `owned_tracks` counts owned recordings played in their sets. `search_waits` explains active automatic-search cooldowns. `people_show(person_id, role)` returns that role's tracklists and reviewed tracks.
 - These lists accept `limit` (1–200) and `offset` and return `items` and `total`. Continue paging when the owner asks for all results.
 
 ## Identity and data quality
@@ -108,6 +108,26 @@ producer/DJ roles. Each source keeps its own search checks and cooldowns. Settin
 the current names. Fetch arguments such as `artists` and result fields such as `person_id`,
 `plan` and `searched` are unchanged.
 
+To suggest a dig list, call `sync(prepare_only=true, source=...)` and poll its run. This updates
+the collection and assesses all eligible people without searching sets, changing preferences or
+saving a crate. `tracklists_fetch(prepare_only=true)` uses the stored collection instead. Both
+retain source backoff; combine neither with named artists. Present judged suggestions plus
+waiting people and their next-eligible dates. If coverage is incomplete, explain the unavailable
+assessment and offer a manually chosen list; do not present fallback counts as taste matches.
+Normal judged suggestions require Promising (3/4) or an explicit positive DJ preference.
+Every eligible collection credit can be explored regardless of assessment score or past set count.
+Assessments rank these people rather than vetoing them. With exploration enabled, collection
+exploration also fills places left by too few strong picks. Source-only people require an explicit positive DJ preference or manual addition. Honour blocks, cooldowns and a zero
+exploration share. Describe exploratory picks as unproven, never as established taste matches.
+
+For a reviewed dig list, pass `sync(artists=[...], source=...)` in the agreed order. This updates
+the collection, searches exactly those names and saves a regular crate on success. Explicit
+lists skip automatic person reassessment, reselection and feeds; they attempt the whole list
+rather than stopping at the automatic productive-search limit. Source backoff/challenges still
+apply. Empty lists are rejected, never interpreted as automatic selection. Removing a person
+from one dig changes only that request, not their persistent preference. Criticism of a suggested
+list is not an instruction to save dislikes for everyone on it.
+
 Long tasks start a run and return it at once: `sync` (collection, then tracklists), `collection_sync` (optional `collection` to sync just one), `tracklists_fetch` (optional `artists`, which searches people only, and `source` to fetch just one source), `tracklists_add` (`url`, or `text` of a DJ set's `Artist - Title` lines with a `title`), `model_train`, `model_eval` (`judge=false` for code-only signals) and `links_match` (optional `provider`; links the top of the queue to each provider without touching playlists). Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Only one run goes at a time: a busy error means another is running, so report it rather than retrying in a loop. `tracklists_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
 
 Repeated crate requests reuse exact-input assessment answers; creating a crate never adds its request to taste. The result includes `spend` for new requests and tokens, with a configured cost estimate.
@@ -156,16 +176,17 @@ roles remain independent. Code preserves blocks, cooldowns, exploration and sour
 `tracklists_fetch(dry_run=true)` reads exact-current-input cached plans and coverage only;
 it never judges, contacts providers or writes answers. Missing/invalid coverage, disabled
 judging or backend unavailability causes the whole source's labelled collection-backed fallback.
-Fallback normal picks need collection support, demonstrated finds or an explicit positive DJ
-preference. Source-only unknowns use exploration slots; untested people receive no average-yield
-reward. Search evidence includes credit roles and versions so an owned remix is not mistaken
+Fallback normal picks need collection support or an explicit positive DJ preference.
+Automatic candidates are collection credits and explicit positive DJ preferences; source-only
+people do not enter through fetched sets. Exploration uses direct and indirect collection credits.
+Fetched set counts, overlap, selector associations and historical predicted successes affect
+neither assessment input nor ordering. Search evidence includes credit roles and versions so an owned remix is not mistaken
 for endorsement of the original artist's selections. `search_target_notes` supplies the owner's
 search direction separately from track taste. It invalidates only search assessments.
 Never describe partial results as a fully judged plan. Named artists bypass model selection;
 source backoff skips fresh assessment. Run results expose selected people separately from
 actually searched people, logical tracklists/new finds, exploration coverage and spend.
-Track ranking and explicit-review learning remain unchanged. Factual successful-find history
-is evidence, not a purchase-derived label. A few fetches do not prove better discovery.
+Track ranking and explicit-review learning remain unchanged. Successful-find history remains an outcome record, not artist-selection evidence. A few fetches do not prove better discovery.
 
 
 The activity taste model is opt-in and defaults to `legacy` while validation is pending.

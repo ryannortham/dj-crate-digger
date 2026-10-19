@@ -243,10 +243,16 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.settings_set(key, value)
 
     @server.tool(annotations=WRITE)
-    def sync() -> dict[str, Any]:
+    def sync(
+        artists: list[str] | None = None, source: str | None = None, prepare_only: bool = False
+    ) -> dict[str, Any]:
         """Start a run: collection sync, then tracklists fetch, saving a regular crate on
-        successful non-empty completion. Poll runs_show for the outcome and crate link."""
-        return runner.submit("sync", {})
+        successful non-empty completion. Explicit artists are searched in the supplied order,
+        without automatic reselection or feeds. prepare_only updates the collection and assesses
+        suggestions without searching sets or saving a crate; incompatible with artists. Poll runs_show for the outcome and crate link."""
+        return runner.submit(
+            "sync", {"artists": artists, "source": source, "prepare_only": prepare_only}
+        )
 
     @server.tool(annotations=WRITE)
     def collection_sync(collection: str | None = None) -> dict[str, Any]:
@@ -255,7 +261,10 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
 
     @server.tool(annotations=WRITE)
     def tracklists_fetch(
-        artists: list[str] | None = None, source: str | None = None, dry_run: bool = False
+        artists: list[str] | None = None,
+        source: str | None = None,
+        dry_run: bool = False,
+        prepare_only: bool = False,
     ) -> dict[str, Any]:
         """Start a run fetching new tracklists from each enabled source (or only `source`):
         the people in its plan (or these artists), then the followed feeds that are due.
@@ -263,12 +272,17 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         raw taste/person facts. DJ adjustments act once; blocks, cooldowns and exploration remain.
         Missing/invalid answers or disabled/unavailable judging use the whole-source fallback.
 
+        prepare_only assesses suggestions without searching sources; incompatible with artists.
         dry_run returns each source's plan and current cache coverage, plus followed feeds,
         without judging, provider calls, cache writes or a run. Explicit artists bypass selection.
         """
         if dry_run:
-            return services.tracklists_fetch(artists, source, dry_run=True)
-        return runner.submit("tracklists-fetch", {"artists": artists, "source": source})
+            return services.tracklists_fetch(
+                artists, source, dry_run=True, prepare_only=prepare_only
+            )
+        return runner.submit(
+            "tracklists-fetch", {"artists": artists, "source": source, "prepare_only": prepare_only}
+        )
 
     @server.tool(annotations=WRITE)
     def tracklists_add(

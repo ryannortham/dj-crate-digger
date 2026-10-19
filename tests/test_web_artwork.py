@@ -105,14 +105,14 @@ def test_listening_workspace_keeps_reviews_visible_and_crates_reachable(browser_
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.locator(".track-row").bounding_box()["height"] <= 60
     if width > 850:
-        page.get_by_role("button", name="Crates", exact=True).click()
+        page.get_by_role("button", name="Digs", exact=True).click()
         page.get_by_role("button", name="Sunset selection", exact=True).click()
         expect(page.locator("#heading")).to_have_text("Sunset selection")
         expect(page.locator(".sidebar [data-view=crates]")).to_have_attribute(
             "aria-current", "page"
         )
-        page.get_by_role("button", name="Sync status", exact=True).click()
-        expect(page.get_by_role("dialog", name="Sync status", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Dig activity", exact=True).click()
+        expect(page.get_by_role("dialog", name="Dig activity", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -121,16 +121,16 @@ def test_sidebar_stays_stable_and_activity_preserves_selection(browser_page, wid
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     calls = open_app(page)
-    expect(page.locator(".sidebar nav button")).to_have_text(["Queue", "Crates", "People"])
+    expect(page.locator(".sidebar nav button")).to_have_text(["Listen", "Digs", "People"])
     sidebar = page.locator(".sidebar").bounding_box()
     page.locator(".track-select").evaluate("node => window.savedRow = node")
-    page.get_by_role("button", name="Sync status", exact=True).click()
-    expect(page.get_by_role("dialog", name="Sync status", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Dig activity", exact=True).click()
+    expect(page.get_by_role("dialog", name="Dig activity", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator("#sync-status")).to_be_focused()
     assert page.locator(".sidebar").bounding_box() == sidebar
     assert page.locator(".track-select").evaluate("node => node === window.savedRow")
-    assert calls.count(("GET", "/api/crates")) == 1
+    assert calls.count(("GET", "/api/crates")) == 0
 
 
 def test_reselecting_track_preserves_row_artwork_and_player(browser_page):  # noqa: F811
@@ -248,7 +248,7 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
         expect(toggle).to_be_visible()
         assert page.locator(selector).bounding_box()["width"] == 56
         if name == "nav":
-            expect(page.get_by_role("button", name="Queue", exact=True)).to_be_visible()
+            expect(page.get_by_role("button", name="Listen", exact=True)).to_be_visible()
             expect(page.locator(".sidebar .nav-label").first).to_be_hidden()
         else:
             expect(page.locator("#detail")).to_be_hidden()
@@ -293,10 +293,10 @@ def test_collapsed_library_navigation_and_player_reopen(browser_page):  # noqa: 
     page = browser_page
     open_app(page)
     page.locator("#toggle-nav").click()
-    page.get_by_role("button", name="Crates", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Crates")
-    page.get_by_role("button", name="Queue", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Queue")
+    page.get_by_role("button", name="Digs", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("Digs")
+    page.get_by_role("button", name="Listen", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("Listen")
     page.locator("#toggle-detail").click()
     page.reload()
     expect(page.locator("#toggle-detail")).to_have_attribute("aria-expanded", "false")
@@ -311,7 +311,8 @@ def test_collapsed_sync_status_retains_icon_after_run(browser_page):  # noqa: F8
     page = browser_page
     open_app(page)
     page.locator("#toggle-nav").click()
-    page.get_by_role("button", name="Sync", exact=True).click()
+    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.locator("#sync-status .nav-label")).to_contain_text("Complete")
     expect(page.locator("#sync-status .icon")).to_be_visible()
     expect(page.locator("#sync-status .nav-label")).to_be_hidden()

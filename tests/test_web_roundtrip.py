@@ -27,7 +27,7 @@ def test_activity_opens_stored_progress_safely_without_starting_a_run(library_pa
             {},
         )
         services.db.runs.finish(conn, run_id, "failed", error="Source unavailable")
-    page.get_by_role("button", name="Sync status", exact=True).click()
+    page.get_by_role("button", name="Dig activity", exact=True).click()
     expect(page.locator("#activity-content")).to_contain_text("Source unavailable")
     page.get_by_role("button", name="Show saved progress", exact=True).click()
     expect(page.locator("#activity-content")).to_contain_text("source page")
@@ -147,7 +147,7 @@ def test_tuning_fields_and_trait_round_trip_without_overwriting_custom(library_p
 
 def test_requested_crate_review_and_undo_keep_origin_across_views(library_page):
     page, services = library_page
-    page.get_by_role("button", name="Crates", exact=True).click()
+    page.get_by_role("button", name="Digs", exact=True).click()
     page.get_by_text("Make a crate", exact=True).click()
     page.get_by_label("Name (optional)", exact=True).fill("Alpha favourites")
     page.get_by_label("DJ (optional)", exact=True).fill("Alpha")
@@ -159,14 +159,14 @@ def test_requested_crate_review_and_undo_keep_origin_across_views(library_page):
     page.locator("#detail").get_by_role("button", name="Like First", exact=True).click()
     expect(page.locator("#toast")).to_contain_text("Liked")
     expect(page.locator("#undo")).to_be_visible()
-    page.get_by_role("button", name="Crates", exact=True).click()
+    page.get_by_role("button", name="Digs", exact=True).click()
     page.locator("#undo").click()
     expect(page.locator("#toast")).to_contain_text("Review cleared")
     events = services.tracks_history()["items"]
     assert [event["verdict"] for event in events] == ["clear", "up"]
     assert all(event["crate_id"] == crate["id"] for event in events)
     assert all(event["queue_slot"] is None for event in events)
-    page.get_by_role("button", name="Queue", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     page.get_by_role("button", name="Reviewed", exact=True).click()
     expect(page.get_by_role("button", name="Review history", exact=True)).to_have_count(0)
 
@@ -186,7 +186,7 @@ def test_saved_crate_link_connects_automatically(library_page):
 
 def test_failed_request_does_not_save_a_crate(library_page):
     page, services = library_page
-    page.get_by_role("button", name="Crates", exact=True).click()
+    page.get_by_role("button", name="Digs", exact=True).click()
     page.get_by_text("Make a crate", exact=True).click()
     page.get_by_label("DJ (optional)", exact=True).fill("Missing selector")
     page.get_by_role("button", name="Make crate", exact=True).click()

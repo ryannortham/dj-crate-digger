@@ -94,6 +94,7 @@ def mock_app(page):
                     "test": {
                         "label": "Test source",
                         "stop_after": 1,
+                        "selection": {"method": "judged", "population": 1},
                         "plan": [
                             {
                                 "name": "Both",
@@ -166,7 +167,7 @@ def mock_app(page):
 
 def test_activity_confirms_playlist_and_displays_device_login(app_page):
     data = mock_app(app_page)
-    app_page.get_by_role("button", name="Sync status", exact=True).click()
+    app_page.get_by_role("button", name="Dig activity", exact=True).click()
     app_page.once("dialog", lambda dialog: dialog.dismiss())
     app_page.get_by_role("button", name="Update review playlist", exact=True).click()
     assert data["runs"] == []
@@ -194,9 +195,13 @@ def test_people_preferences_are_independent_and_normal_refreshes_plan(app_page):
     app_page.get_by_role("combobox", name="Role", exact=True).select_option("producer")
     expect(app_page.get_by_label("Both: producer preference", exact=True)).to_have_value("less")
     assert data["prefs"] == {"dj": "favourite", "producer": "less"}
-    app_page.get_by_role("button", name="Who we’ll search next", exact=True).click()
+    app_page.get_by_role("button", name="Plan next dig", exact=True).click()
     expect(app_page.locator("#workspace")).to_contain_text("One of your favourites")
+    app_page.get_by_role("button", name="Back to people", exact=True).click()
+    app_page.get_by_role("combobox", name="Role", exact=True).select_option("dj")
     app_page.get_by_label("Both: DJ preference", exact=True).select_option("")
+    expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_enabled()
+    app_page.get_by_role("button", name="Plan next dig", exact=True).click()
     expect(app_page.locator("#workspace")).not_to_contain_text("One of your favourites")
     assert data["prefs"] == {"dj": None, "producer": "less"}
     assert sum(path == "/api/tracklists/fetch" for _, path, _ in data["calls"]) == 2
@@ -255,8 +260,10 @@ def test_search_guidance_saves_one_field_without_changing_track_taste_or_startin
 def test_people_dig_and_add_tracklist_submit_explicit_run_params(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="People", exact=True).click()
-    app_page.get_by_role("button", name="Dig Both now", exact=True).click()
-    expect(app_page.locator("#run")).to_contain_text("Find tracklists complete")
+    app_page.get_by_role("button", name="Plan a dig with Both", exact=True).click()
+    app_page.get_by_role("button", name="Start dig", exact=True).click()
+    expect(app_page.locator("#run")).to_contain_text("Dig complete")
+    app_page.get_by_role("button", name="People", exact=True).click()
     app_page.get_by_text("Add a tracklist", exact=True).click()
     app_page.get_by_role("textbox", name="Tracks", exact=True).fill("Producer - New track")
     app_page.get_by_label("Title for pasted tracks (optional)").fill("Both @ Home")
@@ -268,7 +275,7 @@ def test_people_dig_and_add_tracklist_submit_explicit_run_params(app_page):
         if method == "POST" and path == "/api/runs"
     ]
     assert runs == [
-        {"kind": "tracklists-fetch", "params": {"artists": ["Both"]}},
+        {"kind": "sync", "params": {"artists": ["Both"], "source": "test"}},
         {
             "kind": "tracklists-add",
             "params": {"text": "Producer - New track", "title": "Both @ Home"},
@@ -314,14 +321,14 @@ def test_secondary_navigation_and_layout(app_page, width):
         assert status["x"] >= nav["x"] + nav["width"]
         assert status["y"] + status["height"] <= 844
     app_page.get_by_role("button", name="People", exact=True).click()
-    app_page.get_by_role("button", name="Who we’ll search next").click()
+    app_page.get_by_role("button", name="Plan next dig").click()
     app_page.get_by_role("button", name="Back to people", exact=True).click()
     expect(app_page.get_by_role("button", name="Both", exact=True)).to_be_visible()
     app_page.get_by_label("Name", exact=True).fill("Nobody")
     app_page.get_by_role("button", name="Clear filters", exact=True).click()
     expect(app_page.get_by_label("Name", exact=True)).to_have_value("")
-    app_page.get_by_role("button", name="Crates", exact=True).click()
-    expect(app_page.get_by_text("0 saved crates", exact=True)).to_be_visible()
+    app_page.get_by_role("button", name="Digs", exact=True).click()
+    expect(app_page.get_by_text("0 saved results", exact=True)).to_be_visible()
     expect(app_page.get_by_role("button", name="Previous", exact=True)).to_have_count(0)
     app_page.locator(".crate-builder > summary").click()
     expect(app_page.get_by_label("Name (optional)", exact=True)).to_be_visible()
@@ -329,10 +336,157 @@ def test_secondary_navigation_and_layout(app_page, width):
     app_page.get_by_role("link", name="Your taste", exact=True).click()
     expect(app_page.locator("#taste-notes")).to_be_focused()
     expect(app_page.locator("#workspace")).to_be_visible()
-    app_page.get_by_role("button", name="Sync status", exact=True).click()
+    app_page.get_by_role("button", name="Dig activity", exact=True).click()
     expect(app_page.get_by_role("heading", name="Recent activity", exact=True)).to_be_visible()
     app_page.locator("#activity-connections").click()
     expect(app_page.get_by_role("heading", name="Connections", exact=True)).to_be_visible()
     expect(app_page.get_by_role("button", name="Connect Tidal")).to_be_visible()
     assert app_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert not any(method != "GET" for method, _, _ in data["calls"])
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_new_dig_edits_exact_order_without_changing_preferences(app_page, width):
+    app_page.set_viewport_size({"width": width, "height": 900})
+    data = mock_app(app_page)
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    expect(app_page.locator(".dig-list strong")).to_have_text(["Both"])
+    assert not any(method != "GET" for method, _, _ in data["calls"])
+    app_page.get_by_label("Add a person", exact=True).fill("New Person")
+    app_page.get_by_role("button", name="Add this name", exact=True).click()
+    app_page.get_by_role("button", name="Move New Person up", exact=True).click()
+    expect(app_page.locator(".dig-list strong")).to_have_text(["New Person", "Both"])
+    app_page.get_by_role("button", name="Remove Both from this dig", exact=True).click()
+    app_page.get_by_label("Add a person", exact=True).fill("Both")
+    app_page.get_by_role("button", name="Find people", exact=True).click()
+    app_page.get_by_role("button", name="Add Both to this dig", exact=True).click()
+    expect(app_page.locator(".dig-list strong")).to_have_text(["New Person", "Both"])
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    app_page.get_by_role("button", name="Start dig", exact=True).click()
+    expect(app_page.locator("#run")).to_contain_text("Dig complete")
+    writes = [(path, json.loads(body)) for method, path, body in data["calls"] if method != "GET"]
+    assert writes == [
+        (
+            "/api/runs",
+            {"kind": "sync", "params": {"artists": ["New Person", "Both"], "source": "test"}},
+        )
+    ]
+    assert data["prefs"] == {"dj": None, "producer": "less"}
+
+
+def test_empty_dig_cannot_start_an_automatic_search(app_page):
+    data = mock_app(app_page)
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    app_page.get_by_role("button", name="Remove Both from this dig", exact=True).click()
+    expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_disabled()
+    assert not any(method != "GET" for method, _, _ in data["calls"])
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_suggestions_assess_before_editing_and_keep_waiting_people_visible(app_page, width):
+    app_page.set_viewport_size({"width": width, "height": 900})
+    data = mock_app(app_page)
+    source = {
+        "label": "Test source",
+        "can_search_people": True,
+        "stop_after": 10,
+        "selection": {"method": "deterministic", "population": 100, "cache_coverage": 0},
+        "plan": [{"name": "Weak fallback", "collection": 20}],
+        "waiting": [{"name": "Collection favourite", "waiting_until": "2099-01-01T00:00:00Z"}],
+    }
+    app_page.route(
+        "**/api/tracklists/fetch?*", lambda route: route.fulfill(json={"sources": {"test": source}})
+    )
+    writes = []
+
+    def submit(route):
+        if route.request.method != "POST":
+            route.fallback()
+            return
+        body = json.loads(route.request.post_data)
+        writes.append(body)
+        prepared = {
+            **source,
+            "selection": {"method": "judged", "population": 100, "cache_coverage": 100},
+            "plan": [{"name": "Good match", "pool": "judged", "position": 1}],
+        }
+        route.fulfill(
+            json={
+                "id": 1,
+                "kind": "sync",
+                "status": "done",
+                "params": body["params"],
+                "result": {"prepared": True, "tracklists": {"sources": {"test": prepared}}},
+            }
+        )
+
+    app_page.route("**/api/runs", submit)
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    expect(app_page.locator(".dig-list strong")).to_have_count(0)
+    expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_disabled()
+    assert writes == []
+    expect(app_page.locator(".dig-waiting")).to_have_attribute("open", "")
+    app_page.get_by_role("button", name="Add Collection favourite despite recent search").click()
+    app_page.get_by_role("button", name="Suggest people", exact=True).click()
+    expect(app_page.locator(".dig-list strong")).to_have_text(
+        ["Collection favourite", "Good match"]
+    )
+    expect(app_page.locator("#workspace")).not_to_contain_text("Weak fallback")
+    expect(app_page.locator("#run")).to_contain_text("Suggestions complete")
+    assert writes == [{"kind": "sync", "params": {"prepare_only": True, "source": "test"}}]
+    assert data["prefs"] == {"dj": None, "producer": "less"}
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    app_page.get_by_role("button", name="Move Good match up").click()
+    app_page.get_by_role("button", name="Start dig", exact=True).click()
+    assert writes[-1] == {
+        "kind": "sync",
+        "params": {"artists": ["Good match", "Collection favourite"], "source": "test"},
+    }
+
+
+@pytest.mark.parametrize("outcome", ["failed", "fallback", "blocked"])
+def test_unsuccessful_suggestions_never_promote_fallback_or_erase_manual_names(app_page, outcome):
+    mock_app(app_page)
+    source = {
+        "label": "Test",
+        "stop_after": 10,
+        "plan": [{"name": "Fallback"}],
+        "selection": {
+            "method": "deterministic",
+            "fallback_reason": "Judge unavailable; using collection support and recorded finds.",
+        },
+    }
+    app_page.route(
+        "**/api/tracklists/fetch?*", lambda route: route.fulfill(json={"sources": {"test": source}})
+    )
+
+    def submit(route):
+        if route.request.method != "POST":
+            route.fallback()
+            return
+        details = {
+            **source,
+            "blocked_until": "2099-01-01T00:00:00Z" if outcome == "blocked" else None,
+        }
+        route.fulfill(
+            json={
+                "id": 2,
+                "kind": "sync",
+                "status": "failed" if outcome == "failed" else "done",
+                "result": {}
+                if outcome == "failed"
+                else {"tracklists": {"sources": {"test": details}}},
+            }
+        )
+
+    app_page.route("**/api/runs", submit)
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    app_page.get_by_label("Add a person").fill("My choice")
+    app_page.get_by_role("button", name="Add this name").click()
+    app_page.get_by_role("button", name="Suggest people", exact=True).click()
+    expect(app_page.locator(".dig-list strong")).to_have_text(["My choice"])
+    expect(app_page.get_by_label("Add a person")).to_be_enabled()
+    if outcome == "blocked":
+        expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_disabled()
+    else:
+        expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()

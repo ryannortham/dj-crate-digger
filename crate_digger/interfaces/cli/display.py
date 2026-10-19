@@ -109,7 +109,7 @@ def tracklists_fetch(data: dict) -> str:
     sources = list(data["sources"].values())
     if not sources:
         return "No tracklist source is enabled; see `integrations list`."
-    if data.get("dry_run"):
+    if data.get("dry_run") or data.get("prepared"):
         return "\n\n".join(_fetch_plan(source) for source in sources)
     blocks = [_fetch_result(source) for source in sources]
     if len(sources) > 1:
@@ -139,7 +139,7 @@ def _fetch_plan(data: dict) -> str:
         lines.append(f"Backing off until {data['blocked_until']}: a fetch now ends blocked.")
     lines.append(
         f"Would search in this order, stopping once {data['stop_after']} people yield tracklists. "
-        "Nothing is searched or stored."
+        "No source searches are performed in this view."
     )
     rows = [
         [
@@ -147,16 +147,13 @@ def _fetch_plan(data: dict) -> str:
             entry["name"],
             entry["pool"],
             entry.get("score"),
-            entry.get("yield"),
-            entry.get("tracklists"),
-            entry.get("good_finds"),
             entry.get("collection"),
             entry.get("preference") or "",
         ]
         for rank, entry in enumerate(data["plan"], start=1)
     ]
-    headers = ["#", "name", "pool", "score", "yield", "lists", "good", "collection", "pref"]
-    blocks = [*lines, table(headers, rows)] if rows else lines[:1]
+    headers = ["#", "name", "pool", "score", "collection", "pref"]
+    blocks = [*lines, table(headers, rows)] if rows else lines
     if feeds:
         blocks += ["Followed feeds:", table(["feed", "label", "state", "last read"], feeds)]
     return "\n".join(blocks)

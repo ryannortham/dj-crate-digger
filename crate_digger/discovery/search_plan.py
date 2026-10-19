@@ -1,4 +1,4 @@
-"""Choosing whom to search: measured yield of past sets, with shrinkage and exploration."""
+"""Choosing whom to search from collection evidence, explicit preferences and exploration."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from crate_digger.text.recordings import recording_title
 from crate_digger.text.timeutil import parse
 
 
-def _cooldown_hours(config: FetchConfig, outcome: str | None) -> int:
+def cooldown_hours(config: FetchConfig, outcome: str | None) -> int:
     return {
         "productive": config.search_target_cooldown_productive_hours,
         "empty": config.search_target_cooldown_empty_hours,
@@ -63,6 +63,8 @@ def search_candidates(
     settings: TasteSettings,
     source: str,
     at: datetime | None = None,
+    *,
+    include_cooling: bool = False,
 ) -> list[dict]:
     """The full potential population defines stable batches; eligibility remains source-specific."""
     at = at or datetime.now(UTC)
@@ -96,19 +98,6 @@ def search_candidates(
         supported = {p for p, role in credits if role != "artist"} if remixed else people
         for person in supported:
             collection[person] += score
-    good_by_set = good_new_finds(conn, settings, source)
-    sets_by_dj: dict[int, list[int]] = defaultdict(list)
-    source_sets = [
-        s
-        for s in corpus.source_identity.groups
-        if corpus.tracklists[s]["source"] == source and corpus.tracklists[s]["kind"] == "set"
-    ]
-    for set_id in source_sets:
-        for person_id in corpus.curators.get(set_id, []):
-            sets_by_dj[person_id].append(set_id)
-    total_sets = len(source_sets)
-    average = sum(good_by_set.values()) / total_sets if total_sets else 0.0
-    prior = settings.search_target_prior_sets
     prefs = dict(conn.execute("SELECT person_id, preference FROM person_prefs WHERE role = 'dj'"))
     people = dict(conn.execute("SELECT id, name FROM people").fetchall())
     checks = {
@@ -121,25 +110,18 @@ def search_candidates(
 
     candidates = []
     population = sorted(
-        collection_people
-        | set(sets_by_dj)
-        | {p for p, pref in prefs.items() if pref in ("more", "favourite")}
+        collection_people | {p for p, pref in prefs.items() if pref in ("more", "favourite")}
     )
     for index, person_id in enumerate(population):
         preference = prefs.get(person_id)
         check = checks.get(person_id)
         checked = parse(check["checked_at"]) if check else None
-        cooling = (
-            checked and checked + timedelta(hours=_cooldown_hours(config, check["outcome"])) > at
+        due = (
+            checked + timedelta(hours=cooldown_hours(config, check["outcome"])) if checked else None
         )
-        if preference == "block" or cooling:
+        cooling = due is not None and due > at
+        if preference == "block" or (cooling and not include_cooling):
             continue
-        sets = len(sets_by_dj.get(person_id, []))
-        good = sum(good_by_set.get(s, 0) for s in sets_by_dj.get(person_id, []))
-        found_yield = (good + prior * average) / (sets + prior) if sets + prior else average
-        # Unsearched people have no demonstrated yield. The population average is
-        # uncertainty for reporting, never a reward that displaces collection evidence.
-        observed_yield = good / (sets + prior) if sets + prior else 0.0
         collection_score = math.log1p(collection.get(person_id, 0.0))
         adjustment = settings.search_target_dj_adjustments.get(preference or "", 0.0)
         candidates.append(
@@ -148,12 +130,11 @@ def search_candidates(
                 "batch": index // 50,
                 "name": people[person_id],
                 "preference": preference,
-                "tracklists": sets,
-                "good_finds": good,
-                "yield": round(found_yield, 3),
                 "adjustment": adjustment,
-                "score": round(collection_score + observed_yield + adjustment, 3),
+                "score": round(collection_score + adjustment, 3),
                 "collection": round(collection_score, 3),
+                "collection_credit": person_id in collection_people,
+                "waiting_until": due.isoformat() if cooling else None,
             }
         )
 
@@ -166,8 +147,7 @@ def choose_searches(
     limit: int,
     values: dict[int, float] | None = None,
 ) -> list[dict]:
-    """Preserve exploration pools; judged values replace only the normal ordering formula."""
-    prior = settings.search_target_prior_sets
+    """Rank strong picks and explore collection people without treating uncertainty as rejection."""
     judged = values is not None
     scored = (
         [
@@ -186,27 +166,27 @@ def choose_searches(
         (
             a
             for a in scored
-            if judged
-            or a["collection"] > 0
-            or a["good_finds"] > 0
+            if (a["judgement"] >= 0.75 if judged else a["collection"] > 0)
             or a["preference"] in ("more", "favourite")
         ),
         key=(lambda a: (-a["score"], a["name"], a["person_id"]))
         if judged
         else (lambda a: (-a["score"], -a["collection"], a["name"])),
     )
-    # Exploration alternates between collection artists never searched and DJs met in sets.
-    unknown = [a for a in candidates if a["tracklists"] < prior]
+    # Explore both direct collection relationships and incidental original credits
+    # on owned versions. Neither pool depends on fetched sets or predicted finds.
+    collection_people = [a for a in scored if a.get("collection_credit")]
     explore_pools = [
         sorted(
-            (a for a in unknown if a["collection"] > 0),
-            key=lambda a: (a["tracklists"], -(a["collection"] + a["adjustment"]), a["name"]),
-        ),
-        sorted(
-            (a for a in unknown if a["collection"] == 0 and a["tracklists"] > 0),
-            key=lambda a: (-a["score"], a["tracklists"], a["name"]),
-        ),
+            (a for a in collection_people if (a["collection"] > 0) == direct),
+            key=lambda a: (-a["score"], -a["collection"], a["name"], a["person_id"]),
+        )
+        for direct in (True, False)
     ]
+    collection_exploration = sorted(
+        (a for a in scored if a.get("collection_credit")),
+        key=lambda a: (-a["score"], -a["collection"], a["name"], a["person_id"]),
+    )
     share = settings.search_target_exploration_share
     chosen: list[dict] = []
     used: set[int] = set()
@@ -223,18 +203,29 @@ def choose_searches(
                     break
         if search_target is None:
             search_target = next((a for a in ranked if a["person_id"] not in used), None)
+            if search_target is not None:
+                chosen.append(search_target | {"pool": "judged" if judged else "yield"})
+            elif judged and share > 0:
+                # Reserved exploration is a minimum. When strong picks run out, use
+                # the remaining budget to learn about eligible collection artists.
+                search_target = next(
+                    (a for a in collection_exploration if a["person_id"] not in used), None
+                )
+                if search_target is not None:
+                    chosen.append(search_target | {"pool": "explore"})
             if search_target is None:
                 continue
-            chosen.append(search_target | {"pool": "judged" if judged else "yield"})
+        chosen[-1]["position"] = index + 1
         used.add(search_target["person_id"])
     for search_target in chosen:
         search_target["reason"] = (
-            "Explore a person with little evidence."
+            "Explore a person credited in your collection; their sets are not yet a proven match."
+            if search_target["pool"] == "explore" and search_target.get("collection_credit")
+            else "Explore a person with little evidence."
             if search_target["pool"] == "explore"
-            else "Chosen from your collection, source history and recorded reviews."
+            else "Chosen from your collection, listening history, ratings and explicit reviews."
             if judged
-            else "Chosen from collection support and demonstrated good finds, without rewarding "
-            "untested selectors with average yield."
+            else "Chosen from collection support and explicit DJ preferences."
         )
         if search_target["preference"]:
             search_target["reason"] += f" DJ preference: {search_target['preference']}."
@@ -251,5 +242,5 @@ def plan_searches(
     source: str,
     at: datetime | None = None,
 ) -> list[dict]:
-    """Collection-backed fallback; source-only unknowns are reserved for exploration."""
+    """Collection-backed fallback with explicit preferences and collection exploration."""
     return choose_searches(search_candidates(conn, config, settings, source, at), settings, limit)

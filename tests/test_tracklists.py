@@ -145,7 +145,8 @@ def test_dry_run_shows_the_plan_without_searching_or_storing(db: Database) -> No
 
     assert source.calls == []
     assert plan["plan"][0]["name"] == "Owned" and plan["plan"][0]["pool"] in ("yield", "explore")
-    assert {"yield", "tracklists", "collection"} <= set(plan["plan"][0])
+    assert {"score", "collection", "collection_credit"} <= set(plan["plan"][0])
+    assert not {"yield", "tracklists", "good_finds"} & set(plan["plan"][0])
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM tracklists").fetchone()[0] == 0
 
@@ -341,3 +342,33 @@ def test_artists_requested_search_people_only(tmp_path, stub, charts) -> None:
 
     assert charts.reads == [] and ("1001tracklists", ["Someone"]) in stub.calls
     assert result["sources"]["charts"]["reason"] == "no people to search and no followed feeds"
+
+
+def test_requested_order_searches_entire_list_without_automatic_selection(db, monkeypatch):
+    import crate_digger.discovery.fetch as module
+
+    names = [f"Person {i}" for i in reversed(range(15))]
+    source = OneSource(SearchResult())
+    monkeypatch.setattr(
+        module, "select_searches", lambda *a, **k: pytest.fail("Must use chosen list")
+    )
+    seen = []
+
+    def search(people, known_urls, stop_after, progress=None):
+        seen.append((people, stop_after))
+        return SearchResult(checks=[{"artist": p, "outcome": "productive"} for p in people])
+
+    monkeypatch.setattr(source, "search", search)
+    result = fetch(db, FetchConfig(max_search_targets=2), [source], artists=names)
+    assert seen == [(names, 15)]
+    assert [p["name"] for p in result["sources"][source.name]["plan"]] == names
+    with db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM person_prefs").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("artists", [[], [""], ["   "], "Name", [42]])
+def test_invalid_requested_list_never_falls_back_to_automatic_search(db, artists):
+    source = OneSource(SearchResult())
+    with pytest.raises(ValueError, match="Choose at least one"):
+        fetch(db, FetchConfig(), [source], artists=artists)
+    assert source.calls == []

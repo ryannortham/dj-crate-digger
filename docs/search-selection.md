@@ -1,5 +1,78 @@
 # Judged search selection: comparison protocol
 
+## Collection-only selection — 19 October 2026
+
+The owner removed fetched sets as an artist-selection factor. This supersedes the historical
+source-yield designs and experiments below. Automatic candidates are collection credits plus
+explicit positive DJ preferences. Source-only selectors require a preference or manual addition.
+The judged input contains collection recordings, plays, session activity, ratings, additions,
+current explicit track reviews, roles/versions and owner notes. It excludes all fetched set
+metadata, overlaps, source-only unreviewed tracks and historical successful-find predictions.
+Collection activity is calculated with selector associations removed before aggregation.
+
+The rubric assesses the owner's relationship with credited music, with repeated listening and
+explicit feedback stronger than ownership. An ambiguous version remains uncertain. Explicit
+preferences act once outside the judge. The fallback uses collection support plus that adjustment;
+set counts and yields never enter scores, tie breaks, candidate population or exploration pools.
+Exploration alternates direct and indirect collection relationships and can fill spare places.
+Blocks, cooldowns, source backoff and search limits remain operational controls. Artist-search
+cooldowns default to seven days after the last check for productive, empty and failed searches.
+
+Regression tests add sets, source-only people and predicted finds and require identical candidate
+rows, fallback order and exact assessment inputs, including activity mode. Historical outcomes,
+track ranking, saved crates and collection files are retained. The changed rubric/input invalidates
+old person answers by exact hash; old answers remain stored but cannot supply current suggestions.
+
+
+## Editable dig lists — 19 October 2026
+
+The web app's New dig prepares an editable ordered list before execution. Opening it reads
+current assessments only and leaves suggestions empty when coverage is incomplete. Suggest people
+starts `sync(prepare_only=true)`: update the collection, assess every eligible person, and return
+a list without source searches, feed reads, track judging, training or crate creation.
+`tracklists_fetch(prepare_only=true)` assesses the stored collection without syncing it.
+Both are explicit recorded runs; dry-run/API GET and People remain cache-only. Source backoff
+skips assessments, and named lists cannot be combined with preparation.
+
+Judged normal places require Promising (3/4) evidence or an explicit positive DJ preference.
+Following owner feedback, every eligible collection credit qualifies for judged exploration,
+regardless of assessment score or past set count. Assessments order these people without vetoing
+them. The configured exploration share reserves places; when strong picks run out, remaining
+places can also explore collection people. A zero share disables this. Blocks and cooldowns
+still apply. People known only from sources require an explicit positive DJ preference or manual
+addition. Exploration remains explicit and does not claim proven taste alignment. Incomplete
+judgements retain whole-source deterministic fallback for automatic fetch, but never populate
+the editor as taste-assessed suggestions. Recently searched people are shown separately with
+next-eligible timestamps; they stay out of assessment requests and automatic selection.
+
+The owner can add,
+remove and reorder names, then start `sync` with explicit `artists` and `source`. Those names
+survive the collection update unchanged. Explicit lists attempt every supplied name in order,
+skip automatic person assessment/reselection and feeds, and retain source backoff and challenge
+handling. An empty list is invalid. Per-dig removal never changes a persistent preference.
+
+Live preparation run 39 assessed all 440 eligible people in ten requests (1,951,930 input
+tokens, configured estimate US$0.1952), with no unknown answers or errors. None cleared the
+original suggestion thresholds; the highest score was 0.365. That version offered no automatic
+names and showed all 54 waiting people. The owner rejected this blanket exclusion of collection
+artists; the exploration policy above supersedes that threshold for collection credits.
+It does not substitute the rejected fallback list or infer dislikes. A cache-only repeat had
+440/440 coverage and made no assessment requests. This verifies the selection mechanism and
+abstention, not personalised recommendation quality. The live run searched no sets and saved
+no crate. After the owner's correction, a cache-only replay produces ten collection exploration
+picks with no new judging or source searches; current scores only order these candidates.
+Replay receipt: `.local/dig-preparation-audit/collection-exploration.json`. Private receipt: `.local/dig-preparation-audit/live-run.json`.
+
+People includes every owned credit, known set selector and DJ preference, including people
+outside the next plan and on cooldown. Collection credit counts are separate from owned tracks
+appearing in a DJ's sets. The weak-evidence exploration pool now also includes collection people
+whose only relationship is an original credit on an owned remix. Their collection support stays
+zero; eligibility for exploration does not manufacture selector endorsement.
+
+The ten DJ `less` preferences written together on 16 October at 08:37:35 UTC were removed from
+the local database at the owner's request. Their criticism of the proposed list had been converted
+into lasting preferences. Other preferences and all collection, review and crate records were retained.
+
 The owner authorised implementation on 16 October 2026 and selected cost-effective batched
 per-person scores by saying “Proceed” after the recommendation. Track fit, the review-based
 learner, repetition policy, sources and extraction remain outside this change. Recommendation

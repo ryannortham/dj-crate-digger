@@ -188,7 +188,7 @@ Settings to know:
 | `producer_adjustments` | less −1, more 0.5, favourite 1 | Score change per producer preference |
 | `dj_adjustments` | less −0.5, more 0.15, favourite 0.25 | Score change when a DJ with that preference played the track |
 | `freshness_weight` / `freshness_half_life_days` | 1.0 / 90 | Boost for recently played tracks, halving every 90 days since the latest set; 0 turns it off |
-| `search_target_good_fit` / `search_target_prior_sets` | 0.75 / 3 | What counts as a good find; how many sets of evidence before a DJ's own yield outweighs the average |
+| `search_target_good_fit` / `search_target_prior_sets` | 0.75 / 3 | Retained historical outcome settings; neither affects artist selection |
 | `search_target_exploration_share` | 0.2 | Share of search slots reserved for little-known artists and DJs |
 | `search_target_dj_adjustments` | less −0.5, more 0.5, favourite 1 | Added once to the search score by DJ preference |
 
@@ -257,18 +257,14 @@ DJ facts (DJs, events, line-ups, co-occurrence, DJ preferences) come from DJ set
 playlists add the `charts` feature and a line on the evidence card, and every kind counts towards
 freshness. `tracklists fetch --dry-run` shows each source's plan in order and its followed feeds.
 
-Every source plans its people on its own: a person's **yield** on a source is the good new finds
-per tracklist that source has credited to them: unowned tracks scoring fit ≥ `search_target_good_fit`
-(or reviewed up), credited only to that source's tracklist where the track was first seen, so a DJ who
-repeats the same records runs dry. Reported yield is pulled towards that source's average.
-The deterministic fallback instead adds collection support to demonstrated finds divided by
-`sets + search_target_prior_sets`, plus one DJ adjustment. Untested people receive no inherited
-success. Normal fallback picks need collection support, demonstrated finds or an explicit
-positive DJ preference; source-only unknowns appear only through exploration. Every fifth slot (by
-default) is exploration, alternating between collection artists never searched and DJs met in
-fetched sets. Blocked DJs and people that source searched recently are skipped. A challenge page
-blocks only that source, which backs off for `fetch.blocked_backoff_hours`; the others still
-run.
+Automatic search candidates come from your collection credits and explicit positive DJ
+preferences. The judge uses your collection, listening history, ratings and explicit track
+reviews. Fetched sets, overlaps, source-only selectors and past predicted finds do not affect
+eligibility, assessment or ordering. The fallback uses collection support plus one DJ adjustment.
+Exploration alternates direct collection relationships and indirect credits on owned versions;
+collection people remain explorable at any assessment score. Blocked DJs and people that source
+searched recently are skipped. A challenge page blocks only that source, which backs off for
+`fetch.blocked_backoff_hours`; the others still run.
 
 For fallback collection support, an owned remix/edit counts for its credited version maker,
 not automatically for the original artist. Unknown remix credits stay unknown. The existing DJ
@@ -391,10 +387,27 @@ the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artw
 login or failure hints without failing a saved sync/crate; explicit `links match` reports failures. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
 will be searched next. Dig a selector or add a tracklist from People. Taste & settings saves each control
 individually and preserves custom values; detailed adjustment tables remain available on the CLI.
-The sidebar has Queue, Crates and People. Queue contains Reviewed and Review history.
-Sync status opens a dismissible panel over the current screen, with saved run progress and
-collection/link updates; playlist updates still require confirmation. Connections and account login
-are under Taste & settings. Keyboard shortcuts are available from the help button.
+The sidebar has Listen, Digs and People. Listen contains current recommendations, Reviewed and
+Review history. Digs contains previous dig results and saved selections. **New dig** opens an
+editable list: add, remove or reorder people before starting. **Suggest people** updates the
+collection and assesses all eligible people using the configured judge, without searching sets.
+Only complete, current assessments populate suggestions; fallback collection counts stay out of
+the editor. Normal suggestions need Promising (3/4) evidence or an explicit positive DJ preference.
+Collection artists qualify for exploration regardless of assessment score or past set count;
+assessments order them without vetoing them. When strong picks run out, remaining places go to
+collection exploration. A zero exploration share disables this. People known only from sources need an explicit positive DJ preference or manual addition. Recently searched people show their next eligible date and can be added explicitly.
+Use `sync --prepare-only` for the same preparation in CLI (or MCP `sync(prepare_only=true)`).
+`tracklists fetch --prepare-only` assesses the stored collection without updating it. Both record
+assessment spend but save no crate and perform no source searches. Ordinary dry-runs stay read-only.
+The final Start dig run updates the collection,
+searches exactly that list in order and saves results on success. Removing someone applies only
+to that dig; it does not save a dislike. Explicit lists attempt every name, while source challenges
+and backoff can still stop the run. The equivalent CLI is `sync --artist 'First' --artist 'Second'
+--source 1001tracklists`; MCP `sync` accepts `artists` and `source` too.
+People includes all collection credits, independently of the next plan or cooldowns. Collection
+tracks and production/remix counts are separate from tracks a DJ played in their known sets.
+Dig activity shows saved progress and collection/link updates. Playlist updates still require
+confirmation. Connections and account login are under Taste & settings.
 Crates keep their original track IDs and order while showing today's verdicts. Each successful,
 non-empty sync saves one regular crate. A failed, blocked, partial or empty sync saves none, and opening
 the queue does not save a crate. Requested crates combine an optional mood with exact DJ and set
@@ -440,7 +453,8 @@ review-based. [Metric definitions and study limits](docs/outcomes.md) describe t
 Automatic `tracklists fetch` and `sync` assess every eligible source-specific search target
 through the configured judge, batching up to 50 independent score questions per request.
 The shared raw evidence includes owner notes, collection plays/ratings/addition dates, explicit
-reviews, source tracklists and frozen successful finds. Explicit producer/DJ preference values
+reviews and collection listening activity. Fetched sets and predicted finds are excluded, including
+selector associations in activity context. Explicit producer/DJ preference values
 stay outside judge input. This evidence is sent to the configured judge only in explicit runs;
 unchanged exact batch inputs reuse cached answers. Stable batches are formed from the full
 potential person population before blocks/cooldowns, then only eligible people enter input.
@@ -451,9 +465,9 @@ describe what the searches should favour or avoid. This field affects search ass
 it does not alter track taste, reviews or ranking. Saving is free; the next permitted fetch/sync
 uses the new guidance. Recording credits and version labels distinguish an original artist from
 the remixer whose version you own. The rubric treats incidental credits as weak evidence and
-requires relevant collection or selector evidence for stronger scores.
+requires repeated listening or explicit positive feedback for stronger scores.
 
-A 0–4 discovery rubric replaces the normal yield/collection ordering formula, with the existing
+A 0–4 collection-relationship rubric supplies the judged ordering, with the existing
 DJ adjustment once (default less −0.5, more +0.5, favourite +1). Blocks, source cooldowns/backoff,
 exploration and productive-search limits remain enforced by code. Disabled/unavailable judging
 or any missing/invalid person answer uses the whole source's labelled deterministic fallback;

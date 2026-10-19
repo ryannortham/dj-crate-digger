@@ -18,8 +18,8 @@ class FetchConfig(ConfigModel):
 
     max_search_targets: int = 10
     search_target_cooldown_productive_hours: int = 168
-    search_target_cooldown_empty_hours: int = 336
-    search_target_cooldown_error_hours: int = 24
+    search_target_cooldown_empty_hours: int = 168
+    search_target_cooldown_error_hours: int = 168
     blocked_backoff_hours: int = 24
     # A followed feed is read again only after this long.
     feed_cooldown_hours: int = 24
