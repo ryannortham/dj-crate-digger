@@ -390,7 +390,7 @@ def test_review_and_undo_cannot_use_backend_even_with_missing_cache(db, monkeypa
     assert not api.requests
 
 
-def test_single_score_ignores_retired_adequacy_setting_and_keeps_full_evidence(db):
+def test_recommendation_predicate_keeps_full_evidence_without_adequacy_gate(db):
     from crate_digger.ranking.cards import evidence_card
     from crate_digger.ranking.requests import fit_requests
 
@@ -409,5 +409,73 @@ def test_single_score_ignores_retired_adequacy_setting_and_keeps_full_evidence(d
         ranker.corpus, targets[0], complete=True
     )
     answers = ranker.judgements(ids)
-    assert answers[ids[0]] == {"fit": 0.25}
-    assert all(q["type"] == "score" for r in api.requests for q in r["questions"])
+    assert answers[ids[0]] == {"fit": 0.9}
+    assert all(
+        q["type"] == "predicate" and "levels" not in q for r in api.requests for q in r["questions"]
+    )
+
+
+def test_predicate_does_not_reuse_rubric_cache_or_model(db):
+    import hashlib
+    from dataclasses import replace
+
+    from crate_digger.judging.questions import ACTIVITY_FIT
+    from crate_digger.ranking.requests import fit_requests
+    from crate_digger.ranking.taste import VERSION
+
+    own(db, "Owner - Song")
+    add_set(db, "set", ["DJ"], ["New - Track"])
+    activate(db)
+    api = FakeApi()
+    offline = judge(db, api, offline=True)
+    ranker = Ranker(db, offline)
+    ids, text, questions = next(iter(fit_requests(ranker, ranker.corpus.candidates())))
+    old = replace(
+        questions[0],
+        type="score",
+        levels=(
+            ("Strong mismatch", "Clear contradictions; little support."),
+            ("Leaning mismatch", "Contradictions outweigh support."),
+            ("Uncertain", "Mixed or insufficient evidence."),
+            ("Good fit", "Relevant support outweighs contradictions."),
+            ("Strong fit", "Multiple strong connections; little contradiction."),
+        ),
+    )
+    old_hash = offline.input_hash(old, text)
+    assert old_hash != offline.input_hash(questions[0], text)
+    settings = ranker.settings
+    old_semantics = hashlib.sha256(
+        json.dumps(
+            [
+                VERSION,
+                settings.activity_session_half_life,
+                settings.activity_addition_half_life,
+                settings.activity_established_share,
+                settings.activity_session_prior,
+                "single-score-v1",
+            ]
+        ).encode()
+    ).hexdigest()
+    with db.connect() as conn:
+        db.judgements.put(
+            conn,
+            old_hash,
+            track_id=None,
+            model=offline.backend.model,
+            question=old.name,
+            value=0.75,
+        )
+        stored = Model(weights={"fit": 8.0}, semantics=old_semantics).as_dict()
+        db.settings.put(conn, "model", stored)
+    fresh = Ranker(db, offline)
+    assert fresh.model.weights["fit"] == 1.0
+    assert fresh.judgements(ids)[ids[0]]["fit"] is None
+    assert api.requests == []
+    with db.connect() as conn:
+        assert db.judgements.get(conn, old_hash) == 0.75
+        assert db.settings.get(conn, "model") == stored
+    online = judge(db, api)
+    assert Ranker(db, online).judgements(ids)[ids[0]]["fit"] == 0.9
+    assert Ranker(db, offline).judgements(ids)[ids[0]]["fit"] == 0.9
+    assert len(api.requests) == 1
+    assert ACTIVITY_FIT.type == "predicate" and not ACTIVITY_FIT.levels

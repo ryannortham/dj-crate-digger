@@ -88,7 +88,7 @@ class Model:
 
 
 def fit_feature(fit: float | None) -> float:
-    """Baseline clipped-logit feature transform; rubric fit is not a probability."""
+    """Clipped-logit fit feature; model estimates are not calibrated owner-like probabilities."""
     if fit is None:
         return 0.0
     clipped = min(max(fit, 0.02), 0.98)

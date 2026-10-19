@@ -154,3 +154,15 @@ def test_a_rejected_key_stops_further_requests(db: Database) -> None:
     assert "CRATE_DIGGER_TEST_KEY" in spend["unavailable"]
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM judgements").fetchone()[0] == 0
+
+
+def test_recommendation_probability_parsing_rejects_invalid_answers():
+    from crate_digger.integrations.openai_decisions.plugin import value
+    from crate_digger.judging.questions import ACTIVITY_FIT
+
+    for probability in (0, 0.73, 1):
+        assert value(ACTIVITY_FIT, {"type": "predicate", "probability": probability}) == probability
+    for probability in (-0.1, 1.1, float("nan"), float("inf"), None, True, "invalid"):
+        assert value(ACTIVITY_FIT, {"type": "predicate", "probability": probability}) is None
+    assert value(ACTIVITY_FIT, {"type": "score", "score": 3}) is None
+    assert value(ACTIVITY_FIT, {"type": "refusal"}) is None

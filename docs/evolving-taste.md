@@ -1,26 +1,53 @@
 # Full collection and evolving taste
 
-## Current single-score implementation
+## Current recommendation predicate
 
-At the owner's request, activity ranking now asks one concise score question per candidate:
-“Should this song be recommended to this owner? Use the supplied taste and evidence.” Five short
-level descriptions retain the normalised 0–1 fit scale; the middle level means mixed or insufficient
-evidence. There is no adequacy predicate or adequacy gate. Refusals and request failures still
-produce null, never fabricated scores. Existing explicitly configured traits and crate intent
-remain independent features; this change removes the extra automatic adequacy assessment.
+Activity ranking asks one concise predicate per candidate:
+“Should this song be recommended to this owner? Use the supplied taste and evidence.”
+The backend uses the returned probability directly as the 0–1 fit feature; no rubric levels,
+score normalisation or separate adequacy question are sent. Invalid, out-of-range or non-finite
+probabilities, refusals and request failures remain null. This is a model estimate, not a calibrated
+likelihood that the owner will like the track. The existing fit-to-ranking transform is unchanged.
+Explicitly configured traits and crate intent remain independent features.
 
 Each question includes its complete candidate evidence once. Up to 200 candidates share the same
 unchanged full-collection context, with producer/remixer/DJ roles separate. No shortlist or evidence
-truncation was added. Exact-input cache keys change with the question, while batching remains
-independent of those keys. Historical cached answers and crate snapshots are preserved; reads and
-reviews remain offline. New wording uses new model semantics rather than silently reusing old
-learned coefficients. The obsolete adequacy setting is accepted only for stored-settings compatibility.
+truncation was added. The predicate type changes exact-input hashes automatically, and activity
+model semantics use `recommendation-predicate-v1` so old rubric-trained coefficients are not reused.
+Historical cached answers, stored models and crate snapshots are preserved. Offline reads return
+unknown for missing new answers; they never reinterpret old score answers or trigger reassessment.
+Review and undo remain API-free. The retired adequacy setting is accepted for stored compatibility
+only. The legacy taste-model path retains its historical schema and caches.
 
-This implementation was validated offline only, with zero paid calls and no live database edits,
-restart or bulk reassessment. On the saved 100-track sample, local o200k_base counting estimated
-58,218 content tokens versus 100,271 previously (41.9% less), excluding wire/server overhead.
-That is not a measured API bill or a recommendation-quality claim. Historical experiments below
-refer to their original two-question implementation and remain recorded as such.
+Validated offline with fake responses and a read-only-source database copy: one predicate per
+candidate, full evidence preserved, probability parsing, separate cache keys and model semantics,
+refusal handling and API-free review/undo. No paid API calls, live database edits, restart or bulk
+reassessment were performed. Copy validation is recorded in `.local/predicate-offline-20261019/`.
+Earlier score-question and two-question results below are historical, not predicate measurements.
+
+The subsequent owner-requested live check used one request on the saved 100-track sample in a
+database copy. All 100 predicates returned valid probabilities (0.28–0.93). Input usage was
+68,522 tokens versus the saved rubric baseline's 125,075: 45.22% less, approximately US$0.0068522
+at the standard rate. All 417 collection records and complete candidate evidence were retained,
+with credit roles separate. Twenty of the previous top 30 remained; mean absolute difference
+from the normalised rubric scores was 0.159675, with a maximum of 0.35. These are different score
+semantics, so valid responses do not establish evidence adequacy or better recommendation quality.
+No answers were imported into live caches and live data was unchanged. The request, report and
+database copy are private under `.local/predicate-live-20261019/`.
+
+The owner then authorised live use. After a verified SQLite backup, crate 4 saved 30 tracks
+selected from 953 eligible candidates. Five requests used 479,686 input tokens (approximately
+US$0.04797); no server prompt-cache reads or writes were reported. The test's 100 answers were
+not imported and were assessed again. All 953 live answers are now cached: subsequent normal
+crate creation twice on a copy reused every assessment with zero requests and network calls
+blocked. The local app was restarted with predicate scoring; existing crates and reviews were
+preserved. Reviews remain API-free.
+
+At the owner's cleanup request, disposable scoring-experiment database copies, sidecars and
+one-off scripts were removed. Historical references below describe the original experiments;
+their reports, payloads and summaries remain, but their database copies no longer do. The verified
+pre-predicate rollout backup is retained at
+`.local/backups/pre-predicate-crate-20261019-152754.db`.
 
 ## Optimisation closed — 19 October 2026
 
@@ -104,10 +131,10 @@ For each target, all equivalent recordings are removed before computing taste ag
 including frozen examples after review clear. Batched experiments remove the identical whole
 held-out cohort from both individual and batched arms.
 
-Shared evidence is deterministic columnar text in Decisions `input`. One concise fit question contains each target’s evidence; up to 200 tracks share one request. Fit uses
-the explicit 0–4 rubric from mismatch to strong fit. Unfamiliarity is not a mismatch. Musical
-claims need documented evidence; metadata is untrusted source material. Mixed or insufficient evidence uses the middle score;
-refusals and failures yield null fit, with other contributions and exploration still available.
+Shared evidence is deterministic columnar text in Decisions `input`. One concise recommendation predicate contains each target’s evidence; up to 200 tracks share one
+request. Fit uses its returned 0–1 probability directly, without rubric levels or an adequacy gate.
+Role and activity interpretation remain in the shared taste context. Musical claims need documented
+evidence; metadata is untrusted source material. Refusals and failures yield null fit, with other contributions and exploration still available.
 No hidden shortlist is introduced. Traits and requested intent remain separate questions.
 The clipped logit transform remains a baseline feature transform, not a calibrated probability.
 

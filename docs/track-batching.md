@@ -1,10 +1,10 @@
 # Track scoring batching evaluation
 
-Current implementation update: ordinary activity fit uses one concise score question per song,
+Current implementation update: ordinary activity fit uses one concise recommendation predicate per song,
 with complete candidate evidence once and up to 200 questions per shared-context request.
-There is no adequacy question or gate. This was implemented at the owner's request with offline
-validation only; no paid calls or live data edits were made. Earlier two-question measurements
-below are historical. See [current scoring](evolving-taste.md#current-single-score-implementation).
+There is no rubric, adequacy question or gate. Offline validation was followed by the authorised
+100-track live check and rollout in crate 4. Earlier two-question measurements
+below are historical. See [current scoring](evolving-taste.md#current-recommendation-predicate).
 
 
 ## Historical two-question implementation (19 October 2026)
@@ -179,6 +179,26 @@ the earlier decision to leave batching disabled. See [Evolving taste](evolving-t
 
 
 ## Prompt-cache investigation (19 October 2026)
+
+Follow-up after single-predicate crate 4: a read-only-source SQLite backup was used to execute
+normal crate creation twice, including once with a fresh Services instance. The judge remained
+in online mode, but its backend ask method and socket connections were blocked with assertions;
+optional catalogue artwork enrichment was skipped. All 953 eligible candidates had non-null
+exact-input cached answers, with no misses. Both 30-track crates used zero requests, zero tokens
+and zero cost. These crates exist only on the copy. All five planned groups had the same shared
+taste-prefix hash. Report: `.local/cache-reuse-audit-20261019/report.json`.
+
+The transport reads `usage.input_tokens_details.cached_tokens` and `cache_write_tokens`, matching
+the stored raw probe responses below. Its explicit breakpoint and 30-minute TTL follow the
+[prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching).
+That guide says a cache key is not required for routing on GPT-5.6 and later. Concurrent cold
+requests may not benefit from one another's writes, but the earlier identical sequential tests
+also reported zero writes and reads, so concurrency alone is not an established explanation.
+The [diagnostics guide](https://developers.openai.com/api/docs/guides/prompt-caching/diagnostics)
+documents diagnostics for Responses, not Decisions. The provider-side cause remains unknown;
+no further paid probes or speculative transport changes were made. Local assessment reuse is
+independent of server prompt caching and its TTL. Changing exact evidence, question or model
+correctly invalidates the affected local answer; unchanged crate creation does not.
 
 Nine sequential synthetic requests to the configured `https://api.openai.com/v1/decisions`
 endpoint tested explicit caching, automatic caching, and explicit caching with a stable key.

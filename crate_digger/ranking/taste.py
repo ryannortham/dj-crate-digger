@@ -351,6 +351,6 @@ def semantic_version(settings) -> str:
         settings.activity_addition_half_life,
         settings.activity_established_share,
         settings.activity_session_prior,
-        "single-score-v1",
+        "recommendation-predicate-v1",
     ]
     return hashlib.sha256(json.dumps(policy).encode()).hexdigest()

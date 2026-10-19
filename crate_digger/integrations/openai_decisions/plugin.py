@@ -52,7 +52,14 @@ def question_payload(question: Question | ChoiceQuestion) -> dict[str, Any]:
 def value(question: Question, answer: dict[str, Any]) -> float | None:
     """Return a 0-1 value, or None for a refusal or unexpected answer."""
     if answer.get("type") == "predicate" and question.type == "predicate":
-        return float(answer["probability"])
+        probability = answer.get("probability")
+        if isinstance(probability, bool):
+            return None
+        try:
+            probability = float(probability)
+        except (TypeError, ValueError):
+            return None
+        return probability if math.isfinite(probability) and 0 <= probability <= 1 else None
     if answer.get("type") == "score" and question.type == "score":
         return float(answer["score"]) / (len(question.levels) - 1)
     return None
