@@ -5,7 +5,7 @@ import sqlite3
 from crate_digger.text.normalise import clean_token
 from crate_digger.text.timeutil import now
 
-ROLES = ("producer", "dj")
+ROLES = ("producer", "remixer", "dj")
 PREFERENCES = ("block", "less", "more", "favourite")
 
 
@@ -41,11 +41,11 @@ class PeopleRepository:
             raise ValueError("name is empty")
         conn.execute(
             """
-            INSERT INTO person_prefs (person_id, role, preference, updated_at) VALUES (?, ?, ?, ?)
+            INSERT INTO person_prefs (person_id, role, preference, updated_at, scope) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT (person_id, role) DO UPDATE
-            SET preference = excluded.preference, updated_at = excluded.updated_at
+            SET preference = excluded.preference, updated_at = excluded.updated_at, scope = excluded.scope
             """,
-            (person_id, role, preference, now()),
+            (person_id, role, preference, now(), "original" if role == "producer" else role),
         )
 
     def clear_pref(self, conn: sqlite3.Connection, name: str, role: str) -> bool:
@@ -60,7 +60,7 @@ class PeopleRepository:
     def prefs(self, conn: sqlite3.Connection, role: str | None = None) -> list[dict]:
         rows = conn.execute(
             """
-            SELECT p.id AS person_id, p.name, pp.role, pp.preference, pp.updated_at
+            SELECT p.id AS person_id, p.name, pp.role, pp.preference, pp.updated_at, pp.scope
             FROM person_prefs pp JOIN people p ON p.id = pp.person_id
             WHERE ? IS NULL OR pp.role = ?
             ORDER BY pp.role, p.name COLLATE NOCASE

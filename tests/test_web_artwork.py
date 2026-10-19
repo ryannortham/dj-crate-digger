@@ -19,12 +19,8 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         "embed_url": "https://embed.tidal.com/tracks/7",
     }
     item = {"track_id": 1, "artist": "Producer", "title": "Discovery", "facts": {}, "links": [link]}
-    # External media is fulfilled locally; the test verifies our frame, not Tidal playback.
+    # Artwork is fulfilled locally; playback requires an explicit Play.
     open_app(page, queue={"items": [item]})
-    page.route(
-        "https://embed.tidal.com/**",
-        lambda r: r.fulfill(body="<button>Play</button>", content_type="text/html"),
-    )
     page.route(
         "https://resources.tidal.com/**",
         lambda r: r.fulfill(
@@ -44,30 +40,32 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     expect(row.locator("img")).to_have_count(0)
     assert row.bounding_box()["width"] == expected_width
     page.locator(".track-select").click()
-    frame = page.locator("iframe")
+    frame = page.locator(".audio-player")
     expect(frame).to_have_count(1)
     expect(frame).to_be_visible()
-    expect(page.locator("#detail-heading h2")).to_be_hidden()
-    expect(page.locator("#detail-heading .artist")).to_be_hidden()
-    expect(page.frame_locator("iframe").get_by_role("button", name="Play")).to_be_visible()
-    assert frame.get_attribute("src") == link["embed_url"]
-    assert frame.get_attribute("allow").find("encrypted-media") >= 0
-    assert frame.bounding_box()["height"] == 150
-    assert page.locator(".hero-cover").bounding_box()["width"] >= 280
+    expect(page.locator("#detail-heading h2")).to_be_visible()
+    expect(page.locator("#detail-heading .artist")).to_be_visible()
+    expect(frame.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    assert page.locator("audio").get_attribute("src") is None
+    expect(page.locator("iframe")).to_have_count(0)
+    assert page.locator(".hero-cover").bounding_box()["width"] == 64
+    assert page.locator("#detail-actions").bounding_box()["y"] >= (
+        frame.bounding_box()["y"] + frame.bounding_box()["height"]
+    )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if width == 390:
-        expect(page.locator("#sheet-embed iframe")).to_have_count(1)
+        expect(page.locator("#sheet-embed .audio-player")).to_have_count(1)
         page.locator("#close-detail").click()
-        expect(page.locator("iframe")).to_have_count(0)
+        expect(page.locator("#compact-playback .audio-player")).to_have_count(1)
         page.locator("#playing").click()
-        expect(page.locator("#sheet-embed iframe")).to_have_count(1)
+        expect(page.locator("#sheet-embed .audio-player")).to_have_count(1)
         page.set_viewport_size({"width": 1440, "height": 900})
-        expect(page.locator("#desktop-embed iframe")).to_have_count(1)
+        expect(page.locator("#desktop-embed .audio-player")).to_have_count(1)
     else:
-        expect(page.locator("#desktop-embed iframe")).to_have_count(1)
-    # Re-selecting a track retains one embed.
+        expect(page.locator("#desktop-embed .audio-player")).to_have_count(1)
+    # Re-selecting a track retains one player.
     page.locator(".track-select").click()
-    expect(page.locator("iframe")).to_have_count(1)
+    expect(page.locator(".audio-player")).to_have_count(1)
 
 
 @pytest.mark.parametrize("width", [390, 900, 1136, 1440])
@@ -133,12 +131,12 @@ def test_reselecting_track_preserves_row_artwork_and_player(browser_page):  # no
     page.evaluate("""() => {
         window.savedRow = document.querySelector('.track-select');
         window.savedCover = document.querySelector('.hero-cover');
-        window.savedPlayer = document.querySelector('iframe');
+        window.savedPlayer = document.querySelector('.audio-player');
     }""")
     page.locator(".track-select").click()
     assert page.evaluate("""() => window.savedRow === document.querySelector('.track-select') &&
         window.savedCover === document.querySelector('.hero-cover') &&
-        window.savedPlayer === document.querySelector('iframe')""")
+        window.savedPlayer === document.querySelector('.audio-player')""")
     expect(page.locator("#detail-content")).not_to_contain_text("Loading track details")
 
 
@@ -198,3 +196,106 @@ def test_cover_recovers_using_same_image_smaller_rendition(browser_page):  # noq
         "src", url.replace("320x320", "160x160")
     )
     assert set(requests) == {url, url.replace("320x320", "160x160")}
+
+
+def test_panels_resize_collapse_and_restore_without_reloading_player(browser_page):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    item = {
+        "track_id": 1,
+        "title": "Discovery",
+        "artist": "Producer",
+        "facts": {},
+        "links": [{"provider": "tidal", "embed_url": "https://embed.tidal.com/tracks/7"}],
+    }
+    open_app(page, queue={"items": [item]})
+    page.locator(".audio-player").evaluate("node => window.savedPlayer = node")
+    handle = page.get_by_role("separator", name="Player width")
+    initial = page.locator("#inspector").bounding_box()["width"]
+    handle.focus()
+    page.keyboard.press("ArrowLeft")
+    assert page.locator("#inspector").bounding_box()["width"] == initial + 16
+    box = page.get_by_role("separator", name="Library width").bounding_box()
+    page.mouse.move(box["x"] + 4, box["y"] + 60)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 44, box["y"] + 60)
+    page.mouse.up()
+    nav_width = page.locator(".sidebar").bounding_box()["width"]
+    assert nav_width == 220
+    for name, selector in [("nav", ".sidebar"), ("detail", "#inspector")]:
+        toggle = page.locator(f"#toggle-{name}")
+        assert toggle.locator("svg").count() == 1
+        assert toggle.locator("xpath=ancestor::aside").count() == 1
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(toggle).to_be_visible()
+        assert page.locator(selector).bounding_box()["width"] == (56 if name == "nav" else 44)
+        if name == "nav":
+            expect(page.get_by_role("button", name="Queue", exact=True)).to_be_visible()
+            expect(page.locator(".sidebar .nav-label").first).to_be_hidden()
+        else:
+            expect(page.locator("#detail")).to_be_hidden()
+        toggle.click()
+        expect(page.locator(selector)).to_be_visible()
+    assert page.locator(".audio-player").evaluate("node => node === window.savedPlayer")
+    page.reload()
+    expect(page.locator("#detail h2")).to_have_text("Discovery")
+    assert page.locator(".sidebar").bounding_box()["width"] == nav_width
+    assert page.locator("#inspector").bounding_box()["width"] == initial + 16
+    page.set_viewport_size({"width": 900, "height": 900})
+    for name in ["Library width", "Player width"]:
+        page.get_by_role("separator", name=name).focus()
+        page.keyboard.press("End")
+    assert page.locator("main").bounding_box()["width"] >= 300
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#toggle-nav").click()
+    page.locator("#toggle-detail").click()
+    page.set_viewport_size({"width": 390, "height": 900})
+    expect(page.locator(".sidebar")).to_be_visible()
+    page.locator(".track-select").click()
+    expect(page.locator("#inspector")).to_be_visible()
+
+
+def test_review_status_has_consistent_clear_control(browser_page):  # noqa: F811
+    page = browser_page
+    open_app(page)
+    clear = page.locator("#detail-actions").get_by_role("button", name="Clear review")
+    expect(clear).to_be_disabled()
+    page.locator("#detail-actions").get_by_role("button", name="Skip Discovery").click()
+    expect(clear).to_be_enabled()
+    expect(page.locator(".review-status .verdict")).to_have_text("Skipped")
+    expect(
+        page.locator("#detail-actions").get_by_role("button", name="Skip Discovery")
+    ).to_have_attribute("aria-pressed", "true")
+    clear.click()
+    expect(clear).to_be_disabled()
+    expect(page.locator(".review-status .verdict")).to_have_text("Not reviewed")
+
+
+def test_collapsed_library_navigation_and_player_reopen(browser_page):  # noqa: F811
+    page = browser_page
+    open_app(page)
+    page.locator("#toggle-nav").click()
+    page.get_by_role("button", name="Crates", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("Crates")
+    page.get_by_role("button", name="Queue", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("Queue")
+    page.locator("#toggle-detail").click()
+    page.reload()
+    expect(page.locator("#toggle-detail")).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#toggle-nav")).to_have_attribute("aria-expanded", "false")
+    page.get_by_role("button", name="Expand player sidebar").click()
+    expect(page.locator("#detail-actions")).to_be_visible()
+    page.get_by_role("button", name="Expand library sidebar").click()
+    expect(page.locator(".sidebar .nav-label").first).to_be_visible()
+
+
+def test_collapsed_sync_status_retains_icon_after_run(browser_page):  # noqa: F811
+    page = browser_page
+    open_app(page)
+    page.locator("#toggle-nav").click()
+    page.get_by_role("button", name="Sync", exact=True).click()
+    expect(page.locator("#sync-status .nav-label")).to_contain_text("Complete")
+    expect(page.locator("#sync-status .icon")).to_be_visible()
+    expect(page.locator("#sync-status .nav-label")).to_be_hidden()
+    assert page.locator("#sync-status").bounding_box()["width"] == 40

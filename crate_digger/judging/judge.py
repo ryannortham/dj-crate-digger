@@ -150,7 +150,7 @@ class Judge:
         total = len(requests)
         step = max(1, total // 10)
         results = []
-        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+        with self.backend.session(), ThreadPoolExecutor(max_workers=self.workers) as pool:
             for done, result in enumerate(pool.map(lambda r: self.ask(*r), requests), start=1):
                 results.append(result)
                 if self.progress and (done % step == 0 or done == total):
@@ -171,6 +171,7 @@ class Judge:
 
     def spend(self) -> dict[str, Any]:
         return {
+            **getattr(self.backend, "usage_totals", {}),
             "requests": self.requests,
             "input_tokens": self.tokens,
             "usd": round(self.backend.cost(self.tokens), 4),

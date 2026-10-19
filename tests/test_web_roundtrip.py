@@ -44,7 +44,10 @@ def library_page(tmp_path):
     add_set(services.db, "https://test/alpha", ["Alpha"], ["Beta - First"])
     add_set(services.db, "https://test/beta", ["Beta"], ["Other - Second"])
     services.settings_set("exploration_share", 0.133)
-    with TestClient(create_app(services, token="fixture")) as client, sync_playwright() as pw:
+    with (
+        TestClient(create_app(services, token="fixture"), base_url="http://crate.test") as client,
+        sync_playwright() as pw,
+    ):
         try:
             browser = pw.chromium.launch()
         except Error as error:
@@ -172,13 +175,12 @@ def test_requested_crate_review_and_undo_keep_origin_across_views(library_page):
     expect(page.locator("#workspace .list-row")).to_have_count(1)
 
 
-def test_saved_crate_link_enrolment_returns_to_original_crate(library_page):
+def test_saved_crate_link_connects_automatically(library_page):
     page, services = library_page
     crate = services.crates_create(selector="Alpha", name="Saved link")
     page.evaluate("localStorage.clear()")
     page.goto(f"http://crate.test/crates/{crate['id']}")
-    expect(page.locator("#auth")).to_be_visible()
-    page.goto("http://crate.test/#token=fixture")
+    expect(page.locator("#auth")).to_have_count(0)
     expect(page.locator("#heading")).to_have_text("Saved link")
     expect(page).to_have_url(f"http://crate.test/crates/{crate['id']}")
     expect(page.locator(".track-row")).to_have_count(1)

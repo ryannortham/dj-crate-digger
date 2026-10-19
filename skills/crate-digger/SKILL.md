@@ -1,6 +1,6 @@
 ---
 name: crate-digger
-description: Crate Digger music discovery over MCP. Use for track recommendations or saved crates, review history, producer or DJ preferences, traits, taste notes, followed feeds, known people, identity and data-quality repair, and sync, tracklist fetch or evaluation runs.
+description: Crate Digger music discovery over MCP. Use for track recommendations or saved crates, review history, producer, remixer or DJ preferences, traits, taste notes, followed feeds, known people, identity and data-quality repair, and sync, tracklist fetch or evaluation runs.
 ---
 
 Crate Digger is the system of record for the owner's actionable taste: reviews, preferences, traits, notes and learned weights. Keep conversational context in Honcho; write taste changes to Crate Digger. Tool names match the owner's CLI: tool `tracklists_fetch` is `crate-digger tracklists fetch`.
@@ -43,7 +43,7 @@ printed by `crate-digger serve` once; keep that token out of the shared crate UR
 - `tracks_history` reads every verdict and clear; filter by `track_id`, `month` (`YYYY-MM`) or
   `verdict`, including `clear`. Results include the crate origin and current verdict, plus a
   then-versus-now summary for the matching tracks.
-- `people_list` searches names and filters by `role` (`producer` or `dj`) and `preference`. Entries are ordered by liked tracks, owned tracks and tracklists; these are evidence counts, not taste scores. `people_show(person_id, role)` returns that role's tracklists and reviewed tracks.
+- `people_list` searches names and filters by `role` (`producer`, `remixer` or `dj`) and `preference`. Entries are ordered by liked tracks, owned tracks and tracklists; these are evidence counts, not taste scores. `people_show(person_id, role)` returns that role's tracklists and reviewed tracks.
 - These lists accept `limit` (1–200) and `offset` and return `items` and `total`. Continue paging when the owner asks for all results.
 
 ## Identity and data quality
@@ -87,7 +87,7 @@ Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a
 
 `prefs_set`, `prefs_remove`, `traits_set`, `traits_remove` and `settings_set` change future rankings, so each one needs explicit owner confirmation first: restate the exact change (name, role, value, or the full notes text) and wait for a yes.
 
-- Producer and DJ roles are independent. A producer `block` hides their productions and remixes; a DJ `block` stops their sets counting as evidence and stops searching them. Confirm which role the owner means.
+- Producer, remixer/editor and DJ roles are independent. New producer preferences apply to original productions; remixer preferences apply to credited versions. Existing producer preferences with `all_credits` scope retain their broad effect until explicitly changed. A DJ `block` stops their sets counting as evidence and stops searching them. Confirm which role the owner means.
 - Traits are yes/no questions about a track with a weight from -1 to 1 and optional `exclude_above` or `require_above` thresholds. Traits only take effect when the judge is enabled.
 - Feeds are charts and playlists a source publishes repeatedly, such as a genre's top 100. `feeds_list` shows those followed; with `available=true` it also lists what each source offers. `feeds_follow` and `feeds_unfollow` change what `tracklists_fetch` reads, so confirm the source and feed first.
 - `settings_set` accepts `notes` (track taste) or `search_target_notes` (selector search guidance), replacing only that field's whole text. Read `settings_list`, then confirm the full replacement text. Search guidance changes selector assessments only; saving makes no paid calls.
@@ -166,3 +166,8 @@ source backoff skips fresh assessment. Run results expose selected people separa
 actually searched people, logical tracklists/new finds, exploration coverage and spend.
 Track ranking and explicit-review learning remain unchanged. Factual successful-find history
 is evidence, not a purchase-derived label. A few fetches do not prove better discovery.
+
+
+The activity taste model is opt-in and defaults to `legacy` while validation is pending.
+For activity coverage, snapshot refresh rules or batching evaluation, read
+`docs/evolving-taste.md`. Ordinary reads/reviews do not refresh snapshots or spend on judging.

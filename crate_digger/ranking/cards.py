@@ -71,9 +71,9 @@ def taste_card(
     return "\n".join(lines)
 
 
-def evidence_card(corpus: Corpus, track_id: int) -> str | None:
+def evidence_card(corpus: Corpus, track_id: int, *, complete: bool = False) -> str | None:
     """Describe a track through verifiable evidence; None when there is too little."""
-    facts = corpus.facts(track_id)
+    facts = corpus.facts(track_id, limit=None if complete else 10)
     if not facts["sets"] and not facts["charts"] and not facts["metadata"]:
         return None
     credits = "; ".join(f"{credit['name']} ({credit['role']})" for credit in facts["credits"])
@@ -101,4 +101,7 @@ def evidence_card(corpus: Corpus, track_id: int) -> str | None:
         lines.append(
             "Metadata: " + "; ".join(f"{key} {value}" for key, value in facts["metadata"].items())
         )
+    if complete:
+        lines.insert(0, f"recording_id: {track_id}")
+        lines.append("Evidence coverage: all stored candidate facts; no item truncation.")
     return "\n".join(lines)

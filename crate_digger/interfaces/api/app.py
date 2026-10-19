@@ -9,17 +9,34 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
+import anyio
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from crate_digger.app.runner import BusyError, Runner
 from crate_digger.app.services import Services
 from crate_digger.interfaces.mcp.server import create_mcp
+from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable
 
 STATIC = Path(__file__).parent / "static"
 PUBLIC_PATHS = {"/", "/health"}
+
+
+class PlaybackStreamingResponse(StreamingResponse):
+    """Close the upstream connection even when sending fails or the listener disconnects."""
+
+    def __init__(self, stream: PlaybackResponse, headers: dict[str, str]):
+        super().__init__(stream.chunks, status_code=stream.status, headers=headers)
+        self.close_stream = stream.close
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(self.close_stream)
 
 
 class DisplayBody(BaseModel):
@@ -34,7 +51,7 @@ class ReviewBody(BaseModel):
 
 class PrefBody(BaseModel):
     name: str
-    role: Literal["producer", "dj"]
+    role: Literal["producer", "remixer", "dj"]
     preference: Literal["block", "less", "more", "favourite"]
 
 
@@ -59,7 +76,8 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     token = token if token is not None else services.config.api.token.read()
     if not token:
         raise RuntimeError(f"Set an API token in {services.config.api.token.sources()}")
-    runner = Runner(services, secrets=(token,))
+    web_session = secrets.token_urlsafe(32)
+    runner = Runner(services, secrets=(token, web_session))
     mcp = create_mcp(services, runner)
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/mcp", stateless_http=True, json_response=True, host="0.0.0.0"
@@ -83,7 +101,30 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         )
         if not public:
             supplied = request.headers.get("authorization", "")
-            if not secrets.compare_digest(supplied.encode(), f"Bearer {token}".encode()):
+            # The web app is available to anyone who can reach this server.
+            # A custom header plus a strict cookie prevents cross-site form requests.
+            browser = (
+                request.url.path.startswith("/api/")
+                and (
+                    request.headers.get("x-crate-digger-web") == "1"
+                    or (
+                        request.method in {"GET", "HEAD"}
+                        and re.fullmatch(r"/api/tracks/\d+/playback", request.url.path)
+                        and request.headers.get("sec-fetch-dest") == "audio"
+                        and request.headers.get("sec-fetch-site") == "same-origin"
+                    )
+                )
+                and request.headers.get("sec-fetch-site", "same-origin") == "same-origin"
+                and request.headers.get("origin", str(request.base_url).rstrip("/"))
+                == str(request.base_url).rstrip("/")
+                and secrets.compare_digest(
+                    request.cookies.get("crate-digger-session", "").encode(),
+                    web_session.encode(),
+                )
+            )
+            if not browser and not secrets.compare_digest(
+                supplied.encode(), f"Bearer {token}".encode()
+            ):
                 return JSONResponse({"detail": "unauthorised"}, status_code=401)
         return await call_next(request)
 
@@ -99,13 +140,28 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     async def busy(_: Request, error: BusyError) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, 409)
 
+    @app.exception_handler(PlaybackUnavailable)
+    async def playback_unavailable(_: Request, error: PlaybackUnavailable) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, 502, headers={"Cache-Control": "no-store"})
+
+    def browser_page(request: Request) -> FileResponse:
+        response = FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+        response.set_cookie(
+            "crate-digger-session",
+            web_session,
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="strict",
+        )
+        return response
+
     @app.get("/", include_in_schema=False)
-    def page() -> FileResponse:
-        return FileResponse(STATIC / "index.html")
+    def page(request: Request) -> FileResponse:
+        return browser_page(request)
 
     @app.get("/crates/{crate_id:int}", include_in_schema=False)
-    def crate_page(crate_id: int) -> FileResponse:
-        return FileResponse(STATIC / "index.html")
+    def crate_page(crate_id: int, request: Request) -> FileResponse:
+        return browser_page(request)
 
     app.mount("/assets", StaticFiles(directory=STATIC / "assets", check_dir=False), name="assets")
 
@@ -131,7 +187,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     def queue_list(request: Request, limit: int | None = None) -> dict:
         if "intent" in request.query_params:
             raise ValueError("Create a saved request with the crates-create run via /api/runs")
-        result = services.queue_list(limit)
+        result = services.queue_list(limit, offline=True)
         session = request.headers.get("x-presentation-session")
         return services.delivered(result, "web", session=session) if session else result
 
@@ -195,6 +251,28 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     def tracks_show(track_id: int) -> dict:
         return services.tracks_show(track_id)
 
+    @app.post("/api/tracks/{track_id}/playback")
+    def tracks_playback_prepare(track_id: int) -> dict:
+        # Validate access and format before attaching a native audio element, which cannot
+        # read JSON errors. Only the first byte is requested; no media is stored.
+        stream = services.tracks_playback(track_id, "bytes=0-0")
+        stream.close()
+        if stream.status == 416:
+            raise PlaybackUnavailable("Tidal returned an empty audio stream.")
+        return {"url": f"/api/tracks/{track_id}/playback"}
+
+    @app.api_route("/api/tracks/{track_id}/playback", methods=["GET", "HEAD"])
+    def tracks_playback(track_id: int, request: Request) -> Response:
+        stream = services.tracks_playback(track_id, request.headers.get("range"))
+        headers = stream.headers | {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        }
+        if request.method == "HEAD":
+            stream.close()
+            return Response(status_code=stream.status, headers=headers)
+        return PlaybackStreamingResponse(stream, headers)
+
     @app.post("/api/tracks/{track_id}/review")
     def tracks_review(track_id: int, body: ReviewBody) -> dict:
         return services.tracks_review(track_id, body.verdict, body.crate_id)
@@ -216,7 +294,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         return services.feeds_unfollow(source, feed)
 
     @app.get("/api/prefs")
-    def prefs_list(role: Literal["producer", "dj"] | None = None) -> list[dict]:
+    def prefs_list(role: Literal["producer", "remixer", "dj"] | None = None) -> list[dict]:
         return services.prefs_list(role)
 
     @app.put("/api/prefs")
@@ -224,7 +302,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         return services.prefs_set(body.name, body.role, body.preference)
 
     @app.delete("/api/prefs")
-    def prefs_remove(name: str, role: Literal["producer", "dj"]) -> list[dict]:
+    def prefs_remove(name: str, role: Literal["producer", "remixer", "dj"]) -> list[dict]:
         return services.prefs_remove(name, role)
 
     @app.get("/api/traits")

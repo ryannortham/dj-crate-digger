@@ -8,7 +8,12 @@ from typing import Literal
 from pydantic import Field
 
 from crate_digger.collection.source import CollectionRead, CollectionSource
-from crate_digger.integrations.rekordbox.library import RekordboxTrack, parse_master_db, parse_xml
+from crate_digger.integrations.rekordbox.library import (
+    RekordboxTrack,
+    parse_history,
+    parse_master_db,
+    parse_xml,
+)
 from crate_digger.integrations.rekordbox.source import select_rekordbox_source
 from crate_digger.models.owned import OwnedTrack
 from crate_digger.plugins import LOCAL, PluginConfig
@@ -45,7 +50,7 @@ def _is_sampler(track: RekordboxTrack) -> bool:
 class Rekordbox(CollectionSource):
     name = "rekordbox"
     label = "rekordbox"
-    capabilities = ("genre", "bpm", "key", "year", "date_added", "play_count", "rating")
+    capabilities = ("genre", "bpm", "key", "year", "date_added", "play_count", "rating", "history")
     config_model = RekordboxConfig
     moved_keys = {"rekordbox": "collections.rekordbox, with `source` renamed to `mode`"}
     config: RekordboxConfig
@@ -90,8 +95,14 @@ class Rekordbox(CollectionSource):
                     date_added=track.date_added,
                     play_count=track.play_count,
                     rating=_stars(track.rating),
+                    source_id=track.source_id,
+                    credits=track.credits,
                 )
                 for track in tracks
             ],
             f"{kind}: {original}",
+            history=parse_history(readable) if kind == "master_db" else None,
+            library_id=str(self.config.db_dir.expanduser().resolve())
+            if kind == "master_db"
+            else None,
         )

@@ -33,6 +33,20 @@ FIT = Question(
 )
 
 
+ACTIVITY_FIT = Question(
+    "fit",
+    "Should this song be recommended to this owner? Use the supplied taste and evidence.",
+    "score",
+    (
+        ("Strong mismatch", "Clear contradictions; little support."),
+        ("Leaning mismatch", "Contradictions outweigh support."),
+        ("Uncertain", "Mixed or insufficient evidence."),
+        ("Good fit", "Relevant support outweighs contradictions."),
+        ("Strong fit", "Multiple strong connections; little contradiction."),
+    ),
+)
+
+
 def trait_question(name: str, question: str) -> Question:
     return Question(f"trait_{name}", question)
 

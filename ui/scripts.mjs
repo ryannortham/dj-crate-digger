@@ -2,9 +2,11 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 const files = [
   "src/app.js",
+  "src/layout.js",
   "src/core.js",
   "src/outcomes.js",
   "src/media.js",
+  "src/playback.js",
   "src/crates.js",
   "src/people.js",
   "src/tuning.js",

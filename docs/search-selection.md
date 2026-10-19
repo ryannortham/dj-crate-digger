@@ -147,3 +147,12 @@ It saved the source check and backoff, with no new tracklists/tracks. No headed 
 bypass was attempted. Stored global plays and new tracklists therefore remain unverified by this
 attempt; a future permitted successful fetch can supply that receipt. The blocked result is a
 recorded limitation, not evidence that scraping succeeded.
+
+
+### Activity taste extension
+
+With `taste_model=activity`, search evidence also includes the full collection's activity and
+role facts from `ranking/taste.py`. The existing search rubric, raw owner notes, search-only
+guidance, stable person batches, exploration, cooldowns and whole-source fallback still apply.
+This context contains no track-fit scores, explicit preference adjustments or learned ranking
+contributions. See [Evolving taste](evolving-taste.md) for evidence semantics and rollout.

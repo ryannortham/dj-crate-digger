@@ -1,0 +1,90 @@
+"""Native playback controls using generated local audio, without provider calls."""
+
+import io
+import wave
+
+from playwright.sync_api import expect
+from test_web_browser import browser_page, open_app  # noqa: F401
+
+
+def item(track_id=1):
+    return {
+        "track_id": track_id,
+        "artist": "Producer",
+        "title": f"Discovery {track_id}",
+        "facts": {},
+        "links": [{"provider": "tidal", "url": "https://tidal.com/track/7"}],
+    }
+
+
+def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa: F811
+    page = browser_page
+    open_app(page, queue={"items": [item()]})
+    audio_bytes = io.BytesIO()
+    with wave.open(audio_bytes, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(8000)
+        audio.writeframes(b"\0\0" * 8000 * 75)
+    calls = []
+
+    def relay(route):
+        calls.append(route.request.method)
+        if route.request.method == "POST":
+            route.fulfill(json={"url": "/api/tracks/1/playback"})
+        else:
+            data = audio_bytes.getvalue()
+            requested = route.request.headers.get("range")
+            start = int(requested.split("=")[1].split("-")[0]) if requested else 0
+            headers = {"Accept-Ranges": "bytes"}
+            if requested:
+                headers["Content-Range"] = f"bytes {start}-{len(data) - 1}/{len(data)}"
+            route.fulfill(
+                status=206 if requested else 200,
+                body=data[start:],
+                content_type="audio/wav",
+                headers=headers,
+            )
+
+    page.route("**/api/tracks/1/playback", relay)
+    expect(page.locator(".audio-player")).to_be_visible()
+    assert not calls
+    page.get_by_role("button", name="Play", exact=True).click()
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    page.get_by_role("slider", name="Playback position").fill("45")
+    page.wait_for_function("document.querySelector('audio').currentTime > 45")
+    page.evaluate("window.savedAudio = document.querySelector('audio')")
+    page.set_viewport_size({"width": 390, "height": 900})
+    page.locator(".track-select").click()
+    page.locator("#close-detail").click()
+    expect(page.locator("#compact-playback .audio-player")).to_be_visible()
+    assert page.evaluate("window.savedAudio === document.querySelector('audio')")
+    assert page.locator("audio").evaluate("node => !node.paused && node.currentTime > 45")
+    page.get_by_role("button", name="Pause", exact=True).click()
+    assert page.locator("audio").evaluate("node => node.paused")
+    assert calls.count("POST") == 1
+
+
+def test_playback_errors_retry_and_stale_selection(browser_page):  # noqa: F811
+    page = browser_page
+    open_app(page, queue={"items": [item(), item(2)]})
+    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
+    page.route(
+        "**/api/tracks/1/playback",
+        lambda route: route.fulfill(status=502, json={"detail": "Tidal login expired."}),
+    )
+    page.get_by_role("button", name="Play", exact=True).click()
+    expect(page.locator(".audio-player [role=status]")).to_have_text("Tidal login expired.")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_enabled()
+    pending = []
+    page.route("**/api/tracks/1/playback", lambda route: pending.append(route))
+    with page.expect_request("**/api/tracks/1/playback"):
+        page.get_by_role("button", name="Play", exact=True).click()
+    page.locator(".track-select").nth(1).click()
+    expect(page.locator(".audio-player")).to_contain_text("Discovery 2")
+    with page.expect_response("**/api/tracks/1/playback"):
+        pending[0].fulfill(json={"url": "/api/tracks/1/playback"})
+    expect(page.locator(".audio-player [role=status]")).to_be_empty()
+    assert page.locator("audio").get_attribute("src") is None
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_enabled()

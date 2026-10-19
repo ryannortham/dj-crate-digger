@@ -11,10 +11,12 @@ from datetime import UTC, date, datetime
 
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.links import LinkRepository
+from crate_digger.db.people import ROLES
 from crate_digger.db.settings import TasteSettings
 from crate_digger.db.signals import SignalRepository
 from crate_digger.db.source_identity import TracklistIdentity
 from crate_digger.discovery.source import Signal
+from crate_digger.text.recordings import recording_title
 from crate_digger.text.set_titles import first_date
 
 # Features computed from stored facts; each source's signals add one feature each before these.
@@ -111,7 +113,11 @@ class Corpus:
             for list_id in sorted(lists):
                 self.list_tracks[list_id].append(t)
         credits = defaultdict(dict)
-        for row in conn.execute("SELECT track_id, person_id, role FROM track_credits"):
+        for row in conn.execute(
+            "SELECT track_id, person_id, role FROM track_credits UNION ALL "
+            "SELECT cc.track_id, cc.person_id, cc.role FROM collection_credits cc "
+            "JOIN owned_copies oc ON oc.track_id=cc.track_id AND oc.collection=cc.collection"
+        ):
             credits[self.identity.representative[row["track_id"]]].setdefault(
                 (row["person_id"], row["role"]), None
             )
@@ -129,9 +135,11 @@ class Corpus:
         self.signal_values = {
             t: merged_signals[self.identity.representative[t]] for t in self.tracks
         }
-        self.prefs: dict[str, dict[int, str]] = {"producer": {}, "dj": {}}
-        for row in conn.execute("SELECT person_id, role, preference FROM person_prefs"):
+        self.prefs: dict[str, dict[int, str]] = {role: {} for role in ROLES}
+        self.pref_scopes = {}
+        for row in conn.execute("SELECT person_id, role, preference, scope FROM person_prefs"):
             self.prefs[row["role"]][row["person_id"]] = row["preference"]
+            self.pref_scopes[(row["person_id"], row["role"])] = row["scope"]
         review_rows = list(conn.execute("SELECT track_id, verdict FROM reviews"))
         self.review_labels, self.review_conflicts = self.identity.reviews(review_rows)
         self.reviewed_ids = {
@@ -223,17 +231,49 @@ class Corpus:
         ]
         return sum(adjustments.get(m["preference"], 0.0) for m in matches), matches
 
-    def producer(self, track_id: int) -> tuple[bool, float, list[dict]]:
-        """Return (blocked, score adjustment, matched preferences) for credited producers."""
-        adjustments = self.settings.producer_adjustments
+    def production_roles(self, track_id: int) -> dict[str, set[int]]:
+        credits = self.credits.get(track_id, [])
+        versions = {p for p, role in credits if role != "artist"}
+        return {
+            "producer": {p for p, role in credits if role == "artist"}
+            if not versions and not recording_title(self.tracks[track_id]["title"])[1]
+            else set(),
+            "remixer": versions,
+        }
+
+    def production_preference(self, track_id: int, role: str) -> tuple[bool, float, list[dict]]:
+        people = self.production_roles(track_id)[role]
+        all_people = {p for p, _ in self.credits.get(track_id, [])}
+        adjustments = getattr(self.settings, f"{role}_adjustments")
         matches = []
-        for person_id in dict.fromkeys(person for person, _ in self.credits.get(track_id, [])):
-            preference = self.prefs["producer"].get(person_id)
+        for person in sorted(all_people):
+            scope = self.pref_scopes.get((person, role))
+            if person not in people and scope != "all_credits":
+                continue
+            preference = self.prefs[role].get(person)
             if preference:
-                matches.append({"name": self.people[person_id], "preference": preference})
-        blocked = any(match["preference"] == "block" for match in matches)
-        adjustment = sum(adjustments.get(match["preference"], 0.0) for match in matches)
-        return blocked, adjustment, matches
+                matches.append(
+                    {
+                        "name": self.people[person],
+                        "preference": preference,
+                        "role": role,
+                        "scope": scope,
+                    }
+                )
+        return (
+            any(m["preference"] == "block" for m in matches),
+            sum(adjustments.get(m["preference"], 0.0) for m in matches),
+            matches,
+        )
+
+    def producer(self, track_id: int) -> tuple[bool, float, list[dict]]:
+        """Combined production/remix gate, retained for discovery eligibility callers."""
+        parts = [self.production_preference(track_id, role) for role in ("producer", "remixer")]
+        return (
+            any(p[0] for p in parts),
+            sum(p[1] for p in parts),
+            [m for p in parts for m in p[2]],
+        )
 
     def last_seen(self, track_id: int) -> date | None:
         """The latest date a counted set played the track or a chart or playlist listed it."""
@@ -312,7 +352,7 @@ class Corpus:
             "charts": math.log1p(len(self.counted_charts(track_id))),
         }
 
-    def facts(self, track_id: int, limit: int = 10) -> dict:
+    def facts(self, track_id: int, limit: int | None = 10) -> dict:
         """Verifiable facts about where a track was played, for cards and explanations."""
         set_ids = self.counted_sets(track_id)
         dj_counts = Counter(
@@ -365,7 +405,7 @@ class Corpus:
                 if latest_set is not None
                 else None
             ),
-            "genres": [name for name, _ in _ranked(genres)[:5]],
+            "genres": [name for name, _ in _ranked(genres)[: 5 if limit is not None else None]],
             "co_played_owned": [
                 f"{self.tracks[other]['artist']} - {self.tracks[other]['title']}"
                 for other, _ in sorted(co_played.items(), key=lambda item: (-item[1], item[0]))[

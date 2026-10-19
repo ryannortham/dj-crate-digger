@@ -1,5 +1,7 @@
+import { createPlayback } from "./playback.js";
+import "./layout.js";
 import { createOutcomeObserver } from "./outcomes.js";
-import { cover, portrait, embedUrl } from "./media.js";
+import { cover, portrait } from "./media.js";
 import { labels, safeUrl, dateLabel, queueNotice, saveReview } from "./core.js";
 import { createPeople } from "./people.js";
 import { createTuning } from "./tuning.js";
@@ -20,7 +22,7 @@ function openSheet(trackId) {
   for (const node of document.querySelectorAll("main,.sidebar,.player,.topbar"))
     node.inert = true;
   inspector.append($("#toast"));
-  placeEmbed();
+  placePlayer();
   $("#close-detail").focus();
 }
 function closeSheet(restore = true) {
@@ -35,7 +37,7 @@ function closeSheet(restore = true) {
   if (wasOpen) document.body.append($("#toast"));
   if (wasOpen && restore)
     document.querySelector(`[data-track-id="${sheetOrigin}"]`)?.focus();
-  placeEmbed();
+  placePlayer();
   sheetOrigin = null;
 }
 function keepSheetFocus() {
@@ -48,7 +50,7 @@ function keepSheetFocus() {
 }
 phoneLayout.addEventListener("change", () => {
   if (!phoneLayout.matches) closeSheet();
-  placeEmbed();
+  placePlayer();
 });
 document.addEventListener("focusin", keepSheetFocus);
 document.addEventListener(
@@ -116,22 +118,17 @@ const remember = (key, value) => {
     /* Session still works without storage. */
   }
 };
-const linkedToken = new URLSearchParams(location.hash.slice(1)).get("token");
-let token =
-  new URLSearchParams(location.hash.slice(1)).get("token") ||
-  stored("crate-digger-token") ||
-  "";
-if (location.hash.includes("token=")) {
-  remember("crate-digger-token", token);
+// Remove credentials saved by older versions; browser access is now automatic.
+if (new URLSearchParams(location.hash.slice(1)).has("token"))
   history.replaceState(null, "", location.pathname + location.search);
+try {
+  localStorage.removeItem("crate-digger-token");
+  localStorage.removeItem("crate-digger-return-path");
+} catch {
+  /* Browser access also works without local storage. */
 }
-let enrolledCrate = linkedToken
-  ? crateIdFromPath(stored("crate-digger-return-path") || "")
-  : null;
-if (!token && crateIdFromPath(location.pathname))
-  remember("crate-digger-return-path", location.pathname);
 function resumeRoute() {
-  const id = crateIdFromPath(location.pathname) || enrolledCrate;
+  const id = crateIdFromPath(location.pathname);
   changeView(id ? "crate" : "queue", id, false);
 }
 function theme(value) {
@@ -206,24 +203,29 @@ const outcomeObserver = createOutcomeObserver({
 });
 
 async function api(path, options = {}) {
-  const response = await fetch(path, {
+  const request = () => fetch(path, {
+    credentials: "same-origin",
     ...options,
     headers: {
-      Authorization: `Bearer ${token}`,
+      "X-Crate-Digger-Web": "1",
       "Content-Type": "application/json",
       ...options.headers,
     },
   });
+  let response = await request();
   if (response.status === 401) {
-    openAuth();
-    throw new Error("Connection refused. Check your API token.");
+    // Reconnect automatically after the server restarts or the cookie expires.
+    await fetch("/", { credentials: "same-origin", cache: "no-store" });
+    response = await request();
   }
+  if (response.status === 401)
+    throw new Error("Could not connect to your library. Allow cookies, then try again.");
   const body = await response.json().catch(() => ({}));
   if (!response.ok)
     throw new Error(
       response.status === 409
         ? "Another task is running. Wait for it to finish, then try again."
-        : response.status === 422
+        : response.status === 422 || response.status === 502
           ? (typeof body.detail === "string"
               ? body.detail
               : (body.detail || []).map((issue) => issue.msg).join("; ")) ||
@@ -232,26 +234,6 @@ async function api(path, options = {}) {
     );
   return body;
 }
-function openAuth() {
-  if (crateIdFromPath(location.pathname))
-    remember("crate-digger-return-path", location.pathname);
-  $("#token").value = token;
-  if (!$("#auth").open) $("#auth").showModal();
-}
-
-$("#cancel-auth").onclick = () => $("#auth").close();
-$("#auth-form").onsubmit = async (event) => {
-  event.preventDefault();
-  token = $("#token").value.trim();
-  try {
-    await api("/api/status");
-    remember("crate-digger-token", token);
-    $("#auth").close();
-    resumeRoute();
-  } catch (error) {
-    $("#auth-error").textContent = error.message;
-  }
-};
 function toast(message, undo = null) {
   state.undo = undo;
   $("#toast span").textContent = message;
@@ -287,12 +269,23 @@ function actions(item) {
     symbol.setAttribute("aria-hidden", "true");
     b.replaceChildren(symbol, el("span", label, "review-label"));
     b.title = label;
+    b.setAttribute("aria-pressed", String(item.verdict === value));
     b.disabled =
       state.pending.has(item.track_id) || state.uncertain.has(item.track_id);
     b.setAttribute("aria-label", `${label} ${item.title}`);
     group.append(b);
   }
   return group;
+}
+function renderReviewControls(item) {
+  const root = $("#detail-actions");
+  root.replaceChildren(actions(item));
+  const status = el("div", null, "review-status");
+  status.append(el("span", item.verdict ? labels[item.verdict] : "Not reviewed", `verdict verdict-${item.verdict || "none"}`));
+  const clear = button("Clear review", () => review(item, "clear"), "clear-review");
+  clear.disabled = !item.verdict || state.pending.has(item.track_id) || state.uncertain.has(item.track_id);
+  status.append(clear);
+  root.append(status);
 }
 function renderList() {
   outcomeObserver.start(state.presentationId);
@@ -394,7 +387,7 @@ async function selectTrack(id, mobile = false) {
   renderPlayer(item);
   if (changed) $("#inspector").scrollTop = 0;
   renderTrackHeading(item);
-  $("#detail-actions").replaceChildren(actions(item));
+  renderReviewControls(item);
   if (!state.details.has(id)) {
     const content = $("#detail-content");
     content.style.minHeight = `${content.getBoundingClientRect().height}px`;
@@ -422,40 +415,32 @@ async function selectTrack(id, mobile = false) {
     }
   }
 }
-let activeEmbed = null;
-let activeEmbedUrl = null;
+const playback = createPlayback(api);
+let activePlayer = null;
 function clearPlayer() {
-  activeEmbed?.remove();
-  activeEmbed = null;
-  activeEmbedUrl = null;
+  playback.clear();
+  activePlayer = null;
   document.body.classList.remove("has-player");
+  $("#playback-links").replaceChildren();
   $("#playing").onclick = null;
 }
-function placeEmbed() {
-  if (!activeEmbed) return;
-  const target = phoneLayout.matches ? $("#sheet-embed") : $("#desktop-embed");
-  if (target && (!phoneLayout.matches || sheetOpen)) {
-    if (activeEmbed.parentElement !== target) target.append(activeEmbed);
-  }
-  else activeEmbed.remove();
+function placePlayer() {
+  if (!activePlayer) return;
+  const target = phoneLayout.matches
+    ? (sheetOpen ? $("#sheet-embed") : $("#compact-playback")) : $("#desktop-embed");
+  if (target && activePlayer.parentElement !== target) target.append(activePlayer);
 }
 function renderPlayer(item) {
-  const url = (item.links || []).map(link => embedUrl(link.embed_url)).find(Boolean);
-  if (url !== activeEmbedUrl) {
-    activeEmbed?.remove();
-    activeEmbed = null;
-    activeEmbedUrl = url;
-    if (url) {
-      activeEmbed = document.createElement("iframe");
-      activeEmbed.src = url;
-      activeEmbed.title = `Play ${item.title} in Tidal`;
-      activeEmbed.allow = "autoplay; encrypted-media; fullscreen; clipboard-write";
-      activeEmbed.referrerPolicy = "strict-origin-when-cross-origin";
-      activeEmbed.className = "tidal-embed";
-    }
+  const available = (item.links || []).some(link => link.provider === "tidal");
+  if (available) {
+    playback.select(item);
+    activePlayer = playback.root;
+  } else {
+    playback.clear();
+    activePlayer = null;
   }
-  document.body.classList.toggle("has-player", Boolean(url));
-  placeEmbed();
+  document.body.classList.toggle("has-player", available);
+  placePlayer();
   $("#playing").onclick = () => { if (phoneLayout.matches) selectTrack(item.track_id, true); };
   $("#playing").replaceChildren(
     el("strong", item.title),
@@ -510,13 +495,7 @@ function renderDetail(item, detail) {
   const root = $("#detail-content");
   root.replaceChildren();
   renderTrackHeading(item);
-  $("#detail-actions").replaceChildren(actions(item));
-  if (item.verdict || detail.review) {
-    $("#detail-actions").append(
-      el("p", labels[item.verdict || detail.review], "verdict"),
-      button("Clear review", () => review(item, "clear")),
-    );
-  }
+  renderReviewControls(item);
   const played = el("section", null, "fact-section");
   played.append(el("h3", "Where it’s been played"));
   const appearances = detail.appearances || [];
@@ -556,7 +535,7 @@ function renderDetail(item, detail) {
       const line = el("div", null, "credit-line");
       line.append(
         portrait(credit),
-        people.preferenceControl(credit.name, "producer"),
+        people.preferenceControl(credit.name, credit.role === "artist" ? "producer" : "remixer"),
         el("span", credit.role, "muted"),
       );
       credits.append(line);
@@ -567,14 +546,9 @@ function renderDetail(item, detail) {
     root.append(section("Set genres", [facts.genres.join(", ")]));
   if (facts.charts?.length)
     root.append(section("Charts and playlists", facts.charts));
-  const sheetEmbed = el("div");
-  sheetEmbed.id = "sheet-embed";
-  root.prepend(sheetEmbed);
-  placeEmbed();
-  if (activeEmbed) {
-    const hint = el("p", "For full tracks, sign in using the Tidal player.", "muted player-hint");
-    root.append(hint);
-  }
+  placePlayer();
+  const playbackLinks = $("#playback-links");
+  playbackLinks.replaceChildren();
   const listening = el("div", null, "mobile-listening");
   for (const provider of item.links || []) {
     if (!safeUrl(provider.url)) continue;
@@ -588,7 +562,7 @@ function renderDetail(item, detail) {
     link.rel = "noopener noreferrer";
     listening.append(link);
   }
-  if (listening.children.length) root.append(listening);
+  if (listening.children.length) playbackLinks.append(listening);
   keepSheetFocus();
 }
 async function review(item, verdict) {
@@ -696,8 +670,6 @@ async function load(append = false) {
         link,
         button("All crates", () => changeView("crates")),
       );
-      remember("crate-digger-return-path", "");
-      enrolledCrate = null;
     }
     state.presentationId = data.presentation_id || null;
     state.total = data.total ?? state.items.length;
@@ -752,7 +724,10 @@ const activity = createActivity({
   onOpenActivity: () => changeView("activity"),
   onDismiss: () => ($("#activity-panel").open ? $("#close-activity") : $("#sync")).focus(),
   onStatus: (run) => {
-    $("#sync-status").textContent = run.status === "running" ? "Sync status · Running" : run.status === "done" ? "Sync status · Complete" : "Sync status · Needs attention";
+    const syncLabel = run.status === "running" ? "Sync status · Running" : run.status === "done" ? "Sync status · Complete" : "Sync status · Needs attention";
+    $("#sync-status .nav-label").textContent = syncLabel;
+    $("#sync-status").title = syncLabel;
+    $("#sync-status").setAttribute("aria-description", syncLabel);
   },
   onComplete: async (run) => {
     state.details.clear();
@@ -793,10 +768,8 @@ const crates = createCrates({
 const lookingBack = createHistory({ api, el, button, openCrate });
 const connections = {
   mount(target) {
-    const device = el("section", null, "panel");
-    device.append(el("h2", "This device", "section-heading"), el("p", "Manage this browser’s access to your library.", "muted"), button("Connection", openAuth));
     const providers = el("div");
-    target.replaceChildren(device, providers);
+    target.replaceChildren(providers);
     activity.mount(providers, { section: "connections" });
   },
   unmount() { activity.unmount(); },
@@ -835,7 +808,6 @@ function changeView(view, crateId = null, push = true) {
   const path = view === "crate" ? `/crates/${crateId}` : "/";
   if (push && location.pathname !== path) history.pushState(null, "", path);
   if (!push && location.pathname !== path) history.replaceState(null, "", path);
-  if (view !== "crate") remember("crate-digger-return-path", "");
   clearPlayer();
   state.selected = null;
   state.items = [];
@@ -884,6 +856,11 @@ function changeView(view, crateId = null, push = true) {
   load();
 
 }
+for (const b of document.querySelectorAll(".sidebar button:not(.panel-toggle)")) {
+  b.setAttribute("aria-label", b.textContent.trim());
+  b.title = b.textContent.trim();
+}
+$("#sync-status").prepend(icon("activity"));
 document.querySelectorAll("[data-view]").forEach((b) => {
   if (b.closest(".sidebar")) b.prepend(icon(b.dataset.view));
   b.onclick = () => changeView(b.dataset.view);
@@ -936,7 +913,6 @@ document.addEventListener("keydown", (event) => {
     !["queue", "reviewed", "crate"].includes(state.view) ||
     document.querySelector("dialog[open]") ||
     event.target.closest("input,textarea,select,[contenteditable]") ||
-    $("#auth").open ||
     event.ctrlKey ||
     event.metaKey ||
     event.altKey
@@ -987,5 +963,4 @@ window.addEventListener("popstate", () => {
   const id = crateIdFromPath(location.pathname);
   changeView(id ? "crate" : "queue", id, false);
 });
-if (token) resumeRoute();
-else openAuth();
+resumeRoute();

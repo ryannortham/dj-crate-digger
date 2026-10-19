@@ -8,7 +8,7 @@ from typing import ClassVar
 
 from pydantic import Field
 
-from crate_digger.models.owned import OwnedTrack
+from crate_digger.models.owned import ListeningEntry, OwnedTrack
 from crate_digger.plugins import ConfigModel, Kind, Plugin, PluginConfig
 
 
@@ -34,6 +34,9 @@ class CollectionRead:
     tracks: list[OwnedTrack]
     # What was read, for progress and results, e.g. "master_db: /path/master.db".
     source: str
+    # None means unavailable, not an empty/deleted history.
+    history: list[ListeningEntry] | None = None
+    library_id: str | None = None
 
 
 class CollectionSource(Plugin):

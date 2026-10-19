@@ -7,7 +7,7 @@ from dataclasses import asdict
 from crate_digger.app.progress import Progress
 from crate_digger.collection.filters import keep
 from crate_digger.collection.source import CollectionSource, LibraryConfig
-from crate_digger.db import Database, outcomes
+from crate_digger.db import Database, listening, outcomes
 from crate_digger.db.owned import LEGACY
 from crate_digger.models.owned import OwnedTrack
 
@@ -63,11 +63,26 @@ def sync(
             copies = _copies(db, conn, kept)
             outcomes.observe_collection(conn, source.name, copies)
             db.owned.replace(conn, source.name, copies)
+            ids = {}
+            conn.execute("DELETE FROM collection_credits WHERE collection=?", (source.name,))
+            for track in kept:
+                track_id = db.tracks.upsert(conn, track.artist, track.title)
+                if track.source_id:
+                    ids[track.source_id] = track_id
+                for name, role in track.credits:
+                    person = db.people.get_or_create(conn, name)
+                    if person is not None:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO collection_credits VALUES (?, ?, ?, ?)",
+                            (source.name, track_id, person, role),
+                        )
+            history = listening.observe(conn, source.name, read, ids)
         results[source.name] = {
             "label": source.label,
             "status": "done",
             "source": read.source,
             "tracks": len(kept),
+            "history": history,
         }
         notify(
             "collection_read", {"label": source.label, "source": read.source, "tracks": len(kept)}

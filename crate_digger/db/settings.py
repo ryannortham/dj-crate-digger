@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -14,6 +14,17 @@ class TasteSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
+    # Explicit rollout: existing installations keep their scores until validated activation.
+    taste_model: Literal["legacy", "activity"] = "legacy"
+    activity_session_half_life: float = Field(default=8.0, ge=1.0, le=1000)
+    activity_addition_half_life: float = Field(default=30.0, ge=1.0, le=10000)
+    activity_session_prior: float = Field(default=2.0, ge=1.0, le=100.0)
+    activity_established_share: float = Field(default=0.2, ge=0.0, le=0.5)
+    # Retained for stored-settings compatibility; single-score ranking does not use this.
+    fit_evidence_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    remixer_adjustments: dict[str, float] = Field(
+        default_factory=lambda: {"less": -1.0, "more": 0.5, "favourite": 1.0}
+    )
     notes: str = ""
     search_target_notes: str = ""
     queue_size: int = Field(default=30, ge=1, le=500)

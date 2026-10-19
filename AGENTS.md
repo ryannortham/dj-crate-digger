@@ -265,3 +265,11 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   inside explicit fetch/sync, never during source backoff or named-person requests. Selected
   plans, actual checks, logical finds and spend stay visible in runs. Track ranking, learner
   labels and repetition policy are independent. See `docs/search-selection.md`.
+
+
+## Activity taste rollout
+
+`taste_model` defaults to `legacy`. For history ingestion, activity weighting, scoped remixer
+preferences, shared context or evaluation changes, read `docs/evolving-taste.md`. Validate
+migrations and sync on an isolated database and rekordbox copy directory before live activation.
+Keep track batching disabled pending owner-review evaluation; discovery-person batching is separate.

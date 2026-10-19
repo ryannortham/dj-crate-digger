@@ -72,6 +72,41 @@ def test_token_is_required_except_for_health_and_page(client: TestClient) -> Non
     assert mcp(client, "tools/list", {}, {"Accept": MCP["Accept"]}).status_code == 401
 
 
+@pytest.mark.parametrize("path", ["/", "/crates/1"])
+def test_browser_connects_without_exposing_api_token(client: TestClient, path: str) -> None:
+    response = client.get(path)
+    cookie = response.headers["set-cookie"]
+    assert "HttpOnly" in cookie and "SameSite=strict" in cookie
+    assert response.headers["cache-control"] == "no-store"
+    assert "secret" not in cookie and "secret" not in response.text
+    web = {"X-Crate-Digger-Web": "1"}
+    assert client.get("/api/queue", headers=web).status_code == 200
+    assert client.patch("/api/settings", headers=web, json={"queue_size": 25}).status_code == 200
+    assert mcp(client, "tools/list", {}, web | {"Accept": MCP["Accept"]}).status_code == 401
+    client.cookies.clear()
+    assert client.get("/api/queue", headers=web).status_code == 401
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"X-Crate-Digger-Web": "1", "Origin": "https://other.test"},
+        {"X-Crate-Digger-Web": "1", "Sec-Fetch-Site": "cross-site"},
+        {"X-Crate-Digger-Web": "1", "Sec-Fetch-Site": "same-site"},
+    ],
+)
+def test_browser_session_rejects_cross_site_writes(client: TestClient, headers: dict) -> None:
+    client.get("/")
+    assert (
+        client.patch("/api/settings", headers=headers, json={"queue_size": 25}).status_code == 401
+    )
+
+
+def test_https_browser_cookie_is_secure(client: TestClient) -> None:
+    assert "Secure" in client.get("https://testserver/").headers["set-cookie"]
+
+
 def test_queue_review_and_settings_round_trip(client: TestClient) -> None:
     item = client.get("/api/queue", headers=AUTH).json()["items"][0]
     reviewed = client.post(
@@ -260,3 +295,18 @@ def test_identity_preview_and_repair_run(client: TestClient) -> None:
         run = client.get(f"/api/runs/{run['id']}", headers=AUTH).json()
     assert run["status"] == "done", run
     assert run["result"]["applied"] and Path(run["result"]["backup"]).is_file()
+
+
+def test_web_queue_uses_cache_only(client, monkeypatch):
+    from crate_digger.app.services import Services
+
+    original = Services.queue_list
+    seen = []
+
+    def queue(self, *args, **kwargs):
+        seen.append(kwargs.get("offline"))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Services, "queue_list", queue)
+    assert client.get("/api/queue", headers=AUTH).status_code == 200
+    assert seen == [True]

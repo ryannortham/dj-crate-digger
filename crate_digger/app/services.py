@@ -233,9 +233,14 @@ class Services:
         )
 
     def queue_list(
-        self, limit: int | None = None, intent: str | None = None, progress: Progress | None = None
+        self,
+        limit: int | None = None,
+        intent: str | None = None,
+        progress: Progress | None = None,
+        *,
+        offline: bool = False,
     ) -> dict:
-        judge = self.judge(progress=progress)
+        judge = self.judge(progress=progress, offline=offline)
         ranker = self.ranker(judge)
         result = ranker.queue(limit, intent)
         outcomes.assessments(ranker)
@@ -289,6 +294,35 @@ class Services:
 
     def tracks_show(self, track_id: int) -> dict:
         return self.ranker(self.judge(offline=True)).breakdown(track_id)
+
+    def tracks_playback(self, track_id: int, byte_range: str | None = None):
+        """Relay an enabled provider's saved match on explicit playback; no judging or writes."""
+        from crate_digger.db.identity import TrackIdentity
+        from crate_digger.providers.playback import (
+            PlaybackSource,
+            PlaybackUnavailable,
+            validate_range,
+        )
+
+        validate_range(byte_range)
+        with self.db.connect() as conn:
+            if not conn.execute("SELECT 1 FROM tracks WHERE id=?", (track_id,)).fetchone():
+                raise KeyError("Track not found")
+            members = TrackIdentity.load(conn).members(track_id)
+            matches: dict[str, set[str]] = {}
+            for row in conn.execute(
+                f"SELECT provider, external_id FROM track_links WHERE track_id IN ({','.join('?' for _ in members)}) AND external_id IS NOT NULL",
+                members,
+            ):
+                matches.setdefault(row["provider"], set()).add(row["external_id"])
+        for provider in self.providers():
+            if isinstance(provider, PlaybackSource) and provider.name in matches:
+                if len(matches[provider.name]) != 1:
+                    raise PlaybackUnavailable(
+                        "This recording has conflicting provider links. Recheck its links before playing."
+                    )
+                return provider.playback(next(iter(matches[provider.name])), byte_range)
+        raise PlaybackUnavailable("No enabled playback provider has a saved link for this track.")
 
     def crates_create(
         self,

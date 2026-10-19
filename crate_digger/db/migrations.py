@@ -411,4 +411,49 @@ MIGRATIONS: list[str] = [
         UNIQUE(track_id, source, basis_key)
     );
     """,
+    # 17: source history and explicit production/remix preference scopes.
+    """
+    CREATE TABLE person_prefs_new (
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        role TEXT NOT NULL CHECK(role IN ('producer', 'remixer', 'dj')),
+        preference TEXT NOT NULL CHECK(preference IN ('block', 'less', 'more', 'favourite')),
+        updated_at TEXT NOT NULL,
+        scope TEXT NOT NULL DEFAULT 'original',
+        PRIMARY KEY(person_id, role)
+    );
+    INSERT INTO person_prefs_new
+        SELECT person_id, role, preference, updated_at,
+            CASE WHEN role = 'producer' THEN 'all_credits' ELSE role END FROM person_prefs;
+    DROP TABLE person_prefs;
+    ALTER TABLE person_prefs_new RENAME TO person_prefs;
+    CREATE TABLE listening_entries (
+        collection TEXT NOT NULL,
+        library_id TEXT NOT NULL,
+        entry_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        source_track_id TEXT NOT NULL,
+        track_id INTEGER REFERENCES tracks(id),
+        position INTEGER NOT NULL,
+        played_on TEXT,
+        raw_date TEXT,
+        date_precision TEXT NOT NULL,
+        first_observed_at TEXT NOT NULL,
+        last_observed_at TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        PRIMARY KEY(collection, library_id, entry_id)
+    );
+    CREATE TABLE listening_sources (
+        collection TEXT PRIMARY KEY,
+        library_id TEXT,
+        status TEXT NOT NULL,
+        observed_at TEXT NOT NULL
+    );
+    CREATE TABLE collection_credits (
+        collection TEXT NOT NULL,
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        role TEXT NOT NULL,
+        PRIMARY KEY(collection, track_id, person_id, role)
+    );
+    """,
 ]

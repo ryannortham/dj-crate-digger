@@ -79,7 +79,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
 
     @server.tool(annotations=READ)
     def people_list(
-        role: Literal["producer", "dj"] | None = None,
+        role: Literal["producer", "remixer", "dj"] | None = None,
         preference: str | None = None,
         search: str = "",
         limit: int = 50,
@@ -138,7 +138,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
 
     @server.tool(annotations=READ)
     def people_show(
-        person_id: int, role: Literal["producer", "dj"], limit: int = 50, offset: int = 0
+        person_id: int, role: Literal["producer", "remixer", "dj"], limit: int = 50, offset: int = 0
     ) -> dict[str, Any]:
         """One role's evidence, recent tracklists and reviewed tracks, with paging."""
         return services.people_show(person_id, role, limit, offset)
@@ -165,8 +165,10 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.feeds_unfollow(source, feed)
 
     @server.tool(annotations=READ)
-    def prefs_list(role: Literal["producer", "dj"] | None = None) -> list[dict[str, Any]]:
-        """Producer and DJ preferences. The two roles are independent."""
+    def prefs_list(
+        role: Literal["producer", "remixer", "dj"] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Independent producer, remixer and DJ preferences."""
         return services.prefs_list(role)
 
     @server.tool(annotations=READ)
@@ -201,15 +203,15 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     @server.tool(annotations=IDEMPOTENT_WRITE)
     def prefs_set(
         name: str,
-        role: Literal["producer", "dj"],
+        role: Literal["producer", "remixer", "dj"],
         preference: Literal["block", "less", "more", "favourite"],
     ) -> list[dict[str, Any]]:
-        """Set a producer or DJ preference. Requires owner confirmation."""
+        """Set a producer, remixer or DJ preference. Requires owner confirmation."""
         return services.prefs_set(name, role, preference)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
-    def prefs_remove(name: str, role: Literal["producer", "dj"]) -> list[dict[str, Any]]:
-        """Remove a producer or DJ preference. Requires owner confirmation."""
+    def prefs_remove(name: str, role: Literal["producer", "remixer", "dj"]) -> list[dict[str, Any]]:
+        """Remove a producer, remixer or DJ preference. Requires owner confirmation."""
         return services.prefs_remove(name, role)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)

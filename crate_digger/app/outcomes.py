@@ -6,17 +6,31 @@ from crate_digger.judging.questions import FIT
 from crate_digger.ranking.cards import evidence_card
 
 
+def _inputs(ranker, track_ids):
+    if ranker.settings.taste_model == "activity":
+        from crate_digger.ranking.requests import fit_requests
+
+        for targets, text, questions in fit_requests(ranker, track_ids):
+            by_name = {q.name: q for q in questions}
+            for t in targets:
+                yield (
+                    t,
+                    ranker.judge.input_hash(by_name[f"fit_{t}"], text),
+                )
+    else:
+        for t in track_ids:
+            evidence = evidence_card(ranker.corpus, t)
+            if evidence is not None:
+                yield t, ranker.judge.input_hash(FIT, f"{ranker.taste(t)}\n\n{evidence}")
+
+
 def assessments(ranker) -> None:
     if ranker.judge is None:
         return
     with ranker.db.connect() as conn:
-        for t in ranker.corpus.candidates():
+        for t, key in _inputs(ranker, ranker.corpus.candidates()):
             if ranker.score(t).excluded or t in ranker.corpus.review_labels:
                 continue
-            evidence = evidence_card(ranker.corpus, t)
-            if evidence is None:
-                continue
-            key = ranker.judge.input_hash(FIT, f"{ranker.taste(t)}\n\n{evidence}")
             value = ranker.db.judgements.get(conn, key)
             if value is MISSING or value is None or value < ranker.settings.search_target_good_fit:
                 continue
@@ -37,10 +51,9 @@ def assessments(ranker) -> None:
 
 def assessment_status(ranker, event: dict) -> str:
     t = event["track_id"]
-    evidence = evidence_card(ranker.corpus, t)
-    if evidence is None:
+    key = next((key for _, key in _inputs(ranker, [t])), None)
+    if key is None:
         return "current_input_unavailable"
-    key = ranker.judge.input_hash(FIT, f"{ranker.taste(t)}\n\n{evidence}")
     return (
         "current_exact_assessment"
         if key == event["basis"]["input_hash"]

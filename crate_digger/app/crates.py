@@ -70,11 +70,20 @@ def create(
     limit: int | None = None,
     progress: Progress | None = None,
 ) -> dict:
+    if limit is not None and not 1 <= limit <= 500:
+        raise ValueError("limit must be between 1 and 500")
     intent, selector, event, genre = [
         v.strip() if v else None for v in (intent, selector, event, genre)
     ]
     if not any((intent, selector, event, genre)):
-        raise ValueError("Give an intent, selector, event or genre to create a requested crate")
+        queue = services.queue_list(limit, progress=progress)
+        if (queue.get("spend") or {}).get("errors"):
+            raise ValueError("Assessment failed; cached successes retained, no crate saved")
+        if not queue["items"]:
+            raise ValueError("No eligible recommendations to save")
+        result = save(services, "regular", name, {}, queue["items"])
+        enrichment = artwork.optional(services, [i["track_id"] for i in result["items"]], progress)
+        return show(services, result["id"]) | {"spend": queue["spend"], "enrichment": enrichment}
     judge = services.judge(progress=progress)
     ranker = services.ranker(judge)
     size = limit if limit is not None else ranker.settings.queue_size

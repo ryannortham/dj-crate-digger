@@ -143,7 +143,7 @@ def test_mcp_search_guidance_replaces_only_its_field(crate_server):
     assert result["search_target_notes"] == "Percussion-led sets"
 
 
-def test_mcp_crate_link_opens_enrolled_mobile_and_explains_enrolment(crate_server):
+def test_mcp_crate_link_connects_existing_and_fresh_mobile_browsers(crate_server):
     base, client = crate_server
     crate = saved_crate(client)
     with sync_playwright() as playwright:
@@ -173,14 +173,22 @@ def test_mcp_crate_link_opens_enrolled_mobile_and_explains_enrolment(crate_serve
             assert page.url == crate["url"]
             fresh = unknown.new_page()
             fresh.goto(crate["url"])
-            expect(fresh.locator("#auth")).to_be_visible()
-            expect(fresh.locator("#auth")).to_contain_text("crate-digger serve")
-            expect(fresh.locator("#auth")).to_contain_text("enrols the device once")
-            expect(fresh.locator("#tracks")).not_to_contain_text("Mobile Find")
-            fresh.get_by_label("API token", exact=True).fill(TOKEN)
-            fresh.locator("#auth-form").get_by_role("button", name="Connect", exact=True).click()
+            expect(fresh.locator("#auth")).to_have_count(0)
             expect(fresh.locator("#heading")).to_have_text("Mobile crate")
             expect(fresh.locator("#tracks")).to_contain_text("Mobile Find")
             assert fresh.url == crate["url"]
+            unknown.clear_cookies()
+            with fresh.expect_response(
+                lambda response: (
+                    response.url.endswith("/api/crates/" + str(crate["id"]))
+                    and response.status == 200
+                )
+            ):
+                fresh.locator("#refresh").click()
+            assert unknown.cookies()
+            expect(fresh.locator("#heading")).to_have_text("Mobile crate")
+            expect(fresh.locator("#tracks")).to_contain_text("Mobile Find")
+            assert fresh.url == crate["url"]
+            assert page.evaluate("localStorage.getItem('crate-digger-token')") is None
         finally:
             browser.close()

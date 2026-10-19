@@ -226,7 +226,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(review_bro
     assert errors == []
 
 
-def test_phone_inspector_resize_releases_background_and_names_auth(review_browser):
+def test_phone_inspector_resize_releases_background_in_connections(review_browser):
     page, _, _, _, errors = open_review_page(review_browser, phone=True)
     page.locator('[data-track-id="1"]').click()
     expect(page.locator("#inspector")).to_have_attribute("aria-modal", "true")
@@ -236,9 +236,8 @@ def test_phone_inspector_resize_releases_background_and_names_auth(review_browse
     assert page.locator("[inert]").count() == 0
     page.get_by_role("button", name="Taste & settings", exact=True).click()
     page.get_by_role("button", name="Connections", exact=True).click()
-    page.get_by_role("button", name="Connection", exact=True).click()
-    expect(page.get_by_role("dialog", name="Connect your library", exact=True)).to_be_visible()
-    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name="Connection", exact=True)).to_have_count(0)
+    expect(page.get_by_role("dialog", name="Connect your library", exact=True)).to_have_count(0)
     page.set_viewport_size({"width": 390, "height": 844})
     expect(page.locator("#inspector")).to_be_hidden()
     assert page.locator("[inert]").count() == 0
@@ -260,15 +259,12 @@ def test_native_preference_dialog_remains_usable_inside_phone_inspector(review_b
     assert errors == []
 
 
-def test_expired_auth_dialog_takes_focus_above_phone_inspector(review_browser):
+def test_failed_reconnection_keeps_phone_inspector_usable(review_browser):
     page, _, _, _, errors = open_review_page(review_browser, phone=True, auth_on_track=2)
     page.locator('[data-track-id="1"]').click()
     page.locator("#detail").get_by_role("button", name="Like Track 1", exact=True).click()
-    dialog = page.get_by_role("dialog", name="Connect your library", exact=True)
-    expect(dialog).to_be_visible()
-    assert page.evaluate("document.querySelector('#auth').contains(document.activeElement)")
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()
+    expect(page.locator("#auth")).to_have_count(0)
+    expect(page.locator("#detail-content")).to_contain_text("Allow cookies")
     page.keyboard.press("Tab")
     assert page.evaluate("document.querySelector('#inspector').contains(document.activeElement)")
     page.keyboard.press("Escape")

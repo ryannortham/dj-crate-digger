@@ -128,10 +128,10 @@ def test_sync_terminal_states(browser_page, status, message):
     assert ("POST", "/api/runs") in calls
 
 
-def test_auth_failure_requests_a_token(browser_page):
+def test_failed_reconnection_shows_cookie_help(browser_page):
     open_app(browser_page, unauthorised=True)
-    expect(browser_page.locator("#auth")).to_be_visible()
-    expect(browser_page.locator("#error")).to_contain_text("token")
+    expect(browser_page.locator("#auth")).to_have_count(0)
+    expect(browser_page.locator("#error")).to_contain_text("Allow cookies")
 
 
 def test_review_saved_before_server_error_is_reconciled(browser_page):

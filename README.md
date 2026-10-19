@@ -47,13 +47,13 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `queue list [--limit N]` | Ranked queue with exploration picks |
 | `tracks show ID` | Every score contribution and the facts behind it |
 | `tracks reviewed [--verdict up\|down\|dismiss] [--limit N] [--offset N]` | Current reviewed tracks, newest first |
-| `people list [--role producer\|dj] [--preference LEVEL] [--search TEXT] [--limit N] [--offset N]` | People ordered by evidence, with separate producer and DJ preferences |
-| `people show ID --role producer\|dj [--limit N] [--offset N]` | A person's recent tracklists and reviewed tracks |
+| `people list [--role producer\|remixer\|dj] [--preference LEVEL] [--search TEXT] [--limit N] [--offset N]` | People ordered by evidence, with separate producer, remixer and DJ preferences |
+| `people show ID --role producer\|remixer\|dj [--limit N] [--offset N]` | A person's recent tracklists and reviewed tracks |
 | `tracks review ID up\|down\|dismiss\|clear [--crate-id ID]` | Record a verdict change and retrain |
 | `tracks history [--track-id ID] [--month YYYY-MM] [--verdict up\|down\|dismiss\|clear]` | Review changes with the current verdict alongside |
-| `crates create [--name TEXT] [--intent TEXT] [--selector NAME] [--event TEXT] [--genre TEXT] [--limit N]` | Save a ranked request using stored tracklists; at least one request filter is required |
+| `crates create [--name TEXT] [--intent TEXT] [--selector NAME] [--event TEXT] [--genre TEXT] [--limit N]` | Save regular recommendations, or a ranked request using stored tracklist filters |
 | `crates list [--kind regular\|requested]` / `crates show ID` | Saved selections in their original order, with current verdicts |
-| `prefs list\|set\|remove` | Producer and DJ preferences |
+| `prefs list\|set\|remove` | Producer, remixer and DJ preferences |
 | `traits list\|set\|remove` | Your yes/no questions about tracks |
 | `settings list\|set` | Taste settings |
 | `links match [--provider NAME] [--force]` | Link the queue; force rechecks successful links as well as misses |
@@ -288,8 +288,13 @@ naming where it moved.
   (`auto`: the newest healthy `master*.db`, falling back to the XML export; or `master_db`,
   `xml`), `db_dir`, `xml_path`, `copy_dir` (databases are copied there and only the copy is
   opened, along with `masterPlaylists6.xml`) and `skip_sampler` (rekordbox's bundled Loopmasters
-  loops). rekordbox is the only collection built in; when more are registered, those listed
-  first win: for each field (genre, BPM, key, year, date added, play count, rating, location) the
+  loops). Optional `files` (`enabled: true`) also reads audio files named `Artist - Title`
+  recursively under `library.root`, including downloads not yet imported into rekordbox.
+  It reads filenames, not embedded tags; unrecognised audio filenames are counted in the run's
+  source summary, and symbolic links are skipped. It preserves remix/version labels and adds
+  no inferred ratings, genres or dates. Run `collection sync` after adding files (a full `sync`
+  also does this); queue reads use stored ownership. Keep `rekordbox` first for its metadata.
+  Collections listed first win: for each field (genre, BPM, key, year, date added, play count, rating, location) the
   first collection with a value supplies it, and unlisted collections follow in registration
   order.
 - A collection that cannot be read keeps the tracks it last reported while the others save, and
@@ -325,8 +330,7 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 
 `crate-digger serve` exposes, on one port:
 
-- `/` – Library web app. Open the link `serve` prints once; it carries the token, which then stays
-  in the browser. Review the current queue or revisit reviewed tracks, inspect where tracks were
+- `/` – Library web app. Open the address printed by `serve`; the browser connects automatically. Review the current queue or revisit reviewed tracks, inspect where tracks were
   played, and use Like, Skip, Dislike and Undo. **Ask** saves a requested crate;
   **Sync** starts a sync run and shows its progress and result. The theme is remembered per device.
 - `/health` – unauthenticated health check
@@ -336,7 +340,11 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
   `GET /api/runs/{id}` reports it with live progress events
 - `/mcp` – MCP over streamable HTTP for Hermes; see [skills/crate-digger/SKILL.md](skills/crate-digger/SKILL.md)
 
-Everything except `/`, `/crates/{id}`, `/assets/` and `/health` needs `Authorization: Bearer <token>`. Runs go one at a time,
+The web app automatically creates a browser session, with no token entry. Anyone who can reach
+the web app can use your library, so keep it on a trusted network or behind an authenticated proxy.
+Browser API calls use an HttpOnly, SameSite cookie and same-origin request checks. API clients
+and MCP still use `Authorization: Bearer <token>`; the browser session cannot access MCP.
+Runs go one at a time,
 with statuses `running`, `done`, `blocked` and `failed`; `--headed` is CLI-only.
 
 Read endpoints also include `/api/tracks/reviewed` (`verdict`, `limit`, `offset`), `/api/people`
@@ -351,12 +359,21 @@ starting the server. Generated assets are included in the Python package, so `cr
 also works without Node. After editing the frontend, run `make format`, `make lint` and `make test`.
 The container builds the frontend in a separate Node stage.
 
-Tidal-linked tracks show album covers and one embedded player, in the desktop listening panel or
-phone track sheet. The desktop queue uses compact rows with DJ portraits, the latest set and
-review controls. Crates are available from the main navigation; review buttons stay at the bottom of
-the listening panel. Use the player’s Tidal sign-in for full tracks with a subscription; signed-out
-previews are supported. Browser sign-in is separate from `integrations login tidal`, which
-authorises catalogue searches and playlist updates. “Open in Tidal” remains available.
+Tidal-linked tracks show album covers and one audio player, in the desktop listening panel or
+phone track sheet. Play, pause, seek and volume controls use the existing Tidal device login.
+Audio continues when the phone sheet closes or the layout changes; selecting another track stops it. The desktop queue uses compact rows with DJ portraits, the latest set and
+review controls. Review buttons and the current verdict sit directly below the player.
+Drag the desktop panel edges to resize them. Each panel has a collapse icon in its header;
+the library collapses to an icon rail and the player keeps an edge control to reopen it.
+Panel widths and collapsed states are saved in this browser.
+
+Run `crate-digger integrations login tidal` if the Tidal session needs reconnecting. Pressing Play
+requests a full stream through that saved session and relays its audio through the authenticated
+Crate Digger server. Account tokens and signed provider URLs stay on the server; audio is not saved.
+The current relay supports unencrypted AAC (HIGH), not lossless or DRM streams, and reports an
+error rather than substituting a preview. This uses the unofficial `tidalapi` integration and
+depends on Tidal continuing to provide that stream format for the account. “Open in Tidal” remains
+available as a fallback. See the [playback verification notes](docs/tidal-playback.md).
 
 Sync and requested crate creation enrich their saved tracks and people automatically.
 `links match` also refreshes legacy artwork for already-linked tracks in the latest regular and
@@ -367,8 +384,8 @@ judging, track storage or crate size. Photos require a whole-name match, includi
 track credits can establish the provider artist ID; an ambiguous name-only result is never used.
 Missing covers retry after the provider cooldown, and saved portraits refresh after 30 days.
 Image load failures try a smaller rendition of the same verified image once; unavailable artwork
-uses stable coloured initials. Images load directly from `resources.tidal.com`, and playback from
-`embed.tidal.com`. API/MCP reads use stored artwork only. Optional enrichment errors report their
+uses stable coloured initials. Images load directly from `resources.tidal.com`; playback uses
+the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
 login or failure hints without failing a saved sync/crate; explicit `links match` reports failures. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
 will be searched next. Dig a selector or add a tracklist from People. Taste & settings saves each control
 individually and preserves custom values; detailed adjustment tables remain available on the CLI.
@@ -390,8 +407,7 @@ review per track with its current verdict. Existing reviews become one historica
 migration. The current verdict still controls learning and queue eligibility.
 
 Set `api.base_url` to the address used by your devices so CLI and Hermes crate links point to
-the right app. Links contain no token. A new device must first open its enrolment link or enter
-the API token; the app then returns to the saved crate. `GET /api/crates`,
+the right app. Links contain no token and open the saved crate directly, including on a new device. `GET /api/crates`,
 `GET /api/crates/{id}` and `GET /api/tracks/history` read saved data. Create requests through
 `POST /api/runs` with kind `crates-create`; direct queue reads no longer accept an intent.
 
@@ -447,3 +463,27 @@ explicit run fills current batches. Named `--artist` requests bypass model selec
 backoff skips fresh judging too. Runs retain selected people separately from actual search checks,
 new logical tracklists/finds, top/exploration coverage and judge spend. Track ranking, explicit
 review authority and repetition policy are unchanged. [Comparison and metric details](docs/search-selection.md).
+
+
+## Full collection and activity taste (opt-in)
+
+The new `taste_model` setting defaults to `legacy` during validation. The `activity` model
+represents every eligible logical recording, with separate acquisition, listening and review
+evidence and independent producer, remixer/editor and DJ/selector roles. Recent sessions and
+addition cohorts carry more influence; calendar breaks do not decay your taste. Listening
+history is read from a copy of rekordbox. XML and aggregate-only collections report reduced
+history coverage.
+
+New producer preferences apply to original productions; remixer preferences apply to credited
+remixes/edits. Existing producer preferences retain their broad `all_credits` scope until you
+explicitly change them. Reviews of tracks never create person blocks.
+
+See [Evolving taste](docs/evolving-taste.md) for provisional settings, snapshot rules, copy
+validation and rollback. Activity fit assessments share a compact columnar representation of the entire collection.
+Each named question contains its own candidate evidence; up to 100 tracks (200 independent
+questions) share one request. Exact answers remain reusable when batch membership changes.
+The web queue is cache-only; explicit crate creation and scoring jobs fill missing answers.
+HTTP connections are pooled for each operation. An explicit cache boundary marks the stable
+taste context, but cache savings are reported only when the API confirms them.
+The review-based quality harness reports insufficient evidence until enough up/down
+reviews exist. The new rubric and its evidence threshold still require owner-review validation.

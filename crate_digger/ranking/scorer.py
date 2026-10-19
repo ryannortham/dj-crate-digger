@@ -13,7 +13,13 @@ from crate_digger.db.settings import TasteSettings
 from crate_digger.db.traits import Trait
 from crate_digger.discovery.source import Signal
 from crate_digger.judging.judge import Judge
-from crate_digger.judging.questions import FIT, Question, intent_question, trait_question
+from crate_digger.judging.questions import (
+    FIT,
+    Question,
+    intent_question,
+    trait_question,
+)
+from crate_digger.ranking import taste as activity_taste
 from crate_digger.ranking.cards import evidence_card, taste_card
 from crate_digger.ranking.corpus import CODE_FEATURES, Corpus
 from crate_digger.ranking.learn import fit_logistic, sigmoid
@@ -39,6 +45,7 @@ LAST_QUEUE_KEY = "last_queue"
 
 @dataclass
 class Model:
+    semantics: str = "legacy"
     bias: float = 0.0
     weights: dict[str, float] = field(default_factory=lambda: priors())
     version: int = 0
@@ -53,13 +60,15 @@ class Model:
     ) -> Model:
         start = start if start is not None else priors()
         stored = db.settings.get(conn, MODEL_KEY)
-        if not stored:
-            return cls(weights=dict(start))
+        semantics = activity_taste.semantic_version(db.settings.taste(conn))
+        if not stored or stored.get("semantics", "legacy") != semantics:
+            return cls(weights=dict(start), semantics=semantics)
         stored["weights"] = dict(start) | stored.get("weights", {})
         return cls(**stored)
 
     def as_dict(self) -> dict:
         return {
+            "semantics": self.semantics,
             "bias": self.bias,
             "weights": self.weights,
             "version": self.version,
@@ -79,7 +88,7 @@ class Model:
 
 
 def fit_feature(fit: float | None) -> float:
-    """Fit as log-odds, so a confident judgement moves the score as much as it should."""
+    """Baseline clipped-logit feature transform; rubric fit is not a probability."""
     if fit is None:
         return 0.0
     clipped = min(max(fit, 0.02), 0.98)
@@ -133,6 +142,7 @@ class Ranker:
             self.corpus = Corpus(conn, self.settings, today, signals, providers)
             self.model = Model.load(conn, db, self.priors)
             self.traits: list[Trait] = db.traits.all(conn)
+            self._activity_snapshot = activity_taste.load(conn)
             self._base_taste = taste_card(conn, self.corpus)
             self._taste_review_ids = {
                 member
@@ -146,6 +156,9 @@ class Ranker:
         self.judge = judge if enabled else None
 
     def taste(self, exclude_track_id: int | None) -> str:
+        if self.settings.taste_model == "activity":
+            excluded = self.corpus.identity.members(exclude_track_id) if exclude_track_id else ()
+            return activity_taste.card(self._activity_snapshot, self.settings, excluded)
         if exclude_track_id is None or exclude_track_id not in self._taste_review_ids:
             return self._base_taste
         with self.db.connect() as conn:
@@ -158,18 +171,43 @@ class Ranker:
         judge = judge or self.judge
         if not judge or not track_ids:
             return {track_id: {} for track_id in track_ids}
+        if self.settings.taste_model == "activity":
+            return self._activity_judgements(track_ids, judge)
         trait_questions = [trait_question(trait.name, trait.question) for trait in self.traits]
         requests: list[tuple[int, str, list[Question]]] = []
         for track_id in track_ids:
-            evidence = evidence_card(self.corpus, track_id)
+            evidence = evidence_card(
+                self.corpus, track_id, complete=self.settings.taste_model == "activity"
+            )
             if evidence is None:
                 continue
-            requests.append((track_id, f"{self.taste(track_id)}\n\n{evidence}", [FIT]))
+            questions = [FIT]
+            requests.append((track_id, f"{self.taste(track_id)}\n\n{evidence}", questions))
             if trait_questions:
                 requests.append((track_id, evidence, trait_questions))
         results: dict[int, dict[str, float | None]] = {track_id: {} for track_id in track_ids}
         for (track_id, _, _), answers in zip(requests, judge.ask_many(requests), strict=True):
             results[track_id] |= answers
+        return results
+
+    def _activity_judgements(self, track_ids, judge):
+        from crate_digger.ranking.requests import fit_requests
+
+        plans = list(fit_requests(self, track_ids))
+        results = {t: {} for t in track_ids}
+        answers = judge.ask_many([(None, text, questions) for _, text, questions in plans])
+        for (targets, _, _), batch in zip(plans, answers, strict=True):
+            for t in targets:
+                results[t] = {"fit": batch.get(f"fit_{t}")}
+        trait_questions = [trait_question(t.name, t.question) for t in self.traits]
+        if trait_questions:
+            requests = [
+                (t, evidence_card(self.corpus, t, complete=True), trait_questions)
+                for t in track_ids
+            ]
+            requests = [r for r in requests if r[1] is not None]
+            for (t, _, _), answer in zip(requests, judge.ask_many(requests), strict=True):
+                results[t] |= answer
         return results
 
     def score(self, track_id: int, judged: dict[str, float | None] | None = None) -> Scored:
@@ -180,8 +218,13 @@ class Ranker:
         vector = learned_vector(values, self.corpus.feature_names)
         for name, value in zip(self.learned, vector, strict=True):
             contributions[name] = self.model.weights.get(name, 0.0) * value
-        blocked, adjustment, matches = self.corpus.producer(track_id)
-        contributions["producer_preferences"] = adjustment
+        blocked, _, matches = self.corpus.producer(track_id)
+        contributions["producer_preferences"] = self.corpus.production_preference(
+            track_id, "producer"
+        )[1]
+        contributions["remixer_preferences"] = self.corpus.production_preference(
+            track_id, "remixer"
+        )[1]
         contributions["dj_preferences"] = self.corpus.dj(track_id)[0]
         age = self.corpus.days_since_seen(track_id)
         values["days_since_seen"] = age
@@ -311,7 +354,18 @@ class Ranker:
             "excluded": len(excluded),
             "exploration": len(exploration),
             "model_version": self.model.version,
+            "taste_model": self.settings.taste_model,
+            "taste_coverage": activity_taste.profile(self._activity_snapshot, self.settings).get(
+                "coverage"
+            )
+            if self.settings.taste_model == "activity"
+            else None,
             "judge": bool(self.judge),
+            "fit_coverage": {
+                "eligible": len(eligible),
+                "known": sum(item.values.get("fit") is not None for item in eligible),
+                "unknown": sum(item.values.get("fit") is None for item in eligible),
+            },
             "notes": notes,
             "spend": spend,
         }
@@ -349,6 +403,12 @@ class Ranker:
             "identity": self.corpus.identity.describe(track_id),
             "review_conflicts": self.corpus.review_conflicts,
             "model_version": self.model.version,
+            "taste_model": self.settings.taste_model,
+            "taste_coverage": activity_taste.profile(self._activity_snapshot, self.settings).get(
+                "coverage"
+            )
+            if self.settings.taste_model == "activity"
+            else None,
         }
 
     def labelled(self) -> list[tuple[int, float, float]]:
@@ -372,6 +432,7 @@ class Ranker:
             for verdict in ("up", "down", "dismiss")
         }
         model = Model(
+            semantics=activity_taste.semantic_version(self.settings),
             weights=dict(self.priors),
             version=self.model.version + 1,
             trained_at=now(),

@@ -20,3 +20,18 @@ class OwnedTrack:
     date_added: str | None = None
     play_count: int | None = None
     rating: int | None = None
+    source_id: str | None = None
+    credits: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class ListeningEntry:
+    """A source history row; dates describe sessions, never inferred playback duration."""
+
+    entry_id: str
+    session_id: str
+    source_track_id: str
+    position: int
+    played_on: str | None = None
+    raw_date: str | None = None
+    date_precision: str = "unknown"

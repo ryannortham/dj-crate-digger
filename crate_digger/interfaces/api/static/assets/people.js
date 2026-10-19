@@ -42,7 +42,7 @@ export function addParams(url, text, title) {
 }
 export function preferenceRequest(name, role, value) {
   if (
-    !["dj", "producer"].includes(role) ||
+    !["dj", "producer", "remixer"].includes(role) ||
     !preferenceLevels.some(([key]) => key === value)
   )
     throw new Error("Choose a valid preference.");
@@ -98,18 +98,24 @@ export function createPeople({
   };
   const fail = (error) =>
     notify(error.message || "Could not complete the request. Try again.");
-  function preferenceControl(name, personRole, initial) {
+  function preferenceControl(name, personRole, initial, initialScope) {
     const control = select(preferenceLevels);
     let dialog = null;
     control.setAttribute(
       "aria-label",
-      `${name}: ${personRole === "dj" ? "DJ" : "producer"} preference`,
+      `${name}: ${personRole === "dj" ? "DJ" : personRole} preference`,
     );
     control.disabled = true;
+    const setScope = (scope) => {
+      control.title = scope === "all_credits"
+        ? "Legacy preference applies to all production credits. Changing it scopes it to original productions."
+        : "";
+    };
+    setScope(initialScope);
     const set = (rows) => {
-      control.value =
-        rows.find((row) => row.name === name && row.role === personRole)
-          ?.preference || "";
+      const row = rows.find((row) => row.name === name && row.role === personRole);
+      control.value = row?.preference || "";
+      setScope(row?.scope);
       control.disabled = false;
     };
     if (initial !== undefined) {
@@ -124,10 +130,11 @@ export function createPeople({
       control.disabled = true;
       try {
         await api(...preferenceRequest(name, personRole, control.value));
+        setScope(null);
         prefsPromise = null;
         if (dialog?.open) dialog.close();
         notify(
-          `${name}: ${personRole === "dj" ? "DJ" : "producer"} preference saved.`,
+          `${name}: ${personRole === "dj" ? "DJ" : personRole} preference saved.`,
         );
         await onPreferenceChange();
         if (root && root === savedRoot && generation === savedGeneration) {
@@ -152,7 +159,7 @@ export function createPeople({
     dialog = el("dialog");
     dialog.setAttribute(
       "aria-label",
-      `${name}: ${personRole === "dj" ? "DJ" : "producer"} preference`,
+      `${name}: ${personRole === "dj" ? "DJ" : personRole} preference`,
     );
     const heading = el("h2", name);
     const close = button("Close", () => dialog.close());
@@ -170,13 +177,13 @@ export function createPeople({
     });
     open.setAttribute(
       "aria-label",
-      `Adjust ${name}: ${personRole === "dj" ? "DJ" : "producer"} preference`,
+      `Adjust ${name}: ${personRole === "dj" ? "DJ" : personRole} preference`,
     );
     dialog.append(
       heading,
       el(
         "p",
-        `${personRole === "dj" ? "DJ" : "Producer"} preference. Changes apply only to this role.`,
+        `${personRole === "dj" ? "DJ" : personRole} preference. Changes apply only to this role.`,
         "muted",
       ),
       control,
@@ -276,7 +283,7 @@ export function createPeople({
         row.append(
           portrait(person),
           summary,
-          preferenceControl(person.name, person.role, person.preference),
+          preferenceControl(person.name, person.role, person.preference, person.preference_scope),
         );
         if (person.role === "dj") row.append(dig(person.name));
         content.append(row);
@@ -307,7 +314,7 @@ export function createPeople({
       const identity = el("div");
       identity.append(el("h2", data.name), el("p", evidence(data), "muted"));
       const controls = el("div", null, "profile-controls");
-      controls.append(preferenceControl(data.name, data.role, data.preference));
+      controls.append(preferenceControl(data.name, data.role, data.preference, data.preference_scope));
       if (data.role === "dj") controls.append(dig(data.name));
       profile.append(portrait(data, "hero-portrait"), identity, controls,
         el("p", `${person.role === "dj" ? "DJ" : "Producer"} preferences apply only to this role.`, "muted"));
@@ -502,7 +509,8 @@ export function createPeople({
     const toolbar = el("form", null, "form-row directory-toolbar");
     const roles = select([
       ["dj", "DJs"],
-      ["producer", "Producers"],
+      ["producer", "Original producers"],
+      ["remixer", "Remixers / editors"],
     ]);
     roles.value = role;
     const filter = select([

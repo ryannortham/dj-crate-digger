@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import json
 import math
+import random
+import re
+import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -58,9 +63,15 @@ RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 def _retry_delay(response: httpx.Response, attempt: int) -> float:
     try:
-        return min(float(response.headers.get("retry-after", "")), 60.0)
+        delay = float(response.headers.get("retry-after", ""))
+        if not math.isfinite(delay) or delay < 0:
+            raise ValueError("Invalid retry delay")
+        return delay + random.uniform(0, 0.25)
     except ValueError:
-        return min(2.0**attempt, 30.0)
+        match = re.search(r"try again in ([\d.]+)s", response.text)
+        return (float(match.group(1)) if match else min(2.0**attempt, 30.0)) + random.uniform(
+            0, 0.25
+        )
 
 
 class OpenAIDecisions(JudgeBackend):
@@ -75,6 +86,35 @@ class OpenAIDecisions(JudgeBackend):
         super().__init__(config)
         self.transport = transport
         self.max_concurrency = config.max_concurrency
+        self._client: httpx.Client | None = None
+        self._session_lock = threading.Lock()
+        self._sessions = 0
+        self.usage_totals = {"cached_tokens": 0, "cache_write_tokens": 0}
+
+    @contextmanager
+    def session(self) -> Iterator[httpx.Client]:
+        """Share a connection pool across workers; close after the last session exits."""
+        with self._session_lock:
+            if self._client is None:
+                self._client = httpx.Client(
+                    base_url=self.config.base_url,
+                    timeout=self.config.timeout_seconds,
+                    transport=self.transport,
+                    limits=httpx.Limits(
+                        max_connections=self.max_concurrency,
+                        max_keepalive_connections=self.max_concurrency,
+                    ),
+                )
+            client = self._client
+            self._sessions += 1
+        try:
+            yield client
+        finally:
+            with self._session_lock:
+                self._sessions -= 1
+                if self._sessions == 0:
+                    self._client = None
+                    client.close()
 
     @property
     def model(self) -> str:
@@ -106,22 +146,54 @@ class OpenAIDecisions(JudgeBackend):
             "input": text,
             "questions": questions,
         }
+        marker = "\n\nCandidate evidence:\n"
+        if marker in text:
+            shared, candidates = text.split(marker, 1)
+            payload["input"] = [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_text",
+                            "text": shared,
+                            "prompt_cache_breakpoint": {"mode": "explicit"},
+                        },
+                        {"type": "input_text", "text": marker + candidates},
+                    ],
+                }
+            ]
+            payload["prompt_cache_options"] = {"mode": "explicit", "ttl": "30m"}
         try:
-            with httpx.Client(
-                base_url=self.config.base_url,
-                timeout=self.config.timeout_seconds,
-                transport=self.transport,
-            ) as client:
+            with self.session() as client:
                 for attempt in range(self.config.max_retries + 1):
                     response = client.post(
                         "/decisions", headers={"Authorization": f"Bearer {key}"}, json=payload
                     )
+                    if response.status_code == 429:
+                        try:
+                            error = response.json().get("error", {})
+                        except ValueError:
+                            error = {}
+                        if not isinstance(error, dict):
+                            error = {}
+                        if (
+                            error.get("code") in {"credit_balance_exhausted", "insufficient_quota"}
+                            or error.get("type") == "insufficient_quota"
+                        ):
+                            raise JudgeUnavailable(
+                                f"Decisions quota exhausted: {error.get('message', '')}"
+                            )
                     if (
                         response.status_code not in RETRY_STATUSES
                         or attempt == self.config.max_retries
                     ):
                         break
-                    time.sleep(_retry_delay(response, attempt))
+                    delay = _retry_delay(response, attempt)
+                    if delay > 60:
+                        raise JudgeUnavailable(
+                            f"Decisions requests deferred for server retry delay {delay:.1f}s"
+                        )
+                    time.sleep(delay)
                 if response.status_code in (401, 403):
                     raise JudgeUnavailable(
                         f"OpenAI rejected the Decisions API key ({response.status_code}): "
@@ -132,6 +204,10 @@ class OpenAIDecisions(JudgeBackend):
         except (httpx.HTTPError, ValueError) as error:
             raise JudgeError(f"Decisions request failed: {error}") from error
         usage = body.get("usage") or {}
+        details = usage.get("input_tokens_details") or {}
+        with self._session_lock:
+            for field in self.usage_totals:
+                self.usage_totals[field] += int(details.get(field) or 0)
         tokens = int(usage.get("input_tokens") or usage.get("total_tokens") or len(text) // 4)
         return body, tokens
 

@@ -6,6 +6,7 @@ import json
 from collections import defaultdict
 
 from crate_digger.ranking.corpus import Corpus
+from crate_digger.ranking.taste import capture, profile
 from crate_digger.text.recordings import recording_title
 
 
@@ -38,6 +39,8 @@ def evidence(conn, settings, source: str, person_ids: list[int]) -> tuple[str, d
         "explicit_reviews": [v for v in tracks.values() if v["review"] or v["review_conflict"]],
         "unknowns": "Absent reviews are unknown. Collection addition is not a review.",
     }
+    if settings.taste_model == "activity":
+        taste["activity_context"] = profile(capture(conn, corpus), settings)
     credits = defaultdict(set)
     for t in identity.groups:
         for p, _ in corpus.credits[t]:

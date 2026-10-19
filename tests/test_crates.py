@@ -85,8 +85,6 @@ def test_crate_keeps_order_request_and_tracks_after_reviews_and_queue_changes(se
 
 def test_no_matches_blocked_and_excluded_never_save(services):
     ids = seed(services)
-    with pytest.raises(ValueError, match="Give an intent"):
-        services.crates_create()
     with pytest.raises(ValueError, match="No matching"):
         services.crates_create(selector="Selector", event="Other")
     with services.db.connect() as conn:
@@ -295,3 +293,10 @@ def test_partial_fetch_errors_suppress_regular_crates(services, monkeypatch, key
     assert result["status"] == "done"
     assert "failed" in result["result"]["crate_skipped"]
     assert services.crates_list()["total"] == 0
+
+
+def test_regular_crate_uses_current_recommendations(services):
+    seed(services)
+    result = services.crates_create(name="Review now")
+    assert result["kind"] == "regular"
+    assert result["items"]

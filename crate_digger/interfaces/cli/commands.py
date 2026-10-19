@@ -78,7 +78,7 @@ HeadedOption = Annotated[
     ),
 ]
 LimitOption = Annotated[int, typer.Option("--limit", help="Rows to show.")]
-Role = Literal["producer", "dj"]
+Role = Literal["producer", "remixer", "dj"]
 state: dict[str, Any] = {}
 
 
@@ -484,7 +484,7 @@ def people_show(
     offset: Annotated[int, typer.Option(help="Rows to skip in each list.")] = 0,
     as_json: JsonOption = False,
 ) -> None:
-    """One producer or selector, with recent tracklists and reviewed tracks.
+    """One producer, remixer or selector, with recent tracklists and reviewed tracks.
 
     **Reads** stored evidence for this role. **Writes** nothing.
     **Prints** their evidence and pages of tracklists and reviews.
@@ -627,9 +627,10 @@ def prefs_set(
     preference: Literal["block", "less", "more", "favourite"],
     as_json: JsonOption = False,
 ) -> None:
-    """Set a producer or DJ preference. The two roles are independent.
+    """Set a producer, remixer or DJ preference. The three roles are independent.
 
-    A producer `block` hides their tracks; a DJ `block` stops their sets counting and stops
+    A producer block covers originals (legacy scopes stay broad); a remixer block covers versions.
+    A DJ `block` stops their sets counting and stops
     searching them.
 
     **Reads** nothing else. **Writes** the preference. **Prints** the preferences for that role.
@@ -644,7 +645,7 @@ def prefs_remove(
     role: Role,
     as_json: JsonOption = False,
 ) -> None:
-    """Remove a producer or DJ preference.
+    """Remove a producer, remixer or DJ preference.
 
     **Reads** the preference. **Writes** its removal. **Prints** the remaining preferences for
     that role.
@@ -888,7 +889,7 @@ def serve(
 ) -> None:
     """Run the review page, HTTP API and MCP server until stopped.
 
-    The token guards the page, API and MCP endpoint; Hermes sends it as a bearer token.
+    The browser connects automatically; API clients and Hermes use the bearer token.
 
     **Reads** the token from CRATE_DIGGER_TOKEN or .local/secrets/crate_digger_token, and each
     integration's secrets (`integrations list` shows any that are missing).
@@ -906,5 +907,5 @@ def serve(
     token = config.api.token.ensure()
     api = attempt(lambda: create_app(services(), token))
     host, port = host or config.api.host, port or config.api.port
-    typer.echo(f"Review page: http://{host}:{port}/#token={token}", err=True)
+    typer.echo(f"Review page: http://{host}:{port}/", err=True)
     uvicorn.run(api, host=host, port=port, proxy_headers=True)

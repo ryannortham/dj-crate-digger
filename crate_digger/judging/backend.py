@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager, nullcontext
 from typing import ClassVar
 
 from crate_digger.judging.questions import ChoiceQuestion, Question
@@ -21,6 +22,10 @@ class JudgeBackend(Plugin):
 
     kind: ClassVar[Kind] = "judge"
     max_concurrency: int = 8
+
+    def session(self) -> AbstractContextManager[object]:
+        """Keep optional transport resources alive for a group of requests."""
+        return nullcontext()
 
     @property
     def model(self) -> str:

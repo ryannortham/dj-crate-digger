@@ -58,21 +58,24 @@ class LibraryReads:
                         )
         self.person_tracks: dict[str, dict[int, set[int]]] = {
             "producer": defaultdict(set),
+            "remixer": defaultdict(set),
             "dj": defaultdict(set),
         }
         self.person_lists: dict[str, dict[int, set[int]]] = {
             "producer": defaultdict(set),
+            "remixer": defaultdict(set),
             "dj": defaultdict(set),
         }
         self.selectors: set[int] = set()
         if people:
             corpus = self.corpus
-            for track_id, credits in corpus.credits.items():
+            for track_id in corpus.credits:
                 if track_id != corpus.identity.representative[track_id]:
                     continue
-                for person_id, _ in credits:
-                    self.person_tracks["producer"][person_id].add(track_id)
-                    self.person_lists["producer"][person_id].update(corpus.counted(track_id))
+                for role, people in corpus.production_roles(track_id).items():
+                    for person_id in people:
+                        self.person_tracks[role][person_id].add(track_id)
+                        self.person_lists[role][person_id].update(corpus.counted(track_id))
             for list_id, curators in corpus.curators.items():
                 if corpus.tracklists[list_id]["kind"] != "set":
                     continue
@@ -117,13 +120,13 @@ class LibraryReads:
         return result
 
     def directory(self, role: str | None, preference: str | None, search: str) -> list[dict]:
-        if role not in (None, "dj", "producer"):
-            raise ValueError("role must be producer or dj")
+        if role not in (None, "dj", "producer", "remixer"):
+            raise ValueError("role must be producer, remixer or dj")
         if preference not in (None, "block", "less", "more", "favourite"):
             raise ValueError("Unknown preference")
         corpus = self.corpus
         rows = []
-        for person_role in [role] if role else ["dj", "producer"]:
+        for person_role in [role] if role else ["dj", "producer", "remixer"]:
             known = set(self.person_tracks[person_role]) | set(corpus.prefs[person_role])
             if person_role == "dj":
                 known |= self.selectors | self.planned
@@ -141,6 +144,7 @@ class LibraryReads:
                         "name": name,
                         "role": person_role,
                         "preference": pref,
+                        "preference_scope": corpus.pref_scopes.get((person_id, person_role)),
                         "tracks": len(tracks),
                         "owned_tracks": sum(corpus.owned(t) for t in tracks),
                         "liked_tracks": sum(corpus.reviews.get(t) == "up" for t in tracks),

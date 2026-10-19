@@ -148,6 +148,7 @@ def test_a_registered_collection_syncs_alongside_the_others(tmp_path, shelf) -> 
     assert result["owned_tracks"] == 4 and "Odd Mob - Get Up" in owned(app.db)
     assert [i["name"] for i in app.integrations_list() if i["kind"] == "collection"] == [
         "rekordbox",
+        "files",
         "shelf",
     ]
 

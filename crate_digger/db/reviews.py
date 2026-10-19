@@ -15,6 +15,12 @@ class ReviewRepository:
             "INSERT INTO taste_reviews (track_id, verdict, reviewed_at) "
             "SELECT track_id, verdict, reviewed_at FROM reviews WHERE verdict IN ('up', 'down')"
         )
+        from crate_digger.db.settings import SettingsRepository
+        from crate_digger.ranking.corpus import Corpus
+        from crate_digger.ranking.taste import refresh
+
+        settings = SettingsRepository().taste(conn)
+        refresh(conn, Corpus(conn, settings))
 
     def set(
         self,

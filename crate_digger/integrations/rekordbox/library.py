@@ -5,10 +5,13 @@ from __future__ import annotations
 import contextlib
 import io
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 from xml.etree import ElementTree
+
+from crate_digger.models.owned import ListeningEntry
 
 
 @dataclass(frozen=True)
@@ -23,6 +26,8 @@ class RekordboxTrack:
     rating: int = 0
     key: str | None = None
     location: str | None = None
+    source_id: str | None = None
+    credits: tuple[tuple[str, str], ...] = ()
 
 
 def location_to_path(location: str | None) -> str | None:
@@ -58,6 +63,49 @@ def parse_master_db(path: Path) -> list[RekordboxTrack]:
     return [track for track in tracks if track]
 
 
+def parse_history(path: Path) -> list[ListeningEntry]:
+    """Read only the copied database; row creation/update timestamps are not play times."""
+    from pyrekordbox import Rekordbox6Database
+    from sqlalchemy import text
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        db = Rekordbox6Database(path=str(path), db_dir=str(path.parent))
+        try:
+            db.session.execute(text("PRAGMA query_only=ON"))
+            rows = db.session.execute(
+                text(
+                    "SELECT s.ID, s.HistoryID, s.ContentID, s.TrackNo, h.DateCreated, h.Name "
+                    "FROM djmdSongHistory s JOIN djmdHistory h ON h.ID=s.HistoryID "
+                    "WHERE h.Attribute=0 AND h.rb_local_deleted=0 AND s.rb_local_deleted=0"
+                )
+            ).mappings()
+            return [history_entry(dict(row)) for row in rows]
+        finally:
+            db.close()
+
+
+def history_entry(row: dict) -> ListeningEntry:
+    raw = str(row["DateCreated"] or "")
+    # Local native HISTORY dates corroborate session creation. Imported/renamed or
+    # conflicting histories retain raw evidence without asserting an actual play date.
+    day = raw[:10]
+    try:
+        date.fromisoformat(day)
+        if not str(row["Name"]).startswith(f"HISTORY {day}"):
+            day = None
+    except ValueError:
+        day = None
+    return ListeningEntry(
+        str(row["ID"]),
+        str(row["HistoryID"]),
+        str(row["ContentID"]),
+        int(row["TrackNo"] or 0),
+        day,
+        raw or None,
+        "session_day" if day else "unknown",
+    )
+
+
 def _content_to_track(content: Any) -> RekordboxTrack | None:
     artist = getattr(content, "ArtistName", None)
     title = getattr(content, "Title", None)
@@ -77,6 +125,10 @@ def _content_to_track(content: Any) -> RekordboxTrack | None:
         rating=_as_int(getattr(content, "Rating", None)) or 0,
         key=getattr(content, "KeyName", None),
         location=getattr(content, "FolderPath", None),
+        source_id=str(content.ID) if getattr(content, "ID", None) is not None else None,
+        credits=((str(content.RemixerName), "remix"),)
+        if getattr(content, "RemixerName", None)
+        else (),
     )
 
 
@@ -98,6 +150,8 @@ def parse_xml(path: Path) -> list[RekordboxTrack]:
                 rating=_as_int(attrib.get("Rating")) or 0,
                 key=attrib.get("Tonality"),
                 location=location_to_path(attrib.get("Location")),
+                source_id=attrib.get("TrackID"),
+                credits=((attrib["Remixer"], "remix"),) if attrib.get("Remixer") else (),
             )
         )
     return tracks

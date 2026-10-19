@@ -21,6 +21,8 @@ collections:
     xml_path: /music/rekordbox/export.xml
     copy_dir: /data/rekordbox # databases are copied here; only the copy is opened
     skip_sampler: true        # rekordbox's bundled Loopmasters loops
+  files:
+    enabled: false            # also own audio files named Artist - Title under library.root
 
 database:
   path: /data/crate_digger.db

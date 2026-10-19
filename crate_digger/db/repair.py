@@ -20,7 +20,10 @@ def repair(conn: sqlite3.Connection, db, apply: bool = False) -> dict:
             observations[r["track_id"]].append((r["artist"], r["title"]))
     people = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM people")}
     prefs = {
-        (r["person_id"], r["role"]): r["preference"]
+        (r["person_id"], r["role"]): (
+            r["preference"],
+            dict(r).get("scope", "all_credits"),
+        )
         for r in conn.execute("SELECT * FROM person_prefs")
     }
     existing = defaultdict(set)
@@ -56,24 +59,30 @@ def repair(conn: sqlite3.Connection, db, apply: bool = False) -> dict:
     conflicts, moves = [], []
     for old, names in targets.items():
         person_id = next(p for p, name in people.items() if name == old)
-        preference = prefs.get((person_id, "producer"))
-        if preference is None:
-            continue
-        if len(names) != 1:
-            conflicts.append({"person": old, "targets": sorted(names), "preference": preference})
-            continue
-        name = next(iter(names))
-        target_id = next(
-            (p for p, n in people.items() if clean_token(n) == clean_token(name)), None
-        )
-        other = prefs.get((target_id, "producer"))
-        if other is not None and other != preference:
-            conflicts.append({"person": old, "target": name, "preferences": [preference, other]})
-        else:
-            moves.append((person_id, name, preference))
+        for role in ("producer", "remixer"):
+            existing_pref = prefs.get((person_id, role))
+            if existing_pref is None:
+                continue
+            preference, scope = existing_pref
+            if len(names) != 1:
+                conflicts.append(
+                    {"person": old, "targets": sorted(names), "preference": preference}
+                )
+                continue
+            name = next(iter(names))
+            target_id = next(
+                (p for p, n in people.items() if clean_token(n) == clean_token(name)), None
+            )
+            other = prefs.get((target_id, role))
+            if other is not None and other != existing_pref:
+                conflicts.append(
+                    {"person": old, "target": name, "preferences": [existing_pref, other]}
+                )
+            else:
+                moves.append((person_id, name, preference, role, scope))
     proposed = defaultdict(set)
-    for _, name, preference in moves:
-        proposed[clean_token(name)].add(preference)
+    for _, name, preference, role, scope in moves:
+        proposed[(clean_token(name), role)].add((preference, scope))
     conflicts.extend(
         {"target": name, "preferences": sorted(values)}
         for name, values in proposed.items()
@@ -113,7 +122,8 @@ def repair(conn: sqlite3.Connection, db, apply: bool = False) -> dict:
         "link_conflicts": link_conflicts,
         "preference_conflicts": conflicts,
         "preference_moves": [
-            {"from_id": p, "to_name": name, "preference": pref} for p, name, pref in moves
+            {"from_id": p, "to_name": name, "preference": pref, "role": role, "scope": scope}
+            for p, name, pref, role, scope in moves
         ],
         "key_changes": len(keys),
         "credit_changes": credit_changes,
@@ -140,10 +150,15 @@ def repair(conn: sqlite3.Connection, db, apply: bool = False) -> dict:
                     conn.execute(
                         "INSERT OR IGNORE INTO track_credits VALUES (?, ?, ?)", (t, person, role)
                     )
-        for old_id, name, preference in moves:
-            db.people.set_pref(conn, name, "producer", preference)
+        for old_id, name, preference, role, scope in moves:
+            db.people.set_pref(conn, name, role, preference)
+            target_id = db.people.find(conn, name)["id"]
             conn.execute(
-                "DELETE FROM person_prefs WHERE person_id = ? AND role = 'producer'", (old_id,)
+                "UPDATE person_prefs SET scope=? WHERE person_id=? AND role=?",
+                (scope, target_id, role),
+            )
+            conn.execute(
+                "DELETE FROM person_prefs WHERE person_id = ? AND role = ?", (old_id, role)
             )
         for row in conn.execute("SELECT id FROM tracklists"):
             db.tracklists.snapshot(conn, row["id"])

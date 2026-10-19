@@ -65,7 +65,7 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
             conn, "cached-input", track_id=tid, model="test", question="fit", value=0.8
         )
         db.crates.save(conn, "History", "regular", {}, [{"track_id": tid, "exploration": True}])
-        db.people.set_pref(conn, "DJ", "dj", "more")
+        conn.execute("INSERT INTO person_prefs VALUES (?, 'dj', 'more', 'then')", (person,))
         conn.execute("INSERT INTO taste_reviews SELECT track_id, verdict, reviewed_at FROM reviews")
         conn.execute(
             "INSERT INTO track_links (track_id, provider, external_id, url, checked_at, evidence) "
@@ -77,6 +77,10 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
     assert db.migrate() == len(MIGRATIONS)
 
     expected = dict(before)
+    expected["person_prefs"] = [
+        (*row, "all_credits" if row[1] == "producer" else row[1])
+        for row in expected["person_prefs"]
+    ]
     expected["run_events"] = []
     expected["person_artwork"] = []
     expected["search_target_checks"] = expected.pop("anchor_checks")

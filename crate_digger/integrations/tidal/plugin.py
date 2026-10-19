@@ -11,6 +11,7 @@ from typing import Any
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import LOCAL
 from crate_digger.providers.matching import search_queries
+from crate_digger.providers.playback import PlaybackResponse, PlaybackSource, PlaybackUnavailable
 from crate_digger.providers.provider import (
     ArtworkProvider,
     Candidate,
@@ -70,7 +71,7 @@ def artwork_url(item: Any) -> str | None:
     return None
 
 
-class Tidal(Provider, PlaylistTarget, ArtworkProvider):
+class Tidal(Provider, PlaylistTarget, ArtworkProvider, PlaybackSource):
     name = "tidal"
     label = "Tidal"
     capabilities = ("links", "playlist", "login", "artwork", "playback")
@@ -128,6 +129,17 @@ class Tidal(Provider, PlaylistTarget, ArtworkProvider):
 
     def search(self, track: TrackRef) -> list[Candidate]:
         return self._search(track)
+
+    def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
+        from crate_digger.integrations.tidal.playback import playback
+
+        try:
+            session = self.session()
+        except Exception:
+            raise PlaybackUnavailable(
+                "Tidal login is unavailable. Reconnect Tidal in integrations login."
+            ) from None
+        return playback(session, external_id, byte_range)
 
     def search_artwork(self, track: TrackRef, budget: LookupBudget) -> list[Candidate]:
         return self._search(track, budget)
