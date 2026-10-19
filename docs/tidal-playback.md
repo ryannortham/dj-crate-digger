@@ -3,9 +3,9 @@
 ## Current implementation — 19 October 2026
 
 Crate Digger now uses the existing `tidalapi` device session and a server-side audio relay.
-The hosted embed has been replaced by one persistent native audio element with play/pause,
-seeking and volume controls. Its controls move between the desktop panel, phone sheet and
-compact phone player without replacing the audio element. Selecting another track stops playback.
+The hosted embed has been replaced by one persistent native audio element with previous/next,
+play/pause, seeking and volume controls. Its controls move between the desktop bottom bar, phone
+sheet and compact phone player without replacing the audio element. Selecting another track stops playback.
 
 Verified with the real saved Tidal session and a disposable copy of the application database:
 

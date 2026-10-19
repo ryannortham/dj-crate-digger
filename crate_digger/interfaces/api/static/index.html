@@ -28,12 +28,13 @@
     </div>
     <div class="shell">
       <aside class="sidebar" id="library-sidebar">
-        <div class="sidebar-heading"><p class="library-label">Your library</p><button id="toggle-nav" class="panel-toggle" aria-controls="library-navigation" aria-expanded="true" aria-label="Collapse library sidebar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16"/><path class="panel-chevron" d="m13 9-3 3 3 3"/></svg></button></div>
+        <div class="sidebar-heading"><p class="library-label">Your library</p><button id="toggle-nav" class="panel-toggle" aria-controls="library-navigation" aria-expanded="true" aria-label="Collapse library sidebar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="panel-chevron" d="m14 6-6 6 6 6"/></svg></button></div>
         <nav id="library-navigation" aria-label="Library">
           <button data-view="queue" class="active"><span class="nav-label">Queue</span></button>
           <button data-view="crates"><span class="nav-label">Crates</span></button>
           <button data-view="people"><span class="nav-label">People</span></button>
         </nav>
+        <section id="recent-crates" aria-label="Saved crates" hidden></section>
         <div class="sidebar-bottom">
           <button data-view="tuning"><span class="nav-label">Taste &amp; settings</span></button>
           <button id="sync-status"><span class="nav-label">Sync status</span></button>
@@ -53,7 +54,6 @@
         </header>
         <nav id="listening-tabs" aria-label="Listening">
           <button data-view="queue">To review</button><button data-view="reviewed">Reviewed</button>
-          <button data-view="history" hidden>Review history</button>
         </nav>
         <nav id="settings-tabs" aria-label="Settings" hidden>
           <button data-view="tuning">Taste</button><button data-view="connections">Connections</button>
@@ -80,12 +80,11 @@
       </main>
       <div id="resize-detail" class="panel-resizer" role="separator" tabindex="0" aria-label="Player width" aria-orientation="vertical" aria-controls="inspector"></div>
       <aside id="inspector" aria-label="Selected track">
-        <div class="inspector-heading"><span>Now playing</span><button id="toggle-detail" class="panel-toggle" aria-controls="detail" aria-expanded="true" aria-label="Collapse player sidebar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M16 4v16"/><path class="panel-chevron" d="m11 9 3 3-3 3"/></svg></button></div>
+        <div class="inspector-heading"><span>Now playing</span><button id="toggle-detail" class="panel-toggle" aria-controls="detail" aria-expanded="true" aria-label="Collapse player sidebar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="panel-chevron" d="m10 6 6 6-6 6"/></svg></button></div>
         <button id="close-detail" class="mobile-only">Back to tracks</button>
         <div id="detail">
           <div id="detail-heading"></div>
-          <div id="desktop-embed"></div>
-          <div id="sheet-embed"></div>
+                    <div id="sheet-embed"></div>
           <div id="detail-actions"></div>
           <div id="playback-links"></div>
           <div id="detail-content"><p class="detail-empty">Select a track to see who played it, where and when.</p></div>
@@ -93,12 +92,12 @@
       </aside>
     </div>
     <footer class="player">
-      <span class="record small">◉</span>
+      <div id="player-artwork"></div>
       <button type="button" id="playing">
         <strong>Select a track</strong><span>Provider links appear here</span>
       </button>
+      <div id="compact-playback"></div>
       <div id="player-link"></div>
-<div id="compact-playback"></div>
     </footer>
     <div id="toast" role="status" hidden>
       <span></span><button id="undo" hidden>Undo</button

@@ -388,3 +388,80 @@ def test_missing_references_do_not_invalidate_a_working_link(db):
     assert report["unavailable"] == 1 and report["invalidated"] == 0
     with db.connect() as conn:
         assert db.links.for_provider(conn, "soundcloud")[tid].external_id == "old"
+
+
+@pytest.mark.parametrize("credit", ["feat.", "ft.", "featuring", "FEAT", "FT"])
+@pytest.mark.parametrize("brackets", [True, False])
+def test_featured_credit_can_move_between_artist_and_title(credit, brackets):
+    suffix = f"{credit} Clementine Douglas"
+    title = f"Miracle Maker ({suffix})" if brackets else f"Miracle Maker {suffix}"
+    candidate = Candidate(
+        "235427321",
+        "https://tidal.com/track/235427321",
+        title,
+        ["Dom Dolla", "Clementine Douglas"],
+    )
+    assert best_match([candidate], "Dom Dolla ft. Clementine Douglas", "Miracle Maker")[1] == 100
+    plain = Candidate("1", "https://store.test/1", "Miracle Maker", candidate.artists)
+    assert best_match([plain], "Dom Dolla", title)[1] == 100
+
+
+@pytest.mark.parametrize("version", ["Maddix Edit", "Ejeca Remix", "VIP", "Instrumental", "Live"])
+def test_featured_credit_does_not_hide_version_mismatch(version):
+    original = Candidate(
+        "1",
+        "https://store.test/1",
+        "Miracle Maker (feat. Clementine Douglas)",
+        ["Dom Dolla", "Clementine Douglas"],
+    )
+    assert best_match([original], "Dom Dolla", f"Miracle Maker ({version})") is None
+    remix = Candidate(
+        "2",
+        "https://store.test/2",
+        original.title,
+        original.artists,
+        version,
+    )
+    assert best_match([remix], "Dom Dolla", "Miracle Maker") is None
+    assert best_match([remix], "Dom Dolla", f"Miracle Maker ({version})")[1] == 100
+    assert best_match([remix], "Dom Dolla", "Miracle Maker (Different Remix)") is None
+
+
+def test_non_credit_title_labels_and_wrong_artists_still_reduce_match():
+    candidate = Candidate("1", "https://store.test/1", "Song (Different Song)", ["Artist"])
+    assert best_match([candidate], "Artist", "Song")[1] < 85
+    featured = Candidate("2", "https://store.test/2", "Song (feat. Singer)", ["Unrelated"])
+    assert best_match([featured], "Artist", "Song")[1] < 85
+
+
+@pytest.mark.parametrize(
+    "artist,title,artists",
+    [
+        ("Chris Lake & Abel Balder", "Ease My Mind (Odd Mob Remix)", ["Chris Lake", "Odd Mob"]),
+        (
+            "Marlon Hoffstadt aka DJ Daddy Trance",
+            "It's That Time (FISHER Remix)",
+            ["Marlon Hoffstadt", "Fisher"],
+        ),
+    ],
+)
+def test_explicit_remixer_does_not_obscure_original_artist(artist, title, artists):
+    candidate = Candidate("1", "https://store.test/1", title, artists)
+    assert best_match([candidate], artist, title)[1] == 100
+
+
+@pytest.mark.parametrize("artists", [["Odd Mob"], ["Unrelated", "Odd Mob"]])
+def test_remixer_credit_does_not_substitute_for_original_artist(artists):
+    candidate = Candidate("1", "https://store.test/1", "Ease My Mind (Odd Mob Remix)", artists)
+    assert best_match([candidate], "Chris Lake & Abel Balder", candidate.title)[1] < 85
+
+
+def test_remixer_artist_list_still_requires_exact_version_and_original():
+    candidate = Candidate(
+        "1", "https://store.test/1", "Song", ["Artist", "Remixer"], "Remixer Remix"
+    )
+    for title in ["Song", "Song (Different Remix)", "Song (Remixer Edit)", "Song (VIP)"]:
+        assert best_match([candidate], "Artist & Singer", title) is None
+    assert best_match([candidate], "Unrelated", "Song (Remixer Remix)")[1] < 85
+    self_remix = Candidate("2", "https://store.test/2", "Song (Artist Remix)", ["Artist"])
+    assert best_match([self_remix], "Artist", self_remix.title)[1] == 100

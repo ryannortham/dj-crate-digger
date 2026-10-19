@@ -6,7 +6,7 @@ import { labels, safeUrl, dateLabel, queueNotice, saveReview } from "./core.js";
 import { createPeople } from "./people.js";
 import { createTuning } from "./tuning.js";
 import { createActivity } from "./activity.js";
-import { createCrates, createHistory, crateIdFromPath } from "./crates.js";
+import { createCrates, crateIdFromPath } from "./crates.js";
 const $ = (s) => document.querySelector(s);
 const phoneLayout = matchMedia("(max-width: 850px)");
 let sheetOpen = false;
@@ -134,7 +134,7 @@ function resumeRoute() {
 function theme(value) {
   document.documentElement.dataset.theme = value;
   remember("crate-digger-theme", value);
-  $("#theme").textContent = value === "dark" ? "☼" : "☾";
+  $("#theme").replaceChildren(icon(value === "dark" ? "sun" : "moon"));
   $("#theme").setAttribute("aria-label", value === "dark" ? "Light theme" : "Dark theme");
   $("#theme").title = value === "dark" ? "Light theme" : "Dark theme";
 }
@@ -149,27 +149,31 @@ function el(tag, text, cls) {
 }
 function icon(name) {
   const paths = {
+    tidal: "M2.6667 2.40002L0 5.06646L2.6667 7.7329L5.33341 5.06646L2.6667 2.40002Z M5.33354 5.06849L8.00024 2.40206L10.6668 5.06832L13.3333 2.40206L16 5.06849L13.3333 7.73493L10.6668 5.06832L8.00036 7.73482L10.6661 10.4003L7.99939 13.0667L5.33268 10.4003L7.99928 7.73396L5.33354 5.06849Z",
     up: "M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z",
     dismiss: "m6 5 10 7L6 19Z M19 5v14",
     down: "M7 14V3H3v11h4Zm0-9h10a2 2 0 0 1 2 2l-1 7h-6l1 5c0 2-2 3-3 1l-3-6",
     queue: "M3 6h18M3 12h18M3 18h12",
     reviewed: "m5 12 4 4L19 6",
     crates: "M3 6h6l2 3h10v11H3Z M3 6V3h6l2 3h10v3",
-    history: "M3 5v5h5 M3 10a9 9 0 1 1 1 8 M12 7v5l3 2",
+    sun: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5 19 19 M5 19l1.5-1.5 M17.5 6.5 19 5",
+    moon: "M20.9 13a9 9 0 0 1-9.9-9.9A9 9 0 1 0 20.9 13Z",
+    help: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3 M12 17h.01",
     people: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 4a4 4 0 0 1 0 7 M22 21v-2a4 4 0 0 0-3-4",
     tuning: "M3 6h18M3 12h18M3 18h18 M7 3v6M16 9v6M10 15v6",
     activity: "m2 12 5 0 3-8 4 16 3-8h5",
   };
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("viewBox", name === "tidal" ? "0 0 16 16" : "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("class", "icon");
+  svg.setAttribute("class", name === "tidal" ? "tidal-logo" : "icon");
   const path = document.createElementNS(svg.namespaceURI, "path");
   path.setAttribute("d", paths[name] || paths.crates);
   svg.append(path);
   return svg;
 }
 $(".brand").firstChild.replaceWith(icon("activity"));
+$(".shortcut-symbol").replaceWith(icon("help"));
 function button(text, action, cls) {
   const b = el("button", text, cls);
   b.onclick = action;
@@ -279,7 +283,9 @@ function actions(item) {
 }
 function renderReviewControls(item) {
   const root = $("#detail-actions");
-  root.replaceChildren(actions(item));
+  const controls = actions(item);
+  controls.replaceChildren(...Array.from(controls.children).reverse());
+  root.replaceChildren(controls);
   const status = el("div", null, "review-status");
   status.append(el("span", item.verdict ? labels[item.verdict] : "Not reviewed", `verdict verdict-${item.verdict || "none"}`));
   const clear = button("Clear review", () => review(item, "clear"), "clear-review");
@@ -415,7 +421,16 @@ async function selectTrack(id, mobile = false) {
     }
   }
 }
-const playback = createPlayback(api);
+async function navigatePlayback(direction) {
+  const index = state.items.findIndex(item => item.track_id === state.selected);
+  const next = state.items[index + direction];
+  if (!next) return;
+  await selectTrack(next.track_id);
+  if (state.selected === next.track_id && activePlayer) await playback.play();
+}
+const playback = createPlayback(api, {
+  previous: () => navigatePlayback(-1), next: () => navigatePlayback(1),
+});
 let activePlayer = null;
 function clearPlayer() {
   playback.clear();
@@ -426,8 +441,7 @@ function clearPlayer() {
 }
 function placePlayer() {
   if (!activePlayer) return;
-  const target = phoneLayout.matches
-    ? (sheetOpen ? $("#sheet-embed") : $("#compact-playback")) : $("#desktop-embed");
+  const target = phoneLayout.matches && sheetOpen ? $("#sheet-embed") : $("#compact-playback");
   if (target && activePlayer.parentElement !== target) target.append(activePlayer);
 }
 function renderPlayer(item) {
@@ -441,6 +455,13 @@ function renderPlayer(item) {
   }
   document.body.classList.toggle("has-player", available);
   placePlayer();
+  const index = state.items.findIndex(track => track.track_id === item.track_id);
+  playback.navigation(index > 0, index >= 0 && index < state.items.length - 1);
+  const artwork = $("#player-artwork");
+  if (artwork.dataset.track !== String(item.track_id)) {
+    artwork.replaceChildren(cover(item, "player-cover"));
+    artwork.dataset.track = String(item.track_id);
+  }
   $("#playing").onclick = () => { if (phoneLayout.matches) selectTrack(item.track_id, true); };
   $("#playing").replaceChildren(
     el("strong", item.title),
@@ -454,6 +475,11 @@ function renderPlayer(item) {
         `Open in ${link.label || link.provider}`,
         "provider-link",
       );
+      if (link.provider === "tidal") {
+        a.setAttribute("aria-label", "Open in Tidal");
+        a.title = "Open in Tidal";
+        a.replaceChildren(icon("tidal"));
+      }
       a.href = safeUrl(link.url);
       a.target = "_blank";
       a.rel = "noopener noreferrer";
@@ -497,24 +523,21 @@ function renderDetail(item, detail) {
   renderTrackHeading(item);
   renderReviewControls(item);
   const played = el("section", null, "fact-section");
-  played.append(el("h3", "Where it’s been played"));
   const appearances = detail.appearances || [];
+  played.append(el("h3", appearances.length && appearances.every(entry => entry.kind === "set")
+    ? `Played in ${appearances.length} ${appearances.length === 1 ? "set" : "sets"}` : "Where it’s been played"));
   if (!appearances.length)
     played.append(el("p", "No set details available yet.", "muted"));
   for (const appearance of appearances) {
     const entry = el("div", null, "appearance");
-    entry.append(
-      curatorNames(appearance),
-      el("span", appearance.event || appearance.title, "appearance-event"),
-      el("time", dateLabel(appearance.recorded_at)),
-    );
+    const event = el(safeUrl(appearance.url) ? "a" : "span", appearance.event || appearance.title, "appearance-event");
     if (safeUrl(appearance.url)) {
-      const link = el("a", "View tracklist");
-      link.href = safeUrl(appearance.url);
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      entry.append(link);
+      event.href = safeUrl(appearance.url);
+      event.target = "_blank";
+      event.rel = "noopener noreferrer";
+      event.title = "View tracklist";
     }
+    entry.append(curatorNames(appearance), event, el("time", dateLabel(appearance.recorded_at)));
     played.append(entry);
   }
   root.append(played);
@@ -715,6 +738,34 @@ async function load(append = false) {
     if (generation === state.generation) $("#refresh").disabled = false;
   }
 }
+async function refreshRecentCrates() {
+  const root = $("#recent-crates");
+  try {
+    const data = await api("/api/crates?limit=8");
+    root.replaceChildren(el("h2", "Saved crates", "library-label"));
+    for (const crate of data.items || []) {
+      const link = el("a");
+      link.href = `/crates/${crate.id}`;
+      link.dataset.crateId = String(crate.id);
+      link.append(icon("crates"), el("span", crate.name), el("span", String(crate.track_count ?? "")));
+      link.title = crate.name;
+      link.onclick = event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault(); changeView("crate", crate.id);
+      };
+      root.append(link);
+    }
+    root.hidden = !data.items?.length;
+    highlightRecentCrate();
+  } catch { root.hidden = true; }
+}
+function highlightRecentCrate() {
+  for (const link of document.querySelectorAll("#recent-crates a")) {
+    const active = state.view === "crate" && link.dataset.crateId === String(state.crateId);
+    link.classList.toggle("active", active);
+    if (active) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+  }
+}
 const activity = createActivity({
   api,
   el,
@@ -731,6 +782,7 @@ const activity = createActivity({
   },
   onComplete: async (run) => {
     state.details.clear();
+    await refreshRecentCrates();
 
     if (run.kind === "crates-create") {
       if (run.status === "done" && run.result?.id)
@@ -765,7 +817,6 @@ const crates = createCrates({
   startRun: activity.startRun,
   openCrate,
 });
-const lookingBack = createHistory({ api, el, button, openCrate });
 const connections = {
   mount(target) {
     const providers = el("div");
@@ -774,7 +825,7 @@ const connections = {
   },
   unmount() { activity.unmount(); },
 };
-const views = { people, tuning, connections, crates, history: lookingBack };
+const views = { people, tuning, connections, crates };
 function openActivity() {
   if ($("#activity-panel").open) return;
   $("#activity-progress").append($("#run"));
@@ -805,6 +856,7 @@ function changeView(view, crateId = null, push = true) {
   state.generation++;
   state.view = view;
   state.crateId = crateId;
+  highlightRecentCrate();
   const path = view === "crate" ? `/crates/${crateId}` : "/";
   if (push && location.pathname !== path) history.pushState(null, "", path);
   if (!push && location.pathname !== path) history.replaceState(null, "", path);
@@ -822,7 +874,6 @@ function changeView(view, crateId = null, push = true) {
     activity: ["Activity", "Your library at work"],
     crates: ["Crates", "Saved selections"],
     crate: ["Saved crate", "Your selection"],
-    history: ["Review history", "Your listening over time"],
   };
   $("#heading").textContent = titles[view][0];
   $("#eyebrow").textContent = titles[view][1];
@@ -830,8 +881,7 @@ function changeView(view, crateId = null, push = true) {
     view === "reviewed" ? "Reviewed" : "Last played";
   $("#ask-form").hidden = view !== "queue";
   $("#ask-help").hidden = view !== "queue";
-  $("#listening-tabs").hidden = !["queue", "reviewed", "history"].includes(view);
-  $('#listening-tabs [data-view="history"]').hidden = view === "queue";
+  $("#listening-tabs").hidden = !["queue", "reviewed"].includes(view);
   $("#settings-tabs").hidden = !["tuning", "connections"].includes(view);
   $("#review-filter").hidden = view !== "reviewed";
   $("#crate-info").hidden = view !== "crate";
@@ -846,7 +896,7 @@ function changeView(view, crateId = null, push = true) {
   $("#notice").hidden = true;
   $(".shell").classList.toggle("wide", !listening);
   document.querySelectorAll("[data-view]").forEach((b) => {
-    const parentView = ["reviewed", "history"].includes(view) ? "queue" : view === "crate" ? "crates" : view === "connections" ? "tuning" : view;
+    const parentView = view === "reviewed" ? "queue" : view === "crate" ? "crates" : view === "connections" ? "tuning" : view;
     const selected = b.dataset.view === (b.closest(".sidebar") ? parentView : view);
     b.classList.toggle("active", selected);
     b.setAttribute("aria-current", selected ? "page" : "false");
@@ -964,3 +1014,4 @@ window.addEventListener("popstate", () => {
   changeView(id ? "crate" : "queue", id, false);
 });
 resumeRoute();
+refreshRecentCrates();

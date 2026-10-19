@@ -168,11 +168,7 @@ def test_requested_crate_review_and_undo_keep_origin_across_views(library_page):
     assert all(event["queue_slot"] is None for event in events)
     page.get_by_role("button", name="Queue", exact=True).click()
     page.get_by_role("button", name="Reviewed", exact=True).click()
-    page.get_by_role("button", name="Review history", exact=True).click()
-    expect(page.locator(".history-summary")).to_contain_text("Now: 1 unreviewed")
-    page.get_by_role("combobox", name="Historical verdict", exact=True).select_option("up")
-    expect(page.locator(".history-summary")).to_contain_text("Then: 1 liked")
-    expect(page.locator("#workspace .list-row")).to_have_count(1)
+    expect(page.get_by_role("button", name="Review history", exact=True)).to_have_count(0)
 
 
 def test_saved_crate_link_connects_automatically(library_page):
@@ -197,79 +193,3 @@ def test_failed_request_does_not_save_a_crate(library_page):
     expect(page.locator("#run")).to_contain_text("failed")
     expect(page.locator("#workspace")).to_contain_text("No crate was saved")
     assert services.crates_list()["total"] == 0
-
-
-def test_history_month_switch_keeps_current_verdicts_and_resets_paging(library_page, monkeypatch):
-    page, services = library_page
-    with services.db.connect() as conn:
-        first = services.db.tracks.find(conn, "Beta", "First")["id"]
-        second = services.db.tracks.find(conn, "Other", "Second")["id"]
-        # More than one page of events for one track: summaries count tracks, not changes.
-        for minute in range(51):
-            stamp = f"2026-08-10T12:{minute:02}:00+00:00"
-            monkeypatch.setattr("crate_digger.db.reviews.now", lambda stamp=stamp: stamp)
-            services.db.reviews.set(conn, first, "up")
-        monkeypatch.setattr("crate_digger.db.reviews.now", lambda: "2026-09-01T12:00:00+00:00")
-        services.db.reviews.set(conn, first, "down")
-        monkeypatch.setattr("crate_digger.db.reviews.now", lambda: "2026-09-02T12:00:00+00:00")
-        services.db.reviews.set(conn, second, "up")
-        current_before = [
-            tuple(row) for row in conn.execute("SELECT * FROM reviews ORDER BY track_id")
-        ]
-
-    page.get_by_role("button", name="Queue", exact=True).click()
-    page.get_by_role("button", name="Reviewed", exact=True).click()
-    page.get_by_role("button", name="Review history", exact=True).click()
-    month = page.get_by_role("combobox", name="Review month", exact=True)
-    verdict = page.get_by_role("combobox", name="Historical verdict", exact=True)
-    rows = page.locator("#workspace .list-row")
-    summary = page.locator(".history-summary")
-    previous = page.locator("#workspace").get_by_role("button", name="Previous", exact=True)
-    next_page = page.locator("#workspace").get_by_role("button", name="Next", exact=True)
-    expect(month.locator("option")).to_have_text(["All months", "September 2026", "August 2026"])
-    month.select_option("2026-08")
-    expect(rows).to_have_count(50)
-    expect(summary).to_contain_text("Then: 1 liked")
-    expect(summary).to_contain_text("Now: 1 disliked")
-    expect(rows.first).to_contain_text("Liked then · Disliked now")
-    expect(previous).to_be_disabled()
-    expect(next_page).to_be_enabled()
-    next_page.click()
-    expect(rows).to_have_count(1)
-    expect(summary).to_contain_text("Then: 1 liked")
-    expect(summary).to_contain_text("Now: 1 disliked")
-    expect(previous).to_be_enabled()
-    expect(next_page).to_be_disabled()
-
-    # Changing the month resets the second-page offset and keeps today's verdicts.
-    month.select_option("2026-09")
-    expect(rows).to_have_count(2)
-    expect(rows.filter(has_text="Beta — First")).to_contain_text("Disliked then · Disliked now")
-    expect(rows.filter(has_text="Other — Second")).to_contain_text("Liked then · Liked now")
-    expect(summary).to_contain_text("Then: 1 liked, 1 disliked")
-    expect(summary).to_contain_text("Now: 1 liked, 1 disliked")
-    expect(previous).to_have_count(0)
-    expect(next_page).to_have_count(0)
-    verdict.select_option("down")
-    expect(rows).to_have_count(1)
-    expect(summary).to_contain_text("Then: 1 disliked")
-    expect(summary).to_contain_text("Now: 1 disliked")
-
-    month.select_option("2026-08")
-    expect(rows).to_have_count(0)
-    expect(summary).to_contain_text("Then: No reviews")
-    expect(page.locator("#workspace")).to_contain_text("No reviews match this period and verdict.")
-    verdict.select_option("up")
-    expect(rows).to_have_count(50)
-    expect(summary).to_contain_text("Then: 1 liked")
-    expect(summary).to_contain_text("Now: 1 disliked")
-    expect(previous).to_be_disabled()
-    page.get_by_role("button", name="Clear filters", exact=True).click()
-    expect(month).to_have_value("")
-    expect(verdict).to_have_value("")
-    expect(rows).to_have_count(50)
-    with services.db.connect() as conn:
-        assert [
-            tuple(row) for row in conn.execute("SELECT * FROM reviews ORDER BY track_id")
-        ] == current_before
-        assert conn.execute("SELECT COUNT(*) FROM review_history").fetchone()[0] == 53

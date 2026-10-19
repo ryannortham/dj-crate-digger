@@ -8,7 +8,12 @@ from collections.abc import Sequence
 from rapidfuzz import fuzz
 
 from crate_digger.providers.provider import Candidate
-from crate_digger.text.normalise import normalise_artist
+from crate_digger.text.normalise import (
+    BRACKET_RE,
+    extract_title_credits,
+    normalise_artist,
+    safe_split_artists,
+)
 from crate_digger.text.recordings import recording_title
 
 REMIX_KINDS = {"remix", "edit", "rework", "flip", "refix"}
@@ -43,22 +48,52 @@ def version_credits_match(
     return recording_title(target_title)[1] == recording_title(candidate_title)[1]
 
 
+def _matching_title(title: str) -> str:
+    """Ignore explicit featured-artist credits only for provider title comparison."""
+    feature = r"(?:feat\.?|ft\.?|featuring)\s+\S"
+    title = BRACKET_RE.sub(
+        lambda match: " " if re.match(feature, match.group(1).strip(), re.I) else match.group(0),
+        title,
+    )
+    key = recording_title(title)[0]
+    return re.split(r"\s+(?:feat|ft|featuring)\s+", key, maxsplit=1)[0]
+
+
 def best_match(
     candidates: list[Candidate], artist: str, title: str, duos: Sequence[str] = ()
 ) -> tuple[Candidate, int] | None:
     """The candidate scoring highest (0-100) against the track, among those whose remix or edit
     credits agree."""
-    target = recording_title(title)[0]
+    target = _matching_title(title)
     artist_key = normalise_artist(artist, duos=duos)
     best: tuple[Candidate, int] | None = None
     for candidate in candidates:
         full_title = f"{candidate.title} - {candidate.version}".strip(" -")
+        # Compare untouched version labels before removing any featured-artist text.
         if not version_credits_match(title, full_title, candidate.artists, duos):
             continue
-        key = recording_title(full_title)[0]
+        key = _matching_title(full_title)
         artist_score = fuzz.token_set_ratio(
             artist_key, normalise_artist(", ".join(candidate.artists), duos=duos)
         )
+        # Some catalogues replace a featured singer with the remixer in their artist
+        # list. Once the exact version agrees, do not let that additional remixer
+        # credit obscure the original artist match. Never use the remixer alone.
+        remixers = {
+            normalise_artist(name, duos=duos)
+            for credit, _ in extract_title_credits(full_title)
+            for name in safe_split_artists(credit, duos=duos)
+        }
+        original_artists = [
+            name for name in candidate.artists if normalise_artist(name, duos=duos) not in remixers
+        ]
+        if original_artists and len(original_artists) < len(candidate.artists):
+            artist_score = max(
+                artist_score,
+                fuzz.token_set_ratio(
+                    artist_key, normalise_artist(", ".join(original_artists), duos=duos)
+                ),
+            )
         title_score = fuzz.ratio(target, key)
         score = int(min(artist_score, title_score))
         if best is None or score > best[1]:

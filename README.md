@@ -359,8 +359,10 @@ starting the server. Generated assets are included in the Python package, so `cr
 also works without Node. After editing the frontend, run `make format`, `make lint` and `make test`.
 The container builds the frontend in a separate Node stage.
 
-Tidal-linked tracks show album covers and one audio player, in the desktop listening panel or
-phone track sheet. Play, pause, seek and volume controls use the existing Tidal device login.
+Tidal-linked tracks show large album covers and a scrolling appearance history beside the
+track list. A persistent bottom player provides previous/next, play/pause, seeking and volume
+using the existing Tidal device login; its controls move into the track sheet on phones.
+Saved-crate shortcuts in the sidebar open your recent selections.
 Audio continues when the phone sheet closes or the layout changes; selecting another track stops it. The desktop queue uses compact rows with DJ portraits, the latest set and
 review controls. Review buttons and the current verdict sit directly below the player.
 Drag the desktop panel edges to resize them. Each panel has a collapse icon in its header;

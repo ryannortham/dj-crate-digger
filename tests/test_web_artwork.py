@@ -47,22 +47,39 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     expect(page.locator("#detail-heading .artist")).to_be_visible()
     expect(frame.get_by_role("button", name="Play", exact=True)).to_be_visible()
     assert page.locator("audio").get_attribute("src") is None
+    assert page.locator("audio").evaluate("audio => audio.volume") == 1
+    expect(page.get_by_label("Volume", exact=True)).to_have_count(0)
     expect(page.locator("iframe")).to_have_count(0)
-    assert page.locator(".hero-cover").bounding_box()["width"] == 64
-    assert page.locator("#detail-actions").bounding_box()["y"] >= (
-        frame.bounding_box()["y"] + frame.bounding_box()["height"]
-    )
+    artwork = page.locator(".hero-cover").bounding_box()
+    assert 200 <= artwork["width"] <= 360
+    assert abs(artwork["width"] - artwork["height"]) < 1
+    if width > 850:
+        main = page.locator("main").bounding_box()
+        player = page.locator(".player").bounding_box()
+        assert player["x"] == main["x"]
+        assert player["width"] == main["width"]
+        assert player["y"] == main["y"] + main["height"]
+        controls = page.locator("#compact-playback").bounding_box()
+        assert abs(controls["x"] + controls["width"] / 2 - player["x"] - player["width"] / 2) < 1
+    else:
+        assert page.locator("#detail-actions").bounding_box()["y"] >= (
+            frame.bounding_box()["y"] + frame.bounding_box()["height"]
+        )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if width == 390:
         expect(page.locator("#sheet-embed .audio-player")).to_have_count(1)
+        expect(page.locator(".player")).to_be_hidden()
+        actions = page.locator("#detail-actions").bounding_box()
+        sheet = page.locator("#inspector").bounding_box()
+        assert actions["y"] + actions["height"] <= sheet["y"] + sheet["height"]
         page.locator("#close-detail").click()
         expect(page.locator("#compact-playback .audio-player")).to_have_count(1)
         page.locator("#playing").click()
         expect(page.locator("#sheet-embed .audio-player")).to_have_count(1)
         page.set_viewport_size({"width": 1440, "height": 900})
-        expect(page.locator("#desktop-embed .audio-player")).to_have_count(1)
+        expect(page.locator("#compact-playback .audio-player")).to_have_count(1)
     else:
-        expect(page.locator("#desktop-embed .audio-player")).to_have_count(1)
+        expect(page.locator("#compact-playback .audio-player")).to_have_count(1)
     # Re-selecting a track retains one player.
     page.locator(".track-select").click()
     expect(page.locator(".audio-player")).to_have_count(1)
@@ -76,7 +93,7 @@ def test_listening_workspace_keeps_reviews_visible_and_crates_reachable(browser_
     if width <= 850:
         page.locator(".track-select").click()
     else:
-        expect(page.locator(".player")).to_be_hidden()
+        expect(page.locator(".player")).to_be_visible()
         expect(page.locator("#ask-help")).to_be_hidden()
         page.locator("#ask").focus()
         expect(page.locator("#ask-help")).to_be_visible()
@@ -113,7 +130,7 @@ def test_sidebar_stays_stable_and_activity_preserves_selection(browser_page, wid
     expect(page.locator("#sync-status")).to_be_focused()
     assert page.locator(".sidebar").bounding_box() == sidebar
     assert page.locator(".track-select").evaluate("node => node === window.savedRow")
-    assert calls.count(("GET", "/api/crates")) == 0
+    assert calls.count(("GET", "/api/crates")) == 1
 
 
 def test_reselecting_track_preserves_row_artwork_and_player(browser_page):  # noqa: F811
@@ -221,7 +238,7 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
     page.mouse.move(box["x"] + 44, box["y"] + 60)
     page.mouse.up()
     nav_width = page.locator(".sidebar").bounding_box()["width"]
-    assert nav_width == 220
+    assert nav_width == 340
     for name, selector in [("nav", ".sidebar"), ("detail", "#inspector")]:
         toggle = page.locator(f"#toggle-{name}")
         assert toggle.locator("svg").count() == 1
@@ -229,7 +246,7 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
         toggle.click()
         expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(toggle).to_be_visible()
-        assert page.locator(selector).bounding_box()["width"] == (56 if name == "nav" else 44)
+        assert page.locator(selector).bounding_box()["width"] == 56
         if name == "nav":
             expect(page.get_by_role("button", name="Queue", exact=True)).to_be_visible()
             expect(page.locator(".sidebar .nav-label").first).to_be_hidden()

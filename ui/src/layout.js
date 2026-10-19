@@ -1,12 +1,12 @@
 // Panel preferences belong to this browser, independently of library settings.
 const root = document.documentElement;
 const shell = document.querySelector(".shell");
-const storageKey = "crate-digger-panels";
+const storageKey = "crate-digger-panels-v2";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch { /* Use defaults. */ }
 const panels = [
-  { name: "nav", min: 140, max: 300, width: 180 },
-  { name: "detail", min: 300, max: 560, width: 340 },
+  { name: "nav", min: 240, max: 480, width: 300 },
+  { name: "detail", min: 240, max: 480, width: 300 },
 ];
 for (const panel of panels) {
   const stored = saved[panel.name];
@@ -24,8 +24,8 @@ function persist() {
 }
 function apply() {
   const wide = shell.classList.contains("wide");
-  const railWidth = panels.reduce((sum, panel) => sum + (panel.collapsed && !(panel.name === "detail" && wide) ? (panel.name === "nav" ? 56 : 44) : 0), 0);
-  const available = Math.max(440, innerWidth - 300 - railWidth);
+  const railWidth = panels.reduce((sum, panel) => sum + (panel.collapsed && !(panel.name === "detail" && wide) ? 56 : 0), 0);
+  const available = Math.max(480, innerWidth - 420 - railWidth);
   const visible = panels.filter(panel => !panel.collapsed && !(panel.name === "detail" && wide));
   const desired = visible.reduce((sum, panel) => sum + panel.width, 0);
   const flexible = visible.reduce((sum, panel) => sum + panel.width - panel.min, 0);
@@ -37,7 +37,7 @@ function apply() {
     panel.actual = Math.min(panel.width, panel.limit);
     if (visible.includes(panel) && flexible > 0)
       panel.actual = Math.round(panel.width - excess * (panel.width - panel.min) / flexible);
-    root.style.setProperty(`--${panel.name}-width`, `${panel.collapsed ? (panel.name === "nav" ? 56 : 44) : panel.actual}px`);
+    root.style.setProperty(`--${panel.name}-width`, `${panel.collapsed ? 56 : panel.actual}px`);
     root.classList.toggle(`${panel.name}-collapsed`, panel.collapsed);
     panel.toggle.setAttribute("aria-expanded", String(!panel.collapsed));
     panel.toggle.title = `${panel.collapsed ? "Expand" : "Collapse"} ${panel.name === "nav" ? "library" : "player"} sidebar`;

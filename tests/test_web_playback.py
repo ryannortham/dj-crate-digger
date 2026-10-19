@@ -19,7 +19,8 @@ def item(track_id=1):
 
 def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa: F811
     page = browser_page
-    open_app(page, queue={"items": [item()]})
+    open_app(page, queue={"items": [item(), item(2)]})
+    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     audio_bytes = io.BytesIO()
     with wave.open(audio_bytes, "wb") as audio:
         audio.setnchannels(1)
@@ -31,7 +32,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
     def relay(route):
         calls.append(route.request.method)
         if route.request.method == "POST":
-            route.fulfill(json={"url": "/api/tracks/1/playback"})
+            route.fulfill(json={"url": route.request.url.split("crate.test")[1]})
         else:
             data = audio_bytes.getvalue()
             requested = route.request.headers.get("range")
@@ -46,7 +47,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
                 headers=headers,
             )
 
-    page.route("**/api/tracks/1/playback", relay)
+    page.route("**/api/tracks/*/playback", relay)
     expect(page.locator(".audio-player")).to_be_visible()
     assert not calls
     page.get_by_role("button", name="Play", exact=True).click()
@@ -56,7 +57,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
     page.wait_for_function("document.querySelector('audio').currentTime > 45")
     page.evaluate("window.savedAudio = document.querySelector('audio')")
     page.set_viewport_size({"width": 390, "height": 900})
-    page.locator(".track-select").click()
+    page.locator(".track-select").first.click()
     page.locator("#close-detail").click()
     expect(page.locator("#compact-playback .audio-player")).to_be_visible()
     assert page.evaluate("window.savedAudio === document.querySelector('audio')")
@@ -64,6 +65,14 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
     page.get_by_role("button", name="Pause", exact=True).click()
     assert page.locator("audio").evaluate("node => node.paused")
     assert calls.count("POST") == 1
+    page.get_by_role("button", name="Next track", exact=True).click()
+    expect(page.locator("#playing strong")).to_have_text("Discovery 2")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Next track", exact=True)).to_be_disabled()
+    page.get_by_role("button", name="Previous track", exact=True).click()
+    expect(page.locator("#playing strong")).to_have_text("Discovery 1")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Previous track", exact=True)).to_be_disabled()
 
 
 def test_playback_errors_retry_and_stale_selection(browser_page):  # noqa: F811
