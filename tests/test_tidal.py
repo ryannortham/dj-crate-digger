@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import add_set, track_id
+from conftest import add_set, cache_assessments, track_id
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -152,6 +152,7 @@ def services(tmp_path: Path, tracks: int = 3, **providers: dict) -> Services:
     if tracks:
         names = [f"Artist {index} - Track" for index in range(tracks)]
         add_set(app.db, "https://example.test/1", ["DJ"], names)
+    cache_assessments(app)
     return app
 
 
@@ -204,7 +205,7 @@ def test_a_disabled_provider_keeps_its_links_hidden_until_enabled(tmp_path, stor
     assert labels(shown) == ["Tidal", "Record Store"] and store.searches == []
 
 
-def test_each_provider_gets_the_queue_built_for_its_own_length(tmp_path, store) -> None:
+def test_each_provider_gets_a_prefix_of_the_same_current_ranking(tmp_path, store) -> None:
     app = services(tmp_path, tracks=30, tidal={"queue_tracks": 10}, store={"queue_tracks": 20})
 
     result = app.links_match()
@@ -212,8 +213,8 @@ def test_each_provider_gets_the_queue_built_for_its_own_length(tmp_path, store) 
     def queue(size: int) -> list[str]:
         return [item["artist"] for item in app.queue_list(size)["items"]]
 
-    # A queue of 10 holds one exploration pick that the head of a queue of 20 does not.
-    assert queue(10) != queue(20)[:10]
+    # Provider limits never change recommendation order.
+    assert queue(10) == queue(20)[:10]
     assert result["providers"]["tidal"]["checked"] == 10
     assert sorted(store.tidal_searches) == sorted(queue(10))
     assert sorted(store.searches) == sorted(queue(20))

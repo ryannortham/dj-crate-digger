@@ -48,7 +48,7 @@ def test_inspector_and_review_reads_never_judge_even_with_cold_cache(library):
     assert api.requests == []
 
 
-def test_reviews_learn_immediately_without_invalidating_cached_fit(library):
+def test_reviews_evaluate_immediately_without_invalidating_cached_fit(library):
     services, api, ids = library
     services.traits_set(name="vocals", question="Does it have vocals?", weight=0.3)
     services.queue_list()
@@ -58,7 +58,8 @@ def test_reviews_learn_immediately_without_invalidating_cached_fit(library):
         services.tracks_show(ids[index + 1])
         services.queue_list()
         assert len(api.requests) == 14
-    assert result["model"]["status"] == "trained"
+    assert result["model"]["status"] == "neutral"
+    assert result["model"]["validation"]["reason"] == "no_reliable_improvement"
     assert result["model"]["labels"] == {"up": 3, "down": 3, "dismiss": 0}
     assert all(
         value["fit"] == 0.5
@@ -97,6 +98,31 @@ def test_training_below_minimum_labels_does_not_buy_unused_answers(library):
     for tid in ids[:3]:
         services.tracks_review(tid, "up")
     assert services.model_train()["status"] == "neutral"
+    assert api.requests == []
+
+
+def test_explicit_refresh_uses_current_feedback_without_restoring_cleared_dislikes(library):
+    from crate_digger.ranking.taste import load
+
+    services, api, ids = library
+    services.settings_set("taste_model", "activity")
+    services.tracks_review(ids[0], "down")
+    services.model_train()
+    services.tracks_review(ids[0], "clear")
+    services.tracks_review(ids[1], "up")
+    services.tracks_review(ids[2], "dismiss")
+    with services.db.read() as conn:
+        assert {r["track_id"]: r["review"] for r in load(conn)["recordings"]} == {ids[0]: "down"}
+        history = [tuple(r) for r in conn.execute("SELECT * FROM review_history ORDER BY id")]
+    services.model_train()
+    with services.db.read() as conn:
+        assert {r["track_id"]: r["review"] for r in load(conn)["recordings"]} == {ids[1]: "up"}
+        assert [
+            tuple(r) for r in conn.execute("SELECT * FROM review_history ORDER BY id")
+        ] == history
+    candidates = services.ranker().corpus.candidates()
+    assert ids[0] in candidates
+    assert ids[1] not in candidates and ids[2] not in candidates
     assert api.requests == []
 
 

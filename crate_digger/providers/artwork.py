@@ -147,6 +147,7 @@ def enrich(
     match_tracks=True,
     force=False,
     backfill=False,
+    person_ids=(),
 ):
     """Match exact ordered IDs first, then their people and preferences, within one budget."""
     started = monotonic()
@@ -159,7 +160,7 @@ def enrich(
         corpus = Corpus(conn, services.db.settings.taste(conn))
         if backfill:
             track_ids = backfill_ids(services, track_ids, conn)
-        person_ids = []
+        person_ids = list(person_ids)
         for tid in track_ids:
             person_ids.extend(p for p, _ in corpus.credits.get(tid, []))
             person_ids.extend(
@@ -193,10 +194,19 @@ def enrich(
     return report
 
 
-def optional(services, track_ids, progress=None):
+def optional(services, track_ids, progress=None, *, next_dig=False):
     """A saved crate survives even an unexpected optional enrichment failure."""
     try:
-        return enrich(services, track_ids, progress, backfill=True)
+        person_ids = []
+        if next_dig:
+            plan = services.tracklists_fetch(dry_run=True)
+            person_ids = [
+                p["person_id"]
+                for source in plan.get("sources", {}).values()
+                for p in source.get("plan", [])[: source.get("stop_after", 10)]
+                if p.get("person_id") is not None
+            ]
+        return enrich(services, track_ids, progress, backfill=True, person_ids=person_ids)
     except Exception as error:
         report = {
             "failed": 1,

@@ -1,5 +1,106 @@
 # Full collection and evolving taste
 
+## Reported popularity boundary
+
+All track assessments (fit, traits and requested intent, in both taste modes) now use
+`assessment_card`. It retains the full non-popularity evidence and omits source signals whose
+learned feature starts with `popularity`. Factual cards, source observations and track details
+retain the original counts and labels. Reported global popularity can therefore affect a score
+only through its explicitly bounded learned contribution. This does not claim to remove a
+model's prior familiarity with a recording or all correlations with popularity.
+
+Changed assessment inputs have new exact-input cache keys. Model semantics also include the
+assessment policy version; old coefficients are not silently applied to the revised fit scores.
+Successful-find assessment provenance uses the same card as the judge. Review, undo and detail
+paths remain cache-only. Full collection context and batching are unchanged.
+
+Review eligibility and withheld-label prediction are different tests: likes, dislikes and skips
+exclude their recordings from new recommendations. A reviewed target is excluded from its own
+taste context, so its fit need not agree with its withheld verdict. High fit for a skipped track
+is not proof that the skip was ignored. Skips remain distinct from explicit dislikes.
+Frozen examples refresh on successful sync or explicit model training; a refresh removes cleared
+examples and incorporates new likes/dislikes without rewriting review history.
+
+Validated and enabled locally on 19 October 2026: 530 Python and 52 frontend tests passed,
+along with lint and formatting. The paid comparison and final-input rerun made 27 requests
+(2,088,501 input tokens; configured estimate US$0.2089). All 1,200 targets were assessed;
+1,199 returned a numeric fit and one remained unknown. Setting every reported global play
+count to zero or one million preserved all 1,200 exact assessment inputs and answers; the
+separate contribution remained bounded. Tests cover fit, traits and intent in both taste modes.
+
+Explicit training refreshed the live snapshot to the current three likes, removing cleared
+examples while retaining all 417 owned recordings and 372 history entries. After a verified
+backup, the 1,200 paid answers were imported only after checking their exact inputs against
+the live inputs. Model 23 and crate 9 (runs 37/38) were verified through the restarted API.
+Reviews, history, existing judgements and earlier crates were preserved. The reports and
+backup location are in `.local/popularity-boundary-20261019-204232/`. With zero active explicit
+dislikes, this validates the popularity boundary and feedback handling, not improved
+like/dislike discrimination.
+
+## Constrained review learning
+
+Training, queue scoring and `model eval` now share one feature transform and policy. Each code
+feature is divided by its frozen population 95th percentile (at least one), then bounded to
+[0, 1]. Population units use logical recordings once and no verdicts. Raw evidence is unchanged;
+the assessment boundary above separates reported popularity from fit. Fit keeps its clipped
+log-odds transform.
+
+The logistic optimiser constrains popularity weights to ±`popularity_max_contribution`
+(default 0.5), collection-artist and co-occurrence weights to non-negative values, and fit to a
+non-negative weight. Thus collection support can help or stay neutral, never penalise. Unit
+L2 shrinkage pulls coefficients towards their neutral priors and the intercept towards zero.
+Explicit preference, trait and freshness adjustments enter fitting as fixed offsets. Ranking
+uses the fitted coefficients directly; there is no different post-fit clipping policy.
+
+At least three active likes AND three active dislikes are required to attempt promotion.
+Skips remain weak training examples at `dismissed_weight`, but never validation dislikes.
+Each explicit review is held out from coefficient fitting. The candidate must improve average
+held-out log loss by more than one estimated standard error and must not reduce AUC against
+the unchanged baseline. This is a conservative small-sample guard, not a significance test:
+leave-one-out folds are correlated. If it fails, the baseline remains active and the reason,
+measurements and proposed coefficients remain visible in the model report. Missing required
+cached fit answers also prevent promotion. Clearing reviews reevaluates the gate.
+
+The gate is conditional on frozen judge answers, whose other inputs can contain reviewed
+examples. It validates local weight changes, not end-to-end judge quality or future listening
+satisfaction. Raw per-signal AUC including skips remains diagnostic only. No recommendation
+quality claim follows from passing this gate.
+
+Model semantics are versioned independently of judgement caches. Old unconstrained coefficients
+are not reused with new feature units. Changing the popularity limit or skip weight invalidates
+the fitted model until retraining; it does not discard reviews, frozen taste or cached answers.
+Saved crates retain their original snapshots. The previous post-hoc scoring cap (crate 6/run 34)
+was an interim mitigation, superseded by this shared training and scoring policy.
+
+Validated and enabled locally on 19 October 2026 after 517 Python and 52 frontend tests,
+lint and formatting passed. A fresh paid run on an isolated database returned all 1,200
+answers in 11 requests (785,123 input tokens, configured estimate US$0.0785), with no errors.
+The active three likes, zero dislikes and four skips correctly retained baseline weights;
+they cannot establish recommendation quality. Model 22 and crate 8/run 36 were saved after
+a verified backup, preserving reviews, history, judgements, frozen taste and earlier crates.
+The restarted API confirmed the new model. Private reports and the backup location are in
+`.local/constrained-learning-20261019-185107/`.
+
+Earlier review/undo testing exposed divergence in the Newton optimiser: a live retrain
+produced an intercept near four million. Training now uses backtracking against stable
+penalised logistic loss and returns only after the gradient converges. Failure leaves the
+previous saved model intact. Regression tests reproduce three failing leave-one-out subsets
+with the old solver and independently check the corrected objective's gradient. This fixes
+numerical convergence, not the outstanding recommendation-quality evaluation.
+
+A deterministic stress test covers 200 small correlated review samples. The line search
+allows eight units in the last place of loss rounding so near-converged fits do not stall;
+the independent gradient convergence requirement remains unchanged.
+
+The exact divergent 13-review case was replayed on a copy: the old intercept was 3,959,928.35
+and the corrected intercept was -0.97587. Latest-review copy validation also passed 13
+leave-one-out fits, reverse-order fitting and review/undo replay without network access.
+After 500 Python and 52 frontend tests passed, the local app was restarted and retrained
+from the then-current reviews without refreshing taste evidence or spending tokens. Run 35
+saved crate 7; prior reviews, history, judgements and crates were preserved. Private reports
+are `.local/stable-learner-test-20261019.json`, `.local/divergent-model-replay-20261019.json`
+and `.local/stable-learner-activation-20261019.json` (including the backup location).
+
 ## Current recommendation predicate
 
 Activity ranking asks one concise predicate per candidate:
@@ -10,7 +111,7 @@ probabilities, refusals and request failures remain null. This is a model estima
 likelihood that the owner will like the track. The existing fit-to-ranking transform is unchanged.
 Explicitly configured traits and crate intent remain independent features.
 
-Each question includes its complete candidate evidence once. Up to 200 candidates share the same
+Each question includes its complete non-popularity candidate evidence once. Up to 200 candidates share the same
 unchanged full-collection context, with producer/remixer/DJ roles separate. No shortlist or evidence
 truncation was added. The predicate type changes exact-input hashes automatically, and activity
 model semantics use `recommendation-predicate-v1` so old rubric-trained coefficients are not reused.

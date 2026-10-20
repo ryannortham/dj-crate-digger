@@ -1,7 +1,17 @@
 from pathlib import Path
 
 import pytest
-from conftest import FakeApi, add_set, enable, judge, legacy_track, own, track_id, tracklist
+from conftest import (
+    FakeApi,
+    add_set,
+    cache_assessments,
+    enable,
+    judge,
+    legacy_track,
+    own,
+    track_id,
+    tracklist,
+)
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.runner import Runner
@@ -44,6 +54,24 @@ def test_requested_crates_exclude_collection_metadata_variants(services):
     )
     crate = services.crates_create(selector="Selector")
     assert [item["title"] for item in crate["items"]] == ["New song"]
+
+
+def test_requested_crate_intent_cannot_reintroduce_global_plays(services, monkeypatch):
+    ids = seed(services)
+    enable(services.db)
+    with services.db.connect() as conn:
+        services.db.signals.observe(conn, ids[0], "1001tracklists", "plays", 999999)
+    api = FakeApi()
+    monkeypatch.setattr(services, "judge", lambda **kwargs: judge(services.db, api, **kwargs))
+    first = services.crates_create(selector="Selector", intent="sunset set")
+    requests = len(api.requests)
+    assert requests > 0
+    assert all("Plays across all 1001tracklists sets" not in str(r) for r in api.requests)
+    with services.db.connect() as conn:
+        services.db.signals.observe(conn, ids[0], "1001tracklists", "plays", 0)
+    second = services.crates_create(selector="Selector", intent="sunset set")
+    assert len(api.requests) == requests
+    assert [i["track_id"] for i in first["items"]] == [i["track_id"] for i in second["items"]]
 
 
 @pytest.mark.parametrize(
@@ -165,9 +193,7 @@ def test_migration_backfills_without_changing_current_reviews(tmp_path):
 
 
 @pytest.mark.parametrize("outcome", ["done", "blocked", "failed", "empty"])
-def test_sync_saves_one_regular_crate_in_its_run_only_on_nonempty_success(
-    services, monkeypatch, outcome
-):
+def test_sync_updates_current_ranking_without_saving_crates(services, monkeypatch, outcome):
     if outcome != "empty":
         seed(services)
     monkeypatch.setattr(services, "collection_sync", lambda **kwargs: {})
@@ -179,14 +205,16 @@ def test_sync_saves_one_regular_crate_in_its_run_only_on_nonempty_success(
 
     monkeypatch.setattr(services, "tracklists_fetch", fetch)
     run = Runner(services).run("sync", {})
-    assert services.crates_list()["total"] == (1 if outcome == "done" else 0)
+    assert services.crates_list()["total"] == 0
     assert len(services.runs_list()) == 1
-    if outcome == "done":
-        crate = run["result"]["crate"]
-        assert crate["kind"] == "regular"
-        services.tracks_review(crate["items"][0]["track_id"], "up", crate_id=crate["id"])
-        event = services.tracks_history()["items"][0]
-        assert event["queue_slot"] in ("top", "exploration") and event["crate_id"] == crate["id"]
+    if outcome in ("done", "empty"):
+        queue = run["result"]["queue"]
+        assert queue["total"] == len(services.queue_list(offline=True)["items"])
+        assert "crate" not in run["result"]
+        if queue["items"]:
+            services.tracks_review(queue["items"][0]["track_id"], "up")
+            event = services.tracks_history()["items"][0]
+            assert event["queue_slot"] == "top" and event["crate_id"] is None
 
 
 def test_crate_storage_rolls_back_header_and_items_on_failure(services):
@@ -241,6 +269,7 @@ def test_offline_intent_request_never_calls_backend(services, monkeypatch):
 
 def test_edit_preserves_original_requested_origin_even_from_regular_crate(services):
     ids = seed(services)
+    cache_assessments(services)
     queue = services.queue_list()
     with services.db.connect() as conn:
         regular = services.db.crates.save(conn, "Regular", "regular", {}, queue["items"])
@@ -291,12 +320,13 @@ def test_partial_fetch_errors_suppress_regular_crates(services, monkeypatch, key
     )
     result = Runner(services).run("sync", {})
     assert result["status"] == "done"
-    assert "failed" in result["result"]["crate_skipped"]
+    assert "failed" in result["result"]["ranking_skipped"]
     assert services.crates_list()["total"] == 0
 
 
 def test_regular_crate_uses_current_recommendations(services):
     seed(services)
+    cache_assessments(services)
     result = services.crates_create(name="Review now")
     assert result["kind"] == "regular"
     assert result["items"]
@@ -316,7 +346,7 @@ def test_sync_preserves_reviewed_search_list_after_collection_update(services, m
     )
     services.sync(artists=names)
     assert seen[0]["artists"] == names
-    assert services.crates_list()["total"] == 1
+    assert services.crates_list()["total"] == 0
 
 
 def test_empty_sync_selection_rejected_before_collection_writes(services, monkeypatch):

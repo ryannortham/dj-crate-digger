@@ -1,25 +1,12 @@
-"""Evaluation gate: do the judge's fit answers separate liked from disliked tracks better?"""
+"""Raw signal diagnostics and the same weight-promotion gate used by production training."""
 
 from __future__ import annotations
 
 from crate_digger.app.progress import Progress
 from crate_digger.db.outcomes import metrics
 from crate_digger.judging.judge import Judge
-from crate_digger.ranking.learn import auc, fit_logistic
+from crate_digger.ranking.learn import auc
 from crate_digger.ranking.scorer import Ranker, fit_feature
-
-
-def _loo_predictions(
-    rows: list[list[float]], labels: list[float], weights: list[float]
-) -> list[float]:
-    predictions = []
-    for held in range(len(rows)):
-        keep = [i for i in range(len(rows)) if i != held]
-        bias, coefs = fit_logistic(
-            [rows[i] for i in keep], [labels[i] for i in keep], [weights[i] for i in keep]
-        )
-        predictions.append(bias + sum(c * v for c, v in zip(coefs, rows[held], strict=True)))
-    return predictions
 
 
 def evaluate(
@@ -27,13 +14,12 @@ def evaluate(
     judge: Judge | None = None,
     progress: Progress | None = None,
 ) -> dict:
-    """Per-signal AUC and leave-one-out model AUC, with and without dismissed tracks.
+    """Per-signal diagnostics and held-out explicit-review validation of local weights.
 
     ranker supplies the facts and features; build it without a judge so `judge` alone decides
     whether fit is evaluated.
     """
     code_signals = (*ranker.corpus.feature_names, "producer_pref", "dj_pref")
-    models = {"code_only": code_signals, "code_plus_fit": (*code_signals, "fit")}
     labelled = ranker.labelled()
     track_ids = [track_id for track_id, _, _ in labelled]
     judged = ranker.judgements(track_ids, judge=judge) if judge else {}
@@ -68,20 +54,18 @@ def evaluate(
             entry[f"n_{subset}"] = len(present)
         report_signals.append(entry)
 
-    report_models = []
-    for model, features in models.items():
-        if "fit" in features and not judge:
-            continue
-        entry = {"model": model, "features": list(features)}
-        if progress:
-            progress("eval_model", {"model": model, "reviews": len(labelled)})
-        for subset, items in subsets.items():
-            rows = [[signals[t][f] or 0.0 for f in features] for t, _, _ in items]
-            labels = [y for _, y, _ in items]
-            weights = [w for _, _, w in items]
-            predictions = _loo_predictions(rows, labels, weights)
-            entry[f"loo_auc_{subset}"] = _round(auc(predictions, labels, weights))
-        report_models.append(entry)
+    if progress:
+        progress("eval_model", {"model": "constrained weights", "reviews": len(labelled)})
+    validation = ranker.validate_learning(judged)
+    report_models = [
+        {
+            "model": name,
+            "features": list(ranker.learned),
+            "loo_auc_all": None,  # Skips are not validation dislikes.
+            "loo_auc_without_dismissed": _round(validation.get(f"{name}_auc")),
+        }
+        for name in ("baseline", "candidate")
+    ]
 
     counts = {verdict: 0 for verdict in ("up", "down", "dismiss")}
     for verdict in ranker.corpus.review_labels.values():
@@ -108,6 +92,7 @@ def evaluate(
         "dismissed_weight": ranker.settings.dismissed_weight,
         "signals": report_signals,
         "models": report_models,
+        "validation": validation,
         "queue_reviews": queue_reviews,
         "fit_coverage": sum(1 for t in track_ids if signals[t]["fit"] is not None),
         "spend": judge.spend() if judge else None,

@@ -456,4 +456,18 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY(collection, track_id, person_id, role)
     );
     """,
+    # 18: exact per-search sets and frozen recommendation membership for dig history.
+    """
+    CREATE TABLE person_searches (
+        id INTEGER PRIMARY KEY,
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        source TEXT NOT NULL,
+        checked_at TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        run_id INTEGER REFERENCES runs(id),
+        sets TEXT,
+        recommendations TEXT
+    );
+    CREATE INDEX person_searches_latest ON person_searches(person_id, source, checked_at DESC);
+    """,
 ]

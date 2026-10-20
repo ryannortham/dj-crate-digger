@@ -27,11 +27,14 @@ class TasteSettings(BaseModel):
     )
     notes: str = ""
     search_target_notes: str = ""
+    # Legacy saved selections only; the current ranked list has no size or exploration quota.
     queue_size: int = Field(default=30, ge=1, le=500)
     exploration_share: float = Field(default=0.10, ge=0.0, le=0.5)
     # None means on whenever the judge backend is available, e.g. its API key is set.
     judge_enabled: bool | None = None
     dismissed_weight: float = Field(default=0.3, ge=0.0, le=1.0)
+    # Limit each learned popularity adjustment in either direction, including after retraining.
+    popularity_max_contribution: float = Field(default=0.5, ge=0.0, le=10.0)
     # Score adjustments (logits) for producer preferences; block always excludes.
     producer_adjustments: dict[str, float] = Field(
         default_factory=lambda: {"less": -1.0, "more": 0.5, "favourite": 1.0}

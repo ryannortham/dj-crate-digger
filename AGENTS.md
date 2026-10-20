@@ -13,6 +13,15 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 `.local/`) is git-ignored and lives here. The remote is the private GitHub repository
 `ryannortham/dj-crate-digger`; push only when the owner asks.
 
+## Development data boundary
+
+Build and test against temporary fixture databases or isolated copies. Treat the live database,
+collection sources and runtime taste/configuration as read-only during development. A request to
+fix or test the app, or criticism of recommendations, does not authorise recording reviews,
+editing taste notes/preferences, running a live sync/train, importing test answers or rebuilding
+saved results. Change live data only on an explicit instruction for that exact operation; this
+includes undoing an earlier unauthorised write.
+
 ## Commands
 
 - `make init` / `make test` / `make lint` / `make format` (run test, lint and format after changes)
@@ -34,10 +43,12 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
    `taste_reviews` freezes the review examples used in assessment. Successful `sync` and explicit
    `model train` refresh that snapshot; ordinary reads/reviews never refresh it. Track details
    are cache-only too. Exclude each judged track from the snapshot even after its review is cleared.
-5. Successful, non-empty `sync` saves a regular crate. `crates create` saves a requested selection
-   from stored tracklists. Crates keep their original IDs and order; current verdicts overlay
-   the snapshot. `review_history` records every verdict change or clear, separate from the
-   current `reviews` used by the learner. Crate origin is a separate ID, never a queue slot.
+5. Successful `sync` refreshes the universal current ranking, without saving a crate. Queue
+   pagination takes slices of that same score order; there are no exploration slots or artist
+   quotas. Existing crates retain their original IDs/order as history; explicit legacy
+   `crates create` remains available. `review_history` records every verdict change or clear,
+   separate from current `reviews`. Crate origin remains separate from a queue slot.
+
 
 To inspect real data without API spend, build `Ranker(db, services.judge(offline=True))`: it
 answers only from cached judgements.
@@ -147,7 +158,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - **Judgement** – a cached judge answer keyed by a hash of the backend's cache material (for
   OpenAI Decisions: model, question payload and exact input).
 - **Fit** – the judge's score of a track's evidence card against the taste card, used as log-odds.
-- **Exploration** – queue items picked evenly below the top band to gather unbiased labels.
+- **Exploration** – historical queue slot metadata only. Current tracks use one score order;
+  discovery-person exploration is independent.
 - **Line-up** – the set of DJs credited on a set; a b2b or radio show counts once.
 - **Yield** – a search target's good new finds per set of one source, credited to that source's first
   set with the track and shrunk towards that source's average (`discovery/search_plan.py`).
@@ -185,6 +197,9 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   Keep unknown cached features null, and never make review/undo/track-detail reads spend API calls.
 - The judge judges every eligible candidate. Add no shortlists or per-set caps: the owner rejected
   hidden limits on the queue.
+- Current recommendations withhold tracks missing exact-input fit or active trait assessments
+  (and intent answers when requested). Report readiness and withheld counts; never silently
+  substitute freshness-only rankings. Reads remain cache-only, including after invalidation.
 - Preferences act once, as visible score adjustments; keep them off the taste card.
 - A score is the sum of its contributions, and `tracks show` must show every one. Reasons come
   from facts, never from model-written text.
@@ -215,8 +230,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   the container builds them too. `make test`, `make lint` and `make format` include the frontend.
 - The web app shows factual listening context, with scoring internals kept in CLI/MCP. Preserve
   optimistic review reconciliation: an HTTP error can follow a successfully saved verdict.
-  People, Tuning, Activity, Crates and Looking back use separate modules and share the run
-  controller in `activity.js`. Ask creates a saved crate through that controller. Preserve crate
+  People, Tuning, Activity and saved history use separate modules and share the run
+  controller in `activity.js`. Successful digs return to the current recommendations. Preserve crate
   origin on review undo after navigation and preserve deep links through token enrolment.
   Preserve custom settings/traits unless explicitly changed; save settings one field at a time.
   Only the app shell, `/assets/` and `/health` are public; API and MCP requests require the bearer

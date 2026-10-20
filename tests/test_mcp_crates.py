@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 import uvicorn
-from conftest import add_set
+from conftest import add_set, cache_assessments
 from playwright.sync_api import Error, expect, sync_playwright
 
 from crate_digger.app.config import AppConfig
@@ -39,7 +39,6 @@ def crate_server(tmp_path, monkeypatch):
             {"database": {"path": str(tmp_path / "crate.db")}, "api": {"base_url": base}}
         )
     )
-    services.settings_set("judge_enabled", False)
     for section in (
         services.config.collections,
         services.config.sources,
@@ -48,6 +47,8 @@ def crate_server(tmp_path, monkeypatch):
         for plugin in section.values():
             plugin.enabled = False
     add_set(services.db, "https://fixture.test/set", ["Fixture DJ"], ["Artist - Mobile Find"])
+
+    cache_assessments(services)
 
     def no_judge(*args, **kwargs):
         pytest.fail("This transport test must never call a judge")
@@ -164,7 +165,7 @@ def test_mcp_crate_link_connects_existing_and_fresh_mobile_browsers(crate_server
                     ),
                 )
             page = enrolled.new_page()
-            page.goto(f"{base}/#token={TOKEN}")
+            page.goto(f"{base}/?view=queue#token={TOKEN}")
             expect(page.locator("#tracks")).to_contain_text("Mobile Find")
             page.goto(crate["url"])
             expect(page.locator("#heading")).to_have_text("Mobile crate")

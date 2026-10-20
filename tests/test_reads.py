@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from conftest import add_set, own, review, track_id, tracklist
+from conftest import add_set, cache_assessments, own, review, track_id, tracklist
 from fastapi.testclient import TestClient
 
 from crate_digger.app.config import AppConfig
@@ -32,6 +32,7 @@ def test_appearances_counting_and_queue_date(services: Services) -> None:
     assert (
         next(a for a in detail["appearances"] if a["url"].endswith("blocked"))["counted"] is False
     )
+    cache_assessments(services)
     assert services.queue_list()["items"][0]["facts"]["last_seen"] == "2026-10-15"
 
 

@@ -3,7 +3,7 @@
 from crate_digger.db import outcomes
 from crate_digger.db.judgements import MISSING
 from crate_digger.judging.questions import FIT
-from crate_digger.ranking.cards import evidence_card
+from crate_digger.ranking.cards import assessment_card
 
 
 def _inputs(ranker, track_ids):
@@ -19,7 +19,7 @@ def _inputs(ranker, track_ids):
                 )
     else:
         for t in track_ids:
-            evidence = evidence_card(ranker.corpus, t)
+            evidence = assessment_card(ranker.corpus, t)
             if evidence is not None:
                 yield t, ranker.judge.input_hash(FIT, f"{ranker.taste(t)}\n\n{evidence}")
 

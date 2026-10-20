@@ -132,6 +132,13 @@ def enable(db: Database) -> None:
         db.settings.set_taste(conn, "judge_enabled", True)
 
 
+def cache_assessments(services) -> None:
+    """Give listening fixtures valid exact-input answers without touching a real API."""
+    enable(services.db)
+    ranker = services.ranker(judge(services.db, FakeApi()))
+    ranker.judgements(list(ranker.corpus.candidates()))
+
+
 def legacy_track(conn, artist: str, title: str, **metadata) -> int:
     """Seed an old schema without calling repositories that require the latest migration."""
     from crate_digger.text.normalise import canonical_key

@@ -2,7 +2,7 @@ import json
 import sqlite3
 
 import pytest
-from conftest import add_set, legacy_track, own, track_id, tracklist
+from conftest import FakeApi, add_set, judge, legacy_track, own, track_id, tracklist
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -168,7 +168,7 @@ def test_owned_version_spellings_leave_queue_without_rewriting_crates(
         conn.execute("UPDATE tracks SET owned = 1 WHERE id = ?", (owned_id,))
     add_set(db, "v", ["DJ"], [f"{source_artist} - {different_title}"])
     different = track_id(db, f"{source_artist} - {different_title}")
-    ranker = Ranker(db)
+    ranker = Ranker(db, judge(db, FakeApi()))
     assert tid != owned_id
     assert ranker.corpus.owned(tid)
     assert [item["track_id"] for item in ranker.queue()["items"]] == [different]

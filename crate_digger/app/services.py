@@ -13,7 +13,7 @@ from time import monotonic
 from typing import Any
 from uuid import uuid4
 
-from crate_digger.app import crates, outcomes
+from crate_digger.app import crates, digs, outcomes
 from crate_digger.app.config import AppConfig
 from crate_digger.app.diagnostics import inspect as inspect_diagnostics
 from crate_digger.app.progress import Progress
@@ -21,7 +21,7 @@ from crate_digger.app.reads import LibraryReads, page
 from crate_digger.app.redaction import Redactor
 from crate_digger.collection.source import CollectionSource
 from crate_digger.collection.sync import sync as sync_collections
-from crate_digger.db import Database
+from crate_digger.db import Database, searches
 from crate_digger.db import outcomes as observations
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.repair import repair
@@ -43,7 +43,7 @@ from crate_digger.providers.provider import (
 )
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.evaluation import evaluate
-from crate_digger.ranking.scorer import LAST_QUEUE_KEY, Model, Ranker, priors
+from crate_digger.ranking.scorer import Model, Ranker, priors
 
 
 class Services:
@@ -196,6 +196,7 @@ class Services:
                     "status": model.status,
                     "trained_at": model.trained_at,
                     "popularity": model.popularity(),
+                    "validation": model.validation,
                 },
                 "judge": {
                     "enabled": judge,
@@ -220,7 +221,8 @@ class Services:
         if status["candidates"] and status["model"]["status"] == "neutral":
             steps.append(
                 "Review with `crate-digger queue list` and `crate-digger tracks review ID up`: "
-                "learned weights start after 3 thumbs-up and 3 thumbs-down or dismissals."
+                "learned weights need at least 3 likes and 3 dislikes, then must improve "
+                "held-out reviews. Skips do not count as dislikes."
             )
         return steps
 
@@ -239,11 +241,13 @@ class Services:
         progress: Progress | None = None,
         *,
         offline: bool = False,
+        offset: int = 0,
     ) -> dict:
         judge = self.judge(progress=progress, offline=offline)
         ranker = self.ranker(judge)
-        result = ranker.queue(limit, intent)
-        outcomes.assessments(ranker)
+        result = ranker.queue(limit, intent, offset=offset)
+        if not offline:
+            outcomes.assessments(ranker)
         return result
 
     def outcomes_history(
@@ -362,6 +366,16 @@ class Services:
     def tracks_reviewed(self, verdict: str | None = None, limit: int = 50, offset: int = 0) -> dict:
         return LibraryReads(self).reviewed(verdict, limit, offset)
 
+    def people_search(self, query: str, limit: int = 10) -> dict:
+        """Explicit read-only catalogue search, including people outside the collection."""
+        return digs.search(self, query, limit)
+
+    def people_history(
+        self, source: str | None = None, search: str = "", limit: int = 50, offset: int = 0
+    ) -> dict:
+        """Latest search per person and source, with exact sets and frozen recommendations."""
+        return digs.history(self, source, search, limit, offset)
+
     def people_list(
         self,
         role: str | None = None,
@@ -428,11 +442,7 @@ class Services:
             track = self.db.tracks.get(conn, track_id)
             if not track:
                 raise KeyError(f"No track {track_id}")
-            slot = (
-                self.db.crates.slot(conn, crate_id, track_id)
-                if crate_id is not None
-                else (self.db.settings.get(conn, LAST_QUEUE_KEY) or {}).get(str(track_id))
-            )
+            slot = self.db.crates.slot(conn, crate_id, track_id) if crate_id is not None else "top"
             # A deliberate new review resolves aliases, without rewriting historical events.
             members = TrackIdentity.load(conn).members(track_id)
             for member in members:
@@ -563,18 +573,24 @@ class Services:
             for source in fetched.get("sources", {}).values()
         )
         if partial:
-            result["crate_skipped"] = (
-                "No crate saved because some tracklist searches or feeds failed."
+            result["ranking_skipped"] = (
+                "Recommendations were not reassessed because some tracklist searches or feeds failed."
             )
         elif fetched["status"] == "done":
             result["model"] = self.model_train(progress=progress)
             queue = self.queue_list(progress=progress)
-            if queue["items"]:
-                result["crate"] = crates.save(self, "regular", None, {}, queue["items"])
-                result["enrichment"] = artwork.optional(
-                    self, [i["track_id"] for i in queue["items"]], progress
-                )
-                result["crate"] = crates.show(self, result["crate"]["id"])
+            result["queue"] = queue
+            search_ids = [
+                check["search_id"]
+                for details in fetched.get("sources", {}).values()
+                for check in details.get("searched", [])
+                if "search_id" in check
+            ]
+            with self.db.connect() as conn:
+                searches.recommendations(conn, search_ids, queue["items"], TrackIdentity.load(conn))
+            result["enrichment"] = artwork.optional(
+                self, [i["track_id"] for i in queue["items"]], progress, next_dig=True
+            )
         return result
 
     def collection_sync(
@@ -598,6 +614,8 @@ class Services:
         result = fetch(
             self.db, self.config.fetch, sources, artists, progress, dry_run, judge, prepare_only
         )
+        if dry_run or prepare_only:
+            digs.decorate_plan(self, result)
         if not dry_run:
             result["spend"] = judge.spend()
         return result
@@ -747,12 +765,10 @@ class Services:
     def _queues(
         self, providers: list[Provider], progress: Progress | None, *, offline: bool = False
     ) -> dict[int, list[int]]:
-        """Queue track ids by queue length, one queue per length the providers use.
-
-        A shorter queue is not the head of a longer one: exploration picks come last.
-        """
+        """Provider limits take prefixes of the same current ranking."""
         sizes = sorted({p.config.queue_tracks for p in providers})
         if not sizes:
             return {}
         ranker = self.ranker(self.judge(progress=progress, offline=offline))
-        return {size: [item["track_id"] for item in ranker.queue(size)["items"]] for size in sizes}
+        ids = [item["track_id"] for item in ranker.queue(max(sizes))["items"]]
+        return {size: ids[:size] for size in sizes}

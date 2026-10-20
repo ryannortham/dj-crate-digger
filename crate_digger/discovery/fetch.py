@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from crate_digger.app.progress import Progress
-from crate_digger.db import Database
+from crate_digger.db import Database, searches
 from crate_digger.discovery.search_plan import search_candidates
 from crate_digger.discovery.search_selection import plan as select_searches
 from crate_digger.discovery.source import FetchConfig, SourceBlocked, TracklistSource
@@ -198,9 +198,11 @@ def fetch_source(
             for check in result.checks:
                 person_id = db.people.get_or_create(conn, str(check["artist"]))
                 if person_id is not None:
+                    stamp = datetime.now(UTC).isoformat()
                     db.people.record_search_target_check(
-                        conn, person_id, source.name, str(check["outcome"])
+                        conn, person_id, source.name, str(check["outcome"]), stamp
                     )
+                    check["search_id"] = searches.record(conn, person_id, source.name, stamp, check)
             if blocked:
                 back_off(conn)
 

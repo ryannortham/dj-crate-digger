@@ -17,6 +17,8 @@ from crate_digger.providers.provider import (
     Candidate,
     LookupBudget,
     PersonArtwork,
+    PersonCandidate,
+    PersonSearch,
     PlaylistTarget,
     Provider,
     ProviderConfig,
@@ -71,10 +73,10 @@ def artwork_url(item: Any) -> str | None:
     return None
 
 
-class Tidal(Provider, PlaylistTarget, ArtworkProvider, PlaybackSource):
+class Tidal(Provider, PlaylistTarget, ArtworkProvider, PlaybackSource, PersonSearch):
     name = "tidal"
     label = "Tidal"
-    capabilities = ("links", "playlist", "login", "artwork", "playback")
+    capabilities = ("links", "playlist", "login", "artwork", "playback", "people")
     config_model = TidalConfig
     moved_keys = {"tidal": "providers.tidal, with playlist_max_tracks renamed to queue_tracks"}
     config: TidalConfig
@@ -170,6 +172,23 @@ class Tidal(Provider, PlaylistTarget, ArtworkProvider, PlaybackSource):
             )
             for found in seen.values()
         ]
+
+    def person_url(self, external_id: str) -> str | None:
+        return f"https://tidal.com/browse/artist/{external_id}" if external_id.isdigit() else None
+
+    def search_people(self, query: str, limit: int = 10) -> list[PersonCandidate]:
+        import tidalapi
+
+        results = self.session().search(query, models=[tidalapi.artist.Artist], limit=limit)
+        artists = results.get("artists", []) if isinstance(results, dict) else []
+        found = {}
+        for artist in artists:
+            external_id = str(getattr(artist, "id", ""))
+            url = self.person_url(external_id)
+            name = str(getattr(artist, "name", "") or "").strip()
+            if url and name:
+                found[external_id] = PersonCandidate(external_id, name, url, artwork_url(artist))
+        return list(found.values())[:limit]
 
     def person_artwork(self, name: str, budget: LookupBudget) -> PersonArtwork | None:
         import tidalapi

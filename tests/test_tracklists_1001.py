@@ -78,6 +78,21 @@ def test_normal_tracklist_html_is_not_blocked() -> None:
     assert not OneThousandOneTracklistsExtractor._looks_blocked(HTML, "DJ Example @ Warehouse")
 
 
+def test_turnstile_artist_is_not_a_challenge() -> None:
+    html = HTML.replace(
+        "Artist A & Artist B - Track Title (Original Mix)",
+        "Turnstile - Look Out For Me (KETTAMA Remix)",
+    )
+    assert not OneThousandOneTracklistsExtractor._looks_blocked(
+        html, "Turnstile @ Warehouse", "https://www.1001tracklists.com/tracklist/turnstile.html"
+    )
+
+
+def test_turnstile_widget_still_blocks_a_page_with_tracks() -> None:
+    html = HTML + '<div class="cf-turnstile" data-sitekey="example"></div>'
+    assert OneThousandOneTracklistsExtractor._looks_blocked(html, "DJ Example @ Warehouse")
+
+
 def test_search_or_tracklist_content_is_usable_after_manual_redirect() -> None:
     assert OneThousandOneTracklistsExtractor._looks_usable('<input id="sBoxInput">')
     assert OneThousandOneTracklistsExtractor._looks_usable('<div class="tlpItem"></div>')

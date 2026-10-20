@@ -433,7 +433,6 @@ class OneThousandOneTracklistsExtractor:
         url = url.lower()
         blocked_terms = (
             "captcha",
-            "turnstile",
             "error 403",
             "access denied",
             "checking your browser",

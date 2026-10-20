@@ -3,17 +3,22 @@ name: crate-digger
 description: Crate Digger music discovery over MCP. Use for track recommendations or saved crates, review history, producer, remixer or DJ preferences, traits, taste notes, followed feeds, known people, identity and data-quality repair, and sync, tracklist fetch or evaluation runs.
 ---
 
-Crate Digger is the system of record for the owner's actionable taste: reviews, preferences, traits, notes and learned weights. Keep conversational context in Honcho; write taste changes to Crate Digger. Tool names match the owner's CLI: tool `tracklists_fetch` is `crate-digger tracklists fetch`.
+Crate Digger is the system of record for the owner's actionable taste: reviews, preferences, traits, notes and learned weights. Keep conversational context in Honcho; write taste changes only when explicitly instructed. Development/debugging and criticism of recommendations do not authorise live data changes. Tool names match the owner's CLI: tool `tracklists_fetch` is `crate-digger tracklists fetch`.
 
 ## Recommending
 
-1. Call `queue_list` (default `limit` 10) for the live queue. For a request to keep and review, create a crate as below.
-2. Before recommending a track, call `tracks_show` and describe it with its facts: DJ sets, charts and playlists listing it, each source's `signals` (such as 1001tracklists plays), DJs, events, owned tracks played alongside. Every reason comes from those facts or the contribution breakdown. Items marked `exploration` are deliberate picks below the top band; say so.
+1. Call `queue_list` (default `limit` 10, `offset` 0) to page the universal current ranking. Every page uses the same relevance-and-freshness order. Reads use cached assessments; sync updates them.
+2. Before recommending a track, call `tracks_show` and describe it with its facts: DJ sets, charts and playlists listing it, each source's `signals` (such as 1001tracklists plays), DJs, events, owned tracks played alongside. Every reason comes from those facts or the contribution breakdown. Current recommendations have no exploration slots. Historical saved lists can retain that old slot metadata.
 3. Share the item's provider `links` (such as Tidal) when present.
+
+Check `assessment.status` and `assessment.withheld` in current-list responses. Tracks missing
+current fit or active trait answers are withheld. Explain `partial` or `blocked` readiness;
+an empty blocked list means assessments are needed, not that no music was found. Do not
+substitute unassessed library tracks or start paid assessment without an explicit dig request.
 
 ## Making crates and returning links
 
-Call `crates_create` for a requested recommendation list, then poll `runs_show` until terminal.
+Use the current list for recommendations. Only call the legacy `crates_create` tool when the owner explicitly asks to save a separate selection, then poll `runs_show` until terminal.
 Use its successful `result.url` as the owner's review link. Requests are stored with the crate,
 never as taste. Examples:
 
@@ -30,8 +35,7 @@ never as taste. Examples:
 Optional `name` labels the crate; `limit` sets its size. Filters may be combined. No match or an
 unavailable judge for an intent fails without saving a crate: report the run's reason, and only
 share a link returned by a successful result. `crates_list` and `crates_show` reopen saved lists
-in their original order with today's verdicts. Successful, non-empty syncs also save a regular
-crate. Ordinary queue reads save none.
+in their original order with today's verdicts. Successful syncs update the current list without creating a crate. Ordinary queue reads save none.
 
 Crate links contain no token. An unenrolled device asks the owner to open the private token link
 printed by `crate-digger serve` once; keep that token out of the shared crate URL.
@@ -44,6 +48,8 @@ printed by `crate-digger serve` once; keep that token out of the shared crate UR
   `verdict`, including `clear`. Results include the crate origin and current verdict, plus a
   then-versus-now summary for the matching tracks.
 - `people_list` searches names and filters by `role` (`producer`, `remixer` or `dj`) and `preference`. The DJ directory includes every collection credit, known selector and DJ preference, independently of the next search plan or cooldowns. `collection_tracks`, `owned_productions` and `owned_remixes` describe collection relationships; DJ `owned_tracks` counts owned recordings played in their sets. `search_waits` explains active automatic-search cooldowns. `people_show(person_id, role)` returns that role's tracklists and reviewed tracks.
+- `people_history(source=..., search=..., limit=..., offset=...)` reads each person's latest search, exact newly loaded sets and frozen recommendation membership, with today's reviews. Null sets or recommendations mean details were not recorded, not zero results. Reads never contact providers or judges. Counts deduplicate equivalent recordings.
+- `people_search(query=..., limit=...)` explicitly searches stored names and connected provider catalogues, including people outside the collection. It returns profile identities and photos without saving taste or collection data. Namesakes remain separate; choose the intended profile rather than treating a name match as verified identity. Provider errors retain stored matches.
 - These lists accept `limit` (1–200) and `offset` and return `items` and `total`. Continue paging when the owner asks for all results.
 
 ## Identity and data quality
@@ -81,7 +87,7 @@ playlists.
 
 ## Recording reviews
 
-Call `tracks_review` with `up`, `down` or `dismiss` as soon as the owner gives a verdict (`clear` undoes one). Include `crate_id` when reviewing a saved crate. Each call appends history, so reconcile an uncertain response with `tracks_history` before retrying. Map "love it" or "add it" to `up`, "not for me" or "avoid stuff like this" to `down`, and "skip" or "not now" to `dismiss`. A review retrains local weights from cached answers without paid calls; report the new popularity direction only if asked. Review examples stay stable until a successful `sync` or explicit `model_train` applies them. Those operations can require new assessments; do not invoke them after every review.
+Call `tracks_review` with `up`, `down` or `dismiss` only when the owner explicitly instructs you to save that review (`clear` undoes one). Criticism during app development or evaluation is not permission to edit live reviews. Include `crate_id` when reviewing a saved crate. Each call appends history, so reconcile an uncertain response with `tracks_history` before retrying. Map "love it" or "add it" to `up`, "not for me" or "avoid stuff like this" to `down`, and "skip" or "not now" to `dismiss`. A review retrains local weights from cached answers without paid calls; report the new popularity direction only if asked. Review examples stay stable until a successful `sync` or explicit `model_train` applies them. Those operations can require new assessments; do not invoke them after every review.
 
 ## Changing taste
 
@@ -121,7 +127,7 @@ exploration also fills places left by too few strong picks. Source-only people r
 exploration share. Describe exploratory picks as unproven, never as established taste matches.
 
 For a reviewed dig list, pass `sync(artists=[...], source=...)` in the agreed order. This updates
-the collection, searches exactly those names and saves a regular crate on success. Explicit
+the collection, searches exactly those names and updates the current list on success. Explicit
 lists skip automatic person reassessment, reselection and feeds; they attempt the whole list
 rather than stopping at the automatic productive-search limit. Source backoff/challenges still
 apply. Empty lists are rejected, never interpreted as automatic selection. Removing a person
@@ -141,7 +147,7 @@ If a run fails or `status` lists next steps, `integrations_list` shows each coll
 Queue, track, crate and reviewed reads expose stored link `artwork_url` and `embed_url`.
 Credits, `dj_people` and `curator_people` carry `person_id`, `name` and provider `artwork`.
 People reads include the same photos. Reads never call a provider. Sync and crate creation
-optionally enrich their exact saved tracks, then people; `links_match` also refreshes legacy
+optionally enrich current recommendations (or an explicitly saved selection), then people; `links_match` also refreshes legacy
 artwork. The shared request budget can defer items, and optional failures do not fail a saved
 crate. Report enrichment failures/deferred counts and login hints. Do not claim full playback
 from a catalogue login: the web embed has its own Tidal browser sign-in and supports previews.

@@ -2,7 +2,7 @@
 
 import time
 
-from conftest import add_set
+from conftest import add_set, cache_assessments
 from playwright.sync_api import expect
 from test_web_roundtrip import library_page as library_page
 
@@ -12,9 +12,10 @@ def test_visible_rows_and_reload_are_deduplicated(library_page):
     add_set(services.db, "test:more", ["DJ"], [f"Artist - Track {i}" for i in range(35)])
     services.settings_set("queue_size", 35)
     services.settings_set("exploration_share", 0)
+    cache_assessments(services)
     page.reload()
-    expect(page.locator(".track-row")).to_have_count(35)
-    page.wait_for_function("document.querySelectorAll('.track-row').length === 35")
+    expect(page.locator(".track-row")).to_have_count(37)
+    page.wait_for_function("document.querySelectorAll('.track-row').length === 37")
 
     # Wait for the real visibility receipt to finish through the HTTP adapter.
     def counts():
@@ -41,10 +42,10 @@ def test_visible_rows_and_reload_are_deduplicated(library_page):
             (counts(), presentations, page.evaluate("JSON.stringify(sessionStorage)"))
         )
 
-    first = wait_for_counts(lambda c: c.get("delivered", 0) >= 35 and c.get("displayed", 0) > 2)
+    first = wait_for_counts(lambda c: c.get("delivered", 0) >= 37 and c.get("displayed", 0) > 2)
     assert 0 < first["displayed"] < first["delivered"]
     page.reload()
-    expect(page.locator(".track-row")).to_have_count(35)
+    expect(page.locator(".track-row")).to_have_count(37)
     assert wait_for_counts(lambda c: c == first) == first
     page.locator(".track-row").last.scroll_into_view_if_needed()
     wait_for_counts(lambda c: c["displayed"] > first["displayed"])

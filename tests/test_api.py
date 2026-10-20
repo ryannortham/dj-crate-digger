@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import add_set
+from conftest import add_set, cache_assessments
 from fastapi.testclient import TestClient
 
 from crate_digger.app.config import AppConfig, SecretRef
@@ -55,6 +55,7 @@ def test_missing_token_is_generated_once_and_kept_private(tmp_path: Path) -> Non
 def client(tmp_path: Path):
     services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
     add_set(services.db, "https://example.test/1", ["DJ One"], ["Artist - Track"])
+    cache_assessments(services)
     with TestClient(create_app(services, token="secret")) as test_client:
         yield test_client
 
@@ -181,6 +182,8 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "crates_list",
         "crates_show",
         "people_list",
+        "people_search",
+        "people_history",
         "people_show",
         "tracklists_list",
         "prefs_list",
@@ -310,3 +313,49 @@ def test_web_queue_uses_cache_only(client, monkeypatch):
     monkeypatch.setattr(Services, "queue_list", queue)
     assert client.get("/api/queue", headers=AUTH).status_code == 200
     assert seen == [True]
+
+
+def test_current_ranking_pages_cover_all_candidates_without_read_writes(tmp_path):
+    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    add_set(
+        services.db, "https://test/all", ["Selector"], [f"Producer {i} - Track" for i in range(121)]
+    )
+    services.settings_set("queue_size", 1)
+    services.settings_set("exploration_share", 0.5)
+    cache_assessments(services)
+    with services.db.read() as conn:
+        before = list(conn.iterdump())
+    with TestClient(create_app(services, token="secret")) as client:
+        pages = [
+            client.get(f"/api/queue?limit=50&offset={offset}", headers=AUTH).json()
+            for offset in (0, 50, 100)
+        ]
+        items = [item for page in pages for item in page["items"]]
+        assert [len(page["items"]) for page in pages] == [50, 50, 21]
+        assert all(page["total"] == 121 and page["exploration"] == 0 for page in pages)
+        assert len({item["track_id"] for item in items}) == 121
+        assert [item["rank"] for item in items] == list(range(1, 122))
+        assert items == services.queue_list(offline=True)["items"]
+        for query in ("limit=0", "limit=201", "offset=-1"):
+            assert client.get(f"/api/queue?{query}", headers=AUTH).status_code == 422
+        with services.db.read() as conn:
+            assert list(conn.iterdump()) == before
+        first_id = items[0]["track_id"]
+        assert (
+            client.post(
+                f"/api/tracks/{first_id}/review", headers=AUTH, json={"verdict": "down"}
+            ).status_code
+            == 200
+        )
+        updated = client.get("/api/queue", headers=AUTH).json()
+        assert updated["total"] == 120
+        assert first_id not in {item["track_id"] for item in updated["items"]}
+        assert (
+            client.post(
+                f"/api/tracks/{first_id}/review", headers=AUTH, json={"verdict": "clear"}
+            ).status_code
+            == 200
+        )
+        restored = client.get("/api/queue", headers=AUTH).json()
+        assert restored["total"] == 121
+        assert [i["track_id"] for i in restored["items"]] == [i["track_id"] for i in items[:50]]

@@ -94,18 +94,14 @@ def test_listening_workspace_keeps_reviews_visible_and_crates_reachable(browser_
         page.locator(".track-select").click()
     else:
         expect(page.locator(".player")).to_be_visible()
-        expect(page.locator("#ask-help")).to_be_hidden()
-        page.locator("#ask").focus()
-        expect(page.locator("#ask-help")).to_be_visible()
-        page.locator("#heading").click()
-        expect(page.locator("#ask-help")).to_be_hidden()
+        expect(page.locator("#ask-form")).to_have_count(0)
     actions = page.locator("#detail-actions .review-actions")
     expect(actions).to_be_visible()
     assert actions.bounding_box()["y"] + actions.bounding_box()["height"] <= 900
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.locator(".track-row").bounding_box()["height"] <= 60
     if width > 850:
-        page.get_by_role("button", name="Digs", exact=True).click()
+        page.get_by_role("button", name="Saved history", exact=True).click()
         page.get_by_role("button", name="Sunset selection", exact=True).click()
         expect(page.locator("#heading")).to_have_text("Sunset selection")
         expect(page.locator(".sidebar [data-view=crates]")).to_have_attribute(
@@ -121,7 +117,9 @@ def test_sidebar_stays_stable_and_activity_preserves_selection(browser_page, wid
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     calls = open_app(page)
-    expect(page.locator(".sidebar nav button")).to_have_text(["Listen", "Digs", "People"])
+    expect(page.locator(".sidebar nav button")).to_have_text(
+        ["New dig", "Recommendations", "Saved history", "People"]
+    )
     sidebar = page.locator(".sidebar").bounding_box()
     page.locator(".track-select").evaluate("node => window.savedRow = node")
     page.get_by_role("button", name="Dig activity", exact=True).click()
@@ -248,7 +246,7 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
         expect(toggle).to_be_visible()
         assert page.locator(selector).bounding_box()["width"] == 56
         if name == "nav":
-            expect(page.get_by_role("button", name="Listen", exact=True)).to_be_visible()
+            expect(page.get_by_role("button", name="Recommendations", exact=True)).to_be_visible()
             expect(page.locator(".sidebar .nav-label").first).to_be_hidden()
         else:
             expect(page.locator("#detail")).to_be_hidden()
@@ -273,30 +271,29 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
     expect(page.locator("#inspector")).to_be_visible()
 
 
-def test_review_status_has_consistent_clear_control(browser_page):  # noqa: F811
+def test_review_icons_toggle_without_text_badges(browser_page):  # noqa: F811
     page = browser_page
     open_app(page)
-    clear = page.locator("#detail-actions").get_by_role("button", name="Clear review")
-    expect(clear).to_be_disabled()
-    page.locator("#detail-actions").get_by_role("button", name="Skip Discovery").click()
-    expect(clear).to_be_enabled()
-    expect(page.locator(".review-status .verdict")).to_have_text("Skipped")
-    expect(
-        page.locator("#detail-actions").get_by_role("button", name="Skip Discovery")
-    ).to_have_attribute("aria-pressed", "true")
-    clear.click()
-    expect(clear).to_be_disabled()
-    expect(page.locator(".review-status .verdict")).to_have_text("Not reviewed")
+    skip = page.locator("#detail-actions").get_by_role("button", name="Skip Discovery")
+    expect(skip).to_have_attribute("aria-pressed", "false")
+    skip.click()
+    expect(page.locator(".track-row")).to_have_count(0)
+    expect(page.locator("#undo")).to_be_visible()
+    page.locator("#undo").click()
+    expect(page.locator(".track-row")).to_have_count(1)
+    expect(skip).to_have_attribute("aria-pressed", "false")
+    expect(page.locator(".track-row > .verdict, .review-status")).to_have_count(0)
+    assert page.locator(".review-actions").all_text_contents() == ["", ""]
 
 
 def test_collapsed_library_navigation_and_player_reopen(browser_page):  # noqa: F811
     page = browser_page
     open_app(page)
     page.locator("#toggle-nav").click()
-    page.get_by_role("button", name="Digs", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Digs")
-    page.get_by_role("button", name="Listen", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Listen")
+    page.get_by_role("button", name="Saved history", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("Saved history")
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("Recommendations")
     page.locator("#toggle-detail").click()
     page.reload()
     expect(page.locator("#toggle-detail")).to_have_attribute("aria-expanded", "false")

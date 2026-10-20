@@ -135,7 +135,7 @@ class OpenAIDecisions(JudgeBackend):
             return []
         return [
             f"Set {self.config.api_key.sources()} so fit can rank tracks; "
-            "without it the queue only reflects freshness and preferences."
+            "tracks without current taste assessments are withheld from recommendations."
         ]
 
     def cache_material(self, question: Question | ChoiceQuestion, text: str) -> str:

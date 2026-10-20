@@ -248,11 +248,11 @@ def sync(
     **Reads** every enabled collection, then every enabled tracklist source. After a successful
     fetch, applies current review examples and asks the judge for uncached assessments.
 
-    **Writes** owned tracks, new tracklists with every track, and a run record. A successful,
-    non-empty sync also saves a regular crate. Refreshes taste examples and learned weights.
+    **Writes** owned tracks, new tracklists with every track, and a run record. A successful
+    sync updates the current ranked list. Refreshes taste examples and learned weights.
 
     **Prints** collection counts and each search target and feed with the tracklists stored; progress lines
-    go to stderr. Includes the saved crate link when present. Exit code 2 when a source blocks
+    go to stderr. Includes the current recommendation count. Exit code 2 when a source blocks
     the search.
 
     **Next** `queue list`.
@@ -520,6 +520,36 @@ def people_list(
     )
 
 
+@groups["people"].command("search")
+def people_search(query: str, limit: LimitOption = 10, as_json: JsonOption = False) -> None:
+    """Find a person in the library and connected catalogues.
+
+    **Reads** stored people and provider search results. **Writes** nothing.
+    **Prints** matching names, photos and profile links, including catalogue failures.
+    """
+    show(attempt(lambda: services().people_search(query, limit)), as_json, display.people_search)
+
+
+@groups["people"].command("history")
+def people_history(
+    source: Annotated[str | None, typer.Option()] = None,
+    search: Annotated[str, typer.Option()] = "",
+    limit: LimitOption = 50,
+    offset: Annotated[int, typer.Option()] = 0,
+    as_json: JsonOption = False,
+) -> None:
+    """Latest search for each person, with sets and recommended tracks.
+
+    **Reads** stored search receipts, current reviews and artwork. **Writes** nothing.
+    **Prints** search dates, exact sets and recommendations when recorded; no network calls.
+    """
+    show(
+        attempt(lambda: services().people_history(source, search, limit, offset)),
+        as_json,
+        display.people_history,
+    )
+
+
 @groups["people"].command("show")
 def people_show(
     person_id: int,
@@ -600,22 +630,26 @@ def feeds_unfollow(source: str, feed: str, as_json: JsonOption = False) -> None:
 @groups["queue"].command("list")
 def queue_list(
     limit: Annotated[
-        int | None, typer.Option("--limit", help="Queue length (default: queue_size).")
+        int | None,
+        typer.Option("--limit", help="Maximum rows to print (default: the full ranked list)."),
     ] = None,
+    offset: Annotated[int, typer.Option(help="Rows to skip in the current ranking.")] = 0,
     as_json: JsonOption = False,
 ) -> None:
-    """The ranked review queue: the top band plus exploration picks.
+    """The current list ranked by relevance and freshness.
 
-    **Reads** tracklists, the collection, reviews and preferences, and asks the judge for fit when it
-    is on (cached after the first time). Use `crates create --intent` for a saved request.
+    **Reads** tracklists, the collection, reviews, preferences and cached assessments.
+    Run `sync` to discover and assess new tracks.
 
-    **Writes** cached judgements, observed fit successes, queue slots and a delivery receipt.
+    **Writes** a delivery receipt; never calls the judge API.
 
-    **Prints** rank, track id, score and track; exploration picks are marked.
+    **Prints** rank, track id, score and track in the current global order.
 
     **Next** `tracks show ID` for the reasons, `tracks review ID up|down|dismiss`.
     """
-    result = attempt(lambda: services().queue_list(limit, progress=printer()))
+    result = attempt(
+        lambda: services().queue_list(limit, progress=printer(), offline=True, offset=offset)
+    )
     show(result, as_json, display.queue_list)
     attempt(lambda: services().delivered(result, "cli"))
 

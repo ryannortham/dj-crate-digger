@@ -1,0 +1,175 @@
+"""Read-only dig presentation and explicit catalogue searches."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import timedelta
+from typing import TYPE_CHECKING
+
+from crate_digger.app.reads import page
+from crate_digger.db.searches import legacy_details
+from crate_digger.discovery.search_plan import cooldown_hours
+from crate_digger.providers.provider import PersonSearch, Provider
+from crate_digger.ranking.corpus import Corpus
+from crate_digger.text.normalise import clean_token
+from crate_digger.text.timeutil import parse
+
+if TYPE_CHECKING:
+    from crate_digger.app.services import Services
+
+
+def _corpus(services: Services, conn: sqlite3.Connection, providers: dict[str, Provider]) -> Corpus:
+    return Corpus(
+        conn,
+        services.db.settings.taste(conn),
+        providers={name: provider.label for name, provider in providers.items()},
+    )
+
+
+def person(corpus: Corpus, providers: dict[str, Provider], person_id: int) -> dict:
+    result = corpus.person(person_id)
+    for image in result["artwork"]:
+        provider = providers.get(image["provider"])
+        if isinstance(provider, PersonSearch):
+            image["profile_url"] = provider.person_url(image["external_id"])
+    return result
+
+
+def decorate_plan(services: Services, result: dict) -> dict:
+    providers = {p.name: p for p in services.providers()}
+    with services.db.read() as conn:
+        corpus = _corpus(services, conn, providers)
+        for source in result["sources"].values():
+            for row in source.get("plan", []) + source.get("waiting", []):
+                pid = row.get("person_id")
+                if pid in corpus.people:
+                    row.update(person(corpus, providers, pid))
+    return result
+
+
+def search(services: Services, query: str, limit: int) -> dict:
+    query = query.strip()
+    query_key = clean_token(query)
+    if not query_key or len(query) > 200:
+        raise ValueError("Enter a name between 1 and 200 characters")
+    page([], limit, 0)
+    providers = {p.name: p for p in services.providers()}
+    with services.db.read() as conn:
+        corpus = _corpus(services, conn, providers)
+        rows = [
+            person(corpus, providers, pid)
+            for pid, name in corpus.people.items()
+            if query_key in clean_token(name)
+        ]
+    rows.sort(key=lambda p: (clean_token(p["name"]) != query_key, p["name"].casefold()))
+    rows = rows[:limit]
+    local_names = {clean_token(row["name"]) for row in rows}
+    identities = {}
+    for row in rows:
+        for image in row.get("artwork", []):
+            identities.setdefault((image["provider"], image["external_id"]), row)
+    errors = []
+    for provider in providers.values():
+        if not isinstance(provider, PersonSearch):
+            continue
+        try:
+            # Leave room to discard related artists before applying the display limit.
+            candidates = provider.search_people(query, 20)
+        except Exception:
+            errors.append(
+                {"provider": provider.name, "message": f"{provider.label} search is unavailable."}
+            )
+            continue
+        for candidate in candidates:
+            # Catalogue search can include related artists, not just name matches.
+            candidate_key = clean_token(candidate.name)
+            if query_key not in candidate_key:
+                continue
+            # Only merge a verified identity, never an arbitrary same-name artist.
+            identity = (provider.name, candidate.external_id)
+            existing = identities.get(identity)
+            if existing:
+                existing["profile_url"] = candidate.profile_url
+                continue
+            if candidate_key in local_names:
+                continue
+            rows.append(
+                {
+                    "name": candidate.name,
+                    "provider": provider.name,
+                    "provider_label": provider.label,
+                    "external_id": candidate.external_id,
+                    "profile_url": candidate.profile_url,
+                    "artwork": [
+                        {
+                            "provider": provider.name,
+                            "external_id": candidate.external_id,
+                            "url": candidate.artwork_url,
+                            "profile_url": candidate.profile_url,
+                        }
+                    ],
+                }
+            )
+            identities[identity] = rows[-1]
+    rows.sort(key=lambda p: (clean_token(p["name"]) != query_key, p.get("person_id") is None))
+    return {"items": rows[:limit], "errors": errors}
+
+
+def history(services: Services, source: str | None, search: str, limit: int, offset: int) -> dict:
+    page([], limit, offset)
+    sources = {s.name for s in services.tracklist_sources(source)}
+    providers = {p.name: p for p in services.providers()}
+    with services.db.read() as conn:
+        corpus = _corpus(services, conn, providers)
+        checks = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT c.*, h.id AS search_id, h.sets, h.recommendations FROM search_target_checks c "
+                "LEFT JOIN person_searches h ON h.id = (SELECT id FROM person_searches "
+                "WHERE person_id = c.person_id AND source = c.source AND checked_at = c.checked_at "
+                "ORDER BY id DESC LIMIT 1) ORDER BY c.checked_at DESC, c.person_id"
+            )
+            if r["source"] in sources
+            and search.casefold() in corpus.people[r["person_id"]].casefold()
+        ]
+        result = page(checks, limit, offset)
+        legacy = legacy_details(conn, result["items"], corpus.people, corpus.identity)
+        items = []
+        for row in result["items"]:
+            sets = json.loads(row["sets"]) if row["sets"] is not None else None
+            ids = json.loads(row["recommendations"]) if row["recommendations"] is not None else None
+            recovered = legacy.get((row["person_id"], row["source"]), {})
+            if row["search_id"] is None:
+                sets, ids = recovered.get("sets"), recovered.get("recommendations")
+            checked = parse(row["checked_at"])
+            due = checked + timedelta(hours=cooldown_hours(services.config.fetch, row["outcome"]))
+            items.append(
+                person(corpus, providers, row["person_id"])
+                | {
+                    "source": row["source"],
+                    "checked_at": row["checked_at"],
+                    "waiting_until": due.isoformat(),
+                    "outcome": row["outcome"],
+                    "sets": sets,
+                    "set_count": len(sets) if sets is not None else recovered.get("set_count"),
+                    "recommendations": _history_tracks(corpus, ids),
+                }
+            )
+        return result | {"items": items}
+
+
+def _history_tracks(corpus: Corpus, ids: list[int] | None) -> list[dict] | None:
+    if ids is None:
+        return None
+    unique = dict.fromkeys(corpus.identity.representative[t] for t in ids)
+    return [
+        {
+            "track_id": track_id,
+            "title": corpus.tracks[track_id]["title"],
+            "artist": corpus.tracks[track_id]["artist"],
+            "verdict": corpus.reviews.get(track_id),
+            "links": corpus.links(track_id),
+        }
+        for track_id in unique
+    ]

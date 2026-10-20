@@ -10,7 +10,7 @@ from crate_digger.app.reads import page
 from crate_digger.judging.judge import Judge
 from crate_digger.judging.questions import intent_question
 from crate_digger.providers import artwork
-from crate_digger.ranking.cards import evidence_card
+from crate_digger.ranking.cards import assessment_card
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.text.timeutil import now
 
@@ -76,6 +76,9 @@ def create(
         v.strip() if v else None for v in (intent, selector, event, genre)
     ]
     if not any((intent, selector, event, genre)):
+        if limit is None:
+            with services.db.read() as conn:
+                limit = services.db.settings.taste(conn).queue_size
         queue = services.queue_list(limit, progress=progress)
         if (queue.get("spend") or {}).get("errors"):
             raise ValueError("Assessment failed; cached successes retained, no crate saved")
@@ -131,7 +134,7 @@ def create(
             progress=progress,
         )
         question = intent_question(intent)
-        requests = [(t, evidence_card(corpus, t), [question]) for t in candidates]
+        requests = [(t, assessment_card(corpus, t), [question]) for t in candidates]
         answers = intent_judge.ask_many(requests)
         intent_spend = intent_judge.spend()
         if any(answer.get("intent") is None for answer in answers) or intent_judge.errors:

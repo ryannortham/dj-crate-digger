@@ -102,3 +102,21 @@ class ArtworkProvider:
     ) -> PersonArtwork | None:
         """Optionally corroborate a person against already-matched catalogue tracks."""
         return self.person_artwork(name, budget)
+
+
+@dataclass(frozen=True)
+class PersonCandidate:
+    external_id: str
+    name: str
+    profile_url: str
+    artwork_url: str | None = None
+
+
+class PersonSearch:
+    """Optional explicit catalogue person search; never writes local taste or collections."""
+
+    def search_people(self, query: str, limit: int = 10) -> list[PersonCandidate]:
+        raise NotImplementedError
+
+    def person_url(self, external_id: str) -> str | None:
+        raise NotImplementedError

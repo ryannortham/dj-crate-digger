@@ -4,7 +4,7 @@ import json
 import sqlite3
 
 import pytest
-from conftest import FakeApi, add_set, enable, judge, track_id
+from conftest import FakeApi, add_set, cache_assessments, enable, judge, track_id
 from fastapi.testclient import TestClient
 from test_collection import services, shelf_track
 from test_collection import shelf as shelf
@@ -129,6 +129,7 @@ def test_duplicate_copies_and_logical_aliases_count_once(app, monkeypatch):
 
 
 def test_display_requires_delivery_and_retries_do_not_double_count(app):
+    cache_assessments(app)
     t = track_id(app.db, "Artist - New Find")
     result = {"items": [{"track_id": t, "exploration": True}]}
     with TestClient(create_app(app, token="fixture")) as client:

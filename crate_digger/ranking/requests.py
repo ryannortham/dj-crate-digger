@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from crate_digger.judging.questions import ACTIVITY_FIT
-from crate_digger.ranking.cards import evidence_card
+from crate_digger.ranking.cards import assessment_card
 
 TRACKS_PER_REQUEST = 200
 
@@ -21,7 +21,7 @@ def fit_requests(ranker, track_ids):
             shared.append(t)
     groups = [shared[i : i + TRACKS_PER_REQUEST] for i in range(0, len(shared), TRACKS_PER_REQUEST)]
     for group in groups + separate:
-        cards = {t: evidence_card(ranker.corpus, t, complete=True) for t in group}
+        cards = {t: assessment_card(ranker.corpus, t, complete=True) for t in group}
         targets = [t for t in group if cards[t] is not None]
         if not targets:
             continue

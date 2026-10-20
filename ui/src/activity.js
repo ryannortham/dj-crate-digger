@@ -41,7 +41,7 @@ export function runOutcome(run) {
   const label = run.params?.prepare_only ? "Suggestions" : runLabel(run.kind);
   if (run.status === "running") return `${label} is running…`;
   if (run.status === "done")
-    return `${label} complete.${run.result?.crate_skipped ? ` ${run.result.crate_skipped}` : ""}`;
+    return `${label} complete.${(run.result?.ranking_skipped || run.result?.crate_skipped) ? ` ${run.result.ranking_skipped || run.result.crate_skipped}` : ""}`;
   if (run.status === "blocked")
     return `${label} needs attention. A source may need a browser challenge completed with the CLI’s --headed option. Check Connections in Settings.`;
   const reason = readableMessage(run.error).trim();
@@ -52,6 +52,7 @@ export function runSummary(run) {
   const parts = [];
   const crate = result.crate || (run.kind === "crates-create" && result);
   if (crate?.id) parts.push(`${crate.track_count ?? crate.items?.length ?? 0} tracks saved in ${crate.name || "your crate"}.`);
+  if (result.queue) parts.push(`${result.queue.total ?? result.queue.items?.length ?? 0} current recommendations updated.`);
   const enrichment = result.enrichment;
   if (enrichment?.failed) parts.push(`${enrichment.failed} artwork ${enrichment.failed === 1 ? "lookup" : "lookups"} failed. Open Dig activity for next steps.`);
   if (enrichment?.deferred) parts.push(`${enrichment.deferred} artwork ${enrichment.deferred === 1 ? "lookup" : "lookups"} deferred until a later run.`);
@@ -131,7 +132,7 @@ export function createActivity({
       const summary = runSummary(run);
       if (summary) progressRoot.append(el("p", summary, "run-summary"));
       // Success gets out of the way. Problems remain until acknowledged.
-      if (run.status === "done" && !run.result?.crate_skipped &&
+      if (run.status === "done" && !run.result?.crate_skipped && !run.result?.ranking_skipped &&
           !run.result?.enrichment?.failed && !run.result?.enrichment?.deferred) {
         const expire = () => {
           if (progressRoot.contains?.(globalThis.document?.activeElement) ||

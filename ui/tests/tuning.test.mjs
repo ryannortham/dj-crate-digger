@@ -17,10 +17,7 @@ test("each setting preset round-trips exactly; other stored values stay custom",
       assert.equal(Number(settingPreset(field, value)), value);
     assert.equal(settingPreset(field, 0.17391), "custom");
   }
-  assert.equal(
-    settingFields.find((field) => field.key === "queue_size").label,
-    "Tracks per queue",
-  );
+  assert.ok(!settingFields.some(field => ["queue_size", "exploration_share"].includes(field.key)));
 });
 
 test("all trait choices round-trip both strength and cut-offs", () => {
@@ -129,7 +126,6 @@ test("unmount prevents late settings responses from touching the next view", asy
 
 test("custom fractional settings accept full stored precision and presets disable hidden inputs", () => {
   for (const key of [
-    "exploration_share",
     "freshness_weight",
     "search_target_exploration_share",
   ]) {

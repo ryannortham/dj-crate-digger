@@ -97,7 +97,13 @@ class Tracklists1001(TracklistSource):
             OneThousandOneTracklistsExtractor,
         )
 
+        checked_sets: dict[str, list[dict]] = {}
+
         def labelled(event: str, payload: dict[str, Any]) -> None:
+            if event == "set_loaded":
+                checked_sets.setdefault(str(payload["artist"]), []).append(
+                    {"url": self.canonical_url(str(payload["url"])), "title": str(payload["title"])}
+                )
             if progress:
                 progress(event, {"label": self.label} | payload)
 
@@ -107,7 +113,10 @@ class Tracklists1001(TracklistSource):
         result = extractor.search(labelled)
         return SearchResult(
             tracklists=self._tracklists(result.discoveries),
-            checks=result.stats.artist_checks,
+            checks=[
+                check | {"sets": checked_sets.get(str(check["artist"]), [])}
+                for check in result.stats.artist_checks
+            ],
             blocked=result.stats.blocked,
             reason=result.stats.abort_reason,
         )

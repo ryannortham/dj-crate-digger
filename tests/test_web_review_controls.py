@@ -63,7 +63,16 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
         assert url.netloc == "crate.test", f"Unexpected network request: {request.request.url}"
         path = url.path
         if path == "/api/queue":
-            request.fulfill(json={"items": items, "notes": []})
+            request.fulfill(
+                json={"items": [i for i in items if not verdicts.get(i["track_id"])], "notes": []}
+            )
+        elif path == "/api/tracks/reviewed":
+            reviewed = [
+                {**i, "verdict": verdicts[i["track_id"]]}
+                for i in items
+                if verdicts.get(i["track_id"])
+            ]
+            request.fulfill(json={"items": reviewed, "total": len(reviewed)})
         elif path == "/api/crates":
             request.fulfill(json={"items": [], "total": 0})
         elif path == "/api/status":
@@ -111,7 +120,7 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
     context.route("**/*", route)
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.goto("http://crate.test/#token=fixture-only")
+    page.goto("http://crate.test/?view=queue#token=fixture-only")
     expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     return page, verdicts, reviews, provider_requests, errors
 
@@ -124,12 +133,18 @@ def test_ten_tracks_reviewed_with_keyboard_and_last_review_undone(review_browser
         page.keyboard.press(key)
         expect(page.locator("#detail-heading h2")).to_have_text(f"Track {track_id + 1}")
         expect(page.locator("#undo")).to_be_visible()
-        expect(page.locator(".track-row > .verdict")).to_have_count(track_id)
+        expect(page.locator("#undo")).to_be_enabled()
+        expect(
+            page.locator(".track-row .review-actions button[aria-pressed='true']")
+        ).to_have_count(0)
+        expect(page.locator(".track-row")).to_have_count(12 - track_id)
+        expect(page.locator("#toast")).to_be_hidden()
         assert verdicts[track_id] == verdict
     assert len(reviews) == 10
     page.keyboard.press("u")
-    expect(page.locator("#toast span")).to_have_text("Review cleared")
-    expect(page.locator(".track-row > .verdict")).to_have_count(9)
+    expect(page.locator("#undo")).to_be_hidden()
+    expect(page.locator(".track-row .review-actions button[aria-pressed='true']")).to_have_count(0)
+    expect(page.locator(".track-row")).to_have_count(3)
     assert verdicts[10] is None
     assert reviews[-1] == (10, "clear")
     assert provider_requests == []
@@ -171,7 +186,7 @@ def test_phone_swipes_review_and_scroll_does_not(review_browser, theme):
     expect(page.locator("#undo")).to_be_visible()
     assert verdicts[2] == "dismiss"
     page.locator("#undo").click()
-    expect(page.locator("#toast span")).to_have_text("Review cleared")
+    expect(page.locator("#undo")).to_be_hidden()
     assert verdicts[2] is None
     page.locator("#close-detail").click()
     expect(page.locator("#inspector")).to_be_hidden()
@@ -216,7 +231,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(review_bro
     # Undo stays inside the modal focus boundary after optimistic auto-advance.
     page.locator("#undo").focus()
     page.keyboard.press("Enter")
-    expect(page.locator("#toast span")).to_have_text("Review cleared")
+    expect(page.locator("#undo")).to_be_hidden()
     page.keyboard.press("Tab")
     assert page.evaluate("document.querySelector('#inspector').contains(document.activeElement)")
     page.keyboard.press("Escape")
@@ -268,5 +283,49 @@ def test_failed_reconnection_keeps_phone_inspector_usable(review_browser):
     page.keyboard.press("Tab")
     assert page.evaluate("document.querySelector('#inspector').contains(document.activeElement)")
     page.keyboard.press("Escape")
-    expect(page.locator('[data-track-id="1"]')).to_be_focused()
+    expect(page.locator('[data-track-id="2"]')).to_be_focused()
+    assert errors == []
+
+
+@pytest.mark.parametrize("width", [1200, 1440, 1800])
+def test_review_controls_leave_date_visible_and_use_same_order(review_browser, width):
+    page, _, _, _, errors = open_review_page(review_browser)
+    page.set_viewport_size({"width": width, "height": 1000})
+    row = page.locator(".track-row").first
+    date = row.locator(".last-seen")
+    expect(date).to_be_visible()
+    before = date.bounding_box()
+    row.hover()
+    assert date.bounding_box() == before
+    buttons = row.locator(".review-actions")
+    assert before["x"] + before["width"] <= buttons.bounding_box()["x"]
+    assert date.evaluate("node => node.scrollWidth <= node.clientWidth")
+    for group in [buttons, page.locator("#detail-actions .review-actions")]:
+        assert group.locator("button").evaluate_all("nodes => nodes.map(node => node.title)") == [
+            "Dislike",
+            "Skip",
+            "Like",
+        ]
+    assert errors == []
+
+
+def test_changing_and_clearing_review_keeps_selected_track(review_browser):
+    page, verdicts, reviews, _, errors = open_review_page(review_browser)
+    page.keyboard.press("l")
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
+    expect(page.locator('[data-track-id="1"]')).to_have_count(0)
+    page.get_by_role("button", name="Reviewed", exact=True).click()
+    page.locator('[data-track-id="1"]').click()
+    controls = page.locator("#detail-actions")
+    expect(controls.get_by_role("button", name="Like Track 1", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    controls.get_by_role("button", name="Dislike Track 1", exact=True).click()
+    expect(controls.get_by_role("button", name="Dislike Track 1", exact=True)).to_be_enabled()
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
+    assert verdicts[1] == "down"
+    controls.get_by_role("button", name="Dislike Track 1", exact=True).click()
+    expect(controls.locator("button[aria-pressed=true]")).to_have_count(0)
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
+    assert reviews == [(1, "up"), (1, "down"), (1, "clear")]
     assert errors == []

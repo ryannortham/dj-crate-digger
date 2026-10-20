@@ -1,29 +1,16 @@
 export const settingFields = [
   {
-    key: "queue_size",
-    label: "Tracks per queue",
-    help: "How many tracks to review at once.",
+    key: "popularity_max_contribution",
+    label: "How much popularity can matter",
+    help: "Limit how much global play counts can help or hurt a recommendation as you review tracks.",
     values: [
-      [10, "A quick listen · 10"],
-      [30, "A regular session · 30"],
-      [50, "A longer session · 50"],
-    ],
-    min: 1,
-    max: 500,
-    step: 1,
-  },
-  {
-    key: "exploration_share",
-    label: "Wildcards",
-    help: "Leave room for tracks outside your usual favourites.",
-    values: [
-      [0, "None"],
-      [0.1, "A few · 10%"],
-      [0.25, "More surprises · 25%"],
-      [0.5, "Half the queue · 50%"],
+      [0, "Ignore popularity"],
+      [0.25, "Very little"],
+      [0.5, "A little"],
+      [1, "More"],
     ],
     min: 0,
-    max: 0.5,
+    max: 10,
     step: "any",
   },
   {
@@ -403,7 +390,7 @@ export function createTuning({ api, el, button, notify }) {
       el(
         "p",
         available
-          ? "Notes and traits help assess each track against your taste. Changing notes or questions can require paid calls when recommendations next load."
+          ? "Notes and traits help assess each track against your taste. Changing notes or questions can require paid calls when you next update recommendations."
           : "Notes and traits have no effect until music assessment is available and enabled. You can still save them for later.",
         "muted",
       ),

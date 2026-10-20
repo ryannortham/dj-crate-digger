@@ -119,3 +119,20 @@ test("unavailable recommendations surface even with no notes", () => {
     /could not be refreshed/,
   );
 });
+
+test("missing assessments explain why recommendations are withheld", () => {
+  const blocked = queueNotice([], false, null, {
+    ready: 0, withheld: 120, judge_enabled: true,
+  });
+  assert.match(blocked, /Recommendations are not ready/);
+  assert.match(blocked, /120 tracks are waiting/);
+  assert.match(blocked, /hidden/);
+  const partial = queueNotice([], false, null, {
+    ready: 100, withheld: 1, judge_enabled: true,
+  });
+  assert.match(partial, /Showing assessed recommendations only/);
+  assert.match(partial, /1 track is waiting/);
+  assert.match(queueNotice([], false, null, {
+    ready: 0, withheld: 1, judge_enabled: false,
+  }), /Enable and configure/);
+});

@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from conftest import add_set, track_id
+from conftest import add_set, cache_assessments, track_id
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.runner import Runner
@@ -67,6 +67,7 @@ def svc(tmp_path, monkeypatch):
         )
     )
     add_set(service.db, "url", ["DJ"], ["Artist - One", "Artist - Two"])
+    cache_assessments(service)
     return service
 
 
@@ -153,7 +154,7 @@ def test_sync_enriches_saved_ids_in_same_run(svc, monkeypatch):
     monkeypatch.setattr(svc, "tracklists_fetch", lambda **kwargs: {"status": "done"})
     result = Runner(svc).run("sync", {})
     assert result["status"] == "done"
-    assert result["result"]["crate"]["items"][0]["links"][0]["artwork_url"] == COVER
+    assert svc.queue_list(offline=True)["items"][0]["links"][0]["artwork_url"] == COVER
     assert set(Store.calls) == {"One", "Two", "DJ", "Artist"}
     with svc.db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 1

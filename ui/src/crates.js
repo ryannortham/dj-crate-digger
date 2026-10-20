@@ -5,23 +5,6 @@ export function crateIdFromPath(path) {
   const id = match ? Number(match[1]) : null;
   return Number.isSafeInteger(id) ? id : null;
 }
-export function requestParams(values) {
-  const params = {};
-  for (const key of ["name", "intent", "selector", "event", "genre"]) {
-    if (values[key]?.trim()) params[key] = values[key].trim();
-  }
-  if (!["intent", "selector", "event", "genre"].some((key) => params[key]))
-    throw new Error(
-      "Add an ask, a DJ, an event or a set genre to make a crate.",
-    );
-  if (values.limit) {
-    const limit = Number(values.limit);
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500)
-      throw new Error("Choose a whole number of tracks from 1 to 500.");
-    params.limit = limit;
-  }
-  return params;
-}
 export function historyVerdict(value) {
   return labels[value] || (value === "clear" ? "Cleared" : "Unreviewed");
 }
@@ -39,28 +22,15 @@ export function summaryText(summary) {
       .join(", ") || "No reviews"
   );
 }
-export function createCrates({ api, el, button, startRun, openCrate }) {
+export function createCrates({ api, el, button, openCrate }) {
   let root = null,
     list = null,
     generation = 0,
     kind = "",
     offset = 0;
-  function field(name, label, type = "text") {
-    const wrapper = el("label", null, "field");
-    const input = el("input");
-    input.name = name;
-    input.type = type;
-    if (type === "number") {
-      input.min = "1";
-      input.max = "500";
-      input.step = "1";
-    }
-    wrapper.append(el("span", label), input);
-    return wrapper;
-  }
   async function refresh() {
     const ticket = ++generation;
-    list.replaceChildren(el("p", "Loading dig results…", "muted"));
+    list.replaceChildren(el("p", "Loading saved history…", "muted"));
     try {
       const data = await api(
         `/api/crates?${new URLSearchParams({ limit: "30", offset: String(offset), ...(kind ? { kind } : {}) })}`,
@@ -71,7 +41,7 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
         list.append(
           el(
             "p",
-            "No results yet. Start a New dig to search people, or make a selection from tracklists already stored.",
+            "No saved history. Current recommendations are in Recommendations.",
             "panel",
           ),
         );
@@ -137,51 +107,7 @@ export function createCrates({ api, el, button, startRun, openCrate }) {
       "muted",
     );
     list = el("section");
-    const panel = el("details", null, "panel crate-builder");
-    panel.append(el("summary", "Make a crate"));
-    const form = el("form", null, "crate-form");
-    form.append(
-      el(
-        "p",
-        "Uses tracklists already in your library. Filters work together. Add tracklists in People if a set is missing.",
-        "muted",
-      ),
-      field("name", "Name (optional)"),
-      field("intent", "Ask for a sound or mood (optional)"),
-      field("selector", "DJ (optional)"),
-      field("event", "Event or tracklist title (optional)"),
-      field("genre", "Set genre (optional)"),
-      field("limit", "Number of tracks (optional)", "number"),
-    );
-    const submit = el("button", "Make crate", "primary");
-    submit.type = "submit";
-    const status = el("p", null, "muted");
-    status.setAttribute("role", "status");
-    form.append(submit, status);
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      submit.disabled = true;
-      status.textContent = "Preparing your crate…";
-      try {
-        const run = await startRun(
-          "crates-create",
-          requestParams(Object.fromEntries(new FormData(form))),
-        );
-        if (!root) return;
-        status.textContent =
-          run?.status === "done"
-            ? "Crate saved."
-            : "No crate was saved. Open Dig activity for details.";
-      } catch (error) {
-        status.textContent = error.message;
-      } finally {
-        submit.disabled = false;
-      }
-    };
-    panel.append(form);
-    const toolbar = el("div", null, "crate-toolbar");
-    toolbar.append(filter, panel);
-    root.replaceChildren(intro, toolbar, list);
+    root.replaceChildren(intro, filter, list);
     refresh();
   }
   function unmount() {

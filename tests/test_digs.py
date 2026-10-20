@@ -1,0 +1,412 @@
+"""Dig plans, catalogue selection and exact search history use isolated fixtures."""
+
+from types import SimpleNamespace
+
+import pytest
+from conftest import add_set, own, review, track_id, tracklist
+from fastapi.testclient import TestClient
+
+from crate_digger.app.config import AppConfig
+from crate_digger.app.services import Services
+from crate_digger.db import searches
+from crate_digger.db.identity import TrackIdentity
+from crate_digger.discovery.source import SearchResult
+from crate_digger.integrations.tidal.plugin import Tidal, TidalConfig
+from crate_digger.interfaces.api.app import create_app
+
+
+@pytest.fixture
+def services(tmp_path):
+    return Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+
+
+def test_catalogue_search_keeps_library_hit_without_duplicate_namesakes(services, monkeypatch):
+    own(services.db, "Mara - Owned")
+    tidal = Tidal(TidalConfig())
+    artists = [
+        SimpleNamespace(id=i, name=name, picture=None)
+        for i, name in [(7, "Mara"), (8, "MÁRA"), (9, "Mara Vale")]
+    ]
+    monkeypatch.setattr(
+        tidal,
+        "session",
+        lambda: SimpleNamespace(search=lambda query, models, limit: {"artists": artists}),
+    )
+    monkeypatch.setattr(services, "providers", lambda *args: [tidal])
+    before = services.db.path.read_bytes()
+    found = services.people_search("Mara")
+    assert [p.get("external_id") for p in found["items"]] == [None, "9"]
+    assert found["items"][0]["name"] == "Mara"
+    assert found["items"][0]["artwork"] == []
+    assert found["items"][1]["profile_url"] == "https://tidal.com/browse/artist/9"
+    assert found["items"][1]["artwork"][0]["url"] is None
+    assert services.db.path.read_bytes() == before
+    monkeypatch.setattr(
+        tidal, "session", lambda: (_ for _ in ()).throw(ValueError("private error"))
+    )
+    failed = services.people_search("Mara")
+    assert failed["items"][0]["name"] == "Mara"
+    assert failed["errors"] == [{"provider": "tidal", "message": "Tidal search is unavailable."}]
+    with pytest.raises(ValueError):
+        services.people_search(" ")
+
+
+def test_plan_exposes_saved_photo_and_profile_without_lookup(services, monkeypatch):
+    own(services.db, "Mara - Owned")
+    tidal = Tidal(TidalConfig())
+    monkeypatch.setattr(tidal, "session", lambda: pytest.fail("Plan must not contact catalogue"))
+    monkeypatch.setattr(services, "providers", lambda *args: [tidal])
+    with services.db.connect() as conn:
+        pid = services.db.people.find(conn, "Mara")["id"]
+        conn.execute(
+            "INSERT INTO person_artwork VALUES (?, 'tidal', '7', 'Mara', ?, 'matched', NULL, '2026-10-18')",
+            (pid, "https://resources.tidal.com/images/portrait/320x320.jpg"),
+        )
+    before = services.db.path.read_bytes()
+    plan = services.tracklists_fetch(dry_run=True)["sources"]["1001tracklists"]["plan"]
+    assert plan[0]["name"] == "Mara"
+    assert plan[0]["artwork"][0]["profile_url"] == "https://tidal.com/browse/artist/7"
+    assert services.db.path.read_bytes() == before
+
+
+def test_search_filters_related_artists_and_prioritises_exact_names(services, monkeypatch):
+    own(services.db, "Jeff Mills Tribute - Owned")
+    tidal = Tidal(TidalConfig())
+    artists = [
+        SimpleNamespace(id=i, name=name, picture=None)
+        for i, name in [(7, "Richie Hawtin"), (8, "Jeff Mills"), (9, "Jéff Mills")]
+    ]
+    monkeypatch.setattr(
+        tidal,
+        "session",
+        lambda: SimpleNamespace(search=lambda query, models, limit: {"artists": artists}),
+    )
+    monkeypatch.setattr(services, "providers", lambda *args: [tidal])
+    before = services.db.path.read_bytes()
+    found = services.people_search("Jeff Mills", limit=2)
+    assert [p["external_id"] for p in found["items"]] == ["8", "9"]
+    partial = services.people_search("jeff")
+    assert [p["name"] for p in partial["items"]] == [
+        "Jeff Mills Tribute",
+        "Jeff Mills",
+        "Jéff Mills",
+    ]
+    assert services.people_search("Nobody")["items"] == []
+    assert services.db.path.read_bytes() == before
+
+
+def test_search_keeps_verified_library_profile_without_same_name_alternative(services, monkeypatch):
+    own(services.db, "Mara - Owned")
+    with services.db.connect() as conn:
+        pid = services.db.people.find(conn, "Mara")["id"]
+        conn.execute(
+            "INSERT INTO person_artwork VALUES (?, 'tidal', '7', 'Mara', ?, 'matched', NULL, '2026-10-18')",
+            (pid, "https://resources.tidal.com/images/portrait/320x320.jpg"),
+        )
+    tidal = Tidal(TidalConfig())
+    monkeypatch.setattr(
+        tidal,
+        "session",
+        lambda: SimpleNamespace(
+            search=lambda query, models, limit: {
+                "artists": [SimpleNamespace(id=i, name="Mara", picture=None) for i in (7, 8)]
+            }
+        ),
+    )
+    monkeypatch.setattr(services, "providers", lambda *args: [tidal])
+    found = services.people_search("Mara")["items"]
+    assert len(found) == 1
+    assert found[0]["person_id"] == pid
+    assert found[0]["profile_url"] == "https://tidal.com/browse/artist/7"
+
+
+def test_history_freezes_membership_and_reads_current_feedback(services, monkeypatch):
+    db = services.db
+    tidal = Tidal(TidalConfig())
+    monkeypatch.setattr(tidal, "session", lambda: pytest.fail("History must not contact catalogue"))
+    monkeypatch.setattr(services, "providers", lambda *args: [tidal])
+    sid = add_set(db, "https://test/1", ["Mara"], ["A - One", "B - Two"])
+    add_set(db, "https://test/2", ["Mara"], ["A - One"])
+    with db.connect() as conn:
+        pid = db.people.find(conn, "Mara")["id"]
+        stamp = "2026-10-18T00:00:00+00:00"
+        db.people.record_search_target_check(conn, pid, "1001tracklists", "productive", stamp)
+        receipt = searches.record(
+            conn,
+            pid,
+            "1001tracklists",
+            stamp,
+            {
+                "outcome": "productive",
+                "sets": [{"url": "https://test/1"}, {"url": "https://test/2"}],
+            },
+        )
+        one = db.tracks.find(conn, "A", "One")["id"]
+        searches.recommendations(
+            conn, [receipt], [{"track_id": one}, {"track_id": one}], TrackIdentity.load(conn)
+        )
+        db.links.set(conn, one, "tidal", "1", "https://tidal.com/browse/track/1", 100, {})
+    review(db, "A - One", "down")
+    before = db.path.read_bytes()
+    row = services.people_history()["items"][0]
+    assert row["sets"][0]["tracklist_id"] == sid
+    assert len(row["sets"]) == 2
+    assert [(t["title"], t["verdict"]) for t in row["recommendations"]] == [("One", "down")]
+    assert row["waiting_until"] == "2026-10-25T00:00:00+00:00"
+    with TestClient(create_app(services, token="fixture")) as client:
+        response = client.get("/api/people/history", headers={"Authorization": "Bearer fixture"})
+        assert response.status_code == 200
+        assert response.json()["items"][0]["recommendations"][0]["links"][0]["label"] == "Tidal"
+    assert db.path.read_bytes() == before
+    with db.connect() as conn:
+        db.reviews.clear(conn, one)
+    assert services.people_history()["items"][0]["recommendations"][0]["verdict"] is None
+    assert services.people_history(search="missing")["total"] == 0
+
+
+def test_history_legacy_and_unfinished_are_unknown_not_zero(services):
+    with services.db.connect() as conn:
+        pid = services.db.people.get_or_create(conn, "Legacy")
+        services.db.people.record_search_target_check(conn, pid, "1001tracklists", "empty")
+    row = services.people_history()["items"][0]
+    assert row["sets"] is row["recommendations"] is None
+    assert services.people_history(offset=1)["items"] == []
+    with TestClient(create_app(services, token="fixture")) as client:
+        assert client.get("/api/people/history").status_code == 401
+        assert client.get("/api/people/search?query=x").status_code == 401
+        assert (
+            client.get(
+                "/api/people/history?limit=0", headers={"Authorization": "Bearer fixture"}
+            ).status_code
+            == 422
+        )
+        assert (
+            client.get("/api/people/history", headers={"Authorization": "Bearer fixture"}).json()[
+                "total"
+            ]
+            == 1
+        )
+
+
+def test_sync_records_only_exact_searched_sets_and_recommendations(services, monkeypatch):
+    source = services.tracklist_sources()[0]
+    set_a = tracklist("https://test/a", ["Mara"], ["A - One"])
+    set_b = tracklist("https://test/b", ["Other"], ["B - Two"])
+    monkeypatch.setattr(
+        type(source),
+        "search",
+        lambda *args: SearchResult(
+            tracklists=[set_a, set_b],
+            checks=[
+                {"artist": "Mara", "outcome": "productive", "sets": [{"url": set_a.url}]},
+                {"artist": "Other", "outcome": "productive", "sets": [{"url": set_b.url}]},
+            ],
+        ),
+    )
+    monkeypatch.setattr(services, "collection_sync", lambda **kwargs: {})
+    monkeypatch.setattr(services, "model_train", lambda **kwargs: {})
+    monkeypatch.setattr(
+        services,
+        "queue_list",
+        lambda **kwargs: {"items": [{"track_id": track_id(services.db, "A - One")}]},
+    )
+    monkeypatch.setattr("crate_digger.app.services.artwork.optional", lambda *args, **kwargs: {})
+    services.sync(artists=["Mara", "Other"])
+    rows = {p["name"]: p for p in services.people_history()["items"]}
+    assert [t["title"] for t in rows["Mara"]["recommendations"]] == ["One"]
+    assert rows["Other"]["recommendations"] == []
+    assert [s["url"] for s in rows["Mara"]["sets"]] == [set_a.url]
+
+
+def test_blocked_search_preserves_loaded_sets_without_fabricating_recommendations(
+    services, monkeypatch
+):
+    source = services.tracklist_sources()[0]
+    loaded = tracklist("https://test/a", ["Mara"], ["A - One"])
+    monkeypatch.setattr(
+        type(source),
+        "search",
+        lambda *args: SearchResult(
+            tracklists=[loaded],
+            checks=[{"artist": "Mara", "outcome": "blocked", "sets": [{"url": loaded.url}]}],
+            blocked=True,
+            reason="Challenge",
+        ),
+    )
+    monkeypatch.setattr(services, "collection_sync", lambda **kwargs: {})
+    monkeypatch.setattr(
+        services, "model_train", lambda **kwargs: pytest.fail("Blocked sync must not train")
+    )
+    assert services.sync(artists=["Mara"])["status"] == "blocked"
+    row = services.people_history()["items"][0]
+    assert row["sets"][0]["url"] == loaded.url
+    assert row["recommendations"] is None
+
+
+def test_source_receipts_keep_search_target_separate_from_set_curators(monkeypatch):
+    from crate_digger.integrations.tracklists_1001.extractor import (
+        OneThousandOneTracklistsExtractor,
+    )
+    from crate_digger.integrations.tracklists_1001.plugin import (
+        Tracklists1001,
+        Tracklists1001Config,
+    )
+
+    def fake_search(self, progress):
+        progress(
+            "set_loaded",
+            {"artist": "Search name", "url": "https://test/set", "title": "Different curator"},
+        )
+        return SimpleNamespace(
+            discoveries=[],
+            stats=SimpleNamespace(
+                artist_checks=[
+                    {"artist": "Search name", "outcome": "productive"},
+                    {"artist": "Other", "outcome": "empty"},
+                ],
+                blocked=False,
+                abort_reason="",
+            ),
+        )
+
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "search", fake_search)
+    result = Tracklists1001(Tracklists1001Config()).search(["Search name", "Other"], set(), 2)
+    assert result.checks[0]["sets"] == [{"url": "https://test/set", "title": "Different curator"}]
+    assert result.checks[1]["sets"] == []
+
+
+def test_next_dig_photos_share_the_existing_enrichment_budget(services, monkeypatch):
+    from crate_digger.providers import artwork
+    from crate_digger.providers.provider import (
+        ArtworkProvider,
+        PersonArtwork,
+        Provider,
+        ProviderConfig,
+    )
+
+    class Photos(Provider, ArtworkProvider):
+        name = "photos"
+        label = "Photos"
+        config_model = ProviderConfig
+        seen = []
+
+        def person_artwork(self, name, budget):
+            budget.take()
+            self.seen.append(name)
+            return PersonArtwork("7", name, "https://resources.tidal.com/images/photo/320x320.jpg")
+
+    own(services.db, "Next person - Owned")
+    photo = Photos(ProviderConfig())
+    monkeypatch.setattr(services, "providers", lambda *args: [photo])
+    services.config.enrichment.lookup_budget = 1
+    report = artwork.optional(services, [], next_dig=True)
+    assert photo.seen == ["Next person"]
+    assert report["used"] == report["budget"] == 1
+    assert report["providers"]["photos"]["people"]["matched"] == 1
+
+
+@pytest.mark.parametrize(
+    "pruned,blocked,multiple_sources,labelled",
+    [
+        (False, False, False, False),
+        (True, False, False, False),
+        (False, True, False, False),
+        (False, False, True, False),
+        (True, False, False, True),
+        (True, False, True, True),
+    ],
+)
+def test_legacy_history_recovers_only_complete_exact_search_evidence(
+    services, pruned, blocked, multiple_sources, labelled
+):
+    db = services.db
+    # The search target is deliberately not a set curator.
+    sid = add_set(db, "https://test/legacy", ["Different curator"], ["A - One", "B - Two"])
+    add_set(db, "https://test/unrelated", ["Search target"], ["C - Other"])
+    with db.connect() as conn:
+        pid = db.people.get_or_create(conn, "Search target")
+        db.people.record_search_target_check(
+            conn, pid, "1001tracklists", "productive", "2026-10-18T01:00:00+00:00"
+        )
+        one = db.tracks.find(conn, "A", "One")["id"]
+        other = db.tracks.find(conn, "C", "Other")["id"]
+        sources = {
+            "1001tracklists": {
+                "searched": [{"artist": "Search target", "outcome": "productive", "loaded": 1}]
+            }
+        }
+        if multiple_sources:
+            sources["another"] = {}
+        saved = {
+            "tracklists": {"sources": sources},
+            "crate": {"items": [{"track_id": one}, {"track_id": other}]},
+        }
+        run = db.runs.start(conn, "sync", {})
+        db.runs.finish(conn, run, "blocked" if blocked else "done", saved)
+        conn.execute(
+            "UPDATE runs SET started_at = ?, finished_at = ? WHERE id = ?",
+            ("2026-10-18T00:00:00+00:00", "2026-10-18T02:00:00+00:00", run),
+        )
+        if not pruned:
+            db.runs.record(conn, run, "artist_start", 0, "", {"artist": "Search target"})
+            db.runs.record(conn, run, "set_loading", 1, "", {"url": "https://test/legacy"})
+        payload = {"title": "Set"}
+        if labelled:
+            payload.update(
+                source="1001tracklists", artist="Search target", url="https://test/legacy"
+            )
+        db.runs.record(conn, run, "set_loaded", 2, "", payload)
+        db.runs.record(conn, run, "artist_done", 3, "", {"artist": "Search target", "loaded": 1})
+    review(db, "A - One", "down")
+    before = db.path.read_bytes()
+    row = services.people_history()["items"][0]
+    assert row["set_count"] == 1
+    if not labelled and (pruned or multiple_sources):
+        assert row["sets"] is row["recommendations"] is None
+    else:
+        assert [s["tracklist_id"] for s in row["sets"]] == [sid]
+        if blocked:
+            assert row["recommendations"] is None
+        else:
+            assert [(t["track_id"], t["verdict"]) for t in row["recommendations"]] == [
+                (one, "down")
+            ]
+    assert db.path.read_bytes() == before
+    # A search outside the run's dates must not inherit its results.
+    with db.connect() as conn:
+        conn.execute("UPDATE search_target_checks SET checked_at = '2026-10-19T01:00:00+00:00'")
+    row = services.people_history()["items"][0]
+    assert row["sets"] is row["recommendations"] is row["set_count"] is None
+
+
+def test_legacy_empty_search_uses_saved_zero_even_without_events(services):
+    db = services.db
+    with db.connect() as conn:
+        pid = db.people.get_or_create(conn, "Empty search")
+        db.people.record_search_target_check(
+            conn, pid, "1001tracklists", "empty", "2026-10-18T01:00:00+00:00"
+        )
+        run = db.runs.start(conn, "sync", {})
+        db.runs.finish(
+            conn,
+            run,
+            "done",
+            {
+                "tracklists": {
+                    "sources": {
+                        "1001tracklists": {
+                            "searched": [
+                                {"artist": "Empty search", "outcome": "empty", "loaded": 0}
+                            ]
+                        }
+                    }
+                }
+            },
+        )
+        conn.execute(
+            "UPDATE runs SET started_at = ?, finished_at = ? WHERE id = ?",
+            ("2026-10-18T00:00:00+00:00", "2026-10-18T02:00:00+00:00", run),
+        )
+    row = services.people_history()["items"][0]
+    assert row["sets"] == row["recommendations"] == []
+    assert row["set_count"] == 0

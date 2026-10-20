@@ -40,7 +40,7 @@ def entry(t, session, day):
 def test_migration_preserves_broad_blocks_and_scoped_roles(db, tmp_path):
     old = Database(tmp_path / "old.db")
     with old.connect() as conn:
-        for n, sql in enumerate(MIGRATIONS[:-1], 1):
+        for n, sql in enumerate(MIGRATIONS[:16], 1):
             conn.executescript(sql + f"; PRAGMA user_version={n};")
         p = old.people.get_or_create(conn, "Dom Dolla")
         conn.execute("INSERT INTO person_prefs VALUES (?, 'producer','block','then')", (p,))
@@ -391,7 +391,7 @@ def test_review_and_undo_cannot_use_backend_even_with_missing_cache(db, monkeypa
 
 
 def test_recommendation_predicate_keeps_full_evidence_without_adequacy_gate(db):
-    from crate_digger.ranking.cards import evidence_card
+    from crate_digger.ranking.cards import assessment_card
     from crate_digger.ranking.requests import fit_requests
 
     own(db, "Original - Owned (Remixer Remix)")
@@ -405,7 +405,7 @@ def test_recommendation_predicate_keeps_full_evidence_without_adequacy_gate(db):
     targets, text, questions = next(iter(fit_requests(ranker, ids)))
     assert len(questions) == len(targets) == 1
     assert text.startswith(ranker.taste(None))
-    assert questions[0].instructions.split("\n", 1)[1] == evidence_card(
+    assert questions[0].instructions.split("\n", 1)[1] == assessment_card(
         ranker.corpus, targets[0], complete=True
     )
     answers = ranker.judgements(ids)

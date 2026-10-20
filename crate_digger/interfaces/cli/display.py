@@ -91,7 +91,9 @@ def sync(data: dict) -> str:
     text = collection_sync(data["collection"]) + "\n\n" + tracklists_fetch(data["tracklists"])
     if crate := data.get("crate"):
         text += f"\n\nSaved crate #{crate['id']}: {crate['name']}\n{crate['url']}"
-    if skipped := data.get("crate_skipped"):
+    if queue := data.get("queue"):
+        text += f"\n\n{queue['total']} current recommendations updated."
+    if skipped := data.get("ranking_skipped") or data.get("crate_skipped"):
         text += f"\n\n{skipped}"
     return text + enrichment_summary(data)
 
@@ -390,6 +392,8 @@ def model_train(data: dict) -> str:
         f"{_popularity(data['popularity'])}.",
         table(["weight", "value"], [["bias", data["bias"]], *data["weights"].items()]),
     ]
+    if data.get("validation"):
+        lines.append(_model_validation(data["validation"]))
     if data["trait_suggestions"]:
         lines.append("Suggested trait weights (not applied):")
         lines.append(table(["trait", "weight"], list(data["trait_suggestions"].items())))
@@ -416,6 +420,8 @@ def model_eval(data: dict) -> str:
             ],
         ),
     ]
+    if data.get("validation"):
+        lines.append(_model_validation(data["validation"]))
     for slot, row in data["queue_reviews"].items():
         lines.append(f"Queue {slot}: {row['reviews']} reviews, thumbs-up rate {row['up_rate']:.0%}")
     if data.get("spend") and (data["spend"]["requests"] or data["spend"]["errors"]):
@@ -430,6 +436,19 @@ def model_eval(data: dict) -> str:
         )
     lines.append("Descriptive chronology; unknowns are not dislikes. Purchases are not labels.")
     return "\n".join(lines)
+
+
+def _model_validation(validation: dict) -> str:
+    reasons = {
+        "insufficient_explicit_reviews": "Baseline retained: need at least three likes and three dislikes; skips do not count as dislikes.",
+        "missing_cached_fit": "Baseline retained: some reviewed tracks have no cached fit answer.",
+        "no_reliable_improvement": "Baseline retained: learned weights did not reliably improve held-out explicit reviews.",
+        "improved_held_out_reviews": "Learned weights passed the held-out explicit-review gate.",
+    }
+    return (
+        reasons.get(validation.get("reason"), "")
+        + " This checks weights on frozen answers, not end-to-end recommendation quality."
+    )
 
 
 def runs_list(rows: list[dict]) -> str:
@@ -607,4 +626,31 @@ def outcomes_history(data: dict) -> str:
             for i in data["items"]
         )
         or "No outcome observations recorded."
+    )
+
+
+def people_search(result: dict) -> str:
+    text = table(
+        ["Person", "Provider", "Profile"],
+        [
+            [p["name"], p.get("provider_label", "Library"), p.get("profile_url")]
+            for p in result["items"]
+        ],
+    )
+    return "\n".join([text, *(e["message"] for e in result.get("errors", []))])
+
+
+def people_history(result: dict) -> str:
+    return table(
+        ["Person", "Last searched", "Sets", "Recommendations", "Next search"],
+        [
+            [
+                p["name"],
+                p["checked_at"],
+                len(p["sets"]) if p["sets"] is not None else None,
+                len(p["recommendations"]) if p["recommendations"] is not None else None,
+                p["waiting_until"],
+            ]
+            for p in result["items"]
+        ],
     )

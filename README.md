@@ -25,9 +25,11 @@ uv run crate-digger queue list        # or `serve` for the review page
 
 The browser profile saved by `--headed` lets later runs go headless; they never wait for input.
 Then, every few days: `sync`, `queue list`, and `tracks review ID up|down|dismiss` (or the review
-page). Without a ready judge (for OpenAI Decisions, an API key) the queue reflects only
-freshness and preferences; learned
-weights start after three thumbs-up and three thumbs-down or dismissals.
+page). Recommendations require current taste assessments. Missing, stale or unanswered fit
+or active trait assessments withhold that track; the app shows how many are waiting. Existing
+valid cached assessments remain readable without an API key. Reads never trigger paid calls;
+run an explicit `sync` to assess new or changed candidates. Learned weights require at least
+three thumbs-up and three explicit thumbs-down, plus a passing validation check.
 
 ## Commands
 
@@ -44,10 +46,12 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `tracklists list [--limit N]` | Stored tracklists with their kind, newest first |
 | `feeds list [--source NAME] [--available]` | Feeds you follow, and with `--available` those the sources offer |
 | `feeds follow\|unfollow SOURCE FEED` | Follow a chart or playlist so `tracklists fetch` reads it |
-| `queue list [--limit N]` | Ranked queue with exploration picks |
+| `queue list [--limit N]` | Current relevance-and-freshness ranking; optional limit/offset only page it |
 | `tracks show ID` | Every score contribution and the facts behind it |
 | `tracks reviewed [--verdict up\|down\|dismiss] [--limit N] [--offset N]` | Current reviewed tracks, newest first |
 | `people list [--role producer\|remixer\|dj] [--preference LEVEL] [--search TEXT] [--limit N] [--offset N]` | People ordered by evidence, with separate producer, remixer and DJ preferences |
+| `people search QUERY [--limit N]` | Search stored people and connected catalogues without changing the collection or taste |
+| `people history [--source NAME] [--search TEXT] [--limit N] [--offset N]` | Latest searches, exact sets, historical recommendations and current review feedback |
 | `people show ID --role producer\|remixer\|dj [--limit N] [--offset N]` | A person's recent tracklists and reviewed tracks |
 | `tracks review ID up\|down\|dismiss\|clear [--crate-id ID]` | Record a verdict change and retrain |
 | `tracks history [--track-id ID] [--month YYYY-MM] [--verdict up\|down\|dismiss\|clear]` | Review changes with the current verdict alongside |
@@ -182,9 +186,10 @@ Settings to know:
 |---|---|---|
 | `notes` | empty | Free text added to the taste card |
 | `search_target_notes` | empty | Owner's search guidance; affects selector assessments only, not track ranking |
-| `queue_size` / `exploration_share` | 30 / 0.1 | Queue length and share drawn below the top band |
+| `queue_size` / `exploration_share` | 30 / 0.1 | Legacy stored settings: saved-selection size / retired track exploration; neither limits the current list |
 | `judge_enabled` | on when the judge is ready | Ask the judge for fit, traits and intent; `false` turns it off |
 | `dismissed_weight` | 0.3 | Sample weight of a dismissal |
+| `popularity_max_contribution` | 0.5 | Maximum score adjustment in either direction per learned popularity signal; 0 ignores popularity. Enforced during fitting; changing it returns to baseline until retraining. Raw play counts and cached judge answers stay intact. |
 | `producer_adjustments` | less −1, more 0.5, favourite 1 | Score change per producer preference |
 | `dj_adjustments` | less −0.5, more 0.15, favourite 0.25 | Score change when a DJ with that preference played the track |
 | `freshness_weight` / `freshness_half_life_days` | 1.0 / 90 | Boost for recently played tracks, halving every 90 days since the latest set; 0 turns it off |
@@ -373,7 +378,7 @@ error rather than substituting a preview. This uses the unofficial `tidalapi` in
 depends on Tidal continuing to provide that stream format for the account. “Open in Tidal” remains
 available as a fallback. See the [playback verification notes](docs/tidal-playback.md).
 
-Sync and requested crate creation enrich their saved tracks and people automatically.
+Sync enriches current recommendations and their people automatically; explicit legacy crate creation enriches its saved selection.
 `links match` also refreshes legacy artwork for already-linked tracks in the latest regular and
 requested crates and reviewed tracks. These lookups share `enrichment.lookup_budget` (default 200
 catalogue requests per run; a third reserved for people photos). Deferred items continue on
@@ -387,20 +392,34 @@ the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artw
 login or failure hints without failing a saved sync/crate; explicit `links match` reports failures. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
 will be searched next. Dig a selector or add a tracklist from People. Taste & settings saves each control
 individually and preserves custom values; detailed adjustment tables remain available on the CLI.
-The sidebar has Listen, Digs and People. Listen contains current recommendations, Reviewed and
-Review history. Digs contains previous dig results and saved selections. **New dig** opens an
-editable list: add, remove or reorder people before starting. **Suggest people** updates the
-collection and assesses all eligible people using the configured judge, without searching sets.
-Only complete, current assessments populate suggestions; fallback collection counts stay out of
-the editor. Normal suggestions need Promising (3/4) evidence or an explicit positive DJ preference.
-Collection artists qualify for exploration regardless of assessment score or past set count;
-assessments order them without vetoing them. When strong picks run out, remaining places go to
-collection exploration. A zero exploration share disables this. People known only from sources need an explicit positive DJ preference or manual addition. Recently searched people show their next eligible date and can be added explicitly.
+**New dig** is the landing page and first sidebar item. Next on deck is populated from the
+current cached search plan, including its deterministic collection-backed fallback when
+assessments are unavailable. Opening the page never starts a sync, catalogue lookup or paid
+assessment. Add or remove people, then select **Start dig**; selection edits survive navigation
+within the page session. The search dropdown searches stored people and connected catalogues,
+including artists outside the collection, and accepts a name without a catalogue match. Choosing
+a result preserves its profile and photo in this dig. It does not change taste or the collection.
+Artist names link to verified provider profiles; missing photos use initials.
+
+Recommendations contains the current ranked list and Reviewed. Saved history retains earlier
+selections. The current list includes every eligible recording, with 50 rows loaded at a time.
+Pagination is not a recommendation cap. Reviews remove tracks and undo restores them in the
+current order. Freshness uses the latest dated tracklist appearance, not a guessed release date.
+
+Recently searched opens a factual history. Each person's disclosure contains both the sets
+checked in their latest search and the distinct tracks recommended from those sets during that
+successful dig. Review icons show today's feedback; unreviewed tracks have no icon. The set
+count covers newly loaded set pages, not skipped known pages or search results. Recommendation
+membership is saved at dig completion and survives subsequent reviews. Older searches and
+incomplete digs show unavailable details rather than invented counts. **Back on deck** gives the
+automatic repeat date; **+ Add** includes someone earlier and disappears if already selected.
+History is read-only and does not replay assessments or provider lookups.
+
 Use `sync --prepare-only` for the same preparation in CLI (or MCP `sync(prepare_only=true)`).
 `tracklists fetch --prepare-only` assesses the stored collection without updating it. Both record
 assessment spend but save no crate and perform no source searches. Ordinary dry-runs stay read-only.
 The final Start dig run updates the collection,
-searches exactly that list in order and saves results on success. Removing someone applies only
+searches exactly that list in order and updates the current ranking on success. Removing someone applies only
 to that dig; it does not save a dislike. Explicit lists attempt every name, while source challenges
 and backoff can still stop the run. The equivalent CLI is `sync --artist 'First' --artist 'Second'
 --source 1001tracklists`; MCP `sync` accepts `artists` and `source` too.
@@ -408,9 +427,9 @@ People includes all collection credits, independently of the next plan or cooldo
 tracks and production/remix counts are separate from tracks a DJ played in their known sets.
 Dig activity shows saved progress and collection/link updates. Playlist updates still require
 confirmation. Connections and account login are under Taste & settings.
-Crates keep their original track IDs and order while showing today's verdicts. Each successful,
-non-empty sync saves one regular crate. A failed, blocked, partial or empty sync saves none, and opening
-the queue does not save a crate. Requested crates combine an optional mood with exact DJ and set
+Existing crates keep their original track IDs and order while showing today's verdicts. Sync
+updates the current recommendations without saving a crate. There is no fixed batch or track
+exploration allocation. A failed, blocked or partial sync does not run the final reassessment. Requested crates combine an optional mood with exact DJ and set
 genre filters and a partial event or tracklist-title match. Filters use stored tracklists and
 work together; they do not fetch new sets. Requests exclude owned, reviewed and blocked tracks,
 rank without exploration picks, and save at most 500 tracks (the queue size by default). An
@@ -422,8 +441,8 @@ review per track with its current verdict. Existing reviews become one historica
 migration. The current verdict still controls learning and queue eligibility.
 
 Set `api.base_url` to the address used by your devices so CLI and Hermes crate links point to
-the right app. Links contain no token and open the saved crate directly, including on a new device. `GET /api/crates`,
-`GET /api/crates/{id}` and `GET /api/tracks/history` read saved data. Create requests through
+the right app. Links contain no token and open the saved crate directly, including on a new device. `GET /api/queue?limit=50&offset=0` pages the current ranking using cached assessments.
+`GET /api/crates`, `GET /api/crates/{id}` and `GET /api/tracks/history` read saved data. Create requests through
 `POST /api/runs` with kind `crates-create`; direct queue reads no longer accept an intent.
 
 ## Container

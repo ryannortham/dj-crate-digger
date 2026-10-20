@@ -2,7 +2,7 @@ from dataclasses import asdict
 
 import httpx
 import pytest
-from conftest import add_set, track_id, tracklist
+from conftest import add_set, cache_assessments, track_id, tracklist
 
 from crate_digger.app.runner import Runner
 from crate_digger.db import Database
@@ -327,6 +327,7 @@ def test_fallback_policy_and_partial_failures_are_visible(tmp_path, monkeypatch)
     )
     svc = Services(config)
     sid = add_set(svc.db, "u", ["DJ"], ["Artist - Song"])
+    cache_assessments(svc)
     with svc.db.connect() as conn:
         conn.execute("INSERT INTO media_references VALUES (1, ?, 'soundcloud', '123')", (sid,))
     result = svc.links_match()

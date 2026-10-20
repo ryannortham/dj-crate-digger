@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 from datetime import date
 
@@ -11,7 +12,8 @@ from crate_digger.db.traits import Trait
 from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001
 from crate_digger.ranking.cards import evidence_card
 from crate_digger.ranking.corpus import tracklist_date
-from crate_digger.ranking.scorer import Ranker
+from crate_digger.ranking.evaluation import evaluate
+from crate_digger.ranking.scorer import Model, Ranker, model_semantics
 
 SIGNALS = Tracklists1001.signals
 POPULARITY = "popularity_1001tracklists"
@@ -31,6 +33,7 @@ def seed_people(db: Database) -> None:
 
 
 def queue_ids(db: Database, **kwargs) -> list[int]:
+    kwargs.setdefault("judge", judge(db, FakeApi()))
     return [item["track_id"] for item in Ranker(db, **kwargs).queue()["items"]]
 
 
@@ -69,45 +72,60 @@ def test_favourite_dj_always_helps_whatever_popularity_learns(db: Database) -> N
     with db.connect() as conn:
         plays(db, conn, "Third - Track", 1)
         db.people.set_pref(conn, "Sam", "dj", "favourite")
-        db.settings.put(conn, "model", {"weights": {POPULARITY: -2.0}, "version": 1})
+        db.settings.put(
+            conn,
+            "model",
+            Model(
+                semantics=model_semantics(db.settings.taste(conn)),
+                weights={POPULARITY: -0.5},
+                scales={POPULARITY: math.log(2)},
+                version=1,
+            ).as_dict(),
+        )
 
     ranker = Ranker(db, signals=SIGNALS)
     banger = ranker.breakdown(track_id(db, "Pat - Banger"))
     third = ranker.breakdown(track_id(db, "Third - Track"))
 
-    assert third["contributions"][POPULARITY] == pytest.approx(-2.0 * math.log(2), abs=1e-4)
+    assert third["contributions"][POPULARITY] == -0.5
     assert third["contributions"]["dj_preferences"] == 0.25
     assert banger["contributions"]["dj_preferences"] == 0.25
 
 
-def test_neutral_ordering_is_deterministic_with_labelled_exploration(db: Database) -> None:
+def test_current_ranking_is_complete_and_pages_are_stable_prefixes(db: Database) -> None:
     for index in range(40):
-        add_set(
-            db, f"https://example.test/{index}", [f"DJ {index % 7}"], [f"Artist {index} - Track"]
-        )
+        add_set(db, f"https://example.test/{index}", ["DJ"], [f"Artist {index} - Track"])
     with db.connect() as conn:
         db.settings.set_taste(conn, "queue_size", 10)
-        db.settings.set_taste(conn, "exploration_share", 0.2)
-
-    first = Ranker(db).queue()
-    second = Ranker(db).queue()
-
-    assert [i["track_id"] for i in first["items"]] == [i["track_id"] for i in second["items"]]
-    assert len(first["items"]) == 10
-    assert [i["exploration"] for i in first["items"]] == [False] * 8 + [True] * 2
-    assert [i["track_id"] for i in first["items"][:8]] == sorted(
-        i["track_id"] for i in first["items"][:8]
-    )
+        db.settings.set_taste(conn, "exploration_share", 0.5)
+    Ranker(db, judge(db, FakeApi())).queue()
+    with db.connect() as conn:
+        before = list(conn.iterdump())
+    ranker = Ranker(db, judge(db, FakeApi(), offline=True))
+    full = ranker.queue()
+    first = ranker.queue(13)
+    second = ranker.queue(13, offset=13)
+    tail = ranker.queue(13, offset=26)
+    last = ranker.queue(13, offset=39)
+    assert full["total"] == len(full["items"]) == 40
+    assert first["items"] + second["items"] + tail["items"] + last["items"] == full["items"]
+    assert [i["rank"] for i in full["items"]] == list(range(1, 41))
+    assert not any(i["exploration"] for i in full["items"])
+    assert full["exploration"] == 0
+    assert ranker.queue(10)["items"] == full["items"][:10]
+    assert ranker.queue(10, offset=40)["items"] == []
+    with db.connect() as conn:
+        assert list(conn.iterdump()) == before
 
 
 @pytest.mark.parametrize("liked_popular", [False, True])
 def test_learned_popularity_follows_reviews(db: Database, liked_popular: bool) -> None:
-    for index in range(12):
+    for index in range(40):
         add_set(db, f"https://example.test/{index}", ["DJ"], [f"Artist {index} - Track"])
         with db.connect() as conn:
-            plays(db, conn, f"Artist {index} - Track", 5 if index < 6 else 500)
-    for index in range(12):
-        popular = index >= 6
+            plays(db, conn, f"Artist {index} - Track", 5 if index < 20 else 500)
+    for index in range(40):
+        popular = index >= 20
         review(db, f"Artist {index} - Track", "up" if popular == liked_popular else "down")
 
     model = Ranker(db, signals=SIGNALS).train()
@@ -115,6 +133,75 @@ def test_learned_popularity_follows_reviews(db: Database, liked_popular: bool) -
     assert model["status"] == "trained"
     assert (model["weights"][POPULARITY] > 0) is liked_popular
     assert model["popularity"] == {POPULARITY: "positive" if liked_popular else "negative"}
+    # Evaluation tests the exact production policy, not a separate unconstrained model.
+    assert evaluate(Ranker(db, signals=SIGNALS))["validation"] == model["validation"]
+    assert model["validation"]["candidate_auc"] >= model["validation"]["baseline_auc"]
+
+    # Retraining can learn either direction, but cannot escape the owner's scoring limit.
+    ranker = Ranker(db, signals=SIGNALS)
+    scored = ranker.breakdown(track_id(db, "Artist 39 - Track"))
+    assert scored["contributions"][POPULARITY] == (0.5 if liked_popular else -0.5)
+
+
+def test_skips_do_not_supply_missing_dislikes_and_clearing_labels_resets_weights(db):
+    for i in range(12):
+        name = f"Artist {i} - Track"
+        add_set(db, f"https://example.test/labels/{i}", ["DJ"], [name])
+        review(db, name, "up" if i < 6 else "dismiss")
+    ranker = Ranker(db)
+    ranker.model.weights["collection_artist"] = 8  # A previous trained state must not survive.
+    result = ranker.train()
+    assert result["status"] == "neutral"
+    assert result["weights"] == ranker.priors
+    assert result["labels"] == {"up": 6, "down": 0, "dismiss": 6}
+    assert result["validation"]["reason"] == "insufficient_explicit_reviews"
+    with db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 12
+
+
+def test_old_unconstrained_model_is_not_reinterpreted_as_bounded_weights(db):
+    with db.connect() as conn:
+        old = {"semantics": "legacy", "weights": {POPULARITY: 100}, "version": 42}
+        db.settings.put(conn, "model", old)
+    ranker = Ranker(db, signals=SIGNALS)
+    assert ranker.model.weights[POPULARITY] == 0
+    assert ranker.model.version == 42
+    with db.read() as conn:
+        assert db.settings.get(conn, "model") == old
+    assert ranker.train()["version"] == 43
+
+
+@pytest.mark.parametrize("weight", [-0.5, 0.5])
+def test_popularity_limit_preserves_fit_order_and_raw_evidence(db: Database, weight: float):
+    add_set(db, "https://example.test/popularity", ["DJ"], ["Low - Track", "High - Track"])
+    with db.connect() as conn:
+        plays(db, conn, "Low - Track", 0)
+        plays(db, conn, "High - Track", 1000000)
+        db.settings.put(
+            conn,
+            "model",
+            Model(
+                semantics=model_semantics(db.settings.taste(conn)),
+                weights={POPULARITY: weight},
+                scales={POPULARITY: math.log1p(500)},
+                version=1,
+            ).as_dict(),
+        )
+    low, high = track_id(db, "Low - Track"), track_id(db, "High - Track")
+    ranker = Ranker(db, signals=SIGNALS)
+    # Neither rewarding nor penalising a million plays can outweigh this taste-fit gap.
+    better = ranker.score(low if weight > 0 else high, {"fit": 0.8})
+    worse = ranker.score(high if weight > 0 else low, {"fit": 0.6})
+    assert better.score > worse.score
+    scored = ranker.score(high, {"fit": 0.8})
+    assert scored.contributions[POPULARITY] == (0.5 if weight > 0 else -0.5)
+    assert sum(scored.contributions.values()) == pytest.approx(scored.score)
+    assert ranker.corpus.features(high)[POPULARITY] == pytest.approx(math.log1p(1000000))
+    assert "Plays across all 1001tracklists sets: 1000000" in evidence_card(ranker.corpus, high)
+
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "popularity_max_contribution", 0)
+    assert Ranker(db, signals=SIGNALS).score(high).contributions[POPULARITY] == 0
 
 
 def test_breakdown_contributions_sum_to_the_score(db: Database) -> None:
@@ -195,6 +282,30 @@ def test_popularity_comes_from_global_plays_not_fetched_sets(db: Database) -> No
     ]
 
 
+@pytest.mark.parametrize("taste_model", ["legacy", "activity"])
+def test_global_plays_cannot_change_fit_traits_or_intent_inputs(db, taste_model):
+    seed_people(db)
+    enable(db)
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "taste_model", taste_model)
+        db.traits.save(conn, Trait(name="vocal", question="Does it have vocals?", weight=0.5))
+        plays(db, conn, "Other - Track", 1)
+        db.reviews.refresh_taste(conn)
+    api = FakeApi()
+    first = Ranker(db, judge(db, api), signals=SIGNALS).queue(intent="sunset set")
+    requests = len(api.requests)
+    assert requests > 0
+    for request in api.requests:
+        assert "Plays across all 1001tracklists sets" not in json.dumps(request)
+    with db.connect() as conn:
+        plays(db, conn, "Other - Track", 1000000)
+    ranker = Ranker(db, judge(db, api), signals=SIGNALS)
+    second = ranker.queue(intent="sunset set")
+    assert len(api.requests) == requests  # Every exact input still hits its original cache.
+    assert first["items"][0]["score"] == second["items"][0]["score"]
+    assert "1000000" in evidence_card(ranker.corpus, track_id(db, "Other - Track"))
+
+
 def test_co_occurrence_counts_owned_tracks_in_the_same_sets(db: Database) -> None:
     seed_people(db)
     ranker = Ranker(db)
@@ -203,6 +314,84 @@ def test_co_occurrence_counts_owned_tracks_in_the_same_sets(db: Database) -> Non
     assert ranker.corpus.features(banger)["cooccurrence"] == pytest.approx(math.log(2))
     assert "same sets: Owned - Tune" in evidence_card(ranker.corpus, banger)
     assert ranker.corpus.features(track_id(db, "Third - Track"))["cooccurrence"] == 0
+
+
+@pytest.mark.parametrize("weight", [0.0, 0.5])
+def test_collection_support_can_help_but_never_penalise(db: Database, weight: float):
+    own(db, "Supported - Owned")
+    add_set(
+        db,
+        "https://example.test/supported",
+        ["DJ"],
+        ["Supported - Owned", "Supported - New"],
+    )
+    add_set(db, "https://example.test/unrelated", ["DJ"], ["Unrelated - New"])
+    with db.connect() as conn:
+        db.settings.put(
+            conn,
+            "model",
+            Model(
+                semantics=model_semantics(db.settings.taste(conn)),
+                weights={"collection_artist": weight, "cooccurrence": weight},
+                version=1,
+            ).as_dict(),
+        )
+    ranker = Ranker(db)
+    supported = ranker.score(track_id(db, "Supported - New"), {"fit": 0.7})
+    unrelated = ranker.score(track_id(db, "Unrelated - New"), {"fit": 0.7})
+    assert supported.score >= unrelated.score
+    for feature in ("collection_artist", "cooccurrence"):
+        assert supported.contributions[feature] == pytest.approx(
+            round(max(0, weight) * math.log(2), 4)
+        )
+    assert sum(supported.contributions.values()) == pytest.approx(supported.score)
+
+
+def test_retraining_cannot_turn_collection_support_into_a_penalty(db: Database):
+    own(db, "Supported - Owned")
+    for index in range(6):
+        artist = "Supported" if index < 3 else f"Unrelated {index}"
+        track = f"{artist} - New {index}"
+        add_set(
+            db,
+            f"https://example.test/support/{index}",
+            ["DJ"],
+            [track, "Supported - Owned"] if index < 3 else [track],
+        )
+        review(db, track, "down" if index < 3 else "up")
+    ranker = Ranker(db)
+    model = ranker.train()
+    assert model["status"] == "neutral"
+    assert model["validation"]["reason"] == "no_reliable_improvement"
+    assert (
+        model["validation"]["candidate"]["weights"][ranker.learned.index("collection_artist")] == 0
+    )
+    assert model["validation"]["candidate"]["weights"][ranker.learned.index("cooccurrence")] == 0
+    reloaded = Ranker(db)
+    for item in reloaded.corpus.tracks:
+        scored = reloaded.score(item)
+        assert scored.contributions["collection_artist"] >= 0
+        assert scored.contributions["cooccurrence"] >= 0
+
+
+def test_failed_fit_preserves_the_saved_model(db: Database, monkeypatch):
+    for index in range(6):
+        track = f"Artist {index} - Track"
+        add_set(db, f"https://example.test/training/{index}", ["DJ"], [track])
+        review(db, track, "up" if index < 3 else "down")
+    ranker = Ranker(db)
+    ranker.train()
+    with db.read() as conn:
+        previous = db.settings.get(conn, "model")
+
+    def fail(*args, **kwargs):
+        raise ValueError("Model training did not converge")
+
+    monkeypatch.setattr("crate_digger.ranking.policy.fit_bounded", fail)
+    with pytest.raises(ValueError, match="did not converge"):
+        Ranker(db).train()
+    with db.read() as conn:
+        assert db.settings.get(conn, "model") == previous
 
 
 def test_freshness_halves_every_half_life_and_follows_the_latest_set(db: Database) -> None:
@@ -279,9 +468,11 @@ def test_intent_failures_are_reported_without_claiming_success(db: Database, mon
     result = Ranker(db, base).queue(intent="sunset")
 
     assert result["notes"] == [
-        "intent scored 0 of 1 tracks; 1 received no intent answer; no crate saved"
+        "intent scored 0 of 1 tracks; 1 received no intent answer; no crate saved",
+        "1 tracks withheld: current taste assessments are missing or incomplete.",
     ]
-    assert "intent" not in result["items"][0]["contributions"]
+    assert result["items"] == []
+    assert result["assessment"]["withheld"] == 1
     assert result["spend"]["errors"] == (0 if failure == "refusal" else 1)
     if failure == "unavailable":
         assert result["spend"]["unavailable"] == "Intent key rejected"
@@ -312,6 +503,30 @@ def test_latest_set_is_chronological_not_most_frequent_event(db: Database) -> No
     add_set(
         db, "https://example.test/new", ["DJ"], ["Artist - Track"], "DJ @ Recent Venue 2026-10-15"
     )
-    item = Ranker(db).queue()["items"][0]
+    item = Ranker(db, judge(db, FakeApi())).queue()["items"][0]
     assert item["facts"]["events"][0] == "Frequent Venue"
     assert item["facts"]["latest_set"] == "Recent Venue"
+
+
+def test_current_order_combines_relevance_and_dated_freshness(db, monkeypatch):
+    add_set(db, "https://test/old", ["Selector"], ["Favourite - Old"], "Selector @ Club 2026-07-05")
+    add_set(
+        db,
+        "https://test/new",
+        ["Selector"],
+        ["Relevant - New", "Weak - New"],
+        "Selector @ Club 2026-10-03",
+    )
+    enable(db)
+    ranker = Ranker(db, judge(db, FakeApi()), today=date(2026, 10, 3))
+    fits = {
+        track_id(db, "Favourite - Old"): {"fit": 0.8},
+        track_id(db, "Relevant - New"): {"fit": 0.8},
+        track_id(db, "Weak - New"): {"fit": 0.2},
+    }
+    monkeypatch.setattr(ranker, "judgements", lambda ids: {t: fits[t] for t in ids})
+    items = ranker.queue()["items"]
+    assert [i["artist"] for i in items] == ["Relevant", "Favourite", "Weak"]
+    assert items[0]["score"] - items[1]["score"] == pytest.approx(0.5)
+    assert all(i["score"] == pytest.approx(sum(i["contributions"].values())) for i in items)
+    assert ranker.queue(1)["items"] == items[:1]

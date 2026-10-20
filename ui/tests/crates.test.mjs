@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   crateIdFromPath,
-  requestParams,
   historyVerdict,
   summaryText,
 } from "../src/crates.js";
@@ -20,32 +19,6 @@ test("crate deep links only accept positive safe integer IDs", () => {
     "/crates/9007199254740992",
   ])
     assert.equal(crateIdFromPath(path), null);
-});
-test("crate requests retain independent intersecting filters and optional limit", () => {
-  assert.deepEqual(
-    requestParams({
-      name: " Set ",
-      intent: " rolling ",
-      selector: " DJ ",
-      event: " Festival ",
-      genre: " Jungle ",
-      limit: "12",
-    }),
-    {
-      name: "Set",
-      intent: "rolling",
-      selector: "DJ",
-      event: "Festival",
-      genre: "Jungle",
-      limit: 12,
-    },
-  );
-  assert.deepEqual(requestParams({ selector: "DJ", limit: "" }), {
-    selector: "DJ",
-  });
-  assert.throws(() => requestParams({ name: "empty" }), /Add an ask/);
-  for (const limit of ["0", "1.2", "nope", "-1", "501"])
-    assert.throws(() => requestParams({ intent: "music", limit }));
 });
 test("history distinguishes an explicit clear from current unreviewed state", () => {
   assert.equal(historyVerdict("clear"), "Cleared");

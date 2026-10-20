@@ -43,9 +43,9 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.diagnostics_show()
 
     @server.tool(annotations=READ)
-    def queue_list(limit: int = 10) -> dict[str, Any]:
-        """Live ranked review queue. Use crates_create for a saved request and review link."""
-        result = services.queue_list(max(1, min(limit, 50)))
+    def queue_list(limit: int = 10, offset: int = 0) -> dict[str, Any]:
+        """Page the current list ranked by relevance and freshness. Reads cached assessments only."""
+        result = services.queue_list(max(1, min(limit, 50)), offline=True, offset=offset)
         result["items"] = [{key: item[key] for key in QUEUE_FIELDS} for item in result["items"]]
         return services.delivered(result, "mcp")
 
@@ -87,6 +87,18 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     ) -> dict[str, Any]:
         """Known people by independent role, ordered by factual evidence, with paging."""
         return services.people_list(role, preference, search, limit, offset)
+
+    @server.tool(annotations=READ)
+    def people_search(query: str, limit: int = 10) -> dict[str, Any]:
+        """Explicitly search stored people and connected catalogues; writes no data or taste."""
+        return services.people_search(query, limit)
+
+    @server.tool(annotations=READ)
+    def people_history(
+        source: str | None = None, search: str = "", limit: int = 50, offset: int = 0
+    ) -> dict[str, Any]:
+        """Latest search per person: sets, frozen recommendations and current reviews. Cache-only."""
+        return services.people_history(source, search, limit, offset)
 
     @server.tool(annotations=READ)
     def tracks_history(
@@ -246,10 +258,10 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     def sync(
         artists: list[str] | None = None, source: str | None = None, prepare_only: bool = False
     ) -> dict[str, Any]:
-        """Start a run: collection sync, then tracklists fetch, saving a regular crate on
-        successful non-empty completion. Explicit artists are searched in the supplied order,
+        """Start a run: collection sync, then tracklists fetch, updating the current ranking on
+        successful completion. Explicit artists are searched in the supplied order,
         without automatic reselection or feeds. prepare_only updates the collection and assesses
-        suggestions without searching sets or saving a crate; incompatible with artists. Poll runs_show for the outcome and crate link."""
+        suggestions without searching sets; incompatible with artists. Poll runs_show for the outcome."""
         return runner.submit(
             "sync", {"artists": artists, "source": source, "prepare_only": prepare_only}
         )

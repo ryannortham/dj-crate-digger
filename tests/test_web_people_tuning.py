@@ -30,7 +30,7 @@ def mock_app(page):
         "settings": {
             "queue_size": 37,
             "exploration_share": 0.17,
-            "freshness_weight": 1,
+            "freshness_weight": 0.37,
             "freshness_half_life_days": 90,
             "search_target_exploration_share": 0.2,
             "notes": "Rolling tracks",
@@ -107,11 +107,15 @@ def mock_app(page):
                     }
                 }
             }
+        elif path == "/api/people/search":
+            body = {"items": [{"name": "Both", "person_id": 1}], "errors": []}
+        elif path == "/api/people/history":
+            body = {"items": [], "total": 0}
         elif path == "/api/settings":
             if method == "PATCH":
                 change = json.loads(request.request.post_data)
-                if change.get("queue_size") == 11:
-                    status, body = 422, {"detail": "Choose at least twelve for this fixture"}
+                if change.get("freshness_weight") == 0.11:
+                    status, body = 422, {"detail": "Choose a larger value for this fixture"}
                 else:
                     data["settings"].update(change)
                     body = data["settings"]
@@ -160,7 +164,7 @@ def mock_app(page):
         request.fulfill(status=status, json=body)
 
     page.route("**/*", route)
-    page.goto("http://crate.test/#token=fixture-only")
+    page.goto("http://crate.test/?view=queue#token=fixture-only")
     expect(page.locator("#detail h2")).to_have_text("Discovery")
     return data
 
@@ -196,8 +200,8 @@ def test_people_preferences_are_independent_and_normal_refreshes_plan(app_page):
     expect(app_page.get_by_label("Both: producer preference", exact=True)).to_have_value("less")
     assert data["prefs"] == {"dj": "favourite", "producer": "less"}
     app_page.get_by_role("button", name="Plan next dig", exact=True).click()
-    expect(app_page.locator("#workspace")).to_contain_text("One of your favourites")
-    app_page.get_by_role("button", name="Back to people", exact=True).click()
+    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
+    app_page.get_by_role("button", name="People", exact=True).click()
     app_page.get_by_role("combobox", name="Role", exact=True).select_option("dj")
     app_page.get_by_label("Both: DJ preference", exact=True).select_option("")
     expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_enabled()
@@ -210,22 +214,22 @@ def test_people_preferences_are_independent_and_normal_refreshes_plan(app_page):
 def test_tuning_preserves_custom_values_and_reconciles_validation_error(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Taste & settings", exact=True).click()
-    expect(app_page.get_by_role("combobox", name="Tracks per queue", exact=True)).to_have_value(
-        "custom"
-    )
+    expect(
+        app_page.get_by_role("combobox", name="How much recent plays matter", exact=True)
+    ).to_have_value("custom")
     form = app_page.locator("#workspace form").filter(
-        has=app_page.get_by_role("button", name="Save tracks per queue", exact=True)
+        has=app_page.get_by_role("button", name="Save how much recent plays matter", exact=True)
     )
-    expect(form.get_by_label("Custom value", exact=True)).to_have_value("37")
+    expect(form.get_by_label("Custom value", exact=True)).to_have_value("0.37")
     app_page.get_by_label("Your notes", exact=True).fill("More percussion")
     app_page.get_by_role("button", name="Save your notes", exact=True).click()
     expect(app_page.locator("#toast span")).to_contain_text("saved")
     assert data["settings"]["queue_size"] == 37
     assert data["settings"]["exploration_share"] == 0.17
-    form.get_by_label("Custom value", exact=True).fill("11")
-    form.get_by_role("button", name="Save tracks per queue", exact=True).click()
-    expect(form.get_by_role("status")).to_contain_text("Choose at least twelve")
-    expect(form.get_by_label("Custom value", exact=True)).to_have_value("37")
+    form.get_by_label("Custom value", exact=True).fill("0.11")
+    form.get_by_role("button", name="Save how much recent plays matter", exact=True).click()
+    expect(form.get_by_role("status")).to_contain_text("Choose a larger value")
+    expect(form.get_by_label("Custom value", exact=True)).to_have_value("0.37")
 
 
 def test_late_tuning_response_does_not_replace_people_view(app_page):
@@ -322,16 +326,15 @@ def test_secondary_navigation_and_layout(app_page, width):
         assert status["y"] + status["height"] <= 844
     app_page.get_by_role("button", name="People", exact=True).click()
     app_page.get_by_role("button", name="Plan next dig").click()
-    app_page.get_by_role("button", name="Back to people", exact=True).click()
+    app_page.get_by_role("button", name="People", exact=True).click()
     expect(app_page.get_by_role("button", name="Both", exact=True)).to_be_visible()
     app_page.get_by_label("Name", exact=True).fill("Nobody")
     app_page.get_by_role("button", name="Clear filters", exact=True).click()
     expect(app_page.get_by_label("Name", exact=True)).to_have_value("")
-    app_page.get_by_role("button", name="Digs", exact=True).click()
+    app_page.get_by_role("button", name="Saved history", exact=True).click()
     expect(app_page.get_by_text("0 saved results", exact=True)).to_be_visible()
     expect(app_page.get_by_role("button", name="Previous", exact=True)).to_have_count(0)
-    app_page.locator(".crate-builder > summary").click()
-    expect(app_page.get_by_label("Name (optional)", exact=True)).to_be_visible()
+    expect(app_page.locator(".crate-builder")).to_have_count(0)
     app_page.get_by_role("button", name="Taste & settings", exact=True).click()
     app_page.get_by_role("link", name="Your taste", exact=True).click()
     expect(app_page.locator("#taste-notes")).to_be_focused()
@@ -346,21 +349,30 @@ def test_secondary_navigation_and_layout(app_page, width):
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_new_dig_edits_exact_order_without_changing_preferences(app_page, width):
+def test_dig_landing_selection_search_and_navigation(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 900})
     data = mock_app(app_page)
-    app_page.get_by_role("button", name="New dig", exact=True).click()
-    expect(app_page.locator(".dig-list strong")).to_have_text(["Both"])
+    app_page.goto("http://crate.test/")
+    expect(app_page.locator("#heading")).to_have_text("New dig")
+    expect(app_page.locator(".sidebar nav button").first).to_have_text("New dig")
+    expect(app_page.locator(".dig-person-name")).to_have_text(["Both"])
+    expect(app_page.get_by_role("button", name="Suggest people")).to_have_count(0)
+    expect(app_page.get_by_role("button", name="Move Both up")).to_have_count(0)
     assert not any(method != "GET" for method, _, _ in data["calls"])
-    app_page.get_by_label("Add a person", exact=True).fill("New Person")
-    app_page.get_by_role("button", name="Add this name", exact=True).click()
-    app_page.get_by_role("button", name="Move New Person up", exact=True).click()
-    expect(app_page.locator(".dig-list strong")).to_have_text(["New Person", "Both"])
-    app_page.get_by_role("button", name="Remove Both from this dig", exact=True).click()
-    app_page.get_by_label("Add a person", exact=True).fill("Both")
-    app_page.get_by_role("button", name="Find people", exact=True).click()
-    app_page.get_by_role("button", name="Add Both to this dig", exact=True).click()
-    expect(app_page.locator(".dig-list strong")).to_have_text(["New Person", "Both"])
+    field = app_page.get_by_role("combobox", name="Add an artist or DJ")
+    field.fill("New Person")
+    app_page.get_by_role("option", name="Add “New Person” anyway").click()
+    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
+    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
+    app_page.get_by_role("button", name="Remove Both from this dig").click()
+    field.fill("Both")
+    expect(app_page.get_by_role("option", name="Add Both to this dig")).to_be_visible()
+    field.press("ArrowDown")
+    expect(app_page.get_by_role("option", name="Add Both to this dig")).to_be_focused()
+    app_page.keyboard.press("Enter")
+    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["New Person", "Both"])
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     app_page.get_by_role("button", name="Start dig", exact=True).click()
     expect(app_page.locator("#run")).to_contain_text("Dig complete")
@@ -382,111 +394,279 @@ def test_empty_dig_cannot_start_an_automatic_search(app_page):
     assert not any(method != "GET" for method, _, _ in data["calls"])
 
 
+def test_exact_library_search_result_does_not_offer_duplicate_manual_add(app_page):
+    mock_app(app_page)
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    app_page.get_by_role("button", name="Remove Both from this dig", exact=True).click()
+    app_page.get_by_role("combobox", name="Add an artist or DJ").fill("Both")
+    expect(app_page.get_by_role("option", name="Add Both to this dig", exact=True)).to_be_visible()
+    expect(app_page.get_by_role("option", name="Add “Both” anyway")).to_have_count(0)
+    app_page.get_by_role("option", name="Add Both to this dig", exact=True).click()
+    expect(app_page.locator(".dig-count")).to_have_text("1 person selected")
+
+
 @pytest.mark.parametrize("width", [1440, 390])
-def test_suggestions_assess_before_editing_and_keep_waiting_people_visible(app_page, width):
+def test_dig_can_choose_a_profile_for_an_existing_name_without_duplicate_search(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 900})
     data = mock_app(app_page)
-    source = {
-        "label": "Test source",
-        "can_search_people": True,
-        "stop_after": 10,
-        "selection": {"method": "deterministic", "population": 100, "cache_coverage": 0},
-        "plan": [{"name": "Weak fallback", "collection": 20}],
-        "waiting": [{"name": "Collection favourite", "waiting_until": "2099-01-01T00:00:00Z"}],
-    }
-    app_page.route(
-        "**/api/tracklists/fetch?*", lambda route: route.fulfill(json={"sources": {"test": source}})
-    )
-    writes = []
-
-    def submit(route):
-        if route.request.method != "POST":
-            route.fallback()
-            return
-        body = json.loads(route.request.post_data)
-        writes.append(body)
-        prepared = {
-            **source,
-            "selection": {"method": "judged", "population": 100, "cache_coverage": 100},
-            "plan": [{"name": "Good match", "pool": "judged", "position": 1}],
+    candidates = [
+        {
+            "name": "Both",
+            "provider": "tidal",
+            "provider_label": "Tidal",
+            "external_id": str(i),
+            "profile_url": f"https://tidal.com/browse/artist/{i}",
         }
-        route.fulfill(
-            json={
-                "id": 1,
-                "kind": "sync",
-                "status": "done",
-                "params": body["params"],
-                "result": {"prepared": True, "tracklists": {"sources": {"test": prepared}}},
-            }
-        )
-
-    app_page.route("**/api/runs", submit)
+        for i in (7, 8)
+    ]
+    app_page.route("**/api/people/search?*", lambda r: r.fulfill(json={"items": candidates}))
     app_page.get_by_role("button", name="New dig", exact=True).click()
-    expect(app_page.locator(".dig-list strong")).to_have_count(0)
-    expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_disabled()
-    assert writes == []
-    expect(app_page.locator(".dig-waiting")).to_have_attribute("open", "")
-    app_page.get_by_role("button", name="Add Collection favourite despite recent search").click()
-    app_page.get_by_role("button", name="Suggest people", exact=True).click()
-    expect(app_page.locator(".dig-list strong")).to_have_text(
-        ["Collection favourite", "Good match"]
+    field = app_page.get_by_role("combobox", name="Add an artist or DJ")
+    field.fill("Both")
+    choices = app_page.get_by_role("option", name="Use this profile for Both", exact=True)
+    expect(choices).to_have_count(2)
+    choices.first.click()
+    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_attribute(
+        "href", candidates[0]["profile_url"]
     )
-    expect(app_page.locator("#workspace")).not_to_contain_text("Weak fallback")
-    expect(app_page.locator("#run")).to_contain_text("Suggestions complete")
-    assert writes == [{"kind": "sync", "params": {"prepare_only": True, "source": "test"}}]
-    assert data["prefs"] == {"dj": None, "producer": "less"}
-    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    app_page.get_by_role("button", name="Move Good match up").click()
+    expect(app_page.locator(".dig-count")).to_have_text("1 person selected")
+    field.fill("Both")
+    expect(app_page.get_by_role("option", name="Add Both to this dig", exact=True)).to_be_disabled()
+    expect(app_page.get_by_role("option", name="Add “Both” anyway")).to_be_disabled()
+    app_page.get_by_role("option", name="Use this profile for Both", exact=True).click()
+    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_attribute(
+        "href", candidates[1]["profile_url"]
+    )
+    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_attribute(
+        "href", candidates[1]["profile_url"]
+    )
+    assert not any(method != "GET" for method, _, _ in data["calls"])
     app_page.get_by_role("button", name="Start dig", exact=True).click()
-    assert writes[-1] == {
-        "kind": "sync",
-        "params": {"artists": ["Good match", "Collection favourite"], "source": "test"},
-    }
+    expect(app_page.locator("#run")).to_contain_text("Dig complete")
+    writes = [json.loads(body) for method, path, body in data["calls"] if method != "GET"]
+    assert writes == [{"kind": "sync", "params": {"artists": ["Both"], "source": "test"}}]
 
 
-@pytest.mark.parametrize("outcome", ["failed", "fallback", "blocked"])
-def test_unsuccessful_suggestions_never_promote_fallback_or_erase_manual_names(app_page, outcome):
+def test_dig_explains_old_server_instead_of_showing_path_validation(app_page):
     mock_app(app_page)
-    source = {
-        "label": "Test",
-        "stop_after": 10,
-        "plan": [{"name": "Fallback"}],
-        "selection": {
-            "method": "deterministic",
-            "fallback_reason": "Judge unavailable; using collection support and recorded finds.",
-        },
+    failure = {
+        "detail": [
+            {
+                "type": "int_parsing",
+                "loc": ["path", "person_id"],
+                "msg": "Input should be a valid integer",
+            }
+        ]
     }
+    app_page.route("**/api/people/history?*", lambda r: r.fulfill(status=422, json=failure))
+    app_page.route("**/api/people/search?*", lambda r: r.fulfill(status=422, json=failure))
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    app_page.locator(".dig-history > summary").click()
+    expect(app_page.locator(".dig-history-rows")).to_contain_text("Restart Crate Digger")
+    expect(app_page.locator(".dig-history-rows")).not_to_contain_text("integer")
+    app_page.get_by_role("combobox", name="Add an artist or DJ").fill("New DJ")
+    expect(app_page.locator(".dig-search-error")).to_contain_text("Restart Crate Digger")
+    app_page.get_by_role("option", name="Add “New DJ” anyway").click()
+    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New DJ"])
+
+
+@pytest.mark.parametrize("width", [1440, 728, 390])
+def test_dig_history_one_disclosure_and_icon_feedback(app_page, width):
+    app_page.set_viewport_size({"width": width, "height": 1000})
+    data = mock_app(app_page)
+    history = {
+        "total": 1,
+        "items": [
+            {
+                "name": "Both",
+                "person_id": 1,
+                "checked_at": "2026-10-18T00:00:00Z",
+                "waiting_until": "2099-10-25T00:00:00Z",
+                "sets": [
+                    {
+                        "title": "Harbour Sessions",
+                        "url": "https://example.test/set",
+                        "recorded_at": "2026-10-12",
+                    }
+                ],
+                "recommendations": [
+                    {
+                        "track_id": i,
+                        "title": title,
+                        "artist": "Producer",
+                        "verdict": verdict,
+                        "links": [],
+                    }
+                    for i, title, verdict in [
+                        (1, "Liked track", "up"),
+                        (2, "Disliked track", "down"),
+                        (3, "Skipped track", "dismiss"),
+                        (4, "Unreviewed track", None),
+                    ]
+                ],
+            }
+        ],
+    }
+    app_page.route("**/api/people/history?*", lambda r: r.fulfill(json=history))
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    app_page.locator(".dig-history > summary").click()
+    expect(app_page.locator(".dig-history-person")).to_have_count(1)
+    expect(app_page.locator(".dig-history-add")).to_be_hidden()
+    app_page.locator(".dig-history-person > summary").click()
+    expect(app_page.get_by_role("link", name="Harbour Sessions")).to_be_visible()
+    expect(app_page.locator(".dig-track")).to_have_count(4)
+    expect(app_page.locator(".dig-review")).to_have_count(3)
+    expect(app_page.get_by_role("img", name="Liked", exact=True)).to_be_visible()
+    expect(app_page.get_by_role("img", name="Disliked", exact=True)).to_be_visible()
+    expect(app_page.get_by_role("img", name="Skipped", exact=True)).to_be_visible()
+    assert all(not s for s in app_page.locator(".dig-review").all_text_contents())
+    expect(app_page.locator(".dig-history")).not_to_contain_text("Added")
+    expect(app_page.locator(".dig-history-person > summary a")).to_have_count(0)
+    app_page.get_by_role("button", name="Remove Both from this dig").click()
+    expect(app_page.get_by_role("button", name="Add Both to this dig")).to_be_visible()
+    app_page.get_by_role("button", name="Add Both to this dig").click()
+    expect(app_page.locator(".dig-history-person")).to_have_attribute("open", "")
+    expect(app_page.locator(".dig-history-add")).to_be_hidden()
+    assert not any(method != "GET" for method, _, _ in data["calls"])
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_fallback_plan_is_ready_without_assessment_or_prepare_run(app_page):
+    data = mock_app(app_page)
     app_page.route(
-        "**/api/tracklists/fetch?*", lambda route: route.fulfill(json={"sources": {"test": source}})
+        "**/api/tracklists/fetch?*",
+        lambda r: r.fulfill(
+            json={
+                "sources": {
+                    "test": {
+                        "stop_after": 1,
+                        "selection": {"method": "deterministic"},
+                        "plan": [{"name": "Collection artist"}, {"name": "Later"}],
+                    }
+                }
+            }
+        ),
     )
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Collection artist"])
+    expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
+    assert not any(method != "GET" for method, _, _ in data["calls"])
+
+
+def test_late_search_response_cannot_replace_new_query_or_navigation(app_page):
+    mock_app(app_page)
+    held = []
+    app_page.route("**/api/people/search?*", lambda r: held.append(r))
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    field = app_page.get_by_role("combobox", name="Add an artist or DJ")
+    field.fill("First")
+    expect(app_page.get_by_role("option", name="Add “First” anyway")).to_be_visible()
+    expect(app_page.locator(".dig-search-status")).to_have_text("Searching…")
+    expect(app_page.locator(".dig-matches")).to_have_attribute("aria-busy", "true")
+    field.fill("Second")
+    expect(app_page.get_by_role("option", name="Add “Second” anyway")).to_be_visible()
+    held[0].fulfill(json={"items": [{"name": "Wrong old result"}]})
+    expect(app_page.locator(".dig-matches")).not_to_contain_text("Wrong old result")
+    expect(app_page.locator(".dig-matches")).to_have_attribute("aria-busy", "true")
+    app_page.get_by_role("button", name="People", exact=True).click()
+    held[1].fulfill(json={"items": [{"name": "Late second result"}]})
+    expect(app_page.locator("#workspace")).not_to_contain_text("Late second result")
+
+
+def test_dig_controls_recover_if_run_finishes_after_navigation(app_page):
+    mock_app(app_page)
+    held = []
 
     def submit(route):
-        if route.request.method != "POST":
+        if route.request.method == "POST":
+            held.append(route)
+        else:
             route.fallback()
-            return
-        details = {
-            **source,
-            "blocked_until": "2099-01-01T00:00:00Z" if outcome == "blocked" else None,
-        }
-        route.fulfill(
-            json={
-                "id": 2,
-                "kind": "sync",
-                "status": "failed" if outcome == "failed" else "done",
-                "result": {}
-                if outcome == "failed"
-                else {"tracklists": {"sources": {"test": details}}},
-            }
-        )
 
     app_page.route("**/api/runs", submit)
     app_page.get_by_role("button", name="New dig", exact=True).click()
-    app_page.get_by_label("Add a person").fill("My choice")
-    app_page.get_by_role("button", name="Add this name").click()
-    app_page.get_by_role("button", name="Suggest people", exact=True).click()
-    expect(app_page.locator(".dig-list strong")).to_have_text(["My choice"])
-    expect(app_page.get_by_label("Add a person")).to_be_enabled()
-    if outcome == "blocked":
-        expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_disabled()
-    else:
-        expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
+    app_page.get_by_role("button", name="Start dig", exact=True).click()
+    expect(app_page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
+    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    expect(app_page.get_by_role("combobox", name="Add an artist or DJ")).to_be_disabled()
+    held[0].fulfill(json={"id": 5, "kind": "sync", "status": "done", "events": [], "result": {}})
+    expect(app_page.get_by_role("combobox", name="Add an artist or DJ")).to_be_enabled()
+    expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
+
+
+def test_history_playback_stays_on_dig_and_reuses_player(app_page):
+    app_page.add_init_script(
+        "HTMLMediaElement.prototype.play = function() { return Promise.resolve(); }"
+    )
+    mock_app(app_page)
+    songs = [
+        {
+            "track_id": i,
+            "title": f"Song {i}",
+            "artist": "Producer",
+            "links": [{"provider": "tidal", "url": f"https://tidal.com/browse/track/{i}"}],
+        }
+        for i in (1, 2)
+    ]
+    app_page.route(
+        "**/api/people/history?*",
+        lambda r: r.fulfill(
+            json={
+                "total": 1,
+                "items": [
+                    {
+                        "name": "Both",
+                        "checked_at": "2026-10-18",
+                        "waiting_until": "2026-10-25",
+                        "sets": [],
+                        "recommendations": songs,
+                    }
+                ],
+            }
+        ),
+    )
+    app_page.route(
+        "**/api/tracks/*/playback", lambda r: r.fulfill(json={"url": urlparse(r.request.url).path})
+    )
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    app_page.locator(".dig-history > summary").click()
+    app_page.locator(".dig-history-person > summary").click()
+    app_page.get_by_role("button", name="Play Song 1 by Producer").click()
+    expect(app_page.locator("#playing strong")).to_have_text("Song 1")
+    expect(app_page.locator("audio")).to_have_attribute("src", "/api/tracks/1/playback")
+    app_page.get_by_role("button", name="Next track", exact=True).click()
+    expect(app_page.locator("#playing strong")).to_have_text("Song 2")
+    expect(app_page.locator("audio")).to_have_count(1)
+    expect(app_page.locator("#heading")).to_have_text("New dig")
+    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
+    expect(app_page.locator("#inspector")).to_be_hidden()
+
+
+@pytest.mark.parametrize("width", [1440, 728, 390])
+def test_dig_history_empty_rows_do_not_offer_empty_disclosures(app_page, width):
+    app_page.set_viewport_size({"width": width, "height": 1000})
+    mock_app(app_page)
+    rows = [
+        {"name": "No new sets", "sets": [], "recommendations": [], "set_count": 0},
+        {"name": "Older search", "sets": None, "recommendations": None, "set_count": 2},
+    ]
+    for row in rows:
+        row.update(checked_at="2026-10-18T00:00:00Z", waiting_until="2099-10-25T00:00:00Z")
+    app_page.route("**/api/people/history?*", lambda r: r.fulfill(json={"items": rows, "total": 2}))
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    app_page.locator(".dig-history > summary").click()
+    expect(app_page.locator("article.dig-history-person")).to_have_count(2)
+    expect(app_page.locator(".dig-history-person summary")).to_have_count(0)
+    expect(app_page.locator(".dig-history-rows")).to_contain_text("2 sets checked")
+    expect(app_page.locator(".dig-history-rows")).to_contain_text(
+        "Older search details unavailable"
+    )
+    expect(app_page.locator(".dig-history-rows")).not_to_contain_text("No saved details")
+    for due in app_page.locator(".dig-due").all():
+        assert due.evaluate(
+            "e => e.getBoundingClientRect().height <= parseFloat(getComputedStyle(e).lineHeight) + 1"
+        )
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")

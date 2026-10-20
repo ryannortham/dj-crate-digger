@@ -57,7 +57,11 @@ def open_app(
             if unauthorised:
                 status, body = 401, {"detail": "unauthorised"}
             elif path == "/api/queue":
-                body = {"items": [item], "notes": [], **(queue or {})}
+                body = {
+                    "items": [] if saved["verdict"] not in (None, "clear") else [item],
+                    "notes": [],
+                    **(queue or {}),
+                }
             elif path == "/api/status":
                 body = {"next_steps": []}
             elif path == "/api/tracks/1/review":
@@ -96,6 +100,8 @@ def open_app(
                     "events": run_events or [],
                     "result": crate
                     if run_state["kind"] == "crates-create" and run_status == "done"
+                    else {"queue": {"total": 1, "items": [item]}}
+                    if run_status == "done"
                     else {},
                     "error": run_error,
                 }
@@ -113,8 +119,8 @@ def open_app(
         request.fulfill(body=filename.read_bytes(), content_type=content_type)
 
     page.route("**/*", route)
-    page.goto("http://crate.test/#token=fixture-only")
-    if not unauthorised:
+    page.goto("http://crate.test/?view=queue#token=fixture-only")
+    if not unauthorised and (queue or {}).get("items", [item]):
         expect(page.locator("#detail h2")).to_have_text(
             (queue or {}).get("items", [item])[0]["title"]
         )
@@ -148,39 +154,21 @@ def test_failed_reconnection_shows_cookie_help(browser_page):
 def test_review_saved_before_server_error_is_reconciled(browser_page):
     calls = open_app(browser_page, review_error=True)
     browser_page.locator("#detail").get_by_role("button", name="Like Discovery", exact=True).click()
-    expect(browser_page.locator("#toast span")).to_contain_text("Saved")
+    expect(browser_page.locator("#toast span")).to_contain_text("Review saved")
     expect(browser_page.locator("#undo")).to_be_visible()
-    expect(browser_page.locator("#tracks .verdict")).to_have_text("Liked")
+    expect(browser_page.locator(".track-row")).to_have_count(0)
     assert calls.count(("POST", "/api/tracks/1/review")) == 1
 
 
-def test_successful_ask_opens_saved_crate_without_refreshing_normal_queue(browser_page):
+def test_current_list_has_no_crate_creation_and_old_links_remain_accessible(browser_page):
     calls = open_app(browser_page)
-    browser_page.locator("#ask").fill("rolling sunset")
-    browser_page.locator("#ask-form").get_by_role("button", name="Make crate", exact=True).click()
+    expect(browser_page.locator("#ask-form")).to_have_count(0)
+    expect(browser_page.locator("#heading")).to_have_text("Recommendations")
+    browser_page.get_by_role("button", name="Saved history", exact=True).click()
+    browser_page.get_by_role("button", name="Sunset selection", exact=True).click()
     expect(browser_page).to_have_url("http://crate.test/crates/7")
     expect(browser_page.locator("#heading")).to_have_text("Sunset selection")
-    expect(browser_page.locator("#crate-info")).to_contain_text("rolling sunset")
-    expect(browser_page.locator("#detail h2")).to_have_text("Discovery")
-    assert calls.count(("GET", "/api/queue")) == 1
-    assert ("GET", "/api/crates/7") in calls
-
-
-@pytest.mark.parametrize(
-    "reason", ["JudgeUnavailable: Rejected key", "ValueError: No matching tracks"]
-)
-def test_failed_ask_saves_no_crate_and_explains_reason(browser_page, reason):
-    calls = open_app(browser_page, run_status="failed", run_error=reason)
-    browser_page.locator("#ask").fill("rolling sunset")
-    browser_page.locator("#ask-form").get_by_role("button", name="Make crate", exact=True).click()
-    expect(browser_page.locator("#run")).to_contain_text("Make crate failed")
-    expect(browser_page.locator("#run")).to_contain_text(reason.split(": ", 1)[1])
-    expect(browser_page.locator("#heading")).to_have_text("Listen")
-    expect(
-        browser_page.locator("#ask-form").get_by_role("button", name="Make crate")
-    ).to_be_enabled()
-    assert not any(path.startswith("/api/crates/") for _, path in calls)
-    assert calls.count(("GET", "/api/queue")) == 1
+    assert not any(method == "POST" and path == "/api/runs" for method, path in calls)
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -254,3 +242,23 @@ def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
     expect(summary).to_be_focused()
     expect(page.locator("#run details")).to_have_attribute("open", "")
     expect(page.locator("#run").get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_missing_assessments_show_actionable_empty_state(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 844})
+    calls = open_app(
+        page,
+        queue={
+            "items": [],
+            "total": 0,
+            "assessment": {"status": "blocked", "ready": 0, "withheld": 120, "judge_enabled": True},
+        },
+    )
+    expect(page.locator(".track-row")).to_have_count(0)
+    expect(page.locator("#notice")).to_be_visible()
+    expect(page.locator("#notice")).to_contain_text("120 tracks are waiting")
+    expect(page.locator("#tracks")).to_contain_text("Waiting for taste assessments")
+    expect(page.locator("#tracks")).to_contain_text("Your tracks are still here")
+    assert not any(method == "POST" for method, _ in calls)

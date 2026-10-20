@@ -18,7 +18,15 @@ export function dateLabel(value) {
         year: "numeric",
       });
 }
-export function queueNotice(notes, ask, spend) {
+export function queueNotice(notes, ask, spend, assessment) {
+  if (assessment?.withheld) {
+    const count = assessment.withheld;
+    const pending = `${count} ${count === 1 ? "track is" : "tracks are"} waiting for current taste assessments and ${count === 1 ? "is" : "are"} hidden.`;
+    const action = assessment.judge_enabled
+      ? "Run a dig to assess them. If this persists, check Connections and Activity."
+      : "Enable and configure taste assessments in Settings, then run a dig.";
+    return `${assessment.ready ? "Showing assessed recommendations only." : "Recommendations are not ready."} ${pending} ${action}`;
+  }
   const problems = (notes || []).filter(
     (note) => !/^intent scored \d+ tracks; no crate saved$/.test(note),
   );

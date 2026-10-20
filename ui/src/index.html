@@ -11,27 +11,15 @@
   <body>
     <div class="topbar">
       <a class="brand" href="/">◫ <span>Crate Digger</span></a>
-      <div class="topbar-search">        <form id="ask-form">
-          <label class="sr-only" for="ask">Ask for a saved selection</label
-          ><input
-            id="ask"
-            placeholder="Ask for a sound, a mood, a set…"
-            autocomplete="off" aria-describedby="ask-help"
-          /><button>Make crate</button>
-        </form>
-        <p id="ask-help" class="muted">
-          Try “rolling 170 for a sunset set”. Asks take longer and are saved as
-          crates.
-        </p>
-</div>
       <div class="topbar-actions"><button id="theme">Light theme</button><button id="mobile-settings" aria-label="Taste & settings">Settings</button></div>
     </div>
     <div class="shell">
       <aside class="sidebar" id="library-sidebar">
         <div class="sidebar-heading"><p class="library-label">Your library</p><button id="toggle-nav" class="panel-toggle" aria-controls="library-navigation" aria-expanded="true" aria-label="Collapse library sidebar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="panel-chevron" d="m14 6-6 6 6 6"/></svg></button></div>
         <nav id="library-navigation" aria-label="Library">
-          <button data-view="queue" class="active"><span class="nav-label">Listen</span></button>
-          <button data-view="crates"><span class="nav-label">Digs</span></button>
+          <button id="sync" data-view="dig" class="active"><span class="nav-label">New dig</span></button>
+          <button data-view="queue"><span class="nav-label">Recommendations</span></button>
+          <button data-view="crates"><span class="nav-label">Saved history</span></button>
           <button data-view="people"><span class="nav-label">People</span></button>
         </nav>
         <div class="sidebar-bottom">
@@ -44,15 +32,16 @@
       <main>
         <header>
           <div>
-            <p id="eyebrow">Find your next record</p>
-            <h1 id="heading">Listen</h1><span id="count" class="muted">Your listening queue</span>
+            <p id="eyebrow">Ranked by relevance and freshness</p>
+            <h1 id="heading">Recommendations</h1><span id="count" class="muted">Your current recommendations</span>
           </div>
           <div class="header-actions">
-            <button id="refresh">Refresh</button><button id="sync">New dig</button>
+            <button id="undo" hidden>Undo review</button>
+            <button id="refresh">Refresh</button>
           </div>
         </header>
         <nav id="listening-tabs" aria-label="Listening">
-          <button data-view="queue">To review</button><button data-view="reviewed">Reviewed</button>
+          <button data-view="queue">Current</button><button data-view="reviewed">Reviewed</button>
         </nav>
         <nav id="settings-tabs" aria-label="Settings" hidden>
           <button data-view="tuning">Taste</button><button data-view="connections">Connections</button>
@@ -74,7 +63,7 @@
           <span class="column-track">Track</span><span class="column-djs">Played by</span><span class="column-set">Latest set</span><span id="date-heading">Last played</span><span class="column-review">Review</span>
         </div>
         <div id="tracks" aria-label="Tracks"></div>
-        <button id="more" hidden>Load more reviews</button>
+        <button id="more" hidden>Load more</button>
         <div id="workspace" hidden></div>
       </main>
       <div id="resize-detail" class="panel-resizer" role="separator" tabindex="0" aria-label="Player width" aria-orientation="vertical" aria-controls="inspector"></div>
@@ -99,8 +88,7 @@
       <div id="player-link"></div>
     </footer>
     <div id="toast" role="status" hidden>
-      <span></span><button id="undo" hidden>Undo</button
-      ><button id="dismiss-toast" aria-label="Dismiss notification">×</button>
+      <span></span><button id="dismiss-toast" aria-label="Dismiss notification">×</button>
     </div>
     <dialog id="activity-panel" aria-labelledby="activity-heading">
       <div class="panel-heading"><h2 id="activity-heading">Dig activity</h2><button id="close-activity">Close</button></div>

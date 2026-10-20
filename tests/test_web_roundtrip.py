@@ -3,7 +3,7 @@
 from urllib.parse import urlsplit
 
 import pytest
-from conftest import add_set, own
+from conftest import add_set, cache_assessments, own
 from fastapi.testclient import TestClient
 from playwright.sync_api import Error, expect, sync_playwright
 
@@ -44,6 +44,7 @@ def library_page(tmp_path):
     add_set(services.db, "https://test/alpha", ["Alpha"], ["Beta - First"])
     add_set(services.db, "https://test/beta", ["Beta"], ["Other - Second"])
     services.settings_set("exploration_share", 0.133)
+    cache_assessments(services)
     with (
         TestClient(create_app(services, token="fixture"), base_url="http://crate.test") as client,
         sync_playwright() as pw,
@@ -70,7 +71,7 @@ def library_page(tmp_path):
             )
 
         page.route("**/*", route)
-        page.goto("http://crate.test/#token=fixture")
+        page.goto("http://crate.test/?view=queue#token=fixture")
         expect(page.locator(".track-row")).to_have_count(2)
         yield page, services
         browser.close()
@@ -108,19 +109,9 @@ def test_people_preferences_round_trip_and_reorder_search_plan(library_page):
 def test_tuning_fields_and_trait_round_trip_without_overwriting_custom(library_page):
     page, services = library_page
     page.get_by_role("button", name="Taste & settings", exact=True).click()
-    expect(page.get_by_role("combobox", name="Wildcards", exact=True)).to_have_value("custom")
-    page.get_by_role("combobox", name="Tracks per queue", exact=True).select_option("50")
-    page.get_by_role("button", name="Save tracks per queue", exact=True).click()
-    expect(page.locator("#toast")).to_contain_text("Tracks per queue saved")
-    assert services.settings_list()["queue_size"] == 50
+    expect(page.get_by_role("combobox", name="Wildcards", exact=True)).to_have_count(0)
+    expect(page.get_by_role("combobox", name="Tracks per queue", exact=True)).to_have_count(0)
     assert services.settings_list()["exploration_share"] == 0.133
-    wildcard_form = page.locator("form").filter(
-        has=page.get_by_role("combobox", name="Wildcards", exact=True)
-    )
-    wildcard_form.get_by_label("Custom value", exact=True).fill("0.137")
-    wildcard_form.get_by_role("button", name="Save wildcards", exact=True).click()
-    expect(page.locator("#toast")).to_contain_text("Wildcards saved")
-    assert services.settings_list()["exploration_share"] == 0.137
     for label, value, key in (
         ("How much recent plays matter", "2", "freshness_weight"),
         ("How long recent plays matter", "180", "freshness_half_life_days"),
@@ -147,26 +138,24 @@ def test_tuning_fields_and_trait_round_trip_without_overwriting_custom(library_p
 
 def test_requested_crate_review_and_undo_keep_origin_across_views(library_page):
     page, services = library_page
-    page.get_by_role("button", name="Digs", exact=True).click()
-    page.get_by_text("Make a crate", exact=True).click()
-    page.get_by_label("Name (optional)", exact=True).fill("Alpha favourites")
-    page.get_by_label("DJ (optional)", exact=True).fill("Alpha")
-    page.get_by_role("button", name="Make crate", exact=True).click()
+    crate = services.crates_create(selector="Alpha", name="Alpha favourites")
+    page.get_by_role("button", name="Saved history", exact=True).click()
+    page.get_by_role("button", name="Alpha favourites", exact=True).click()
     expect(page.locator("#heading")).to_have_text("Alpha favourites")
     expect(page.locator(".track-row")).to_have_count(1)
     crate = services.crates_list()["items"][0]
     expect(page).to_have_url(f"http://crate.test/crates/{crate['id']}")
     page.locator("#detail").get_by_role("button", name="Like First", exact=True).click()
-    expect(page.locator("#toast")).to_contain_text("Liked")
+    expect(page.locator("#toast")).to_be_hidden()
     expect(page.locator("#undo")).to_be_visible()
-    page.get_by_role("button", name="Digs", exact=True).click()
+    page.get_by_role("button", name="Saved history", exact=True).click()
     page.locator("#undo").click()
-    expect(page.locator("#toast")).to_contain_text("Review cleared")
+    expect(page.locator("#undo")).to_be_hidden()
     events = services.tracks_history()["items"]
     assert [event["verdict"] for event in events] == ["clear", "up"]
     assert all(event["crate_id"] == crate["id"] for event in events)
     assert all(event["queue_slot"] is None for event in events)
-    page.get_by_role("button", name="Listen", exact=True).click()
+    page.get_by_role("button", name="Recommendations", exact=True).click()
     page.get_by_role("button", name="Reviewed", exact=True).click()
     expect(page.get_by_role("button", name="Review history", exact=True)).to_have_count(0)
 
@@ -184,12 +173,44 @@ def test_saved_crate_link_connects_automatically(library_page):
     expect(page.locator("#heading")).to_have_text("Saved link")
 
 
-def test_failed_request_does_not_save_a_crate(library_page):
+def test_saved_history_does_not_offer_new_crate_creation(library_page):
     page, services = library_page
-    page.get_by_role("button", name="Digs", exact=True).click()
-    page.get_by_text("Make a crate", exact=True).click()
-    page.get_by_label("DJ (optional)", exact=True).fill("Missing selector")
-    page.get_by_role("button", name="Make crate", exact=True).click()
-    expect(page.locator("#run")).to_contain_text("failed")
-    expect(page.locator("#workspace")).to_contain_text("No crate was saved")
+    page.get_by_role("button", name="Saved history", exact=True).click()
+    expect(page.locator("#workspace")).to_contain_text("No saved history")
+    expect(page.get_by_role("button", name="Make crate", exact=True)).to_have_count(0)
+    assert services.crates_list()["total"] == 0
+
+
+def test_current_list_pages_and_review_undo_refresh_visible_ranking(library_page):
+    page, services = library_page
+    add_set(
+        services.db,
+        "https://test/more",
+        ["Selector"],
+        [f"Producer {i} - Discovery {i}" for i in range(108)],
+    )
+    cache_assessments(services)
+    expected = services.queue_list(offline=True)["items"]
+    page.locator("#refresh").click()
+    expect(page.locator(".track-row")).to_have_count(50)
+    expect(page.locator("#count")).to_contain_text("110")
+    page.locator("#more").click()
+    expect(page.locator(".track-row")).to_have_count(100)
+    selected = expected[75]
+    page.locator(f'[data-track-id="{selected["track_id"]}"]').click()
+    page.locator("#detail-actions .review-down").click()
+    expect(page.locator(f'[data-track-id="{selected["track_id"]}"]')).to_have_count(0)
+    expect(page.locator(".track-row")).to_have_count(100)
+    expect(page.locator("#count")).to_contain_text("109")
+    page.locator("#more").click()
+    expect(page.locator(".track-row")).to_have_count(109)
+    assert page.locator(".track-select").evaluate_all(
+        "nodes => nodes.map(n => Number(n.dataset.trackId))"
+    ) == [i["track_id"] for i in expected if i["track_id"] != selected["track_id"]]
+    page.locator("#undo").click()
+    expect(page.locator(".track-row")).to_have_count(110)
+    assert page.locator(".track-select").evaluate_all(
+        "nodes => nodes.map(n => Number(n.dataset.trackId))"
+    ) == [i["track_id"] for i in expected]
+    expect(page.locator("#more")).to_be_hidden()
     assert services.crates_list()["total"] == 0

@@ -184,10 +184,12 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         return services.integrations_list()
 
     @app.get("/api/queue")
-    def queue_list(request: Request, limit: int | None = None) -> dict:
+    def queue_list(request: Request, limit: int = 50, offset: int = 0) -> dict:
         if "intent" in request.query_params:
             raise ValueError("Create a saved request with the crates-create run via /api/runs")
-        result = services.queue_list(limit, offline=True)
+        if not 1 <= limit <= 200 or offset < 0:
+            raise ValueError("limit must be between 1 and 200 and offset must be non-negative")
+        result = services.queue_list(limit, offline=True, offset=offset)
         session = request.headers.get("x-presentation-session")
         return services.delivered(result, "web", session=session) if session else result
 
@@ -236,6 +238,16 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         offset: int = 0,
     ) -> dict:
         return services.people_list(role, preference, search, limit, offset)
+
+    @app.get("/api/people/search")
+    def people_search(query: str, limit: int = 10) -> dict:
+        return services.people_search(query, limit)
+
+    @app.get("/api/people/history")
+    def people_history(
+        source: str | None = None, search: str = "", limit: int = 50, offset: int = 0
+    ) -> dict:
+        return services.people_history(source, search, limit, offset)
 
     @app.get("/api/people/{person_id}")
     def people_show(person_id: int, role: str, limit: int = 50, offset: int = 0) -> dict:
