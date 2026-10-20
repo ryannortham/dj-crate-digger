@@ -64,7 +64,6 @@ def search(services: Services, query: str, limit: int) -> dict:
         ]
     rows.sort(key=lambda p: (clean_token(p["name"]) != query_key, p["name"].casefold()))
     rows = rows[:limit]
-    local_names = {clean_token(row["name"]) for row in rows}
     identities = {}
     for row in rows:
         for image in row.get("artwork", []):
@@ -91,8 +90,6 @@ def search(services: Services, query: str, limit: int) -> dict:
             existing = identities.get(identity)
             if existing:
                 existing["profile_url"] = candidate.profile_url
-                continue
-            if candidate_key in local_names:
                 continue
             rows.append(
                 {

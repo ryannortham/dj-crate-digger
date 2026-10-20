@@ -65,7 +65,6 @@ def status(data: dict) -> str:
                 "Candidates": data["candidates"],
                 "Tracklists": data["tracklists"],
                 "Reviews": reviews,
-                "Traits": data["traits"],
                 "Model": f"v{model['version']} {model['status']}, "
                 + _popularity(model["popularity"]),
                 "Judge": ("on, " if judge["enabled"] else "off, ")
@@ -225,6 +224,7 @@ def queue_list(data: dict) -> str:
     lines = [
         table(["#", "id", "score", "track", ""], rows),
         f"{data['candidates']} candidates, {data['excluded']} excluded, "
+        f"{data.get('assessment', {}).get('not_recommended', 0)} not recommended, "
         f"model v{data['model_version']}, judge {'on' if data['judge'] else 'off'}.",
         *data["notes"],
     ]
@@ -265,6 +265,10 @@ def tracks_show(data: dict) -> str:
     head = f"#{data['track_id']} {data['artist']} - {data['title']}: score {data['score']:.3f}"
     if data["excluded"]:
         head += f", excluded ({data['excluded']})"
+    elif data.get("recommended") is False:
+        head += ", not recommended (taste score is neutral or negative)"
+    elif data.get("recommendation_score") is not None:
+        head += f", recommendation score {data['recommendation_score']:.3f}"
     if data["review"]:
         head += f", reviewed {data['review']}"
     if data["owned"]:
@@ -316,16 +320,6 @@ def tracks_review(data: dict) -> str:
 def prefs_list(rows: list[dict]) -> str:
     return table(
         ["name", "role", "preference"], [[p["name"], p["role"], p["preference"]] for p in rows]
-    )
-
-
-def traits_list(rows: list[dict]) -> str:
-    return table(
-        ["name", "weight", "exclude above", "require above", "question"],
-        [
-            [t["name"], t["weight"], t["exclude_above"], t["require_above"], t["question"]]
-            for t in rows
-        ],
     )
 
 
@@ -384,9 +378,6 @@ def model_train(data: dict) -> str:
     ]
     if data.get("validation"):
         lines.append(_model_validation(data["validation"]))
-    if data["trait_suggestions"]:
-        lines.append("Suggested trait weights (not applied):")
-        lines.append(table(["trait", "weight"], list(data["trait_suggestions"].items())))
     if data.get("spend") and (data["spend"]["requests"] or data["spend"]["errors"]):
         lines.append(_spend(data["spend"]))
     return "\n".join(lines)

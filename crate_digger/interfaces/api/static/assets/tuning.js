@@ -1,109 +1,34 @@
 export const settingFields = [
   {
-    key: "popularity_max_contribution",
-    label: "How much popularity can matter",
-    help: "Limit how much global play counts can help or hurt a recommendation as you review tracks.",
-    values: [
-      [0, "Ignore popularity"],
-      [0.25, "Very little"],
-      [0.5, "A little"],
-      [1, "More"],
-    ],
-    min: 0,
-    max: 10,
-    step: "any",
+    key: "search_target_exploration_share", label: "Explore beyond your usual DJs",
+    help: "Reserve this share of suggested searches for people credited in your collection whose sets may be less familiar. This changes who you search, not which tracks qualify for recommendations.",
+    values: [[0, "None"], [0.2, "20% of searches"], [0.35, "35% of searches"], [0.5, "50% of searches"]],
+    min: 0, max: 0.5, step: "any", unit: 100, customLabel: "Custom share of searches (%)",
   },
   {
-    key: "freshness_weight",
-    label: "How much recent plays matter",
-    help: "Give recently played tracks a little more attention.",
-    values: [
-      [0, "No extra attention"],
-      [1, "A little"],
-      [2, "More"],
-      [4, "A lot"],
-    ],
-    min: 0,
-    max: 10,
-    step: "any",
+    key: "popularity_max_contribution", label: "Limit the effect of popularity",
+    help: "Your reviews teach whether widely played tracks suit you. This caps how far play counts can raise or lower a track’s ranking score; it does not favour popular or obscure music by itself.",
+    values: [[0, "Ignore play counts"], [0.25, "Up to ±0.25 points"], [0.5, "Up to ±0.5 points"], [1, "Up to ±1 point"]],
+    min: 0, max: 10, step: "any", customLabel: "Custom popularity limit (points)",
   },
   {
-    key: "freshness_half_life_days",
-    label: "How long recent plays matter",
-    help: "The extra attention halves after this many days.",
-    values: [
-      [30, "One month · 30 days"],
-      [90, "Three months · 90 days"],
-      [180, "Six months · 180 days"],
-      [365, "One year · 365 days"],
-    ],
-    min: 1,
-    max: 3650,
-    step: 1,
+    key: "freshness_weight", label: "Recent-set boost",
+    help: "Move tracks played in recent DJ sets higher in the list. This changes their order, not whether they qualify as recommendations. It refers to DJ sets, not your own listening.",
+    values: [[0, "No boost"], [1, "+1 point when played today"], [2, "+2 points when played today"], [4, "+4 points when played today"]],
+    min: 0, max: 10, step: "any", customLabel: "Custom recent-set boost (points)",
   },
   {
-    key: "search_target_exploration_share",
-    label: "Try new selectors",
-    help: "How often a search tries selectors with little evidence so far.",
-    values: [
-      [0, "Stay with familiar selectors"],
-      [0.2, "Sometimes · 20%"],
-      [0.35, "Often · 35%"],
-      [0.5, "Half the time · 50%"],
-    ],
-    min: 0,
-    max: 0.5,
-    step: "any",
+    key: "freshness_half_life_days", label: "Halve the boost after",
+    help: "Measured from the latest set that played the track. The boost keeps fading: after two of these periods, a quarter remains.",
+    values: [[30, "30 days"], [90, "90 days"], [180, "180 days"], [365, "365 days"]],
+    min: 1, max: 3650, step: 1, customLabel: "Custom fade period (days)",
   },
 ];
 
-export const traitChoices = {
-  look: {
-    label: "Look for",
-    weight: 0.5,
-    exclude_above: null,
-    require_above: null,
-  },
-  avoid: {
-    label: "Avoid",
-    weight: -0.5,
-    exclude_above: null,
-    require_above: null,
-  },
-  require: {
-    label: "Require",
-    weight: 0,
-    exclude_above: null,
-    require_above: 0.5,
-  },
-  exclude: {
-    label: "Exclude",
-    weight: 0,
-    exclude_above: 0.5,
-    require_above: null,
-  },
-};
-const traitKeys = ["weight", "exclude_above", "require_above"];
-export function customSettingState(selection) {
-  return { hidden: selection !== "custom", disabled: selection !== "custom" };
-}
 export function settingPreset(field, value) {
   return field.values.some(([v]) => v === value) ? String(value) : "custom";
 }
-export function traitPreset(trait) {
-  return (
-    Object.entries(traitChoices).find(([, choice]) =>
-      traitKeys.every((k) => trait[k] === choice[k]),
-    )?.[0] || "custom"
-  );
-}
-export function traitBody(trait, choice, question) {
-  const values = choice === "custom" ? trait : traitChoices[choice];
-  return {
-    question,
-    ...Object.fromEntries(traitKeys.map((key) => [key, values[key]])),
-  };
-}
+
 export async function saveSetting(api, key, value) {
   try {
     return {
@@ -121,313 +46,175 @@ export async function saveSetting(api, key, value) {
   }
 }
 
-export function createTuning({ api, el, button, notify }) {
-  let root = null,
-    generation = 0,
-    settings,
-    traits,
-    status;
+export function createTuning({ api, el, button, onPeople }) {
+  let root = null, generation = 0, settings, status, section = "taste";
+  const pending = new Set();
+  const flushers = new Set();
+  const drafts = new Map();
   const current = (g) => root && g === generation;
-  function message(form, text) {
-    let output = form.querySelector('[role="status"]');
-    if (!output) {
-      output = el("p", "", "muted");
-      output.setAttribute("role", "status");
-      form.append(output);
-    }
-    output.textContent = text;
-  }
-  function field(label, input) {
-    const wrapper = el("label", null, "field");
-    wrapper.append(el("span", label), input);
-    return wrapper;
-  }
-  function option(select, value, label) {
-    const item = el("option", label);
-    item.value = value;
-    select.append(item);
-  }
+
   function settingForm(spec) {
-    const form = el("form", null, "panel setting-form");
-    if (!spec.values) form.classList.add("notes-form");
-    const input = el(spec.values ? "input" : "textarea");
-    input.value = settings[spec.key] ?? "";
-    let select;
+    const form = el("div", null, spec.values ? "setting-row" : "preference-field");
+    form.dataset.setting = spec.key;
+    const label = el("label", null, "field");
+    const title = el("span", spec.label);
+    const input = el(spec.values ? "select" : "textarea");
+    const initial = drafts.get(spec.key) ?? settings[spec.key] ?? "";
+    let stored = settings[spec.key] ?? "", timer = null, saving = false, uncertain = false;
+    let dirty = drafts.has(spec.key);
+    input.id = `setting-${spec.key}`;
+    label.htmlFor = input.id;
+    label.append(title);
+    const help = el("p", spec.help, "muted setting-help");
+    help.id = `${input.id}-help`;
+    if (spec.help) input.setAttribute("aria-describedby", help.id);
+    const feedback = el("span", "", "save-status");
+    feedback.setAttribute("role", "status");
+    let custom = null;
+    const unit = spec.unit || 1;
     if (spec.values) {
-      input.type = "number";
-      input.min = spec.min;
-      input.max = spec.max;
-      input.step = spec.step;
-      input.required = true;
-      select = el("select");
-      for (const [value, label] of spec.values)
-        option(select, String(value), label);
-      option(select, "custom", "Custom value");
-      select.value = settingPreset(spec, settings[spec.key]);
-      const custom = field("Custom value", input);
-      select.onchange = () => {
-        const state = customSettingState(select.value);
-        custom.hidden = state.hidden;
-        input.disabled = state.disabled;
-      };
-      select.onchange();
-      form.append(field(spec.label, select), custom);
+      for (const [value, text] of [...spec.values, ["custom", "Custom"]]) {
+        const option = el("option", text); option.value = String(value); input.append(option);
+      }
+      input.value = settingPreset(spec, initial);
+      custom = el("input"); custom.type = "number";
+      custom.min = spec.min * unit; custom.max = spec.max * unit; custom.step = spec.step;
+      custom.required = true; custom.value = initial * unit;
+      custom.setAttribute("aria-label", spec.customLabel);
+      custom.setAttribute("aria-describedby", help.id);
     } else {
-      input.rows = 5;
-      form.append(field(spec.label, input));
+      input.rows = 3; input.value = initial; input.placeholder = spec.placeholder || "";
     }
-    form.append(el("p", spec.help, "muted"));
-    const save = button(`Save ${spec.label.toLowerCase()}`, null, "primary");
-    save.type = "submit";
-    save.setAttribute("aria-label", `Save ${spec.label.toLowerCase()}`);
-    save.textContent = "Save";
-    form.append(save);
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      if (save.disabled) return;
-      const g = generation;
-      const raw =
-        select && select.value !== "custom" ? select.value : input.value;
-      const value = spec.values ? Number(raw) : raw;
-      save.disabled = true;
-      message(form, "Saving…");
-      const result = await saveSetting(api, spec.key, value);
-      if (!current(g)) return;
-      save.disabled = false;
-      if (result.settings) settings = result.settings;
-      if (result.error) {
-        if (result.settings) {
-          input.value = settings[spec.key];
-          if (select) {
-            select.value = settingPreset(spec, settings[spec.key]);
-            select.onchange();
-          }
-        }
-        message(
-          form,
-          result.error.message +
-            (result.settings
-              ? " Stored value reloaded."
-              : " Could not reload the stored value. Reopen Taste & settings before trying again."),
-        );
+    const updateCustom = () => {
+      if (custom) { custom.hidden = input.value !== "custom"; custom.disabled = custom.hidden; }
+    };
+    updateCustom();
+    const controls = el("div", null, "setting-controls");
+    controls.append(input);
+    if (custom) controls.append(custom);
+    controls.append(feedback);
+    const description = el("div", null, "setting-description");
+    description.append(label);
+    if (spec.help) description.append(help);
+    form.append(description, controls);
+    const value = () => spec.values ? (input.value === "custom" ? Number(custom.value) / unit : Number(input.value)) : input.value;
+    const g = generation;
+    async function persist() {
+      clearTimeout(timer);
+      if (saving || (!dirty && !uncertain) || (!uncertain && value() === stored)) return;
+      drafts.set(spec.key, value());
+      if (custom && !custom.hidden && !custom.checkValidity()) {
+        feedback.textContent = `Enter a value from ${custom.min} to ${custom.max}${spec.step === 1 ? " in whole numbers" : ""}.`;
+        feedback.classList.add("save-error");
+        return;
+      }
+      const sent = value();
+      saving = true;
+      feedback.textContent = "Saving…";
+      feedback.classList.remove("save-error");
+      const operation = saveSetting(api, spec.key, sent);
+      pending.add(operation);
+      const result = await operation;
+      pending.delete(operation);
+      saving = false;
+      if (result.settings) {
+        stored = result.settings[spec.key];
+        settings = { ...settings, [spec.key]: stored };
+      }
+      uncertain = !result.settings;
+      dirty = value() !== stored;
+      if (stored === sent && drafts.get(spec.key) === sent) drafts.delete(spec.key);
+      if (!current(g)) {
+        if (!result.error && value() !== sent) void persist();
+        return;
+      }
+      if (result.error && (uncertain || stored !== sent)) {
+        feedback.textContent = "Not saved. " + result.error.message;
+        feedback.classList.add("save-error");
+        retry.hidden = false;
       } else {
-        message(form, "Saved.");
-        notify(`${spec.label} saved.`);
-      }
-    };
-    return form;
-  }
-  function traitForm(trait = null) {
-    const original = trait || {
-      name: "",
-      question: "",
-      weight: 0.5,
-      exclude_above: null,
-      require_above: null,
-    };
-    const form = el("form", null, "panel trait-form");
-    const name = el("input");
-    name.value = original.name;
-    name.required = true;
-    name.pattern = "[a-z0-9_]{1,40}";
-    name.maxLength = 40;
-    name.readOnly = !!trait;
-    const question = el("textarea");
-    question.value = original.question;
-    question.rows = 2;
-    question.required = true;
-    question.minLength = 5;
-    question.maxLength = 500;
-    const choice = el("select");
-    for (const [key, value] of Object.entries(traitChoices))
-      option(choice, key, value.label);
-    if (traitPreset(original) === "custom")
-      option(choice, "custom", "Custom · keep existing values");
-    choice.value = traitPreset(original);
-    form.append(
-      field("Short name (lower-case letters, numbers or underscores)", name),
-      field("A yes/no question about the music", question),
-      field("What should happen?", choice),
-    );
-    const explanation = el("p", "", "muted");
-    const explain = () => {
-      explanation.textContent = {
-        look: "Give matching tracks more attention.",
-        avoid: "Give matching tracks less attention.",
-        require: "Only include tracks with a more-likely-than-not yes answer.",
-        exclude: "Leave out tracks with a more-likely-than-not yes answer.",
-        custom:
-          "Your existing custom strength and cut-offs will be kept unless you choose another option.",
-      }[choice.value];
-    };
-    choice.onchange = explain;
-    explain();
-    form.append(explanation);
-    const save = button(trait ? "Save trait" : "Add trait", null, "primary");
-    save.type = "submit";
-    form.append(save);
-    let remove;
-    async function mutate(method) {
-      if (save.disabled) return;
-      const g = generation;
-      save.disabled = true;
-      if (remove) remove.disabled = true;
-      message(form, method === "DELETE" ? "Removing…" : "Saving…");
-      try {
-        const result = await api(
-          `/api/traits/${encodeURIComponent(name.value)}`,
-          {
-            method,
-            ...(method === "PUT"
-              ? {
-                  body: JSON.stringify(
-                    traitBody(original, choice.value, question.value),
-                  ),
-                }
-              : {}),
-          },
-        );
-        if (!current(g)) return;
-        traits = result;
-        renderTraits();
-        notify(method === "DELETE" ? "Trait removed." : "Trait saved.");
-      } catch (error) {
-        if (!current(g)) return;
-        try {
-          const result = await api("/api/traits");
-          if (!current(g)) return;
-          traits = result;
-          renderTraits();
-          message(
-            root.querySelector("[data-traits]"),
-            `${error.message} Stored traits reloaded.`,
-          );
-        } catch {
-          if (current(g))
-            message(
-              form,
-              `${error.message} Could not reload stored traits. Reopen Taste & settings before trying again.`,
-            );
-        }
-      } finally {
-        if (current(g)) {
-          save.disabled = false;
-          if (remove) remove.disabled = false;
-        }
+        feedback.textContent = "Saved";
+        retry.hidden = true;
+        if (value() !== sent) void persist();
       }
     }
-    form.onsubmit = (event) => {
-      event.preventDefault();
-      mutate("PUT");
-    };
-    if (trait) {
-      remove = button("Remove trait", () => mutate("DELETE"));
-      remove.type = "button";
-      form.append(remove);
+    const retry = button("Retry", () => persist(), "save-retry");
+    retry.hidden = true; controls.append(retry);
+    function schedule() {
+      clearTimeout(timer);
+      dirty = true;
+      drafts.set(spec.key, value());
+      feedback.textContent = "Unsaved changes";
+      timer = setTimeout(() => void persist(), 700);
+    }
+    if (spec.values) {
+      input.onchange = () => {
+        updateCustom();
+        if (input.value !== "custom") {
+          custom.value = Number(input.value) * unit;
+          dirty = true; drafts.set(spec.key, value()); void persist();
+        }
+      };
+      custom.oninput = schedule;
+      custom.onblur = () => void persist();
+    } else {
+      input.oninput = schedule;
+      input.onblur = () => void persist();
+    }
+    flushers.add(() => { clearTimeout(timer); void persist(); });
+    if (initial !== stored) {
+      feedback.textContent = "Not saved. Your edit is still here.";
+      feedback.classList.add("save-error");
+      retry.hidden = false;
     }
     return form;
-  }
-  function renderTraits() {
-    const section = root.querySelector("[data-traits]");
-    section.replaceChildren(el("h3", "Look for, avoid, require or exclude"));
-    section.append(
-      el(
-        "p",
-        "Describe each trait as a yes/no question, such as ‘Does this track have vocals?’",
-        "muted",
-      ),
-    );
-    for (const trait of traits) section.append(traitForm(trait));
-    section.append(el("h3", "Add a trait"), traitForm());
   }
   function render() {
-    root.replaceChildren(
-      el(
-        "p",
-        "Make one change at a time. Each Save applies only to that field.",
-        "muted",
-      ),
-    );
-    root.append(
-      el(
-        "p",
-        "Reviews teach your preferences immediately without paid calls. Sync also uses your latest likes and dislikes to reassess recommendations; that can use paid calls.",
-        "muted",
-      ),
-    );
-    const navigation = el("nav", null, "section-nav");
-    navigation.setAttribute("aria-label", "Tuning sections");
-    for (const [id, label] of [["discovery-settings", "Discovery"], ["taste-notes", "Your taste"], ["taste-traits", "Traits"]]) {
-      const link = el("a", label);
-      link.href = `#${id}`;
-      link.onclick = (event) => {
-        event.preventDefault();
-        const section = root.querySelector(`#${id}`);
-        section.scrollIntoView({ block: "start" });
-        section.focus({ preventScroll: true });
-      };
-      navigation.append(link);
+    root.replaceChildren();
+    if (section === "discovery") {
+      const discovery = el("section", null, "settings-section settings-list");
+      discovery.append(el("h2", "Discovery"), el("p", "Changes save automatically. Search choices apply to the next plan; ranking changes apply when recommendations are next updated.", "muted"));
+      for (const spec of settingFields) discovery.append(settingForm(spec));
+      root.append(discovery);
+      return;
     }
-    root.prepend(navigation);
-    const settingsList = el("section", null, "settings-list");
-    settingsList.id = "discovery-settings";
-    settingsList.tabIndex = -1;
-    settingsList.append(el("h2", "Discovery", "section-heading"));
-    settingsList.setAttribute("aria-label", "Discovery settings");
-    for (const spec of settingFields) settingsList.append(settingForm(spec));
-    root.append(settingsList);
-    const available = status.judge?.enabled && status.judge?.ready;
-    const tasteHeading = el("h2", "Describe your taste", "section-heading");
-    tasteHeading.id = "taste-notes";
-    tasteHeading.tabIndex = -1;
-    root.append(
-      tasteHeading,
-      el(
-        "p",
-        available
-          ? "Notes and traits help assess each track against your taste. Changing notes or questions can require paid calls when you next update recommendations."
-          : "Notes and traits have no effect until music assessment is available and enabled. You can still save them for later.",
-        "muted",
-      ),
+    const preferences = el("section", null, "settings-section");
+    preferences.append(el("h2", "Your preferences"), el("p", "Optional. Your collection and reviews already guide your recommendations.", "muted"));
+    const fields = el("div", null, "preference-fields");
+    fields.append(
+      settingForm({ key: "more_of", label: "More of", placeholder: "Deep, percussive house" }),
+      settingForm({ key: "less_of", label: "Less of", placeholder: "Big vocal hooks and familiar remakes" }),
     );
-    root.append(
-      settingForm({
-        key: "notes",
-        label: "Your notes",
-        help: "Describe what you want to hear, in your own words.",
-      }),
-    );
-    const section = el("section");
-    section.setAttribute("data-traits", "");
-    section.id = "taste-traits";
-    section.tabIndex = -1;
-    root.append(section);
-    renderTraits();
+    preferences.append(fields, el("p", "Changes save automatically and apply the next time you dig.", "muted settings-footnote"));
+    if (!(status.judge?.enabled && status.judge?.ready)) {
+      preferences.append(el("p", "Connect music assessment in Connections to use these preferences.", "muted"));
+    }
+    root.append(preferences);
+    const people = el("a", "Manage DJ, producer and remixer preferences →", "settings-people-link");
+    people.href = "/?view=people";
+    if (onPeople) people.onclick = (event) => { event.preventDefault(); onPeople(); };
+    root.append(people);
   }
   return {
-    async mount(target) {
+    async mount(target, options = {}) {
       root = target;
+      section = options.section || "taste";
       const g = ++generation;
-      root.replaceChildren(el("p", "Loading your tuning…", "muted"));
+      root.replaceChildren(el("p", "Loading settings…", "muted"));
       try {
-        const result = await Promise.all([
-          api("/api/settings"),
-          api("/api/traits"),
-          api("/api/status"),
-        ]);
+        while (pending.size) await Promise.all([...pending]);
+        const result = await Promise.all([api("/api/settings"), section === "discovery" ? Promise.resolve({}) : api("/api/status")]);
         if (!current(g)) return;
-        [settings, traits, status] = result;
+        [settings, status] = result;
         render();
       } catch (error) {
-        if (!current(g)) return;
-        const text = el("p", error.message);
-        text.setAttribute("role", "alert");
-        root.replaceChildren(text);
+        if (current(g)) { const text = el("p", error.message); text.setAttribute("role", "alert"); root.replaceChildren(text); }
       }
     },
     unmount() {
-      generation++;
-      root = null;
+      for (const flush of flushers) flush();
+      flushers.clear();
+      generation++; root = null;
     },
   };
 }

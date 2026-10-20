@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
-from crate_digger.db.traits import Trait
 from crate_digger.interfaces.api.app import create_app
 
 AUTH = {"Authorization": "Bearer fixture"}
@@ -47,17 +46,17 @@ def test_api_withholds_missing_assessments_and_notes_invalidate_cache(assessed_a
         app.queue_list()
         assert read()["assessment"]["status"] == "ready"
         with app.db.connect() as conn:
-            # Refused and missing answers are both withheld; zero is a valid answer.
+            # Refused answers are unknown; zero is assessed but not recommended.
             conn.execute(
                 "UPDATE judgements SET value = NULL WHERE rowid = (SELECT MIN(rowid) FROM judgements)"
             )
             conn.execute("UPDATE judgements SET value = 0 WHERE value IS NOT NULL")
         partial = read()
-        assert partial["total"] == len(partial["items"]) == 1
+        assert partial["total"] == len(partial["items"]) == 0
         assert partial["assessment"]["status"] == "partial"
         assert partial["assessment"]["withheld"] == 1
-        assert partial["items"][0]["rank"] == 1
-        assert partial["items"][0]["contributions"]["fit"] < 0
+        assert partial["assessment"]["ready"] == 1
+        assert partial["assessment"]["not_recommended"] == 1
 
         app.settings_set("notes", "A changed taste description")
         stale = read()
@@ -79,19 +78,6 @@ def test_no_freshness_fallback_when_assessment_fails(assessed_app, failure):
     assert result["assessment"]["status"] == "blocked"
     assert result["assessment"]["withheld"] == 2
     assert result["notes"]
-
-
-def test_missing_active_trait_withholds_track_even_with_valid_fit(assessed_app):
-    app, _ = assessed_app
-    with app.db.connect() as conn:
-        app.db.traits.save(conn, Trait(name="vocals", question="Are there vocals?", weight=1))
-    app.queue_list()
-    with app.db.connect() as conn:
-        conn.execute("DELETE FROM judgements WHERE question = 'trait_vocals'")
-    result = app.queue_list(offline=True)
-    assert result["fit_coverage"]["known"] == 2
-    assert result["assessment"]["withheld"] == 2
-    assert result["items"] == []
 
 
 def test_valid_cached_assessments_work_without_api_credentials(assessed_app):

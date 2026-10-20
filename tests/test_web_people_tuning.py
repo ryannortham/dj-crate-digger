@@ -30,10 +30,13 @@ def mock_app(page):
         "settings": {
             "queue_size": 37,
             "exploration_share": 0.17,
+            "popularity_max_contribution": 0.5,
             "freshness_weight": 0.37,
             "freshness_half_life_days": 90,
             "search_target_exploration_share": 0.2,
             "notes": "Rolling tracks",
+            "more_of": "",
+            "less_of": "",
         },
         "hold_settings": False,
         "held": [],
@@ -122,8 +125,6 @@ def mock_app(page):
                 return
             else:
                 body = data["settings"]
-        elif path == "/api/traits":
-            body = []
         elif path == "/api/integrations":
             body = [
                 {
@@ -169,7 +170,8 @@ def mock_app(page):
 
 def test_activity_confirms_playlist_and_displays_device_login(app_page):
     data = mock_app(app_page)
-    app_page.get_by_role("button", name="Dig activity", exact=True).click()
+    app_page.get_by_role("button", name="Settings", exact=True).click()
+    app_page.get_by_role("tab", name="Connections", exact=True).click()
     app_page.once("dialog", lambda dialog: dialog.dismiss())
     app_page.get_by_role("button", name="Update review playlist", exact=True).click()
     assert data["runs"] == []
@@ -177,7 +179,6 @@ def test_activity_confirms_playlist_and_displays_device_login(app_page):
     app_page.get_by_role("button", name="Update review playlist", exact=True).click()
     expect(app_page.locator("#run")).to_contain_text("complete")
     assert data["runs"][0]["kind"] == "playlist-sync"
-    app_page.locator("#activity-connections").click()
     app_page.get_by_role("button", name="Connect Tidal").click()
     expect(app_page.locator("#run")).to_contain_text("ABCD")
     expect(app_page.get_by_role("link", name="Open account connection")).to_have_attribute(
@@ -211,30 +212,45 @@ def test_people_preferences_are_independent_and_normal_refreshes_plan(app_page):
 
 def test_tuning_preserves_custom_values_and_reconciles_validation_error(app_page):
     data = mock_app(app_page)
-    app_page.get_by_role("button", name="Taste & settings", exact=True).click()
-    expect(
-        app_page.get_by_role("combobox", name="How much recent plays matter", exact=True)
-    ).to_have_value("custom")
-    form = app_page.locator("#workspace form").filter(
-        has=app_page.get_by_role("button", name="Save how much recent plays matter", exact=True)
-    )
-    expect(form.get_by_label("Custom value", exact=True)).to_have_value("0.37")
-    app_page.get_by_label("Your notes", exact=True).fill("More percussion")
-    app_page.get_by_role("button", name="Save your notes", exact=True).click()
-    expect(app_page.locator("#toast span")).to_contain_text("saved")
+    app_page.get_by_role("button", name="Settings", exact=True).click()
+    expect(app_page.get_by_role("combobox")).to_have_count(0)
+    expect(app_page.get_by_label("Your notes", exact=True)).to_have_count(0)
+    expect(app_page.locator("#workspace")).not_to_contain_text("Rolling tracks")
     assert data["settings"]["queue_size"] == 37
     assert data["settings"]["exploration_share"] == 0.17
-    form.get_by_label("Custom value", exact=True).fill("0.11")
-    form.get_by_role("button", name="Save how much recent plays matter", exact=True).click()
-    expect(form.get_by_role("status")).to_contain_text("Choose a larger value")
-    expect(form.get_by_label("Custom value", exact=True)).to_have_value("0.37")
+    assert data["settings"]["freshness_weight"] == 0.37
+    assert data["settings"]["notes"] == "Rolling tracks"
+    app_page.route(
+        "**/api/settings",
+        lambda r: (
+            r.fulfill(status=422, json={"detail": "Please try another preference"})
+            if r.request.method == "PATCH"
+            else r.fallback()
+        ),
+    )
+    app_page.get_by_label("More of", exact=True).fill("Warm basslines")
+    field = app_page.locator(".preference-field").filter(
+        has=app_page.get_by_label("More of", exact=True)
+    )
+    expect(field.get_by_role("status")).to_contain_text("Not saved")
+    expect(field.get_by_role("status")).to_contain_text("Please try another preference")
+    expect(app_page.get_by_label("More of", exact=True)).to_have_value("Warm basslines")
+    expect(field.get_by_role("button", name="Retry")).to_be_visible()
+    app_page.get_by_role("tab", name="Connections", exact=True).click()
+    app_page.get_by_role("tab", name="Taste", exact=True).click()
+    expect(app_page.get_by_label("More of", exact=True)).to_have_value("Warm basslines")
+    expect(field.get_by_role("status")).to_contain_text("Not saved")
+    app_page.unroute("**/api/settings")
+    field.get_by_role("button", name="Retry").click()
+    expect(field.get_by_role("status")).to_have_text("Saved")
+    assert data["settings"]["more_of"] == "Warm basslines"
 
 
 def test_late_tuning_response_does_not_replace_people_view(app_page):
     data = mock_app(app_page)
     data["hold_settings"] = True
-    app_page.get_by_role("button", name="Taste & settings", exact=True).click()
-    expect(app_page.locator("#workspace")).to_contain_text("Loading your tuning")
+    app_page.get_by_role("button", name="Settings", exact=True).click()
+    expect(app_page.locator("#workspace")).to_contain_text("Loading settings")
     app_page.get_by_role("button", name="People", exact=True).click()
     expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_visible()
     assert data["held"]
@@ -248,8 +264,62 @@ def test_late_tuning_response_does_not_replace_people_view(app_page):
 def test_selector_search_guidance_is_not_offered(app_page):
     mock_app(app_page)
     app_page.locator('[data-view="tuning"]').first.click()
-    expect(app_page.get_by_label("Your notes", exact=True)).to_be_visible()
+    expect(app_page.get_by_label("More of", exact=True)).to_be_visible()
     expect(app_page.get_by_label("Search guidance", exact=True)).to_have_count(0)
+
+
+def test_settings_tab_keyboard_routes_and_shortcut_ignore_typing(app_page):
+    data = mock_app(app_page)
+    app_page.get_by_role("button", name="Settings", exact=True).click()
+    taste = app_page.get_by_role("tab", name="Taste", exact=True)
+    taste.focus()
+    app_page.keyboard.press("End")
+    expect(app_page.get_by_role("tab", name="Shortcuts", exact=True)).to_be_focused()
+    expect(app_page.get_by_role("heading", name="Keyboard shortcuts")).to_be_visible()
+    app_page.reload()
+    expect(app_page.get_by_role("tab", name="Shortcuts", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    app_page.get_by_role("tab", name="Taste", exact=True).click()
+    app_page.get_by_label("More of", exact=True).fill("More vocals?")
+    expect(taste).to_have_attribute("aria-selected", "true")
+    expect(app_page.locator(".preference-fields .save-status").first).to_have_text("Saved")
+    app_page.locator("#heading").click()
+    app_page.keyboard.press("?")
+    expect(app_page.get_by_role("heading", name="Keyboard shortcuts")).to_be_visible()
+    app_page.go_back()
+    expect(taste).to_have_attribute("aria-selected", "true")
+    expect(app_page.get_by_label("More of", exact=True)).to_have_value("More vocals?")
+    writes = [json.loads(body) for method, _, body in data["calls"] if method == "PATCH"]
+    assert writes == [{"more_of": "More vocals?"}]
+    expect(app_page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+
+
+def test_autosave_flushes_edit_made_during_request_even_after_navigation(app_page):
+    data = mock_app(app_page)
+    held = []
+
+    def hold_first(route):
+        if route.request.method == "PATCH" and not held:
+            held.append(route)
+        else:
+            route.fallback()
+
+    app_page.route("**/api/settings", hold_first)
+    app_page.get_by_role("button", name="Settings", exact=True).click()
+    field = app_page.get_by_label("More of", exact=True)
+    field.fill("First draft")
+    expect(app_page.locator(".preference-fields .save-status").first).to_have_text("Saving…")
+    field.fill("Final preference")
+    app_page.get_by_role("tab", name="Activity", exact=True).click()
+    data["settings"]["more_of"] = "First draft"
+    with app_page.expect_request(
+        lambda r: r.method == "PATCH" and r.post_data_json == {"more_of": "Final preference"}
+    ):
+        held[0].fulfill(json=data["settings"])
+    app_page.get_by_role("tab", name="Taste", exact=True).click()
+    expect(field).to_have_value("Final preference")
+    assert data["settings"]["more_of"] == "Final preference"
 
 
 def test_people_dig_and_add_tracklist_submit_explicit_run_params(app_page):
@@ -292,9 +362,11 @@ def test_old_track_detail_does_not_replace_refreshed_context(app_page):
             route.fulfill(json={"facts": {"genres": ["Fresh context"]}, "appearances": []})
 
     app_page.route("**/api/tracks/1", detail)
-    app_page.locator("#refresh").click()
+    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(app_page.locator("#detail")).to_contain_text("Loading track details")
-    app_page.locator("#refresh").click()
+    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(app_page.locator("#detail")).to_contain_text("Fresh context")
     assert len(held) == 1
     held[0].fulfill(json={"facts": {"genres": ["Stale context"]}, "appearances": []})
@@ -311,10 +383,7 @@ def test_secondary_navigation_and_layout(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 844})
     data = mock_app(app_page)
     if width == 390:
-        nav = app_page.locator(".sidebar nav").bounding_box()
-        status = app_page.locator("#sync-status").bounding_box()
-        assert status["x"] >= nav["x"] + nav["width"]
-        assert status["y"] + status["height"] <= 844
+        expect(app_page.locator("#mobile-settings")).to_be_visible()
     app_page.get_by_role("button", name="People", exact=True).click()
     app_page.get_by_role("button", name="Plan next dig").click()
     app_page.get_by_role("button", name="People", exact=True).click()
@@ -323,13 +392,14 @@ def test_secondary_navigation_and_layout(app_page, width):
     app_page.get_by_role("button", name="Clear filters", exact=True).click()
     expect(app_page.get_by_label("Name", exact=True)).to_have_value("")
     expect(app_page.get_by_role("button", name="Saved history", exact=True)).to_have_count(0)
-    app_page.get_by_role("button", name="Taste & settings", exact=True).click()
-    app_page.get_by_role("link", name="Your taste", exact=True).click()
-    expect(app_page.locator("#taste-notes")).to_be_focused()
+    app_page.get_by_role("button", name="Settings", exact=True).click()
+    expect(app_page.get_by_role("tab", name="Taste", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
     expect(app_page.locator("#workspace")).to_be_visible()
-    app_page.get_by_role("button", name="Dig activity", exact=True).click()
+    app_page.get_by_role("tab", name="Activity", exact=True).click()
     expect(app_page.get_by_role("heading", name="Recent activity", exact=True)).to_be_visible()
-    app_page.locator("#activity-connections").click()
+    app_page.get_by_role("tab", name="Connections", exact=True).click()
     expect(app_page.get_by_role("heading", name="Connections", exact=True)).to_be_visible()
     expect(app_page.get_by_role("button", name="Connect Tidal")).to_be_visible()
     assert app_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -657,4 +727,65 @@ def test_dig_history_empty_rows_do_not_offer_empty_disclosures(app_page, width):
         assert due.evaluate(
             "e => e.getBoundingClientRect().height <= parseFloat(getComputedStyle(e).lineHeight) + 1"
         )
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_settings_activity_keeps_saved_history_when_connections_fail(app_page):
+    data = mock_app(app_page)
+    data["runs"].append(
+        {
+            "id": 1,
+            "kind": "sync",
+            "status": "done",
+            "started_at": "2026-10-20T09:00:00Z",
+            "result": {"queue": {"total": 42}},
+            "events": [{"line": "Found 12 tracklists."}],
+        }
+    )
+    app_page.route(
+        "**/api/integrations", lambda r: r.fulfill(status=503, json={"detail": "Unavailable"})
+    )
+    app_page.get_by_role("button", name="Settings", exact=True).click()
+    app_page.get_by_role("tab", name="Activity", exact=True).click()
+    expect(app_page.locator("#workspace")).to_contain_text("42 current recommendations updated.")
+    app_page.get_by_role("button", name="Details", exact=True).click()
+    expect(app_page.locator(".saved-progress")).to_contain_text("Found 12 tracklists.")
+    assert not [call for call in data["calls"] if call[0] in {"PATCH", "POST", "DELETE"}]
+
+
+def test_discovery_custom_values_autosave_validation_and_navigation(app_page):
+    data = mock_app(app_page)
+    data["settings"]["search_target_exploration_share"] = 0.13333333333333333
+    before = data["settings"].copy()
+    app_page.get_by_role("button", name="Settings", exact=True).click()
+    app_page.get_by_role("tab", name="Discovery", exact=True).click()
+    expect(app_page.get_by_label("Recent-set boost", exact=True)).to_have_value("custom")
+    expect(app_page.get_by_label("Custom recent-set boost (points)")).to_have_value("0.37")
+    app_page.get_by_role("tab", name="Taste", exact=True).click()
+    app_page.get_by_role("tab", name="Discovery", exact=True).click()
+    expect(app_page.get_by_label("Recent-set boost", exact=True)).to_be_visible()
+    assert data["settings"] == before
+    assert not [call for call in data["calls"] if call[0] == "PATCH"]
+    boost = app_page.get_by_label("Custom recent-set boost (points)")
+    boost.fill("11")
+    expect(app_page.locator('[data-setting="freshness_weight"] .save-status')).to_contain_text(
+        "Enter a value"
+    )
+    assert not [call for call in data["calls"] if call[0] == "PATCH"]
+    boost.fill("0.11")
+    expect(app_page.locator('[data-setting="freshness_weight"] .save-status')).to_contain_text(
+        "Not saved"
+    )
+    expect(boost).to_have_value("0.11")
+    boost.fill("0.42")
+    app_page.get_by_role("tab", name="Taste", exact=True).click()
+    app_page.get_by_role("tab", name="Discovery", exact=True).click()
+    expect(boost).to_have_value("0.42")
+    assert data["settings"] == {**before, "freshness_weight": 0.42}
+    app_page.reload()
+    expect(app_page.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(boost).to_have_value("0.42")
+    app_page.set_viewport_size({"width": 390, "height": 844})
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")

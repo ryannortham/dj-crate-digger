@@ -8,7 +8,7 @@ from statistics import mean, stdev
 
 from crate_digger.ranking.learn import auc, fit_bounded
 
-VERSION = "bounded-review-learning-v1"
+VERSION = "bounded-review-learning-v2-taste-acceptance"
 MIN_EACH_CLASS = 3
 
 

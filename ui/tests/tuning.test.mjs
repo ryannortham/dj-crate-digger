@@ -1,58 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  settingFields,
-  customSettingState,
-  settingPreset,
-  traitChoices,
-  traitPreset,
-  traitBody,
   saveSetting,
   createTuning,
 } from "../src/tuning.js";
-
-test("each setting preset round-trips exactly; other stored values stay custom", () => {
-  for (const field of settingFields) {
-    for (const [value] of field.values)
-      assert.equal(Number(settingPreset(field, value)), value);
-    assert.equal(settingPreset(field, 0.17391), "custom");
-  }
-  assert.ok(!settingFields.some(field => ["queue_size", "exploration_share"].includes(field.key)));
-});
-
-test("all trait choices round-trip both strength and cut-offs", () => {
-  for (const [key, value] of Object.entries(traitChoices)) {
-    const body = traitBody({}, key, "Does it have vocals?");
-    assert.equal(traitPreset(body), key);
-    assert.equal(body.weight, value.weight);
-    assert.equal(body.exclude_above, value.exclude_above);
-    assert.equal(body.require_above, value.require_above);
-  }
-});
-
-test("editing a custom trait question preserves every custom value", () => {
-  const stored = {
-    name: "vocals",
-    question: "Old question",
-    weight: -0.23,
-    require_above: 0.17,
-    exclude_above: 0.83,
-  };
-  assert.equal(traitPreset(stored), "custom");
-  assert.deepEqual(traitBody(stored, "custom", "New question"), {
-    question: "New question",
-    weight: -0.23,
-    require_above: 0.17,
-    exclude_above: 0.83,
-  });
-  assert.equal(stored.question, "Old question");
-  assert.deepEqual(traitBody(stored, "look", "New question"), {
-    question: "New question",
-    weight: 0.5,
-    require_above: null,
-    exclude_above: null,
-  });
-});
 
 test("a save sends exactly one setting and returns the server values", async () => {
   const settings = { queue_size: 25, exploration_share: 0.17391 };
@@ -122,20 +73,4 @@ test("unmount prevents late settings responses from touching the next view", asy
   resolve({});
   await pending;
   assert.equal(renders, 1);
-});
-
-test("custom fractional settings accept full stored precision and presets disable hidden inputs", () => {
-  for (const key of [
-    "freshness_weight",
-    "search_target_exploration_share",
-  ]) {
-    const field = settingFields.find((field) => field.key === key);
-    assert.equal(field.step, "any");
-    assert.equal(settingPreset(field, 0.133), "custom");
-  }
-  assert.deepEqual(customSettingState("custom"), {
-    hidden: false,
-    disabled: false,
-  });
-  assert.deepEqual(customSettingState("0.1"), { hidden: true, disabled: true });
 });

@@ -36,8 +36,8 @@ includes undoing an earlier unauthorised write.
    reads the current edition of each feed the owner follows. Sources return `Tracklist`s (DJ
    sets, charts, playlists) with per-track signals (global plays), and every track is stored.
    `sync` runs both steps as one run.
-3. `Ranker` (`ranking/scorer.py`) builds a `Corpus` of facts, asks the `Judge` for fit and trait
-   answers (cached by exact input; the active `JudgeBackend` answers), and sums contributions per
+3. `Ranker` (`ranking/scorer.py`) builds a `Corpus` of facts, asks the `Judge` for fit answers
+   (cached by exact input; the active `JudgeBackend` answers), and sums contributions per
    candidate into the queue.
 4. `tracks review` stores a verdict and retrains learned weights from cached answers only.
    `taste_reviews` freezes the review examples used in assessment. Successful `sync` and explicit
@@ -151,7 +151,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   (`feeds` table, taste) and each fetch reads the current edition after `fetch.feed_cooldown_hours`.
 - **Search target** – a person searched on a source to find their tracklists.
 - **Producer** and **DJ** – independent roles of a person; preferences for one never affect the other.
-- **Judge** – the model answering fit, trait and intent questions through one active backend
+- **Judge** – the model answering fit and intent questions through one active backend
   (OpenAI Decisions by default); `judge_enabled` switches it.
 - **Taste card** / **evidence card** – the only text the judge sees.
 - **Judgement** – a cached judge answer keyed by a hash of the backend's cache material (for
@@ -187,16 +187,17 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - A collection that fails to read keeps its previous owned copies while the others save, and
   the sync fails naming it. `legacy` copies (owned tracks from before migration 3) count until a
   sync in which every enabled collection succeeds.
-- Taste lives in the database (`settings`, `person_prefs`, `traits`, `reviews`, followed `feeds`). `config.yaml`
+- Taste lives in the database (`settings`, `person_prefs`, `reviews`, followed `feeds`). `config.yaml`
   holds infrastructure only.
-- No taste is hard-coded. Learned weights start at neutral priors (`ranking.PRIORS`) and train only
-  on the owner's reviews. Nothing is imported from v1: the database starts from the collections
-  and freshly fetched tracklists.
-- Assessments persist exact-input fit and trait answers. Requests never become taste.
+- New installs receive editable default notes from `TasteSettings`; existing notes, including
+  blank notes, are preserved. Learned weights start at neutral priors (`ranking.PRIORS`) and
+  train only on the owner's reviews. Nothing is imported from v1: the database starts from the
+  collections and freshly fetched tracklists.
+- Assessments persist exact-input fit answers. Requests never become taste.
   Keep unknown cached features null, and never make review/undo/track-detail reads spend API calls.
 - The judge judges every eligible candidate. Add no shortlists or per-set caps: the owner rejected
   hidden limits on the queue.
-- Current recommendations withhold tracks missing exact-input fit or active trait assessments
+- Current recommendations withhold tracks missing exact-input fit assessments
   (and intent answers when requested). Report readiness and withheld counts; never silently
   substitute freshness-only rankings. Reads remain cache-only, including after invalidation.
 - Preferences act once, as visible score adjustments; keep them off the taste card.
@@ -231,7 +232,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   optimistic review reconciliation: an HTTP error can follow a successfully saved verdict.
   People, Tuning and Activity use separate modules and share the run
   controller in `activity.js`. Successful digs return to the current recommendations. Preserve review undo after navigation.
-  Preserve custom settings/traits unless explicitly changed; save settings one field at a time.
+  Preserve custom settings unless explicitly changed; save settings one field at a time.
   Only the app shell, `/assets/` and `/health` are public; API and MCP requests require the bearer
   token. Playlist updates require confirmation in the UI.
 

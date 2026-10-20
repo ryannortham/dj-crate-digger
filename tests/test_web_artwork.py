@@ -74,7 +74,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         assert actions["y"] + actions["height"] <= sheet["y"] + sheet["height"]
         page.locator("#close-detail").click()
         expect(page.locator("#compact-playback .audio-player")).to_have_count(1)
-        page.locator("#playing").click()
+        page.locator(".track-select").click()
         expect(page.locator("#sheet-embed .audio-player")).to_have_count(1)
         page.set_viewport_size({"width": 1440, "height": 900})
         expect(page.locator("#compact-playback .audio-player")).to_have_count(1)
@@ -102,27 +102,28 @@ def test_listening_workspace_keeps_reviews_visible_and_activity_reachable(browse
     assert page.locator(".track-row").bounding_box()["height"] <= 72
     if width > 850:
         expect(page.locator(".sidebar [data-view=crates]")).to_have_count(0)
-        page.get_by_role("button", name="Dig activity", exact=True).click()
-        expect(page.get_by_role("dialog", name="Dig activity", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Settings", exact=True).click()
+        page.get_by_role("tab", name="Activity", exact=True).click()
+        expect(page.get_by_role("heading", name="Recent activity", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 @pytest.mark.parametrize("width", [900, 1136, 1500])
-def test_sidebar_stays_stable_and_activity_preserves_selection(browser_page, width):  # noqa: F811
+def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):  # noqa: F811
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     calls = open_app(page)
     expect(page.locator(".sidebar nav button")).to_have_text(
         ["New dig", "Recommendations", "People"]
     )
+    page.get_by_role("button", name="Settings", exact=True).click()
+    expect(page.get_by_label("More of", exact=True)).to_be_visible()
     sidebar = page.locator(".sidebar").bounding_box()
-    page.locator(".track-select").evaluate("node => window.savedRow = node")
-    page.get_by_role("button", name="Dig activity", exact=True).click()
-    expect(page.get_by_role("dialog", name="Dig activity", exact=True)).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(page.locator("#sync-status")).to_be_focused()
+    page.get_by_role("tab", name="Activity", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("Settings")
     assert page.locator(".sidebar").bounding_box() == sidebar
-    assert page.locator(".track-select").evaluate("node => node === window.savedRow")
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    expect(page.locator(".track-select")).to_be_visible()
     assert calls.count(("GET", "/api/crates")) == 0
 
 
@@ -272,9 +273,9 @@ def test_review_icons_toggle_without_text_badges(browser_page):  # noqa: F811
     skip = page.locator("#detail-actions").get_by_role("button", name="Skip Discovery")
     expect(skip).to_have_attribute("aria-pressed", "false")
     skip.click()
-    expect(page.locator(".track-row")).to_have_count(0)
-    expect(page.locator("#undo")).to_be_visible()
-    page.locator("#undo").click()
+    expect(page.locator(".track-row")).to_have_count(1)
+    expect(skip).to_have_attribute("aria-pressed", "true")
+    skip.click()
     expect(page.locator(".track-row")).to_have_count(1)
     expect(skip).to_have_attribute("aria-pressed", "false")
     expect(page.locator(".track-row > .verdict, .review-status")).to_have_count(0)
@@ -299,13 +300,95 @@ def test_collapsed_library_navigation_and_player_reopen(browser_page):  # noqa: 
     expect(page.locator(".sidebar .nav-label").first).to_be_visible()
 
 
-def test_collapsed_sync_status_retains_icon_after_run(browser_page):  # noqa: F811
+def test_collapsed_settings_retains_icon_after_run(browser_page):  # noqa: F811
     page = browser_page
     open_app(page)
     page.locator("#toggle-nav").click()
     page.get_by_role("button", name="New dig", exact=True).click()
     page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(page.locator("#sync-status .nav-label")).to_contain_text("Complete")
-    expect(page.locator("#sync-status .icon")).to_be_visible()
-    expect(page.locator("#sync-status .nav-label")).to_be_hidden()
-    assert page.locator("#sync-status").bounding_box()["width"] == 40
+    settings = page.locator('.sidebar [data-view="tuning"]')
+    expect(settings).to_have_attribute("aria-description", "Task complete")
+    expect(settings.locator(".icon")).to_be_visible()
+    expect(settings.locator(".nav-label")).to_be_hidden()
+    assert settings.bounding_box()["width"] == 40
+
+
+@pytest.mark.parametrize("width", [900, 1440, 1900])
+def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page, width):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    item = {
+        "track_id": 1,
+        "title": "Discovery",
+        "artist": "Producer",
+        "facts": {},
+        "links": [{"provider": "tidal", "url": "https://tidal.com/track/7"}],
+    }
+    open_app(page, queue={"items": [item]})
+    theme = page.locator("#theme").bounding_box()
+    assert theme["x"] + theme["width"] >= width - 24
+    for _ in range(2):
+        expect(page.locator("#inspector #detail-actions")).to_have_count(0)
+        expect(page.locator(".player #detail-actions")).to_be_visible()
+        centre = page.locator("#compact-playback").bounding_box()
+        footer = page.locator(".player").bounding_box()
+        assert abs(centre["x"] + centre["width"] / 2 - footer["x"] - footer["width"] / 2) < 1
+        link = page.locator("#player-link").bounding_box()
+        assert abs(link["x"] - footer["x"] - 20) < 1
+        expect(page.locator("#player-artwork")).to_have_count(0)
+        page.locator("#toggle-detail").click()
+        assert page.locator("#theme").bounding_box() == theme
+    page.screenshot(path=f"/tmp/crate-digger-layout-{width}.png")
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_footer_title_and_credited_artists_link_to_saved_tidal_matches(browser_page, width):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    item = {
+        "track_id": 1,
+        "title": "Discovery",
+        "artist": "Producer & Collaborator",
+        "links": [{"provider": "tidal", "url": "https://tidal.com/track/7"}],
+        "facts": {
+            "credits": [
+                {
+                    "name": "Producer",
+                    "role": "artist",
+                    "artwork": [{"provider": "tidal", "external_id": "42"}],
+                },
+                {
+                    "name": "Collaborator",
+                    "role": "artist",
+                    "artwork": [{"provider": "tidal", "external_id": "84"}],
+                },
+            ]
+        },
+    }
+    calls = open_app(page, queue={"items": [item]})
+    title = page.locator("#playing > a")
+    expect(title).to_have_text("Discovery")
+    expect(title).to_have_attribute("href", "https://tidal.com/track/7")
+    expect(page.locator("#player-link a")).to_have_attribute("href", title.get_attribute("href"))
+    expect(page.locator("#playing .player-artist")).to_have_text("Producer & Collaborator")
+    for name, artist_id in [("Producer", "42"), ("Collaborator", "84")]:
+        link = page.locator("#playing").get_by_role("link", name=name, exact=True)
+        expect(link).to_have_attribute("href", f"https://tidal.com/browse/artist/{artist_id}")
+        expect(link).to_have_attribute("target", "_blank")
+        expect(link).to_have_attribute("rel", "noopener noreferrer")
+    expect(page.locator("#player-artwork")).to_have_count(0)
+    assert not any(path.startswith("/api/") and "playback" in path for _, path in calls)
+
+
+def test_footer_does_not_invent_an_artist_profile_without_a_saved_match(browser_page):  # noqa: F811
+    page = browser_page
+    item = {
+        "track_id": 1,
+        "title": "Discovery",
+        "artist": "Producer",
+        "facts": {},
+        "links": [{"provider": "tidal", "url": "https://tidal.com/track/7"}],
+    }
+    open_app(page, queue={"items": [item]})
+    expect(page.locator("#playing .player-artist")).to_have_text("Producer")
+    expect(page.locator("#playing .player-artist a")).to_have_count(0)

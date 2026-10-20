@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
-from conftest import add_set, own, review, track_id, tracklist
+from conftest import FakeApi, add_set, enable, judge, own, review, tracklist
 from fastapi.testclient import TestClient
 
 from crate_digger.app.config import AppConfig
@@ -20,7 +20,9 @@ def services(tmp_path):
     return Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
 
 
-def test_catalogue_search_keeps_library_hit_without_duplicate_namesakes(services, monkeypatch):
+def test_catalogue_search_keeps_unverified_library_hit_and_distinct_namesakes(
+    services, monkeypatch
+):
     own(services.db, "Mara - Owned")
     tidal = Tidal(TidalConfig())
     artists = [
@@ -35,11 +37,12 @@ def test_catalogue_search_keeps_library_hit_without_duplicate_namesakes(services
     monkeypatch.setattr(services, "providers", lambda *args: [tidal])
     before = services.db.path.read_bytes()
     found = services.people_search("Mara")
-    assert [p.get("external_id") for p in found["items"]] == [None, "9"]
+    assert [p.get("external_id") for p in found["items"]] == [None, "7", "8", "9"]
     assert found["items"][0]["name"] == "Mara"
     assert found["items"][0]["artwork"] == []
-    assert found["items"][1]["profile_url"] == "https://tidal.com/browse/artist/9"
+    assert found["items"][1]["profile_url"] == "https://tidal.com/browse/artist/7"
     assert found["items"][1]["artwork"][0]["url"] is None
+    assert all(p.get("person_id") is None for p in found["items"][1:])
     assert services.db.path.read_bytes() == before
     monkeypatch.setattr(
         tidal, "session", lambda: (_ for _ in ()).throw(ValueError("private error"))
@@ -95,7 +98,7 @@ def test_search_filters_related_artists_and_prioritises_exact_names(services, mo
     assert services.db.path.read_bytes() == before
 
 
-def test_search_keeps_verified_library_profile_without_same_name_alternative(services, monkeypatch):
+def test_search_merges_verified_identity_and_keeps_same_name_alternative(services, monkeypatch):
     own(services.db, "Mara - Owned")
     with services.db.connect() as conn:
         pid = services.db.people.find(conn, "Mara")["id"]
@@ -115,9 +118,11 @@ def test_search_keeps_verified_library_profile_without_same_name_alternative(ser
     )
     monkeypatch.setattr(services, "providers", lambda *args: [tidal])
     found = services.people_search("Mara")["items"]
-    assert len(found) == 1
+    assert len(found) == 2
     assert found[0]["person_id"] == pid
     assert found[0]["profile_url"] == "https://tidal.com/browse/artist/7"
+    assert found[1]["external_id"] == "8"
+    assert found[1].get("person_id") is None
 
 
 def test_history_freezes_membership_and_reads_current_feedback(services, monkeypatch):
@@ -205,17 +210,29 @@ def test_sync_records_only_exact_searched_sets_and_recommendations(services, mon
     )
     monkeypatch.setattr(services, "collection_sync", lambda **kwargs: {})
     monkeypatch.setattr(services, "model_train", lambda **kwargs: {})
-    monkeypatch.setattr(
-        services,
-        "queue_list",
-        lambda **kwargs: {"items": [{"track_id": track_id(services.db, "A - One")}]},
-    )
+    enable(services.db)
+    decisions = judge(services.db, FakeApi())
+    original_ask = decisions.backend.ask
+
+    def ask(text, questions):
+        answers, tokens = original_ask(text, questions)
+        if "B - Two" in text:
+            answers["fit"] = 0.25
+        return answers, tokens
+
+    monkeypatch.setattr(decisions.backend, "ask", ask)
+    monkeypatch.setattr(services, "judge", lambda **kwargs: decisions)
     monkeypatch.setattr("crate_digger.app.services.artwork.optional", lambda *args, **kwargs: {})
     services.sync(artists=["Mara", "Other"])
     rows = {p["name"]: p for p in services.people_history()["items"]}
     assert [t["title"] for t in rows["Mara"]["recommendations"]] == ["One"]
     assert rows["Other"]["recommendations"] == []
     assert [s["url"] for s in rows["Mara"]["sets"]] == [set_a.url]
+    with TestClient(create_app(services, token="fixture")) as client:
+        response = client.get("/api/queue", headers={"Authorization": "Bearer fixture"})
+        assert response.status_code == 200
+        assert [t["title"] for t in response.json()["items"]] == ["One"]
+        assert response.json()["assessment"]["not_recommended"] == 1
 
 
 def test_blocked_search_preserves_loaded_sets_without_fabricating_recommendations(

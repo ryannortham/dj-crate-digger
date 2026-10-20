@@ -3,7 +3,7 @@ from __future__ import annotations
 from conftest import FakeApi, add_set, enable, judge, own, review, track_id
 
 from crate_digger.db import Database
-from crate_digger.judging.questions import FIT, intent_question, trait_question
+from crate_digger.judging.questions import ACTIVITY_FIT, FIT, intent_question
 from crate_digger.ranking.cards import taste_card
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.scorer import Ranker
@@ -22,7 +22,7 @@ def seed(db: Database) -> None:
 def test_request_shape_and_score_normalisation(db: Database) -> None:
     api = FakeApi(fit=3.0)
     values, tokens = judge(db, api).backend.ask(
-        "evidence", [FIT, trait_question("vocal", "Has vocals?")]
+        "evidence", [intent_question("sunset set"), ACTIVITY_FIT]
     )
 
     request = api.requests[0]
@@ -34,10 +34,10 @@ def test_request_shape_and_score_normalisation(db: Database) -> None:
     )
     assert request["questions"][1] == {
         "type": "predicate",
-        "name": "trait_vocal",
-        "instructions": "Has vocals?",
+        "name": "fit",
+        "instructions": ACTIVITY_FIT.instructions,
     }
-    assert values == {"fit": 0.75, "trait_vocal": 0.9} and tokens == 100
+    assert values == {"intent": 0.75, "fit": 0.9} and tokens == 100
 
 
 def test_refusals_and_errors_give_null_features(db: Database) -> None:
@@ -82,7 +82,7 @@ def test_cache_hits_for_identical_input_and_misses_when_the_card_changes(db: Dat
 
     first = Ranker(db, judge(db, api)).judgements([new])
     Ranker(db, judge(db, api)).judgements([new])
-    assert len(api.requests) == 1 and first[new]["fit"] == 0.5
+    assert len(api.requests) == 1 and first[new]["fit"] == 0.75
 
     with db.connect() as conn:
         db.settings.set_taste(conn, "notes", "deeper, darker")
@@ -121,7 +121,6 @@ def test_judgements_cached_before_the_backend_split_stay_valid(db: Database) -> 
     # Hashes computed at a403bdc, before the OpenAI client moved behind JudgeBackend.
     before = {
         "abe83fc997784aa29d25cbbc6cb8ff59658a8c5d6d5af4f5d646e1f9272192e9": ("fit", 0.75),
-        "f434f855ad90b2b7143f67352683ab852337729b61a3b66d0aa635ddde7f1b33": ("trait_vocal", 0.2),
     }
     with db.connect() as conn:
         for input_hash, (question, value) in before.items():
@@ -131,11 +130,9 @@ def test_judgements_cached_before_the_backend_split_stay_valid(db: Database) -> 
     api = FakeApi()
     offline = judge(db, api, offline=True)
 
-    values = offline.ask(
-        None, text, [FIT, trait_question("vocal", "Does it have a prominent vocal?")]
-    )
+    values = offline.ask(None, text, [FIT])
 
-    assert values == {"fit": 0.75, "trait_vocal": 0.2}
+    assert values == {"fit": 0.75}
     assert api.requests == []
     assert offline.input_hash(intent_question("sunset set"), text) == (
         "6db7ba1ec5e221c52f18ebe6d3388b149ad9ac681fe9bc2007ed1fd5a82c43d8"

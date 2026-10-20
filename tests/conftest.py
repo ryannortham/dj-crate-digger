@@ -85,7 +85,7 @@ class FakeApi:
     """Mock Decisions endpoint returning fixed values and recording requests."""
 
     def __init__(
-        self, fit: float = 2.0, status: int = 200, refuse: bool = False, fail_first: int = 0
+        self, fit: float = 3.0, status: int = 200, refuse: bool = False, fail_first: int = 0
     ):
         self.fit, self.status, self.refuse, self.fail_first = fit, status, refuse, fail_first
         self.requests: list[dict] = []

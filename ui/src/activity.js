@@ -42,7 +42,7 @@ export function runOutcome(run) {
   if (run.status === "done")
     return `${label} complete.${run.result?.ranking_skipped ? ` ${run.result.ranking_skipped}` : ""}`;
   if (run.status === "blocked")
-    return `${label} needs attention. A source may need a browser challenge completed with the CLI’s --headed option. Check Connections in Settings.`;
+    return `${label} needs attention. Check Connections for setup instructions.`;
   const reason = readableMessage(run.error).trim();
   return `${label} failed.${reason ? ` ${reason}` : ""} Check Connections in Settings and try again.`;
 }
@@ -78,7 +78,7 @@ export function createActivity({
     active = null,
     submitting = false,
     following = false;
-  let completionTimer = null;
+  let completionTimer = null, sectionView = "all";
   let historyRoot = null,
     integrationsRoot = null;
   const controls = new Set(),
@@ -252,7 +252,7 @@ export function createActivity({
     try {
       const [runs, integrations] = await Promise.all([
         api("/api/runs"),
-        api("/api/integrations"),
+        sectionView === "activity" ? Promise.resolve([]) : api("/api/integrations"),
       ]);
       if (!root || version !== generation) return;
       historyRoot.replaceChildren(
@@ -269,14 +269,14 @@ export function createActivity({
           el("time", dateLabel(run.started_at)),
         );
         const summary = runSummary(run);
-        if (summary) row.append(el("p", summary, "muted"));
+        if (summary) row.append(el("p", summary, "muted activity-summary"));
         const saved = el("div", null, "saved-progress");
         saved.hidden = true;
         let loaded = false;
-        const details = button("Show saved progress", async () => {
+        const details = button("Details", async () => {
           if (loaded) {
             saved.hidden = !saved.hidden;
-            details.textContent = saved.hidden ? "Show saved progress" : "Hide saved progress";
+            details.textContent = saved.hidden ? "Details" : "Hide details";
             return;
           }
           details.disabled = true;
@@ -285,14 +285,14 @@ export function createActivity({
             if (!root || version !== generation) return;
             saved.replaceChildren();
             if (history.events_truncated)
-              saved.append(el("p", "Earlier progress expired; showing the saved tail.", "muted"));
+              saved.append(el("p", "Only recent progress is available.", "muted"));
             if (!history.events?.length)
               saved.append(el("p", "No saved progress is available for this task.", "muted"));
             for (const event of history.events || [])
               saved.append(el("p", `${event.recorded_at || ""} ${readableMessage(event.line, true)}`.trim(), "muted"));
             loaded = true;
             saved.hidden = false;
-            details.textContent = "Hide saved progress";
+            details.textContent = "Hide details";
           } catch (error) {
             if (root && version === generation) notify(error.message);
           } finally {
@@ -311,12 +311,10 @@ export function createActivity({
         const row = el("section", null, "panel connection-panel");
         row.append(
           el("h3", integration.label),
-          el("p", integration.enabled ? "Enabled" : "Not enabled", "muted"),
+          el("p", integration.enabled ? (integration.hints?.length ? "Needs attention" : "Set up") : "Not enabled", "connection-status"),
         );
         for (const hint of integration.hints || [])
           row.append(el("p", readableMessage(hint)));
-        if (integration.enabled && !integration.hints?.length)
-          row.append(el("p", "No setup steps needed.", "muted"));
         if (integration.enabled && integration.capabilities?.includes("login"))
           row.append(
             taskButton(
@@ -343,6 +341,7 @@ export function createActivity({
   function mount(target, { section = "all" } = {}) {
     unmount();
     root = target;
+    sectionView = section;
     const actions = el("section", null, "panel");
     actions.append(el("h2", "Keep your library up to date", "section-heading"));
     const row = el("div", null, "activity-tasks");
@@ -358,7 +357,7 @@ export function createActivity({
     actions.append(row);
     historyRoot = el("section", null, "panel");
     integrationsRoot = el("section", null, "panel connections-list");
-    root.replaceChildren(...(section === "connections" ? [integrationsRoot] : section === "activity" ? [actions, historyRoot] : [actions, integrationsRoot, historyRoot]));
+    root.replaceChildren(...(section === "connections" ? [integrationsRoot, actions] : section === "activity" ? [historyRoot] : [actions, integrationsRoot, historyRoot]));
     void refresh();
   }
   function unmount() {

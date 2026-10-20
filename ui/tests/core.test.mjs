@@ -144,7 +144,7 @@ test("notice dismissal survives refresh and navigation but allows a changed noti
     "#notice": { hidden: false },
     "#notice-message": { textContent: "One missing assessment" },
     "#dismiss-notice": {},
-    "#refresh": { focus() {} },
+    "#theme": { focus() {} },
   };
   const context = {
     $: key => nodes[key],

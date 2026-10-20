@@ -1,9 +1,9 @@
 ---
 name: crate-digger
-description: Crate Digger music discovery over MCP. Use for track recommendations, review history, producer, remixer or DJ preferences, traits, taste notes, followed feeds, known people, identity and data-quality repair, and sync, tracklist fetch or evaluation runs.
+description: Crate Digger music discovery over MCP. Use for track recommendations, review history, producer, remixer or DJ preferences, taste notes, followed feeds, known people, identity and data-quality repair, and sync, tracklist fetch or evaluation runs.
 ---
 
-Crate Digger is the system of record for the owner's actionable taste: reviews, preferences, traits, notes and learned weights. Keep conversational context in Honcho; write taste changes only when explicitly instructed. Development/debugging and criticism of recommendations do not authorise live data changes. Tool names match the owner's CLI: tool `tracklists_fetch` is `crate-digger tracklists fetch`.
+Crate Digger is the system of record for the owner's actionable taste: reviews, preferences, notes and learned weights. Keep conversational context in Honcho; write taste changes only when explicitly instructed. Development/debugging and criticism of recommendations do not authorise live data changes. Tool names match the owner's CLI: tool `tracklists_fetch` is `crate-digger tracklists fetch`.
 
 ## Recommending
 
@@ -12,7 +12,7 @@ Crate Digger is the system of record for the owner's actionable taste: reviews, 
 3. Share the item's provider `links` (such as Tidal) when present.
 
 Check `assessment.status` and `assessment.withheld` in current-list responses. Tracks missing
-current fit or active trait answers are withheld. Explain `partial` or `blocked` readiness;
+current fit answers are withheld. Explain `partial` or `blocked` readiness;
 an empty blocked list means assessments are needed, not that no music was found. Do not
 substitute unassessed library tracks or start paid assessment without an explicit dig request.
 
@@ -67,10 +67,9 @@ Call `tracks_review` with `up`, `down` or `dismiss` only when the owner explicit
 
 ## Changing taste
 
-`prefs_set`, `prefs_remove`, `traits_set`, `traits_remove` and `settings_set` change future rankings, so each one needs explicit owner confirmation first: restate the exact change (name, role, value, or the full notes text) and wait for a yes.
+`prefs_set`, `prefs_remove` and `settings_set` change future rankings, so each one needs explicit owner confirmation first: restate the exact change (name, role, value, or the full notes text) and wait for a yes.
 
 - Producer, remixer/editor and DJ roles are independent. New producer preferences apply to original productions; remixer preferences apply to credited versions. Existing producer preferences with `all_credits` scope retain their broad effect until explicitly changed. A DJ `block` stops their sets counting as evidence and stops searching them. Confirm which role the owner means.
-- Traits are yes/no questions about a track with a weight from -1 to 1 and optional `exclude_above` or `require_above` thresholds. Traits only take effect when the judge is enabled.
 - Feeds are charts and playlists a source publishes repeatedly, such as a genre's top 100. `feeds_list` shows those followed; with `available=true` it also lists what each source offers. `feeds_follow` and `feeds_unfollow` change what `tracklists_fetch` reads, so confirm the source and feed first.
 - `settings_set` accepts `notes` (track taste), replacing the whole text. Read `settings_list`, then confirm the full replacement text. Saving makes no paid calls.
 

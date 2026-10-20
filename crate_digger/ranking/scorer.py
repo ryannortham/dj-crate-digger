@@ -10,20 +10,18 @@ from datetime import date
 
 from crate_digger.db import Database
 from crate_digger.db.settings import TasteSettings
-from crate_digger.db.traits import Trait
 from crate_digger.discovery.source import Signal
 from crate_digger.judging.judge import Judge
 from crate_digger.judging.questions import (
     FIT,
     Question,
     intent_question,
-    trait_question,
 )
 from crate_digger.ranking import policy
 from crate_digger.ranking import taste as activity_taste
 from crate_digger.ranking.cards import ASSESSMENT_VERSION, assessment_card, taste_card
 from crate_digger.ranking.corpus import CODE_FEATURES, Corpus
-from crate_digger.ranking.learn import fit_logistic, sigmoid
+from crate_digger.ranking.learn import sigmoid
 from crate_digger.text.timeutil import now
 
 
@@ -37,8 +35,8 @@ def priors(signals: Sequence[Signal] = ()) -> dict[str, float]:
     )
 
 
-L2 = 1.0
 MODEL_KEY = "model"
+ORDER_ONLY = frozenset({"freshness", "intent"})
 
 
 def model_semantics(settings: TasteSettings) -> str:
@@ -57,7 +55,6 @@ class Model:
     trained_at: str | None = None
     labels: dict[str, int] = field(default_factory=dict)
     status: str = "neutral"
-    trait_suggestions: dict[str, float] = field(default_factory=dict)
     scales: dict[str, float] = field(default_factory=dict)
     validation: dict = field(default_factory=dict)
 
@@ -86,7 +83,6 @@ class Model:
             "trained_at": self.trained_at,
             "labels": self.labels,
             "status": self.status,
-            "trait_suggestions": self.trait_suggestions,
             "scales": self.scales,
             "validation": self.validation,
         }
@@ -131,6 +127,15 @@ class Scored:
     excluded: str | None = None
     exploration: bool = False
     values: dict[str, float | None] = field(default_factory=dict)
+    recommendation_score: float | None = None
+
+    @property
+    def recommended(self) -> bool | None:
+        if self.excluded:
+            return False
+        if self.recommendation_score is None:
+            return None
+        return self.recommendation_score > 0
 
     def as_dict(self) -> dict:
         return {
@@ -138,7 +143,11 @@ class Scored:
             "artist": self.artist,
             "title": self.title,
             "score": self.score,
-            "probability": round(sigmoid(self.score), 4),
+            "recommendation_score": self.recommendation_score,
+            "recommended": self.recommended,
+            "probability": round(sigmoid(self.recommendation_score), 4)
+            if self.recommendation_score is not None
+            else None,
             "contributions": self.contributions,
             "excluded": self.excluded,
             "exploration": self.exploration,
@@ -162,7 +171,6 @@ class Ranker:
             self.settings: TasteSettings = db.settings.taste(conn)
             self.corpus = Corpus(conn, self.settings, today, signals, providers)
             self.model = Model.load(conn, db, self.priors)
-            self.traits: list[Trait] = db.traits.all(conn)
             self._activity_snapshot = activity_taste.load(conn)
             self._base_taste = taste_card(conn, self.corpus)
             self._taste_review_ids = {
@@ -188,13 +196,12 @@ class Ranker:
     def judgements(
         self, track_ids: list[int], judge: Judge | None = None
     ) -> dict[int, dict[str, float | None]]:
-        """Fit (taste + evidence) and trait (evidence only) answers per track."""
+        """Fit answers from taste and track evidence."""
         judge = judge or self.judge
         if not judge or not track_ids:
             return {track_id: {} for track_id in track_ids}
         if self.settings.taste_model == "activity":
             return self._activity_judgements(track_ids, judge)
-        trait_questions = [trait_question(trait.name, trait.question) for trait in self.traits]
         requests: list[tuple[int, str, list[Question]]] = []
         for track_id in track_ids:
             evidence = assessment_card(
@@ -204,8 +211,6 @@ class Ranker:
                 continue
             questions = [FIT]
             requests.append((track_id, f"{self.taste(track_id)}\n\n{evidence}", questions))
-            if trait_questions:
-                requests.append((track_id, evidence, trait_questions))
         results: dict[int, dict[str, float | None]] = {track_id: {} for track_id in track_ids}
         for (track_id, _, _), answers in zip(requests, judge.ask_many(requests), strict=True):
             results[track_id] |= answers
@@ -220,15 +225,6 @@ class Ranker:
         for (targets, _, _), batch in zip(plans, answers, strict=True):
             for t in targets:
                 results[t] = {"fit": batch.get(f"fit_{t}")}
-        trait_questions = [trait_question(t.name, t.question) for t in self.traits]
-        if trait_questions:
-            requests = [
-                (t, assessment_card(self.corpus, t, complete=True), trait_questions)
-                for t in track_ids
-            ]
-            requests = [r for r in requests if r[1] is not None]
-            for (t, _, _), answer in zip(requests, judge.ask_many(requests), strict=True):
-                results[t] |= answer
         return results
 
     def score(self, track_id: int, judged: dict[str, float | None] | None = None) -> Scored:
@@ -259,22 +255,6 @@ class Ranker:
         elif blocked:
             names = ", ".join(m["name"] for m in matches if m["preference"] == "block")
             excluded = f"producer blocked: {names}"
-        for trait in self.traits:
-            value = judged.get(f"trait_{trait.name}")
-            values[f"trait_{trait.name}"] = value
-            if value is None:
-                continue
-            contributions[f"trait:{trait.name}"] = (
-                trait.weight * self.settings.trait_scale * (2 * value - 1)
-            )
-            if excluded is None and trait.exclude_above is not None and value > trait.exclude_above:
-                excluded = f"trait {trait.name} {value:.2f} > {trait.exclude_above}"
-            if (
-                excluded is None
-                and trait.require_above is not None
-                and value <= trait.require_above
-            ):
-                excluded = f"trait {trait.name} {value:.2f} <= {trait.require_above}"
         if judged.get("intent") is not None:
             values["intent"] = judged["intent"]
             contributions["intent"] = self.settings.intent_weight * (2 * judged["intent"] - 1)
@@ -282,6 +262,11 @@ class Ranker:
             name: round(float(value), 4) + 0.0 for name, value in contributions.items()
         }
         track = self.corpus.tracks[track_id]
+        recommendation_score = (
+            round(sum(v for k, v in contributions.items() if k not in ORDER_ONLY), 4)
+            if values["fit"] is not None
+            else None
+        )
         return Scored(
             track_id=track_id,
             artist=track["artist"],
@@ -290,6 +275,7 @@ class Ranker:
             contributions=contributions,
             excluded=excluded,
             values=values,
+            recommendation_score=recommendation_score,
         )
 
     def queue(
@@ -348,23 +334,22 @@ class Ranker:
             "known": sum(item.values.get("fit") is not None for item in eligible),
             "unknown": sum(item.values.get("fit") is None for item in eligible),
         }
-        required = ["fit"] + [
-            f"trait_{trait.name}"
-            for trait in self.traits
-            if trait.weight or trait.exclude_above is not None or trait.require_above is not None
-        ]
-        if intent:
-            required.append("intent")
         assessed = [
-            item for item in eligible if all(item.values.get(key) is not None for key in required)
+            item
+            for item in eligible
+            if item.recommendation_score is not None
+            and (not intent or item.values.get("intent") is not None)
         ]
         withheld = len(eligible) - len(assessed)
+        recommended = [item for item in assessed if item.recommended]
         assessment = {
             "status": ("partial" if assessed else "blocked")
             if withheld
             else ("ready" if assessed else "empty"),
             "eligible": len(eligible),
             "ready": len(assessed),
+            "recommended": len(recommended),
+            "not_recommended": len(assessed) - len(recommended),
             "withheld": withheld,
             "judge_enabled": bool(self.judge),
         }
@@ -372,7 +357,7 @@ class Ranker:
             notes.append(
                 f"{withheld} tracks withheld: current taste assessments are missing or incomplete."
             )
-        ranked = sorted(assessed, key=lambda s: (-s.score, s.track_id))
+        ranked = sorted(recommended, key=lambda s: (-s.score, s.track_id))
         items = []
         end = offset + limit if limit is not None else None
         for rank, item in enumerate(ranked[offset:end], start=offset + 1):
@@ -486,8 +471,6 @@ class Ranker:
             model.bias = candidate["bias"]
             model.weights = dict(zip(self.learned, candidate["weights"], strict=True))
             model.status = "trained"
-            rows, _ = self.learning_rows(labelled, judged, model.scales)
-            model.trait_suggestions = self._suggest_traits(labelled, judged, rows)
         with self.db.connect() as conn:
             self.db.settings.put(conn, MODEL_KEY, model.as_dict())
         self.model = model
@@ -510,13 +493,13 @@ class Ranker:
                     scales,
                 )
             )
-            # The exact fixed adjustments the queue serves, including traits and freshness.
+            # Learn acceptance from taste adjustments; freshness and intent only order picks.
             scored = self.score(t, answers)
             offsets.append(
                 sum(
                     v
                     for k, v in scored.contributions.items()
-                    if k != "baseline" and k not in self.learned
+                    if k != "baseline" and k not in self.learned and k not in ORDER_ONLY
                 )
             )
         return rows, offsets
@@ -541,32 +524,3 @@ class Ranker:
         for prediction in result.get("predictions", []):
             prediction["track_id"] = labelled[prediction.pop("row")][0]
         return result
-
-    def _suggest_traits(
-        self,
-        labelled: list[tuple[int, float, float]],
-        judged: dict[int, dict[str, float | None]],
-        rows: list[list[float]],
-    ) -> dict[str, float]:
-        """Suggest trait weights from reviews; they are reported, never applied."""
-        traits = [
-            trait
-            for trait in self.traits
-            if any(judged[t].get(f"trait_{trait.name}") is not None for t, _, _ in labelled)
-        ]
-        if not traits or not self.settings.trait_scale:
-            return {}
-        extended = [
-            row + [2 * (judged[t].get(f"trait_{trait.name}") or 0.5) - 1 for trait in traits]
-            for row, (t, _, _) in zip(rows, labelled, strict=True)
-        ]
-        prior = [self.priors[name] for name in self.learned] + [
-            trait.weight * self.settings.trait_scale for trait in traits
-        ]
-        _, weights = fit_logistic(
-            extended, [label for _, label, _ in labelled], [w for _, _, w in labelled], L2, prior
-        )
-        return {
-            trait.name: round(max(-1.0, min(1.0, weight / self.settings.trait_scale)), 2)
-            for trait, weight in zip(traits, weights[len(self.learned) :], strict=True)
-        }

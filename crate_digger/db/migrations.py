@@ -485,4 +485,14 @@ MIGRATIONS: list[str] = [
     DELETE FROM settings WHERE key = 'search_target_notes';
     DELETE FROM run_events WHERE event = 'search_targets_judging';
     """,
+    # 21: retire track traits while preserving fit/intent caches and saved taste notes.
+    """
+    UPDATE settings SET value = json_remove(value, '$.semantics')
+        WHERE key = 'model' AND EXISTS (SELECT 1 FROM traits);
+    UPDATE settings SET value = json_remove(value, '$.trait_suggestions')
+        WHERE key = 'model' AND json_type(value, '$.trait_suggestions') IS NOT NULL;
+    DELETE FROM settings WHERE key = 'trait_scale';
+    DELETE FROM judgements WHERE question GLOB 'trait_*';
+    DROP TABLE traits;
+    """,
 ]

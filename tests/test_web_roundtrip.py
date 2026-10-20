@@ -27,13 +27,14 @@ def test_activity_opens_stored_progress_safely_without_starting_a_run(library_pa
             {},
         )
         services.db.runs.finish(conn, run_id, "failed", error="Source unavailable")
-    page.get_by_role("button", name="Dig activity", exact=True).click()
-    expect(page.locator("#activity-content")).to_contain_text("Source unavailable")
-    page.get_by_role("button", name="Show saved progress", exact=True).click()
-    expect(page.locator("#activity-content")).to_contain_text("source page")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Activity", exact=True).click()
+    expect(page.locator("#workspace")).to_contain_text("Source unavailable")
+    page.get_by_role("button", name="Details", exact=True).click()
+    expect(page.locator("#workspace")).to_contain_text("source page")
     assert page.evaluate("window.progressExecuted") is None
-    assert page.locator("#activity-content img[src=x]").count() == 0
-    page.get_by_role("button", name="Hide saved progress", exact=True).click()
+    assert page.locator("#workspace img[src=x]").count() == 0
+    page.get_by_role("button", name="Hide details", exact=True).click()
     with services.db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 1
 
@@ -106,54 +107,78 @@ def test_people_preferences_round_trip_and_reorder_search_plan(library_page):
     assert services.prefs_list("dj") == []
 
 
-def test_tuning_fields_and_trait_round_trip_without_overwriting_custom(library_page):
+def test_tuning_fields_round_trip_without_overwriting_custom(library_page):
     page, services = library_page
-    page.get_by_role("button", name="Taste & settings", exact=True).click()
+    page.get_by_role("button", name="Settings", exact=True).click()
     expect(page.get_by_role("combobox", name="Wildcards", exact=True)).to_have_count(0)
     expect(page.get_by_role("combobox", name="Tracks per queue", exact=True)).to_have_count(0)
     assert services.settings_list()["exploration_share"] == 0.133
-    for label, value, key in (
-        ("How much recent plays matter", "2", "freshness_weight"),
-        ("How long recent plays matter", "180", "freshness_half_life_days"),
-        ("Try new selectors", "0.35", "search_target_exploration_share"),
-    ):
-        page.get_by_role("combobox", name=label, exact=True).select_option(value)
-        page.get_by_role("button", name=f"Save {label.lower()}", exact=True).click()
-        expect(page.locator("#toast")).to_contain_text(f"{label} saved")
-        assert services.settings_list()[key] == float(value)
-    page.get_by_label("Your notes", exact=True).fill("Space for warm basslines")
-    page.get_by_role("button", name="Save your notes", exact=True).click()
-    expect(page.locator("#toast")).to_contain_text("Your notes saved")
-    assert services.settings_list()["notes"] == "Space for warm basslines"
-    page.get_by_label("Short name (lower-case letters, numbers or underscores)").fill("vocals")
-    page.get_by_label("A yes/no question about the music").fill("Does this track have vocals?")
-    page.get_by_role("combobox", name="What should happen?", exact=True).select_option("avoid")
-    page.get_by_role("button", name="Add trait", exact=True).click()
-    expect(page.locator("#toast")).to_contain_text("Trait saved")
-    assert services.traits_list()[0]["weight"] == -0.5
-    page.get_by_role("button", name="Remove trait", exact=True).click()
-    expect(page.locator("#toast")).to_contain_text("Trait removed")
-    assert services.traits_list() == []
+    before = services.settings_list()
+    expect(page.get_by_role("combobox")).to_have_count(0)
+    original_notes = services.settings_list()["notes"]
+    page.get_by_label("More of", exact=True).fill("Space for warm basslines")
+    expect(page.locator(".preference-fields .save-status").first).to_have_text("Saved")
+    assert services.settings_list()["more_of"] == "Space for warm basslines"
+    page.get_by_label("Less of", exact=True).fill("Familiar-hit reworks")
+    expect(page.locator(".preference-fields .save-status").last).to_have_text("Saved")
+    page.reload()
+    expect(page.get_by_label("More of", exact=True)).to_have_value("Space for warm basslines")
+    expect(page.get_by_label("Less of", exact=True)).to_have_value("Familiar-hit reworks")
+    expect(page.get_by_label("Your notes", exact=True)).to_have_count(0)
+    assert services.settings_list()["notes"] == original_notes
+    for key in ("freshness_half_life_days", "search_target_exploration_share", "freshness_weight"):
+        assert services.settings_list()[key] == before[key]
+
+    expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+    expect(page.get_by_role("button", name="Add trait", exact=True)).to_have_count(0)
 
 
-def test_review_and_undo_work_across_views(library_page):
+@pytest.mark.parametrize("width", [1440, 390])
+def test_discovery_fields_save_individually_and_survive_reload(library_page, width):
     page, services = library_page
-    expect(page.get_by_role("button", name="Saved history", exact=True)).to_have_count(0)
-    page.locator("#detail").get_by_role("button", name="Like First", exact=True).click()
-    expect(page.locator("#toast")).to_be_hidden()
-    expect(page.locator("#undo")).to_be_visible()
-    page.get_by_role("button", name="People", exact=True).click()
-    page.locator("#undo").click()
-    expect(page.locator("#undo")).to_be_hidden()
+    page.set_viewport_size({"width": width, "height": 1000})
+    before = services.settings_list()
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Discovery", exact=True).click()
+    expected = before.copy()
+    for label, value, key in (
+        ("Explore beyond your usual DJs", "0.35", "search_target_exploration_share"),
+        ("Limit the effect of popularity", "0.25", "popularity_max_contribution"),
+        ("Recent-set boost", "2", "freshness_weight"),
+        ("Halve the boost after", "180", "freshness_half_life_days"),
+    ):
+        page.get_by_label(label, exact=True).select_option(value)
+        expect(page.locator(f'[data-setting="{key}"] .save-status')).to_have_text("Saved")
+        expected[key] = float(value)
+        assert services.settings_list() == expected
+    page.get_by_label("Explore beyond your usual DJs", exact=True).select_option("custom")
+    page.get_by_label("Custom share of searches (%)").fill("13.375")
+    expect(
+        page.locator('[data-setting="search_target_exploration_share"] .save-status')
+    ).to_have_text("Saved")
+    expected["search_target_exploration_share"] = 0.13375
+    assert services.settings_list() == expected
+    page.reload()
+    expect(page.get_by_label("Custom share of searches (%)")).to_have_value("13.375")
+    expect(page.get_by_label("Halve the boost after", exact=True)).to_have_value("180")
+    expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_review_can_be_cleared_using_the_same_button(library_page):
+    page, services = library_page
+    control = page.locator("#detail-actions .review-up")
+    control.click()
+    expect(control).to_have_attribute("aria-pressed", "true")
+    expect(control).to_be_enabled()
+    control.click()
+    expect(control).to_have_attribute("aria-pressed", "false")
     events = services.tracks_history()["items"]
     assert [event["verdict"] for event in events] == ["clear", "up"]
     assert all(event["queue_slot"] == "top" for event in events)
-    page.get_by_role("button", name="Recommendations", exact=True).click()
-    page.get_by_role("button", name="Reviewed", exact=True).click()
-    expect(page.get_by_role("button", name="Review history", exact=True)).to_have_count(0)
 
 
-def test_current_list_pages_and_review_undo_refresh_visible_ranking(library_page):
+def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_page):
     page, services = library_page
     add_set(
         services.db,
@@ -163,7 +188,7 @@ def test_current_list_pages_and_review_undo_refresh_visible_ranking(library_page
     )
     cache_assessments(services)
     expected = services.queue_list(offline=True)["items"]
-    page.locator("#refresh").click()
+    page.reload()
     expect(page.locator(".track-row")).to_have_count(50)
     expect(page.locator("#count")).to_contain_text("110")
     page.locator("#more").click()
@@ -171,17 +196,14 @@ def test_current_list_pages_and_review_undo_refresh_visible_ranking(library_page
     selected = expected[75]
     page.locator(f'[data-track-id="{selected["track_id"]}"]').click()
     page.locator("#detail-actions .review-down").click()
-    expect(page.locator(f'[data-track-id="{selected["track_id"]}"]')).to_have_count(0)
+    expect(page.locator(f'[data-track-id="{selected["track_id"]}"]')).to_have_count(1)
     expect(page.locator(".track-row")).to_have_count(100)
-    expect(page.locator("#count")).to_contain_text("109")
+    expect(page.locator("#count")).to_contain_text("110")
     page.locator("#more").click()
-    expect(page.locator(".track-row")).to_have_count(109)
-    assert page.locator(".track-select").evaluate_all(
-        "nodes => nodes.map(n => Number(n.dataset.trackId))"
-    ) == [i["track_id"] for i in expected if i["track_id"] != selected["track_id"]]
-    page.locator("#undo").click()
     expect(page.locator(".track-row")).to_have_count(110)
     assert page.locator(".track-select").evaluate_all(
         "nodes => nodes.map(n => Number(n.dataset.trackId))"
     ) == [i["track_id"] for i in expected]
     expect(page.locator("#more")).to_be_hidden()
+    page.reload()
+    expect(page.locator("#count")).to_contain_text("109")

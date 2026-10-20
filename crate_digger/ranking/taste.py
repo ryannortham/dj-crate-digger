@@ -7,6 +7,7 @@ import json
 from collections import Counter, defaultdict
 
 from crate_digger.db.settings import SettingsRepository
+from crate_digger.judging.questions import PREFERENCE_GUIDANCE
 from crate_digger.text.recordings import recording_title
 
 VERSION = "activity-v2-columnar"
@@ -268,6 +269,9 @@ def profile(snapshot: dict | None, settings, excluded=()) -> dict:
 def card(snapshot, settings, excluded=()) -> str:
     data = profile(snapshot, settings, excluded)
     data["owner_notes"] = settings.notes
+    if settings.more_of or settings.less_of:
+        data["music_preferences"] = {"more_of": settings.more_of, "less_of": settings.less_of}
+        data["preference_guidance"] = PREFERENCE_GUIDANCE
     data["interpretation"] = (
         "Collection additions are interest, not quality labels. Plays are stronger behavioural "
         "evidence. Activity order, not calendar gaps, controls recency. Undated totals have no "

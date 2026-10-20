@@ -120,6 +120,18 @@ def test_queue_review_and_settings_round_trip(client: TestClient) -> None:
     assert client.get("/api/tracks/999", headers=AUTH).status_code == 404
 
 
+def test_retired_traits_are_unavailable(client: TestClient) -> None:
+    settings = client.get("/api/settings", headers=AUTH).json()
+    assert "trait_scale" not in settings
+    assert "traits" not in client.get("/api/status", headers=AUTH).json()
+    assert client.get("/api/traits", headers=AUTH).status_code == 404
+    assert client.put("/api/traits/vocals", headers=AUTH, json={}).status_code == 404
+    assert client.delete("/api/traits/vocals", headers=AUTH).status_code == 404
+    response = client.patch("/api/settings", headers=AUTH, json={"trait_scale": 2})
+    assert response.status_code == 422
+    assert client.get("/api/settings", headers=AUTH).json() == settings
+
+
 def test_runs_start_report_and_reject_unknown_kinds(client: TestClient) -> None:
     params = {"text": "Artist - Other", "title": "Me @ Home"}
     run = client.post("/api/runs", headers=AUTH, json={"kind": "tracklists-add", "params": params})
@@ -185,7 +197,6 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "people_show",
         "tracklists_list",
         "prefs_list",
-        "traits_list",
         "settings_list",
         "runs_list",
         "runs_show",
@@ -195,8 +206,6 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "tracks_review",
         "prefs_set",
         "prefs_remove",
-        "traits_set",
-        "traits_remove",
         "settings_set",
         "feeds_follow",
         "feeds_unfollow",

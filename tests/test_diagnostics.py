@@ -35,7 +35,7 @@ def test_diagnostics_are_read_only_and_report_stored_cache_coverage(tmp_path, mo
             conn, "past-input", track_id=tid, model="test", question="fit", value=0.8
         )
         target.db.judgements.put(
-            conn, "null-input", track_id=tid, model="test", question="trait:test", value=None
+            conn, "null-input", track_id=tid, model="test", question="fit", value=None
         )
     with target.db.connect() as conn:
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")

@@ -17,7 +17,7 @@ QUEUE_FIELDS = ("rank", "track_id", "artist", "title", "score", "exploration", "
 
 INSTRUCTIONS = """Crate Digger ranks tracks DJs play that the owner does not own yet.
 Read the queue, show a track's breakdown before recommending it, and record the owner's reviews.
-Confirm with the owner before changing preferences, traits or notes. Long tasks start a run and
+Confirm with the owner before changing preferences or notes. Long tasks start a run and
 return it at once: poll runs_show until it is done, blocked or failed. One run at a time.
 Provider playlist changes and logins are not available here."""
 
@@ -147,11 +147,6 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.prefs_list(role)
 
     @server.tool(annotations=READ)
-    def traits_list() -> list[dict[str, Any]]:
-        """Owner-defined traits with weights and thresholds."""
-        return services.traits_list()
-
-    @server.tool(annotations=READ)
     def settings_list() -> dict[str, Any]:
         """Taste settings, including the owner's notes."""
         return services.settings_list()
@@ -187,28 +182,6 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     def prefs_remove(name: str, role: Literal["producer", "remixer", "dj"]) -> list[dict[str, Any]]:
         """Remove a producer, remixer or DJ preference. Requires owner confirmation."""
         return services.prefs_remove(name, role)
-
-    @server.tool(annotations=IDEMPOTENT_WRITE)
-    def traits_set(
-        name: str,
-        question: str,
-        weight: float = 0.0,
-        exclude_above: float | None = None,
-        require_above: float | None = None,
-    ) -> list[dict[str, Any]]:
-        """Create or update a trait (weight -1 to 1). Requires owner confirmation."""
-        return services.traits_set(
-            name=name,
-            question=question,
-            weight=weight,
-            exclude_above=exclude_above,
-            require_above=require_above,
-        )
-
-    @server.tool(annotations=IDEMPOTENT_WRITE)
-    def traits_remove(name: str) -> list[dict[str, Any]]:
-        """Remove a trait. Requires owner confirmation."""
-        return services.traits_remove(name)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
     def settings_set(key: Literal["notes"], value: str) -> dict[str, Any]:

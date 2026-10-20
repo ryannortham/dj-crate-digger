@@ -52,7 +52,6 @@ GROUPS = {
     "tracks": "One track: its score breakdown and your review.",
     "prefs": "Producer and DJ preferences.",
     "people": "Known producers and selectors, with factual evidence.",
-    "traits": "Your yes/no questions about tracks, weighted in the score.",
     "settings": "Taste settings stored in the database.",
     "links": "Links from queue tracks to track providers.",
     "playlist": "Provider playlists holding the top of the queue.",
@@ -668,49 +667,6 @@ def prefs_remove(
     show(attempt(lambda: services().prefs_remove(name, role)), as_json, display.prefs_list)
 
 
-@groups["traits"].command("list")
-def traits_list(as_json: JsonOption = False) -> None:
-    """Your traits with weights and thresholds.
-
-    **Reads** the database. **Writes** nothing. **Prints** each trait.
-    """
-    show(attempt(services().traits_list), as_json, display.traits_list)
-
-
-@groups["traits"].command("set")
-def traits_set(
-    name: str,
-    question: Annotated[str, typer.Option(help="Yes/no question about a track.")],
-    weight: Annotated[float, typer.Option(min=-1, max=1)] = 0.0,
-    exclude_above: Annotated[float | None, typer.Option(min=0, max=1)] = None,
-    require_above: Annotated[float | None, typer.Option(min=0, max=1)] = None,
-    as_json: JsonOption = False,
-) -> None:
-    """Create or update a trait. Traits only take effect when the judge is on.
-
-    **Reads** nothing else. **Writes** the trait. **Prints** all traits.
-    """
-    result = attempt(
-        lambda: services().traits_set(
-            name=name,
-            question=question,
-            weight=weight,
-            exclude_above=exclude_above,
-            require_above=require_above,
-        )
-    )
-    show(result, as_json, display.traits_list)
-
-
-@groups["traits"].command("remove")
-def traits_remove(name: str, as_json: JsonOption = False) -> None:
-    """Remove a trait.
-
-    **Reads** the trait. **Writes** its removal. **Prints** the remaining traits.
-    """
-    show(attempt(lambda: services().traits_remove(name)), as_json, display.traits_list)
-
-
 @groups["settings"].command("list")
 def settings_list(as_json: JsonOption = False) -> None:
     """Taste settings and their values (README lists what each means).
@@ -856,7 +812,7 @@ def model_train(as_json: JsonOption = False) -> None:
 
     **Writes** the review-example snapshot, cached answers, a new model version and a run record.
 
-    **Prints** the weights, review counts and any suggested trait weights.
+    **Prints** the weights and review counts.
     """
     start("model-train", {}, as_json)
 

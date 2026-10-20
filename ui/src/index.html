@@ -11,7 +11,7 @@
   <body>
     <div class="topbar">
       <a class="brand" href="/">◫ <span>Crate Digger</span></a>
-      <div class="topbar-actions"><button id="theme">Light theme</button><button id="mobile-settings" aria-label="Taste & settings">Settings</button></div>
+      <div class="topbar-actions"><button id="mobile-settings" aria-label="Settings">Settings</button><button id="theme">Light theme</button></div>
     </div>
     <div class="shell">
       <aside class="sidebar" id="library-sidebar">
@@ -22,9 +22,7 @@
           <button data-view="people"><span class="nav-label">People</span></button>
         </nav>
         <div class="sidebar-bottom">
-          <button data-view="tuning"><span class="nav-label">Taste &amp; settings</span></button>
-          <button id="sync-status"><span class="nav-label">Dig activity</span></button>
-          <button id="shortcuts" aria-label="Keyboard shortcuts"><span class="shortcut-symbol" aria-hidden="true">?</span><span class="nav-label">Shortcuts</span></button>
+          <button data-view="tuning"><span class="nav-label">Settings</span><span id="settings-status" class="status-dot" aria-hidden="true" hidden></span></button>
         </div>
       </aside>
       <div id="resize-nav" class="panel-resizer" role="separator" tabindex="0" aria-label="Library width" aria-orientation="vertical" aria-controls="library-sidebar"></div>
@@ -35,15 +33,17 @@
             <h1 id="heading">Recommendations</h1><span id="count" class="muted">Your current recommendations</span>
           </div>
           <div class="header-actions">
-            <button id="undo" hidden>Undo review</button>
-            <button id="refresh">Refresh</button>
           </div>
         </header>
         <nav id="listening-tabs" aria-label="Listening">
           <button data-view="queue">Current</button><button data-view="reviewed">Reviewed</button>
         </nav>
-        <nav id="settings-tabs" aria-label="Settings" hidden>
-          <button data-view="tuning">Taste</button><button data-view="connections">Connections</button>
+        <nav id="settings-tabs" role="tablist" aria-label="Settings" hidden>
+          <button id="tab-tuning" role="tab" aria-controls="workspace" data-view="tuning">Taste</button>
+          <button id="tab-discovery" role="tab" aria-controls="workspace" data-view="discovery">Discovery</button>
+          <button id="tab-connections" role="tab" aria-controls="workspace" data-view="connections">Connections</button>
+          <button id="tab-activity" role="tab" aria-controls="workspace" data-view="activity">Activity</button>
+          <button id="tab-shortcuts" role="tab" aria-controls="workspace" data-view="shortcuts">Shortcuts</button>
         </nav>
         <div id="review-filter" hidden>
           <label for="verdict-filter">Show</label>
@@ -71,32 +71,29 @@
         <div id="detail">
           <div id="detail-heading"></div>
                     <div id="sheet-embed"></div>
-          <div id="detail-actions"></div>
+          <div id="sheet-actions"></div>
           <div id="playback-links"></div>
           <div id="detail-content"><p class="detail-empty">Select a track to see who played it, where and when.</p></div>
         </div>
       </aside>
     </div>
     <footer class="player">
-      <div id="player-artwork"></div>
-      <button type="button" id="playing">
-        <strong>Select a track</strong><span>Provider links appear here</span>
-      </button>
-      <div id="compact-playback"></div>
       <div id="player-link"></div>
+      <div id="playing">
+        <strong>Select a track</strong><span>Listening links appear here</span>
+      </div>
+      <div class="player-centre"><div id="compact-playback"></div></div>
+      <div id="detail-actions"></div>
     </footer>
     <div id="toast" role="status" hidden>
       <span></span><button id="dismiss-toast" aria-label="Dismiss notification">×</button>
     </div>
-    <dialog id="activity-panel" aria-labelledby="activity-heading">
-      <div class="panel-heading"><h2 id="activity-heading">Dig activity</h2><button id="close-activity">Close</button></div>
-      <div id="activity-progress"></div>
-      <div class="panel-tools"><button id="activity-connections">Connections</button><button id="refresh-activity">Refresh activity</button></div>
-      <div id="activity-content"></div>
-    </dialog>
-    <dialog id="shortcut-panel" aria-labelledby="shortcuts-heading">
-      <div class="panel-heading"><h2 id="shortcuts-heading">Keyboard shortcuts</h2><button id="close-shortcuts">Close</button></div>
-      <p>While browsing tracks:</p><dl class="shortcut-list"><dt>↑ / ↓</dt><dd>Select track</dd><dt>L</dt><dd>Like</dd><dt>S</dt><dd>Skip</dd><dt>D</dt><dd>Dislike</dd><dt>U</dt><dd>Undo last review</dd></dl>
-    </dialog>
+    <template id="shortcut-content">
+      <section class="settings-section"><h2>Keyboard shortcuts</h2>
+        <h3>Browsing tracks</h3><dl class="shortcut-list"><dt><kbd>↑</kbd> / <kbd>↓</kbd></dt><dd>Select track</dd><dt><kbd>Esc</kbd></dt><dd>Close track details</dd></dl>
+        <h3>Reviewing tracks</h3><dl class="shortcut-list"><dt><kbd>L</kbd></dt><dd>Like</dd><dt><kbd>S</kbd></dt><dd>Skip</dd><dt><kbd>D</kbd></dt><dd>Dislike</dd></dl>
+        <h3>Help</h3><dl class="shortcut-list"><dt><kbd>?</kbd></dt><dd>Open keyboard shortcuts</dd></dl>
+      </section>
+    </template>
   </body>
 </html>

@@ -57,12 +57,12 @@ test("past task progress is fetched on demand without starting a run", async () 
   activity.mount(root);
   await turn();
   function all(node) { return [node, ...node.children.flatMap(all)]; }
-  const control = all(root).find((node) => node.text === "Show saved progress");
+  const control = all(root).find((node) => node.text === "Details");
   assert.ok(control);
   assert.deepEqual(calls.sort(), ["/api/integrations", "/api/runs"]);
   await control.onclick();
   assert.ok(all(root).some((node) => node.text?.includes("Read 3 tracks")));
-  assert.ok(all(root).some((node) => node.text?.includes("Earlier progress expired")));
+  assert.ok(all(root).some((node) => node.text?.includes("Only recent progress is available")));
   await control.onclick();
   assert.equal(calls.filter((path) => path === "/api/runs/7").length, 1);
 });
@@ -197,7 +197,7 @@ test("mount reads history and connections without starting tasks", async () => {
 });
 
 test("blocked and failed outcomes give recovery instructions", () => {
-  assert.match(runOutcome({ kind: "sync", status: "blocked" }), /--headed/);
+  assert.match(runOutcome({ kind: "sync", status: "blocked" }), /Connections.*setup instructions/);
   assert.match(
     runOutcome({ kind: "links-match", status: "failed" }),
     /try again/,

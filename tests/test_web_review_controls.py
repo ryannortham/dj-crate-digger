@@ -75,7 +75,7 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
             request.fulfill(json={"items": reviewed, "total": len(reviewed)})
         elif path == "/api/status":
             request.fulfill(json={"next_steps": []})
-        elif path in {"/api/settings", "/api/traits", "/api/integrations", "/api/runs"}:
+        elif path in {"/api/settings", "/api/integrations", "/api/runs"}:
             request.fulfill(json={} if path == "/api/settings" else [])
         elif path == "/api/prefs":
             request.fulfill(json=[])
@@ -123,28 +123,29 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
     return page, verdicts, reviews, provider_requests, errors
 
 
-def test_ten_tracks_reviewed_with_keyboard_and_last_review_undone(review_browser):
+def test_reviews_keep_rows_selection_and_player_until_browser_refresh(review_browser):
     page, verdicts, reviews, provider_requests, errors = open_review_page(review_browser)
-    choices = [("l", "up"), ("s", "dismiss"), ("d", "down")]
-    for track_id in range(1, 11):
-        key, verdict = choices[(track_id - 1) % len(choices)]
+    page.evaluate("""() => {
+        window.originalRows = [...document.querySelectorAll('.track-row')];
+        window.originalPlayer = document.querySelector('.audio-player');
+        window.originalDetails = document.querySelector('#detail-content').firstChild;
+    }""")
+    for track_id, key, verdict in [(1, "l", "up"), (2, "s", "dismiss"), (3, "d", "down")]:
+        page.locator(f'[data-track-id="{track_id}"]').click()
         page.keyboard.press(key)
-        expect(page.locator("#detail-heading h2")).to_have_text(f"Track {track_id + 1}")
-        expect(page.locator("#undo")).to_be_visible()
-        expect(page.locator("#undo")).to_be_enabled()
+        expect(page.locator("#detail-heading h2")).to_have_text(f"Track {track_id}")
+        expect(page.locator(".track-row")).to_have_count(12)
         expect(
-            page.locator(".track-row .review-actions button[aria-pressed='true']")
-        ).to_have_count(0)
-        expect(page.locator(".track-row")).to_have_count(12 - track_id)
-        expect(page.locator("#toast")).to_be_hidden()
+            page.locator(f'.track-row:has([data-track-id="{track_id}"]) button[aria-pressed=true]')
+        ).to_have_count(1)
         assert verdicts[track_id] == verdict
-    assert len(reviews) == 10
-    page.keyboard.press("u")
-    expect(page.locator("#undo")).to_be_hidden()
-    expect(page.locator(".track-row .review-actions button[aria-pressed='true']")).to_have_count(0)
-    expect(page.locator(".track-row")).to_have_count(3)
-    assert verdicts[10] is None
-    assert reviews[-1] == (10, "clear")
+    assert page.evaluate(
+        "window.originalRows.every((row, i) => row === document.querySelectorAll('.track-row')[i])"
+    )
+    assert len(reviews) == 3
+    expect(page.locator("#undo, #refresh, #refresh-activity")).to_have_count(0)
+    page.reload()
+    expect(page.locator(".track-row")).to_have_count(9)
     assert provider_requests == []
     assert errors == []
 
@@ -176,15 +177,15 @@ def test_phone_swipes_review_and_scroll_does_not(review_browser, theme):
     swipe(page, [80, 220], [110, 390])
     assert reviews == []
     swipe(page, [80, 220], [260, 230])
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
-    expect(page.locator("#undo")).to_be_visible()
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     assert verdicts[1] == "up"
+    page.keyboard.press("ArrowDown")
     swipe(page, [280, 220], [90, 230])
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 3")
-    expect(page.locator("#undo")).to_be_visible()
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
     assert verdicts[2] == "dismiss"
-    page.locator("#undo").click()
-    expect(page.locator("#undo")).to_be_hidden()
+    expect(page.locator("#detail-actions .review-dismiss")).to_be_enabled()
+    page.keyboard.press("s")
+    expect(page.locator("#detail-actions button[aria-pressed=true]")).to_have_count(0)
     assert verdicts[2] is None
     page.locator("#close-detail").click()
     expect(page.locator("#inspector")).to_be_hidden()
@@ -222,16 +223,11 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(review_bro
         assert page.evaluate(
             "document.querySelector('#inspector').contains(document.activeElement)"
         )
-    page.locator("#detail").get_by_role("button", name="Like Track 1", exact=True).click()
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
-    expect(page.locator("#undo")).to_be_visible()
+    page.locator("#detail-actions").get_by_role("button", name="Like Track 1", exact=True).click()
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     assert page.evaluate("document.querySelector('#inspector').contains(document.activeElement)")
-    # Undo stays inside the modal focus boundary after optimistic auto-advance.
-    page.locator("#undo").focus()
-    page.keyboard.press("Enter")
-    expect(page.locator("#undo")).to_be_hidden()
-    page.keyboard.press("Tab")
-    assert page.evaluate("document.querySelector('#inspector').contains(document.activeElement)")
+    page.locator("#detail-actions .review-up").click()
+    expect(page.locator("#detail-actions button[aria-pressed=true]")).to_have_count(0)
     page.keyboard.press("Escape")
     expect(page.locator("#inspector")).to_be_hidden()
     expect(first).to_be_focused()
@@ -247,8 +243,8 @@ def test_phone_inspector_resize_releases_background_in_connections(review_browse
     page.set_viewport_size({"width": 1440, "height": 1000})
     expect(page.locator("#inspector")).not_to_have_attribute("aria-modal", "true")
     assert page.locator("[inert]").count() == 0
-    page.get_by_role("button", name="Taste & settings", exact=True).click()
-    page.get_by_role("button", name="Connections", exact=True).click()
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Connections", exact=True).click()
     expect(page.get_by_role("button", name="Connection", exact=True)).to_have_count(0)
     expect(page.get_by_role("dialog", name="Connect your library", exact=True)).to_have_count(0)
     page.set_viewport_size({"width": 390, "height": 844})
@@ -275,13 +271,13 @@ def test_native_preference_dialog_remains_usable_inside_phone_inspector(review_b
 def test_failed_reconnection_keeps_phone_inspector_usable(review_browser):
     page, _, _, _, errors = open_review_page(review_browser, phone=True, auth_on_track=2)
     page.locator('[data-track-id="1"]').click()
-    page.locator("#detail").get_by_role("button", name="Like Track 1", exact=True).click()
+    page.keyboard.press("ArrowDown")
     expect(page.locator("#auth")).to_have_count(0)
     expect(page.locator("#detail-content")).to_contain_text("Allow cookies")
     page.keyboard.press("Tab")
     assert page.evaluate("document.querySelector('#inspector').contains(document.activeElement)")
     page.keyboard.press("Escape")
-    expect(page.locator('[data-track-id="2"]')).to_be_focused()
+    expect(page.locator('[data-track-id="1"]')).to_be_focused()
     assert errors == []
 
 
@@ -310,8 +306,8 @@ def test_review_controls_leave_date_visible_and_use_same_order(review_browser, w
 def test_changing_and_clearing_review_keeps_selected_track(review_browser):
     page, verdicts, reviews, _, errors = open_review_page(review_browser)
     page.keyboard.press("l")
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
-    expect(page.locator('[data-track-id="1"]')).to_have_count(0)
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
+    expect(page.locator('[data-track-id="1"]')).to_have_count(1)
     page.get_by_role("button", name="Reviewed", exact=True).click()
     page.locator('[data-track-id="1"]').click()
     controls = page.locator("#detail-actions")

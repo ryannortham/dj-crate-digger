@@ -60,8 +60,8 @@ under git-ignored `.local/track-batching-audit/`.
 
 From 935 eligible candidates, select 50 evenly spaced positions across the cached ranking,
 then order the selected IDs for stable batching. This covers the ranking range; it is not a
-random sample or an assessment of recommendation quality. The snapshot has no configured
-traits, so the live comparison covers fit only, not traits or requested-crate intent.
+random sample or an assessment of recommendation quality. The live comparison covers fit only,
+not requested intent.
 
 Use the existing fit question and five-level rubric. The individual arm uses exactly the
 production taste-plus-evidence text. Batched arms share an exact taste card and contain labelled
@@ -124,8 +124,7 @@ probability of the owner liking a track. The guide recommends evaluating thresho
 
 The guide recommends putting independent questions about shared input in one request;
 the reference permits 1–200 questions. Neither promises unchanged answers when unrelated
-track cards are added to that input. Our existing per-track trait questions already share a
-request; fit and traits use different inputs deliberately. The separate
+track cards are added to that input. The separate
 [Batch API](https://developers.openai.com/api/reference/resources/batches/methods/create)
 does not currently list Decisions as a supported endpoint.
 

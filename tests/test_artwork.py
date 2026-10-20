@@ -299,3 +299,88 @@ def test_track_corroboration_preserves_budget_and_rejects_conflicting_ids(monkey
 
     with pytest.raises(LookupDeferred):
         p.person_artwork_from_tracks("Artist", ["1"], LookupBudget(0))
+
+
+@pytest.mark.parametrize("name", ["FISHER", "FENIK"])
+def test_track_verified_photo_falls_back_to_search_by_id(monkeypatch, name):
+    from tidalapi.artist import DEFAULT_ARTIST_IMG
+
+    p = Tidal(TidalConfig())
+    artist = SimpleNamespace(id=7, name=name, picture=DEFAULT_ARTIST_IMG)
+    calls = []
+
+    def search(query, models, limit):
+        calls.append(query)
+        return {
+            "artists": [
+                SimpleNamespace(id=8, name=name, picture="wrong", image=lambda n: COVER),
+                SimpleNamespace(id=7, name=name, picture="right", image=lambda n: PHOTO),
+            ]
+        }
+
+    monkeypatch.setattr(
+        p,
+        "session",
+        lambda: SimpleNamespace(
+            track=lambda tid: SimpleNamespace(artists=[artist]),
+            artist=lambda aid: artist,
+            search=search,
+        ),
+    )
+    budget = LookupBudget(3)
+    result = p.person_artwork_from_tracks(name, ["123"], budget)
+    assert result == PersonArtwork("7", name, PHOTO)
+    assert calls == [name]
+    assert budget.used == 3
+
+
+@pytest.mark.parametrize(
+    "external_id,name,picture",
+    [(8, "Artist", "pic"), (7, "Other artist", "pic"), (7, "Artist", None)],
+)
+def test_photo_search_fallback_never_substitutes_namesake_or_placeholder(
+    monkeypatch, external_id, name, picture
+):
+    p = Tidal(TidalConfig())
+    artist = SimpleNamespace(id=7, name="Artist", picture=None)
+    candidate = SimpleNamespace(id=external_id, name=name, picture=picture, image=lambda n: PHOTO)
+    monkeypatch.setattr(
+        p,
+        "session",
+        lambda: SimpleNamespace(
+            track=lambda tid: SimpleNamespace(artists=[artist]),
+            artist=lambda aid: artist,
+            search=lambda *args, **kwargs: {"artists": [candidate]},
+        ),
+    )
+    assert p.person_artwork_from_tracks("Artist", ["123"], LookupBudget(3)) is None
+
+
+def test_photo_search_fallback_obeys_budget_and_propagates_errors(monkeypatch):
+    from crate_digger.providers.provider import LookupDeferred
+
+    p = Tidal(TidalConfig())
+    artist = SimpleNamespace(id=7, name="Artist", picture=None)
+    calls = []
+
+    def search(*args, **kwargs):
+        calls.append("search")
+        raise RuntimeError("Catalogue unavailable")
+
+    monkeypatch.setattr(
+        p,
+        "session",
+        lambda: SimpleNamespace(
+            track=lambda tid: SimpleNamespace(artists=[artist]),
+            artist=lambda aid: artist,
+            search=search,
+        ),
+    )
+    budget = LookupBudget(2)
+    with pytest.raises(LookupDeferred):
+        p.person_artwork_from_tracks("Artist", ["123"], budget)
+    assert budget.used == 2
+    assert calls == []
+    with pytest.raises(RuntimeError, match="Catalogue unavailable"):
+        p.person_artwork_from_tracks("Artist", ["123"], LookupBudget(3))
+    assert calls == ["search"]

@@ -25,7 +25,6 @@ from crate_digger.db import Database, searches
 from crate_digger.db import outcomes as observations
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.repair import repair
-from crate_digger.db.traits import Trait
 from crate_digger.discovery import manual
 from crate_digger.discovery.fetch import fetch, requested_artists
 from crate_digger.discovery.source import Signal, TracklistSource
@@ -174,7 +173,6 @@ class Services:
 
     def status(self) -> dict:
         with self.db.connect() as conn:
-            count = lambda sql: conn.execute(sql).fetchone()[0]  # noqa: E731
             model = Model.load(conn, self.db, self.ranker_priors())
             taste = self.db.settings.taste(conn)
             backend = self.judge_backend()
@@ -190,7 +188,6 @@ class Services:
                     for v in ("up", "down", "dismiss")
                 },
                 "review_conflicts": corpus.review_conflicts,
-                "traits": count("SELECT COUNT(*) FROM traits"),
                 "model": {
                     "version": model.version,
                     "status": model.status,
@@ -384,10 +381,6 @@ class Services:
         with self.db.connect() as conn:
             return self.db.people.prefs(conn, role)
 
-    def traits_list(self) -> list[dict]:
-        with self.db.connect() as conn:
-            return [trait.model_dump() for trait in self.db.traits.all(conn)]
-
     def settings_list(self) -> dict:
         with self.db.connect() as conn:
             return self.db.settings.taste(conn).model_dump()
@@ -475,18 +468,6 @@ class Services:
             if not self.db.people.clear_pref(conn, name, role):
                 raise KeyError(f"No {role} preference for {name}")
         return self.prefs_list(role)
-
-    def traits_set(self, **fields: Any) -> list[dict]:
-        trait = Trait.model_validate(fields)
-        with self.db.connect() as conn:
-            self.db.traits.save(conn, trait)
-        return self.traits_list()
-
-    def traits_remove(self, name: str) -> list[dict]:
-        with self.db.connect() as conn:
-            if not self.db.traits.remove(conn, name):
-                raise KeyError(f"No trait {name}")
-        return self.traits_list()
 
     def settings_set(self, key: str, value: Any) -> dict:
         with self.db.connect() as conn:

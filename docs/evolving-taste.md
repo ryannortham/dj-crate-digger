@@ -2,7 +2,7 @@
 
 ## Reported popularity boundary
 
-All track assessments (fit, traits and requested intent, in both taste modes) now use
+All track assessments (fit and requested intent, in both taste modes) now use
 `assessment_card`. It retains the full non-popularity evidence and omits source signals whose
 learned feature starts with `popularity`. Factual cards, source observations and track details
 retain the original counts and labels. Reported global popularity can therefore affect a score
@@ -26,7 +26,7 @@ along with lint and formatting. The paid comparison and final-input rerun made 2
 (2,088,501 input tokens; configured estimate US$0.2089). All 1,200 targets were assessed;
 1,199 returned a numeric fit and one remained unknown. Setting every reported global play
 count to zero or one million preserved all 1,200 exact assessment inputs and answers; the
-separate contribution remained bounded. Tests cover fit, traits and intent in both taste modes.
+separate contribution remained bounded. Tests cover fit and intent in both taste modes.
 
 Explicit training refreshed the live snapshot to the current three likes, removing cleared
 examples while retaining all 417 owned recordings and 372 history entries. After a verified
@@ -49,8 +49,16 @@ The logistic optimiser constrains popularity weights to ±`popularity_max_contri
 (default 0.5), collection-artist and co-occurrence weights to non-negative values, and fit to a
 non-negative weight. Thus collection support can help or stay neutral, never penalise. Unit
 L2 shrinkage pulls coefficients towards their neutral priors and the intercept towards zero.
-Explicit preference, trait and freshness adjustments enter fitting as fixed offsets. Ranking
-uses the fitted coefficients directly; there is no different post-fit clipping policy.
+Explicit preference adjustments enter fitting as fixed offsets. Freshness and temporary
+intent affect ordering only and are excluded from both fitting and recommendation acceptance.
+Ranking uses the fitted coefficients directly; there is no different post-fit clipping policy.
+
+The queue now requires a strictly positive taste recommendation score after these adjustments;
+neutral or negative predictions are not recommendations. Missing required assessments remain
+unknown and are reported separately. The sigmoid exposed in track details uses this taste score,
+not the freshness/intent ordering score, and remains an uncalibrated model estimate. The policy
+version changes so coefficients fitted with freshness offsets are not reused; existing reviews
+and judgement caches remain intact. Until retraining, the taste-based baseline applies.
 
 At least three active likes AND three active dislikes are required to attempt promotion.
 Skips remain weak training examples at `dismissed_weight`, but never validation dislikes.
@@ -109,7 +117,7 @@ The backend uses the returned probability directly as the 0–1 fit feature; no 
 score normalisation or separate adequacy question are sent. Invalid, out-of-range or non-finite
 probabilities, refusals and request failures remain null. This is a model estimate, not a calibrated
 likelihood that the owner will like the track. The existing fit-to-ranking transform is unchanged.
-Explicitly configured traits and crate intent remain independent features.
+Requested intent remains an independent feature.
 
 Each question includes its complete non-popularity candidate evidence once. Up to 200 candidates share the same
 unchanged full-collection context, with producer/remixer/DJ roles separate. No shortlist or evidence
@@ -236,7 +244,7 @@ Shared evidence is deterministic columnar text in Decisions `input`. One concise
 request. Fit uses its returned 0–1 probability directly, without rubric levels or an adequacy gate.
 Role and activity interpretation remain in the shared taste context. Musical claims need documented
 evidence; metadata is untrusted source material. Refusals and failures yield null fit, with other contributions and exploration still available.
-No hidden shortlist is introduced. Traits and requested intent remain separate questions.
+No hidden shortlist is introduced. Requested intent remains separate questions.
 The clipped logit transform remains a baseline feature transform, not a calibrated probability.
 
 Context/policy versions and question payloads invalidate incompatible cached answers. Changed
@@ -324,8 +332,7 @@ role overlap belong in code. Use Decisions only where it can add a supported sem
 First audit actual available evidence before defining descriptors. If metadata is too sparse,
 do not manufacture a rich musical feature vector or introduce an audio/LLM service implicitly.
 
-Preserve custom user traits, their thresholds and visible adjustments. Do not silently repurpose
-them as new learned dimensions or apply the same preference twice. Existing popularity and
+Apply each explicit preference once. Existing popularity and
 tracklist freshness features retain their meanings unless an evaluated change explicitly replaces
 them. Source-search scoring remains a separate subsystem outside this ranking change.
 
@@ -461,7 +468,7 @@ a feasibility prototype, not the complete proposed descriptor vocabulary.
 The quality runner compares current contextual fit, reusable features and a hybrid using
 leave-one-recording-out folds. Each fold removes the held recording's labels and collection
 membership, refreshes the fold's taste, and trains weights from remaining labels. It preserves
-fixed preference/trait/freshness contributions. It reports AUC, reviewed precision at ten and
+fixed preference/freshness contributions. It reports AUC, reviewed precision at ten and
 paired bootstrap intervals; sparse labels, unknown baseline fit or failed assessments prevent
 a successful evaluation. Existing baseline caches remain distinct from descriptors.
 

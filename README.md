@@ -26,7 +26,7 @@ uv run crate-digger queue list        # or `serve` for the review page
 The browser profile saved by `--headed` lets later runs go headless; they never wait for input.
 Then, every few days: `sync`, `queue list`, and `tracks review ID up|down|dismiss` (or the review
 page). Recommendations require current taste assessments. Missing, stale or unanswered fit
-or active trait assessments withhold that track; the app shows how many are waiting. Existing
+assessments withhold that track; the app shows how many are waiting. Existing
 valid cached assessments remain readable without an API key. Reads never trigger paid calls;
 run an explicit `sync` to assess new or changed candidates. Learned weights require at least
 three thumbs-up and three explicit thumbs-down, plus a passing validation check.
@@ -56,7 +56,6 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `tracks review ID up\|down\|dismiss\|clear` | Record a verdict change and retrain |
 | `tracks history [--track-id ID] [--month YYYY-MM] [--verdict up\|down\|dismiss\|clear]` | Review changes with the current verdict alongside |
 | `prefs list\|set\|remove` | Producer, remixer and DJ preferences |
-| `traits list\|set\|remove` | Your yes/no questions about tracks |
 | `settings list\|set` | Taste settings |
 | `links match [--provider NAME] [--force]` | Link the queue; force rechecks successful links as well as misses |
 | `links backfill --provider NAME [--track-id ID] [--force]` | Refresh missing source media references for explicit IDs or the cached current queue |
@@ -157,9 +156,18 @@ A track's score is the sum of contributions:
 - **producer preferences**: `block` excludes; `less`, `more` and `favourite` adjust
 - **DJ preferences**: `less`, `more` and `favourite` adjust when that DJ played the track; a
   blocked DJ's sets are ignored as evidence
-- **traits**: your yes/no questions with weights from −1 to 1 and optional thresholds
 - **freshness**: a boost that halves every `freshness_half_life_days` since the latest set that
   played the track
+
+Only assessed tracks with a positive recommendation score enter the queue. This score combines
+taste fit, review-learned weights and explicit preferences; neutral and negative results
+stay out. Before enough reviews support learned weights, fit and your explicit taste settings
+provide the decision. Zero is the model's positive/negative decision boundary, not a calibrated
+probability of liking a track. Freshness and a temporary listening request affect ordering only:
+they cannot turn an otherwise rejected track into a recommendation. Missing assessments remain
+separate from assessed tracks that are not recommended. Queue counts and track details report
+this distinction. Search receipts save only the qualifying tracks at the time of the search;
+older receipts retain their historical results.
 
 Reviews train the weights immediately (thumbs down full weight, dismiss reduced), using cached
 answers only. Track details, review writes and undo never call the judge. A missing assessment
@@ -169,7 +177,7 @@ Review examples in the taste card stay stable during listening. A successful `sy
 `model train`, applies the latest likes and dislikes and refreshes learned weights; the next
 ranking assesses every eligible candidate against that updated taste. Blocked, failed and partial
 fetches do not apply new review examples. Migration preserves existing examples and cached answers.
-Notes, question text, collection/evidence changes and model changes can still invalidate relevant
+Notes, collection/evidence changes and model changes can still invalidate relevant
 cached answers. New uncached queue candidates can therefore spend API calls.
 
 Assessments persist by exact input. Repeated assessments reuse cached answers; changed evidence
@@ -179,9 +187,10 @@ Settings to know:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `notes` | empty | Free text added to the taste card |
+| `notes` | discovery guidance (below) | Free text added to the taste card; existing notes are preserved |
+| `more_of` / `less_of` | blank | Optional musical preferences; added to assessments only when populated |
 | `queue_size` / `exploration_share` | 30 / 0.1 | Legacy stored settings: saved-selection size / retired track exploration; neither limits the current list |
-| `judge_enabled` | on when the judge is ready | Ask the judge for fit, traits and intent; `false` turns it off |
+| `judge_enabled` | on when the judge is ready | Ask the judge for fit and intent; `false` turns it off |
 | `dismissed_weight` | 0.3 | Sample weight of a dismissal |
 | `popularity_max_contribution` | 0.5 | Maximum score adjustment in either direction per learned popularity signal; 0 ignores popularity. Enforced during fitting; changing it returns to baseline until retraining. Raw play counts and cached judge answers stay intact. |
 | `producer_adjustments` | less −1, more 0.5, favourite 1 | Score change per producer preference |
@@ -190,6 +199,21 @@ Settings to know:
 | `search_target_good_fit` / `search_target_prior_sets` | 0.75 / 3 | Retained historical outcome settings; neither affects artist selection |
 | `search_target_exploration_share` | 0.2 | Share of search slots reserved for little-known artists and DJs |
 | `search_target_dj_adjustments` | less −0.5, more 0.5, favourite 1 | Added once to the search score by DJ preference |
+
+New installations start with these editable notes. Existing installations retain their saved
+notes, including blank notes:
+
+> Find music new to me using my collection and listening history as the main evidence of fit.
+> Familiar artists alone are weak support. Disfavour mainstream crossover hits and familiar-hit
+> reworks without broadly penalising artists I collect. Prefer relevant discoveries over redundant
+> versions; novelty alone is insufficient.
+
+### Removing track traits
+
+Schema 21 removes traits, their setting and cached answers. Fit and intent answers, saved notes,
+reviews and history are preserved. Models trained with configured traits return to neutral weights
+until explicit training; installations without traits retain their learned model. Restart the
+API/MCP server when upgrading so it uses the new schema and interfaces.
 
 ### Upgrading discovery names
 
@@ -327,7 +351,7 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
   played, and use Like, Skip, Dislike and Undo. **New dig** starts a sync run and shows its progress and result. The theme is remembered per device.
 - `/health` – unauthenticated health check
 - `/api/...` – `status`, `integrations`, `queue`, `tracks/{id}` (and `/review`), `tracklists`,
-  `feeds`, `prefs`, `traits`, `settings`, and `runs`: `POST /api/runs {"kind":
+  `feeds`, `prefs`, `settings`, and `runs`: `POST /api/runs {"kind":
   "tracklists-fetch", "params": {...}}` starts a run,
   `GET /api/runs/{id}` reports it with live progress events
 - `/mcp` – MCP over streamable HTTP for Hermes; see [skills/crate-digger/SKILL.md](skills/crate-digger/SKILL.md)
@@ -379,8 +403,12 @@ Image load failures try a smaller rendition of the same verified image once; una
 uses stable coloured initials. Images load directly from `resources.tidal.com`; playback uses
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
 login or failure hints without failing a sync; explicit `links match` reports failures. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
-will be searched next. Dig a selector or add a tracklist from People. Taste & settings saves each control
-individually and preserves custom values; detailed adjustment tables remain available on the CLI.
+will be searched next. Dig a selector or add a tracklist from People. **Settings** groups Taste,
+Discovery, Connections, Activity and Shortcuts in one tabbed page. Controls save automatically, one field
+at a time, and preserve custom values. More of / Less of are optional musical preferences;
+the app’s recommendation instructions are hidden. Legacy notes remain available through the CLI for compatibility; migrate their personal preferences into More of / Less of and clear the old notes explicitly.
+Blank new fields preserve existing assessment inputs. Discovery contains search exploration, the popularity influence limit, the recent-set boost and its fade period. Custom values remain editable, and changing one field leaves every other setting intact. Explicit person preferences still use
+the existing role-scoped adjustments; experimental model-led weighting is not enabled.
 **New dig** is the landing page and first sidebar item. Next on deck is populated from the
 local search plan, based on collection support and explicit DJ preferences. Opening the page never starts a sync, catalogue lookup or paid
 assessment. Add or remove people, then select **Start dig**; selection edits survive navigation
@@ -391,8 +419,8 @@ Artist names link to verified provider profiles; missing photos use initials.
 
 Recommendations contains the current ranked list and Reviewed. Saved history retains earlier
 selections. The current list includes every eligible recording, with 50 rows loaded at a time.
-Pagination is not a recommendation cap. Reviews remove tracks and undo restores them in the
-current order. Freshness uses the latest dated tracklist appearance, not a guessed release date.
+Pagination is not a recommendation cap. Reviewed tracks stay visible until a browser refresh.
+Click an active review icon again to clear the verdict. Freshness uses the latest dated tracklist appearance, not a guessed release date.
 
 Recently searched opens a factual history. Each person's disclosure contains both the sets
 checked in their latest search and the distinct tracks recommended from those sets during that
@@ -413,8 +441,9 @@ and backoff can still stop the run. The equivalent CLI is `sync --artist 'First'
 --source 1001tracklists`; MCP `sync` accepts `artists` and `source` too.
 People includes all collection credits, independently of the next plan or cooldowns. Collection
 tracks and production/remix counts are separate from tracks a DJ played in their known sets.
-Dig activity shows saved progress and collection/link updates. Playlist updates still require
-confirmation. Connections and account login are under Taste & settings.
+Settings → Activity shows saved progress. Connections contains account setup and collection,
+link and playlist updates. Playlist updates still require confirmation. Press `?` to open
+Settings → Shortcuts.
 Sync updates current recommendations. There is no fixed batch or track exploration allocation.
 A failed, blocked or partial sync does not run the final reassessment.
 Saved history and the legacy crates commands have been removed. Migration deletes saved
@@ -460,5 +489,5 @@ can enter exploration; source-only people need a positive DJ preference or manua
 New dig, dry-runs and People use this same local plan. Selection makes no model requests and
 has no assessment cache or search guidance. Named `--artist` requests preserve supplied order
 and skip feeds. Runs retain selected people separately from actual searches and factual finds.
-Decisions remains responsible for song fit, traits and requested intent, independently of
+Decisions remains responsible for song fit and requested intent, independently of
 search selection. [Selection behaviour](docs/search-selection.md).

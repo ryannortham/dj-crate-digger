@@ -8,7 +8,6 @@ import pytest
 from conftest import FakeApi, add_set, enable, judge, own, review, track_id, tracklist
 
 from crate_digger.db import Database
-from crate_digger.db.traits import Trait
 from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001
 from crate_digger.ranking.cards import evidence_card
 from crate_digger.ranking.corpus import tracklist_date
@@ -209,7 +208,6 @@ def test_breakdown_contributions_sum_to_the_score(db: Database) -> None:
     enable(db)
     with db.connect() as conn:
         db.people.set_pref(conn, "Other", "producer", "favourite")
-        db.traits.save(conn, Trait(name="vocal", question="Does it have vocals?", weight=0.5))
     review(db, "Third - Track", "up")
     review(db, "Pat - Banger", "down")
     ranker = Ranker(db, judge(db, FakeApi(fit=3.0)))
@@ -221,7 +219,6 @@ def test_breakdown_contributions_sum_to_the_score(db: Database) -> None:
         )
     other = ranker.breakdown(track_id(db, "Other - Track"))
     assert other["contributions"]["producer_preferences"] == 1.0
-    assert other["contributions"]["trait:vocal"] == pytest.approx(0.5 * 2.0 * 0.8)
     assert "Owned - Tune" in other["facts"]["co_played_owned"]
 
 
@@ -283,12 +280,11 @@ def test_popularity_comes_from_global_plays_not_fetched_sets(db: Database) -> No
 
 
 @pytest.mark.parametrize("taste_model", ["legacy", "activity"])
-def test_global_plays_cannot_change_fit_traits_or_intent_inputs(db, taste_model):
+def test_global_plays_cannot_change_fit_or_intent_inputs(db, taste_model):
     seed_people(db)
     enable(db)
     with db.connect() as conn:
         db.settings.set_taste(conn, "taste_model", taste_model)
-        db.traits.save(conn, Trait(name="vocal", question="Does it have vocals?", weight=0.5))
         plays(db, conn, "Other - Track", 1)
         db.reviews.refresh_taste(conn)
     api = FakeApi()
@@ -526,7 +522,102 @@ def test_current_order_combines_relevance_and_dated_freshness(db, monkeypatch):
     }
     monkeypatch.setattr(ranker, "judgements", lambda ids: {t: fits[t] for t in ids})
     items = ranker.queue()["items"]
-    assert [i["artist"] for i in items] == ["Relevant", "Favourite", "Weak"]
+    assert [i["artist"] for i in items] == ["Relevant", "Favourite"]
     assert items[0]["score"] - items[1]["score"] == pytest.approx(0.5)
     assert all(i["score"] == pytest.approx(sum(i["contributions"].values())) for i in items)
     assert ranker.queue(1)["items"] == items[:1]
+
+
+@pytest.mark.parametrize("taste_model", ["legacy", "activity"])
+def test_queue_accepts_only_positive_taste_predictions_after_assessing_every_track(
+    db, monkeypatch, taste_model
+):
+    add_set(db, "https://test/gate", ["DJ"], [f"Artist - {i}" for i in range(5)])
+    enable(db)
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "taste_model", taste_model)
+        db.settings.set_taste(conn, "freshness_weight", 10)
+    ranker = Ranker(db, judge(db, FakeApi()))
+    ids = list(ranker.corpus.candidates())
+    answers = dict(zip(ids, [0.2, 0.5, 0.6, 0.8, None], strict=True))
+    seen = []
+
+    def assess(targets):
+        seen.extend(targets)
+        return {t: {"fit": answers[t]} for t in targets}
+
+    monkeypatch.setattr(ranker, "judgements", assess)
+    result = ranker.queue(1)
+    assert seen == ids
+    assert result["total"] == 2
+    assert result["items"][0]["track_id"] == ids[3]
+    assert ranker.queue(1, offset=1)["items"][0]["track_id"] == ids[2]
+    assert result["assessment"] == {
+        "status": "partial",
+        "eligible": 5,
+        "ready": 4,
+        "recommended": 2,
+        "not_recommended": 2,
+        "withheld": 1,
+        "judge_enabled": True,
+    }
+    assert result["excluded"] == 0
+    assert ranker.breakdown(ids[0])["score"] > 0  # Freshness cannot rescue a poor match.
+    assert ranker.breakdown(ids[0])["recommended"] is False
+    assert ranker.breakdown(ids[0])["probability"] == pytest.approx(0.2, abs=1e-4)
+    assert ranker.breakdown(ids[1])["recommendation_score"] == 0
+    assert ranker.breakdown(ids[4])["recommended"] is None
+    assert ranker.breakdown(ids[4])["probability"] is None
+
+
+@pytest.mark.parametrize("fit, expected", [(1.0, 0), (2.0, 0), (3.0, 1)])
+def test_cache_only_queue_reuses_assessments_and_intent_cannot_rescue_rejected_tracks(
+    db, fit, expected
+):
+    add_set(db, "https://test/cache-gate", ["DJ"], ["Artist - Tune"])
+    enable(db)
+    api = FakeApi(fit=fit)
+    Ranker(db, judge(db, api)).queue()
+    api.fit = 4.0  # A perfect intent match must not override the cached taste decision.
+    Ranker(db, judge(db, api)).queue(intent="sunset")
+    calls = len(api.requests)
+    with db.read() as conn:
+        before = list(conn.iterdump())
+    offline = Ranker(db, judge(db, api, offline=True))
+    assert offline.queue(intent="sunset")["total"] == expected
+    assert offline.queue()["total"] == expected
+    assert len(api.requests) == calls
+    with db.read() as conn:
+        assert list(conn.iterdump()) == before
+
+
+@pytest.mark.parametrize("liked_popular", [False, True])
+def test_review_learning_changes_acceptance_using_cached_fit_without_freshness(db, liked_popular):
+    names = [f"Artist {i} - Track" for i in range(14)]
+    add_set(db, "https://test/learn-gate", ["DJ"], names)
+    for i, name in enumerate(names):
+        with db.connect() as conn:
+            plays(db, conn, name, 500 if i % 2 else 0)
+        if i < 12:
+            review(db, name, "up" if bool(i % 2) == liked_popular else "down")
+    enable(db)
+    api = FakeApi(fit=2.0)
+    ranker = Ranker(db, judge(db, api), signals=SIGNALS)
+    ranker.judgements(list(ranker.corpus.tracks))
+    calls = len(api.requests)
+    offline = Ranker(db, judge(db, api, offline=True), signals=SIGNALS)
+    assert offline.queue()["total"] == 0  # Neutral fit alone is not a recommendation.
+    trained = offline.train()
+    assert trained["status"] == "trained"
+    result = offline.queue()
+    expected = track_id(db, names[13 if liked_popular else 12])
+    assert [i["track_id"] for i in result["items"]] == [expected]
+    assert result["assessment"]["not_recommended"] == 1
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "freshness_weight", 10)
+    changed = Ranker(db, judge(db, api, offline=True), signals=SIGNALS)
+    retrained = changed.train()
+    assert retrained["bias"] == trained["bias"]
+    assert retrained["weights"] == trained["weights"]
+    assert [i["track_id"] for i in changed.queue()["items"]] == [expected]
+    assert len(api.requests) == calls

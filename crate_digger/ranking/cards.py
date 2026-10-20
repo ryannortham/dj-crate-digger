@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
+from crate_digger.judging.questions import PREFERENCE_GUIDANCE
 from crate_digger.ranking.corpus import Corpus
 
 ASSESSMENT_VERSION = "bounded-popularity-evidence-v1"
@@ -70,6 +72,17 @@ def taste_card(
     lines = [f"Owner notes: {corpus.settings.notes.strip() or 'none'}"]
     for heading, items in sections:
         lines.append(f"{heading}: " + ("; ".join(items) if items else "none"))
+    if corpus.settings.more_of or corpus.settings.less_of:
+        lines.extend(
+            [
+                PREFERENCE_GUIDANCE,
+                "Music preferences: "
+                + json.dumps(
+                    {"more_of": corpus.settings.more_of, "less_of": corpus.settings.less_of},
+                    ensure_ascii=False,
+                ),
+            ]
+        )
     return "\n".join(lines)
 
 
@@ -124,7 +137,7 @@ def evidence_card(
 def assessment_card(corpus: Corpus, track_id: int, *, complete: bool = False) -> str | None:
     """Judge evidence excludes global popularity, which ranking learns and bounds separately.
 
-    Use for fit, traits and intent so none can reintroduce reported popularity into the score.
+    Use for fit and intent so none can reintroduce reported popularity into the score.
     Factual cards and stored source observations retain the original values and labels.
     """
     return evidence_card(corpus, track_id, complete=complete, include_popularity=False)

@@ -258,7 +258,7 @@ def test_migration_preserves_existing_tables_and_does_not_invent_history(tmp_pat
             (json.dumps("Keep this"),),
         )
         tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
-        tables = [t for t in tables if t not in {"crates", "crate_tracks"}]
+        tables = [t for t in tables if t not in {"crates", "crate_tracks", "traits"}]
         before = {t: list(conn.execute(f'SELECT * FROM "{t}"')) for t in tables}
     db = Database(path)
     db.migrate()

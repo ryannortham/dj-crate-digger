@@ -228,12 +228,21 @@ class Tidal(Provider, PlaylistTarget, ArtworkProvider, PlaybackSource, PersonSea
         if not matches:
             return self.person_artwork(name, budget)
         artist = next(iter(matches.values()))
+        external_id = str(artist.id)
         if not (url := artwork_url(artist)):
             budget.take()
             artist = self.session().artist(artist.id)
-            if clean_token(artist.name) != target:
+            if str(artist.id) != external_id or clean_token(artist.name) != target:
                 return None
             url = artwork_url(artist)
+        if not url:
+            # Search can carry a photo that the artist endpoint omits. Keep the
+            # track's verified identity; a same-name result is not sufficient.
+            budget.take()
+            for candidate in self.search_people(name, 20):
+                if candidate.external_id == external_id and clean_token(candidate.name) == target:
+                    url = candidate.artwork_url
+                    break
         return PersonArtwork(str(artist.id), artist.name, url) if url else None
 
     def sync(self, ordered_ids: list[str], name: str, dry_run: bool = False) -> dict:

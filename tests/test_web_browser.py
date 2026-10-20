@@ -56,6 +56,15 @@ def open_app(
                 }
             elif path == "/api/status":
                 body = {"next_steps": []}
+            elif path == "/api/settings" and request.request.method == "GET":
+                body = {
+                    "notes": "",
+                    "more_of": "",
+                    "less_of": "",
+                    "freshness_weight": 1,
+                    "freshness_half_life_days": 90,
+                    "search_target_exploration_share": 0.2,
+                }
             elif path == "/api/tracks/1/review":
                 saved["verdict"] = json.loads(request.request.post_data)["verdict"]
                 status = 500 if review_error else 200
@@ -137,9 +146,13 @@ def test_failed_reconnection_shows_cookie_help(browser_page):
 
 def test_review_saved_before_server_error_is_reconciled(browser_page):
     calls = open_app(browser_page, review_error=True)
-    browser_page.locator("#detail").get_by_role("button", name="Like Discovery", exact=True).click()
-    expect(browser_page.locator("#undo")).to_be_visible()
-    expect(browser_page.locator(".track-row")).to_have_count(0)
+    browser_page.locator("#detail-actions").get_by_role(
+        "button", name="Like Discovery", exact=True
+    ).click()
+    expect(browser_page.locator("#detail-actions .review-up")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(browser_page.locator(".track-row")).to_have_count(1)
     expect(browser_page.locator("#toast")).to_be_hidden()
     assert calls.count(("POST", "/api/tracks/1/review")) == 1
 
@@ -181,9 +194,11 @@ def test_success_receipt_auto_hides_and_activity_keeps_history(browser_page):
     page.get_by_role("button", name="Start dig", exact=True).click()
     page.clock.fast_forward(1300)
     page.locator("#run").get_by_role("button", name="View activity").click()
-    expect(page.get_by_role("dialog", name="Dig activity", exact=True)).to_be_visible()
+    expect(page.get_by_role("tab", name="Activity", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
     expect(page.locator("#run")).to_be_hidden()
-    expect(page.locator("#activity-content")).to_contain_text("Dig complete")
+    expect(page.locator("#workspace")).to_contain_text("Dig complete")
 
 
 def test_failed_sync_can_be_dismissed_without_hiding_the_error_early(browser_page):
@@ -246,6 +261,31 @@ def test_missing_assessments_show_actionable_empty_state(browser_page, width):
 
 
 @pytest.mark.parametrize("width", [1280, 390])
+def test_assessed_but_rejected_tracks_explain_empty_queue(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 844})
+    calls = open_app(
+        page,
+        queue={
+            "items": [],
+            "total": 0,
+            "assessment": {
+                "status": "ready",
+                "ready": 12,
+                "withheld": 0,
+                "recommended": 0,
+                "not_recommended": 12,
+                "judge_enabled": True,
+            },
+        },
+    )
+    expect(page.locator(".track-row")).to_have_count(0)
+    expect(page.locator("#tracks")).to_contain_text("None of the assessed tracks are expected")
+    expect(page.locator("#tracks")).not_to_contain_text("Waiting for taste assessments")
+    assert not any(method == "POST" for method, _ in calls)
+
+
+@pytest.mark.parametrize("width", [1280, 390])
 def test_partial_assessments_and_background_errors_do_not_interrupt_listening(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 844})
@@ -260,7 +300,7 @@ def test_partial_assessments_and_background_errors_do_not_interrupt_listening(br
     expect(page.locator(".track-row")).to_have_count(1)
     expect(page.locator("#notice")).to_be_hidden()
     expect(page.locator("#error")).to_be_hidden()
-    page.get_by_role("button", name="Refresh", exact=True).click()
+    page.reload()
     expect(page.locator(".track-row")).to_have_count(1)
     expect(page.locator("#notice")).to_be_hidden()
 

@@ -59,13 +59,6 @@ class FeedBody(BaseModel):
     feed: str
 
 
-class TraitBody(BaseModel):
-    question: str
-    weight: float = 0.0
-    exclude_above: float | None = None
-    require_above: float | None = None
-
-
 class RunBody(BaseModel):
     kind: str
     params: dict[str, Any] = {}
@@ -297,18 +290,6 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     @app.delete("/api/prefs")
     def prefs_remove(name: str, role: Literal["producer", "remixer", "dj"]) -> list[dict]:
         return services.prefs_remove(name, role)
-
-    @app.get("/api/traits")
-    def traits_list() -> list[dict]:
-        return services.traits_list()
-
-    @app.put("/api/traits/{name}")
-    def traits_set(name: str, body: TraitBody) -> list[dict]:
-        return services.traits_set(name=name, **body.model_dump())
-
-    @app.delete("/api/traits/{name}")
-    def traits_remove(name: str) -> list[dict]:
-        return services.traits_remove(name)
 
     @app.get("/api/settings")
     def settings_list() -> dict:

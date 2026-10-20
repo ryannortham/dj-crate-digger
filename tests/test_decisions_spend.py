@@ -50,25 +50,24 @@ def test_inspector_and_review_reads_never_judge_even_with_cold_cache(library):
 
 def test_reviews_evaluate_immediately_without_invalidating_cached_fit(library):
     services, api, ids = library
-    services.traits_set(name="vocals", question="Does it have vocals?", weight=0.3)
     services.queue_list()
-    assert len(api.requests) == 14  # fit and bundled trait questions per candidate
+    assert len(api.requests) == 7  # One fit request per candidate.
     for index, tid in enumerate(ids[:6]):
         result = services.tracks_review(tid, "up" if index < 3 else "down")
         services.tracks_show(ids[index + 1])
         services.queue_list()
-        assert len(api.requests) == 14
+        assert len(api.requests) == 7
     assert result["model"]["status"] == "neutral"
     assert result["model"]["validation"]["reason"] == "no_reliable_improvement"
     assert result["model"]["labels"] == {"up": 3, "down": 3, "dismiss": 0}
     assert all(
-        value["fit"] == 0.5
+        value["fit"] == 0.75
         for value in services.ranker(services.judge(offline=True)).judgements(ids).values()
     )
     services.tracks_review(ids[0], "clear")
     services.tracks_review(ids[1], "dismiss")
     services.queue_list()
-    assert len(api.requests) == 14
+    assert len(api.requests) == 7
 
 
 def test_explicit_training_refreshes_examples_once_and_never_leaks_self(library):

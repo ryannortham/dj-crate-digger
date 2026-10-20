@@ -6,6 +6,7 @@ from test_tracklists import OneSource
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
+from crate_digger.db import Database
 from crate_digger.db.migrations import MIGRATIONS
 from crate_digger.discovery.source import SearchResult
 
@@ -32,11 +33,15 @@ def test_fetch_never_constructs_a_judge(tmp_path, monkeypatch, mode):
         assert conn.execute("SELECT COUNT(*) FROM judgements").fetchone()[0] == 0
 
 
-def test_selector_migration_preserves_song_answers_reviews_preferences_and_history(db):
+def test_selector_migration_preserves_song_answers_reviews_preferences_and_history(tmp_path):
+    db = Database(tmp_path / "old.db")
+    with db.connect() as conn:
+        for number, script in enumerate(MIGRATIONS[:19], 1):
+            conn.executescript(f"{script}\nPRAGMA user_version = {number};")
     own(db, "Producer - Song")
     tid = track_id(db, "Producer - Song")
     with db.connect() as conn:
-        for question in ["fit", f"fit_{tid}", "trait_vocals", "intent"]:
+        for question in ["fit", f"fit_{tid}", "intent"]:
             db.judgements.put(
                 conn,
                 question,
@@ -77,7 +82,6 @@ def test_selector_migration_preserves_song_answers_reviews_preferences_and_histo
                 "SELECT * FROM judgements WHERE question NOT GLOB 'search_target_*' ORDER BY input_hash"
             )
         ]
-        conn.execute(f"PRAGMA user_version = {len(MIGRATIONS) - 1}")
 
     assert db.migrate() == len(MIGRATIONS)
     assert db.migrate() == len(MIGRATIONS)

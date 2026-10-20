@@ -78,6 +78,7 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
     expected = dict(before)
     expected.pop("crates")
     expected.pop("crate_tracks")
+    expected.pop("traits")
     expected["review_history"] = [row[:-1] for row in expected["review_history"]]
     expected["person_prefs"] = [
         (*row, "all_credits" if row[1] == "producer" else row[1])
