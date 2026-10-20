@@ -73,8 +73,6 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
                 if verdicts.get(i["track_id"])
             ]
             request.fulfill(json={"items": reviewed, "total": len(reviewed)})
-        elif path == "/api/crates":
-            request.fulfill(json={"items": [], "total": 0})
         elif path == "/api/status":
             request.fulfill(json={"next_steps": []})
         elif path in {"/api/settings", "/api/traits", "/api/integrations", "/api/runs"}:

@@ -126,26 +126,6 @@ def test_explicit_refresh_uses_current_feedback_without_restoring_cleared_dislik
     assert api.requests == []
 
 
-def test_crates_reuse_base_and_intent_answers_without_saving_request_as_taste(library):
-    services, api, _ = library
-    first = services.crates_create(selector="Selector", limit=1)
-    assert first["spend"]["requests"] == 7  # no hidden candidate shortlist
-    repeated = services.crates_create(selector="Selector", limit=1)
-    assert repeated["id"] != first["id"]
-    assert repeated["spend"]["requests"] == 0
-    assert services.queue_list()["spend"]["requests"] == 0
-    intent = services.crates_create(intent="rolling bass")
-    assert intent["spend"]["requests"] == 7
-    assert services.crates_create(intent="rolling bass")["spend"]["requests"] == 0
-    assert services.crates_create(intent="quiet sunset")["spend"]["requests"] == 7
-    assert len(api.requests) == 21
-    assert services.settings_list()["notes"] == ""
-    services.crates_show(first["id"])
-    assert len(api.requests) == 21
-    add_set(services.db, "https://fixture.test/new", ["Other DJ"], ["Artist 0 - Track 0"])
-    assert services.crates_create(intent="rolling bass")["spend"]["requests"] == 2
-
-
 @pytest.mark.parametrize("outcome", ["done", "blocked", "partial", "failed", "dry-run"])
 def test_only_successful_sync_applies_new_review_examples(library, monkeypatch, outcome):
     services, api, ids = library
@@ -182,7 +162,7 @@ def test_migration_preserves_reviews_and_seeds_the_existing_taste(tmp_path):
         tid = legacy_track(conn, "Liked", "Track")
         db.reviews.set(conn, tid, "up", "top")
         reviews = [tuple(row) for row in conn.execute("SELECT * FROM reviews")]
-        history = [tuple(row) for row in conn.execute("SELECT * FROM review_history")]
+        history = [tuple(row)[:-1] for row in conn.execute("SELECT * FROM review_history")]
     with db.connect() as conn:
         candidate = legacy_track(conn, "New", "Track")
         selector = db.people.get_or_create(conn, "Selector")

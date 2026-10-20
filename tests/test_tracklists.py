@@ -350,7 +350,7 @@ def test_requested_order_searches_entire_list_without_automatic_selection(db, mo
     names = [f"Person {i}" for i in reversed(range(15))]
     source = OneSource(SearchResult())
     monkeypatch.setattr(
-        module, "select_searches", lambda *a, **k: pytest.fail("Must use chosen list")
+        module, "plan_searches", lambda *a, **k: pytest.fail("Must use chosen list")
     )
     seen = []
 

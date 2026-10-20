@@ -7,7 +7,6 @@ import { safeUrl, dateLabel, queueNotice, saveReview } from "./core.js";
 import { createPeople } from "./people.js";
 import { createTuning } from "./tuning.js";
 import { createActivity } from "./activity.js";
-import { createCrates, crateIdFromPath } from "./crates.js";
 const $ = (s) => document.querySelector(s);
 const phoneLayout = matchMedia("(max-width: 850px)");
 let sheetOpen = false;
@@ -109,7 +108,6 @@ const state = {
   assessment: null,
   generation: 0,
   detailRequest: 0,
-  crateId: null,
   undo: null,
 };
 const stored = (key) => {
@@ -136,10 +134,12 @@ try {
   /* Browser access also works without local storage. */
 }
 function resumeRoute() {
-  const id = crateIdFromPath(location.pathname);
   const requested = new URLSearchParams(location.search).get("view");
-  const view = ["queue", "reviewed", "people", "tuning", "connections", "crates"].includes(requested) ? requested : "dig";
-  changeView(id ? "crate" : view, id, false);
+  const view = ["queue", "reviewed", "people", "tuning", "connections"].includes(requested) ? requested : "dig";
+  changeView(view, false);
+  const personId = Number(new URLSearchParams(location.search).get("person"));
+  if (view === "people" && personId > 0)
+    people.openProfile({ person_id: personId, role: "dj" });
 }
 function theme(value) {
   document.documentElement.dataset.theme = value;
@@ -166,7 +166,6 @@ function icon(name) {
     dig: "M10 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16m6-2 6 6",
     queue: "M3 6h18M3 12h18M3 18h12",
     reviewed: "m5 12 4 4L19 6",
-    crates: "M3 6h6l2 3h10v11H3Z M3 6V3h6l2 3h10v3",
     sun: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5 19 19 M5 19l1.5-1.5 M17.5 6.5 19 5",
     moon: "M20.9 13a9 9 0 0 1-9.9-9.9A9 9 0 1 0 20.9 13Z",
     help: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3 M12 17h.01",
@@ -179,7 +178,7 @@ function icon(name) {
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("class", name === "tidal" ? "tidal-logo" : "icon");
   const path = document.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute("d", paths[name] || paths.crates);
+  path.setAttribute("d", paths[name] || paths.queue);
   svg.append(path);
   return svg;
 }
@@ -194,6 +193,22 @@ function showError(message) {
   $("#error").textContent = message;
   $("#error").hidden = !message;
 }
+let dismissedNotice = "";
+try {
+  dismissedNotice = sessionStorage.getItem("crate-digger-dismissed-notice") || "";
+} catch {
+  /* Dismissal still works without storage. */
+}
+$("#dismiss-notice").onclick = () => {
+  dismissedNotice = $("#notice-message").textContent;
+  $("#notice").hidden = true;
+  try {
+    sessionStorage.setItem("crate-digger-dismissed-notice", dismissedNotice);
+  } catch {
+    /* Keep the in-memory dismissal. */
+  }
+  $("#refresh").focus();
+};
 function presentationSessionId() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   return Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -305,7 +320,7 @@ function renderList() {
   const container = $("#tracks");
   container.replaceChildren();
   $("#count").textContent =
-    `${state.total} ${state.view === "reviewed" ? "reviewed tracks" : state.view === "crate" ? "tracks in this crate" : "tracks to discover"}`;
+    `${state.total} ${state.view === "reviewed" ? "reviewed tracks" : "tracks to discover"}`;
   $("#more").hidden =
     !["queue", "reviewed"].includes(state.view) || state.items.length >= state.total;
   if (!state.items.length) {
@@ -349,16 +364,30 @@ function renderList() {
     const names = item.facts?.djs || djs.map(person => person.name);
     facts.title = names.join(", ") || "No DJ credits";
     facts.setAttribute("aria-label", facts.title);
-    for (const person of djs.slice(0, 3)) facts.append(portrait(person));
+    for (const person of djs.slice(0, 5)) {
+      const link = el("a", null, "dj-profile");
+      link.href = `?view=people&person=${person.person_id}`;
+      link.title = person.name;
+      link.setAttribute("aria-label", `Open ${person.name} profile`);
+      link.append(portrait(person));
+      link.onclick = event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        changeView("people");
+        history.replaceState(null, "", link.href);
+        people.openProfile({ ...person, role: "dj" });
+      };
+      facts.append(link);
+    }
     if (!djs.length) facts.append(el("span", names.join(", ") || "—"));
-    if (djs.length > 3) facts.append(el("span", `+${djs.length - 3}`, "portrait-count"));
+    if (djs.length > 5) facts.append(el("span", `+${djs.length - 5}`, "portrait-count"));
     const latestSet = el("span", item.facts?.latest_set || "—", "track-set");
     latestSet.title = item.facts?.latest_set || "";
     select.append(
       el("span", String(item.rank ?? index + 1), "row-number"),
       cover(item, "row-cover"),
       title,
-      facts,
+      el("span", null, "dj-slot"),
       latestSet,
       el(
         "time",
@@ -373,13 +402,13 @@ function renderList() {
       "aria-current",
       state.selected === item.track_id ? "true" : "false",
     );
-    row.append(select);
+    row.append(select, facts);
     row.append(actions(item));
     container.append(row);
     outcomeObserver.observe(row, item.track_id);
   }
   $("#count").textContent =
-    `${state.total} ${state.view === "reviewed" ? "reviewed tracks" : state.view === "crate" ? "tracks in this crate" : "tracks to discover"}`;
+    `${state.total} ${state.view === "reviewed" ? "reviewed tracks" : "tracks to discover"}`;
   $("#more").hidden =
     !["queue", "reviewed"].includes(state.view) || state.items.length >= state.total;
 }
@@ -528,7 +557,7 @@ function renderTrackHeading(item) {
   root.replaceChildren(cover(item, "hero-cover"), el("h2", item.title), el("p", item.artist, "artist"));
 }
 function renderDetail(item, detail) {
-  const facts = (state.view === "crate" ? item.facts : detail.facts) || {};
+  const facts = detail.facts || {};
   const root = $("#detail-content");
   root.replaceChildren();
   renderTrackHeading(item);
@@ -607,17 +636,15 @@ async function review(item, verdict) {
   $("#undo").disabled = true;
   const previous = item.verdict;
   item.verdict = verdict === "clear" ? null : verdict;
-  const sameOrigin =
-    (item.crate_id || null) === (state.view === "crate" ? state.crateId : null);
   const next = state.items
     .slice(state.items.findIndex((track) => track.track_id === id) + 1)
     .find((track) => !track.verdict && !state.pending.has(track.track_id));
   renderList();
-  if (next && sameOrigin && state.selected === id && !previous && verdict !== "clear" && ["queue", "crate"].includes(state.view))
+  if (next && state.selected === id && !previous && verdict !== "clear" && state.view === "queue")
     selectTrack(next.track_id);
   else if (state.selected === id)
     renderDetail(item, state.details.get(id) || {});
-  const result = await saveReview(api, id, verdict, item.crate_id);
+  const result = await saveReview(api, id, verdict);
   state.pending.delete(id);
   $("#undo").disabled = state.pending.size > 0;
   state.details.delete(id);
@@ -632,8 +659,6 @@ async function review(item, verdict) {
     if (result.saved) {
       state.undo = verdict !== "clear" ? { ...item } : null;
       $("#undo").hidden = !state.undo;
-      if (result.reconciled)
-        toast("Review saved, but recommendations could not refresh.");
     } else {
       toast("Review was not saved. Please try again.");
     }
@@ -644,7 +669,7 @@ async function review(item, verdict) {
     await load(false, Math.max(50, state.items.length));
     return;
   }
-  if (["queue", "reviewed", "crate"].includes(state.view)) {
+  if (["queue", "reviewed"].includes(state.view)) {
     renderList();
     if (state.selected === id) selectTrack(id);
   }
@@ -672,9 +697,7 @@ async function load(append = false, count = 50) {
     const query =
       state.view === "reviewed"
         ? `/api/tracks/reviewed?limit=50&offset=${append ? state.items.length : 0}&${new URLSearchParams($("#verdict-filter").value ? { verdict: $("#verdict-filter").value } : {})}`
-        : state.view === "crate"
-          ? `/api/crates/${state.crateId}`
-          : `/api/queue?limit=50&offset=${append ? state.items.length : 0}`;
+        : `/api/queue?limit=50&offset=${append ? state.items.length : 0}`;
     const data = await api(query, state.view === "reviewed" ? {} : {
       headers: { "X-Presentation-Session": outcomeSession },
     });
@@ -691,44 +714,15 @@ async function load(append = false, count = 50) {
         data.total = next.total;
       }
     }
-    const incoming =
-      state.view === "crate"
-        ? data.items.map((item) => ({ ...item, crate_id: data.id }))
-        : data.items;
-    state.items = append ? [...state.items, ...incoming] : incoming;
-    if (state.view === "crate") {
-      $("#heading").textContent = data.name || "Saved crate";
-      $("#eyebrow").textContent =
-        `${data.kind === "regular" ? "Regular" : "Requested"} crate · ${dateLabel(data.created_at)}`;
-      $("#crate-info").replaceChildren(
-        el("p", "Original order, with your latest verdicts.", "muted"),
-      );
-      const request = data.request || {};
-      const description = [
-        ["intent", "Ask"],
-        ["selector", "DJ"],
-        ["event", "Event or title"],
-        ["genre", "Set genre"],
-      ]
-        .filter(([key]) => request[key])
-        .map(([key, label]) => `${label}: ${request[key]}`)
-        .join(" · ");
-      if (description) $("#crate-info").append(el("p", description, "muted"));
-      const link = el("a", "Link to this crate");
-      link.href = `/crates/${data.id}`;
-      $("#crate-info").append(
-        link,
-        button("All crates", () => changeView("crates")),
-      );
-    }
+    state.items = append ? [...state.items, ...data.items] : data.items;
     state.presentationId = data.presentation_id || null;
     state.total = data.total ?? state.items.length;
     state.assessment = data.assessment || null;
     state.details.clear();
     state.uncertain.clear();
     const message = queueNotice(data.notes, false, data.spend, data.assessment);
-    $("#notice").textContent = message;
-    $("#notice").hidden = !message;
+    $("#notice-message").textContent = message;
+    $("#notice").hidden = !message || message === dismissedNotice;
     renderList();
     if (state.items.length)
       selectTrack(
@@ -789,12 +783,7 @@ const activity = createActivity({
       else changeView("queue");
       return;
     }
-    if (run.kind === "crates-create") {
-      if (run.status === "done" && run.result?.id)
-        changeView("crate", run.result.id);
-      return;
-    }
-    if (["queue", "reviewed", "crate"].includes(state.view)) await load();
+    if (["queue", "reviewed"].includes(state.view)) await load();
   },
 });
 const people = createPeople({
@@ -807,7 +796,7 @@ const people = createPeople({
   onPreferenceChange: () => {
     state.details.clear();
     if (
-      ["queue", "reviewed", "crate"].includes(state.view) &&
+      ["queue", "reviewed"].includes(state.view) &&
       state.selected !== null
     ) {
       selectTrack(state.selected);
@@ -815,13 +804,6 @@ const people = createPeople({
   },
 });
 const tuning = createTuning({ api, el, button, notify: toast });
-const openCrate = (id) => changeView("crate", id);
-const crates = createCrates({
-  api,
-  el,
-  button,
-  openCrate,
-});
 const connections = {
   mount(target) {
     const providers = el("div");
@@ -847,7 +829,7 @@ function openDig(names = null) {
   if (state.view === "dig") dig.mount($("#workspace"));
   else changeView("dig");
 }
-const views = { people, tuning, connections, crates, dig };
+const views = { people, tuning, connections, dig };
 function openActivity() {
   if ($("#activity-panel").open) return;
   $("#activity-progress").append($("#run"));
@@ -869,23 +851,22 @@ $("#activity-connections").onclick = () => {
 $("#mobile-settings").onclick = () => changeView("tuning");
 $("#shortcuts").onclick = () => $("#shortcut-panel").showModal();
 $("#close-shortcuts").onclick = () => $("#shortcut-panel").close();
-function changeView(view, crateId = null, push = true) {
+function changeView(view, push = true) {
   if (view === "activity") { openActivity(); return; }
-  if (push && state.view === view && state.crateId === crateId) return;
+  if (push && state.view === view) return;
   outcomeObserver.start(null);
   closeSheet(false);
   for (const module of Object.values(views)) module.unmount();
   state.generation++;
   state.view = view;
-  state.crateId = crateId;
-  const path = view === "crate" ? `/crates/${crateId}` : view === "dig" ? "/" : `/?view=${view}`;
+  const path = view === "dig" ? "/" : `/?view=${view}`;
   if (push && location.pathname + location.search !== path) history.pushState(null, "", path);
   if (!push && location.pathname + location.search !== path) history.replaceState(null, "", path);
   clearPlayer();
   state.selected = null;
   state.items = [];
   state.total = 0;
-  const listening = ["queue", "reviewed", "crate"].includes(view);
+  const listening = ["queue", "reviewed"].includes(view);
   const titles = {
     queue: ["Recommendations", "Ranked by relevance and freshness"],
     reviewed: ["Reviewed", "Your recent listening"],
@@ -893,9 +874,7 @@ function changeView(view, crateId = null, push = true) {
     tuning: ["Taste & settings", "Make room for your taste"],
     connections: ["Taste & settings", "Your connected services"],
     activity: ["Activity", "Your library at work"],
-    crates: ["Saved history", "Earlier saved selections"],
     dig: ["New dig", "Your next search is ready."],
-    crate: ["Saved crate", "Your selection"],
   };
   $("main").classList.toggle("dig-view", view === "dig");
   $("#refresh").hidden = view === "dig";
@@ -906,8 +885,6 @@ function changeView(view, crateId = null, push = true) {
   $("#listening-tabs").hidden = !["queue", "reviewed"].includes(view);
   $("#settings-tabs").hidden = !["tuning", "connections"].includes(view);
   $("#review-filter").hidden = view !== "reviewed";
-  $("#crate-info").hidden = view !== "crate";
-  $("#crate-info").replaceChildren();
   for (const selector of [".list-heading", "#tracks", "#inspector"])
     $(selector).hidden = !listening;
   $("#count").hidden = !listening;
@@ -918,7 +895,7 @@ function changeView(view, crateId = null, push = true) {
   $("#notice").hidden = true;
   $(".shell").classList.toggle("wide", !listening);
   document.querySelectorAll("[data-view]").forEach((b) => {
-    const parentView = view === "reviewed" ? "queue" : view === "crate" ? "crates" : view === "connections" ? "tuning" : view;
+    const parentView = view === "reviewed" ? "queue" : view === "connections" ? "tuning" : view;
     const selected = b.dataset.view === (b.closest(".sidebar") ? parentView : view);
     b.classList.toggle("active", selected);
     b.setAttribute("aria-current", selected ? "page" : "false");
@@ -967,7 +944,7 @@ $("#detail").addEventListener(
 );
 document.addEventListener("keydown", (event) => {
   if (
-    !["queue", "reviewed", "crate"].includes(state.view) ||
+    !["queue", "reviewed"].includes(state.view) ||
     document.querySelector("dialog[open]") ||
     event.target.closest("input,textarea,select,[contenteditable]") ||
     event.ctrlKey ||

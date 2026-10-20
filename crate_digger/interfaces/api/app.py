@@ -46,7 +46,6 @@ class DisplayBody(BaseModel):
 
 class ReviewBody(BaseModel):
     verdict: Literal["up", "down", "dismiss", "clear"]
-    crate_id: int | None = None
 
 
 class PrefBody(BaseModel):
@@ -94,11 +93,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def require_token(request: Request, call_next: Any) -> Any:
-        public = (
-            request.url.path in PUBLIC_PATHS
-            or request.url.path.startswith("/assets/")
-            or re.fullmatch(r"/crates/\d+", request.url.path)
-        )
+        public = request.url.path in PUBLIC_PATHS or request.url.path.startswith("/assets/")
         if not public:
             supplied = request.headers.get("authorization", "")
             # The web app is available to anyone who can reach this server.
@@ -159,10 +154,6 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     def page(request: Request) -> FileResponse:
         return browser_page(request)
 
-    @app.get("/crates/{crate_id:int}", include_in_schema=False)
-    def crate_page(crate_id: int, request: Request) -> FileResponse:
-        return browser_page(request)
-
     app.mount("/assets", StaticFiles(directory=STATIC / "assets", check_dir=False), name="assets")
 
     @app.get("/health")
@@ -186,7 +177,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     @app.get("/api/queue")
     def queue_list(request: Request, limit: int = 50, offset: int = 0) -> dict:
         if "intent" in request.query_params:
-            raise ValueError("Create a saved request with the crates-create run via /api/runs")
+            raise ValueError("The current recommendations do not accept intent filters")
         if not 1 <= limit <= 200 or offset < 0:
             raise ValueError("limit must be between 1 and 200 and offset must be non-negative")
         result = services.queue_list(limit, offline=True, offset=offset)
@@ -210,16 +201,6 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         offset: int = 0,
     ) -> dict:
         return services.tracks_history(track_id, month, verdict, limit, offset)
-
-    @app.get("/api/crates")
-    def crates_list(kind: str | None = None, limit: int = 50, offset: int = 0) -> dict:
-        return services.crates_list(kind, limit, offset)
-
-    @app.get("/api/crates/{crate_id}")
-    def crates_show(crate_id: int, request: Request) -> dict:
-        result = services.crates_show(crate_id)
-        session = request.headers.get("x-presentation-session")
-        return services.delivered(result, "web", crate_id, session) if session else result
 
     @app.get("/api/outcomes/history")
     def outcomes_history(track_id: int | None = None, limit: int = 50, offset: int = 0) -> dict:
@@ -287,7 +268,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
 
     @app.post("/api/tracks/{track_id}/review")
     def tracks_review(track_id: int, body: ReviewBody) -> dict:
-        return services.tracks_review(track_id, body.verdict, body.crate_id)
+        return services.tracks_review(track_id, body.verdict)
 
     @app.get("/api/tracklists")
     def tracklists_list(limit: int = 20) -> list[dict]:

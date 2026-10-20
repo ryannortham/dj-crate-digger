@@ -73,7 +73,7 @@ def test_token_is_required_except_for_health_and_page(client: TestClient) -> Non
     assert mcp(client, "tools/list", {}, {"Accept": MCP["Accept"]}).status_code == 401
 
 
-@pytest.mark.parametrize("path", ["/", "/crates/1"])
+@pytest.mark.parametrize("path", ["/"])
 def test_browser_connects_without_exposing_api_token(client: TestClient, path: str) -> None:
     response = client.get(path)
     cookie = response.headers["set-cookie"]
@@ -179,8 +179,6 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "tracks_show",
         "tracks_reviewed",
         "tracks_history",
-        "crates_list",
-        "crates_show",
         "people_list",
         "people_search",
         "people_history",
@@ -206,7 +204,6 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "collection_sync",
         "tracklists_fetch",
         "tracklists_add",
-        "crates_create",
         "model_train",
         "model_eval",
         "links_match",
@@ -225,54 +222,7 @@ def finished_run(client: TestClient, run: dict) -> dict:
     return run
 
 
-def test_crate_shell_is_public_but_data_and_history_need_auth(client: TestClient) -> None:
-    assert client.get("/crates/1").status_code == 200
-    assert client.get("/crates/1").content == client.get("/").content
-    for path in ("/api/crates", "/api/crates/1", "/api/tracks/history", "/crates/1/private"):
-        assert client.get(path).status_code == 401
-    response = client.get("/api/queue?intent=drum+and+bass", headers=AUTH)
-    assert response.status_code == 422 and "crates-create" in response.json()["detail"]
-
-
-def test_crate_run_and_review_origin_round_trip(client: TestClient) -> None:
-    started = client.post(
-        "/api/runs",
-        headers=AUTH,
-        json={"kind": "crates-create", "params": {"name": "DJ One finds", "selector": "DJ One"}},
-    )
-    assert started.status_code == 202
-    run = finished_run(client, started.json())
-    assert run["status"] == "done", run
-    crate = run["result"]
-    assert crate["url"] == f"http://localhost:8000/crates/{crate['id']}"
-    assert "secret" not in crate["url"]
-    assert client.get("/api/crates?kind=requested", headers=AUTH).json()["total"] == 1
-    detail = client.get(f"/api/crates/{crate['id']}", headers=AUTH).json()
-    track_id = detail["items"][0]["track_id"]
-    response = client.post(
-        f"/api/tracks/{track_id}/review",
-        headers=AUTH,
-        json={"verdict": "up", "crate_id": crate["id"]},
-    )
-    assert response.status_code == 200
-    history = client.get(f"/api/tracks/history?track_id={track_id}&verdict=up", headers=AUTH).json()
-    assert history["items"][0]["crate_id"] == crate["id"]
-    assert history["items"][0]["current_verdict"] == "up"
-    assert client.get("/api/crates/999", headers=AUTH).status_code == 404
-
-
-def test_mcp_create_crate_returns_a_run_and_history_reads(client: TestClient) -> None:
-    response = mcp(
-        client, "tools/call", {"name": "crates_create", "arguments": {"selector": "DJ One"}}
-    ).json()
-    run = finished_run(client, response["result"]["structuredContent"])
-    assert run["status"] == "done", run
-    shown = mcp(
-        client,
-        "tools/call",
-        {"name": "crates_show", "arguments": {"crate_id": run["result"]["id"]}},
-    ).json()
-    assert shown["result"]["structuredContent"]["items"]
+def test_mcp_review_history_remains_available(client: TestClient) -> None:
     history = mcp(client, "tools/call", {"name": "tracks_history", "arguments": {}}).json()
     assert history["result"]["structuredContent"]["total"] == 0
     tools = mcp(client, "tools/list", {}).json()["result"]["tools"]
@@ -359,3 +309,15 @@ def test_current_ranking_pages_cover_all_candidates_without_read_writes(tmp_path
         restored = client.get("/api/queue", headers=AUTH).json()
         assert restored["total"] == 121
         assert [i["track_id"] for i in restored["items"]] == [i["track_id"] for i in items[:50]]
+
+
+def test_saved_history_endpoints_and_tools_are_removed(client):
+    for path in ("/api/crates", "/api/crates/1", "/crates/1"):
+        assert client.get(path, headers=AUTH).status_code == 404
+    response = client.post("/api/runs", headers=AUTH, json={"kind": "crates-create", "params": {}})
+    assert response.status_code == 422
+    listed = mcp(client, "tools/list", {}).json()["result"]["tools"]
+    assert not {"crates_list", "crates_show", "crates_create"} & {t["name"] for t in listed}
+    review = next(t for t in listed if t["name"] == "tracks_review")
+    assert "crate_id" not in review["inputSchema"]["properties"]
+    assert client.get("/api/queue?intent=sunset", headers=AUTH).status_code == 422

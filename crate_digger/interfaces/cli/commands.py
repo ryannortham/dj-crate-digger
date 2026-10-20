@@ -49,7 +49,6 @@ GROUPS = {
     "tracklists": "DJ sets, charts and playlists, with the tracks in them.",
     "feeds": "Charts and playlists you follow, read by `tracklists fetch`.",
     "queue": "The ranked review queue.",
-    "crates": "Saved recommendation lists and their review links.",
     "tracks": "One track: its score breakdown and your review.",
     "prefs": "Producer and DJ preferences.",
     "people": "Known producers and selectors, with factual evidence.",
@@ -230,7 +229,8 @@ def sync(
     dry_run: DryRunOption = False,
     as_json: JsonOption = False,
     prepare_only: Annotated[
-        bool, typer.Option(help="Assess suggestions without searching sets or saving a crate.")
+        bool,
+        typer.Option(help="Prepare a local search plan without searching sets or ranking tracks."),
     ] = False,
     artist: Annotated[
         list[str] | None,
@@ -242,8 +242,8 @@ def sync(
 ) -> None:
     """Collection sync, then tracklists fetch, recorded as one run.
 
-    With --prepare-only, assess eligible people and print suggestions without searching sources
-    or training/saving a crate. Dry-run remains cache-only. Cannot combine with --artist.
+    With --prepare-only, print the local search plan without searching sources
+    or training/ranking tracks. Cannot combine with --artist.
 
     **Reads** every enabled collection, then every enabled tracklist source. After a successful
     fetch, applies current review examples and asks the judge for uncached assessments.
@@ -316,27 +316,27 @@ def tracklists_fetch(
     headed: HeadedOption = False,
     as_json: JsonOption = False,
     prepare_only: Annotated[
-        bool, typer.Option(help="Assess suggestions without searching sets or saving a crate.")
+        bool,
+        typer.Option(help="Prepare a local search plan without searching sets or ranking tracks."),
     ] = False,
 ) -> None:
     """Fetch new tracklists from each enabled source and store every track in them.
 
-    A source that searches people assesses every eligible person in cached batches of up to 50.
-    A 0–4 discovery rubric plus one DJ adjustment orders normal picks; exploration is retained.
-    Disabled/unavailable judging or incomplete answers use the whole source's existing order.
+    A source that searches people orders collection support and explicit DJ preferences
+    locally, retaining collection exploration, blocks and cooldowns. No judge is used.
     It stops once
     `fetch.max_search_targets` people have yielded tracklists. A source with feeds then reads
     the current edition of each feed you follow (`feeds list`) that it has not read for
     `fetch.feed_cooldown_hours`. A challenge page ends that source's fetch as blocked and pauses
     it for `fetch.blocked_backoff_hours`; the other sources still run.
 
-    With --prepare-only, assess eligible people and print suggestions without searching sources
-    or training/saving a crate. Dry-run remains cache-only. Cannot combine with --artist.
+    With --prepare-only, print the local search plan without searching sources
+    or training/ranking tracks. Cannot combine with --artist.
 
-    **Reads** stored raw taste/person facts, the judge for missing batch assessments, and each
-    source's search, feed and tracklist pages. Dry-run reads the exact-input cache only.
+    **Reads** stored collection credits and DJ preferences, and each source's search, feed
+    and tracklist pages. Dry-run reads local data only.
 
-    **Writes** cached search assessments, tracklists and their tracks with each source's signals (such as global play
+    **Writes** tracklists and their tracks with each source's signals (such as global play
     counts), per-source search target cooldowns, feed checks, and a run record.
 
     **Prints** each source's search targets and feeds with their outcome and the tracklists stored;
@@ -416,68 +416,6 @@ def tracks_reviewed(
     )
 
 
-@groups["crates"].command("create")
-def crates_create(
-    name: Annotated[str | None, typer.Option(help="Name for the saved crate.")] = None,
-    intent: Annotated[
-        str | None, typer.Option(help="Request about the music; requires the judge.")
-    ] = None,
-    selector: Annotated[str | None, typer.Option(help="DJ whose stored sets to use.")] = None,
-    event: Annotated[
-        str | None, typer.Option(help="Stored event or tracklist title to match.")
-    ] = None,
-    genre: Annotated[str | None, typer.Option(help="Stored set genre to match.")] = None,
-    limit: Annotated[int | None, typer.Option(help="Tracks to save (default: queue_size).")] = None,
-    as_json: JsonOption = False,
-) -> None:
-    """Save a requested crate from stored candidates, in ranked order.
-
-    **Reads** stored tracklists, taste and candidates; asks the judge only for uncached fit,
-    traits and any intent. Identical inputs reuse previous answers.
-    **Writes** a crate and run record; no crate is saved on failure or when nothing matches.
-    **Prints** the saved crate and its token-free review link. Requests are never taste.
-    """
-    start(
-        "crates-create",
-        {
-            "name": name,
-            "intent": intent,
-            "selector": selector,
-            "event": event,
-            "genre": genre,
-            "limit": limit,
-        },
-        as_json,
-    )
-
-
-@groups["crates"].command("list")
-def crates_list(
-    kind: Annotated[Literal["regular", "requested"] | None, typer.Option()] = None,
-    limit: LimitOption = 50,
-    offset: Annotated[int, typer.Option(help="Rows to skip.")] = 0,
-    as_json: JsonOption = False,
-) -> None:
-    """Saved crates, newest first.
-
-    **Reads** saved crate metadata. **Writes** nothing.
-    **Prints** names, kinds, dates, track counts and review links.
-    """
-    show(attempt(lambda: services().crates_list(kind, limit, offset)), as_json, display.crates_list)
-
-
-@groups["crates"].command("show")
-def crates_show(crate_id: int, as_json: JsonOption = False) -> None:
-    """A saved crate in its original order, with today's verdicts.
-
-    **Reads** the crate, track facts and current reviews. **Writes** a delivery receipt.
-    **Prints** the crate's tracks, current verdicts and review link.
-    """
-    result = attempt(lambda: services().crates_show(crate_id))
-    show(result, as_json, display.crates_show)
-    attempt(lambda: services().delivered(result, "cli", crate_id))
-
-
 @groups["tracks"].command("history")
 def tracks_history(
     track_id: Annotated[int | None, typer.Option(help="Only this track's history.")] = None,
@@ -490,7 +428,7 @@ def tracks_history(
     """Every review and clear, newest first, with optional month and verdict filters.
 
     **Reads** append-only review history and current verdicts. **Writes** nothing.
-    **Prints** when each verdict was recorded, its crate origin and the verdict today.
+    **Prints** when each verdict was recorded, the verdict today.
     """
     show(
         attempt(lambda: services().tracks_history(track_id, month, verdict, limit, offset)),
@@ -670,19 +608,18 @@ def tracks_show(track_id: int, as_json: JsonOption = False) -> None:
 def tracks_review(
     track_id: int,
     verdict: Literal["up", "down", "dismiss", "clear"],
-    crate_id: Annotated[int | None, typer.Option(help="Crate this review came from.")] = None,
     as_json: JsonOption = False,
 ) -> None:
     """Review a track; learned weights retrain from cached answers, without API calls.
 
     Sync or `model train` applies the latest review examples to future assessments.
 
-    **Reads** the track and optional crate. **Writes** review history, the current verdict
+    **Reads** the track. **Writes** review history, the current verdict
     and a new model version.
 
     **Prints** the verdict recorded and the model version.
     """
-    result = attempt(lambda: services().tracks_review(track_id, verdict, crate_id))
+    result = attempt(lambda: services().tracks_review(track_id, verdict))
     show(result, as_json, display.tracks_review)
 
 
@@ -795,7 +732,7 @@ def settings_set(
     setting.
     """
     try:
-        parsed: Any = value if key in {"notes", "search_target_notes"} else json.loads(value)
+        parsed: Any = value if key == "notes" else json.loads(value)
     except json.JSONDecodeError:
         parsed = value
     show(attempt(lambda: services().settings_set(key, parsed)), as_json, display.settings_list)

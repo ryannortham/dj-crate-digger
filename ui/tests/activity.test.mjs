@@ -312,9 +312,9 @@ test("an earlier completion timer cannot hide a newer running task", async (t) =
   await second;
 });
 
-test("receipts summarise crates and retain artwork problems", () => {
-  const text = runSummary({ kind: "sync", result: { crate: { id: 3, name: "Discovery", items: [1,2] }, enrichment: { failed: 1, deferred: 4 } } });
-  assert.match(text, /2 tracks saved in Discovery/);
+test("receipts summarise current recommendations and retain artwork problems", () => {
+  const text = runSummary({ kind: "sync", result: { queue: { items: [1,2] }, enrichment: { failed: 1, deferred: 4 } } });
+  assert.match(text, /2 current recommendations updated/);
   assert.match(text, /1 artwork lookup failed/);
   assert.match(text, /4 artwork lookups deferred/);
 });
@@ -331,4 +331,23 @@ test("success expiry waits while the receipt is being used", async (t) => {
   hovering = false;
   t.mock.timers.tick(8000);
   assert.equal(activity.progressRoot.hidden, true);
+});
+
+test("optional artwork warnings stay in activity and do not hold a success receipt open", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = { id: 1, kind: "sync", status: "done",
+    result: { queue: { total: 1504 }, enrichment: { failed: 1, deferred: 4 } } };
+  const activity = fixture(async (path, options) => options?.method === "POST" ? run : path === "/api/runs" ? [run] : path === "/api/integrations" ? [] : run);
+  await activity.startRun("sync");
+  const receipt = all(activity.progressRoot).map(node => node.text || "").join(" ");
+  assert.match(receipt, /1504 current recommendations updated/);
+  assert.doesNotMatch(receipt, /artwork|failed|deferred/);
+  t.mock.timers.tick(8000);
+  assert.equal(activity.progressRoot.hidden, true);
+  const root = element("main");
+  activity.mount(root);
+  await turn();
+  const history = all(root).map(node => node.text || "").join(" ");
+  assert.match(history, /1 artwork lookup failed/);
+  assert.match(history, /4 artwork lookups deferred/);
 });

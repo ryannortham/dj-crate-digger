@@ -19,14 +19,16 @@ export function dateLabel(value) {
       });
 }
 export function queueNotice(notes, ask, spend, assessment) {
-  if (assessment?.withheld) {
+  if (assessment?.withheld && assessment.ready === 0) {
     const count = assessment.withheld;
-    const pending = `${count} ${count === 1 ? "track is" : "tracks are"} waiting for current taste assessments and ${count === 1 ? "is" : "are"} hidden.`;
+    const pending = `${count} ${count === 1 ? "track is" : "tracks are"} hidden because ${count === 1 ? "its assessment is" : "their assessments are"} missing or incomplete for your current taste settings.`;
     const action = assessment.judge_enabled
-      ? "Run a dig to assess them. If this persists, check Connections and Activity."
-      : "Enable and configure taste assessments in Settings, then run a dig.";
-    return `${assessment.ready ? "Showing assessed recommendations only." : "Recommendations are not ready."} ${pending} ${action}`;
+      ? "The cause is not available in this status."
+      : "Taste assessments are switched off.";
+    return `${pending} ${action} ${assessment.ready ? "You can keep listening to the available recommendations." : "No assessed recommendations are available yet."}`;
   }
+  // Background assessment problems do not interrupt an otherwise usable queue.
+  if (!ask) return "";
   const problems = (notes || []).filter(
     (note) => !/^intent scored \d+ tracks; no crate saved$/.test(note),
   );
@@ -39,13 +41,12 @@ export function queueNotice(notes, ask, spend, assessment) {
     : "Some recommendations could not be refreshed. You can still review the available tracks. Check Connections in Settings.";
 }
 // A review can be saved before the API reports a training error. Always reconcile it.
-export async function saveReview(api, id, verdict, crateId) {
+export async function saveReview(api, id, verdict) {
   try {
     await api(`/api/tracks/${id}/review`, {
       method: "POST",
       body: JSON.stringify({
         verdict,
-        ...(crateId ? { crate_id: crateId } : {}),
       }),
     });
     return { verdict: verdict === "clear" ? null : verdict, saved: true };

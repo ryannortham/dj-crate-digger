@@ -6,8 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from crate_digger.app.progress import Progress
 from crate_digger.db import Database, searches
-from crate_digger.discovery.search_plan import search_candidates
-from crate_digger.discovery.search_selection import plan as select_searches
+from crate_digger.discovery.search_plan import plan_searches, search_candidates
 from crate_digger.discovery.source import FetchConfig, SourceBlocked, TracklistSource
 from crate_digger.text.timeutil import parse
 
@@ -31,7 +30,6 @@ def fetch(
     artists: list[str] | None = None,
     progress: Progress | None = None,
     dry_run: bool = False,
-    judge=None,
     prepare_only: bool = False,
 ) -> dict:
     """Run each source in turn; one blocked source does not stop the others.
@@ -43,9 +41,7 @@ def fetch(
     if prepare_only and artists is not None:
         raise ValueError("Preparing suggestions cannot include an explicit artist list.")
     results = {
-        source.name: fetch_source(
-            db, config, source, artists, progress, dry_run, judge, prepare_only
-        )
+        source.name: fetch_source(db, config, source, artists, progress, dry_run, prepare_only)
         for source in sources
     }
     if dry_run:
@@ -79,7 +75,6 @@ def fetch_source(
     artists: list[str] | None = None,
     progress: Progress | None = None,
     dry_run: bool = False,
-    judge=None,
     prepare_only: bool = False,
 ) -> dict:
     """Search people for one source (if it can), then read its followed feeds that are due.
@@ -92,7 +87,7 @@ def fetch_source(
     searches_people = "people" in source.capabilities
     reads_feeds = "feeds" in source.capabilities and not artists
     now = datetime.now(UTC)
-    selection = {"method": "requested", "fallback_reason": None}
+    selection = {"method": "requested"}
     before_tracks = set()
     waiting = []
     with db.read() as conn:
@@ -106,18 +101,15 @@ def fetch_source(
             ]
         elif searches_people:
             settings = db.settings.taste(conn)
-            selected = select_searches(
-                db,
+            plan = plan_searches(
                 conn,
                 config,
                 settings,
                 stop_after if prepare_only else stop_after * 3,
                 source.name,
-                judge,
-                refresh=not dry_run and not backing_off,
-                at=now,
+                now,
             )
-            plan, selection = selected["plan"], selected["selection"]
+            selection = {"method": "deterministic"}
             if dry_run or prepare_only:
                 waiting = sorted(
                     (
@@ -257,7 +249,7 @@ def fetch_source(
             "reported_signals": {name: len(tracks) for name, tracks in observed_signals.items()},
             "selected_people": len(plan),
             "actually_searched": len(checks),
-            "searched_top": sum(p.get("pool") in ("yield", "judged") for p in actual),
+            "searched_top": sum(p.get("pool") == "yield" for p in actual),
             "searched_exploration": sum(p.get("pool") == "explore" for p in actual),
             "tracklist_ids": sorted(set(stored_ids)),
             "logical_tracklists": len(

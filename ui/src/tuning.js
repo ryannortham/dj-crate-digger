@@ -375,11 +375,6 @@ export function createTuning({ api, el, button, notify }) {
     settingsList.append(el("h2", "Discovery", "section-heading"));
     settingsList.setAttribute("aria-label", "Discovery settings");
     for (const spec of settingFields) settingsList.append(settingForm(spec));
-    settingsList.append(settingForm({
-      key: "search_target_notes",
-      label: "Search guidance",
-      help: "Describe the music and selectors to favour or avoid when finding sets. This guides the next search assessment; it does not change track ranking. Saving makes no paid calls.",
-    }));
     root.append(settingsList);
     const available = status.judge?.enabled && status.judge?.ready;
     const tasteHeading = el("h2", "Describe your taste", "section-heading");

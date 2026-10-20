@@ -66,14 +66,6 @@ def test_legacy_aliases_share_reviews_evidence_and_keep_history(db):
     with db.connect() as conn:
         conn.execute("INSERT INTO tracklist_tracks VALUES (?, 3, ?, '12:30')", (first, alias))
         db.reviews.set(conn, alias, "up")
-        crate = db.crates.save(
-            conn,
-            "Old crate",
-            "regular",
-            {},
-            [{"track_id": alias, "exploration": False}, {"track_id": tid, "exploration": False}],
-        )
-        snapshot = [tuple(r) for r in conn.execute("SELECT * FROM crate_tracks")]
         history = [tuple(r) for r in conn.execute("SELECT * FROM review_history")]
     svc = services(db)
     corpus = Ranker(db).corpus
@@ -81,15 +73,14 @@ def test_legacy_aliases_share_reviews_evidence_and_keep_history(db):
     assert corpus.facts(tid)["sets"] == 1
     assert len(corpus.co_played(tid)) == 1
     assert Ranker(db).labelled() == [(tid, 1.0, 1.0)]
-    assert [i["verdict"] for i in svc.crates_show(crate)["items"]] == ["up", "up"]
+    assert svc.tracks_show(tid)["review"] == "up"
     with db.connect() as conn:
         assert good_new_finds(conn, db.settings.taste(conn), "1001tracklists") == {first: 1}
         repair(conn, db, apply=True)
-        assert [tuple(r) for r in conn.execute("SELECT * FROM crate_tracks")] == snapshot
         assert [tuple(r) for r in conn.execute("SELECT * FROM review_history")] == history
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     svc.tracks_review(tid, "down")
-    assert [i["verdict"] for i in svc.crates_show(crate)["items"]] == ["down", "down"]
+    assert svc.tracks_show(alias)["review"] == "down"
     svc.tracks_review(alias, "clear")
     assert Ranker(db).corpus.candidates() == [tid]
 
@@ -153,16 +144,11 @@ def test_owned_alias_is_not_a_good_find_and_remixer_is_a_search_target(db):
         ),
     ],
 )
-def test_owned_version_spellings_leave_queue_without_rewriting_crates(
+def test_owned_version_spellings_leave_queue_preserving_recording_identity(
     db, artist, owned_title, source_artist, source_title, different_title
 ):
     add_set(db, "u", ["DJ"], [f"{source_artist} - {source_title}"])
     tid = track_id(db, f"{source_artist} - {source_title}")
-    with db.connect() as conn:
-        crate = db.crates.save(
-            conn, "Before sync", "regular", {}, [{"track_id": tid, "exploration": False}]
-        )
-        snapshot = [tuple(r) for r in conn.execute("SELECT * FROM crate_tracks")]
     owned_id = duplicate(db, artist, owned_title)
     with db.connect() as conn:
         conn.execute("UPDATE tracks SET owned = 1 WHERE id = ?", (owned_id,))
@@ -172,9 +158,6 @@ def test_owned_version_spellings_leave_queue_without_rewriting_crates(
     assert tid != owned_id
     assert ranker.corpus.owned(tid)
     assert [item["track_id"] for item in ranker.queue()["items"]] == [different]
-    assert services(db).crates_show(crate)["items"][0]["owned"] is True
-    with db.connect() as conn:
-        assert [tuple(r) for r in conn.execute("SELECT * FROM crate_tracks")] == snapshot
 
 
 @pytest.mark.parametrize("version", ["Club Mix", "Radio Mix", "VIP Mix", "Dub Mix"])

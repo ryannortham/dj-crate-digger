@@ -53,10 +53,8 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `people search QUERY [--limit N]` | Search stored people and connected catalogues without changing the collection or taste |
 | `people history [--source NAME] [--search TEXT] [--limit N] [--offset N]` | Latest searches, exact sets, historical recommendations and current review feedback |
 | `people show ID --role producer\|remixer\|dj [--limit N] [--offset N]` | A person's recent tracklists and reviewed tracks |
-| `tracks review ID up\|down\|dismiss\|clear [--crate-id ID]` | Record a verdict change and retrain |
+| `tracks review ID up\|down\|dismiss\|clear` | Record a verdict change and retrain |
 | `tracks history [--track-id ID] [--month YYYY-MM] [--verdict up\|down\|dismiss\|clear]` | Review changes with the current verdict alongside |
-| `crates create [--name TEXT] [--intent TEXT] [--selector NAME] [--event TEXT] [--genre TEXT] [--limit N]` | Save regular recommendations, or a ranked request using stored tracklist filters |
-| `crates list [--kind regular\|requested]` / `crates show ID` | Saved selections in their original order, with current verdicts |
 | `prefs list\|set\|remove` | Producer, remixer and DJ preferences |
 | `traits list\|set\|remove` | Your yes/no questions about tracks |
 | `settings list\|set` | Taste settings |
@@ -77,7 +75,7 @@ source served a challenge page and is backing off) or a usage error. Commands ne
 `--headed` waiting for you to solve a challenge.
 
 Long tasks (`sync`, `collection sync`, `tracklists fetch`, `tracklists add`, `model train|eval`,
-`links match`, `playlist sync`, `crates create`, `identity repair` and `integrations login`) are recorded as runs. One name covers
+`links match`, `playlist sync`, `identity repair` and `integrations login`) are recorded as runs. One name covers
 every layer: `tracklists fetch` is service method `tracklists_fetch`, run kind `tracklists-fetch`
 and MCP tool `tracklists_fetch`.
 
@@ -89,7 +87,7 @@ while preserving different remixers, edits, VIPs, acappellas and instrumentals. 
 matches stay separate. Equivalent candidates appear once; sets and discovery yield count each
 recording once. `tracks show` includes the matched owned ID and the original IDs.
 
-Existing IDs, crate order, review history and provider links stay stored. Conflicting reviews
+Existing IDs, review history and provider links stay stored. Conflicting reviews
 exclude the recording from recommendations and learning until you give a new verdict on any
 of its IDs. That verdict applies across the equivalent recordings; clearing it makes the
 recording eligible again. Conflicting provider links stay stored and are reported by repair.
@@ -160,7 +158,6 @@ A track's score is the sum of contributions:
 - **DJ preferences**: `less`, `more` and `favourite` adjust when that DJ played the track; a
   blocked DJ's sets are ignored as evidence
 - **traits**: your yes/no questions with weights from −1 to 1 and optional thresholds
-- **intent**: a request on `crates create --intent`, saved with its ranked selection
 - **freshness**: a boost that halves every `freshness_half_life_days` since the latest set that
   played the track
 
@@ -173,19 +170,16 @@ Review examples in the taste card stay stable during listening. A successful `sy
 ranking assesses every eligible candidate against that updated taste. Blocked, failed and partial
 fetches do not apply new review examples. Migration preserves existing examples and cached answers.
 Notes, question text, collection/evidence changes and model changes can still invalidate relevant
-cached answers. New uncached queue candidates and new asks can therefore spend API calls.
+cached answers. New uncached queue candidates can therefore spend API calls.
 
-Requested crates persist fit, trait and intent answers by exact input. Repeating the same request
-reuses them; changing the request or evidence asks only the affected questions again. A request is
-never added to taste. Crate-creation results include request/token usage and the configured cost
-estimate. This is caching, not a spending cap.
+Assessments persist by exact input. Repeated assessments reuse cached answers; changed evidence
+asks only the affected questions again. Run results report request/token usage and estimated cost.
 
 Settings to know:
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `notes` | empty | Free text added to the taste card |
-| `search_target_notes` | empty | Owner's search guidance; affects selector assessments only, not track ranking |
 | `queue_size` / `exploration_share` | 30 / 0.1 | Legacy stored settings: saved-selection size / retired track exploration; neither limits the current list |
 | `judge_enabled` | on when the judge is ready | Ask the judge for fit, traits and intent; `false` turns it off |
 | `dismissed_weight` | 0.3 | Sample weight of a dismissal |
@@ -262,18 +256,16 @@ DJ facts (DJs, events, line-ups, co-occurrence, DJ preferences) come from DJ set
 playlists add the `charts` feature and a line on the evidence card, and every kind counts towards
 freshness. `tracklists fetch --dry-run` shows each source's plan in order and its followed feeds.
 
-Automatic search candidates come from your collection credits and explicit positive DJ
-preferences. The judge uses your collection, listening history, ratings and explicit track
-reviews. Fetched sets, overlaps, source-only selectors and past predicted finds do not affect
-eligibility, assessment or ordering. The fallback uses collection support plus one DJ adjustment.
-Exploration alternates direct collection relationships and indirect credits on owned versions;
-collection people remain explorable at any assessment score. Blocked DJs and people that source
-searched recently are skipped. A challenge page blocks only that source, which backs off for
-`fetch.blocked_backoff_hours`; the others still run.
+Search candidates come from collection credits and explicit positive DJ preferences. Local
+collection support plus one DJ adjustment orders them without model calls. Fetched sets,
+source-only selectors and past predicted finds do not affect eligibility or ordering.
+Exploration alternates direct collection relationships and indirect credits on owned versions.
+Blocked DJs and recently searched people are skipped. A challenge blocks only that source,
+which backs off for `fetch.blocked_backoff_hours`; other sources still run.
 
-For fallback collection support, an owned remix/edit counts for its credited version maker,
-not automatically for the original artist. Unknown remix credits stay unknown. The existing DJ
-adjustment also guides collection exploration; a `less` preference remains soft.
+An owned remix/edit supports its credited version maker rather than automatically supporting
+the original artist. Unknown remix credits stay unknown. DJ adjustments also guide exploration;
+a `less` preference remains soft.
 
 ## Configuration
 
@@ -332,8 +324,7 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 `crate-digger serve` exposes, on one port:
 
 - `/` – Library web app. Open the address printed by `serve`; the browser connects automatically. Review the current queue or revisit reviewed tracks, inspect where tracks were
-  played, and use Like, Skip, Dislike and Undo. **Ask** saves a requested crate;
-  **Sync** starts a sync run and shows its progress and result. The theme is remembered per device.
+  played, and use Like, Skip, Dislike and Undo. **New dig** starts a sync run and shows its progress and result. The theme is remembered per device.
 - `/health` – unauthenticated health check
 - `/api/...` – `status`, `integrations`, `queue`, `tracks/{id}` (and `/review`), `tracklists`,
   `feeds`, `prefs`, `traits`, `settings`, and `runs`: `POST /api/runs {"kind":
@@ -363,7 +354,6 @@ The container builds the frontend in a separate Node stage.
 Tidal-linked tracks show large album covers and a scrolling appearance history beside the
 track list. A persistent bottom player provides previous/next, play/pause, seeking and volume
 using the existing Tidal device login; its controls move into the track sheet on phones.
-Saved-crate shortcuts in the sidebar open your recent selections.
 Audio continues when the phone sheet closes or the layout changes; selecting another track stops it. The desktop queue uses compact rows with DJ portraits, the latest set and
 review controls. Review buttons and the current verdict sit directly below the player.
 Drag the desktop panel edges to resize them. Each panel has a collapse icon in its header;
@@ -378,23 +368,21 @@ error rather than substituting a preview. This uses the unofficial `tidalapi` in
 depends on Tidal continuing to provide that stream format for the account. “Open in Tidal” remains
 available as a fallback. See the [playback verification notes](docs/tidal-playback.md).
 
-Sync enriches current recommendations and their people automatically; explicit legacy crate creation enriches its saved selection.
-`links match` also refreshes legacy artwork for already-linked tracks in the latest regular and
-requested crates and reviewed tracks. These lookups share `enrichment.lookup_budget` (default 200
+Sync enriches current recommendations and their people automatically.
+`links match` also refreshes artwork for current recommendations and already-linked reviewed tracks. These lookups share `enrichment.lookup_budget` (default 200
 catalogue requests per run; a third reserved for people photos). Deferred items continue on
 subsequent runs. No limit applies to
-judging, track storage or crate size. Photos require a whole-name match, including duos. When a name is ambiguous, matched
+judging or track storage. Photos require a whole-name match, including duos. When a name is ambiguous, matched
 track credits can establish the provider artist ID; an ambiguous name-only result is never used.
 Missing covers retry after the provider cooldown, and saved portraits refresh after 30 days.
 Image load failures try a smaller rendition of the same verified image once; unavailable artwork
 uses stable coloured initials. Images load directly from `resources.tidal.com`; playback uses
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
-login or failure hints without failing a saved sync/crate; explicit `links match` reports failures. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
+login or failure hints without failing a sync; explicit `links match` reports failures. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
 will be searched next. Dig a selector or add a tracklist from People. Taste & settings saves each control
 individually and preserves custom values; detailed adjustment tables remain available on the CLI.
 **New dig** is the landing page and first sidebar item. Next on deck is populated from the
-current cached search plan, including its deterministic collection-backed fallback when
-assessments are unavailable. Opening the page never starts a sync, catalogue lookup or paid
+local search plan, based on collection support and explicit DJ preferences. Opening the page never starts a sync, catalogue lookup or paid
 assessment. Add or remove people, then select **Start dig**; selection edits survive navigation
 within the page session. The search dropdown searches stored people and connected catalogues,
 including artists outside the collection, and accepts a name without a catalogue match. Choosing
@@ -416,8 +404,8 @@ automatic repeat date; **+ Add** includes someone earlier and disappears if alre
 History is read-only and does not replay assessments or provider lookups.
 
 Use `sync --prepare-only` for the same preparation in CLI (or MCP `sync(prepare_only=true)`).
-`tracklists fetch --prepare-only` assesses the stored collection without updating it. Both record
-assessment spend but save no crate and perform no source searches. Ordinary dry-runs stay read-only.
+`tracklists fetch --prepare-only` prepares the stored collection's local plan without updating it.
+Neither preparation path makes judge calls, ranks tracks or searches sources. Dry-runs stay read-only.
 The final Start dig run updates the collection,
 searches exactly that list in order and updates the current ranking on success. Removing someone applies only
 to that dig; it does not save a dislike. Explicit lists attempt every name, while source challenges
@@ -427,23 +415,17 @@ People includes all collection credits, independently of the next plan or cooldo
 tracks and production/remix counts are separate from tracks a DJ played in their known sets.
 Dig activity shows saved progress and collection/link updates. Playlist updates still require
 confirmation. Connections and account login are under Taste & settings.
-Existing crates keep their original track IDs and order while showing today's verdicts. Sync
-updates the current recommendations without saving a crate. There is no fixed batch or track
-exploration allocation. A failed, blocked or partial sync does not run the final reassessment. Requested crates combine an optional mood with exact DJ and set
-genre filters and a partial event or tracklist-title match. Filters use stored tracklists and
-work together; they do not fetch new sets. Requests exclude owned, reviewed and blocked tracks,
-rank without exploration picks, and save at most 500 tracks (the queue size by default). An
-intent needs a working judge; failed or empty requests save no crate. Successful answers are
-cached even when a later step fails, so retrying does not repeat completed assessments.
+Sync updates current recommendations. There is no fixed batch or track exploration allocation.
+A failed, blocked or partial sync does not run the final reassessment.
+Saved history and the legacy crates commands have been removed. Migration deletes saved
+selection snapshots and their origins, preserving reviews, taste, tracks and delivery receipts.
 
 Review history keeps every verdict change, including clears, and compares the last matching
 review per track with its current verdict. Existing reviews become one historical event on
 migration. The current verdict still controls learning and queue eligibility.
 
-Set `api.base_url` to the address used by your devices so CLI and Hermes crate links point to
-the right app. Links contain no token and open the saved crate directly, including on a new device. `GET /api/queue?limit=50&offset=0` pages the current ranking using cached assessments.
-`GET /api/crates`, `GET /api/crates/{id}` and `GET /api/tracks/history` read saved data. Create requests through
-`POST /api/runs` with kind `crates-create`; direct queue reads no longer accept an intent.
+`GET /api/queue?limit=50&offset=0` pages the current ranking using cached assessments.
+`GET /api/tracks/history` reads review history. Queue reads do not accept an intent.
 
 ## Container
 
@@ -454,11 +436,10 @@ music and rekordbox mounts, and the two secrets. Put `config.yaml` in `/config`.
 
 Collection sync records first observed copies prospectively, separating baseline imports,
 known later additions and uncertain dates. Collection additions never create reviews or
-train weights. Removed copies leave their outcome history intact. Saved crates prove generation;
-CLI/MCP receipts prove delivery only; foreground web rows at least half visible record separate,
+train weights. Removed copies leave their outcome history intact. CLI/MCP receipts prove delivery only; foreground web rows at least half visible record separate,
 idempotent display receipts. None proves listening or purchase causation.
 
-`outcomes history --track-id ID --json` reads chronology across equivalent IDs, with crate/run
+`outcomes history --track-id ID --json` reads chronology across equivalent IDs, with run
 links and frozen review or exact-input assessment bases for successful finds. Later reviews,
 identity conflicts and changed assessment inputs are shown alongside the original evidence.
 HTTP `GET /api/outcomes/history` and MCP `outcomes_history` expose the same factual record.
@@ -469,56 +450,15 @@ review-based. [Metric definitions and study limits](docs/outcomes.md) describe t
 
 ## Choosing search targets
 
-Automatic `tracklists fetch` and `sync` assess every eligible source-specific search target
-through the configured judge, batching up to 50 independent score questions per request.
-The shared raw evidence includes owner notes, collection plays/ratings/addition dates, explicit
-reviews and collection listening activity. Fetched sets and predicted finds are excluded, including
-selector associations in activity context. Explicit producer/DJ preference values
-stay outside judge input. This evidence is sent to the configured judge only in explicit runs;
-unchanged exact batch inputs reuse cached answers. Stable batches are formed from the full
-potential person population before blocks/cooldowns, then only eligible people enter input.
+`tracklists fetch` and `sync` choose people locally from collection credits and explicit positive
+DJ preferences. Collection support uses owned recordings, plays, ratings and addition dates;
+one DJ preference adjustment is added. Blocks, per-source cooldowns/backoff, collection
+exploration and productive-search limits remain enforced. Remix ownership supports its credited
+remixer rather than endorsing the original artist's selections. Indirect collection credits
+can enter exploration; source-only people need a positive DJ preference or manual addition.
 
-Use **Search guidance** under Taste & settings, or
-`settings set search_target_notes 'Percussion-led club sets; avoid pop crossover sets'`, to
-describe what the searches should favour or avoid. This field affects search assessments only;
-it does not alter track taste, reviews or ranking. Saving is free; the next permitted fetch/sync
-uses the new guidance. Recording credits and version labels distinguish an original artist from
-the remixer whose version you own. The rubric treats incidental credits as weak evidence and
-requires repeated listening or explicit positive feedback for stronger scores.
-
-A 0–4 collection-relationship rubric supplies the judged ordering, with the existing
-DJ adjustment once (default less −0.5, more +0.5, favourite +1). Blocks, source cooldowns/backoff,
-exploration and productive-search limits remain enforced by code. Disabled/unavailable judging
-or any missing/invalid person answer uses the whole source's labelled deterministic fallback;
-partial probabilities are never mixed with formula scores. Null refusals remain unknown in cache.
-
-`tracklists fetch --dry-run`, API plan reads and People read current exact-input cache coverage
-without judging, provider calls or cache writes. They may show fallback until the next permitted
-explicit run fills current batches. Named `--artist` requests bypass model selection. Source
-backoff skips fresh judging too. Runs retain selected people separately from actual search checks,
-new logical tracklists/finds, top/exploration coverage and judge spend. Track ranking, explicit
-review authority and repetition policy are unchanged. [Comparison and metric details](docs/search-selection.md).
-
-
-## Full collection and activity taste (opt-in)
-
-The new `taste_model` setting defaults to `legacy` during validation. The `activity` model
-represents every eligible logical recording, with separate acquisition, listening and review
-evidence and independent producer, remixer/editor and DJ/selector roles. Recent sessions and
-addition cohorts carry more influence; calendar breaks do not decay your taste. Listening
-history is read from a copy of rekordbox. XML and aggregate-only collections report reduced
-history coverage.
-
-New producer preferences apply to original productions; remixer preferences apply to credited
-remixes/edits. Existing producer preferences retain their broad `all_credits` scope until you
-explicitly change them. Reviews of tracks never create person blocks.
-
-See [Evolving taste](docs/evolving-taste.md) for provisional settings, snapshot rules, copy
-validation and rollback. Activity fit assessments share a compact columnar representation of the entire collection.
-Each named question contains its own candidate evidence; up to 100 tracks (200 independent
-questions) share one request. Exact answers remain reusable when batch membership changes.
-The web queue is cache-only; explicit crate creation and scoring jobs fill missing answers.
-HTTP connections are pooled for each operation. An explicit cache boundary marks the stable
-taste context, but cache savings are reported only when the API confirms them.
-The review-based quality harness reports insufficient evidence until enough up/down
-reviews exist. The new rubric and its evidence threshold still require owner-review validation.
+New dig, dry-runs and People use this same local plan. Selection makes no model requests and
+has no assessment cache or search guidance. Named `--artist` requests preserve supplied order
+and skip feeds. Runs retain selected people separately from actual searches and factual finds.
+Decisions remains responsible for song fit, traits and requested intent, independently of
+search selection. [Selection behaviour](docs/search-selection.md).

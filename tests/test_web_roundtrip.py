@@ -136,49 +136,21 @@ def test_tuning_fields_and_trait_round_trip_without_overwriting_custom(library_p
     assert services.traits_list() == []
 
 
-def test_requested_crate_review_and_undo_keep_origin_across_views(library_page):
+def test_review_and_undo_work_across_views(library_page):
     page, services = library_page
-    crate = services.crates_create(selector="Alpha", name="Alpha favourites")
-    page.get_by_role("button", name="Saved history", exact=True).click()
-    page.get_by_role("button", name="Alpha favourites", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Alpha favourites")
-    expect(page.locator(".track-row")).to_have_count(1)
-    crate = services.crates_list()["items"][0]
-    expect(page).to_have_url(f"http://crate.test/crates/{crate['id']}")
+    expect(page.get_by_role("button", name="Saved history", exact=True)).to_have_count(0)
     page.locator("#detail").get_by_role("button", name="Like First", exact=True).click()
     expect(page.locator("#toast")).to_be_hidden()
     expect(page.locator("#undo")).to_be_visible()
-    page.get_by_role("button", name="Saved history", exact=True).click()
+    page.get_by_role("button", name="People", exact=True).click()
     page.locator("#undo").click()
     expect(page.locator("#undo")).to_be_hidden()
     events = services.tracks_history()["items"]
     assert [event["verdict"] for event in events] == ["clear", "up"]
-    assert all(event["crate_id"] == crate["id"] for event in events)
-    assert all(event["queue_slot"] is None for event in events)
+    assert all(event["queue_slot"] == "top" for event in events)
     page.get_by_role("button", name="Recommendations", exact=True).click()
     page.get_by_role("button", name="Reviewed", exact=True).click()
     expect(page.get_by_role("button", name="Review history", exact=True)).to_have_count(0)
-
-
-def test_saved_crate_link_connects_automatically(library_page):
-    page, services = library_page
-    crate = services.crates_create(selector="Alpha", name="Saved link")
-    page.evaluate("localStorage.clear()")
-    page.goto(f"http://crate.test/crates/{crate['id']}")
-    expect(page.locator("#auth")).to_have_count(0)
-    expect(page.locator("#heading")).to_have_text("Saved link")
-    expect(page).to_have_url(f"http://crate.test/crates/{crate['id']}")
-    expect(page.locator(".track-row")).to_have_count(1)
-    page.reload()
-    expect(page.locator("#heading")).to_have_text("Saved link")
-
-
-def test_saved_history_does_not_offer_new_crate_creation(library_page):
-    page, services = library_page
-    page.get_by_role("button", name="Saved history", exact=True).click()
-    expect(page.locator("#workspace")).to_contain_text("No saved history")
-    expect(page.get_by_role("button", name="Make crate", exact=True)).to_have_count(0)
-    assert services.crates_list()["total"] == 0
 
 
 def test_current_list_pages_and_review_undo_refresh_visible_ranking(library_page):
@@ -213,4 +185,3 @@ def test_current_list_pages_and_review_undo_refresh_visible_ranking(library_page
         "nodes => nodes.map(n => Number(n.dataset.trackId))"
     ) == [i["track_id"] for i in expected]
     expect(page.locator("#more")).to_be_hidden()
-    assert services.crates_list()["total"] == 0

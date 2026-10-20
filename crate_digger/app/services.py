@@ -13,7 +13,7 @@ from time import monotonic
 from typing import Any
 from uuid import uuid4
 
-from crate_digger.app import crates, digs, outcomes
+from crate_digger.app import digs, outcomes, review_history
 from crate_digger.app.config import AppConfig
 from crate_digger.app.diagnostics import inspect as inspect_diagnostics
 from crate_digger.app.progress import Progress
@@ -275,15 +275,13 @@ class Services:
         with self.db.connect() as conn:
             return observations.display(conn, presentation_id, track_ids)
 
-    def delivered(
-        self, result: dict, surface: str, crate_id: int | None = None, session: str | None = None
-    ) -> dict:
+    def delivered(self, result: dict, surface: str, session: str | None = None) -> dict:
         """Called only by adapters returning recommendation items, never background readers."""
         presentation_id = None
         if session:
             if len(session) > 128:
                 raise ValueError("Presentation session is too long")
-            material = [surface, session, crate_id]
+            material = [surface, session]
             presentation_id = hashlib.sha256(json.dumps(material).encode()).hexdigest()
         with self.db.connect() as conn:
             key = observations.presentation(
@@ -291,7 +289,6 @@ class Services:
                 result["items"],
                 surface,
                 result.get("kind", "regular"),
-                crate_id,
                 presentation_id,
             )
         return result | {"presentation_id": key}
@@ -328,31 +325,6 @@ class Services:
                 return provider.playback(next(iter(matches[provider.name])), byte_range)
         raise PlaybackUnavailable("No enabled playback provider has a saved link for this track.")
 
-    def crates_create(
-        self,
-        name: str | None = None,
-        intent: str | None = None,
-        selector: str | None = None,
-        event: str | None = None,
-        genre: str | None = None,
-        limit: int | None = None,
-        progress: Progress | None = None,
-    ) -> dict:
-        return crates.create(self, name, intent, selector, event, genre, limit, progress)
-
-    def crates_list(self, kind: str | None = None, limit: int = 50, offset: int = 0) -> dict:
-        page([], limit, offset)
-        if kind not in (None, "regular", "requested"):
-            raise ValueError("kind must be regular or requested")
-        with self.db.connect() as conn:
-            result = self.db.crates.list(conn, kind, limit, offset)
-        for item in result["items"]:
-            item["url"] = crates.url(self, item["id"])
-        return result
-
-    def crates_show(self, crate_id: int) -> dict:
-        return crates.show(self, crate_id)
-
     def tracks_history(
         self,
         track_id: int | None = None,
@@ -361,7 +333,7 @@ class Services:
         limit: int = 50,
         offset: int = 0,
     ) -> dict:
-        return crates.history(self, track_id, month, verdict, limit, offset)
+        return review_history.history(self, track_id, month, verdict, limit, offset)
 
     def tracks_reviewed(self, verdict: str | None = None, limit: int = 50, offset: int = 0) -> dict:
         return LibraryReads(self).reviewed(verdict, limit, offset)
@@ -437,21 +409,21 @@ class Services:
 
     # Writes
 
-    def tracks_review(self, track_id: int, verdict: str, crate_id: int | None = None) -> dict:
+    def tracks_review(self, track_id: int, verdict: str) -> dict:
         with self.db.connect() as conn:
             track = self.db.tracks.get(conn, track_id)
             if not track:
                 raise KeyError(f"No track {track_id}")
-            slot = self.db.crates.slot(conn, crate_id, track_id) if crate_id is not None else "top"
+            slot = "top"
             # A deliberate new review resolves aliases, without rewriting historical events.
             members = TrackIdentity.load(conn).members(track_id)
             for member in members:
                 if member != track_id:
                     conn.execute("DELETE FROM reviews WHERE track_id = ?", (member,))
             if verdict == "clear":
-                self.db.reviews.clear(conn, track_id, queue_slot=slot, crate_id=crate_id)
+                self.db.reviews.clear(conn, track_id, queue_slot=slot)
             else:
-                self.db.reviews.set(conn, track_id, verdict, queue_slot=slot, crate_id=crate_id)
+                self.db.reviews.set(conn, track_id, verdict, queue_slot=slot)
             if verdict == "up":
                 corpus = Corpus(conn, self.db.settings.taste(conn), signals=self.signals())
                 review_id = conn.execute("SELECT MAX(id) FROM review_history").fetchone()[0]
@@ -464,7 +436,6 @@ class Services:
                         "type": "review",
                         "review_id": review_id,
                         "verdict": "up",
-                        "crate_id": crate_id,
                     },
                 )
         model = self.ranker(self.judge(offline=True)).train()
@@ -610,14 +581,11 @@ class Services:
         prepare_only: bool = False,
     ) -> dict:
         sources = self.tracklist_sources(source, headed)
-        judge = self.judge(offline=dry_run, persist=not dry_run, progress=progress)
         result = fetch(
-            self.db, self.config.fetch, sources, artists, progress, dry_run, judge, prepare_only
+            self.db, self.config.fetch, sources, artists, progress, dry_run, prepare_only
         )
         if dry_run or prepare_only:
             digs.decorate_plan(self, result)
-        if not dry_run:
-            result["spend"] = judge.spend()
         return result
 
     def tracklists_add(

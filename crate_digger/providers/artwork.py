@@ -101,20 +101,13 @@ def people(db, provider, person_ids, budget, force=False, progress=None, track_i
 
 
 def backfill_ids(services, track_ids, conn):
-    extra = [
-        r[0]
-        for r in conn.execute(
-            "SELECT ci.track_id FROM crate_tracks ci JOIN crates c ON c.id=ci.crate_id "
-            "WHERE c.id IN (SELECT MAX(id) FROM crates GROUP BY kind) ORDER BY c.id DESC, ci.position"
-        )
-    ]
     linked = services.db.links.matched(conn)
     reviewed = [
         r[0]
         for r in conn.execute("SELECT track_id FROM reviews ORDER BY reviewed_at DESC")
         if r[0] in linked
     ]
-    return list(dict.fromkeys([*track_ids, *extra, *reviewed]))
+    return list(dict.fromkeys([*track_ids, *reviewed]))
 
 
 def match_visible_tracks(services, provider, track_ids, budget, force=False, progress=None):
@@ -195,7 +188,7 @@ def enrich(
 
 
 def optional(services, track_ids, progress=None, *, next_dig=False):
-    """A saved crate survives even an unexpected optional enrichment failure."""
+    """Current recommendations survive even an unexpected optional enrichment failure."""
     try:
         person_ids = []
         if next_dig:

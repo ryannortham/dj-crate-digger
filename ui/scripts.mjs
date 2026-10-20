@@ -7,7 +7,6 @@ const files = [
   "src/outcomes.js",
   "src/media.js",
   "src/playback.js",
-  "src/crates.js",
   "src/people.js",
   "src/dig.js",
   "src/dig-history.js",

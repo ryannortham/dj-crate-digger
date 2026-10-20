@@ -339,7 +339,7 @@ def test_legacy_history_recovers_only_complete_exact_search_evidence(
             sources["another"] = {}
         saved = {
             "tracklists": {"sources": sources},
-            "crate": {"items": [{"track_id": one}, {"track_id": other}]},
+            "queue": {"items": [{"track_id": one}, {"track_id": other}]},
         }
         run = db.runs.start(conn, "sync", {})
         db.runs.finish(conn, run, "blocked" if blocked else "done", saved)

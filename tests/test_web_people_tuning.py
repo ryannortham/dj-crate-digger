@@ -55,8 +55,6 @@ def mock_app(page):
             body = {"items": [item], "notes": []}
         elif path == "/api/tracks/1":
             body = {**item, "appearances": []}
-        elif path == "/api/crates":
-            body = {"items": [], "total": 0}
         elif path == "/api/status":
             body = {"next_steps": [], "judge": {"enabled": False, "ready": False}}
         elif path == "/api/people":
@@ -94,7 +92,7 @@ def mock_app(page):
                     "test": {
                         "label": "Test source",
                         "stop_after": 1,
-                        "selection": {"method": "judged", "population": 1},
+                        "selection": {"method": "deterministic"},
                         "plan": [
                             {
                                 "name": "Both",
@@ -247,18 +245,11 @@ def test_late_tuning_response_does_not_replace_people_view(app_page):
     expect(app_page.get_by_role("button", name="Save your notes", exact=True)).to_have_count(0)
 
 
-def test_search_guidance_saves_one_field_without_changing_track_taste_or_starting_run(app_page):
-    data = mock_app(app_page)
+def test_selector_search_guidance_is_not_offered(app_page):
+    mock_app(app_page)
     app_page.locator('[data-view="tuning"]').first.click()
-    expect(app_page.get_by_label("Search guidance", exact=True)).to_have_value("")
-    app_page.get_by_label("Search guidance", exact=True).fill("Percussion-led club sets")
-    app_page.get_by_role("button", name="Save search guidance", exact=True).click()
-    expect(app_page.locator("#toast span")).to_contain_text("saved")
-    assert data["settings"]["search_target_notes"] == "Percussion-led club sets"
-    assert data["settings"]["notes"] == "Rolling tracks"
-    writes = [(path, json.loads(body)) for method, path, body in data["calls"] if method == "PATCH"]
-    assert writes == [("/api/settings", {"search_target_notes": "Percussion-led club sets"})]
-    assert not any(method == "POST" for method, _, _ in data["calls"])
+    expect(app_page.get_by_label("Your notes", exact=True)).to_be_visible()
+    expect(app_page.get_by_label("Search guidance", exact=True)).to_have_count(0)
 
 
 def test_people_dig_and_add_tracklist_submit_explicit_run_params(app_page):
@@ -331,10 +322,7 @@ def test_secondary_navigation_and_layout(app_page, width):
     app_page.get_by_label("Name", exact=True).fill("Nobody")
     app_page.get_by_role("button", name="Clear filters", exact=True).click()
     expect(app_page.get_by_label("Name", exact=True)).to_have_value("")
-    app_page.get_by_role("button", name="Saved history", exact=True).click()
-    expect(app_page.get_by_text("0 saved results", exact=True)).to_be_visible()
-    expect(app_page.get_by_role("button", name="Previous", exact=True)).to_have_count(0)
-    expect(app_page.locator(".crate-builder")).to_have_count(0)
+    expect(app_page.get_by_role("button", name="Saved history", exact=True)).to_have_count(0)
     app_page.get_by_role("button", name="Taste & settings", exact=True).click()
     app_page.get_by_role("link", name="Your taste", exact=True).click()
     expect(app_page.locator("#taste-notes")).to_be_focused()

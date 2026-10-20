@@ -19,7 +19,6 @@
         <nav id="library-navigation" aria-label="Library">
           <button id="sync" data-view="dig" class="active"><span class="nav-label">New dig</span></button>
           <button data-view="queue"><span class="nav-label">Recommendations</span></button>
-          <button data-view="crates"><span class="nav-label">Saved history</span></button>
           <button data-view="people"><span class="nav-label">People</span></button>
         </nav>
         <div class="sidebar-bottom">
@@ -46,7 +45,6 @@
         <nav id="settings-tabs" aria-label="Settings" hidden>
           <button data-view="tuning">Taste</button><button data-view="connections">Connections</button>
         </nav>
-        <div id="crate-info" hidden></div>
         <div id="review-filter" hidden>
           <label for="verdict-filter">Show</label>
           <select id="verdict-filter">
@@ -56,7 +54,7 @@
             <option value="down">Disliked</option>
           </select>
         </div>
-        <p id="notice" role="status" hidden></p>
+        <div id="notice" hidden><span id="notice-message" role="status"></span><button id="dismiss-notice" type="button" aria-label="Dismiss recommendation notice">Dismiss</button></div>
         <div id="run-home"><div id="run" role="region" aria-label="Library task" hidden></div></div>
         <p id="error" role="alert" hidden></p>
         <div class="list-heading">

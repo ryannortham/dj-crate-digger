@@ -34,14 +34,6 @@ def open_app(
     saved = {"verdict": None}
     calls = []
     run_state = {"kind": "sync"}
-    crate = {
-        "id": 7,
-        "name": "Sunset selection",
-        "kind": "requested",
-        "created_at": "2026-10-16T12:00:00Z",
-        "request": {"intent": "rolling sunset"},
-        "items": [{**item, "crate_id": 7, "verdict": None}],
-    }
 
     def route(request):
         if request.request.url.startswith("https://embed.tidal.com/"):
@@ -70,10 +62,6 @@ def open_app(
                 body = {}
             elif path == "/api/tracks/1":
                 body = {**item, "review": saved["verdict"], "appearances": []}
-            elif path == "/api/crates":
-                body = {"items": [{**crate, "track_count": 1}], "total": 1}
-            elif path == "/api/crates/7":
-                body = crate
             elif path == "/api/integrations":
                 body = []
             elif path == "/api/runs" and request.request.method == "GET":
@@ -87,7 +75,7 @@ def open_app(
                     "sources": {
                         "test": {
                             "stop_after": 1,
-                            "selection": {"method": "judged", "population": 1},
+                            "selection": {"method": "deterministic"},
                             "plan": [{"name": "Selector", "tracklists": 1}],
                         }
                     }
@@ -98,9 +86,7 @@ def open_app(
                     "kind": run_state["kind"],
                     "status": run_status,
                     "events": run_events or [],
-                    "result": crate
-                    if run_state["kind"] == "crates-create" and run_status == "done"
-                    else {"queue": {"total": 1, "items": [item]}}
+                    "result": {"queue": {"total": 1, "items": [item]}}
                     if run_status == "done"
                     else {},
                     "error": run_error,
@@ -109,9 +95,7 @@ def open_app(
                 raise AssertionError(f"Unexpected API request: {path}")
             request.fulfill(status=status, json=body)
             return
-        filename = STATIC / (
-            "index.html" if path == "/" or path.startswith("/crates/") else path.lstrip("/")
-        )
+        filename = STATIC / ("index.html" if path == "/" else path.lstrip("/"))
         assert filename.is_file(), path
         content_type = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}[
             filename.suffix
@@ -154,20 +138,17 @@ def test_failed_reconnection_shows_cookie_help(browser_page):
 def test_review_saved_before_server_error_is_reconciled(browser_page):
     calls = open_app(browser_page, review_error=True)
     browser_page.locator("#detail").get_by_role("button", name="Like Discovery", exact=True).click()
-    expect(browser_page.locator("#toast span")).to_contain_text("Review saved")
     expect(browser_page.locator("#undo")).to_be_visible()
     expect(browser_page.locator(".track-row")).to_have_count(0)
+    expect(browser_page.locator("#toast")).to_be_hidden()
     assert calls.count(("POST", "/api/tracks/1/review")) == 1
 
 
-def test_current_list_has_no_crate_creation_and_old_links_remain_accessible(browser_page):
+def test_current_list_has_no_saved_history(browser_page):
     calls = open_app(browser_page)
     expect(browser_page.locator("#ask-form")).to_have_count(0)
     expect(browser_page.locator("#heading")).to_have_text("Recommendations")
-    browser_page.get_by_role("button", name="Saved history", exact=True).click()
-    browser_page.get_by_role("button", name="Sunset selection", exact=True).click()
-    expect(browser_page).to_have_url("http://crate.test/crates/7")
-    expect(browser_page.locator("#heading")).to_have_text("Sunset selection")
+    expect(browser_page.get_by_role("button", name="Saved history", exact=True)).to_have_count(0)
     assert not any(method == "POST" and path == "/api/runs" for method, path in calls)
 
 
@@ -258,7 +239,93 @@ def test_missing_assessments_show_actionable_empty_state(browser_page, width):
     )
     expect(page.locator(".track-row")).to_have_count(0)
     expect(page.locator("#notice")).to_be_visible()
-    expect(page.locator("#notice")).to_contain_text("120 tracks are waiting")
+    expect(page.locator("#notice")).to_contain_text("120 tracks are hidden")
     expect(page.locator("#tracks")).to_contain_text("Waiting for taste assessments")
     expect(page.locator("#tracks")).to_contain_text("Your tracks are still here")
     assert not any(method == "POST" for method, _ in calls)
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_partial_assessments_and_background_errors_do_not_interrupt_listening(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 844})
+    open_app(
+        page,
+        queue={
+            "assessment": {"ready": 1504, "withheld": 1, "judge_enabled": True},
+            "notes": ["assessment unavailable", "artwork lookup failed"],
+            "spend": {"errors": 1, "unavailable": True},
+        },
+    )
+    expect(page.locator(".track-row")).to_have_count(1)
+    expect(page.locator("#notice")).to_be_hidden()
+    expect(page.locator("#error")).to_be_hidden()
+    page.get_by_role("button", name="Refresh", exact=True).click()
+    expect(page.locator(".track-row")).to_have_count(1)
+    expect(page.locator("#notice")).to_be_hidden()
+
+
+def test_played_by_portraits_are_readable_named_profile_links(browser_page):
+    page = browser_page
+    page.set_viewport_size({"width": 1900, "height": 1000})
+    open_app(
+        page,
+        queue={
+            "items": [
+                {
+                    "track_id": 1,
+                    "title": "Discovery",
+                    "artist": "Producer",
+                    "links": [],
+                    "facts": {
+                        "dj_people": [
+                            {"person_id": 7, "name": "Example DJ", "artwork": []},
+                            {"person_id": 8, "name": "Second DJ", "artwork": []},
+                            {"person_id": 9, "name": "Third DJ", "artwork": []},
+                            {"person_id": 10, "name": "Fourth DJ", "artwork": []},
+                            {"person_id": 11, "name": "Fifth DJ", "artwork": []},
+                            {"person_id": 12, "name": "Sixth DJ", "artwork": []},
+                            {"person_id": 13, "name": "Seventh DJ", "artwork": []},
+                        ]
+                    },
+                }
+            ]
+        },
+    )
+    link = page.get_by_role("link", name="Open Example DJ profile")
+    expect(link).to_be_visible()
+    expect(link).to_have_attribute("title", "Example DJ")
+    expect(link).to_have_attribute("href", "?view=people&person=7")
+    assert page.locator(".row-cover").bounding_box()["width"] == 48
+    assert link.locator(".portrait").bounding_box()["width"] == 40
+    portrait = link.locator(".portrait").bounding_box()
+    initials = link.locator(".portrait > span").bounding_box()
+    assert initials == portrait
+    expect(page.locator(".dj-profile")).to_have_count(5)
+    expect(page.locator(".portrait-count")).to_have_text("+2")
+    count = page.locator(".portrait-count").bounding_box()
+    facts = page.locator(".track-facts").bounding_box()
+    assert count["x"] + count["width"] <= facts["x"] + facts["width"] - 12
+
+    heading = page.locator(".column-djs")
+    assert heading.evaluate("(el) => getComputedStyle(el).whiteSpace") == "nowrap"
+    assert heading.bounding_box()["width"] >= 140
+    assert link.evaluate("(el) => !el.closest('button')")
+    page.route("**/api/people?*", lambda route: route.fulfill(json={"items": [], "total": 0}))
+    page.route("**/api/prefs", lambda route: route.fulfill(json=[]))
+    page.route(
+        "**/api/people/7?*",
+        lambda route: route.fulfill(
+            json={
+                "person_id": 7,
+                "name": "Example DJ",
+                "role": "dj",
+                "artwork": [],
+                "reviews": {"items": [], "total": 0},
+                "tracklists": {"items": [], "total": 0},
+            }
+        ),
+    )
+    link.click()
+    expect(page).to_have_url("http://crate.test/?view=people&person=7")
+    expect(page.locator(".person-profile > div h2").first).to_have_text("Example DJ")

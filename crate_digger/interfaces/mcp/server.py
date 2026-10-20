@@ -112,43 +112,6 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.tracks_history(track_id, month, verdict, limit, offset)
 
     @server.tool(annotations=READ)
-    def crates_list(
-        kind: Literal["regular", "requested"] | None = None, limit: int = 50, offset: int = 0
-    ) -> dict[str, Any]:
-        """Saved crates, newest first, with track counts and token-free review links."""
-        return services.crates_list(kind, limit, offset)
-
-    @server.tool(annotations=READ)
-    def crates_show(crate_id: int) -> dict[str, Any]:
-        """A saved crate's original track order, current verdicts and review link."""
-        return services.delivered(services.crates_show(crate_id), "mcp", crate_id)
-
-    @server.tool(annotations=WRITE)
-    def crates_create(
-        name: str | None = None,
-        intent: str | None = None,
-        selector: str | None = None,
-        event: str | None = None,
-        genre: str | None = None,
-        limit: int | None = None,
-    ) -> dict[str, Any]:
-        """Start a run saving a crate from stored candidates. Filters match a selector, event
-        or tracklist title, and set genre. Intent needs the judge. Poll runs_show; a successful
-        result includes the review link. No match or failed intent saves no crate.
-        """
-        return runner.submit(
-            "crates-create",
-            {
-                "name": name,
-                "intent": intent,
-                "selector": selector,
-                "event": event,
-                "genre": genre,
-                "limit": limit,
-            },
-        )
-
-    @server.tool(annotations=READ)
     def people_show(
         person_id: int, role: Literal["producer", "remixer", "dj"], limit: int = 50, offset: int = 0
     ) -> dict[str, Any]:
@@ -207,10 +170,9 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     def tracks_review(
         track_id: int,
         verdict: Literal["up", "down", "dismiss", "clear"],
-        crate_id: int | None = None,
     ) -> dict[str, Any]:
         """Record the owner's review of a track. The model retrains afterwards."""
-        return services.tracks_review(track_id, verdict, crate_id)
+        return services.tracks_review(track_id, verdict)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
     def prefs_set(
@@ -249,9 +211,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.traits_remove(name)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
-    def settings_set(key: Literal["notes", "search_target_notes"], value: str) -> dict[str, Any]:
-        """Replace taste notes or search guidance. Search guidance affects only selector
-        assessments, not track ranking. Requires confirmation of the full replacement text."""
+    def settings_set(key: Literal["notes"], value: str) -> dict[str, Any]:
+        """Replace track taste notes. Requires confirmation of the full replacement text."""
         return services.settings_set(key, value)
 
     @server.tool(annotations=WRITE)
@@ -260,8 +221,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     ) -> dict[str, Any]:
         """Start a run: collection sync, then tracklists fetch, updating the current ranking on
         successful completion. Explicit artists are searched in the supplied order,
-        without automatic reselection or feeds. prepare_only updates the collection and assesses
-        suggestions without searching sets; incompatible with artists. Poll runs_show for the outcome."""
+        without automatic reselection or feeds. prepare_only updates the collection and prepares
+        a local search plan without searching sets; incompatible with artists. Poll runs_show for the outcome."""
         return runner.submit(
             "sync", {"artists": artists, "source": source, "prepare_only": prepare_only}
         )
@@ -280,12 +241,11 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     ) -> dict[str, Any]:
         """Start a run fetching new tracklists from each enabled source (or only `source`):
         the people in its plan (or these artists), then the followed feeds that are due.
-        Automatic plans assess all eligible people in cached batches of up to 50 using stored
-        raw taste/person facts. DJ adjustments act once; blocks, cooldowns and exploration remain.
-        Missing/invalid answers or disabled/unavailable judging use the whole-source fallback.
+        Plans use collection support and explicit DJ preferences locally.
+        Blocks, cooldowns and collection exploration remain. No judge is used.
 
-        prepare_only assesses suggestions without searching sources; incompatible with artists.
-        dry_run returns each source's plan and current cache coverage, plus followed feeds,
+        prepare_only prepares a local plan without searching sources; incompatible with artists.
+        dry_run returns each source's local plan, plus followed feeds,
         without judging, provider calls, cache writes or a run. Explicit artists bypass selection.
         """
         if dry_run:

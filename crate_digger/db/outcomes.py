@@ -189,15 +189,15 @@ def presentation(
     items: list[dict],
     surface: str,
     kind: str = "regular",
-    crate_id: int | None = None,
     presentation_id: str | None = None,
 ) -> str:
     """An adapter's delivery receipt. It makes no claim about display or listening."""
     key = presentation_id or uuid4().hex
     identity = TrackIdentity.load(conn)
     conn.execute(
-        "INSERT OR IGNORE INTO recommendation_presentations VALUES (?, ?, ?, ?, ?, ?)",
-        (key, surface, kind, crate_id, CURRENT_RUN.get(), now()),
+        "INSERT OR IGNORE INTO recommendation_presentations "
+        "(id, surface, kind, run_id, created_at) VALUES (?, ?, ?, ?, ?)",
+        (key, surface, kind, CURRENT_RUN.get(), now()),
     )
     for item in items:
         t = item["track_id"]
@@ -314,7 +314,7 @@ def history(conn, track_id: int | None = None) -> list[dict]:
                     )
             result.append(item)
     for row in conn.execute(
-        "SELECT e.*, p.surface, p.kind, p.crate_id, p.run_id FROM recommendation_exposures e "
+        "SELECT e.*, p.surface, p.kind, p.run_id FROM recommendation_exposures e "
         "JOIN recommendation_presentations p ON p.id = e.presentation_id"
     ):
         if row["track_id"] in members:
@@ -352,14 +352,6 @@ def metrics(conn) -> dict:
             "JOIN recommendation_presentations p ON p.id = e.presentation_id"
         )
     ]
-    exposure_rows.extend(
-        dict(r)
-        for r in conn.execute(
-            "SELECT ct.track_id, ct.queue_slot, c.kind, c.created_at AS observed_at, "
-            "'generated' AS stage, 'crate' AS surface FROM crate_tracks ct "
-            "JOIN crates c ON c.id = ct.crate_id"
-        )
-    )
     for row in exposure_rows:
         keys = (
             "all",

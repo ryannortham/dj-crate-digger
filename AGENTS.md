@@ -45,9 +45,8 @@ includes undoing an earlier unauthorised write.
    are cache-only too. Exclude each judged track from the snapshot even after its review is cleared.
 5. Successful `sync` refreshes the universal current ranking, without saving a crate. Queue
    pagination takes slices of that same score order; there are no exploration slots or artist
-   quotas. Existing crates retain their original IDs/order as history; explicit legacy
-   `crates create` remains available. `review_history` records every verdict change or clear,
-   separate from current `reviews`. Crate origin remains separate from a queue slot.
+   quotas. Saved history and legacy crates are retired. `review_history` records every verdict
+   change or clear, separate from current `reviews`.
 
 
 To inspect real data without API spend, build `Ranker(db, services.judge(offline=True))`: it
@@ -159,7 +158,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   OpenAI Decisions: model, question payload and exact input).
 - **Fit** – the judge's score of a track's evidence card against the taste card, used as log-odds.
 - **Exploration** – historical queue slot metadata only. Current tracks use one score order;
-  discovery-person exploration is independent.
+  collection-person exploration is independent.
 - **Line-up** – the set of DJs credited on a set; a b2b or radio show counts once.
 - **Yield** – a search target's good new finds per set of one source, credited to that source's first
   set with the track and shrunk towards that source's average (`discovery/search_plan.py`).
@@ -177,7 +176,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 ## Invariants
 
 - Recording identity is derived in `db/identity.py` and consumed through `Corpus`. Keep raw IDs,
-  crate snapshots and review history intact; equivalent recordings share eligibility and count
+  review history intact; equivalent recordings share eligibility and count
   once in evidence and learning. Conflicting reviews stay excluded until a deliberate new review.
 - `identity repair --dry-run` opens read-only without migration. Apply backs up before changing
   derived keys/credits and refuses ambiguous preference moves. Keep repair idempotent. Source URL
@@ -193,7 +192,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - No taste is hard-coded. Learned weights start at neutral priors (`ranking.PRIORS`) and train only
   on the owner's reviews. Nothing is imported from v1: the database starts from the collections
   and freshly fetched tracklists.
-- Crate assessments persist exact-input fit, trait and intent answers. Requests never become taste.
+- Assessments persist exact-input fit and trait answers. Requests never become taste.
   Keep unknown cached features null, and never make review/undo/track-detail reads spend API calls.
 - The judge judges every eligible candidate. Add no shortlists or per-set caps: the owner rejected
   hidden limits on the queue.
@@ -230,9 +229,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   the container builds them too. `make test`, `make lint` and `make format` include the frontend.
 - The web app shows factual listening context, with scoring internals kept in CLI/MCP. Preserve
   optimistic review reconciliation: an HTTP error can follow a successfully saved verdict.
-  People, Tuning, Activity and saved history use separate modules and share the run
-  controller in `activity.js`. Successful digs return to the current recommendations. Preserve crate
-  origin on review undo after navigation and preserve deep links through token enrolment.
+  People, Tuning and Activity use separate modules and share the run
+  controller in `activity.js`. Successful digs return to the current recommendations. Preserve review undo after navigation.
   Preserve custom settings/traits unless explicitly changed; save settings one field at a time.
   Only the app shell, `/assets/` and `/health` are public; API and MCP requests require the bearer
   token. Playlist updates require confirmation in the UI.
@@ -250,39 +248,29 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - `ArtworkProvider` is an optional provider capability. Candidates carry optional `artwork_url`
   and `embed_url` in existing link evidence; `person_artwork` stores provider-specific photos,
   misses and errors. Providers return metadata and never write the database.
-- `providers/artwork.py` enriches explicit ordered track IDs inside sync, crate creation and
+- `providers/artwork.py` enriches explicit ordered track IDs inside sync and
   links match. A shared `enrichment.lookup_budget` (default 200, a third reserved for photos)
   bounds catalogue requests only; reads never
-  look up artwork. Optional failure preserves a saved crate; explicit matching stays honest
-  about failures. Backfill covers already-linked tracks in the latest crates and reviewed list.
+  look up artwork. Optional failure preserves current recommendations; explicit matching stays honest
+  about failures. Backfill covers current recommendations and already-linked reviewed tracks.
 - Tidal placeholders are never stored. The UI allows only resources.tidal.com images and
   embed.tidal.com track frames. One frame follows selection and moves between the desktop bar
   and phone sheet. Leave Tidal's browser login flow intact; its session is independent of the
   catalogue/device login. Only playlist sync writes playlists.
 
-## Judged discovery selection
+## Search selection
 
-- Automatic fetch/sync uses plugin-neutral cached person scores, in batches of at most 50.
-  Full potential population IDs define batch positions before block/cooldown filtering;
-  only eligible people enter evidence. Notes, collection credits, plays, listening sessions,
-  ratings and explicit reviews inform the judge; explicit preferences and heuristic scores stay
-  outside. Fetched sets, selector associations and predicted finds never influence selection.
-- `discovery/search_selection.py` uses the shared 0–4 rubric plus one existing DJ adjustment
-  for normal order, preserving exploration, blocks, source backoff/cooldowns and search limits.
-  Any unknown/invalid answer or disabled/unavailable judge causes whole-source deterministic
-  fallback. Never mix partially judged values with fallback scores or chunk-relative choices.
-- Fallback adds collection support and one DJ adjustment. Automatic candidates are collection
-  credits and positive DJ preferences; source-only people need a positive preference or manual
-  addition. Collection credits remain eligible for exploration at any assessment score.
-  Artist-search cooldowns default to seven days for every outcome. `search_target_notes` guides
-  search assessments only. Preserve credit roles/versions in evidence so remix ownership does
-  not imply endorsement of the original artist's sets.
-- Dry-run/API plan/People paths are cache-only and read-only. Fresh assessments occur only
-  inside explicit fetch/sync, including prepare-only runs, never during source backoff or
-  named-person requests. Explicit artist lists preserve their supplied order and skip feeds;
-  an empty list is invalid. Preparation never searches sources or saves crates. Selected
-  plans, actual checks, logical finds and spend stay visible in runs. Track ranking, learner
-  labels and repetition policy are independent. See `docs/search-selection.md`.
+- `discovery/search_plan.py` chooses people locally from collection credits and positive DJ
+  preferences using collection support plus one DJ adjustment. Preserve exploration, blocks,
+  source backoff/cooldowns and search limits. Remix ownership supports its credited maker;
+  indirect original credits remain eligible for exploration. Source-only people need a positive
+  DJ preference or manual addition. Fetched sets and model predictions do not affect selection.
+- Search planning and fetching make no judge calls. Decisions assesses songs only. Keep person
+  assessment prompts, caches and search-guidance settings out of this path.
+- Dry-run/API plan/People paths are read-only. Preparation updates the collection only for sync,
+  returns a local plan, and never searches sources or ranks tracks. Explicit artist lists preserve
+  supplied order and skip feeds; an empty list is invalid. Selected plans, actual checks and
+  logical finds remain visible in runs. See `docs/search-selection.md`.
 
 
 ## Activity taste rollout
@@ -290,4 +278,4 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 `taste_model` defaults to `legacy`. For history ingestion, activity weighting, scoped remixer
 preferences, shared context or evaluation changes, read `docs/evolving-taste.md`. Validate
 migrations and sync on an isolated database and rekordbox copy directory before live activation.
-Keep track batching disabled pending owner-review evaluation; discovery-person batching is separate.
+Keep track batching disabled pending owner-review evaluation; search selection uses no model batching.

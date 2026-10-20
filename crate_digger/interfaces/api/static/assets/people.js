@@ -16,17 +16,15 @@ export function planReason(person) {
   else if (person.preference === "less")
     reasons.push("You asked for less from this DJ");
   if (person.pool === "explore") reasons.push("Explore someone credited in your collection");
-  else reasons.push("Suggested from your collection and listening evidence");
+  else reasons.push("Suggested from collection support and DJ preferences");
   if (person.collection) reasons.push("Their music is in your collection");
   else if (person.collection_credit) reasons.push("Credited on a version in your collection");
   return reasons.join(". ") + ".";
 }
 export function planCoverage(selection) {
-  if (!selection || !Number.isInteger(selection.population)) return "";
-  const coverage = `${selection.cache_coverage} of ${selection.population} people have current discovery assessments.`;
-  return selection.method === "judged"
-    ? `Search order uses those assessments. ${coverage}`
-    : `Provisional search order from your collection and explicit preferences. ${coverage} The next permitted search refreshes assessments; use Search guidance in Taste & settings to steer them.`;
+  return selection?.method === "deterministic"
+    ? "Search order uses collection support and explicit DJ preferences."
+    : "";
 }
 export function addParams(url, text, title) {
   url = url.trim();
@@ -489,5 +487,5 @@ export function createPeople({
     root = null;
     content = null;
   }
-  return { mount, unmount, preferenceControl };
+  return { mount, unmount, preferenceControl, openProfile: person => loadPerson(person, 0) };
 }

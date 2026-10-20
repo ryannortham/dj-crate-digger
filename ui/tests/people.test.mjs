@@ -35,7 +35,7 @@ test("search reasons use evidence without model terminology", () => {
     collection: 2,
   });
   assert.match(reason, /favourites/);
-  assert.match(reason, /collection and listening evidence/);
+  assert.match(reason, /collection support and DJ preferences/);
   assert.doesNotMatch(reason, /yield|score|model|explor|fit/i);
   assert.match(
     planReason({ pool: "explore", tracklists: 0 }),
@@ -134,7 +134,7 @@ test("preference response after navigation does not reload the new view", async 
 
 test("search coverage explains fallback without numeric scores or internal fields", async () => {
   const { planCoverage } = await import("../src/people.js");
-  assert.match(planCoverage({ method: "deterministic", population: 20, cache_coverage: 8 }), /Provisional search order.*8 of 20/);
-  assert.match(planCoverage({ method: "judged", population: 20, cache_coverage: 20 }), /uses those assessments.*20 of 20/);
+  assert.match(planCoverage({ method: "deterministic" }), /collection support and explicit DJ preferences/);
+  assert.equal(planCoverage({ method: "requested" }), "");
   assert.equal(planCoverage(null), "");
 });

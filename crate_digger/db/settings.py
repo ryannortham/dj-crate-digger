@@ -26,7 +26,6 @@ class TasteSettings(BaseModel):
         default_factory=lambda: {"less": -1.0, "more": 0.5, "favourite": 1.0}
     )
     notes: str = ""
-    search_target_notes: str = ""
     # Legacy saved selections only; the current ranked list has no size or exploration quota.
     queue_size: int = Field(default=30, ge=1, le=500)
     exploration_share: float = Field(default=0.10, ge=0.0, le=0.5)
@@ -52,7 +51,7 @@ class TasteSettings(BaseModel):
     search_target_good_fit: float = Field(default=0.75, ge=0.0, le=1.0)
     search_target_prior_sets: float = Field(default=3.0, ge=0.0, le=50.0)
     search_target_exploration_share: float = Field(default=0.2, ge=0.0, le=0.5)
-    # Added once to the search score by DJ preference (judged rubric uses 0-4 units).
+    # Added once to the local search score by DJ preference.
     search_target_dj_adjustments: dict[str, float] = Field(
         default_factory=lambda: {"less": -0.5, "more": 0.5, "favourite": 1.0}
     )

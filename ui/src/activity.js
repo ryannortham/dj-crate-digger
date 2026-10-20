@@ -2,7 +2,6 @@ import { safeUrl, dateLabel } from "./core.js";
 
 const names = {
   sync: "Dig",
-  "crates-create": "Make crate",
   "collection-sync": "Update collection",
   "tracklists-fetch": "Find tracklists",
   "tracklists-add": "Add tracklist",
@@ -41,21 +40,21 @@ export function runOutcome(run) {
   const label = run.params?.prepare_only ? "Suggestions" : runLabel(run.kind);
   if (run.status === "running") return `${label} is running…`;
   if (run.status === "done")
-    return `${label} complete.${(run.result?.ranking_skipped || run.result?.crate_skipped) ? ` ${run.result.ranking_skipped || run.result.crate_skipped}` : ""}`;
+    return `${label} complete.${run.result?.ranking_skipped ? ` ${run.result.ranking_skipped}` : ""}`;
   if (run.status === "blocked")
     return `${label} needs attention. A source may need a browser challenge completed with the CLI’s --headed option. Check Connections in Settings.`;
   const reason = readableMessage(run.error).trim();
   return `${label} failed.${reason ? ` ${reason}` : ""} Check Connections in Settings and try again.`;
 }
-export function runSummary(run) {
+export function runSummary(run, { details = true } = {}) {
   const result = run.result || {};
   const parts = [];
-  const crate = result.crate || (run.kind === "crates-create" && result);
-  if (crate?.id) parts.push(`${crate.track_count ?? crate.items?.length ?? 0} tracks saved in ${crate.name || "your crate"}.`);
   if (result.queue) parts.push(`${result.queue.total ?? result.queue.items?.length ?? 0} current recommendations updated.`);
+  const withheld = result.queue?.assessment?.withheld;
+  if (details && withheld) parts.push(`${withheld} ${withheld === 1 ? "track is" : "tracks are"} hidden pending complete taste assessments.`);
   const enrichment = result.enrichment;
-  if (enrichment?.failed) parts.push(`${enrichment.failed} artwork ${enrichment.failed === 1 ? "lookup" : "lookups"} failed. Open Dig activity for next steps.`);
-  if (enrichment?.deferred) parts.push(`${enrichment.deferred} artwork ${enrichment.deferred === 1 ? "lookup" : "lookups"} deferred until a later run.`);
+  if (details && enrichment?.failed) parts.push(`${enrichment.failed} artwork ${enrichment.failed === 1 ? "lookup" : "lookups"} failed.`);
+  if (details && enrichment?.deferred) parts.push(`${enrichment.deferred} artwork ${enrichment.deferred === 1 ? "lookup" : "lookups"} deferred until a later run.`);
   return parts.join(" ");
 }
 
@@ -129,11 +128,10 @@ export function createActivity({
     const terminal = run.status !== "running";
     statusPanel(runOutcome(run), { terminal });
     if (terminal) {
-      const summary = runSummary(run);
+      const summary = runSummary(run, { details: false });
       if (summary) progressRoot.append(el("p", summary, "run-summary"));
       // Success gets out of the way. Problems remain until acknowledged.
-      if (run.status === "done" && !run.result?.crate_skipped && !run.result?.ranking_skipped &&
-          !run.result?.enrichment?.failed && !run.result?.enrichment?.deferred) {
+      if (run.status === "done" && !run.result?.crate_skipped && !run.result?.ranking_skipped) {
         const expire = () => {
           if (progressRoot.contains?.(globalThis.document?.activeElement) ||
               progressRoot.matches?.(":hover")) {
@@ -270,6 +268,8 @@ export function createActivity({
           el("p", runOutcome(run), "activity-outcome"),
           el("time", dateLabel(run.started_at)),
         );
+        const summary = runSummary(run);
+        if (summary) row.append(el("p", summary, "muted"));
         const saved = el("div", null, "saved-progress");
         saved.hidden = true;
         let loaded = false;

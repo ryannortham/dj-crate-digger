@@ -7,7 +7,6 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from crate_digger.db.crates import CrateRepository
 from crate_digger.db.feeds import FeedRepository
 from crate_digger.db.judgements import JudgementRepository
 from crate_digger.db.links import LinkRepository
@@ -34,7 +33,6 @@ class Database:
         self.signals = SignalRepository()
         self.tracklists = TracklistRepository(self.people, self.tracks, self.signals)
         self.reviews = ReviewRepository()
-        self.crates = CrateRepository()
         self.traits = TraitRepository()
         self.judgements = JudgementRepository()
         self.settings = SettingsRepository()

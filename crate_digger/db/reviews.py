@@ -28,7 +28,6 @@ class ReviewRepository:
         track_id: int,
         verdict: str,
         queue_slot: str | None = None,
-        crate_id: int | None = None,
     ) -> None:
         if verdict not in VERDICTS:
             raise ValueError(f"verdict must be one of {VERDICTS}")
@@ -39,9 +38,9 @@ class ReviewRepository:
             queue_slot = previous["queue_slot"]
         stamp = now()
         conn.execute(
-            "INSERT INTO review_history (track_id, verdict, reviewed_at, queue_slot, crate_id) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (track_id, verdict, stamp, queue_slot, crate_id),
+            "INSERT INTO review_history (track_id, verdict, reviewed_at, queue_slot) "
+            "VALUES (?, ?, ?, ?)",
+            (track_id, verdict, stamp, queue_slot),
         )
         conn.execute(
             """
@@ -59,7 +58,6 @@ class ReviewRepository:
         conn: sqlite3.Connection,
         track_id: int,
         queue_slot: str | None = None,
-        crate_id: int | None = None,
     ) -> bool:
         previous = conn.execute(
             "SELECT queue_slot FROM reviews WHERE track_id = ?", (track_id,)
@@ -67,9 +65,9 @@ class ReviewRepository:
         if previous is not None:
             queue_slot = previous["queue_slot"]
         conn.execute(
-            "INSERT INTO review_history (track_id, verdict, reviewed_at, queue_slot, crate_id) "
-            "VALUES (?, 'clear', ?, ?, ?)",
-            (track_id, now(), queue_slot, crate_id),
+            "INSERT INTO review_history (track_id, verdict, reviewed_at, queue_slot) "
+            "VALUES (?, 'clear', ?, ?)",
+            (track_id, now(), queue_slot),
         )
         return conn.execute("DELETE FROM reviews WHERE track_id = ?", (track_id,)).rowcount > 0
 

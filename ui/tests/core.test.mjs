@@ -87,7 +87,6 @@ test("checked-in assets match sources", async () => {
     "index.html",
     "app.js",
     "core.js",
-    "crates.js",
     "style.css",
     "people.js",
     "tuning.js",
@@ -113,26 +112,54 @@ test("successful ask informational notes do not show a failure", () => {
     "",
   );
 });
-test("unavailable recommendations surface even with no notes", () => {
-  assert.match(
-    queueNotice([], false, { errors: 1, unavailable: true }),
-    /could not be refreshed/,
-  );
+test("background warnings do not interrupt the queue", () => {
+  for (const assessment of [undefined, { ready: 1504, withheld: 1, judge_enabled: true }, { ready: 10, withheld: 20, judge_enabled: false }]) {
+    assert.equal(queueNotice(["assessment failed", "artwork deferred"], false,
+      { errors: 1, unavailable: true }, assessment), "");
+  }
 });
 
 test("missing assessments explain why recommendations are withheld", () => {
   const blocked = queueNotice([], false, null, {
     ready: 0, withheld: 120, judge_enabled: true,
   });
-  assert.match(blocked, /Recommendations are not ready/);
-  assert.match(blocked, /120 tracks are waiting/);
+  assert.match(blocked, /No assessed recommendations are available yet/);
+  assert.match(blocked, /120 tracks are hidden/);
   assert.match(blocked, /hidden/);
   const partial = queueNotice([], false, null, {
     ready: 100, withheld: 1, judge_enabled: true,
   });
-  assert.match(partial, /Showing assessed recommendations only/);
-  assert.match(partial, /1 track is waiting/);
+  assert.equal(partial, "");
   assert.match(queueNotice([], false, null, {
     ready: 0, withheld: 1, judge_enabled: false,
-  }), /Enable and configure/);
+  }), /Taste assessments are switched off/);
+});
+
+test("notice dismissal survives refresh and navigation but allows a changed notice", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const source = await readFile(new URL("../src/app.js", import.meta.url), "utf8");
+  const setup = source.slice(source.indexOf('let dismissedNotice ='), source.indexOf('function presentationSessionId'));
+  const storage = new Map();
+  const nodes = {
+    "#notice": { hidden: false },
+    "#notice-message": { textContent: "One missing assessment" },
+    "#dismiss-notice": {},
+    "#refresh": { focus() {} },
+  };
+  const context = {
+    $: key => nodes[key],
+    sessionStorage: {
+      getItem: key => storage.get(key),
+      setItem: (key, value) => storage.set(key, value),
+    },
+  };
+  runInNewContext(setup, context);
+  nodes["#dismiss-notice"].onclick();
+  assert.equal(nodes["#notice"].hidden, true);
+  const render = source.match(/\$\("#notice"\)\.hidden = !message \|\| message === dismissedNotice;/)[0];
+  const reload = { ...context, message: "One missing assessment" };
+  runInNewContext(setup + render, reload);
+  assert.equal(nodes["#notice"].hidden, true);
+  runInNewContext(render, { ...reload, dismissedNotice: "One missing assessment", message: "Two missing assessments" });
+  assert.equal(nodes["#notice"].hidden, false);
 });

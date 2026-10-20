@@ -71,9 +71,12 @@ def svc(tmp_path, monkeypatch):
     return service
 
 
-def test_budget_defers_without_recording_misses_or_capping_crate(svc):
+def test_budget_defers_without_recording_misses_or_capping_queue(svc):
     svc.config.enrichment.lookup_budget = 1
-    result = svc.crates_create(selector="DJ", limit=2)
+    result = {
+        "enrichment": artwork.optional(svc, [i["track_id"] for i in svc.queue_list()["items"]])
+    }
+    result["items"] = svc.queue_list()["items"]
     assert len(result["items"]) == 2
     assert Store.calls == ["One"]
     assert result["enrichment"]["used"] == 1
@@ -86,17 +89,16 @@ def test_budget_defers_without_recording_misses_or_capping_crate(svc):
 
 def test_all_reads_return_art_and_people_without_provider_calls(svc, monkeypatch):
     tid = track_id(svc.db, "Artist - One")
-    result = svc.crates_create(selector="DJ")
+    svc.links_match()
     assert set(Store.calls) == {"One", "Two", "DJ", "Artist"}
     before = list(Store.calls)
     monkeypatch.setattr(Store, "search_artwork", lambda *a: pytest.fail("Read called provider"))
     monkeypatch.setattr(Store, "person_artwork", lambda *a: pytest.fail("Read called provider"))
     queue = svc.queue_list()["items"][0]
     detail = svc.tracks_show(tid)
-    crate = svc.crates_show(result["id"])["items"][0]
-    svc.tracks_review(tid, "up", result["id"])
+    svc.tracks_review(tid, "up")
     reviewed = svc.tracks_reviewed()["items"][0]
-    for item in (queue, detail, crate, reviewed):
+    for item in (queue, detail, reviewed):
         facts = item["facts"]
         assert facts["links"][0]["artwork_url"] == COVER
         assert facts["links"][0]["embed_url"] == "https://embed.tidal.com/tracks/7"
@@ -139,11 +141,13 @@ def test_photo_misses_errors_and_cooldowns(svc):
     assert svc.people_show(dj, "dj")["artwork"][0]["url"] == PHOTO
 
 
-def test_optional_failure_keeps_saved_crate_but_explicit_match_fails(svc):
+def test_optional_failure_keeps_queue_but_explicit_match_fails(svc, monkeypatch):
     Store.broken.update(["One", "Two", "Artist", "DJ"])
-    result = Runner(svc).run("crates-create", {"selector": "DJ"})
+    monkeypatch.setattr(svc, "collection_sync", lambda **kw: {})
+    monkeypatch.setattr(svc, "tracklists_fetch", lambda **kw: {"status": "done"})
+    result = Runner(svc).run("sync", {})
     assert result["status"] == "done" and result["result"]["enrichment"]["failed"] == 4
-    assert len(result["result"]["items"]) == 2
+    assert len(result["result"]["queue"]["items"]) == 2
     result = Runner(svc).run("links-match", {"force": True})
     assert result["status"] == "failed"
     assert result["result"]["enrichment"]["failed"] == 4
@@ -194,7 +198,7 @@ def test_zero_budget_reports_deferred_with_progress_and_no_calls(svc):
 
 def test_track_backlog_leaves_budget_for_people(svc):
     svc.config.enrichment.lookup_budget = 3
-    result = svc.crates_create(selector="DJ")
+    result = svc.links_match()
     assert result["enrichment"]["used"] == 3
     assert result["enrichment"]["providers"]["art"]["people"]["matched"] == 1
 
@@ -237,13 +241,6 @@ def test_missing_cover_retries_after_cooldown(svc):
         links.match(svc.db, provider, [tid], budget=LookupBudget(2), artwork=True)["matched"] == 1
     )
     assert svc.tracks_show(tid)["facts"]["links"][0]["artwork_url"] == COVER
-
-
-def test_current_crate_backfill_includes_unmatched_tracks(svc):
-    svc.config.enrichment.lookup_budget = 0
-    result = svc.crates_create(selector="DJ")
-    with svc.db.connect() as conn:
-        assert set(artwork.backfill_ids(svc, [], conn)) == {i["track_id"] for i in result["items"]}
 
 
 def test_old_person_photo_refreshes_and_errors_keep_photo(svc):

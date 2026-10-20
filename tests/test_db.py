@@ -190,3 +190,71 @@ def test_event_comes_from_set_title() -> None:
     title = "Disco Lines @ Desert Sky, Coachella Festival Weekend 1, United States 2026-04-09"
     assert event_from_title(title) == "Desert Sky, Coachella Festival Weekend 1, United States"
     assert event_from_title("Radio Show 123") is None
+
+
+def test_retire_saved_history_preserves_reviews_taste_and_delivery(tmp_path):
+    import json
+
+    db = Database(tmp_path / "saved-history.db")
+    with db.connect() as conn:
+        for number, script in enumerate(MIGRATIONS[:18], 1):
+            conn.executescript(f"{script}\nPRAGMA user_version = {number};")
+        conn.executescript("""
+            INSERT INTO tracks (id, artist, title, canonical_key, created_at, updated_at)
+                VALUES (1, 'Artist', 'Title', 'artist:title', 'then', 'then');
+            INSERT INTO crates VALUES (1, 'Old selection', 'regular', '{}', 'then');
+            INSERT INTO crate_tracks VALUES (1, 1, 1, '{"track_id":1}', 'top');
+            INSERT INTO reviews VALUES (1, 'up', 'top', 'then');
+            INSERT INTO review_history VALUES (1, 1, 'up', 'then', 'top', 1);
+            INSERT INTO taste_reviews VALUES (1, 'up', 'then');
+            INSERT INTO settings VALUES ('notes', '"Keep this taste"', 'then');
+            INSERT INTO runs (id, kind, status, params, result, started_at)
+                VALUES (1, 'crates-create', 'done', '{"name":"Old selection"}',
+                        '{"id":1,"items":[{"track_id":1}]}', 'then'),
+                       (2, 'sync', 'done', '{}',
+                        '{"crate":{"id":1},"collection":{"tracks":1}}', 'then');
+            INSERT INTO recommendation_presentations
+                VALUES ('receipt', 'web', 'regular', 1, 1, 'then');
+            INSERT INTO recommendation_exposures
+                VALUES ('receipt', 1, 'delivered', 'then', 'top', '{}');
+        """)
+        kept = {
+            table: [tuple(r) for r in conn.execute(f"SELECT * FROM {table}")]
+            for table in (
+                "tracks",
+                "reviews",
+                "taste_reviews",
+                "settings",
+                "recommendation_exposures",
+            )
+        }
+    db.migrate()
+    db.migrate()
+    with db.connect() as conn:
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert not {"crates", "crate_tracks"} & names
+        for table, rows in kept.items():
+            assert [tuple(r) for r in conn.execute(f"SELECT * FROM {table}")] == rows
+        assert tuple(conn.execute("SELECT * FROM review_history").fetchone()) == (
+            1,
+            1,
+            "up",
+            "then",
+            "top",
+        )
+        assert tuple(conn.execute("SELECT * FROM recommendation_presentations").fetchone()) == (
+            "receipt",
+            "web",
+            "regular",
+            1,
+            "then",
+        )
+        assert tuple(conn.execute("SELECT params, result FROM runs WHERE id=1").fetchone()) == (
+            "{}",
+            "{}",
+        )
+        assert json.loads(conn.execute("SELECT result FROM runs WHERE id=2").fetchone()[0]) == {
+            "collection": {"tracks": 1}
+        }

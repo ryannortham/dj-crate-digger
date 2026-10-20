@@ -74,12 +74,12 @@ def legacy_details(
             # A pruned event tail cannot establish the complete set list.
             sets = list(found.values()) if len(found) == count else None
             ids = None
-            crate = saved.get("crate")
+            queue = saved.get("queue")
             if sets is not None and run["status"] == "done":
                 if not sets:
                     ids = []
-                elif isinstance(crate, dict) and isinstance(crate.get("items"), list):
-                    ids = _recommendation_ids(conn, sets, crate["items"], identity)
+                elif isinstance(queue, dict) and isinstance(queue.get("items"), list):
+                    ids = _recommendation_ids(conn, sets, queue["items"], identity)
             result[(check["person_id"], source)] = {
                 "sets": sets,
                 "recommendations": ids,

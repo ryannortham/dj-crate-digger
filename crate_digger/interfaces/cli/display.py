@@ -89,8 +89,6 @@ def sync(data: dict) -> str:
             data["tracklists"]
         )
     text = collection_sync(data["collection"]) + "\n\n" + tracklists_fetch(data["tracklists"])
-    if crate := data.get("crate"):
-        text += f"\n\nSaved crate #{crate['id']}: {crate['name']}\n{crate['url']}"
     if queue := data.get("queue"):
         text += f"\n\n{queue['total']} current recommendations updated."
     if skipped := data.get("ranking_skipped") or data.get("crate_skipped"):
@@ -129,14 +127,6 @@ def _fetch_plan(data: dict) -> str:
     ]
     if not data["plan"] and not feeds:
         return f"{data['label']}: no people to search and no followed feeds."
-    selection = data.get("selection", {})
-    if "population" in selection:
-        lines.append(
-            f"Selection: {selection['method']}; current cache "
-            f"{selection['cache_coverage']}/{selection['population']}."
-        )
-        if selection.get("fallback_reason"):
-            lines.append(selection["fallback_reason"])
     if data["blocked_until"]:
         lines.append(f"Backing off until {data['blocked_until']}: a fetch now ends blocked.")
     lines.append(
@@ -501,33 +491,6 @@ def diagnostics_show(report: dict) -> str:
     return "\n".join(lines)
 
 
-def crates_list(data: dict) -> str:
-    rows = [
-        [c["id"], c["name"], c["kind"], c["created_at"], c["track_count"], c["url"]]
-        for c in data["items"]
-    ]
-    return table(["id", "name", "kind", "created", "tracks", "link"], rows) + (
-        f"\n{data['total']} crates; offset {data['offset']}."
-    )
-
-
-def crates_show(data: dict) -> str:
-    rows = [
-        [
-            item["rank"],
-            item["track_id"],
-            f"{item['artist']} - {item['title']}",
-            item.get("verdict") or "unreviewed",
-        ]
-        for item in data["items"]
-    ]
-    return (
-        f"Crate #{data['id']}: {data['name']}\n{data['url']}\n"
-        + table(["#", "track id", "track", "verdict now"], rows)
-        + enrichment_summary(data)
-    )
-
-
 def tracks_history(data: dict) -> str:
     rows = [
         [
@@ -536,11 +499,10 @@ def tracks_history(data: dict) -> str:
             f"{r['artist']} - {r['title']}",
             r["verdict"],
             r.get("current_verdict") or "unreviewed",
-            r.get("crate_id"),
         ]
         for r in data["items"]
     ]
-    return table(["when", "track id", "track", "then", "now", "crate"], rows) + (
+    return table(["when", "track id", "track", "then", "now"], rows) + (
         f"\n{data['total']} review events; offset {data['offset']}."
     )
 
@@ -581,7 +543,6 @@ RESULTS: dict[str, Callable[[Any], str]] = {
     "collection-sync": collection_sync,
     "tracklists-fetch": tracklists_fetch,
     "tracklists-add": tracklists_add,
-    "crates-create": crates_show,
     "model-train": model_train,
     "model-eval": model_eval,
     "links-match": links_match,

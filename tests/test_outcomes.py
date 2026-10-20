@@ -128,14 +128,18 @@ def test_duplicate_copies_and_logical_aliases_count_once(app, monkeypatch):
         assert conn.execute("SELECT COUNT(*) FROM collection_outcomes").fetchone()[0] == 2
 
 
-def test_display_requires_delivery_and_retries_do_not_double_count(app):
+@pytest.mark.parametrize("legacy_column", [False, True])
+def test_display_requires_delivery_and_retries_do_not_double_count(app, legacy_column):
+    if legacy_column:
+        with app.db.connect() as conn:
+            conn.execute("ALTER TABLE recommendation_presentations ADD COLUMN crate_id INTEGER")
     cache_assessments(app)
     t = track_id(app.db, "Artist - New Find")
     result = {"items": [{"track_id": t, "exploration": True}]}
     with TestClient(create_app(app, token="fixture")) as client:
         headers = {"Authorization": "Bearer fixture"}
         assert client.get("/api/outcomes/history").status_code == 401
-        # Background reads and crate saves do not prove delivery or display.
+        # Background reads do not prove delivery or display.
         client.get("/api/queue", headers=headers)
         with app.db.connect() as conn:
             assert conn.execute("SELECT COUNT(*) FROM recommendation_exposures").fetchone()[0] == 0
@@ -211,14 +215,11 @@ def test_evaluation_reports_unknowns_separate_stages_and_mature_observations(app
     delivery = app.delivered(queue, "web", session="one")
     app.delivered(queue, "web", session="two")
     app.outcomes_display(delivery["presentation_id"], [t])
-    with app.db.connect() as conn:
-        app.db.crates.save(conn, "Requested", "requested", {}, queue["items"])
     report = evaluate(Ranker(app.db))["outcomes"]
     assert report["cohorts"]["stage:delivered"]["logical_tracks"] == 1
     assert report["cohorts"]["stage:displayed"]["unknown"] == 1
-    assert report["cohorts"]["stage:generated"]["logical_tracks"] == 1
+    assert "stage:generated" not in report["cohorts"]
     assert report["cohorts"]["slot:exploration:delivered"]["reviewed"] == 0
-    assert report["cohorts"]["kind:requested:generated"]["adoption_rate_90_days"] is None
     add_to_collection(app, "2026-10-03")
     monkeypatch.setattr(outcomes, "now", lambda: "2026-10-04T12:00:00+00:00")
     app.collection_sync()
@@ -257,6 +258,7 @@ def test_migration_preserves_existing_tables_and_does_not_invent_history(tmp_pat
             (json.dumps("Keep this"),),
         )
         tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        tables = [t for t in tables if t not in {"crates", "crate_tracks"}]
         before = {t: list(conn.execute(f'SELECT * FROM "{t}"')) for t in tables}
     db = Database(path)
     db.migrate()

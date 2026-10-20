@@ -31,7 +31,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     page.reload()
     expect(page.locator("#detail h2")).to_have_text("Discovery")
     row = page.locator(".row-cover")
-    expected_width = 40 if width == 390 else 32
+    expected_width = 48
     assert row.bounding_box()["width"] == expected_width
     expect(row.locator("img")).to_be_visible()
     page.route("https://resources.tidal.com/**", lambda r: r.abort())
@@ -86,7 +86,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
 
 
 @pytest.mark.parametrize("width", [390, 900, 1136, 1440])
-def test_listening_workspace_keeps_reviews_visible_and_crates_reachable(browser_page, width):  # noqa: F811
+def test_listening_workspace_keeps_reviews_visible_and_activity_reachable(browser_page, width):  # noqa: F811
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
@@ -99,14 +99,9 @@ def test_listening_workspace_keeps_reviews_visible_and_crates_reachable(browser_
     expect(actions).to_be_visible()
     assert actions.bounding_box()["y"] + actions.bounding_box()["height"] <= 900
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert page.locator(".track-row").bounding_box()["height"] <= 60
+    assert page.locator(".track-row").bounding_box()["height"] <= 72
     if width > 850:
-        page.get_by_role("button", name="Saved history", exact=True).click()
-        page.get_by_role("button", name="Sunset selection", exact=True).click()
-        expect(page.locator("#heading")).to_have_text("Sunset selection")
-        expect(page.locator(".sidebar [data-view=crates]")).to_have_attribute(
-            "aria-current", "page"
-        )
+        expect(page.locator(".sidebar [data-view=crates]")).to_have_count(0)
         page.get_by_role("button", name="Dig activity", exact=True).click()
         expect(page.get_by_role("dialog", name="Dig activity", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -118,7 +113,7 @@ def test_sidebar_stays_stable_and_activity_preserves_selection(browser_page, wid
     page.set_viewport_size({"width": width, "height": 900})
     calls = open_app(page)
     expect(page.locator(".sidebar nav button")).to_have_text(
-        ["New dig", "Recommendations", "Saved history", "People"]
+        ["New dig", "Recommendations", "People"]
     )
     sidebar = page.locator(".sidebar").bounding_box()
     page.locator(".track-select").evaluate("node => window.savedRow = node")
@@ -290,8 +285,8 @@ def test_collapsed_library_navigation_and_player_reopen(browser_page):  # noqa: 
     page = browser_page
     open_app(page)
     page.locator("#toggle-nav").click()
-    page.get_by_role("button", name="Saved history", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Saved history")
+    page.get_by_role("button", name="New dig", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("New dig")
     page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(page.locator("#heading")).to_have_text("Recommendations")
     page.locator("#toggle-detail").click()

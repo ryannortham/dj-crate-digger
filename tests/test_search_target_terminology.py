@@ -64,7 +64,6 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
         db.judgements.put(
             conn, "cached-input", track_id=tid, model="test", question="fit", value=0.8
         )
-        db.crates.save(conn, "History", "regular", {}, [{"track_id": tid, "exploration": True}])
         conn.execute("INSERT INTO person_prefs VALUES (?, 'dj', 'more', 'then')", (person,))
         conn.execute("INSERT INTO taste_reviews SELECT track_id, verdict, reviewed_at FROM reviews")
         conn.execute(
@@ -77,6 +76,9 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
     assert db.migrate() == len(MIGRATIONS)
 
     expected = dict(before)
+    expected.pop("crates")
+    expected.pop("crate_tracks")
+    expected["review_history"] = [row[:-1] for row in expected["review_history"]]
     expected["person_prefs"] = [
         (*row, "all_credits" if row[1] == "producer" else row[1])
         for row in expected["person_prefs"]

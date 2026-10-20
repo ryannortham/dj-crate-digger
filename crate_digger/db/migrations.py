@@ -470,4 +470,19 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX person_searches_latest ON person_searches(person_id, source, checked_at DESC);
     """,
+    # 19: retire saved selections; keep reviews and factual delivery receipts.
+    """
+    ALTER TABLE review_history DROP COLUMN crate_id;
+    ALTER TABLE recommendation_presentations DROP COLUMN crate_id;
+    DROP TABLE crate_tracks;
+    DROP TABLE crates;
+    UPDATE runs SET result = json_remove(result, '$.crate', '$.crate_skipped');
+    UPDATE runs SET params = '{}', result = '{}' WHERE kind = 'crates-create';
+    """,
+    # 20: retire model-based selector ranking; song judgements and factual history remain.
+    """
+    DELETE FROM judgements WHERE question GLOB 'search_target_*';
+    DELETE FROM settings WHERE key = 'search_target_notes';
+    DELETE FROM run_events WHERE event = 'search_targets_judging';
+    """,
 ]
