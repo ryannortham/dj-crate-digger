@@ -11,6 +11,7 @@ from crate_digger.app.progress import Progress
 from crate_digger.db import Database
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.models.tracklist import TrackRef
+from crate_digger.providers.lookups import lookups
 from crate_digger.providers.matching import best_match, version_credits_match
 from crate_digger.providers.provider import (
     ArtworkProvider,
@@ -45,7 +46,47 @@ def match(
         matched=0, missed=0, failed=0, replaced=0, invalidated=0, unavailable=0, deferred=0
     )
     outcomes = []
-    for index, row in enumerate(due, start=1):
+
+    def lookup(row):
+        found, score, evidence = None, None, None
+        if isinstance(provider, ReferenceResolver) and not references[row["id"]]:
+            return found, score, evidence
+
+        track = TrackRef(row["artist"], row["title"])
+        if isinstance(provider, ReferenceResolver):
+            found = provider.resolve(track, references[row["id"]])
+            if found and not version_credits_match(track.title, found.title):
+                found = None
+            method = "reference"
+        else:
+            candidates = (
+                provider.search_artwork(track, budget)
+                if budget is not None and isinstance(provider, ArtworkProvider)
+                else provider.search(track)
+            )
+            result = best_match(candidates, row["artist"], row["title"], duos)
+            score = result[1] if result else None
+            found = result[0] if result and score >= provider.config.match_threshold else None
+            method = "search"
+        if found:
+            parsed = urlsplit(found.url)
+            if (
+                not found.external_id
+                or parsed.scheme != "https"
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+            ):
+                raise ValueError("Provider returned an invalid link")
+            evidence = {
+                "artwork_checked": isinstance(provider, ArtworkProvider),
+                "method": method,
+                "candidate": asdict(found),
+                "target": {"artist": row["artist"], "title": row["title"]},
+            }
+        return found, score, evidence
+
+    for index, (row, result) in enumerate(lookups(provider, due, lookup), start=1):
         old = current(row["id"])
         found, score, evidence = None, None, None
         if isinstance(provider, ReferenceResolver) and not references[row["id"]]:
@@ -62,38 +103,7 @@ def match(
             )
             continue
         try:
-            track = TrackRef(row["artist"], row["title"])
-            if isinstance(provider, ReferenceResolver):
-                found = provider.resolve(track, references[row["id"]])
-                if found and not version_credits_match(track.title, found.title):
-                    found = None
-                method = "reference"
-            else:
-                candidates = (
-                    provider.search_artwork(track, budget)
-                    if budget is not None and isinstance(provider, ArtworkProvider)
-                    else provider.search(track)
-                )
-                result = best_match(candidates, row["artist"], row["title"], duos)
-                score = result[1] if result else None
-                found = result[0] if result and score >= provider.config.match_threshold else None
-                method = "search"
-            if found:
-                parsed = urlsplit(found.url)
-                if (
-                    not found.external_id
-                    or parsed.scheme != "https"
-                    or not parsed.hostname
-                    or parsed.username
-                    or parsed.password
-                ):
-                    raise ValueError("Provider returned an invalid link")
-                evidence = {
-                    "artwork_checked": isinstance(provider, ArtworkProvider),
-                    "method": method,
-                    "candidate": asdict(found),
-                    "target": {"artist": row["artist"], "title": row["title"]},
-                }
+            found, score, evidence = result.result()
             outcome = "matched" if found else "missed"
             with db.connect() as conn:
                 for member in set(

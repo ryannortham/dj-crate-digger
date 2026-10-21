@@ -6,6 +6,7 @@ import json
 import warnings
 from collections.abc import Callable
 from pathlib import Path
+from threading import Lock, local
 from typing import Any
 
 from crate_digger.models.tracklist import TrackRef
@@ -86,10 +87,12 @@ class Tidal(Provider, ArtworkProvider, PlaybackSource, PersonSearch):
     config_model = TidalConfig
     moved_keys = {"tidal": "providers.tidal"}
     config: TidalConfig
+    lookup_workers = 4
 
     def __init__(self, config: TidalConfig):
         super().__init__(config)
-        self._session: Any = None
+        self._sessions = local()
+        self._session_lock = Lock()
 
     def health(self) -> list[str]:
         try:
@@ -123,18 +126,20 @@ class Tidal(Provider, ArtworkProvider, PlaybackSource, PersonSearch):
         return {"logged_in": bool(session.check_login())}
 
     def session(self) -> Any:
-        if self._session is None:
+        if getattr(self._sessions, "session", None) is None:
             import tidalapi
 
-            session = tidalapi.Session()
-            if not self.config.session_path.exists() or not session.load_session_from_file(
-                self.config.session_path
-            ):
-                raise RuntimeError(
-                    "Tidal session missing or expired; run crate-digger integrations login tidal"
-                )
-            self._session = session
-        return self._session
+            # Each worker owns its HTTP session. Serialise sign-in/refresh during setup.
+            with self._session_lock:
+                session = tidalapi.Session()
+                if not self.config.session_path.exists() or not session.load_session_from_file(
+                    self.config.session_path
+                ):
+                    raise RuntimeError(
+                        "Tidal session missing or expired; run crate-digger integrations login tidal"
+                    )
+                self._sessions.session = session
+        return self._sessions.session
 
     def search(self, track: TrackRef) -> list[Candidate]:
         return self._search(track)

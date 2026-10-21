@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from time import monotonic
 
 from crate_digger.providers import links
+from crate_digger.providers.lookups import lookups
 from crate_digger.providers.provider import ArtworkProvider, LookupBudget, LookupDeferred
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.text.normalise import clean_token
@@ -46,21 +47,27 @@ def people(
                 continue
             for name in evidence.get("candidate", {}).get("artists", []):
                 references.setdefault(clean_token(name), []).append(row["external_id"])
+    due = []
     for pid in dict.fromkeys(person_ids):
         if pid not in names:
             continue
-        old = stored.get(pid)
-        if not person_due(old, provider.config, force=force, missing_only=missing_only):
+        if person_due(stored.get(pid), provider.config, force=force, missing_only=missing_only):
+            due.append(pid)
+        else:
             counts["skipped"] += 1
-            continue
+
+    def lookup(pid):
+        matched_tracks = list(dict.fromkeys(references.get(clean_token(names[pid]), [])))
+        return (
+            provider.person_artwork_from_tracks(names[pid], matched_tracks, budget)
+            if matched_tracks
+            else provider.person_artwork(names[pid], budget)
+        )
+
+    for pid, result in lookups(provider, due, lookup):
         image, error = None, None
         try:
-            matched_tracks = list(dict.fromkeys(references.get(clean_token(names[pid]), [])))
-            image = (
-                provider.person_artwork_from_tracks(names[pid], matched_tracks, budget)
-                if matched_tracks
-                else provider.person_artwork(names[pid], budget)
-            )
+            image = result.result()
             outcome = "matched" if image else "missed"
         except LookupDeferred:
             counts["deferred"] += 1

@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event, get_ident
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +15,7 @@ from crate_digger.providers.provider import (
     ArtworkProvider,
     Candidate,
     LookupBudget,
+    LookupDeferred,
     PersonArtwork,
     Provider,
     ProviderConfig,
@@ -85,6 +88,111 @@ def test_budget_defers_without_recording_misses_or_capping_queue(svc):
     with svc.db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM track_links").fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM person_artwork").fetchone()[0] == 0
+
+
+def test_parallel_covers_and_photos_keep_persistence_on_caller(svc, monkeypatch):
+    monkeypatch.setattr(Store, "lookup_workers", 4)
+    barrier = Barrier(2)
+    search, photo = Store.search_artwork, Store.person_artwork
+    caller = get_ident()
+    workers, progress_threads = set(), set()
+
+    def parallel_search(self, track, budget):
+        workers.add(get_ident())
+        barrier.wait(timeout=5)
+        return search(self, track, budget)
+
+    def parallel_photo(self, name, budget):
+        workers.add(get_ident())
+        barrier.wait(timeout=5)
+        return photo(self, name, budget)
+
+    monkeypatch.setattr(Store, "search_artwork", parallel_search)
+    monkeypatch.setattr(Store, "person_artwork", parallel_photo)
+    report = svc.links_match(progress=lambda *args: progress_threads.add(get_ident()))
+    assert report["providers"]["art"]["matched"] == 2
+    assert report["enrichment"]["completed"] == 2
+    assert report["enrichment"]["failed"] == 0
+    assert report["enrichment"]["used"] == 4
+    assert len(workers) >= 2 and caller not in workers
+    assert progress_threads == {caller}
+    assert all(item["links"][0]["artwork_url"] == COVER for item in svc.queue_list()["items"])
+
+
+def test_parallel_lookup_publishes_fast_cover_before_slow_cover(svc, monkeypatch):
+    monkeypatch.setattr(Store, "lookup_workers", 4)
+    slow_started, release = Event(), Event()
+    search = Store.search_artwork
+    [provider] = svc.providers()
+    ids = [track_id(svc.db, f"Artist - {title}") for title in ("One", "Two")]
+
+    def lookup(self, track, budget):
+        if track.title == "One":
+            slow_started.set()
+            assert release.wait(5)
+        else:
+            assert slow_started.wait(5)
+        return search(self, track, budget)
+
+    def progress(event, payload):
+        if payload["track"].endswith("Two"):
+            # The slow request is still waiting while the fast result is already saved.
+            assert not release.is_set()
+            assert svc.tracks_show(ids[1])["facts"]["links"][0]["artwork_url"] == COVER
+            release.set()
+
+    monkeypatch.setattr(Store, "search_artwork", lookup)
+    try:
+        result = links.match(svc.db, provider, ids, progress=progress, budget=LookupBudget(2))
+        assert result["matched"] == 2
+        assert result["outcomes"][0]["track_id"] == ids[1]
+    finally:
+        release.set()
+
+
+def test_parallel_requests_cannot_exceed_shared_budget():
+    budget = LookupBudget(17)
+    barrier = Barrier(8)
+
+    def spend(_):
+        barrier.wait(timeout=5)
+        accepted = 0
+        for _ in range(100):
+            try:
+                budget.take()
+                accepted += 1
+            except LookupDeferred:
+                pass
+        return accepted
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert sum(pool.map(spend, range(8))) == 17
+    assert budget.used == 17
+
+
+def test_tidal_workers_reuse_separate_sessions(tmp_path, monkeypatch):
+    import tidalapi
+
+    path = tmp_path / "session.json"
+    path.touch()
+    provider = Tidal(TidalConfig(session_path=path))
+    barrier = Barrier(4)
+
+    class Session:
+        def load_session_from_file(self, path):
+            return True
+
+    monkeypatch.setattr(tidalapi, "Session", Session)
+
+    def session(_):
+        first = provider.session()
+        barrier.wait(timeout=5)
+        assert provider.session() is first
+        return first
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        sessions = list(pool.map(session, range(4)))
+    assert len({id(session) for session in sessions}) == 4
 
 
 def test_all_reads_return_art_and_people_without_provider_calls(svc, monkeypatch):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from threading import Lock
 from typing import ClassVar
 
 from pydantic import Field
@@ -44,6 +45,8 @@ class Provider(Plugin):
 
     kind: ClassVar[Kind] = "provider"
     config: ProviderConfig
+    # Opt in only when catalogue sessions can safely be used by separate workers.
+    lookup_workers: ClassVar[int] = 1
 
     def search(self, track: TrackRef) -> list[Candidate]:
         raise NotImplementedError
@@ -65,11 +68,13 @@ class LookupDeferred(Exception):
 class LookupBudget:
     limit: int
     used: int = 0
+    _lock: Lock = field(default_factory=Lock, init=False, repr=False, compare=False)
 
     def take(self, count: int = 1) -> None:
-        if self.used + count > self.limit:
-            raise LookupDeferred
-        self.used += count
+        with self._lock:
+            if self.used + count > self.limit:
+                raise LookupDeferred
+            self.used += count
 
 
 @dataclass(frozen=True)
