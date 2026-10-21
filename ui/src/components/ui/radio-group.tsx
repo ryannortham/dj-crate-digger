@@ -32,6 +32,7 @@ function RadioGroupItem({
       {...props}
     >
       <RadioGroupPrimitive.Indicator
+        forceMount
         data-slot="radio-group-indicator"
         className="relative flex items-center justify-center"
       >

@@ -32,84 +32,15 @@ def match(
     progress: Progress | None = None,
     budget: LookupBudget | None = None,
     artwork: bool = False,
+    missing_only: bool = False,
 ) -> dict:
     """Link tracks to the provider, searching misses again only after its cooldown.
 
     A miss is stored as a link without an ID, so the cooldown survives.
     """
-    cooldown = timedelta(days=provider.config.search_cooldown_days)
-    with db.connect() as conn:
-        rows = [db.tracks.get(conn, track_id) for track_id in dict.fromkeys(track_ids)]
-        stored = db.links.for_provider(conn, provider.name)
-        attempts = {
-            r["track_id"]: dict(r)
-            for r in conn.execute("SELECT * FROM link_attempts WHERE provider=?", (provider.name,))
-        }
-        identity = TrackIdentity.load(conn)
-        references = (
-            {
-                r["id"]: db.links.references(conn, identity.members(r["id"]), provider.name)
-                for r in rows
-                if r
-            }
-            if isinstance(provider, ReferenceResolver)
-            else {}
-        )
-
-    def group_links(track_id):
-        return [stored[t] for t in identity.members(track_id) if t in stored]
-
-    def current(track_id):
-        known = group_links(track_id)
-        successful = [link for link in known if link.external_id]
-        return max(successful or known, key=lambda link: link.checked_at, default=None)
-
-    def is_due(row) -> bool:
-        if force:
-            return True
-        attempt = attempts.get(row["id"])
-        if attempt and attempt["outcome"] == "failed":
-            attempted = parse(attempt["attempted_at"])
-            if attempted and attempted + timedelta(
-                hours=provider.config.error_cooldown_hours
-            ) > datetime.now(UTC):
-                return False
-        if attempt and attempt["outcome"] == "unavailable" and not references.get(row["id"]):
-            attempted = parse(attempt["attempted_at"])
-            if attempted and attempted + cooldown > datetime.now(UTC):
-                return False
-        known = group_links(row["id"])
-        if len({(link.external_id, link.url) for link in known if link.external_id}) > 1:
-            return True
-        link = current(row["id"])
-        if link and link.external_id:
-            if (
-                artwork
-                and isinstance(provider, ArtworkProvider)
-                and (
-                    not (link.evidence or {}).get("artwork_checked")
-                    or (
-                        not (link.evidence or {}).get("candidate", {}).get("artwork_url")
-                        and (checked := parse(link.checked_at)) is not None
-                        and checked + cooldown < datetime.now(UTC)
-                    )
-                )
-            ):
-                return True
-            if link.evidence and link.evidence.get("method") == "search":
-                candidate = Candidate(**link.evidence["candidate"])
-                result = best_match([candidate], row["artist"], row["title"], duos)
-                return result is None or result[1] < provider.config.match_threshold
-            return False
-        checked = parse(link.checked_at) if link else None
-        return not checked or checked + cooldown < datetime.now(UTC)
-
-    due = []
-    seen = set()
-    for row in rows:
-        if row and identity.representative[row["id"]] not in seen and is_due(row):
-            due.append(row)
-            seen.add(identity.representative[row["id"]])
+    rows, due, current, references, identity, stored = _plan(
+        db, provider, track_ids, force, duos, artwork, missing_only
+    )
     counts = dict(
         matched=0, missed=0, failed=0, replaced=0, invalidated=0, unavailable=0, deferred=0
     )
@@ -223,3 +154,93 @@ def match(
         "outcomes": outcomes,
         "status": "partial" if counts["failed"] else "done",
     }
+
+
+def pending_artwork_ids(db, provider, track_ids, duos=()):
+    """Read the same eligibility plan as matching, without catalogue calls or writes."""
+    _, due, _, _, _, _ = _plan(db, provider, track_ids, False, duos, True, True)
+    return [row["id"] for row in due]
+
+
+def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
+    cooldown = (
+        timedelta(hours=provider.config.artwork_cooldown_hours)
+        if artwork and isinstance(provider, ArtworkProvider)
+        else timedelta(days=provider.config.search_cooldown_days)
+    )
+    with db.connect() as conn:
+        rows = [db.tracks.get(conn, track_id) for track_id in dict.fromkeys(track_ids)]
+        stored = db.links.for_provider(conn, provider.name)
+        attempts = {
+            r["track_id"]: dict(r)
+            for r in conn.execute("SELECT * FROM link_attempts WHERE provider=?", (provider.name,))
+        }
+        identity = TrackIdentity.load(conn)
+        references = (
+            {
+                r["id"]: db.links.references(conn, identity.members(r["id"]), provider.name)
+                for r in rows
+                if r
+            }
+            if isinstance(provider, ReferenceResolver)
+            else {}
+        )
+
+    def group_links(track_id):
+        return [stored[t] for t in identity.members(track_id) if t in stored]
+
+    def current(track_id):
+        known = group_links(track_id)
+        successful = [link for link in known if link.external_id]
+        return max(successful or known, key=lambda link: link.checked_at, default=None)
+
+    def is_due(row) -> bool:
+        link = current(row["id"])
+        if missing_only and link and (link.evidence or {}).get("candidate", {}).get("artwork_url"):
+            return False
+        if force:
+            return True
+        attempt = attempts.get(row["id"])
+        if attempt and attempt["outcome"] == "failed":
+            attempted = parse(attempt["attempted_at"])
+            if attempted and attempted + timedelta(
+                hours=provider.config.error_cooldown_hours
+            ) > datetime.now(UTC):
+                return False
+        if attempt and attempt["outcome"] == "unavailable" and not references.get(row["id"]):
+            attempted = parse(attempt["attempted_at"])
+            if attempted and attempted + cooldown > datetime.now(UTC):
+                return False
+        known = group_links(row["id"])
+        if len({(link.external_id, link.url) for link in known if link.external_id}) > 1:
+            return True
+        link = current(row["id"])
+        if link and link.external_id:
+            if (
+                artwork
+                and isinstance(provider, ArtworkProvider)
+                and (
+                    not (link.evidence or {}).get("artwork_checked")
+                    or (
+                        not (link.evidence or {}).get("candidate", {}).get("artwork_url")
+                        and (checked := parse(link.checked_at)) is not None
+                        and checked + cooldown < datetime.now(UTC)
+                    )
+                )
+            ):
+                return True
+            if link.evidence and link.evidence.get("method") == "search":
+                candidate = Candidate(**link.evidence["candidate"])
+                result = best_match([candidate], row["artist"], row["title"], duos)
+                return result is None or result[1] < provider.config.match_threshold
+            return False
+        checked = parse(link.checked_at) if link else None
+        return not checked or checked + cooldown < datetime.now(UTC)
+
+    due = []
+    seen = set()
+    for row in rows:
+        if row and identity.representative[row["id"]] not in seen and is_due(row):
+            due.append(row)
+            seen.add(identity.representative[row["id"]])
+    return rows, due, current, references, identity, stored

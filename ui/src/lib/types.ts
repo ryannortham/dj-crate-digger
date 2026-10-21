@@ -51,6 +51,8 @@ export interface Appearance {
 export interface Facts {
   last_seen?: string;
   latest_set?: string;
+  latest_sets?: string[];
+  sets?: number;
   djs?: string[];
   dj_people?: Person[];
   credits?: (Omit<Person, "role"> & { role: string })[];
@@ -160,7 +162,12 @@ export interface Run {
     queue?: Partial<Queue>;
     ranking_skipped?: string;
     crate_skipped?: string;
-    enrichment?: { failed?: number; deferred?: number };
+    enrichment?: {
+      failed?: number;
+      deferred?: number;
+      used?: number;
+      completed?: number;
+    };
   };
 }
 export interface Status {

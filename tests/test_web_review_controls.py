@@ -5,7 +5,6 @@ from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import Error, expect, sync_playwright
-from web_helpers import choose
 
 from crate_digger.interfaces.api.app import STATIC
 
@@ -76,10 +75,24 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
             request.fulfill(json={"items": reviewed, "total": len(reviewed)})
         elif path == "/api/status":
             request.fulfill(json={"next_steps": []})
+        elif path == "/api/artwork":
+            request.fulfill(json={"items": [], "people": []})
+        elif path == "/api/runs" and request.request.method == "POST":
+            request.fulfill(json={"id": 0, "kind": "artwork-enrich", "status": "done"})
         elif path in {"/api/settings", "/api/integrations", "/api/runs"}:
             request.fulfill(json={} if path == "/api/settings" else [])
         elif path == "/api/prefs":
             request.fulfill(json=[])
+        elif path == "/api/people/7":
+            request.fulfill(
+                json={
+                    "person_id": 7,
+                    "name": "Selector",
+                    "role": "dj",
+                    "reviews": {"items": [], "total": 0},
+                    "tracklists": {"items": [], "total": 0},
+                }
+            )
         elif path.startswith("/api/tracks/"):
             track_id = int(path.split("/")[3])
             if path.endswith("/review"):
@@ -99,6 +112,7 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
                                 {
                                     "kind": "set",
                                     "curators": ["Selector"],
+                                    "curator_people": [{"person_id": 7, "name": "Selector"}],
                                     "title": "Fixture set",
                                     "recorded_at": "2026-10-15",
                                 }
@@ -256,18 +270,19 @@ def test_phone_inspector_resize_releases_background_in_connections(review_browse
     assert errors == []
 
 
-def test_native_preference_dialog_remains_usable_inside_phone_inspector(review_browser):
+def test_phone_inspector_credit_opens_people_record_and_preserves_track(review_browser):
     page, _, _, _, errors = open_review_page(review_browser, phone=True, people=True)
     page.locator('[data-track-id="1"]').click()
-    page.get_by_role("button", name="Adjust Selector: DJ preference", exact=True).click()
-    dialog = page.get_by_role("dialog", name="Selector", exact=True)
-    expect(dialog).to_be_visible()
-    choose(dialog.get_by_role("combobox"), "more")
-    expect(dialog).to_have_count(0)
-    expect(page.locator("[data-sonner-toast]").last).to_contain_text("preference saved")
-    page.wait_for_function("document.querySelector('#inspector').contains(document.activeElement)")
-    page.keyboard.press("Escape")
-    expect(page.locator('[data-track-id="1"]')).to_be_focused()
+    page.get_by_role("link", name="Selector", exact=True).click()
+    expect(page).to_have_url("http://crate.test/?view=people&person=7")
+    expect(page.locator(".person-profile h2")).to_have_text("Selector")
+    expect(page.locator("#sheet-detail")).to_have_count(0)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.locator("#playing strong")).to_have_text("Track 1")
+    page.go_back()
+    page.locator('[data-track-id="1"]').click()
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
+    expect(page.get_by_role("link", name="Selector", exact=True)).to_be_visible()
     assert errors == []
 
 
@@ -288,6 +303,10 @@ def test_failed_reconnection_keeps_phone_inspector_usable(review_browser):
 def test_review_controls_leave_date_visible_and_use_same_order(review_browser, width):
     page, _, _, _, errors = open_review_page(review_browser)
     page.set_viewport_size({"width": width, "height": 1000})
+    # Let ResizeObserver apply the viewport change before measuring hover movement.
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
     row = page.locator(".track-row").first
     date = row.locator(".last-seen")
     expect(date).to_be_visible()
@@ -298,11 +317,12 @@ def test_review_controls_leave_date_visible_and_use_same_order(review_browser, w
     assert before["x"] + before["width"] <= buttons.bounding_box()["x"]
     assert date.evaluate("node => node.scrollWidth <= node.clientWidth")
     for group in [buttons, page.locator("#detail-actions .review-actions")]:
-        assert group.locator("button").evaluate_all("nodes => nodes.map(node => node.title)") == [
-            "Dislike",
-            "Skip",
-            "Like",
-        ]
+        for button, label in zip(
+            group.locator("button").all(), ["Dislike", "Skip", "Like"], strict=True
+        ):
+            button.hover()
+            expect(page.get_by_role("tooltip")).to_have_text(label)
+            button.press("Escape")
     assert errors == []
 
 

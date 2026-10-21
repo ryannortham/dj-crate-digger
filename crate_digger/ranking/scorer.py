@@ -427,6 +427,7 @@ class Ranker:
                 "credits",
                 "events",
                 "latest_set",
+                "latest_sets",
                 "co_played_owned",
                 "last_seen",
                 "links",

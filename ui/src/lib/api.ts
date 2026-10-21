@@ -7,6 +7,15 @@ export const queryClient = new QueryClient({
   },
 });
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
 export async function api<T>(
   path: string,
   options: RequestInit = {},
@@ -47,7 +56,7 @@ export async function api<T>(
       throw new Error(
         "Restart Crate Digger to finish this update, then refresh the page.",
       );
-    throw new Error(
+    throw new ApiError(
       response.status === 409
         ? "Another task is running. Wait for it to finish, then try again."
         : [422, 502].includes(response.status)
@@ -57,6 +66,7 @@ export async function api<T>(
                   .map((item: { msg: string }) => item.msg)
                   .join("; ")) || "Check the values and try again."
           : "The request could not be completed. Try again or check Settings → Activity.",
+      response.status,
     );
   }
   return body as T;

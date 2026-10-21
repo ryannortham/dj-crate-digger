@@ -54,6 +54,7 @@ GROUPS = {
     "people": "Known producers and selectors, with factual evidence.",
     "settings": "Taste settings stored in the database.",
     "links": "Links from queue tracks to track providers.",
+    "artwork": "Stored covers and portraits for selected tracks.",
     "integrations": "Collections, sources, the judge and providers: state, setup, login.",
     "model": "Learned weights: training and the evaluation gate.",
     "runs": "Recorded runs of long tasks.",
@@ -691,6 +692,37 @@ def settings_set(
     except json.JSONDecodeError:
         parsed = value
     show(attempt(lambda: services().settings_set(key, parsed)), as_json, display.settings_list)
+
+
+@groups["artwork"].command("show")
+def artwork_show(
+    track_id: Annotated[
+        list[int], typer.Option("--track-id", help="Track ID; repeat for several.")
+    ],
+    as_json: JsonOption = False,
+) -> None:
+    """Show cached covers and portraits for selected tracks.
+
+    **Reads** stored links and images only. **Writes** nothing.
+    **Prints** the stored artwork, or the full result with --json.
+    """
+    show(attempt(lambda: services().artwork_show(track_id)), as_json, display.artwork_show)
+
+
+@groups["artwork"].command("enrich")
+def artwork_enrich(
+    track_id: Annotated[
+        list[int], typer.Option("--track-id", help="Track ID; repeat for several.")
+    ],
+    as_json: JsonOption = False,
+) -> None:
+    """Fill missing covers and portraits for selected tracks within the enrichment budget.
+
+    **Reads** selected tracks, their people and enabled artwork providers; no judging.
+    **Writes** links, images, miss/error cooldowns and a run record.
+    **Prints** requests used, failures and deferred lookups.
+    """
+    start("artwork-enrich", {"track_ids": track_id}, as_json)
 
 
 @groups["links"].command("match")

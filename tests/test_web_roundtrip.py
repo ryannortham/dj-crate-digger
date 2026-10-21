@@ -31,13 +31,18 @@ def test_activity_opens_stored_progress_safely_without_starting_a_run(library_pa
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Activity", exact=True).click()
     expect(page.locator("#workspace")).to_contain_text("Source unavailable")
-    page.get_by_role("button", name="Details", exact=True).click()
+    page.get_by_role("article").filter(has_text="Find tracklists").get_by_role(
+        "button", name="Details", exact=True
+    ).click()
     expect(page.locator("#workspace")).to_contain_text("source page")
     assert page.evaluate("window.progressExecuted") is None
     assert page.locator("#workspace img[src=x]").count() == 0
     page.get_by_role("button", name="Hide details", exact=True).click()
     with services.db.connect() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 1
+        assert (
+            conn.execute("SELECT COUNT(*) FROM runs WHERE kind != 'artwork-enrich'").fetchone()[0]
+            == 1
+        )
 
 
 @pytest.fixture

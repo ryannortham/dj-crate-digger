@@ -7,10 +7,10 @@ import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import anyio
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -194,6 +194,10 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     @app.get("/api/identity/repair")
     def identity_repair() -> dict:
         return services.identity_repair(dry_run=True)
+
+    @app.get("/api/artwork")
+    def artwork_show(track_ids: Annotated[list[int], Query()]) -> dict:
+        return services.artwork_show(track_ids)
 
     @app.get("/api/tracks/reviewed")
     def tracks_reviewed(verdict: str | None = None, limit: int = 50, offset: int = 0) -> dict:

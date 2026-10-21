@@ -13,7 +13,17 @@ from crate_digger.text.normalise import clean_token
 from crate_digger.text.timeutil import now, parse
 
 
-def people(db, provider, person_ids, budget, force=False, progress=None, track_ids=()):
+def people(
+    db,
+    provider,
+    person_ids,
+    budget,
+    force=False,
+    progress=None,
+    track_ids=(),
+    *,
+    missing_only=False,
+):
     counts = dict(matched=0, missed=0, failed=0, deferred=0, skipped=0)
     outcomes = []
     with db.connect() as conn:
@@ -40,18 +50,9 @@ def people(db, provider, person_ids, budget, force=False, progress=None, track_i
         if pid not in names:
             continue
         old = stored.get(pid)
-        if old and not force:
-            checked = parse(old["checked_at"])
-            wait = (
-                timedelta(hours=provider.config.error_cooldown_hours)
-                if old["outcome"] == "failed"
-                else timedelta(days=provider.config.search_cooldown_days)
-            )
-            if old["outcome"] == "matched":
-                wait = timedelta(days=30)
-            if checked and checked + wait > datetime.now(UTC):
-                counts["skipped"] += 1
-                continue
+        if not person_due(old, provider.config, force=force, missing_only=missing_only):
+            counts["skipped"] += 1
+            continue
         image, error = None, None
         try:
             matched_tracks = list(dict.fromkeys(references.get(clean_token(names[pid]), [])))
@@ -110,7 +111,9 @@ def backfill_ids(services, track_ids, conn):
     return list(dict.fromkeys([*track_ids, *reviewed]))
 
 
-def match_visible_tracks(services, provider, track_ids, budget, force=False, progress=None):
+def match_visible_tracks(
+    services, provider, track_ids, budget, force=False, progress=None, *, missing_only=False
+):
     """Keep a third of the request budget available for people photos."""
     remaining = budget.limit - budget.used
     reserve = remaining // 3 if isinstance(provider, ArtworkProvider) else 0
@@ -125,6 +128,7 @@ def match_visible_tracks(services, provider, track_ids, budget, force=False, pro
             progress,
             budget=track_budget,
             artwork=True,
+            missing_only=missing_only,
         )
     finally:
         budget.take(track_budget.used)
@@ -141,6 +145,7 @@ def enrich(
     force=False,
     backfill=False,
     person_ids=(),
+    missing_only=False,
 ):
     """Match exact ordered IDs first, then their people and preferences, within one budget."""
     started = monotonic()
@@ -159,16 +164,41 @@ def enrich(
             person_ids.extend(
                 p for sid in corpus.counted(tid) for p in corpus.curators.get(sid, [])
             )
-        person_ids.extend(p for prefs in corpus.prefs.values() for p in prefs)
-    for provider in providers:
+        if not missing_only:
+            person_ids.extend(p for prefs in corpus.prefs.values() for p in prefs)
+    preferred = {p.name for p in services.providers() if not p.config.fallback_only}
+    for provider in sorted(providers, key=lambda p: p.config.fallback_only):
         if not isinstance(provider, ArtworkProvider):
             continue
+        ids = track_ids
+        if provider.config.fallback_only:
+            with services.db.connect() as conn:
+                matched = services.db.links.matched(conn)
+            ids = [
+                tid
+                for tid in track_ids
+                if not any(
+                    set(matched.get(member, {})) & (preferred - {provider.name})
+                    for member in corpus.identity.members(tid)
+                )
+            ]
         tracks = (
-            match_visible_tracks(services, provider, track_ids, budget, force, progress)
+            match_visible_tracks(
+                services, provider, ids, budget, force, progress, missing_only=missing_only
+            )
             if match_tracks
             else {}
         )
-        photos = people(services.db, provider, person_ids, budget, force, progress, track_ids)
+        photos = people(
+            services.db,
+            provider,
+            person_ids,
+            budget,
+            force,
+            progress,
+            track_ids,
+            missing_only=missing_only,
+        )
         results[provider.name] = {"tracks": tracks, "people": photos}
     report = {
         "providers": results,
@@ -181,6 +211,11 @@ def enrich(
     )
     report["deferred"] = sum(
         r["tracks"].get("deferred", 0) + r["people"]["deferred"] for r in results.values()
+    )
+    report["completed"] = sum(
+        r["tracks"].get("checked", 0)
+        + sum(r["people"][outcome] for outcome in ("matched", "missed", "failed"))
+        for r in results.values()
     )
     if progress and match_tracks:
         progress("artwork_enriched", report)
@@ -209,3 +244,55 @@ def optional(services, track_ids, progress=None, *, next_dig=False):
         if progress:
             progress("artwork_failed", report)
         return report
+
+
+def person_due(old, config, *, force=False, missing_only=False):
+    if missing_only and old and old["url"]:
+        return False
+    if not old or force:
+        return True
+    checked = parse(old["checked_at"])
+    wait = (
+        timedelta(days=30)
+        if old["outcome"] == "matched"
+        else timedelta(hours=config.error_cooldown_hours)
+        if old["outcome"] == "failed"
+        else timedelta(hours=config.artwork_cooldown_hours)
+    )
+    return not checked or checked + wait <= datetime.now(UTC)
+
+
+def pending_images(services, corpus, track_ids, person_ids):
+    """Cache-only eligibility for individual images, including saved misses and errors."""
+    providers = services.providers()
+    preferred = {p.name for p in providers if not p.config.fallback_only}
+    tracks, people_ids = set(), set()
+    with services.db.read() as conn:
+        matched = services.db.links.matched(conn)
+        photos = {
+            (r["person_id"], r["provider"]): dict(r)
+            for r in conn.execute("SELECT * FROM person_artwork")
+        }
+    for provider in providers:
+        if not isinstance(provider, ArtworkProvider):
+            continue
+        ids = [
+            tid
+            for tid in track_ids
+            if not provider.config.fallback_only
+            or not any(
+                set(matched.get(member, {})) & (preferred - {provider.name})
+                for member in corpus.identity.members(tid)
+            )
+        ]
+        due = links.pending_artwork_ids(
+            services.db, provider, ids, services.config.library.preserved_duos
+        )
+        members = {member for tid in due for member in corpus.identity.members(tid)}
+        tracks.update(tid for tid in ids if tid in members)
+        people_ids.update(
+            pid
+            for pid in person_ids
+            if person_due(photos.get((pid, provider.name)), provider.config, missing_only=True)
+        )
+    return {"tracks": sorted(tracks), "people": sorted(people_ids)}

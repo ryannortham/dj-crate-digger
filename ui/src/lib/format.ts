@@ -32,6 +32,7 @@ const names: Record<string, string> = {
   "integrations-login": "Connect account",
   "integrations-check": "Test connection",
   "model-train": "Update recommendations",
+  "artwork-enrich": "Load artwork",
   "model-eval": "Check recommendations",
 };
 export const runLabel = (kind: string) => names[kind] || "Library task";

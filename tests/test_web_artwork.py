@@ -160,6 +160,7 @@ def test_settings_selection_matches_library_navigation(browser_page, theme):  # 
         expect(settings).to_have_css("background-color", expected[0])
         assert settings.evaluate(selected_style)[1:] == expected[1:]
     page.get_by_role("button", name="New dig", exact=True).click()
+    page.mouse.move(0, 0)
     expect(page.locator('.sidebar [data-view="dig"]')).to_have_attribute("aria-current", "page")
     expect(page.locator('.sidebar [data-view="dig"]')).to_have_css("background-color", expected[0])
 

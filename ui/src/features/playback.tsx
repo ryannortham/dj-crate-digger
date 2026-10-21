@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ExternalLink as ExternalIcon,
   LoaderCircle,
@@ -9,9 +17,11 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Track } from "@/lib/types";
+import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { ExternalLink } from "@/components/shared";
+import { TrackTransition } from "@/components/track-transition";
 import { ReviewActions, type LibraryState } from "./library";
 
 export function usePlayback(track: Track | null, autoplay: number) {
@@ -32,7 +42,7 @@ export function usePlayback(track: Track | null, autoplay: number) {
     if (element)
       setState((state) => ({
         ...state,
-        playing: !element.paused,
+        playing: !element.paused && !element.ended,
         time: element.currentTime || 0,
         duration: Number.isFinite(element.duration) ? element.duration : 0,
       }));
@@ -50,7 +60,7 @@ export function usePlayback(track: Track | null, autoplay: number) {
         setState((state) => ({
           ...state,
           loading: true,
-          message: "Connecting to Tidal…",
+          message: "",
         }));
         const result = await api<{ url: string }>(
           `/api/tracks/${id}/playback`,
@@ -102,6 +112,32 @@ export function usePlayback(track: Track | null, autoplay: number) {
       void play();
     }
   }, [autoplay, play]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.key !== " " ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey ||
+        !available ||
+        (event.target instanceof Element &&
+          event.target.closest(
+            "input,textarea,select,[contenteditable],a,[role=combobox],[role=slider],[role=radio],[role=tab],[role=checkbox],[role=switch],button:not(.track-select):not([data-playback-toggle]),[role=button]",
+          )) ||
+        document.querySelector(
+          '[role="dialog"]:not([data-slot="sheet-content"]),[role="alertdialog"]',
+        )
+      )
+        return;
+      event.preventDefault();
+      if (!event.repeat && !state.loading) void play();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [available, play, state.loading]);
   const seek = (time: number) => {
     if (audio.current) audio.current.currentTime = time;
     sync();
@@ -118,23 +154,64 @@ export function usePlayback(track: Track | null, autoplay: number) {
   return { audio, state, available, play, seek, sync, failed };
 }
 export type PlaybackState = ReturnType<typeof usePlayback>;
+const PlaybackContext = createContext<PlaybackState | null>(null);
+
+// Children belong to the workspace; audio events only update this provider and
+// the controls consuming it, without rendering the library on every time update.
+export function PlaybackProvider({
+  track,
+  autoplay,
+  onEnded,
+  children,
+}: {
+  track: Track | null;
+  autoplay: number;
+  onEnded?: () => void;
+  children: ReactNode;
+}) {
+  const playback = usePlayback(track, autoplay);
+  return (
+    <PlaybackContext value={playback}>
+      <audio
+        ref={playback.audio}
+        preload="none"
+        onTimeUpdate={playback.sync}
+        onDurationChange={playback.sync}
+        onLoadedMetadata={playback.sync}
+        onPlay={playback.sync}
+        onPause={playback.sync}
+        onEnded={() => {
+          playback.sync();
+          onEnded?.();
+        }}
+        onError={playback.failed}
+      />
+      {children}
+    </PlaybackContext>
+  );
+}
+
 const stamp = (value: number) =>
   `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
 export function PlaybackControls({
-  playback,
   library,
   navigate,
 }: {
-  playback: PlaybackState;
   library: LibraryState;
   navigate: (offset: number) => void;
 }) {
+  const playback = useContext(PlaybackContext);
+  if (!playback) throw new Error("Playback controls require PlaybackProvider");
   const index = library.tracks.findIndex(
       (track) => track.track_id === library.selected?.track_id,
     ),
     state = playback.state;
   return (
-    <section className="audio-player" aria-label="Track playback">
+    <section
+      className="audio-player"
+      aria-label="Track playback"
+      data-error={!!state.message}
+    >
       <span className="sr-only">Tidal · {library.selected?.title}</span>
       <div className="transport flex items-center justify-center gap-2">
         <Button
@@ -150,10 +227,13 @@ export function PlaybackControls({
           variant="secondary"
           size="icon"
           className="rounded-full"
+          data-playback-toggle
+          aria-keyshortcuts="Space"
+          tooltip="Play/pause (Space)"
           aria-label={
             state.loading ? "Loading…" : state.playing ? "Pause" : "Play"
           }
-          disabled={state.loading}
+          disabled={state.loading || !playback.available}
           onClick={() => void playback.play()}
         >
           {state.loading ? (
@@ -174,7 +254,10 @@ export function PlaybackControls({
           <SkipForward />
         </Button>
       </div>
-      <div className="flex items-center gap-3">
+      <div
+        className="playback-progress flex items-center gap-3"
+        inert={!!state.message}
+      >
         <span className="elapsed text-xs tabular-nums text-muted-foreground">
           {stamp(state.time)}
         </span>
@@ -191,9 +274,15 @@ export function PlaybackControls({
           {stamp(state.duration)}
         </span>
       </div>
-      <p role="status" className="playback-status text-xs text-destructive">
-        {state.message}
-      </p>
+      <Hint content={state.message}>
+        <p
+          role="status"
+          tabIndex={state.message ? 0 : undefined}
+          className="playback-status text-xs text-destructive"
+        >
+          {state.message}
+        </p>
+      </Hint>
     </section>
   );
 }
@@ -235,12 +324,10 @@ function ArtistLinks({ track, detail }: { track: Track; detail?: Track }) {
 }
 export function Player({
   library,
-  playback,
   navigate,
   compact = false,
 }: {
   library: LibraryState;
-  playback: PlaybackState;
   navigate: (offset: number) => void;
   compact?: boolean;
 }) {
@@ -249,55 +336,56 @@ export function Player({
   const tidal = track.links?.find((link) => link.provider === "tidal");
   return (
     <div className={`player-content ${compact ? "player-sheet" : ""}`}>
-      <div className="player-identity">
-        {!!track.links?.length && (
-          <div id="player-link" className="flex shrink-0 items-center gap-2">
-            {track.links?.map((link) => (
-              <Button key={link.provider} variant="ghost" size="icon" asChild>
-                <ExternalLink
-                  href={link.url}
+      <TrackTransition trackId={track.track_id}>
+        <div className="player-identity">
+          {!!track.links?.length && (
+            <div id="player-link" className="flex shrink-0 items-center gap-2">
+              {track.links?.map((link) => (
+                <Button
+                  key={link.provider}
+                  variant="ghost"
+                  size="icon"
                   aria-label={`Open in ${link.label || (link.provider === "tidal" ? "Tidal" : link.provider)}`}
-                  title={`Open in ${link.label || (link.provider === "tidal" ? "Tidal" : link.provider)}`}
+                  asChild
                 >
-                  {link.provider === "tidal" ? (
-                    <svg
-                      className="size-6"
-                      viewBox="0 0 16 16"
-                      fill="currentColor"
-                      aria-hidden="true"
-                    >
-                      <path d="M2.6667 2.40002L0 5.06646L2.6667 7.7329L5.33341 5.06646L2.6667 2.40002Z M5.33354 5.06849L8.00024 2.40206L10.6668 5.06832L13.3333 2.40206L16 5.06849L13.3333 7.73493L10.6668 5.06832L8.00036 7.73482L10.6661 10.4003L7.99939 13.0667L5.33268 10.4003L7.99928 7.73396L5.33354 5.06849Z" />
-                    </svg>
-                  ) : (
-                    <ExternalIcon className="size-4" />
-                  )}
-                </ExternalLink>
-              </Button>
-            ))}
-          </div>
-        )}
-        <div id="playing">
-          <ExternalLink href={tidal?.url}>
-            <strong>{track.title}</strong>
-          </ExternalLink>
-          <ArtistLinks track={track} detail={library.detail.data} />
-          {!track.links?.length && (
-            <span
-              id="player-link"
-              className="block text-xs text-muted-foreground"
-            >
-              No listening link yet
-            </span>
+                  <ExternalLink
+                    href={link.url}
+                    aria-label={`Open in ${link.label || (link.provider === "tidal" ? "Tidal" : link.provider)}`}
+                  >
+                    {link.provider === "tidal" ? (
+                      <svg
+                        className="size-6"
+                        viewBox="0 0 16 16"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        <path d="M2.6667 2.40002L0 5.06646L2.6667 7.7329L5.33341 5.06646L2.6667 2.40002Z M5.33354 5.06849L8.00024 2.40206L10.6668 5.06832L13.3333 2.40206L16 5.06849L13.3333 7.73493L10.6668 5.06832L8.00036 7.73482L10.6661 10.4003L7.99939 13.0667L5.33268 10.4003L7.99928 7.73396L5.33354 5.06849Z" />
+                      </svg>
+                    ) : (
+                      <ExternalIcon className="size-4" />
+                    )}
+                  </ExternalLink>
+                </Button>
+              ))}
+            </div>
           )}
+          <div id="playing" className="playing">
+            <ExternalLink href={tidal?.url}>
+              <strong>{track.title}</strong>
+            </ExternalLink>
+            <ArtistLinks track={track} detail={library.detail.data} />
+          </div>
         </div>
-      </div>
+      </TrackTransition>
       <div className="player-centre" id="compact-playback">
-        {playback.available && (
-          <PlaybackControls
-            library={library}
-            playback={playback}
-            navigate={navigate}
-          />
+        {tidal && <PlaybackControls library={library} navigate={navigate} />}
+        {!track.links?.length && (
+          <span
+            id="player-link"
+            className="flex h-full items-center justify-center text-xs text-muted-foreground"
+          >
+            No listening link yet
+          </span>
         )}
       </div>
       <div className="player-tools">

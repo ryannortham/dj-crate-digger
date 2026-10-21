@@ -243,6 +243,194 @@ def test_missing_cover_retries_after_cooldown(svc):
     assert svc.tracks_show(tid)["facts"]["links"][0]["artwork_url"] == COVER
 
 
+@pytest.mark.parametrize("hours,expected", [(11, 0), (13, 1)])
+@pytest.mark.parametrize("linked", [False, True])
+def test_missing_artwork_retries_after_twelve_hours(svc, hours, expected, linked):
+    from datetime import UTC, datetime, timedelta
+
+    [provider] = svc.providers()
+    tid = track_id(svc.db, "Artist - One")
+    checked = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
+    with svc.db.connect() as conn:
+        svc.db.links.set(
+            conn,
+            tid,
+            "art",
+            "One" if linked else None,
+            "https://example.test/track" if linked else None,
+            100 if linked else None,
+            {"artwork_checked": True, "candidate": {"artwork_url": None}} if linked else None,
+        )
+        conn.execute("UPDATE track_links SET checked_at=?", (checked,))
+        unknown = svc.db.people.get_or_create(conn, "Unknown")
+    artwork.people(svc.db, provider, [unknown], LookupBudget(2))
+    with svc.db.connect() as conn:
+        conn.execute("UPDATE person_artwork SET checked_at=?", (checked,))
+    assert (
+        links.match(svc.db, provider, [tid], budget=LookupBudget(2), artwork=True)["checked"]
+        == expected
+    )
+    assert artwork.people(svc.db, provider, [unknown], LookupBudget(2))["missed"] == expected
+
+
+def test_page_enrichment_is_scoped_cache_only_and_preserves_existing_images(svc, monkeypatch):
+    tid = track_id(svc.db, "Artist - One")
+    with svc.db.connect() as conn:
+        svc.db.people.get_or_create(conn, "Unrelated")
+        svc.db.people.set_pref(conn, "Unrelated", "dj", "more")
+    monkeypatch.setattr(svc, "judge", lambda **kw: pytest.fail("Artwork must not judge"))
+    assert svc.artwork_show([tid])["items"] == [{"track_id": tid, "links": []}]
+    assert svc.artwork_show([tid])["pending"]["tracks"] == [tid]
+    assert Store.calls == []
+    result = Runner(svc).run("artwork-enrich", {"track_ids": [tid, tid]})
+    assert result["status"] == "done"
+    assert Store.calls == ["One", "Artist", "DJ"]
+    snapshot = svc.artwork_show([tid])
+    assert snapshot["items"][0]["links"][0]["artwork_url"] == COVER
+    assert all(p["artwork"][0]["url"] == PHOTO for p in snapshot["people"])
+    assert snapshot["pending"] == {"tracks": [], "people": []}
+    with svc.db.connect() as conn:
+        conn.execute("UPDATE person_artwork SET checked_at='2020-01-01T00:00:00+00:00'")
+    svc.artwork_enrich([tid])
+    assert Store.calls == ["One", "Artist", "DJ"]
+
+
+def test_page_enrichment_misses_and_errors_survive_repeated_runs(svc, monkeypatch):
+    tid = track_id(svc.db, "Artist - One")
+
+    def miss(self, track, budget):
+        budget.take()
+        self.calls.append(track.title)
+        return []
+
+    monkeypatch.setattr(Store, "search_artwork", miss)
+    Store.broken.add("DJ")
+    assert svc.artwork_enrich([tid])["status"] == "partial"
+    before = list(Store.calls)
+    assert svc.artwork_show([tid])["pending"] == {"tracks": [], "people": []}
+    assert svc.artwork_enrich([tid])["enrichment"]["used"] == 0
+    assert Store.calls == before
+    with svc.db.connect() as conn:
+        conn.execute("UPDATE track_links SET checked_at='2020-01-01T00:00:00+00:00'")
+        conn.execute("UPDATE person_artwork SET checked_at='2020-01-01T00:00:00+00:00'")
+    svc.artwork_enrich([tid])
+    assert Store.calls == before + ["One", "DJ"]
+
+
+def test_page_artwork_respects_fallback_track_policy(svc, monkeypatch):
+    class Fallback(Store):
+        name = "fallback"
+
+        def search_artwork(self, track, budget):
+            pytest.fail("Already linked by the preferred provider")
+
+    monkeypatch.setattr(
+        svc,
+        "providers",
+        lambda: [
+            Fallback(ProviderConfig(fallback_only=True)),
+            Store(ProviderConfig()),
+        ],
+    )
+    tid = track_id(svc.db, "Artist - One")
+    assert svc.artwork_enrich([tid])["status"] == "done"
+    assert Store.calls.count("One") == 1
+
+
+def test_spending_budget_without_completing_an_image_is_not_progress(svc, monkeypatch):
+    tid = track_id(svc.db, "Artist - One")
+    svc.artwork_enrich([tid])
+    with svc.db.connect() as conn:
+        conn.execute("DELETE FROM person_artwork")
+
+    def needs_two_requests(self, name, budget):
+        budget.take()
+        budget.take()
+        return PersonArtwork(name, name, PHOTO)
+
+    monkeypatch.setattr(Store, "person_artwork", needs_two_requests)
+    svc.config.enrichment.lookup_budget = 1
+    report = svc.artwork_enrich([tid])["enrichment"]
+    assert report["used"] == 1
+    assert report["completed"] == 0
+    assert report["deferred"] == 2
+
+
+@pytest.mark.parametrize("outcome", ["matched", "missed", "failed"])
+def test_page_artwork_api_returns_arrivals_before_run_finishes(svc, monkeypatch, outcome):
+    import threading
+
+    from fastapi.testclient import TestClient
+
+    from crate_digger.interfaces.api.app import create_app
+
+    tid = track_id(svc.db, "Artist - One")
+    if outcome == "missed":
+        monkeypatch.setattr(Store, "search_artwork", lambda *args: [])
+    elif outcome == "failed":
+        Store.broken.add("One")
+    started, release = threading.Event(), threading.Event()
+    original = Store.person_artwork
+
+    def wait_for_photo(self, name, budget):
+        started.set()
+        assert release.wait(5)
+        return original(self, name, budget)
+
+    monkeypatch.setattr(Store, "person_artwork", wait_for_photo)
+    auth = {"Authorization": "Bearer secret"}
+    with TestClient(create_app(svc, token="secret")) as client:
+        assert client.get(f"/api/artwork?track_ids={tid}").status_code == 401
+        run = client.post(
+            "/api/runs",
+            headers=auth,
+            json={
+                "kind": "artwork-enrich",
+                "params": {"track_ids": [tid]},
+            },
+        ).json()
+        try:
+            assert started.wait(5)
+            snapshot = client.get(f"/api/artwork?track_ids={tid}", headers=auth).json()
+            if outcome == "matched":
+                assert snapshot["items"][0]["links"][0]["artwork_url"] == COVER
+            else:
+                assert snapshot["items"][0]["links"] == []
+            assert all(not p["artwork"] for p in snapshot["people"])
+            assert snapshot["pending"]["tracks"] == []
+            assert snapshot["pending"]["people"] == sorted(
+                p["person_id"] for p in snapshot["people"]
+            )
+            assert client.get(f"/api/runs/{run['id']}", headers=auth).json()["status"] == "running"
+            assert (
+                client.post(
+                    "/api/runs",
+                    headers=auth,
+                    json={
+                        "kind": "artwork-enrich",
+                        "params": {"track_ids": [tid]},
+                    },
+                ).status_code
+                == 409
+            )
+        finally:
+            release.set()
+            # Wait for the runner to release its operation lock before tearing down the DB.
+            assert svc.operation_lock.acquire(timeout=5)
+            svc.operation_lock.release()
+        snapshot = client.get(f"/api/artwork?track_ids={tid}", headers=auth).json()
+        assert all(p["artwork"][0]["url"] == PHOTO for p in snapshot["people"])
+
+
+@pytest.mark.parametrize("ids", [[], [0], [-1], ["1"], [True], list(range(1, 202))])
+def test_artwork_rejects_invalid_batches(svc, ids):
+    with pytest.raises(ValueError):
+        svc.artwork_enrich(ids)
+    with pytest.raises(ValueError):
+        svc.artwork_show(ids)
+    assert Store.calls == []
+
+
 def test_old_person_photo_refreshes_and_errors_keep_photo(svc):
     [provider] = svc.providers()
     with svc.db.connect() as conn:

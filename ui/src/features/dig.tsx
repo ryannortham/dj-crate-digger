@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   ExternalLink as ExternalLinkIcon,
-  Heart,
+  ThumbsUp,
   Plus,
   Search,
   SkipForward,
@@ -22,6 +22,7 @@ import type {
 import { useDebounced } from "@/hooks/use-debounced";
 import { Cover, Portrait } from "@/components/artwork";
 import { Choice, ExternalLink, Failure, Loading } from "@/components/shared";
+import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -82,6 +83,7 @@ function SearchPeople({
   );
   return (
     <Command
+      label="Add an artist or DJ"
       shouldFilter={false}
       className="dig-add overflow-visible rounded-lg border bg-card"
       onBlur={(event) => {
@@ -89,9 +91,12 @@ function SearchPeople({
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape") setOpen(false);
+        if (event.key === "Enter" && !open) event.preventDefault();
+        if (event.key === "ArrowDown" && text.trim()) setOpen(true);
       }}
     >
       <CommandInput
+        asChild
         placeholder="Add an artist or DJ…"
         aria-label="Add an artist or DJ"
         value={text}
@@ -101,99 +106,103 @@ function SearchPeople({
           setOpen(!!value.trim());
         }}
         onFocus={() => setOpen(!!text.trim())}
-      />
-      {open && (
-        <CommandList
-          className="dig-matches"
-          aria-busy={found.isFetching}
-          aria-label="Matching people"
-        >
-          <CommandGroup>
-            {found.isFetching && (
-              <p
-                className="dig-search-status px-3 py-2 text-sm text-muted-foreground"
-                role="status"
+      >
+        <input aria-expanded={open} />
+      </CommandInput>
+      <CommandList
+        hidden={!open}
+        className="dig-matches"
+        aria-busy={found.isFetching}
+        aria-label="Matching people"
+      >
+        <CommandGroup>
+          {found.isFetching && (
+            <p
+              className="dig-search-status px-3 py-2 text-sm text-muted-foreground"
+              role="status"
+            >
+              Searching…
+            </p>
+          )}
+          {matches.map((person, index) => {
+            const existing = selected.find(
+              (item) => personKey(item) === personKey(person),
+            );
+            const replacing =
+              existing &&
+              profileUrl(person) &&
+              profileUrl(person) !== profileUrl(existing);
+            return (
+              <div
+                className="flex items-center"
+                key={`${person.name}:${profileUrl(person)}:${index}`}
               >
-                Searching…
-              </p>
-            )}
-            {matches.map((person, index) => {
-              const existing = selected.find(
-                (item) => personKey(item) === personKey(person),
-              );
-              const replacing =
-                existing &&
-                profileUrl(person) &&
-                profileUrl(person) !== profileUrl(existing);
-              return (
-                <div
-                  className="flex items-center"
-                  key={`${person.name}:${profileUrl(person)}:${index}`}
+                <CommandItem
+                  className="flex-1"
+                  disabled={!!existing && !replacing}
+                  value={`${index}:${person.name}`}
+                  onSelect={() => choose(person)}
+                  aria-label={
+                    replacing
+                      ? `Use this profile for ${person.name}`
+                      : `Add ${person.name} to this dig`
+                  }
                 >
-                  <CommandItem
-                    className="flex-1"
-                    disabled={!!existing && !replacing}
-                    value={`${index}:${person.name}`}
-                    onSelect={() => choose(person)}
-                    aria-label={
-                      replacing
-                        ? `Use this profile for ${person.name}`
-                        : `Add ${person.name} to this dig`
-                    }
-                  >
-                    <Portrait person={person} />
-                    <span>
-                      {person.name}
-                      {person.provider_label && (
-                        <small className="block text-muted-foreground">
-                          {person.provider_label}
-                        </small>
-                      )}
-                    </span>
-                    {replacing ? (
-                      <span className="ml-auto text-xs">Use profile</span>
-                    ) : (
-                      <Plus className="ml-auto" />
+                  <Portrait person={person} />
+                  <span>
+                    {person.name}
+                    {person.provider_label && (
+                      <small className="block text-muted-foreground">
+                        {person.provider_label}
+                      </small>
                     )}
-                  </CommandItem>
-                  {profileUrl(person) && (
-                    <ExternalLink
-                      href={profileUrl(person)}
-                      className="p-3"
-                      aria-label={`Open ${person.name} profile`}
-                    >
+                  </span>
+                  {replacing ? (
+                    <span className="ml-auto text-xs">Use profile</span>
+                  ) : (
+                    <Plus className="ml-auto" />
+                  )}
+                </CommandItem>
+                {profileUrl(person) && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Open ${person.name} profile`}
+                    asChild
+                  >
+                    <ExternalLink href={profileUrl(person)}>
                       <ExternalLinkIcon className="size-4" />
                     </ExternalLink>
-                  )}
-                </div>
-              );
-            })}
-            {manual && (
-              <CommandItem
-                value={`manual:${text}`}
-                onSelect={() => choose({ name: text.trim() })}
-                disabled={selected.some(
-                  (person) => personKey(person) === personKey({ name: text }),
+                  </Button>
                 )}
-                aria-label={`Add “${text.trim()}” anyway`}
-              >
-                <Plus />
-                Add “{text.trim()}” anyway
-              </CommandItem>
-            )}
-            {found.error && (
-              <p className="dig-search-error px-3 py-2 text-sm text-destructive">
-                {found.error.message}
-              </p>
-            )}
-            {found.data?.errors?.map((error, i) => (
-              <p key={i} className="px-3 py-2 text-sm text-muted-foreground">
-                {error.message}
-              </p>
-            ))}
-          </CommandGroup>
-        </CommandList>
-      )}
+              </div>
+            );
+          })}
+          {manual && (
+            <CommandItem
+              value={`manual:${text}`}
+              onSelect={() => choose({ name: text.trim() })}
+              disabled={selected.some(
+                (person) => personKey(person) === personKey({ name: text }),
+              )}
+              aria-label={`Add “${text.trim()}” anyway`}
+            >
+              <Plus />
+              Add “{text.trim()}” anyway
+            </CommandItem>
+          )}
+          {found.error && (
+            <p className="dig-search-error px-3 py-2 text-sm text-destructive">
+              {found.error.message}
+            </p>
+          )}
+          {found.data?.errors?.map((error, i) => (
+            <p key={i} className="px-3 py-2 text-sm text-muted-foreground">
+              {error.message}
+            </p>
+          ))}
+        </CommandGroup>
+      </CommandList>
     </Command>
   );
 }
@@ -255,12 +264,16 @@ function HistoryEntry({
           </div>
         )}
         {profileUrl(person) && (
-          <ExternalLink
-            href={profileUrl(person)}
+          <Button
+            variant="ghost"
+            size="icon"
             aria-label={`Open ${person.name} profile`}
+            asChild
           >
-            <ExternalLinkIcon className="size-4" />
-          </ExternalLink>
+            <ExternalLink href={profileUrl(person)}>
+              <ExternalLinkIcon className="size-4" />
+            </ExternalLink>
+          </Button>
         )}
         {!selected && (
           <Button
@@ -303,7 +316,7 @@ function HistoryEntry({
               ) : (
                 person.recommendations.map((track) => {
                   const Icon = track.verdict
-                    ? { up: Heart, down: ThumbsDown, dismiss: SkipForward }[
+                    ? { up: ThumbsUp, down: ThumbsDown, dismiss: SkipForward }[
                         track.verdict
                       ]
                     : null;
@@ -329,13 +342,16 @@ function HistoryEntry({
                         </span>
                       </Button>
                       {Icon && (
-                        <span
-                          className="dig-review"
-                          role="img"
-                          aria-label={labels[track.verdict!]}
-                        >
-                          <Icon className="size-4" />
-                        </span>
+                        <Hint content={labels[track.verdict!]}>
+                          <span
+                            className="dig-review"
+                            tabIndex={0}
+                            role="img"
+                            aria-label={labels[track.verdict!]}
+                          >
+                            <Icon className="size-4" />
+                          </span>
+                        </Hint>
                       )}
                     </div>
                   );
@@ -511,8 +527,8 @@ function DigSource({
             <Portrait person={person} className="dig-portrait" />
             <Button
               variant="secondary"
-              size="icon"
-              className="dig-remove absolute right-2 top-2 size-7"
+              size="icon-sm"
+              className="dig-remove absolute right-2 top-2 shadow-sm"
               aria-label={`Remove ${person.name} from this dig`}
               disabled={busy}
               onClick={() =>

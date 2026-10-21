@@ -45,6 +45,7 @@ class Runner:
         "model-train",
         "model-eval",
         "links-match",
+        "artwork-enrich",
         "links-backfill",
         "integrations-login",
         "integrations-check",

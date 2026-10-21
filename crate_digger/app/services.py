@@ -618,6 +618,39 @@ class Services:
         judge_ = self.judge(progress=progress) if judge else None
         return evaluate(self.ranker(), judge_, progress)
 
+    def artwork_show(self, track_ids: list[int]) -> dict:
+        """Read stored images and links for explicit tracks without ranking or network calls."""
+        self._artwork_ids(track_ids)
+        corpus = LibraryReads(self).corpus
+        people = set()
+        items = []
+        for tid in dict.fromkeys(track_ids):
+            if tid not in corpus.tracks:
+                raise KeyError(f"No track {tid}")
+            items.append({"track_id": tid, "links": corpus.links(tid)})
+            people.update(p for p, _ in corpus.credits.get(tid, []))
+            people.update(p for sid in corpus.counted(tid) for p in corpus.curators.get(sid, []))
+        return {
+            "items": items,
+            "people": [corpus.person(pid) for pid in sorted(people)],
+            "pending": artwork.pending_images(self, corpus, track_ids, people),
+        }
+
+    @staticmethod
+    def _artwork_ids(track_ids: list[int]) -> None:
+        if not 1 <= len(track_ids) <= 200 or any(type(t) is not int or t <= 0 for t in track_ids):
+            raise ValueError("Supply between 1 and 200 positive track IDs")
+
+    def artwork_enrich(self, track_ids: list[int], progress: Progress | None = None) -> dict:
+        """Fill missing images for these tracks and their people, respecting saved cooldowns."""
+        self._artwork_ids(track_ids)
+        with self.db.connect() as conn:
+            for tid in track_ids:
+                if not self.db.tracks.get(conn, tid):
+                    raise KeyError(f"No track {tid}")
+        report = artwork.enrich(self, list(dict.fromkeys(track_ids)), progress, missing_only=True)
+        return {"enrichment": report, "status": "partial" if report["failed"] else "done"}
+
     def links_match(
         self, provider: str | None = None, force: bool = False, progress: Progress | None = None
     ) -> dict:

@@ -142,7 +142,7 @@ def test_connections_autosave_fields_without_save_buttons_or_status_badges(brows
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
     data = integrations()
-    calls = open_app(page, integrations=data)
+    calls = open_app(page, integrations=data, queue={"items": []})
     writes = []
 
     def save(route):

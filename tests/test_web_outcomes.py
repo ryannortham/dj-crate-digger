@@ -13,39 +13,75 @@ def test_visible_rows_and_reload_are_deduplicated(library_page):
     services.settings_set("queue_size", 35)
     services.settings_set("exploration_share", 0)
     cache_assessments(services)
-    page.reload()
-    expect(page.locator(".track-row")).to_have_count(37)
-    page.wait_for_function("document.querySelectorAll('.track-row').length === 37")
+    completed = set()
 
-    # Wait for the real visibility receipt to finish through the HTTP adapter.
-    def counts():
+    def receipt_finished(response):
+        if response.url.endswith("/api/outcomes/display") and response.ok:
+            completed.update(response.request.post_data_json["track_ids"])
+
+    page.on("response", receipt_finished)
+
+    def visible_ids():
+        # Use the same real viewport/50% rule as the UI. Row count alone does not
+        # mean IntersectionObserver or the display requests have completed.
+        return set(
+            page.locator(".track-row").evaluate_all("""rows => new Promise(resolve => {
+            const observations = new Map();
+            const observer = new IntersectionObserver(entries => {
+                for (const entry of entries) observations.set(entry.target, entry);
+                if (observations.size !== rows.length) return;
+                observer.disconnect();
+                resolve([...observations.values()]
+                    .filter(entry => entry.isIntersecting && entry.intersectionRatio >= 0.5)
+                    .map(entry => Number(entry.target.dataset.outcomeTrackId)));
+            }, {threshold: 0.5});
+            rows.forEach(row => observer.observe(row));
+        })""")
+        )
+
+    def wait_for_receipts(track_ids):
+        deadline = time.monotonic() + 5
+        while not track_ids <= completed and time.monotonic() < deadline:
+            page.wait_for_timeout(25)
+        assert track_ids <= completed, (track_ids, completed)
+
+    def receipts(stage):
         with services.db.connect() as conn:
             return {
-                r[0]: r[1]
-                for r in conn.execute(
-                    "SELECT stage, COUNT(*) FROM recommendation_exposures GROUP BY stage"
+                row["track_id"]: dict(row)
+                for row in conn.execute(
+                    "SELECT * FROM recommendation_exposures WHERE stage = ?", (stage,)
                 )
             }
 
-    def wait_for_counts(predicate):
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline:
-            value = counts()
-            if predicate(value):
-                return value
-            page.wait_for_timeout(50)
-        with services.db.connect() as conn:
-            presentations = [
-                dict(r) for r in conn.execute("SELECT * FROM recommendation_presentations")
-            ]
-        raise AssertionError(
-            (counts(), presentations, page.evaluate("JSON.stringify(sessionStorage)"))
-        )
-
-    first = wait_for_counts(lambda c: c.get("delivered", 0) >= 37 and c.get("displayed", 0) > 2)
-    assert 0 < first["displayed"] < first["delivered"]
     page.reload()
     expect(page.locator(".track-row")).to_have_count(37)
-    assert wait_for_counts(lambda c: c == first) == first
-    page.locator(".track-row").last.scroll_into_view_if_needed()
-    wait_for_counts(lambda c: c["displayed"] > first["displayed"])
+    first_visible = visible_ids()
+    assert first_visible
+    wait_for_receipts(first_visible)
+    first = receipts("displayed")
+    assert first_visible <= first.keys()
+    assert len(first) < len(receipts("delivered")) == 37
+
+    # A reload can reveal another row as the layout settles. That is a new valid
+    # exposure, not a duplicate. Compare the actual repeated track receipts, not
+    # an aggregate count captured while other requests may still be in flight.
+    completed.clear()
+    page.reload()
+    expect(page.locator(".track-row")).to_have_count(37)
+    second_visible = visible_ids()
+    wait_for_receipts(second_visible)
+    repeated = first_visible & second_visible
+    assert repeated
+    after_reload = receipts("displayed")
+    for track_id in repeated:
+        assert after_reload[track_id] == first[track_id]
+    with services.db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM recommendation_presentations").fetchone()[0] == 1
+
+    last = page.locator(".track-row").last
+    last_id = int(last.get_attribute("data-outcome-track-id"))
+    assert last_id not in after_reload
+    last.scroll_into_view_if_needed()
+    wait_for_receipts({last_id})
+    assert last_id in receipts("displayed")

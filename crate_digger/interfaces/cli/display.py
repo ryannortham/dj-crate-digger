@@ -513,6 +513,28 @@ def links_backfill(data: dict) -> str:
     )
 
 
+def artwork_show(data: dict) -> str:
+    return (
+        table(
+            ["Track", "Provider", "Cover"],
+            [
+                [t["track_id"], link["provider"], link.get("artwork_url")]
+                for t in data["items"]
+                for link in t["links"]
+            ],
+        )
+        + "\n"
+        + table(
+            ["Person", "Provider", "Portrait"],
+            [
+                [p["name"], image["provider"], image["url"]]
+                for p in data["people"]
+                for image in p["artwork"]
+            ],
+        )
+    )
+
+
 RESULTS: dict[str, Callable[[Any], str]] = {
     "identity-repair": identity_repair,
     "sync": sync,
@@ -522,6 +544,7 @@ RESULTS: dict[str, Callable[[Any], str]] = {
     "model-train": model_train,
     "model-eval": model_eval,
     "links-match": links_match,
+    "artwork-enrich": enrichment_summary,
     "links-backfill": links_backfill,
     "integrations-login": integrations_login,
     "integrations-check": lambda data: f"{data['label']}: {data['message']}",

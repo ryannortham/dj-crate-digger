@@ -1,0 +1,362 @@
+"""Motion and layout continuity with local fixtures and real browser animation."""
+
+import pytest
+from playwright.sync_api import expect
+from test_web_browser import browser_page, open_app  # noqa: F401
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_panels_toggle_reverse_and_drag_without_lag(browser_page, reduced):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    open_app(page)
+    for panel_id, button_id in [("nav", "toggle-nav"), ("inspector-panel", "toggle-detail")]:
+        panel = page.locator(f"#{panel_id}")
+        original_width = panel.bounding_box()["width"]
+        button = page.locator(f"#{button_id}")
+        samples = button.evaluate(
+            """async (button, id) => {
+            const panel = document.getElementById(id);
+            const heading = panel.querySelector('.sidebar-heading, .inspector-heading');
+            const samples = [];
+            const start = performance.now();
+            button.click();
+            await new Promise(resolve => requestAnimationFrame(function sample(now) {
+                samples.push([panel.getBoundingClientRect().width, heading.getBoundingClientRect().height]);
+                if (now - start < 300) requestAnimationFrame(sample);
+                else resolve();
+            }));
+            return samples;
+        }""",
+            panel_id,
+        )
+        assert max(height for _, height in samples) - min(height for _, height in samples) < 1
+        if not reduced:
+            assert len({round(width) for width, _ in samples}) > 2
+        page.wait_for_function(
+            "id => document.getElementById(id).getBoundingClientRect().width < 70", arg=panel_id
+        )
+        expect(button).to_have_attribute("aria-expanded", "false")
+        button.click()
+        page.wait_for_function(
+            "([id, width]) => Math.abs(document.getElementById(id).getBoundingClientRect().width - width) < 2",
+            arg=[panel_id, original_width],
+        )
+        expect(button).to_have_attribute("aria-expanded", "true")
+        # Reverse a toggle before its animation finishes; the last intent wins.
+        button.evaluate("button => { button.click(); button.click(); }")
+        page.wait_for_function(
+            "([id, width]) => Math.abs(document.getElementById(id).getBoundingClientRect().width - width) < 2",
+            arg=[panel_id, original_width],
+        )
+    page.locator("#toggle-nav").evaluate("button => button.click()")
+    handle = page.locator("#resize-nav")
+    handle.dispatch_event("pointerdown", {"pointerId": 1, "button": 0})
+    assert page.locator(".shell").get_attribute("data-panel-motion") is None
+    assert page.locator("#nav").evaluate("node => getComputedStyle(node).transitionDuration") in (
+        "0s",
+        "1e-05s",
+    )
+    handle.dispatch_event("pointerup", {"pointerId": 1, "button": 0})
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_player_height_is_stable_for_unlinked_tracks_and_errors(browser_page, width):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    tracks = [
+        {
+            "track_id": 1,
+            "title": "Linked",
+            "artist": "Producer",
+            "facts": {},
+            "links": [{"provider": "tidal", "url": "https://tidal.com/track/1"}],
+        },
+        {"track_id": 2, "title": "Unlinked", "artist": "Producer", "facts": {}, "links": []},
+    ]
+    open_app(page, queue={"items": tracks})
+    page.route("**/api/tracks/2", lambda route: route.fulfill(json=tracks[1]))
+    page.route(
+        "**/api/tracks/1/playback",
+        lambda route: route.fulfill(
+            status=502,
+            json={"detail": "Playback is temporarily unavailable. Please try again later."},
+        ),
+    )
+    height = page.locator(".player").bounding_box()["height"]
+    assert height < (100 if width == 1440 else 125)
+    page.get_by_role("button", name="Play", exact=True).click()
+    expect(page.locator(".playback-status")).to_contain_text("temporarily unavailable")
+    assert page.locator(".player").bounding_box()["height"] == height
+    # Keyboard selection keeps the phone sheet closed.
+    page.locator(".track-select").first.focus()
+    page.keyboard.press("ArrowDown")
+    expect(page.locator("#playing strong")).to_have_text("Unlinked")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_have_count(0)
+    assert page.locator(".player").bounding_box()["height"] == height
+    if width == 390:
+        before = page.locator("main").bounding_box()
+        page.locator(".track-select").last.click()
+        expect(page.locator("#sheet-embed .player-content")).to_be_visible()
+        assert page.locator("main").bounding_box() == before
+        page.locator("#close-detail").click()
+        expect(page.locator(".player")).to_be_visible()
+        assert page.locator("main").bounding_box() == before
+
+
+def test_navigation_transitions_keep_audio_and_latest_tab(browser_page):  # noqa: F811
+    page = browser_page
+    page.emulate_media(reduced_motion="no-preference")
+    open_app(page)
+    page.evaluate("""() => {
+        window.originalAudio = document.querySelector('audio');
+    }""")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    expect(page.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    page.get_by_role("tab", name="Activity", exact=True).dispatch_event("mousedown", {"button": 0})
+    page.get_by_role("tab", name="Shortcuts", exact=True).dispatch_event("mousedown", {"button": 0})
+    expect(page.get_by_role("heading", name="Keyboard shortcuts")).to_be_visible()
+    expect(page.get_by_role("tab", name="Shortcuts", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    assert page.evaluate("document.querySelector('audio') === window.originalAudio")
+
+
+def test_list_tabs_cache_rows_and_ignore_late_responses_without_changing_song(browser_page):  # noqa: F811
+    page = browser_page
+    page.emulate_media(reduced_motion="no-preference")
+    current = {
+        "track_id": 1,
+        "title": "Current song",
+        "artist": "Producer",
+        "facts": {},
+        "links": [{"provider": "tidal", "url": "https://tidal.com/track/1"}],
+    }
+    calls = open_app(page, queue={"items": [current], "total": 1})
+    requests = []
+    page.route("**/api/tracks/reviewed**", lambda route: requests.append(route))
+    page.evaluate("window.originalAudio = document.querySelector('audio')")
+    assert page.evaluate("window.originalAudio !== null")
+    height = page.locator(".player").bounding_box()["height"]
+    page.get_by_role("tab", name="Reviewed", exact=True).click()
+    expect(page.get_by_role("tab", name="Reviewed", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(page.get_by_role("status", name="Preparing your tracks")).to_be_visible()
+    page.get_by_role("tab", name="Current", exact=True).click()
+    expect(page.locator(".track-select")).to_contain_text("Current song")
+    expect(page.get_by_role("status", name="Preparing your tracks")).to_have_count(0)
+    # The previous tab's slow response must populate only that tab's cache.
+    assert len(requests) == 1
+    requests[0].fulfill(
+        json={
+            "items": [
+                {
+                    "track_id": 2,
+                    "title": "Reviewed song",
+                    "artist": "Producer",
+                    "facts": {},
+                    "links": [],
+                    "verdict": "up",
+                }
+            ],
+            "total": 1,
+        }
+    )
+    page.wait_for_function("!document.activeViewTransition")
+    for label, title in [
+        ("Reviewed", "Reviewed song"),
+        ("Current", "Current song"),
+        ("Reviewed", "Reviewed song"),
+    ]:
+        frames = page.get_by_role("tab", name=label, exact=True).evaluate("""async tab => {
+            const frames = [];
+            tab.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));
+            for (let frame = 0; frame < 20; frame++) {
+                await new Promise(requestAnimationFrame);
+                frames.push({
+                    pending: !!document.querySelector('.track-skeleton'),
+                    rows: document.querySelectorAll('.track-row').length,
+                    animations: document.getAnimations().map(a => a.animationName),
+                });
+            }
+            return frames;
+        }""")
+        assert all(not frame["pending"] and frame["rows"] == 1 for frame in frames)
+        assert any("screen-in" in frame["animations"] for frame in frames)
+        expect(page.locator(".track-select")).to_contain_text(title)
+        expect(page.locator("#playing strong")).to_have_text("Current song")
+        assert page.locator(".player").bounding_box()["height"] == height
+        assert page.evaluate("document.querySelector('audio') === window.originalAudio")
+    assert len(requests) == 1
+    assert sum(path == "/api/queue" for _, path in calls) == 1
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_page, reduced):  # noqa: F811
+    page = browser_page
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    open_app(page)
+    # An override proves the browser uses the shared token, not a JS duration.
+    page.evaluate("document.documentElement.style.setProperty('--motion-content', '240ms')")
+    for target in [
+        page.get_by_role("button", name="Settings", exact=True),
+        page.get_by_role("tab", name="Shortcuts", exact=True),
+    ]:
+        page.wait_for_function("!document.activeViewTransition")
+        frames = target.evaluate("""async button => {
+            const frames = [];
+            button.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));
+            button.click();
+            for (let frame = 0; frame < 30; frame++) {
+                await new Promise(requestAnimationFrame);
+                frames.push({
+                    nav: document.getElementById('nav').getBoundingClientRect().width,
+                    footer: document.querySelector('.player').getBoundingClientRect().height,
+                    animations: document.getAnimations().filter(a =>
+                        ['screen-in', 'screen-out'].includes(a.animationName)
+                    ).map(a => ({
+                        name: a.animationName,
+                        duration: a.effect.getTiming().duration,
+                        progress: a.effect.getComputedTiming().progress,
+                        frames: a.effect.getKeyframes().map(f => ({opacity: f.opacity, transform: f.transform})),
+                    })),
+                });
+            }
+            return frames;
+        }""")
+        assert max(f["nav"] for f in frames) - min(f["nav"] for f in frames) < 1
+        assert max(f["footer"] for f in frames) - min(f["footer"] for f in frames) < 1
+        animations = [a for frame in frames for a in frame["animations"]]
+        if reduced:
+            assert not animations
+        else:
+            assert {a["name"] for a in animations} == {"screen-in", "screen-out"}, (
+                target.inner_text()
+            )
+            assert all(a["duration"] == 240 for a in animations)
+            assert any(0 < a["progress"] < 1 for a in animations)
+            for animation in animations:
+                assert {frame["opacity"] for frame in animation["frames"]} == {"0", "1"}
+                assert len({frame["transform"] for frame in animation["frames"]}) == 2
+
+
+def test_inspector_contents_do_not_rewrap_during_toggle(browser_page):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.emulate_media(reduced_motion="no-preference")
+    open_app(page)
+    page.locator("#detail-heading h2").evaluate(
+        "node => node.textContent = 'A long track title with enough words to wrap at the expanded width'"
+    )
+    body_width = page.locator(".inspector-body").bounding_box()["width"]
+    title_height = page.locator("#detail-heading h2").bounding_box()["height"]
+    for _ in range(2):
+        frames = page.locator("#toggle-detail").evaluate("""async button => {
+            const frames = [];
+            button.click();
+            for (let frame = 0; frame < 20; frame++) {
+                await new Promise(requestAnimationFrame);
+                if (!document.querySelector('[data-panel-motion]')) continue;
+                frames.push({
+                    width: document.querySelector('.inspector-body').getBoundingClientRect().width,
+                    height: document.querySelector('#detail-heading h2').getBoundingClientRect().height,
+                    panel: document.querySelector('#inspector-panel').getBoundingClientRect().width,
+                });
+            }
+            return frames;
+        }""")
+        assert len({round(frame["panel"]) for frame in frames}) > 2
+        assert all(abs(frame["width"] - body_width) < 1 for frame in frames), (body_width, frames)
+        assert all(abs(frame["height"] - title_height) < 1 for frame in frames)
+    # The outer navigation group must not resize or fade the nested inspector.
+    frames = page.locator("#toggle-nav").evaluate("""async button => {
+        const frames = [];
+        button.click();
+        for (let frame = 0; frame < 20; frame++) {
+            await new Promise(requestAnimationFrame);
+            const body = document.querySelector('.inspector-body');
+            frames.push({width: body.getBoundingClientRect().width, opacity: getComputedStyle(body).opacity});
+        }
+        return frames;
+    }""")
+    assert all(abs(frame["width"] - body_width) < 1 for frame in frames), (body_width, frames)
+    assert all(frame["opacity"] == "1" for frame in frames)
+
+
+@pytest.mark.parametrize("collapsed", [False, True])
+def test_navigation_preserves_resized_sidebars(browser_page, collapsed):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    open_app(page)
+    page.route("**/api/tracks/reviewed**", lambda route: route.fulfill(json={"items": []}))
+    page.get_by_role("separator", name="Player width").press("ArrowLeft")
+    page.get_by_role("separator", name="Library width").press("ArrowRight")
+    page.wait_for_function("document.getElementById('nav').getBoundingClientRect().width > 290")
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    if collapsed:
+        page.locator("#toggle-nav").click()
+        page.locator("#toggle-detail").click()
+    nav_width = page.locator("#nav").bounding_box()["width"]
+    detail_width = page.locator("#inspector-panel").bounding_box()["width"]
+    page.evaluate("window.originalAudio = document.querySelector('audio')")
+    for target in ["New dig", "Settings"]:
+        # Sample every rendered frame, not just the final layout.
+        widths = page.get_by_role("button", name=target, exact=True).evaluate(
+            """async button => {
+                const widths = [];
+                button.click();
+                for (let frame = 0; frame < 15; frame++) {
+                    await new Promise(requestAnimationFrame);
+                    widths.push(document.getElementById('nav').getBoundingClientRect().width);
+                }
+                return widths;
+            }"""
+        )
+        assert all(abs(width - nav_width) < 1 for width in widths)
+        page.get_by_role("button", name="Recommendations", exact=True).click()
+        expect(page.locator("#inspector-panel")).to_be_visible()
+        assert abs(page.locator("#nav").bounding_box()["width"] - nav_width) < 1
+        assert abs(page.locator("#inspector-panel").bounding_box()["width"] - detail_width) < 1
+    page.get_by_role("tab", name="Reviewed", exact=True).click()
+    assert abs(page.locator("#inspector-panel").bounding_box()["width"] - detail_width) < 1
+
+    assert page.evaluate("document.querySelector('audio') === window.originalAudio")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.reload()
+    expect(page.get_by_role("tab", name="Discovery", exact=True)).to_be_visible()
+    assert abs(page.locator("#nav").bounding_box()["width"] - nav_width) < 1
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    expect(page.locator("#inspector-panel")).to_be_visible()
+    assert abs(page.locator("#inspector-panel").bounding_box()["width"] - detail_width) < 1
+    page.set_viewport_size({"width": 1600, "height": 900})
+    page.wait_for_function(
+        "width => Math.abs(document.getElementById('nav').getBoundingClientRect().width - width) < 1",
+        arg=nav_width,
+    )
+    assert abs(page.locator("#inspector-panel").bounding_box()["width"] - detail_width) < 1
+
+
+def test_collapse_and_navigation_in_one_task_preserves_inspector_width(browser_page):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    open_app(page)
+    expect(page.locator("#detail-content")).to_be_visible()
+    # No rendering opportunity between collapse and navigation: ResizeObserver
+    # cannot report the collapsed pixels before React removes the panel.
+    width = page.evaluate("""() => {
+        document.getElementById('toggle-detail').click();
+        const width = document.getElementById('inspector-panel').getBoundingClientRect().width;
+        document.getElementById('sync').click();
+        return width;
+    }""")
+    assert width == 48
+    expect(page.locator('#workspace[data-view="dig"]')).to_be_visible()
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    expect(page.locator("#inspector-panel")).to_be_visible()
+    assert page.locator("#inspector-panel").bounding_box()["width"] == width

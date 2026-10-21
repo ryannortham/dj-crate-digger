@@ -5,7 +5,7 @@ import type { Settings, SettingValue, Status } from "@/lib/types";
 import { settingFields, type SettingSpec } from "@/lib/settings";
 import { useAutosave } from "@/hooks/use-autosave";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Label } from "@/components/ui/label";
+import { Field, FieldLabel, FieldTitle } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { Failure, Loading, SaveFeedback } from "@/components/shared";
 async function save(key: string, value: SettingValue) {
@@ -51,6 +51,7 @@ function PreferenceSetting({
       <RadioGroup
         orientation="horizontal"
         aria-labelledby={`label-${spec.key}`}
+        aria-describedby={`effect-${spec.key}`}
         value={String(nearest[0])}
         onValueChange={(value) => {
           draft.edit(Number(value));
@@ -59,33 +60,53 @@ function PreferenceSetting({
         className="setting-choices mt-4 grid grid-cols-5 gap-2"
       >
         {spec.options.map(([value, label]) => (
-          <Label
+          <FieldLabel
             key={value}
             htmlFor={`${spec.key}-${value}`}
-            className="setting-choice flex min-h-16 cursor-pointer flex-col justify-center gap-2 rounded-lg border p-2 text-center text-xs has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/10 sm:text-sm"
+            className="setting-choice min-w-0 cursor-pointer [&>[data-slot=field]]:p-2"
           >
-            <RadioGroupItem
-              id={`${spec.key}-${value}`}
-              value={String(value)}
-              aria-label={label}
-              onClick={() => {
-                if (Number(draft.value) !== value) {
-                  draft.edit(value);
-                  void draft.flush();
-                }
-              }}
-            />
-            {label}
-          </Label>
+            <Field className="min-h-16 items-center justify-center gap-2 [&>*]:w-auto">
+              <RadioGroupItem
+                id={`${spec.key}-${value}`}
+                value={String(value)}
+                aria-label={label}
+                onClick={() => {
+                  if (Number(draft.value) !== value) {
+                    draft.edit(value);
+                    void draft.flush();
+                  }
+                }}
+              />
+              <FieldTitle className="text-center text-[0.75rem] sm:text-sm">
+                {label}
+              </FieldTitle>
+            </Field>
+          </FieldLabel>
         ))}
       </RadioGroup>
-      <p
-        className="setting-effect mt-3 text-sm text-muted-foreground"
+      <div
+        id={`effect-${spec.key}`}
+        className="setting-effects mt-3 text-sm text-muted-foreground"
         aria-live="polite"
+        aria-atomic="true"
       >
-        {nearest[2]}
-      </p>
-      <SaveFeedback {...draft} retry={() => void draft.flush()} />
+        {spec.options.map(([value, , description]) => (
+          <span
+            key={value}
+            className={value === nearest[0] ? "setting-effect" : undefined}
+            aria-hidden={value !== nearest[0]}
+          >
+            {description}
+          </span>
+        ))}
+      </div>
+      {draft.error && (
+        <SaveFeedback
+          {...draft}
+          saving={false}
+          retry={() => void draft.flush()}
+        />
+      )}
     </div>
   );
 }
@@ -104,8 +125,8 @@ function TasteField({
     save(name, value),
   );
   return (
-    <div className="preference-field space-y-2" aria-busy={draft.saving}>
-      <Label htmlFor={`taste-${name}`}>{label}</Label>
+    <Field className="preference-field gap-2" aria-busy={draft.saving}>
+      <FieldLabel htmlFor={`taste-${name}`}>{label}</FieldLabel>
       <Textarea
         id={`taste-${name}`}
         value={String(draft.value)}
@@ -115,7 +136,7 @@ function TasteField({
         className="min-h-28"
       />
       <SaveFeedback {...draft} retry={() => void draft.flush()} />
-    </div>
+    </Field>
   );
 }
 export function Discovery() {
@@ -150,12 +171,8 @@ export function Discovery() {
           />
         ))}
       </section>
-      <section className="settings-section">
-        <h2>Taste</h2>
-        <p className="text-sm text-muted-foreground">
-          Optional. Your collection and reviews already guide your
-          recommendations.
-        </p>
+      <section className="discovery-group grid gap-3">
+        <h3>Taste</h3>
         <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <TasteField
             name="more_of"
@@ -176,6 +193,10 @@ export function Discovery() {
               Connect music assessment in Connections to use these preferences.
             </p>
           )}
+        <p className="text-sm text-muted-foreground">
+          Optional. Your collection and reviews already guide your
+          recommendations.
+        </p>
       </section>
     </>
   );

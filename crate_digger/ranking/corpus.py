@@ -367,9 +367,10 @@ class Corpus:
             key=lambda t: (self.tracklists[t]["date"] or date.min, t),
             reverse=True,
         )
-        latest_set = max(
-            set_ids, key=lambda t: (self.tracklists[t]["date"] or date.min, t), default=None
+        latest_sets = sorted(
+            set_ids, key=lambda t: (self.tracklists[t]["date"] or date.min, t), reverse=True
         )
+        latest_set = latest_sets[0] if latest_sets else None
         co_played = self.co_played(track_id)
         track = self.tracks[track_id]
         credits = [
@@ -400,6 +401,9 @@ class Corpus:
             ],
             "dj_count": len(dj_counts),
             "events": [name for name, _ in _ranked(events)[:limit]],
+            "latest_sets": [
+                self.tracklists[t]["event"] or self.tracklists[t]["title"] for t in latest_sets[:3]
+            ],
             "latest_set": (
                 self.tracklists[latest_set]["event"] or self.tracklists[latest_set]["title"]
                 if latest_set is not None

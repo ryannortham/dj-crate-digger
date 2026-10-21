@@ -17,10 +17,7 @@ def item(track_id=1):
     }
 
 
-def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa: F811
-    page = browser_page
-    open_app(page, queue={"items": [item(), item(2)]})
-    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
+def local_audio(page):
     audio_bytes = io.BytesIO()
     with wave.open(audio_bytes, "wb") as audio:
         audio.setnchannels(1)
@@ -48,6 +45,14 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
             )
 
     page.route("**/api/tracks/*/playback", relay)
+    return calls
+
+
+def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa: F811
+    page = browser_page
+    open_app(page, queue={"items": [item(), item(2)]})
+    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
+    calls = local_audio(page)
     expect(page.locator(".audio-player")).to_be_visible()
     assert not calls
     page.get_by_role("button", name="Play", exact=True).click()
@@ -103,6 +108,65 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
     )
     page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(page.locator(".track-row.selected")).to_contain_text("Discovery 1")
+
+
+def test_space_toggles_playback_without_stealing_control_keys(browser_page):  # noqa: F811
+    page = browser_page
+    open_app(page, queue={"items": [item()]})
+    calls = local_audio(page)
+    page.locator(".track-select").first.focus()
+    page.keyboard.press("Space")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    page.keyboard.down("Space")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    page.keyboard.down("Space")  # Holding the key must not resume playback.
+    page.keyboard.up("Space")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Play", exact=True).press("Space")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Pause", exact=True).press("Space")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+
+    page.get_by_role("button", name="Like Discovery 1", exact=True).first.press("Space")
+    expect(page.locator("#detail-actions .review-up")).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Discovery", exact=True).click()
+    field = page.locator("textarea").first
+    expect(field).to_be_visible()
+    page.route("**/api/settings", lambda route: route.fulfill(json={}))
+    field.fill("two")
+    field.press("Space")
+    expect(field).to_have_value("two ")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    field.evaluate("node => node.blur()")
+    page.keyboard.press("Control+Space")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    page.keyboard.press("Space")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    assert calls.count("POST") == 1
+
+
+def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):  # noqa: F811
+    page = browser_page
+    open_app(
+        page,
+        queue={"items": [item(), {**item(2), "links": []}, item(3), {**item(4), "links": []}]},
+    )
+    page.route("**/api/tracks/3", lambda route: route.fulfill(json=item(3)))
+    calls = local_audio(page)
+    page.get_by_role("button", name="Play", exact=True).click()
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    page.locator("audio").evaluate("node => node.currentTime = node.duration - 0.1")
+    expect(page.locator("#playing strong")).to_have_text("Discovery 3")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    expect(page.locator(".track-row.selected")).to_contain_text("Discovery 3")
+    assert calls.count("POST") == 2
+    page.locator("audio").evaluate("node => node.currentTime = node.duration - 0.1")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    expect(page.locator("#playing strong")).to_have_text("Discovery 3")
+    assert page.locator("audio").evaluate("node => node.ended && node.paused")
+    assert calls.count("POST") == 2
 
 
 def test_playback_errors_retry_and_stale_selection(browser_page):  # noqa: F811

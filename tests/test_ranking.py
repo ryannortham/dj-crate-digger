@@ -585,7 +585,7 @@ def test_intent_spend_includes_both_base_and_intent_requests(db: Database) -> No
 
 
 def test_latest_set_is_chronological_not_most_frequent_event(db: Database) -> None:
-    for index in range(2):
+    for index in range(4):
         add_set(
             db,
             f"https://example.test/old-{index}",
@@ -599,6 +599,12 @@ def test_latest_set_is_chronological_not_most_frequent_event(db: Database) -> No
     item = Ranker(db, judge(db, FakeApi())).queue()["items"][0]
     assert item["facts"]["events"][0] == "Frequent Venue"
     assert item["facts"]["latest_set"] == "Recent Venue"
+    assert item["facts"]["latest_sets"] == [
+        "Recent Venue",
+        "Frequent Venue",
+        "Frequent Venue",
+    ]
+    assert item["facts"]["sets"] == 5
 
 
 def test_current_order_combines_relevance_and_dated_freshness(db, monkeypatch):

@@ -1,16 +1,18 @@
 import {
   lazy,
+  startTransition,
   Suspense,
+  ViewTransition,
   useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   AudioLines,
   ChevronLeft,
   ChevronRight,
-  Headphones,
   ListMusic,
   Moon,
   Search,
@@ -18,12 +20,17 @@ import {
   Sun,
   Users,
 } from "lucide-react";
-import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
+import {
+  useDefaultLayout,
+  useGroupRef,
+  usePanelRef,
+} from "react-resizable-panels";
 import { ThemeProvider, useTheme } from "next-themes";
 import { queryClient, readStorage, writeStorage } from "@/lib/api";
 import { flushDrafts } from "@/lib/autosave";
 import type { Run, Track, View } from "@/lib/types";
 import { useMobile } from "@/hooks/use-mobile";
+import { usePanelMotion } from "@/hooks/use-panel-motion";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -44,23 +51,31 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-const Connections = lazy(() =>
+const loadConnections = () =>
   import("@/features/connections").then((module) => ({
     default: module.Connections,
-  })),
-);
-const Discovery = lazy(() =>
+  }));
+const loadDiscovery = () =>
   import("@/features/discovery").then((module) => ({
     default: module.Discovery,
-  })),
-);
-const Dig = lazy(() =>
-  import("@/features/dig").then((module) => ({ default: module.Dig })),
-);
+  }));
+const loadDig = () =>
+  import("@/features/dig").then((module) => ({ default: module.Dig }));
+const Connections = lazy(loadConnections);
+const Discovery = lazy(loadDiscovery);
+const Dig = lazy(loadDig);
+function preloadView(view: View) {
+  const load = {
+    dig: loadDig,
+    discovery: loadDiscovery,
+    connections: loadConnections,
+  }[view as "dig" | "discovery" | "connections"];
+  if (load) void load().catch(() => {});
+}
 import { People } from "@/features/people";
 import { Activity, RunBanner, RunsProvider, useRuns } from "@/features/runs";
 import { Inspector, TrackList, useLibrary } from "@/features/library";
-import { Player, usePlayback } from "@/features/playback";
+import { Player, PlaybackProvider } from "@/features/playback";
 import { Loading } from "@/components/shared";
 
 const settingsViews: View[] = [
@@ -99,17 +114,31 @@ function readRoute() {
 }
 function useRoute() {
   const [route, setRoute] = useState(readRoute);
+  const navigating = useRef(false);
+  useEffect(() => {
+    navigating.current = false;
+  }, [route]);
   useEffect(() => {
     const pop = () => setRoute(readRoute());
     window.addEventListener("popstate", pop);
     return () => window.removeEventListener("popstate", pop);
   }, []);
   const navigate = useCallback((view: View, person?: number) => {
+    const current = readRoute();
+    if (current.view === view && current.person === person) return;
     void flushDrafts();
     const params = new URLSearchParams({ view });
     if (person) params.set("person", String(person));
     history.pushState(null, "", `?${params}`);
-    setRoute({ view, person });
+    // A second click takes over instead of waiting for the previous animation.
+    if (navigating.current || document.activeViewTransition)
+      flushSync(() => setRoute({ view, person }));
+    else if (matchMedia("(prefers-reduced-motion: reduce)").matches)
+      setRoute({ view, person });
+    else {
+      navigating.current = true;
+      startTransition(() => setRoute({ view, person }));
+    }
   }, []);
   return { ...route, navigate };
 }
@@ -152,8 +181,10 @@ function NavigationButton({
       aria-label={label}
       aria-current={active ? "page" : undefined}
       variant={active ? "secondary" : "ghost"}
-      className={`nav-button ${active ? "active hover:bg-secondary" : ""}`}
+      className={`nav-button ${active ? "active" : ""}`}
       onClick={onClick}
+      onPointerEnter={() => preloadView(view)}
+      onFocus={() => preloadView(view)}
     >
       <Icon className="size-4" />
       <span className={collapsed ? "sr-only" : "nav-label"}>{label}</span>
@@ -172,6 +203,13 @@ function Shortcuts() {
   return (
     <section className="settings-section">
       <h2>Keyboard shortcuts</h2>
+      <h3>Playback</h3>
+      <dl className="shortcut-list">
+        <dt>
+          <kbd>Space</kbd>
+        </dt>
+        <dd>Play / pause</dd>
+      </dl>
       <h3>Browsing tracks</h3>
       <dl className="shortcut-list">
         <dt>
@@ -211,7 +249,7 @@ function Shortcuts() {
 function Workspace({
   view,
   person,
-  navigate,
+  navigate: navigateRoute,
   preset,
   setPreset,
 }: {
@@ -224,8 +262,18 @@ function Workspace({
   const mobile = useMobile(),
     library = useLibrary(view),
     runs = useRuns();
+  const { prefetch } = library;
+  const navigate = useCallback(
+    (target: View, person?: number) => {
+      prefetch(target);
+      navigateRoute(target, person);
+    },
+    [navigateRoute, prefetch],
+  );
   const [sheet, setSheet] = useState(false),
     [autoplay, setAutoplay] = useState(0);
+  const playerFooter = useRef<HTMLElement>(null);
+  const obscuredPlayerHeight = useRef<number | undefined>(undefined);
   const [navCollapsed, setNavCollapsed] = useState(
       readStorage("crate-digger-nav-collapsed") === "true",
     ),
@@ -238,9 +286,20 @@ function Workspace({
   });
   const navRef = usePanelRef(),
     detailRef = usePanelRef();
+  const panels = usePanelMotion();
+  const inspectorPanels = usePanelMotion();
+  const inspectorGroup = useGroupRef();
+  const inspectorWidth = useRef<number | undefined>(undefined);
+  const inspectorPresent = useRef(false);
+  useEffect(() => {
+    writeStorage("crate-digger-nav-collapsed", String(navCollapsed));
+  }, [navCollapsed]);
+  useEffect(() => {
+    writeStorage("crate-digger-detail-collapsed", String(detailCollapsed));
+  }, [detailCollapsed]);
   const listening = view === "queue" || view === "reviewed",
     settings = settingsViews.includes(view);
-  const layout = useDefaultLayout({
+  const previousLayout = useDefaultLayout({
     id: "crate-digger-panels",
     panelIds: listening
       ? ["nav", "content", "inspector-panel"]
@@ -250,7 +309,32 @@ function Workspace({
       setItem: writeStorage,
     },
   });
-  const playback = usePlayback(library.selected, autoplay);
+  // Keep the library in a stable group; adding the inspector must only resize content.
+  const legacyLayout = useRef(previousLayout.defaultLayout).current;
+  const storage = {
+    getItem: (key: string) => readStorage(key) || null,
+    setItem: writeStorage,
+  };
+  const layout = useDefaultLayout({
+    id: "crate-digger-sidebar",
+    panelIds: ["nav", "workspace-panel"],
+    storage,
+  });
+  const inspectorLayout = useDefaultLayout({
+    id: "crate-digger-inspector",
+    panelIds: listening ? ["content", "inspector-panel"] : ["content"],
+    storage,
+  });
+  const initialLayout = legacyLayout && {
+    nav: legacyLayout.nav,
+    "workspace-panel": 100 - legacyLayout.nav,
+  };
+  const initialInspectorLayout = legacyLayout?.["inspector-panel"] !==
+    undefined && {
+    content: (100 * legacyLayout.content) / (100 - legacyLayout.nav),
+    "inspector-panel":
+      (100 * legacyLayout["inspector-panel"]) / (100 - legacyLayout.nav),
+  };
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const navigatePlayback = (offset: number) => {
     const index = library.tracks.findIndex(
@@ -265,6 +349,19 @@ function Workspace({
   const playHistory = (track: Track, items: Track[]) => {
     library.playHistory(track, items);
     setAutoplay((value) => value + 1);
+  };
+  const advancePlayback = () => {
+    const index = library.tracks.findIndex(
+      (track) => track.track_id === library.selected?.track_id,
+    );
+    if (index < 0) return;
+    const next = library.tracks
+      .slice(index + 1)
+      .find((track) => track.links?.some((link) => link.provider === "tidal"));
+    if (next) {
+      library.select(next.track_id);
+      setAutoplay((value) => value + 1);
+    }
   };
   const openDig = (names?: string[]) => {
     setPreset(names);
@@ -347,15 +444,6 @@ function Workspace({
   const sidebar = (
     <aside className={`sidebar ${navCollapsed && !mobile ? "collapsed" : ""}`}>
       <div className="sidebar-heading">
-        <span
-          className={
-            navCollapsed
-              ? "sr-only"
-              : "text-xs font-medium text-muted-foreground"
-          }
-        >
-          Your library
-        </span>
         {!mobile && (
           <Button
             id="toggle-nav"
@@ -367,11 +455,7 @@ function Workspace({
                 : "Collapse library sidebar"
             }
             aria-expanded={!navCollapsed}
-            onClick={() =>
-              navCollapsed
-                ? navRef.current?.expand()
-                : navRef.current?.collapse()
-            }
+            onClick={() => panels.toggle(navRef.current, detailRef.current)}
           >
             {navCollapsed ? <ChevronRight /> : <ChevronLeft />}
           </Button>
@@ -408,17 +492,21 @@ function Workspace({
     </aside>
   );
   const player = library.selected && (
-    <Player library={library} playback={playback} navigate={navigatePlayback} />
+    <Player library={library} navigate={navigatePlayback} />
   );
   const screen = (
-    <>
+    <div key={view} className="screen-content">
       <RunBanner openActivity={() => navigate("activity")} />
       {listening ? (
         <TrackList
           library={library}
           reviewed={view === "reviewed"}
           onOpen={() => {
-            if (mobile) setSheet(true);
+            if (mobile) {
+              obscuredPlayerHeight.current =
+                playerFooter.current?.getBoundingClientRect().height;
+              setSheet(true);
+            }
           }}
           onPerson={(id) => selectPerson(id)}
         />
@@ -445,266 +533,375 @@ function Workspace({
           </Suspense>
         </div>
       )}
-    </>
+    </div>
   );
+  const tabOptions = settings
+    ? [
+        ["discovery", "Discovery"],
+        ["connections", "Connections"],
+        ["activity", "Activity"],
+        ["shortcuts", "Shortcuts"],
+      ]
+    : [
+        ["queue", "Current"],
+        ["reviewed", "Reviewed"],
+      ];
   const total = library.queue?.total ?? library.tracks.length;
   const content = (
     <div className="content-column">
-      <main className={settings ? "settings-view" : ""}>
-        <header className="page-header">
-          <div>
-            <h1 id="heading">{viewTitles[view]}</h1>
-            {listening && (
-              <p id="count" className="mt-1 text-sm text-muted-foreground">
-                {total}{" "}
-                {view === "reviewed"
-                  ? `reviewed track${total === 1 ? "" : "s"}`
-                  : `track${total === 1 ? "" : "s"} to discover`}
-              </p>
-            )}
-            {view === "dig" && (
-              <p className="mt-2 text-sm text-muted-foreground">
-                Choose who to search. Find the records you’re missing.
-              </p>
-            )}
-          </div>
-        </header>
-        {settings || listening ? (
-          <Tabs value={view} onValueChange={(value) => navigate(value as View)}>
-            <TabsList
-              id={settings ? "settings-tabs" : "listening-tabs"}
-              variant="line"
-              aria-label={settings ? "Settings" : "Listening"}
+      <ViewTransition
+        name="workspace"
+        default="none"
+        update="screen-transition"
+      >
+        <main className={settings ? "settings-view" : ""}>
+          <header className="page-header">
+            <div>
+              <h1 id="heading">{viewTitles[view]}</h1>
+              {listening && (
+                <p id="count" className="mt-1 text-sm text-muted-foreground">
+                  {library.listPending
+                    ? library.error
+                      ? "Tracks unavailable"
+                      : "Loading tracks…"
+                    : `${total} ${
+                        view === "reviewed"
+                          ? `reviewed track${total === 1 ? "" : "s"}`
+                          : `track${total === 1 ? "" : "s"} to discover`
+                      }`}
+                </p>
+              )}
+              {view === "dig" && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Choose who to search. Find the records you’re missing.
+                </p>
+              )}
+            </div>
+          </header>
+          {settings || listening ? (
+            <Tabs
+              value={view}
+              onValueChange={(value) => navigate(value as View)}
             >
-              {(settings
-                ? [
-                    ["discovery", "Discovery"],
-                    ["connections", "Connections"],
-                    ["activity", "Activity"],
-                    ["shortcuts", "Shortcuts"],
-                  ]
-                : [
-                    ["queue", "Current"],
-                    ["reviewed", "Reviewed"],
-                  ]
-              ).map(([target, label]) => (
-                <TabsTrigger key={target} value={target}>
-                  {label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            <TabsContent value={view}>{screen}</TabsContent>
-          </Tabs>
-        ) : (
-          screen
-        )}
-      </main>
-      {library.selected && (
-        <footer className="player" hidden={mobile && sheet}>
-          {!(mobile && sheet) && player}
-        </footer>
-      )}
+              <TabsList
+                id={settings ? "settings-tabs" : "listening-tabs"}
+                variant="line"
+                aria-label={settings ? "Settings" : "Listening"}
+              >
+                {tabOptions.map(([target, label]) => (
+                  <TabsTrigger
+                    key={target}
+                    value={target}
+                    onPointerEnter={() => {
+                      preloadView(target as View);
+                      prefetch(target as View);
+                    }}
+                    onFocus={() => {
+                      preloadView(target as View);
+                      prefetch(target as View);
+                    }}
+                  >
+                    {label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <TabsContent value={view}>{screen}</TabsContent>
+              {tabOptions
+                .filter(([target]) => target !== view)
+                .map(([target]) => (
+                  <TabsContent key={target} value={target} />
+                ))}
+            </Tabs>
+          ) : (
+            screen
+          )}
+        </main>
+      </ViewTransition>
+      <div
+        className="player-slot"
+        data-open={
+          !!library.selected ||
+          (listening && library.listPending && !library.error)
+        }
+      >
+        <div className="player-clip">
+          <footer
+            ref={playerFooter}
+            style={
+              mobile && sheet
+                ? { height: obscuredPlayerHeight.current }
+                : undefined
+            }
+            className={`player ${mobile && sheet ? "player-obscured" : ""}`}
+            inert={!library.selected || (mobile && sheet)}
+          >
+            {!(mobile && sheet) && player}
+          </footer>
+        </div>
+      </div>
     </div>
   );
   return (
-    <div className="app-shell">
-      <div className="topbar">
-        <a
-          href="?view=dig"
-          className="brand"
-          onClick={(event) => {
-            event.preventDefault();
-            openDig();
-          }}
-        >
-          <AudioLines className="size-5 text-primary" />
-          <span>Crate Digger</span>
-        </a>
-        <div className="flex items-center gap-2">
-          {mobile && (
-            <Button
-              variant="ghost"
-              id="mobile-settings"
-              aria-label="Settings"
-              onClick={() => navigate("discovery")}
-            >
-              <Settings2 />
-              Settings
-            </Button>
-          )}
-          <ThemeButton id="theme" />
-        </div>
-      </div>
-      <audio
-        ref={playback.audio}
-        preload="none"
-        onTimeUpdate={playback.sync}
-        onDurationChange={playback.sync}
-        onLoadedMetadata={playback.sync}
-        onPlay={playback.sync}
-        onPause={playback.sync}
-        onEnded={playback.sync}
-        onError={playback.failed}
-      />
-      {mobile ? (
-        <div className="mobile-body">
-          {content}
-          {sidebar}
-        </div>
-      ) : (
-        <ResizablePanelGroup
-          orientation="horizontal"
-          className="shell"
-          defaultLayout={layout.defaultLayout}
-          onLayoutChanged={layout.onLayoutChanged}
-        >
-          <ResizablePanel
-            id="nav"
-            panelRef={navRef}
-            defaultSize={initialPanelSizes.current.nav}
-            minSize={176}
-            maxSize={360}
-            collapsedSize={64}
-            collapsible
-            onResize={(size) => {
-              const collapsed = size.inPixels < 100;
-              setNavCollapsed(collapsed);
-              writeStorage("crate-digger-nav-collapsed", String(collapsed));
+    <PlaybackProvider
+      track={library.selected}
+      autoplay={autoplay}
+      onEnded={advancePlayback}
+    >
+      <div className="app-shell">
+        <div className="topbar">
+          <a
+            href="?view=dig"
+            className="brand"
+            onClick={(event) => {
+              event.preventDefault();
+              openDig();
             }}
           >
-            {sidebar}
-          </ResizablePanel>
-          <ResizableHandle id="resize-nav" aria-label="Library width" />
-          <ResizablePanel id="content" minSize={400}>
-            {content}
-          </ResizablePanel>
-          {listening && (
-            <>
-              <ResizableHandle id="resize-detail" aria-label="Player width" />
-              <ResizablePanel
-                id="inspector-panel"
-                panelRef={detailRef}
-                defaultSize={initialPanelSizes.current.detail}
-                minSize={256}
-                maxSize={520}
-                collapsible
-                collapsedSize={48}
-                onResize={(size) => {
-                  const collapsed = size.inPixels < 100;
-                  setDetailCollapsed(collapsed);
-                  writeStorage(
-                    "crate-digger-detail-collapsed",
-                    String(collapsed),
-                  );
-                }}
-              >
-                <aside
-                  id="inspector"
-                  className={detailCollapsed ? "collapsed" : ""}
-                >
-                  <div className="inspector-heading">
-                    <span className={detailCollapsed ? "sr-only" : ""}>
-                      <Headphones className="mr-2 inline size-4" />
-                      Now playing
-                    </span>
-                    <Button
-                      id="toggle-detail"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={
-                        detailCollapsed
-                          ? "Expand player sidebar"
-                          : "Collapse player sidebar"
-                      }
-                      aria-expanded={!detailCollapsed}
-                      onClick={() =>
-                        detailCollapsed
-                          ? detailRef.current?.expand()
-                          : detailRef.current?.collapse()
-                      }
-                    >
-                      {detailCollapsed ? <ChevronLeft /> : <ChevronRight />}
-                    </Button>
-                  </div>
-                  {!detailCollapsed && <Inspector library={library} />}
-                </aside>
-              </ResizablePanel>
-            </>
-          )}
-        </ResizablePanelGroup>
-      )}
-      {mobile && (
-        <Sheet open={sheet} onOpenChange={setSheet}>
-          <SheetContent
-            id="inspector"
-            aria-modal="true"
-            onOpenAutoFocus={(event) => {
-              event.preventDefault();
-              document.getElementById("close-detail")?.focus();
-            }}
-            side="bottom"
-            className="h-[94dvh] rounded-t-2xl"
-            showCloseButton={false}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              document
-                .querySelector<HTMLButtonElement>(
-                  `.track-select[data-track-id="${library.selected?.track_id}"]`,
-                )
-                ?.focus();
-            }}
-          >
-            <div className="flex items-center justify-between border-b px-5 py-3">
-              <SheetTitle>Now playing</SheetTitle>
-              <ThemeButton />
+            <AudioLines className="size-5 text-primary" />
+            <span>Crate Digger</span>
+          </a>
+          <div className="flex items-center gap-2">
+            {mobile && (
               <Button
-                id="close-detail"
                 variant="ghost"
-                onClick={() => setSheet(false)}
+                id="mobile-settings"
+                aria-label="Settings"
+                onClick={() => navigate("discovery")}
               >
-                Back to tracks
+                <Settings2 />
+                Settings
               </Button>
-            </div>
-            <SheetDescription className="sr-only">
-              Track details and playback controls
-            </SheetDescription>
-            <div
-              id="sheet-detail"
-              onTouchStart={(event) => {
-                const p = event.changedTouches[0];
-                swipeStart.current = { x: p.clientX, y: p.clientY };
+            )}
+            <ThemeButton id="theme" />
+          </div>
+        </div>
+        {mobile ? (
+          <div className="mobile-body">
+            {content}
+            {sidebar}
+          </div>
+        ) : (
+          <ResizablePanelGroup
+            elementRef={panels.group}
+            orientation="horizontal"
+            className="shell"
+            defaultLayout={layout.defaultLayout ?? initialLayout}
+            onLayoutChanged={layout.onLayoutChanged}
+            onPointerDownCapture={(event) => {
+              if (
+                (event.target as HTMLElement).closest(
+                  '[data-slot="resizable-handle"]',
+                )
+              )
+                panels.stop();
+            }}
+            onKeyDownCapture={(event) => {
+              if (
+                (event.target as HTMLElement).closest(
+                  '[data-slot="resizable-handle"]',
+                )
+              )
+                panels.stop();
+            }}
+          >
+            <ResizablePanel
+              id="nav"
+              panelRef={navRef}
+              groupResizeBehavior="preserve-pixel-size"
+              defaultSize={initialPanelSizes.current.nav}
+              minSize={176}
+              maxSize={360}
+              collapsedSize={64}
+              collapsible
+              onResize={(size) => {
+                const collapsed = size.inPixels < 100;
+                setNavCollapsed(collapsed);
               }}
-              onTouchEnd={(event) => {
-                const p = event.changedTouches[0],
-                  start = swipeStart.current;
-                swipeStart.current = null;
-                if (!start || !library.selected) return;
-                const x = p.clientX - start.x,
-                  y = p.clientY - start.y;
-                if (Math.abs(x) > 90 && Math.abs(x) > Math.abs(y) * 2)
-                  void library.review(
-                    library.selected,
-                    x > 0 ? "up" : "dismiss",
-                  );
-              }}
-              className="min-h-0 flex-1 overflow-y-auto px-5"
             >
-              <Inspector library={library} />
-            </div>
-            <div id="sheet-embed" className="border-t p-4">
-              {mobile && sheet && library.selected && (
-                <Player
-                  compact
-                  library={library}
-                  playback={playback}
-                  navigate={navigatePlayback}
-                />
-              )}
-            </div>
-          </SheetContent>
-        </Sheet>
-      )}
-    </div>
+              {sidebar}
+            </ResizablePanel>
+            <ResizableHandle id="resize-nav" aria-label="Library width" />
+            <ResizablePanel id="workspace-panel" minSize={656}>
+              <ResizablePanelGroup
+                id="workspace-layout"
+                groupRef={inspectorGroup}
+                elementRef={inspectorPanels.group}
+                className="workspace-panels"
+                orientation="horizontal"
+                defaultLayout={
+                  inspectorLayout.defaultLayout ??
+                  (listening && initialInspectorLayout
+                    ? initialInspectorLayout
+                    : undefined)
+                }
+                onLayoutChanged={(value, meta) => {
+                  const present = "inspector-panel" in value;
+                  const restoring = present && !inspectorPresent.current;
+                  inspectorPresent.current = present;
+                  if (
+                    restoring &&
+                    inspectorWidth.current !== undefined &&
+                    inspectorPanels.group.current
+                  ) {
+                    const width = inspectorPanels.group.current.clientWidth - 1;
+                    const percentage = (inspectorWidth.current / width) * 100;
+                    inspectorGroup.current?.setLayout({
+                      content: 100 - percentage,
+                      "inspector-panel": percentage,
+                    });
+                    return;
+                  }
+                  if (present && inspectorPanels.group.current) {
+                    // Remember the committed layout before navigation can unmount
+                    // the panel. ResizeObserver may not have delivered its pixels yet.
+                    const width = inspectorPanels.group.current.clientWidth - 1;
+                    inspectorWidth.current =
+                      (width * value["inspector-panel"]) / 100;
+                    setDetailCollapsed(inspectorWidth.current < 100);
+                  }
+                  inspectorLayout.onLayoutChanged(value, {
+                    ...meta,
+                    requestedLayout: undefined,
+                  });
+                }}
+                onPointerDownCapture={inspectorPanels.stop}
+                onKeyDownCapture={inspectorPanels.stop}
+              >
+                <ResizablePanel id="content" minSize={400}>
+                  {content}
+                </ResizablePanel>
+                {listening && (
+                  <>
+                    <ResizableHandle
+                      id="resize-detail"
+                      aria-label="Player width"
+                    />
+                    <ResizablePanel
+                      id="inspector-panel"
+                      panelRef={detailRef}
+                      groupResizeBehavior="preserve-pixel-size"
+                      defaultSize={initialPanelSizes.current.detail}
+                      minSize={256}
+                      maxSize={520}
+                      collapsible
+                      collapsedSize={48}
+                    >
+                      <aside
+                        id="inspector"
+                        className={detailCollapsed ? "collapsed" : ""}
+                      >
+                        <div className="inspector-heading">
+                          <Button
+                            id="toggle-detail"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={
+                              detailCollapsed
+                                ? "Expand player sidebar"
+                                : "Collapse player sidebar"
+                            }
+                            aria-expanded={!detailCollapsed}
+                            onClick={() =>
+                              inspectorPanels.toggle(detailRef.current)
+                            }
+                          >
+                            {detailCollapsed ? (
+                              <ChevronLeft />
+                            ) : (
+                              <ChevronRight />
+                            )}
+                          </Button>
+                        </div>
+                        <div
+                          className="inspector-body"
+                          inert={detailCollapsed}
+                          aria-hidden={detailCollapsed}
+                        >
+                          <Inspector
+                            library={library}
+                            onPerson={selectPerson}
+                          />
+                        </div>
+                      </aside>
+                    </ResizablePanel>
+                  </>
+                )}
+              </ResizablePanelGroup>
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        )}
+        {mobile && (
+          <Sheet open={sheet} onOpenChange={setSheet}>
+            <SheetContent
+              id="inspector"
+              aria-modal="true"
+              onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                document.getElementById("close-detail")?.focus();
+              }}
+              side="bottom"
+              className="h-[94dvh] rounded-t-2xl"
+              showCloseButton={false}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                document
+                  .querySelector<HTMLButtonElement>(
+                    `.track-select[data-track-id="${library.selected?.track_id}"]`,
+                  )
+                  ?.focus();
+              }}
+            >
+              <div className="flex items-center justify-between border-b px-5 py-3">
+                <SheetTitle>Now playing</SheetTitle>
+                <ThemeButton />
+                <Button
+                  id="close-detail"
+                  variant="ghost"
+                  onClick={() => setSheet(false)}
+                >
+                  Back to tracks
+                </Button>
+              </div>
+              <SheetDescription className="sr-only">
+                Track details and playback controls
+              </SheetDescription>
+              <div
+                id="sheet-detail"
+                onTouchStart={(event) => {
+                  const p = event.changedTouches[0];
+                  swipeStart.current = { x: p.clientX, y: p.clientY };
+                }}
+                onTouchEnd={(event) => {
+                  const p = event.changedTouches[0],
+                    start = swipeStart.current;
+                  swipeStart.current = null;
+                  if (!start || !library.selected) return;
+                  const x = p.clientX - start.x,
+                    y = p.clientY - start.y;
+                  if (Math.abs(x) > 90 && Math.abs(x) > Math.abs(y) * 2)
+                    void library.review(
+                      library.selected,
+                      x > 0 ? "up" : "dismiss",
+                    );
+                }}
+                className="min-h-0 flex-1 overflow-y-auto px-5"
+              >
+                <Inspector library={library} onPerson={selectPerson} />
+              </div>
+              <div id="sheet-embed" className="border-t p-4">
+                {mobile && sheet && library.selected && (
+                  <Player
+                    compact
+                    library={library}
+                    navigate={navigatePlayback}
+                  />
+                )}
+              </div>
+            </SheetContent>
+          </Sheet>
+        )}
+      </div>
+    </PlaybackProvider>
   );
 }
 function Application() {
@@ -719,6 +916,7 @@ function Application() {
       if (run.status === "done") {
         void queryClient.invalidateQueries({ queryKey: ["plan"] });
         void queryClient.invalidateQueries({ queryKey: ["integrations"] });
+        void queryClient.invalidateQueries({ queryKey: ["library"] });
         if (run.kind === "sync" && run.result?.queue) navigate("queue");
       }
     },

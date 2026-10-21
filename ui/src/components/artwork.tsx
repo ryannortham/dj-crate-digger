@@ -1,3 +1,9 @@
+import { LoaderCircle } from "lucide-react";
+import {
+  coverKey,
+  portraitKey,
+  useArtworkPending,
+} from "@/lib/artwork-pending";
 import { memo, useState } from "react";
 import type { CSSProperties } from "react";
 import type { Person, Track } from "@/lib/types";
@@ -29,7 +35,9 @@ export const Artwork = memo(function Artwork({
   name,
   url,
   className,
+  pending = false,
 }: {
+  pending?: boolean;
   name: string;
   url?: string;
   className?: string;
@@ -43,14 +51,16 @@ export const Artwork = memo(function Artwork({
         ? undefined
         : sources[0],
   );
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(typeof cached === "string");
+  const loading =
+    !ready && (source !== undefined || (!sources.length && pending));
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   return (
     <span
       className={cn("artwork", className)}
       aria-hidden="true"
-      data-artwork={ready ? "ready" : source ? "loading" : "missing"}
+      data-artwork={ready ? "ready" : loading ? "loading" : "missing"}
       style={{ "--art-hue": (hash >>> 0) % 360 } as CSSProperties}
     >
       <span>
@@ -74,11 +84,17 @@ export const Artwork = memo(function Artwork({
             recovered.set(sources[0], source);
           }}
           onError={() => {
+            setReady(false);
             const next = sources[sources.indexOf(source) + 1];
             setSource(next);
             if (!next) recovered.set(sources[0], Date.now());
           }}
         />
+      )}
+      {loading && (
+        <span className="artwork-spinner">
+          <LoaderCircle className="motion-safe:animate-spin" />
+        </span>
       )}
     </span>
   );
@@ -90,12 +106,14 @@ export function Cover({
   track: Track;
   className?: string;
 }) {
+  const pending = useArtworkPending(coverKey(track.track_id));
   const url = (track.links || track.facts?.links || []).find((link) =>
     artworkUrl(link.artwork_url),
   )?.artwork_url;
   return (
     <Artwork
       key={`${track.track_id}:${url}`}
+      pending={pending}
       name={track.title}
       url={url}
       className={className}
@@ -106,13 +124,17 @@ export function Portrait({
   person,
   className,
 }: {
-  person: Pick<Person, "name" | "artwork">;
+  person: Pick<Person, "name" | "artwork" | "person_id">;
   className?: string;
 }) {
+  const pending = useArtworkPending(
+    person.person_id === undefined ? undefined : portraitKey(person.person_id),
+  );
   const url = person.artwork?.find((image) => artworkUrl(image.url))?.url;
   return (
     <Artwork
       key={`${person.name}:${url}`}
+      pending={pending}
       name={person.name}
       url={url}
       className={cn("portrait", className)}

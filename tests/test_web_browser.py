@@ -60,6 +60,8 @@ def open_app(
                 }
             elif path == "/api/status":
                 body = {"next_steps": []}
+            elif path == "/api/artwork":
+                body = {"items": [], "people": []}
             elif path == "/api/settings" and request.request.method == "GET":
                 body = {
                     "notes": "",
@@ -80,6 +82,9 @@ def open_app(
             elif path == "/api/runs" and request.request.method == "GET":
                 body = [{"id": 1, "kind": run_state["kind"], "status": run_status}]
             elif path == "/api/runs":
+                if json.loads(request.request.post_data)["kind"] == "artwork-enrich":
+                    request.fulfill(json={"id": 0, "kind": "artwork-enrich", "status": "done"})
+                    return
                 run_state["kind"] = json.loads(request.request.post_data)["kind"]
                 status = 409 if run_status == "busy" else 200
                 body = {"id": 1, "kind": run_state["kind"], "status": "running"}
@@ -166,7 +171,7 @@ def test_current_list_has_no_saved_history(browser_page):
     expect(browser_page.locator("#ask-form")).to_have_count(0)
     expect(browser_page.locator("#heading")).to_have_text("Recommendations")
     expect(browser_page.get_by_role("button", name="Saved history", exact=True)).to_have_count(0)
-    assert not any(method == "POST" and path == "/api/runs" for method, path in calls)
+    assert ("GET", "/api/crates") not in calls
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -309,6 +314,45 @@ def test_partial_assessments_and_background_errors_do_not_interrupt_listening(br
     expect(page.locator("#notice")).to_be_hidden()
 
 
+@pytest.mark.parametrize(
+    ("facts", "names", "overflow"),
+    [
+        ({"latest_set": "Head Trip", "sets": 2}, ["Head Trip"], None),
+        (
+            {"latest_sets": ["Head Trip", "Club Night", "Radio Show"], "sets": 5},
+            ["Head Trip", "Club Night", "Radio Show"],
+            "+2",
+        ),
+        ({"sets": 1}, [], None),
+    ],
+)
+def test_latest_sets_handles_existing_and_updated_api_responses(
+    browser_page, facts, names, overflow
+):
+    page = browser_page
+    page.set_viewport_size({"width": 1900, "height": 1000})
+    open_app(
+        page,
+        queue={
+            "items": [{"track_id": 1, "title": "Discovery", "artist": "Producer", "facts": facts}]
+        },
+    )
+    cell = page.locator(".latest-set")
+    expect(cell).to_be_visible()
+    expect(cell.locator(".set-name")).to_have_text(names)
+    assert page.locator(".track-row").bounding_box()["height"] == 69
+    if overflow:
+        expect(cell.locator(".set-count")).to_have_text(overflow)
+        assert (
+            cell.locator(".set-count").bounding_box()["y"]
+            == cell.locator(".set-name").last.bounding_box()["y"]
+        )
+    else:
+        expect(cell.locator(".set-count")).to_have_count(0)
+    if not names:
+        expect(cell).to_have_text("—")
+
+
 def test_played_by_portraits_are_readable_named_profile_links(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 1900, "height": 1000})
@@ -338,7 +382,9 @@ def test_played_by_portraits_are_readable_named_profile_links(browser_page):
     )
     link = page.get_by_role("link", name="Open Example DJ profile")
     expect(link).to_be_visible()
-    expect(link).to_have_attribute("title", "Example DJ")
+    link.hover()
+    expect(page.get_by_role("tooltip")).to_have_text("Example DJ")
+    link.press("Escape")
     expect(link).to_have_attribute("href", "?view=people&person=7")
     assert page.locator(".row-cover").bounding_box()["width"] == 48
     assert link.locator(".portrait").bounding_box()["width"] == 40
@@ -347,6 +393,8 @@ def test_played_by_portraits_are_readable_named_profile_links(browser_page):
     assert initials == portrait
     expect(page.locator(".dj-profile")).to_have_count(5)
     expect(page.locator(".portrait-count")).to_have_text("+2")
+    page.locator(".portrait-count").focus()
+    expect(page.get_by_role("tooltip")).to_have_text("Sixth DJ, Seventh DJ")
     count = page.locator(".portrait-count").bounding_box()
     facts = page.locator(".track-facts").bounding_box()
     assert count["x"] + count["width"] <= facts["x"] + facts["width"] - 12

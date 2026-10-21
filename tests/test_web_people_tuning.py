@@ -49,6 +49,14 @@ def mock_app(page):
     def route(request):
         url = urlparse(request.request.url)
         path, method, query = url.path, request.request.method, parse_qs(url.query)
+        # These scenarios assert taste/discovery writes; artwork is covered separately.
+        if (
+            path == "/api/runs"
+            and method == "POST"
+            and json.loads(request.request.post_data)["kind"] == "artwork-enrich"
+        ):
+            request.fulfill(json={"id": 0, "kind": "artwork-enrich", "status": "done"})
+            return
         data["calls"].append((method, path, request.request.post_data))
         body, status = {}, 200
         if not path.startswith("/api/"):
@@ -138,6 +146,8 @@ def mock_app(page):
                     "hints": [],
                 }
             ]
+        elif path == "/api/artwork":
+            body = {"items": [], "people": []}
         elif path == "/api/runs":
             if method == "POST":
                 change = json.loads(request.request.post_data)

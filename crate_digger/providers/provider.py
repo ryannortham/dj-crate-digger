@@ -16,6 +16,8 @@ class ProviderConfig(PluginConfig):
     match_threshold: int = 85
     # A track without a match is searched again only after this many days, unless forced.
     search_cooldown_days: int = 7
+    # Missing covers and portraits have a shorter retry interval than ordinary link searches.
+    artwork_cooldown_hours: float = Field(default=12, ge=0)
     # How many tracks from the top of the queue `links match` covers.
     queue_tracks: int = Field(default=50, ge=0)
     error_cooldown_hours: float = 1

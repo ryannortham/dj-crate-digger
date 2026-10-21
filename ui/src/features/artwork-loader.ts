@@ -1,0 +1,179 @@
+import { api, ApiError, json, queryClient } from "@/lib/api";
+import type { Link, Person, Queue, Run, Track } from "@/lib/types";
+import {
+  beginArtwork,
+  coverKey,
+  portraitKey,
+  updateArtworkPending,
+  finishArtwork,
+} from "@/lib/artwork-pending";
+import { artworkUrl } from "@/components/artwork";
+
+interface ArtworkSnapshot {
+  items: { track_id: number; links: Link[] }[];
+  people: Person[];
+  pending?: { tracks: number[]; people: number[] };
+}
+
+export function applyArtwork(snapshot: ArtworkSnapshot) {
+  const links = new Map(
+    snapshot.items.map((item) => [item.track_id, item.links]),
+  );
+  const people = new Map(
+    snapshot.people.map((person) => [person.person_id, person.artwork]),
+  );
+  const person = <T extends Person>(value: T): T =>
+    people.has(value.person_id)
+      ? { ...value, artwork: people.get(value.person_id) }
+      : value;
+  const track = (value: Track): Track => ({
+    ...value,
+    ...(links.has(value.track_id) ? { links: links.get(value.track_id) } : {}),
+    facts: value.facts && {
+      ...value.facts,
+      ...(links.has(value.track_id)
+        ? { links: links.get(value.track_id) }
+        : {}),
+      dj_people: value.facts.dj_people?.map(person),
+      credits: value.facts.credits?.map((credit) => ({
+        ...credit,
+        ...(people.has(credit.person_id)
+          ? { artwork: people.get(credit.person_id) }
+          : {}),
+      })),
+    },
+    appearances: value.appearances?.map((appearance) => ({
+      ...appearance,
+      curator_people: appearance.curator_people?.map(person),
+    })),
+  });
+  // Only image/link fields change: reviews, ordering, pagination and presentation receipts survive.
+  queryClient.setQueriesData<Queue>({ queryKey: ["library"] }, (data) =>
+    data ? { ...data, items: data.items.map(track) } : data,
+  );
+  queryClient.setQueriesData<Track>({ queryKey: ["track"] }, (data) =>
+    data ? track(data) : data,
+  );
+}
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 1200));
+
+export async function enrichArtwork(trackIds: number[]) {
+  let run: Run;
+  for (;;) {
+    try {
+      run = await api<Run>(
+        "/api/runs",
+        json("POST", {
+          kind: "artwork-enrich",
+          params: { track_ids: trackIds },
+        }),
+      );
+      break;
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 409) throw error;
+      // A dig or another browser owns the runner. Leave the list usable and wait our turn.
+      await pause();
+    }
+  }
+  const query = new URLSearchParams(
+    trackIds.map((id) => ["track_ids", String(id)]),
+  );
+  for (;;) {
+    const snapshot = await api<ArtworkSnapshot>(`/api/artwork?${query}`);
+    applyArtwork(snapshot);
+    if (snapshot.pending) {
+      updateArtworkPending(
+        trackIds,
+        new Set([
+          ...snapshot.pending.tracks.map(coverKey),
+          ...snapshot.pending.people.map(portraitKey),
+        ]),
+        snapshot.people.flatMap((person) =>
+          person.person_id === undefined ? [] : [person.person_id],
+        ),
+      );
+    }
+    if (run.status !== "running") return run;
+    await pause();
+    run = await api<Run>(`/api/runs/${run.id}`);
+  }
+}
+
+const pending = new Set<number>();
+const active = new Set<number>();
+const checked = new Map<number, number>();
+let working: Promise<void> | undefined;
+
+export function requestArtwork(tracks: Track[]): Promise<void> {
+  const now = Date.now();
+  for (const [id, time] of checked)
+    if (now - time >= 60_000) checked.delete(id);
+  for (const track of tracks) {
+    const people = [
+      ...(track.facts?.dj_people ?? []),
+      ...(track.facts?.credits ?? []),
+    ];
+    const missing =
+      !(track.links ?? track.facts?.links ?? []).some((link) =>
+        artworkUrl(link.artwork_url),
+      ) ||
+      people.some(
+        (person) => !person.artwork?.some((image) => artworkUrl(image.url)),
+      );
+    if (
+      missing &&
+      !pending.has(track.track_id) &&
+      !active.has(track.track_id) &&
+      !checked.has(track.track_id)
+    ) {
+      pending.add(track.track_id);
+      beginArtwork(track.track_id, [
+        ...(!(track.links ?? track.facts?.links ?? []).some((link) =>
+          artworkUrl(link.artwork_url),
+        )
+          ? [coverKey(track.track_id)]
+          : []),
+        ...people
+          .filter(
+            (person) =>
+              person.person_id !== undefined &&
+              !person.artwork?.some((image) => artworkUrl(image.url)),
+          )
+          .map((person) => portraitKey(person.person_id!)),
+      ]);
+    }
+  }
+  if (!working && pending.size) {
+    working = (async () => {
+      while (pending.size) {
+        const ids = [...pending].slice(0, 50);
+        for (const id of ids) {
+          pending.delete(id);
+          active.add(id);
+        }
+        try {
+          let run: Run;
+          do {
+            run = await enrichArtwork(ids);
+            // A page can exceed the shared request budget; continue only while making progress.
+          } while (
+            run.result?.enrichment?.deferred &&
+            run.result.enrichment.completed
+          );
+        } catch {
+          // Optional artwork must not interrupt listening; another visit can try again.
+        } finally {
+          finishArtwork(ids);
+          for (const id of ids) {
+            active.delete(id);
+            checked.set(id, Date.now());
+          }
+        }
+      }
+    })().finally(() => {
+      working = undefined;
+    });
+  }
+  return working ?? Promise.resolve();
+}

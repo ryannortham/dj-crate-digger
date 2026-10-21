@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
+import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import {
+  Field as FieldRoot,
+  FieldLabel,
+  FieldDescription,
+} from "@/components/ui/field";
 import {
   Select,
   SelectContent,
@@ -19,7 +24,8 @@ export function Choice({
   onChange,
   disabled,
   id,
-  title,
+  help,
+  ...triggerProps
 }: {
   label: string;
   value: string;
@@ -27,22 +33,27 @@ export function Choice({
   onChange: (value: string) => void;
   disabled?: boolean;
   id?: string;
-  title?: string;
-}) {
+  help?: string;
+} & Pick<
+  React.ComponentProps<typeof SelectTrigger>,
+  "aria-describedby" | "aria-invalid"
+>) {
   return (
     <Select
       value={value || "__none"}
       onValueChange={(v) => onChange(v === "__none" ? "" : v)}
       disabled={disabled}
     >
-      <SelectTrigger
-        className="w-full"
-        id={id}
-        aria-label={label}
-        title={title}
-      >
-        <SelectValue />
-      </SelectTrigger>
+      <Hint content={help}>
+        <SelectTrigger
+          {...triggerProps}
+          className="w-full"
+          id={id}
+          aria-label={label}
+        >
+          <SelectValue />
+        </SelectTrigger>
+      </Hint>
       <SelectContent>
         {options.map(([key, text]) => (
           <SelectItem key={key} value={key || "__none"}>
@@ -65,15 +76,11 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      {help && (
-        <p id={`${id}-help`} className="text-sm text-muted-foreground">
-          {help}
-        </p>
-      )}
+    <FieldRoot className="gap-2">
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      {help && <FieldDescription id={`${id}-help`}>{help}</FieldDescription>}
       {children}
-    </div>
+    </FieldRoot>
   );
 }
 export function Loading({ text = "Loading…" }: { text?: string }) {

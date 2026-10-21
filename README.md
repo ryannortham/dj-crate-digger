@@ -58,6 +58,8 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `prefs list\|set\|remove` | Producer, remixer and DJ preferences |
 | `settings list\|set` | Taste settings |
 | `links match [--provider NAME] [--force]` | Link the queue; force rechecks successful links as well as misses |
+| `artwork enrich --track-id ID [--track-id ID ...]` | Fill missing covers and portraits for selected tracks, respecting cooldowns |
+| `artwork show --track-id ID [--track-id ID ...]` | Read stored links and images for selected tracks without network calls |
 | `links backfill --provider NAME [--track-id ID] [--force]` | Refresh missing source media references for explicit IDs or the cached current queue |
 | `integrations login NAME` | Device login for an integration that needs one, such as `tidal` |
 | `outcomes history [--track-id ID]` | Factual discovery, collection, exposure, success and review chronology |
@@ -404,6 +406,16 @@ The current relay supports unencrypted AAC (HIGH), not lossless or DRM streams, 
 error rather than substituting a preview. This uses the unofficial `tidalapi` integration and
 depends on Tidal continuing to provide that stream format for the account. “Open in Tidal” remains
 available as a fallback. See the [playback verification notes](docs/tidal-playback.md).
+
+The recommendations page loads missing covers and portraits in the background on first load
+and as more tracks are loaded. Images appear as each lookup completes, preserving list order,
+scroll position and reviews. Requests wait for any active run and share the existing enrichment
+budget. Repeated pages reuse stored results: genuine misses retry after the provider's
+`artwork_cooldown_hours` (default 12 hours), errors after `error_cooldown_hours` (default one hour).
+Each image placeholder shows a subtle spinner while its artwork is queued or loading. It stops
+independently when the image downloads, the lookup finds no match, or the request fails.
+Existing images are kept. The browser starts `artwork-enrich` through `/api/runs` for the loaded
+track IDs and polls the cache-only `/api/artwork?track_ids=ID` response for arrivals.
 
 Sync enriches current recommendations and their people automatically.
 `links match` also refreshes artwork for current recommendations and already-linked reviewed tracks. These lookups share `enrichment.lookup_budget` (default 200

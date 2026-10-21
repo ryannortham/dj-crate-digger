@@ -131,6 +131,12 @@ optionally enriches current recommendations, then people; `links_match` also ref
 artwork. The shared request budget can defer items, and optional failures preserve current recommendations. Report enrichment failures/deferred counts and login hints. Do not claim full playback
 from a catalogue login: the web embed has its own Tidal browser sign-in and supports previews.
 
+For missing images on specific tracks, `artwork_enrich(track_ids=[...])` starts a bounded run
+for those tracks and their credited people/selectors. Supply 1–200 IDs. Existing images stay;
+saved misses and errors respect provider cooldowns. Poll `runs_show` for completion and
+`artwork_show(track_ids=[...])` for stored images arriving during the run. The recommendations
+page starts this work automatically for each loaded page; ordinary reads stay cache-only.
+
 ## Factual outcomes
 
 `outcomes_history(track_id=..., limit=..., offset=...)` shows discovery, first collection

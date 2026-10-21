@@ -20,6 +20,11 @@ import {
 import type { Run } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible";
+import {
   Accordion,
   AccordionContent,
   AccordionItem,
@@ -258,22 +263,24 @@ function RunRow({ run }: { run: Run }) {
     enabled: open,
   });
   return (
-    <article className="activity-row" data-status={run.status}>
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h3>{runLabel(run.kind)}</h3>
-          <p className="text-sm text-muted-foreground">{runOutcome(run)}</p>
-          <p className="text-sm text-muted-foreground">{runSummary(run)}</p>
+    <Collapsible open={open} onOpenChange={setOpen} asChild>
+      <article className="activity-row" data-status={run.status}>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h3>{runLabel(run.kind)}</h3>
+            <p className="text-sm text-muted-foreground">{runOutcome(run)}</p>
+            <p className="text-sm text-muted-foreground">{runSummary(run)}</p>
+          </div>
+          <time className="text-xs text-muted-foreground">
+            {dateLabel(run.started_at)}
+          </time>
         </div>
-        <time className="text-xs text-muted-foreground">
-          {dateLabel(run.started_at)}
-        </time>
-      </div>
-      <Button size="sm" variant="ghost" onClick={() => setOpen(!open)}>
-        {open ? "Hide details" : "Details"}
-      </Button>
-      {open && (
-        <div className="saved-progress text-sm text-muted-foreground">
+        <CollapsibleTrigger asChild>
+          <Button size="sm" variant="ghost">
+            {open ? "Hide details" : "Details"}
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="saved-progress text-sm text-muted-foreground data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0">
           {detail.isPending ? (
             <Loading />
           ) : detail.error ? (
@@ -293,9 +300,9 @@ function RunRow({ run }: { run: Run }) {
               ))}
             </>
           )}
-        </div>
-      )}
-    </article>
+        </CollapsibleContent>
+      </article>
+    </Collapsible>
   );
 }
 export function Activity() {

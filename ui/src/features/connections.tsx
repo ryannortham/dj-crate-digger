@@ -25,7 +25,12 @@ import {
 } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import {
+  Field,
+  FieldContent,
+  FieldLabel,
+  FieldDescription,
+} from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { Choice, Failure, Loading, SaveFeedback } from "@/components/shared";
 import { useRuns } from "./runs";
@@ -80,26 +85,28 @@ function ConnectionControl({
     if (immediate) void draft.flush();
   };
   const toggle = field.type === "boolean";
+  const description = field.help ? `${id}-help` : undefined;
   return (
-    <div
+    <Field
+      orientation={toggle ? "horizontal" : "vertical"}
       className={`connection-field ${toggle ? "connection-field-toggle" : ""}`}
       aria-busy={draft.saving}
+      data-disabled={field.readonly}
     >
-      <div className="space-y-1">
-        <Label htmlFor={id}>{field.label}</Label>
+      <FieldContent className="gap-1">
+        <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
         {field.help && (
-          <p id={`${id}-help`} className="text-sm text-muted-foreground">
-            {field.help}
-          </p>
+          <FieldDescription id={`${id}-help`}>{field.help}</FieldDescription>
         )}
-      </div>
+      </FieldContent>
       {toggle ? (
         <Switch
           id={id}
           checked={!!draft.value}
           onCheckedChange={(value) => edit(value, true)}
           disabled={field.readonly}
-          aria-describedby={`${id}-help`}
+          aria-describedby={description}
+          aria-invalid={!!draft.error}
         />
       ) : field.type === "select" ? (
         <Choice
@@ -109,11 +116,13 @@ function ConnectionControl({
           options={(field.choices || []).map((value) => [value, value])}
           onChange={(value) => edit(value, true)}
           disabled={field.readonly}
+          aria-describedby={description}
+          aria-invalid={!!draft.error}
         />
       ) : (
         <Input
           id={id}
-          aria-describedby={`${id}-help`}
+          aria-describedby={description}
           type={
             field.type === "password"
               ? "password"
@@ -156,7 +165,7 @@ function ConnectionControl({
         retry={() => void draft.flush()}
         label={`Retry ${field.label} for ${integration.label}`}
       />
-    </div>
+    </Field>
   );
 }
 function Connection({ integration }: { integration: Integration }) {

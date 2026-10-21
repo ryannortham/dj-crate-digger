@@ -120,7 +120,7 @@ function PreferenceControl({
       value={current}
       options={preferenceLevels}
       disabled={busy || uncertain || (initial === undefined && saved.isPending)}
-      title={
+      help={
         legacy
           ? "Legacy preference applies to all production credits. Changing it scopes it to original productions."
           : undefined
