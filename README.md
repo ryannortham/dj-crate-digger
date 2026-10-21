@@ -3,8 +3,8 @@
 Finds tracks that DJs play which are missing from your collection, then ranks them using weights
 learned from your own reviews. It reads your collection (rekordbox),
 fetches tracklists (DJ sets, charts and playlists) from sources such as 1001tracklists, and links queue tracks to track providers
-(Tidal and optional source-backed SoundCloud), keeping a provider playlist in step with the queue. Each of these is an integration: `crate-digger integrations list` shows them with what
-each needs.
+(Tidal and optional source-backed SoundCloud). Each of these is an integration:
+`crate-digger integrations list` shows them with what each needs.
 
 ## Setup
 
@@ -59,12 +59,11 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `settings list\|set` | Taste settings |
 | `links match [--provider NAME] [--force]` | Link the queue; force rechecks successful links as well as misses |
 | `links backfill --provider NAME [--track-id ID] [--force]` | Refresh missing source media references for explicit IDs or the cached current queue |
-| `playlist sync [--provider NAME] [--dry-run]` | Make each provider playlist hold the top of the queue (links first) |
 | `integrations login NAME` | Device login for an integration that needs one, such as `tidal` |
 | `outcomes history [--track-id ID]` | Factual discovery, collection, exposure, success and review chronology |
 | `outcomes display PRESENTATION --track-id ID` | Idempotent receipt for an observed web display |
 | `model train\|eval` | Retrain; evaluation gate (`eval --no-judge` for offline) |
-| `integrations check KIND NAME [--json]` | Test real access using saved settings; records a run without syncing or changing playlists |
+| `integrations check KIND NAME [--json]` | Test real access using saved settings; records a run without syncing |
 | `integrations list` | Every collection and judge backend: enabled, capabilities, setup hints |
 | `integrations configure KIND NAME FIELD VALUE` | Save one connection field; use `list --json` for editable fields and `-` to read a secret from stdin |
 | `runs list\|show ID` | Recorded runs of long tasks |
@@ -76,7 +75,7 @@ source served a challenge page and is backing off) or a usage error. Commands ne
 `--headed` waiting for you to solve a challenge.
 
 Long tasks (`sync`, `collection sync`, `tracklists fetch`, `tracklists add`, `model train|eval`,
-`links match`, `playlist sync`, `identity repair` and `integrations login`) are recorded as runs. One name covers
+`links match`, `identity repair` and `integrations login`) are recorded as runs. One name covers
 every layer: `tracklists fetch` is service method `tracklists_fetch`, run kind `tracklists-fetch`
 and MCP tool `tracklists_fetch`.
 
@@ -122,8 +121,7 @@ A transient failure preserves the old link. A completed search with no valid mat
 invalidates it; replacements save atomically. Missing source references preserve existing links
 and are reported as unavailable, with an explicit backfill next step. Results list matched, missed, replaced, invalidated
 and failed tracks. Other lookups continue after an individual failure, and a partial run is marked
-failed with its results retained. Playlist sync stops before playlist writes if lookups fail.
-Only `playlist sync` writes a playlist; MCP cannot start it.
+failed with its results retained.
 
 SoundCloud is optional: set `providers.soundcloud.enabled: true`. It resolves media references
 provided by 1001tracklists, checks deletion flags and SoundCloud's oEmbed response, and returns a
@@ -331,8 +329,8 @@ naming where it moved.
   `browser` (`browser`, `headless`, `slow_mo_ms`).
 - `providers.<name>` configures each track provider, with `enabled`, `match_threshold` (0–100),
   `search_cooldown_days` (before searching a miss again) and `queue_tracks` (how many top queue
-  tracks `links match` and `playlist sync` cover). `tidal` adds `playlist_name` and
-  `session_path`. Shared `error_cooldown_hours` defaults to 1; `fallback_only` defaults to false.
+  tracks `links match` covers). `tidal` adds `session_path`. Shared `error_cooldown_hours`
+  defaults to 1; `fallback_only` defaults to false.
   `soundcloud` defaults to disabled with fallback-only resolution and a 20-second request timeout. Disabling a provider hides its stored links until it is enabled again.
 - `judge.backend` names the one active judge (default `openai_decisions`), and
   `judge.<backend>` holds its settings, such as `model`, `max_concurrency` and `api_key`.
@@ -456,9 +454,8 @@ and backoff can still stop the run. The equivalent CLI is `sync --artist 'First'
 --source 1001tracklists`; MCP `sync` accepts `artists` and `source` too.
 People includes all collection credits, independently of the next plan or cooldowns. Collection
 tracks and production/remix counts are separate from tracks a DJ played in their known sets.
-Settings → Activity shows saved progress. Connections contains account setup and collection,
-link and playlist updates. Playlist updates still require confirmation. Press `?` to open
-Settings → Shortcuts.
+Settings → Activity shows saved progress. Connections contains account setup and connection tests.
+Press `?` to open Settings → Shortcuts.
 Sync updates current recommendations. There is no fixed batch or track exploration allocation.
 A failed, blocked or partial sync does not run the final reassessment.
 Saved history and the legacy crates commands have been removed. Migration deletes saved

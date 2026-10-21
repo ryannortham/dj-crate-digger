@@ -1,4 +1,4 @@
-"""The track provider protocol: a service holding tracks to link to, and maybe playlists."""
+"""The track provider protocol: a service holding tracks to link to."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ class ProviderConfig(PluginConfig):
     match_threshold: int = 85
     # A track without a match is searched again only after this many days, unless forced.
     search_cooldown_days: int = 7
-    # How many tracks from the top of the queue `links match` and `playlist sync` cover.
+    # How many tracks from the top of the queue `links match` covers.
     queue_tracks: int = Field(default=50, ge=0)
     error_cooldown_hours: float = 1
     # Resolve only tracks lacking a link from another enabled, non-fallback provider.
@@ -52,19 +52,6 @@ class ReferenceResolver:
 
     def resolve(self, track: TrackRef, references: list[dict]) -> Candidate | None:
         """Return a source-backed link, None for a confirmed miss, or raise on failure."""
-        raise NotImplementedError
-
-
-class PlaylistTarget:
-    """A provider capability: one named playlist the owner reviews from."""
-
-    @property
-    def playlist_name(self) -> str:
-        raise NotImplementedError
-
-    def sync(self, ordered_ids: list[str], name: str, dry_run: bool = False) -> dict:
-        """Make the named playlist hold exactly these IDs in order; return the playlist name,
-        how many were added and removed, and its size. A dry run changes nothing."""
         raise NotImplementedError
 
 

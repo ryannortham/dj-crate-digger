@@ -29,7 +29,6 @@ const names: Record<string, string> = {
   "tracklists-fetch": "Find tracklists",
   "tracklists-add": "Add tracklist",
   "links-match": "Find listening links",
-  "playlist-sync": "Update review playlist",
   "integrations-login": "Connect account",
   "integrations-check": "Test connection",
   "model-train": "Update recommendations",

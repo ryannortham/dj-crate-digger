@@ -47,13 +47,12 @@ judge:
       env: CRATE_DIGGER_OPENAI_API_KEY
       files: [/run/secrets/openai_api_key]
 
-# Track providers: links from queue tracks, and playlists where a provider has one.
+# Track providers: listening links from queue tracks.
 providers:
   tidal:
     enabled: true
-    queue_tracks: 50          # top queue tracks linked and put in the playlist
+    queue_tracks: 50          # top queue tracks to match for listening
     match_threshold: 85
-    playlist_name: Crate Digger Review
     session_path: /config/tidal-session.json
 
 api:

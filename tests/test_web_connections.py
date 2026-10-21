@@ -92,7 +92,7 @@ def integrations():
             "name": "tidal",
             "label": "Tidal",
             "enabled": False,
-            "description": "Match tracks for listening and keep a review playlist.",
+            "description": "Match tracks for listening.",
             "capabilities": ["login"],
             "hints": [],
             "fields": [
@@ -103,11 +103,11 @@ def integrations():
                     "value": False,
                 },
                 {
-                    "key": "playlist_name",
-                    "label": "Review playlist name",
-                    "type": "text",
-                    "value": "Crate Digger Review",
-                    "help": "Used next time you update the review playlist.",
+                    "key": "queue_tracks",
+                    "label": "Tracks to match",
+                    "type": "integer",
+                    "value": 50,
+                    "help": "Number of current recommendations to match for listening.",
                 },
             ],
         },
@@ -292,20 +292,18 @@ def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, 
         expect(browser_page.get_by_label("XML export", exact=True)).to_have_count(0)
         expect(browser_page.get_by_label("Music folder", exact=True)).to_have_count(0)
         browser_page.get_by_label("Configure Tidal", exact=True).click()
-        playlist = browser_page.get_by_label("Review playlist name", exact=True)
-        expect(playlist).to_have_value("Crate Digger Review")
-        playlist.fill("My listening queue")
+        tracks = browser_page.get_by_label("Tracks to match", exact=True)
+        expect(tracks).to_have_value("50")
+        tracks.fill("25")
         with browser_page.expect_response(lambda response: response.request.method == "PATCH"):
-            playlist.press("Tab")
+            tracks.press("Tab")
         expect(
-            playlist.locator('xpath=ancestor::*[contains(@class,"connection-field")]')
+            tracks.locator('xpath=ancestor::*[contains(@class,"connection-field")]')
         ).not_to_have_attribute("aria-busy", "true")
-        assert load_config().providers["tidal"].playlist_name == "My listening queue"
+        assert load_config().providers["tidal"].queue_tracks == 25
         browser_page.reload()
         browser_page.get_by_label("Configure Tidal", exact=True).click()
-        expect(browser_page.get_by_label("Review playlist name", exact=True)).to_have_value(
-            "My listening queue"
-        )
+        expect(browser_page.get_by_label("Tracks to match", exact=True)).to_have_value("25")
 
 
 def test_testing_saves_latest_edit_first_and_clears_result_when_changed(browser_page):

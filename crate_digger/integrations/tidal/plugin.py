@@ -1,4 +1,4 @@
-"""Tidal as a track provider with the review playlist."""
+"""Tidal as a track provider for listening."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from crate_digger.providers.provider import (
     PersonArtwork,
     PersonCandidate,
     PersonSearch,
-    PlaylistTarget,
     Provider,
     ProviderConfig,
 )
@@ -29,7 +28,6 @@ warnings.filterwarnings("ignore", category=DeprecationWarning, module="tidalapi.
 
 
 class TidalConfig(ProviderConfig):
-    playlist_name: str = "Crate Digger Review"
     session_path: Path = LOCAL / "tidal-session.json"
 
 
@@ -73,33 +71,25 @@ def artwork_url(item: Any) -> str | None:
     return None
 
 
-class Tidal(Provider, PlaylistTarget, ArtworkProvider, PlaybackSource, PersonSearch):
+class Tidal(Provider, ArtworkProvider, PlaybackSource, PersonSearch):
     name = "tidal"
     label = "Tidal"
-    setup_description = "Match tracks for listening and keep a review playlist."
-    check_description = "Checks your saved sign-in with Tidal. Your playlists stay unchanged."
+    setup_description = "Match tracks for listening."
+    check_description = "Checks your saved sign-in with Tidal."
     setup_fields = {
-        "playlist_name": (
-            "Review playlist name",
-            "Used next time you choose Update review playlist.",
-        ),
         "queue_tracks": (
             "Tracks to match",
-            "Number of current recommendations to match or add to the review playlist.",
+            "Number of current recommendations to match for listening.",
         ),
     }
-    capabilities = ("links", "playlist", "login", "artwork", "playback", "people")
+    capabilities = ("links", "login", "artwork", "playback", "people")
     config_model = TidalConfig
-    moved_keys = {"tidal": "providers.tidal, with playlist_max_tracks renamed to queue_tracks"}
+    moved_keys = {"tidal": "providers.tidal"}
     config: TidalConfig
 
     def __init__(self, config: TidalConfig):
         super().__init__(config)
         self._session: Any = None
-
-    @property
-    def playlist_name(self) -> str:
-        return self.config.playlist_name
 
     def health(self) -> list[str]:
         try:
@@ -109,7 +99,7 @@ class Tidal(Provider, PlaylistTarget, ArtworkProvider, PlaybackSource, PersonSea
         # A saved refresh token renews the session; a revoked one fails on first use instead.
         if isinstance(saved, dict) and (saved.get("refresh_token") or {}).get("data"):
             return []
-        return ["Run `crate-digger integrations login tidal` to link tracks and sync the playlist."]
+        return ["Run `crate-digger integrations login tidal` to link tracks."]
 
     def check(self) -> str:
         if not self.session().check_login():
@@ -261,24 +251,3 @@ class Tidal(Provider, PlaylistTarget, ArtworkProvider, PlaybackSource, PersonSea
                     url = candidate.artwork_url
                     break
         return PersonArtwork(str(artist.id), artist.name, url) if url else None
-
-    def sync(self, ordered_ids: list[str], name: str, dry_run: bool = False) -> dict:
-        """Make the named playlist hold exactly these track IDs, in order."""
-        session = self.session()
-        playlist = next((p for p in session.user.playlists() if p.name == name), None)
-        current = [str(track.id) for track in playlist.tracks_paginated()] if playlist else []
-        to_add = [tidal_id for tidal_id in ordered_ids if tidal_id not in current]
-        to_remove = [tidal_id for tidal_id in current if tidal_id not in ordered_ids]
-        if not dry_run and (to_add or to_remove):
-            if playlist is None:
-                playlist = session.user.create_playlist(name, "Crate Digger review queue")
-            if to_remove:
-                playlist.delete_by_id(to_remove)
-            if to_add:
-                playlist.add(to_add)
-        return {
-            "playlist": name,
-            "added": len(to_add),
-            "removed": len(to_remove),
-            "size": len(ordered_ids),
-        }

@@ -54,7 +54,6 @@ GROUPS = {
     "people": "Known producers and selectors, with factual evidence.",
     "settings": "Taste settings stored in the database.",
     "links": "Links from queue tracks to track providers.",
-    "playlist": "Provider playlists holding the top of the queue.",
     "integrations": "Collections, sources, the judge and providers: state, setup, login.",
     "model": "Learned weights: training and the evaluation gate.",
     "runs": "Recorded runs of long tasks.",
@@ -705,7 +704,7 @@ def links_match(
     ] = False,
     as_json: JsonOption = False,
 ) -> None:
-    """Link the top of the queue to each enabled provider without touching playlists.
+    """Link the top of the queue to each enabled provider for listening.
 
     Each provider covers its `queue_tracks` top tracks; a miss is searched again only after its
     `search_cooldown_days`.
@@ -736,37 +735,9 @@ def links_backfill(
 
     **Reads** stored appearances and their source pages through normal loaders; no paid judging.
     **Writes** source references, page observations, cooldowns/backoff and a run record.
-    **Prints** found references, failures and per-page outcomes. No playlist is changed.
+    **Prints** found references, failures and per-page outcomes.
     """
     start("links-backfill", {"provider": provider, "track_ids": track_id, "force": force}, as_json)
-
-
-@groups["playlist"].command("sync")
-def playlist_sync(
-    provider: Annotated[
-        str | None,
-        typer.Option("--provider", help="Sync only this provider (see `integrations list`)."),
-    ] = None,
-    dry_run: DryRunOption = False,
-    as_json: JsonOption = False,
-) -> None:
-    """Make each provider playlist hold the top of the queue, in queue order.
-
-    The only command that changes a provider playlist. It links the provider's top tracks
-    first; `--dry-run` searches nothing and only reports the change.
-
-    **Reads** the queue, each provider's search and its playlist. **Writes** links on tracks, the
-    playlists, and a run record.
-
-    **Prints** each playlist's tracks added and removed.
-    """
-    if dry_run:
-        result = attempt(
-            lambda: services().playlist_sync(provider, dry_run=True, progress=printer())
-        )
-        show(result, as_json, display.playlist_sync)
-        return
-    start("playlist-sync", {"provider": provider}, as_json)
 
 
 @groups["integrations"].command("list")
@@ -822,7 +793,7 @@ def integrations_check(
 
     **Reads** a database copy or calls the remote service; the judge sends one small billed test.
     **Writes** a run record and any database copy or browser/session files needed for access.
-    **Prints** what was verified or why access failed. Does not sync, rank or change playlists.
+    **Prints** what was verified or why access failed. Does not sync or rank.
     """
     start("integrations-check", {"kind": kind, "name": name}, as_json)
 
@@ -842,7 +813,7 @@ def integrations_login(
 
     **Prints** the login link to stderr, then whether login completed.
 
-    **Next** `playlist sync`.
+    **Next** `links match`.
     """
     start("integrations-login", {"name": name}, as_json)
 

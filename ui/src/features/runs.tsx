@@ -25,16 +25,6 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { ExternalLink, Failure, Loading } from "@/components/shared";
 
 interface RunsState {
@@ -66,8 +56,6 @@ export function RunsProvider({
     [busy, setBusy] = useState(false),
     [hidden, setHidden] = useState(true),
     [error, setError] = useState("");
-  const [confirm, setConfirm] = useState(false);
-  const confirmation = useRef<((value: boolean) => void) | null>(null);
   const lock = useRef(false),
     mounted = useRef(true),
     complete = useRef(onComplete);
@@ -78,7 +66,6 @@ export function RunsProvider({
     mounted.current = true;
     return () => {
       mounted.current = false;
-      confirmation.current?.(false);
     };
   }, []);
   const resume = useCallback(async (initial: Run) => {
@@ -115,22 +102,12 @@ export function RunsProvider({
     }
   }, []);
   async function start(kind: string, params: Record<string, unknown> = {}) {
-    if (lock.current || confirmation.current) {
+    if (lock.current) {
       toast.error(
         "Another task is running. Wait for it to finish, then try again.",
       );
       return null;
     }
-    if (kind === "playlist-sync") {
-      setConfirm(true);
-      const approved = await new Promise<boolean>((resolve) => {
-        confirmation.current = resolve;
-      });
-      setConfirm(false);
-      confirmation.current = null;
-      if (!approved) return null;
-    }
-    if (lock.current) return null;
     lock.current = true;
     setBusy(true);
     setHidden(false);
@@ -153,29 +130,6 @@ export function RunsProvider({
       value={{ run, busy, hidden, error, start, resume, dismiss }}
     >
       {children}
-      <AlertDialog
-        open={confirm}
-        onOpenChange={(open) => {
-          if (!open) confirmation.current?.(false);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Update your review playlist?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This replaces its tracks with your current queue.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => confirmation.current?.(false)}>
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction onClick={() => confirmation.current?.(true)}>
-              Update playlist
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </RunsContext.Provider>
   );
 }
@@ -367,44 +321,6 @@ export function Activity() {
       ) : (
         <p className="text-muted-foreground">No activity yet.</p>
       )}
-    </section>
-  );
-}
-export function LibraryTasks() {
-  const { start, busy } = useRuns();
-  return (
-    <section className="settings-section">
-      <h2>Keep your library up to date</h2>
-      <div className="grid gap-5 md:grid-cols-3">
-        {[
-          [
-            "Update collection",
-            "collection-sync",
-            "Refresh the music you already own.",
-          ],
-          [
-            "Find listening links",
-            "links-match",
-            "Match your queue to tracks you can play.",
-          ],
-          [
-            "Update review playlist",
-            "playlist-sync",
-            "Replace your provider playlist with the current queue.",
-          ],
-        ].map(([label, kind, help]) => (
-          <div key={kind} className="space-y-2">
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => void start(kind)}
-            >
-              {label}
-            </Button>
-            <p className="text-sm text-muted-foreground">{help}</p>
-          </div>
-        ))}
-      </div>
     </section>
   );
 }

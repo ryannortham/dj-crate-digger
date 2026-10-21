@@ -46,7 +46,6 @@ class Runner:
         "model-eval",
         "links-match",
         "links-backfill",
-        "playlist-sync",
         "integrations-login",
         "integrations-check",
     )

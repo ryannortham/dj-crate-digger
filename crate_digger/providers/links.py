@@ -1,4 +1,4 @@
-"""Links from tracks to providers, and provider playlists, shared by every provider."""
+"""Links from tracks to providers, shared by every provider."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from crate_digger.providers.provider import (
     Candidate,
     LookupBudget,
     LookupDeferred,
-    PlaylistTarget,
     Provider,
     ReferenceResolver,
 )
@@ -224,34 +223,3 @@ def match(
         "outcomes": outcomes,
         "status": "partial" if counts["failed"] else "done",
     }
-
-
-def sync_playlist(
-    db: Database,
-    provider: Provider,
-    track_ids: list[int],
-    dry_run: bool = False,
-    progress: Progress | None = None,
-) -> dict:
-    """Set the provider's playlist to the linked tracks among these, in this order."""
-    if not isinstance(provider, PlaylistTarget):
-        raise ValueError(f"{provider.label} has no playlist")
-    with db.connect() as conn:
-        links = db.links.for_provider(conn, provider.name)
-        identity = TrackIdentity.load(conn)
-        effective = {}
-        for tid in track_ids:
-            ids = {
-                links[t].external_id
-                for t in identity.members(tid)
-                if t in links and links[t].external_id
-            }
-            if len(ids) == 1:
-                effective[tid] = ids.pop()
-    ordered = list(
-        dict.fromkeys(str(effective[track_id]) for track_id in track_ids if track_id in effective)
-    )[: provider.config.queue_tracks]
-    result = provider.sync(ordered, provider.playlist_name, dry_run)
-    if progress:
-        progress("playlist_synced", {"label": provider.label} | result | {"dry_run": dry_run})
-    return {"label": provider.label} | result | {"dry_run": dry_run}

@@ -34,7 +34,7 @@ tracks using saved provider matches. No artist, album or playlist downloads in t
 - Verification happens during the job only. After completion, moving, renaming or deleting files
   causes no checks, alerts, reopened jobs or automatic replacement downloads.
 - Download history is independent of reviews and queue order. It never sets `tracks.owned`, alters
-  taste, judges a track, writes rekordbox or changes a provider playlist.
+  taste, judges a track or writes rekordbox.
 
 The durable record means **successfully acquired at that time**, not **currently present on disk**.
 
@@ -321,7 +321,7 @@ action kinds such as `downloads-add`; do not register long-lived jobs with `Runn
 CLI mutations call the running backend, which invokes the same service methods as UI/MCP. If the
 backend is unavailable, report blocked; do not start an unowned background worker or write queue
 rows with no way to wake the coordinator. CLI reads can use read-only local state. MCP commands
-enqueue only on explicit requests and cannot start login or playlist changes. Update the Hermes
+enqueue only on explicit requests and cannot start login. Update the Hermes
 skill when adding tools. All CLI commands retain `--json`, read/write/print help and exit conventions.
 
 UI work uses the current React/Vite tree, not the retired ES modules. Add Download to track actions,
@@ -407,7 +407,7 @@ feature behaviour disabled until the queue, verification and recovery stages wor
 - Closed browser, API timeout and failed event delivery never cancel or duplicate acquisition.
 - Renaming, moving or deleting a completed file produces no job changes, alerts or filesystem scans.
 - Existing provider matching, recording identity, review undo, collection ownership, run event retention
-  and cache-only reads retain their invariants. No judge or playlist calls occur during acquisition.
+  and cache-only reads retain their invariants. No judge calls occur during acquisition.
 - Tests use fakes and generated fixture audio, not real service credentials or live music. Include a
   small real Beets integration suite on a disposable library and pinned bridge contract checks.
 

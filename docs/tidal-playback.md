@@ -34,7 +34,7 @@ request header and audio/range response headers, sends `Cache-Control: no-store`
 upstream connections on completion or disconnection, and does not store audio files.
 
 Selecting or reviewing a track does not request a stream. Playback does not write reviews,
-playlists, run records or taste. Existing artwork and provider links remain stored metadata.
+run records or taste. Existing artwork and provider links remain stored metadata.
 
 This implementation currently supports HIGH AAC only. Lossless requests in the isolated test
 still returned HIGH; lossless, DASH and DRM playback are not implemented. Live verification was
@@ -186,7 +186,7 @@ application access still needs checking.
    and volume. Move its view between desktop and phone without recreating the playback session.
    Keep review controls underneath and preserve review reconciliation and crate origin.
 6. Use the SDK’s normal manifest, DRM and playback-event handling. Check Safari and Chromium
-   on the actual HTTPS deployment. Keep catalogue/playlist authentication separate unless a
+   on the actual HTTPS deployment. Keep catalogue authentication separate unless a
    supported, same-client credential migration is explicitly established.
 
 The [Auth README](https://github.com/tidal-music/tidal-sdk-web/blob/24bae58f1f43d61c21d06080104a4a24f49b512b/packages/auth/README.md)

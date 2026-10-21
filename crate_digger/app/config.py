@@ -90,7 +90,7 @@ class AppConfig(ConfigModel):
     # Tracklist sources by plugin name; `tracklists fetch` runs the enabled ones in this order.
     sources: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
-    # Track providers by plugin name: links, and playlists for those that have them.
+    # Track providers by plugin name: listening links.
     providers: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
     api: ApiConfig = Field(default_factory=ApiConfig)
 

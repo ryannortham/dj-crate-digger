@@ -171,19 +171,10 @@ def mock_app(page):
     return data
 
 
-def test_activity_confirms_playlist_and_displays_device_login(app_page):
+def test_activity_displays_device_login(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Settings", exact=True).click()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
-    app_page.get_by_role("button", name="Update review playlist", exact=True).click()
-    app_page.get_by_role("alertdialog").get_by_role("button", name="Cancel", exact=True).click()
-    assert data["runs"] == []
-    app_page.get_by_role("button", name="Update review playlist", exact=True).click()
-    app_page.get_by_role("alertdialog").get_by_role(
-        "button", name="Update playlist", exact=True
-    ).click()
-    expect(app_page.locator("#run")).to_contain_text("complete")
-    assert data["runs"][0]["kind"] == "playlist-sync"
     app_page.get_by_label("Configure Tidal", exact=True).click()
     app_page.get_by_role("button", name="Sign in to Tidal").click()
     expect(app_page.locator("#run")).to_contain_text("ABCD")
@@ -388,7 +379,8 @@ def test_secondary_navigation_and_layout(app_page, width):
     app_page.get_by_role("tab", name="Activity", exact=True).click()
     expect(app_page.get_by_role("heading", name="Recent activity", exact=True)).to_be_visible()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
-    expect(app_page.get_by_role("heading", name="Connections", exact=True)).to_be_visible()
+    expect(app_page.get_by_role("tabpanel", name="Connections", exact=True)).to_be_visible()
+    expect(app_page.get_by_role("heading", name="Connections", exact=True)).to_have_count(0)
     app_page.get_by_label("Configure Tidal", exact=True).click()
     expect(app_page.get_by_role("button", name="Sign in to Tidal")).to_be_visible()
     assert app_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

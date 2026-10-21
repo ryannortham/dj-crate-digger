@@ -35,7 +35,7 @@ def leaf_commands(command, path: tuple[str, ...] = ()) -> list:
 def test_every_command_has_help_and_json() -> None:
     commands = leaf_commands(typer.main.get_command(app))
 
-    assert len(commands) == 39
+    assert len(commands) == 38
     assert "traits" not in typer.main.get_command(app).commands
     for path, command in commands:
         for part in ("**Reads**", "**Writes**", "**Prints**"):

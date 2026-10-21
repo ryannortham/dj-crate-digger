@@ -19,7 +19,6 @@ function Harness() {
   return (
     <>
       <button onClick={() => void runs.start("sync")}>Dig</button>
-      <button onClick={() => void runs.start("playlist-sync")}>Playlist</button>
       <output>{runs.busy ? "Busy" : "Idle"}</output>
       <RunBanner openActivity={() => {}} />
     </>
@@ -32,30 +31,18 @@ function mount(onComplete = vi.fn()) {
     </RunsProvider>,
   );
 }
-it("cancelling playlist confirmation makes no request", () => {
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  mount();
-  fireEvent.click(screen.getByText("Playlist"));
-  expect(screen.getByRole("alertdialog")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(fetch).not.toHaveBeenCalled();
-});
-it("submits a confirmed playlist exactly once", async () => {
+it("submits a task exactly once", async () => {
   const fetch = vi
     .fn()
-    .mockResolvedValue(
-      new Response('{"id":1,"kind":"playlist-sync","status":"done"}'),
-    );
+    .mockResolvedValue(new Response('{"id":1,"kind":"sync","status":"done"}'));
   vi.stubGlobal("fetch", fetch);
   const complete = vi.fn();
   mount(complete);
-  fireEvent.click(screen.getByText("Playlist"));
-  fireEvent.click(screen.getByRole("button", { name: "Update playlist" }));
+  fireEvent.click(screen.getByText("Dig"));
   await waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
-    kind: "playlist-sync",
+    kind: "sync",
     params: {},
   });
 });

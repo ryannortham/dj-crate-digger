@@ -28,7 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Choice, Failure, Loading, SaveFeedback } from "@/components/shared";
-import { LibraryTasks, useRuns } from "./runs";
+import { useRuns } from "./runs";
 
 const keyOf = (item: Integration) => `${item.kind}/${item.name}`;
 async function saveField(
@@ -213,7 +213,7 @@ function Connection({ integration }: { integration: Integration }) {
         </span>
       </AccordionTrigger>
       <AccordionContent className="px-5">
-        <div className="space-y-6 border-t pt-5">
+        <div className="space-y-6 pt-5">
           {integration.fields?.map((field) => (
             <ConnectionControl
               key={field.key}
@@ -222,7 +222,7 @@ function Connection({ integration }: { integration: Integration }) {
               invalidate={invalidate}
             />
           ))}
-          <div className="space-y-3 border-t pt-5">
+          <div className="space-y-3 pt-5">
             <div className="flex flex-wrap gap-2">
               {integration.capabilities?.includes("login") &&
                 integration.enabled && (
@@ -293,11 +293,7 @@ const groups = [
     "Tracklist discovery",
     "Choose where to find what DJs are playing.",
   ],
-  [
-    "provider",
-    "Listening & playlists",
-    "Connect the services you listen with.",
-  ],
+  ["provider", "Listening", "Connect the services you listen with."],
 ];
 const expanded = new Set<string>();
 export function Connections() {
@@ -311,12 +307,6 @@ export function Connections() {
   });
   return (
     <div className="connections-list">
-      <div className="mb-8 space-y-2">
-        <h2>Connections</h2>
-        <p className="text-sm text-muted-foreground">
-          Changes save automatically. Test a connection to check access.
-        </p>
-      </div>
       {query.isPending ? (
         <Loading />
       ) : query.error ? (
@@ -353,12 +343,8 @@ export function Connections() {
               </section>
             ) : null;
           })}
-          <p className="py-5 text-xs text-muted-foreground">
-            Paths refer to the computer running Crate Digger.
-          </p>
         </>
       )}
-      <LibraryTasks />
     </div>
   );
 }

@@ -246,9 +246,8 @@ main {
   grid-template-columns: 190px minmax(0, 1fr);
   gap: 28px;
   padding: 24px 0;
-  border-bottom: 1px solid var(--border);
 }
-.connection-editor:last-child {
+.connection-editor {
   border-bottom: 0;
 }
 .connection-field {

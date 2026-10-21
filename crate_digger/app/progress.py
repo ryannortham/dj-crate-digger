@@ -38,8 +38,6 @@ LINES = {
     "judging": "Judging with {label}: {done}/{total} ({requests} new requests)",
     "eval_model": "Leave-one-out fit of {model} over {reviews} reviews",
     "link_matched": "{label} {done}/{total}: {outcome}, {track} {error}",
-    "playlist_synced": "{label} playlist {playlist}: {added} added, {removed} removed "
-    "(dry run: {dry_run})",
     "login": "{message}",
 }
 

@@ -60,7 +60,7 @@ answers only from cached judgements.
 
 Each external system is a plugin of one kind: `collection`, `source`, `judge` or `provider`. It
 subclasses the kind's protocol (`CollectionSource`, `TracklistSource`, `JudgeBackend`, `Provider`, with
-`PlaylistTarget` and `ReferenceResolver` as optional provider capabilities) and has `name`, `label`, `capabilities`, its
+`ReferenceResolver` as an optional provider capability) and has `name`, `label`, `capabilities`, its
 own pydantic config (`config_model`, `extra="forbid"`), `health()` setup hints and, with the
 `login` capability, `login()`. `status` next steps and `integrations list` come from those hints,
 so shared code never names a vendor. Register a plugin in `integrations/__init__.py` (no entry
@@ -72,14 +72,12 @@ points); config sections are keyed by its name (`collections.<name>`, `sources.<
   `url_patterns` for `tracklists add`), and its `signals`; shared code turns each signal into a
   learned feature, a fact and an evidence-card line, so ranking never names a source.
 - A provider searches (`search(TrackRef)` returns `Candidate`s), or implements
-  `ReferenceResolver.resolve` for source-backed links. `PlaylistTarget` is the only playlist
-  capability. Shared `providers/` code applies matching, fallback policy and cooldowns. Keep
-  vendor HTTP under `integrations/`; never execute returned media HTML. Raw media references
+  `ReferenceResolver.resolve` for source-backed links. Shared `providers/` code applies matching,
+  fallback policy and cooldowns. Keep vendor HTTP under `integrations/`; never execute returned media HTML. Raw media references
   retain tracklist provenance. `links backfill` loads only selected/current-queue source pages.
 - Link evidence records candidate identity and provenance. Force rechecks successful links;
   errors preserve them, confirmed misses invalidate them, and replacements save atomically.
-  Partial lookup runs retain outcomes and end failed. Playlist sync stops before writes when
-  link lookups fail. Keep disabled providers' stored links.
+  Partial lookup runs retain outcomes and end failed. Keep disabled providers' stored links.
 
 - Vendor libraries are imported only under `integrations/`: Ruff's banned-api rule (TID251)
   enforces it. When a plugin's settings move, list the old key in its `moved_keys` so validation
@@ -104,9 +102,9 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - `discovery/` – `source.py` (`TracklistSource`, `Feed`, `Signal`, the shared `FetchConfig`), `fetch.py`
   (fetching from each enabled source with its own backoff), `manual.py` (adding one set by hand),
   `search_plan.py` (collection-backed candidate population, fallback order and exploration)
-- `providers/` – `provider.py` (`Provider`, `PlaylistTarget`, `Candidate`, `ProviderConfig`),
+- `providers/` – `provider.py` (`Provider`, `Candidate`, `ProviderConfig`),
   `matching.py` (query variants, credit checks and fuzzy scoring), `links.py` (linking queue
-  tracks and syncing playlists)
+  tracks)
 - `judging/` – `questions.py` (backend-neutral), `backend.py` (`JudgeBackend`) and the cached
   `Judge` (`judge.py`)
 - `ranking/` – `corpus.py` (in-memory facts and code features), `cards.py` (taste and evidence
@@ -121,7 +119,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
     titles into curators, event and date and reports the `plays` signal
   - `browser.py` – the shared Playwright launch helper and `BrowserConfig`
   - `openai_decisions/` – the Decisions API as the judge backend; `tidal/` – the Tidal
-    provider (search, review playlist, device login)
+    provider (search, device login)
 - `text/` – `normalise.py` (artist and title keys and credit parsing), `set_titles.py` ('DJ @
   Venue, Event 2026-04-09' titles, used by 1001tracklists and hand-added sets) and `timeutil.py`
   (ISO timestamps)
@@ -159,7 +157,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   source and name; a missing observation keeps the last). **Global plays** is 1001tracklists'
   `plays` signal, read from set pages, and feeds the `popularity_1001tracklists` feature. Our
   fetched set count only reflects whom we searched.
-- **Provider** – a plugin holding tracks to link to (Tidal), maybe with a review playlist. A
+- **Provider** – a plugin holding tracks to link to (Tidal). A
   **link** is a track's match on one provider (`track_links`).
 - **Run** – one recorded execution of a long task (`runs` table), `running`, `done`, `blocked` or
   `failed`.
@@ -202,8 +200,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   starts its backoff (`backoff:<source>`); the other sources still run and the run ends
   `blocked`. Only the CLI may ask for `--headed`. Add no anti-detection beyond the
   carried-over extractor.
-- Only `playlist sync` (CLI or API) changes a provider playlist. MCP cannot start it, nor
-  `integrations login`.
+- MCP cannot start `integrations login`.
 - Schema changes: append a script to `db/migrations.py`; never edit an applied one. The schema
   was squashed on 14 October 2026 for the clean slate; older databases are refused.
 - Run events are redacted before persistence under existing run IDs. Keep the last 200 events
@@ -226,7 +223,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   pending settings drafts survive navigation.
   Preserve custom settings unless explicitly changed; save settings one field at a time.
   Only the app shell, `/assets/` and `/health` are public; API and MCP requests require the bearer
-  token. Playlist updates require confirmation in the UI.
+  token.
 
 - British English. Python 3.12, Ruff (line length 100), uv for dependencies.
 - Tests share helpers and Decisions doubles (through the OpenAI backend) in `tests/conftest.py`; an autouse fixture removes any
@@ -249,7 +246,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - Tidal placeholders are never stored. The UI allows only resources.tidal.com images and
   embed.tidal.com track frames. One frame follows selection and moves between the desktop bar
   and phone sheet. Leave Tidal's browser login flow intact; its session is independent of the
-  catalogue/device login. Only playlist sync writes playlists.
+  catalogue/device login.
 
 ## Search selection
 

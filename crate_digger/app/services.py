@@ -33,11 +33,10 @@ from crate_digger.integrations import REGISTRY
 from crate_digger.judging.backend import JudgeBackend
 from crate_digger.judging.judge import Judge
 from crate_digger.plugins import Plugin
-from crate_digger.providers import artwork, links, references
+from crate_digger.providers import artwork, references
 from crate_digger.providers.provider import (
     ArtworkProvider,
     LookupBudget,
-    PlaylistTarget,
     Provider,
     ReferenceResolver,
 )
@@ -698,30 +697,8 @@ class Services:
             self.db, self.tracklist_sources(), target, ids, self.config.fetch, force, progress
         )
 
-    def playlist_sync(
-        self, provider: str | None = None, dry_run: bool = False, progress: Progress | None = None
-    ) -> dict:
-        """Set each provider playlist to the top of the queue; a dry run neither searches nor
-        changes anything."""
-        targets = [p for p in self.providers(provider) if isinstance(p, PlaylistTarget)]
-        if provider and not targets:
-            raise ValueError(f"{self.providers(provider)[0].label} has no playlist")
-        queues = self._queues(targets, progress)
-        duos = self.config.library.preserved_duos
-        results = {}
-        for target in targets:
-            top = queues[target.config.queue_tracks]
-            matched = None if dry_run else links.match(self.db, target, top, False, duos, progress)
-            if matched and matched["failed"]:
-                raise RuntimeError(
-                    f"{target.label}: {matched['failed']} link lookups failed; playlist unchanged"
-                )
-            synced = links.sync_playlist(self.db, target, top, dry_run, progress)
-            results[target.name] = synced | {"matched": matched}
-        return {"providers": results}
-
     def integrations_check(self, kind: str, name: str, progress: Progress | None = None) -> dict:
-        """Test one saved connection without syncing, ranking or changing playlists."""
+        """Test one saved connection without syncing or ranking."""
         plugin = REGISTRY.get(kind, name)
         notify = progress or (lambda event, payload: None)
         notify("connection_checking", {"label": plugin.label})

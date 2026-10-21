@@ -354,21 +354,6 @@ def links_match(data: dict) -> str:
     ) + enrichment_summary(data)
 
 
-def playlist_sync(data: dict) -> str:
-    lines = []
-    for p in data["providers"].values():
-        text = (
-            f"{p['label']} playlist {p['playlist']}: {p['added']} added, {p['removed']} removed, "
-            f"{p['size']} tracks."
-        )
-        if p["dry_run"]:
-            text += " Dry run: nothing searched or changed."
-        if p.get("matched"):
-            text += f" Linked {p['matched']['matched']} of {p['matched']['checked']} searched."
-        lines.append(text)
-    return "\n".join(lines) or "No enabled provider has a playlist; see `integrations list`."
-
-
 def model_train(data: dict) -> str:
     labels = ", ".join(f"{verdict} {count}" for verdict, count in data["labels"].items())
     lines = [
@@ -538,7 +523,6 @@ RESULTS: dict[str, Callable[[Any], str]] = {
     "model-eval": model_eval,
     "links-match": links_match,
     "links-backfill": links_backfill,
-    "playlist-sync": playlist_sync,
     "integrations-login": integrations_login,
     "integrations-check": lambda data: f"{data['label']}: {data['message']}",
 }

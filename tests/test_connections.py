@@ -157,7 +157,7 @@ def configured(tmp_path):
                 "database": {"path": str(tmp_path / "db")},
                 "library": {"ignored_artists": ["Keep me"]},
                 "judge": {"openai_decisions": {"model": "existing-model"}},
-                "providers": {"tidal": {"playlist_name": "Keep this playlist"}},
+                "providers": {"tidal": {"queue_tracks": 23}},
             }
         )
     )
@@ -166,6 +166,21 @@ def configured(tmp_path):
 
 def connection(services, name):
     return next(row for row in services.integrations_list() if row["name"] == name)
+
+
+def test_review_playlist_is_no_longer_available(configured):
+    services, path = configured
+    tidal = connection(services, "tidal")
+    assert "playlist" not in tidal["capabilities"]
+    assert "playlist_name" not in {field["key"] for field in tidal["fields"]}
+    with TestClient(create_app(services, token="fixture")) as client:
+        response = client.post("/api/runs", headers=AUTH, json={"kind": "playlist-sync"})
+        assert response.status_code == 422
+    with services.db.connect() as conn:
+        assert not services.db.runs.recent(conn)
+    result = CliRunner().invoke(app, ["--config", str(path), "playlist", "sync"])
+    assert result.exit_code == 2
+    assert "No such command" in result.output
 
 
 def test_configuration_persists_to_loaded_file_and_preserves_other_settings(configured):
@@ -178,7 +193,7 @@ def test_configuration_persists_to_loaded_file_and_preserves_other_settings(conf
     assert reloaded.collections["rekordbox"].enabled
     assert reloaded.judge.active.max_concurrency == 3
     assert reloaded.judge.active.model == "existing-model"
-    assert reloaded.providers["tidal"].playlist_name == "Keep this playlist"
+    assert reloaded.providers["tidal"].queue_tracks == 23
     assert reloaded.library.ignored_artists == ["Keep me"]
     assert not Path("config.yaml").exists()
     with services.db.connect() as conn:
@@ -282,8 +297,8 @@ def test_failed_file_write_keeps_active_configuration(configured, monkeypatch):
 
     monkeypatch.setattr("crate_digger.app.connections._atomic_write", fail)
     with pytest.raises(ValueError, match="permissions"):
-        services.integrations_configure("provider", "tidal", "playlist_name", "New")
-    assert services.config.providers["tidal"].playlist_name == "Keep this playlist"
+        services.integrations_configure("provider", "tidal", "queue_tracks", 30)
+    assert services.config.providers["tidal"].queue_tracks == 23
     assert path.read_bytes() == original
 
 
@@ -303,12 +318,12 @@ def test_configuration_and_runs_share_one_operation_lock(configured):
 def test_api_auth_validation_and_busy_state(configured):
     services, _ = configured
     url = "/api/integrations/provider/tidal"
-    body = {"field": "playlist_name", "value": "New playlist"}
+    body = {"field": "queue_tracks", "value": 30}
     with TestClient(create_app(services, token="fixture")) as client:
         assert client.patch(url, json=body).status_code == 401
         result = client.patch(url, headers=AUTH, json=body)
         assert result.status_code == 200
-        assert services.config.providers["tidal"].playlist_name == "New playlist"
+        assert services.config.providers["tidal"].queue_tracks == 30
         assert (
             client.patch(
                 url, headers=AUTH, json={"field": "session_path", "value": "bad"}

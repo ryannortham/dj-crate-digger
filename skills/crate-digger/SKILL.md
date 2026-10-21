@@ -58,8 +58,7 @@ Optional SoundCloud resolves source references for tracks lacking a preferred li
 For requested tracks missing references, run `links_backfill(provider="soundcloud", track_ids=[...])`
 and poll; omitted IDs use the cached queue. It loads only relevant source pages and honours
 challenge/backoff handling, without paid judging. Then use `links_match(provider="soundcloud")`.
-Share returned external links. Embedded playback is not implemented. These tools never change
-playlists.
+Share returned external links. Embedded playback is not implemented.
 
 ## Recording reviews
 
@@ -105,7 +104,7 @@ apply. Empty lists are rejected, never interpreted as automatic selection. Remov
 from one dig changes only that request, not their persistent preference. Criticism of a suggested
 list is not an instruction to save dislikes for everyone on it.
 
-Long tasks start a run and return it at once: `sync` (collection, then tracklists), `collection_sync` (optional `collection` to sync just one), `tracklists_fetch` (optional `artists`, which searches people only, and `source` to fetch just one source), `tracklists_add` (`url`, or `text` of a DJ set's `Artist - Title` lines with a `title`), `model_train`, `model_eval` (`judge=false` for code-only signals) and `links_match` (optional `provider`; links the top of the queue to each provider without touching playlists). Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Only one run goes at a time: a busy error means another is running, so report it rather than retrying in a loop. `tracklists_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
+Long tasks start a run and return it at once: `sync` (collection, then tracklists), `collection_sync` (optional `collection` to sync just one), `tracklists_fetch` (optional `artists`, which searches people only, and `source` to fetch just one source), `tracklists_add` (`url`, or `text` of a DJ set's `Artist - Title` lines with a `title`), `model_train`, `model_eval` (`judge=false` for code-only signals) and `links_match` (optional `provider`; links the top of the queue to each provider). Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Only one run goes at a time: a busy error means another is running, so report it rather than retrying in a loop. `tracklists_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
 
 Assessment runs reuse exact-input answers. Results include `spend` for new requests and tokens, with a configured cost estimate.
 
@@ -118,10 +117,10 @@ owner to Settings → Connections to enter keys privately. Environment and mount
 managed on the server. Wait for an active run to finish before changing connection settings.
 For an explicit request to test access, call `integrations_check(kind, name)` and poll the returned
 run with `runs_show`. This contacts the selected service; the judge sends one small, billable
-test request. It does not sync, assess library tracks, change taste or update playlists.
+test request. It does not sync, assess library tracks, or change taste.
 `integrations_list` supplies local setup hints only; an empty hint list does not prove access.
 
-`blocked` means a source served a challenge page and is backing off; the result names it under `sources`, and the other sources still ran. Tell the owner, who can run `crate-digger sync --headed` at the Mac, and do not start another fetch. Provider playlist changes and integration logins are not available over MCP; the owner runs `crate-digger playlist sync` or `crate-digger integrations login NAME` at the Mac.
+`blocked` means a source served a challenge page and is backing off; the result names it under `sources`, and the other sources still ran. Tell the owner, who can run `crate-digger sync --headed` at the Mac, and do not start another fetch. Integration logins are not available over MCP; the owner runs `crate-digger integrations login NAME` at the Mac.
 
 ## Artwork and embedded listening
 

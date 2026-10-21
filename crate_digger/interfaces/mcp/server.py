@@ -19,7 +19,7 @@ INSTRUCTIONS = """Crate Digger ranks tracks DJs play that the owner does not own
 Read the queue, show a track's breakdown before recommending it, and record the owner's reviews.
 Confirm with the owner before changing preferences or notes. Long tasks start a run and
 return it at once: poll runs_show until it is done, blocked or failed. One run at a time.
-Provider playlist changes and logins are not available here."""
+Integration logins are not available here."""
 
 
 def create_mcp(services: Services, runner: Runner) -> MCPServer:
@@ -39,7 +39,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     @server.tool(annotations=IDEMPOTENT_WRITE)
     def integrations_configure(kind: str, name: str, field: str, value: Any) -> dict[str, Any]:
         """Save one explicitly requested connection field from integrations_list. Applies to future
-        tasks without syncing, assessing tracks or changing playlists. Credentials are write-only.
+        tasks without syncing or assessing tracks. Credentials are write-only.
         """
         return services.integrations_configure(kind, name, field, value)
 
@@ -47,7 +47,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     def integrations_check(kind: str, name: str) -> dict[str, Any]:
         """Explicitly test saved connection settings. Starts a run; poll runs_show.
         May contact the service; the judge sends one small billed test request.
-        Does not sync collections, record reviews, assess tracks or change playlists.
+        Does not sync collections, record reviews or assess tracks.
         """
         return runner.submit("integrations-check", {"kind": kind, "name": name})
 
@@ -265,8 +265,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
 
     @server.tool(annotations=WRITE)
     def links_match(provider: str | None = None, force: bool = False) -> dict[str, Any]:
-        """Start a run linking the top of the queue to each enabled provider (or just one);
-        playlists are untouched. force rechecks successful links and recent misses/errors.
+        """Start a run linking the top of the queue to each enabled provider (or just one).
+        force rechecks successful links and recent misses/errors.
         Failed lookups preserve old links; confirmed misses invalidate them. Partial results
         remain in the failed run."""
         return runner.submit("links-match", {"provider": provider, "force": force})
@@ -276,8 +276,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         provider: str, track_ids: list[int] | None = None, force: bool = False
     ) -> dict[str, Any]:
         """Start a refresh of missing media references for explicit tracks or the cached queue.
-        Reads source pages with normal challenge/backoff handling, without paid judging or
-        playlist changes. Poll runs_show; failures and blocked pages are reported.
+        Reads source pages with normal challenge/backoff handling, without paid judging.
+        Poll runs_show; failures and blocked pages are reported.
         """
         return runner.submit(
             "links-backfill", {"provider": provider, "track_ids": track_ids, "force": force}
