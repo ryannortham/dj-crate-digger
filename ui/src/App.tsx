@@ -2,7 +2,6 @@ import {
   lazy,
   startTransition,
   Suspense,
-  ViewTransition,
   useCallback,
   useEffect,
   useRef,
@@ -32,6 +31,8 @@ import type { Run, Track, View } from "@/lib/types";
 import { useMobile } from "@/hooks/use-mobile";
 import { usePanelMotion } from "@/hooks/use-panel-motion";
 import { Button } from "@/components/ui/button";
+import { ScreenTransition } from "@/components/screen-transition";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Sheet,
@@ -118,28 +119,43 @@ function useRoute() {
   useEffect(() => {
     navigating.current = false;
   }, [route]);
-  useEffect(() => {
-    const pop = () => setRoute(readRoute());
-    window.addEventListener("popstate", pop);
-    return () => window.removeEventListener("popstate", pop);
-  }, []);
-  const navigate = useCallback((view: View, person?: number) => {
-    const current = readRoute();
-    if (current.view === view && current.person === person) return;
-    void flushDrafts();
-    const params = new URLSearchParams({ view });
-    if (person) params.set("person", String(person));
-    history.pushState(null, "", `?${params}`);
-    // A second click takes over instead of waiting for the previous animation.
+  const commitRoute = useCallback((next: ReturnType<typeof readRoute>) => {
+    // A second navigation takes over instead of waiting for the previous animation.
     if (navigating.current || document.activeViewTransition)
-      flushSync(() => setRoute({ view, person }));
+      flushSync(() => setRoute(next));
     else if (matchMedia("(prefers-reduced-motion: reduce)").matches)
-      setRoute({ view, person });
+      setRoute(next);
     else {
       navigating.current = true;
-      startTransition(() => setRoute({ view, person }));
+      startTransition(() => setRoute(next));
     }
   }, []);
+  useEffect(() => {
+    let frame: number;
+    const pop = () => {
+      // React commits popstate updates eagerly, bypassing ViewTransition.
+      // Leave that event before using the shared animated navigation path.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => commitRoute(readRoute()));
+    };
+    window.addEventListener("popstate", pop);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("popstate", pop);
+    };
+  }, [commitRoute]);
+  const navigate = useCallback(
+    (view: View, person?: number) => {
+      const current = readRoute();
+      if (current.view === view && current.person === person) return;
+      void flushDrafts();
+      const params = new URLSearchParams({ view });
+      if (person) params.set("person", String(person));
+      history.pushState(null, "", `?${params}`);
+      commitRoute({ view, person });
+    },
+    [commitRoute],
+  );
   return { ...route, navigate };
 }
 function ThemeButton({ id }: { id?: string }) {
@@ -547,98 +563,112 @@ function Workspace({
         ["reviewed", "Reviewed"],
       ];
   const total = library.queue?.total ?? library.tracks.length;
+  const playerPanel = (
+    <div
+      className="player-slot"
+      data-open={
+        !!library.selected ||
+        (listening && library.listPending && !library.error)
+      }
+    >
+      <div className="player-clip">
+        <footer
+          ref={playerFooter}
+          style={
+            mobile && sheet
+              ? { height: obscuredPlayerHeight.current }
+              : undefined
+          }
+          className={`player ${mobile && sheet ? "player-obscured" : ""}`}
+          inert={!library.selected || (mobile && sheet)}
+        >
+          {!(mobile && sheet) &&
+            (player ||
+              (listening && library.listPending && !library.error && (
+                <div className="player-content" aria-hidden="true">
+                  <div className="playing">
+                    <strong>
+                      <Skeleton className="h-[1lh] w-32" />
+                    </strong>
+                    <span className="player-artist">
+                      <Skeleton className="h-[1lh] w-20" />
+                    </span>
+                  </div>
+                  <div className="player-centre" />
+                  <div className="player-tools" />
+                </div>
+              )))}
+        </footer>
+      </div>
+    </div>
+  );
+  const main = (
+    <main className={settings ? "settings-view" : ""}>
+      <header className="page-header">
+        <div>
+          <h1 id="heading">{viewTitles[view]}</h1>
+          {listening && (
+            <p id="count" className="mt-1 text-sm text-muted-foreground">
+              {library.listPending
+                ? library.error
+                  ? "Tracks unavailable"
+                  : "Loading tracks…"
+                : `${total} ${
+                    view === "reviewed"
+                      ? `reviewed track${total === 1 ? "" : "s"}`
+                      : `track${total === 1 ? "" : "s"} to discover`
+                  }`}
+            </p>
+          )}
+          {view === "dig" && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              Choose who to search. Find the records you’re missing.
+            </p>
+          )}
+        </div>
+      </header>
+      {settings || listening ? (
+        <Tabs value={view} onValueChange={(value) => navigate(value as View)}>
+          <TabsList
+            id={settings ? "settings-tabs" : "listening-tabs"}
+            variant="line"
+            aria-label={settings ? "Settings" : "Listening"}
+          >
+            {tabOptions.map(([target, label]) => (
+              <TabsTrigger
+                key={target}
+                value={target}
+                onPointerEnter={() => {
+                  preloadView(target as View);
+                  prefetch(target as View);
+                }}
+                onFocus={() => {
+                  preloadView(target as View);
+                  prefetch(target as View);
+                }}
+              >
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value={view}>{screen}</TabsContent>
+          {tabOptions
+            .filter(([target]) => target !== view)
+            .map(([target]) => (
+              <TabsContent key={target} value={target} />
+            ))}
+        </Tabs>
+      ) : (
+        screen
+      )}
+    </main>
+  );
   const content = (
     <div className="content-column">
-      <ViewTransition
-        name="workspace"
-        default="none"
-        update="screen-transition"
-      >
-        <main className={settings ? "settings-view" : ""}>
-          <header className="page-header">
-            <div>
-              <h1 id="heading">{viewTitles[view]}</h1>
-              {listening && (
-                <p id="count" className="mt-1 text-sm text-muted-foreground">
-                  {library.listPending
-                    ? library.error
-                      ? "Tracks unavailable"
-                      : "Loading tracks…"
-                    : `${total} ${
-                        view === "reviewed"
-                          ? `reviewed track${total === 1 ? "" : "s"}`
-                          : `track${total === 1 ? "" : "s"} to discover`
-                      }`}
-                </p>
-              )}
-              {view === "dig" && (
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Choose who to search. Find the records you’re missing.
-                </p>
-              )}
-            </div>
-          </header>
-          {settings || listening ? (
-            <Tabs
-              value={view}
-              onValueChange={(value) => navigate(value as View)}
-            >
-              <TabsList
-                id={settings ? "settings-tabs" : "listening-tabs"}
-                variant="line"
-                aria-label={settings ? "Settings" : "Listening"}
-              >
-                {tabOptions.map(([target, label]) => (
-                  <TabsTrigger
-                    key={target}
-                    value={target}
-                    onPointerEnter={() => {
-                      preloadView(target as View);
-                      prefetch(target as View);
-                    }}
-                    onFocus={() => {
-                      preloadView(target as View);
-                      prefetch(target as View);
-                    }}
-                  >
-                    {label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-              <TabsContent value={view}>{screen}</TabsContent>
-              {tabOptions
-                .filter(([target]) => target !== view)
-                .map(([target]) => (
-                  <TabsContent key={target} value={target} />
-                ))}
-            </Tabs>
-          ) : (
-            screen
-          )}
-        </main>
-      </ViewTransition>
-      <div
-        className="player-slot"
-        data-open={
-          !!library.selected ||
-          (listening && library.listPending && !library.error)
-        }
-      >
-        <div className="player-clip">
-          <footer
-            ref={playerFooter}
-            style={
-              mobile && sheet
-                ? { height: obscuredPlayerHeight.current }
-                : undefined
-            }
-            className={`player ${mobile && sheet ? "player-obscured" : ""}`}
-            inert={!library.selected || (mobile && sheet)}
-          >
-            {!(mobile && sheet) && player}
-          </footer>
-        </div>
+      <div className="main-panel">
+        {mobile ? <ScreenTransition>{main}</ScreenTransition> : main}
       </div>
+      {playerPanel}
     </div>
   );
   return (
@@ -681,154 +711,167 @@ function Workspace({
             {sidebar}
           </div>
         ) : (
-          <ResizablePanelGroup
-            elementRef={panels.group}
-            orientation="horizontal"
-            className="shell"
-            defaultLayout={layout.defaultLayout ?? initialLayout}
-            onLayoutChanged={layout.onLayoutChanged}
-            onPointerDownCapture={(event) => {
-              if (
-                (event.target as HTMLElement).closest(
-                  '[data-slot="resizable-handle"]',
+          <div className="desktop-body">
+            <ResizablePanelGroup
+              elementRef={panels.group}
+              orientation="horizontal"
+              className="shell"
+              defaultLayout={layout.defaultLayout ?? initialLayout}
+              onLayoutChanged={layout.onLayoutChanged}
+              onPointerDownCapture={(event) => {
+                if (
+                  (event.target as HTMLElement).closest(
+                    '[data-slot="resizable-handle"]',
+                  )
                 )
-              )
-                panels.stop();
-            }}
-            onKeyDownCapture={(event) => {
-              if (
-                (event.target as HTMLElement).closest(
-                  '[data-slot="resizable-handle"]',
+                  panels.stop();
+              }}
+              onKeyDownCapture={(event) => {
+                if (
+                  (event.target as HTMLElement).closest(
+                    '[data-slot="resizable-handle"]',
+                  )
                 )
-              )
-                panels.stop();
-            }}
-          >
-            <ResizablePanel
-              id="nav"
-              panelRef={navRef}
-              groupResizeBehavior="preserve-pixel-size"
-              defaultSize={initialPanelSizes.current.nav}
-              minSize={176}
-              maxSize={360}
-              collapsedSize={64}
-              collapsible
-              onResize={(size) => {
-                const collapsed = size.inPixels < 100;
-                setNavCollapsed(collapsed);
+                  panels.stop();
               }}
             >
-              {sidebar}
-            </ResizablePanel>
-            <ResizableHandle id="resize-nav" aria-label="Library width" />
-            <ResizablePanel id="workspace-panel" minSize={656}>
-              <ResizablePanelGroup
-                id="workspace-layout"
-                groupRef={inspectorGroup}
-                elementRef={inspectorPanels.group}
-                className="workspace-panels"
-                orientation="horizontal"
-                defaultLayout={
-                  inspectorLayout.defaultLayout ??
-                  (listening && initialInspectorLayout
-                    ? initialInspectorLayout
-                    : undefined)
-                }
-                onLayoutChanged={(value, meta) => {
-                  const present = "inspector-panel" in value;
-                  const restoring = present && !inspectorPresent.current;
-                  inspectorPresent.current = present;
-                  if (
-                    restoring &&
-                    inspectorWidth.current !== undefined &&
-                    inspectorPanels.group.current
-                  ) {
-                    const width = inspectorPanels.group.current.clientWidth - 1;
-                    const percentage = (inspectorWidth.current / width) * 100;
-                    inspectorGroup.current?.setLayout({
-                      content: 100 - percentage,
-                      "inspector-panel": percentage,
-                    });
-                    return;
-                  }
-                  if (present && inspectorPanels.group.current) {
-                    // Remember the committed layout before navigation can unmount
-                    // the panel. ResizeObserver may not have delivered its pixels yet.
-                    const width = inspectorPanels.group.current.clientWidth - 1;
-                    inspectorWidth.current =
-                      (width * value["inspector-panel"]) / 100;
-                    setDetailCollapsed(inspectorWidth.current < 100);
-                  }
-                  inspectorLayout.onLayoutChanged(value, {
-                    ...meta,
-                    requestedLayout: undefined,
-                  });
+              <ResizablePanel
+                id="nav"
+                panelRef={navRef}
+                groupResizeBehavior="preserve-pixel-size"
+                defaultSize={initialPanelSizes.current.nav}
+                minSize={176}
+                maxSize={360}
+                collapsedSize={64}
+                collapsible
+                onResize={(size) => {
+                  const collapsed = size.inPixels < 100;
+                  setNavCollapsed(collapsed);
                 }}
-                onPointerDownCapture={inspectorPanels.stop}
-                onKeyDownCapture={inspectorPanels.stop}
               >
-                <ResizablePanel id="content" minSize={400}>
-                  {content}
-                </ResizablePanel>
-                {listening && (
-                  <>
-                    <ResizableHandle
-                      id="resize-detail"
-                      aria-label="Player width"
-                    />
-                    <ResizablePanel
-                      id="inspector-panel"
-                      panelRef={detailRef}
-                      groupResizeBehavior="preserve-pixel-size"
-                      defaultSize={initialPanelSizes.current.detail}
-                      minSize={256}
-                      maxSize={520}
-                      collapsible
-                      collapsedSize={48}
-                    >
-                      <aside
-                        id="inspector"
-                        className={detailCollapsed ? "collapsed" : ""}
-                      >
-                        <div className="inspector-heading">
-                          <Button
-                            id="toggle-detail"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={
-                              detailCollapsed
-                                ? "Expand player sidebar"
-                                : "Collapse player sidebar"
-                            }
-                            aria-expanded={!detailCollapsed}
-                            onClick={() =>
-                              inspectorPanels.toggle(detailRef.current)
-                            }
-                          >
-                            {detailCollapsed ? (
-                              <ChevronLeft />
-                            ) : (
-                              <ChevronRight />
-                            )}
-                          </Button>
-                        </div>
-                        <div
-                          className="inspector-body"
-                          inert={detailCollapsed}
-                          aria-hidden={detailCollapsed}
-                        >
-                          <Inspector
-                            library={library}
-                            onPerson={selectPerson}
-                          />
-                        </div>
-                      </aside>
+                {sidebar}
+              </ResizablePanel>
+              <ResizableHandle id="resize-nav" aria-label="Library width" />
+              <ResizablePanel id="workspace-panel" minSize={664}>
+                <ScreenTransition>
+                  <ResizablePanelGroup
+                    id="workspace-layout"
+                    groupRef={inspectorGroup}
+                    elementRef={inspectorPanels.group}
+                    className="workspace-panels"
+                    orientation="horizontal"
+                    defaultLayout={
+                      inspectorLayout.defaultLayout ??
+                      (listening && initialInspectorLayout
+                        ? initialInspectorLayout
+                        : undefined)
+                    }
+                    onLayoutChanged={(value, meta) => {
+                      const present = "inspector-panel" in value;
+                      const restoring = present && !inspectorPresent.current;
+                      inspectorPresent.current = present;
+                      if (
+                        restoring &&
+                        inspectorWidth.current !== undefined &&
+                        inspectorPanels.group.current
+                      ) {
+                        const width =
+                          inspectorPanels.group.current.clientWidth -
+                          (document
+                            .getElementById("resize-detail")
+                            ?.getBoundingClientRect().width ?? 0);
+                        const percentage =
+                          (inspectorWidth.current / width) * 100;
+                        inspectorGroup.current?.setLayout({
+                          content: 100 - percentage,
+                          "inspector-panel": percentage,
+                        });
+                        return;
+                      }
+                      if (present && inspectorPanels.group.current) {
+                        // Remember the committed layout before navigation can unmount
+                        // the panel. ResizeObserver may not have delivered its pixels yet.
+                        const width =
+                          inspectorPanels.group.current.clientWidth -
+                          (document
+                            .getElementById("resize-detail")
+                            ?.getBoundingClientRect().width ?? 0);
+                        inspectorWidth.current =
+                          (width * value["inspector-panel"]) / 100;
+                        setDetailCollapsed(inspectorWidth.current < 100);
+                      }
+                      inspectorLayout.onLayoutChanged(value, {
+                        ...meta,
+                        requestedLayout: undefined,
+                      });
+                    }}
+                    onPointerDownCapture={inspectorPanels.stop}
+                    onKeyDownCapture={inspectorPanels.stop}
+                  >
+                    <ResizablePanel id="content" minSize={400}>
+                      {content}
                     </ResizablePanel>
-                  </>
-                )}
-              </ResizablePanelGroup>
-            </ResizablePanel>
-          </ResizablePanelGroup>
+                    {listening && (
+                      <>
+                        <ResizableHandle
+                          id="resize-detail"
+                          aria-label="Player width"
+                        />
+                        <ResizablePanel
+                          id="inspector-panel"
+                          panelRef={detailRef}
+                          groupResizeBehavior="preserve-pixel-size"
+                          defaultSize={initialPanelSizes.current.detail}
+                          minSize={256}
+                          maxSize={520}
+                          collapsible
+                          collapsedSize={48}
+                        >
+                          <aside
+                            id="inspector"
+                            className={detailCollapsed ? "collapsed" : ""}
+                          >
+                            <div className="inspector-heading">
+                              <Button
+                                id="toggle-detail"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={
+                                  detailCollapsed
+                                    ? "Expand player sidebar"
+                                    : "Collapse player sidebar"
+                                }
+                                aria-expanded={!detailCollapsed}
+                                onClick={() =>
+                                  inspectorPanels.toggle(detailRef.current)
+                                }
+                              >
+                                {detailCollapsed ? (
+                                  <ChevronLeft />
+                                ) : (
+                                  <ChevronRight />
+                                )}
+                              </Button>
+                            </div>
+                            <div
+                              className="inspector-body"
+                              inert={detailCollapsed}
+                              aria-hidden={detailCollapsed}
+                            >
+                              <Inspector
+                                library={library}
+                                onPerson={selectPerson}
+                              />
+                            </div>
+                          </aside>
+                        </ResizablePanel>
+                      </>
+                    )}
+                  </ResizablePanelGroup>
+                </ScreenTransition>
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          </div>
         )}
         {mobile && (
           <Sheet open={sheet} onOpenChange={setSheet}>

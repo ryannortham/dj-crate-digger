@@ -125,9 +125,13 @@ def test_navigation_transitions_keep_audio_and_latest_tab(browser_page):  # noqa
     assert page.evaluate("document.querySelector('audio') === window.originalAudio")
 
 
-def test_list_tabs_cache_rows_and_ignore_late_responses_without_changing_song(browser_page):  # noqa: F811
+@pytest.mark.parametrize("reduced", [False, True])
+def test_list_tabs_cache_rows_and_ignore_late_responses_without_changing_song(
+    browser_page,  # noqa: F811
+    reduced,
+):
     page = browser_page
-    page.emulate_media(reduced_motion="no-preference")
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     current = {
         "track_id": 1,
         "title": "Current song",
@@ -166,6 +170,11 @@ def test_list_tabs_cache_rows_and_ignore_late_responses_without_changing_song(br
             "total": 1,
         }
     )
+    expect(page.locator(".track-select")).to_contain_text("Current song")
+    page.get_by_role("tab", name="Reviewed", exact=True).click()
+    expect(page.locator(".track-select")).to_contain_text("Reviewed song")
+    page.get_by_role("tab", name="Current", exact=True).click()
+    expect(page.locator(".track-select")).to_contain_text("Current song")
     page.wait_for_function("!document.activeViewTransition")
     for label, title in [
         ("Reviewed", "Reviewed song"),
@@ -181,12 +190,21 @@ def test_list_tabs_cache_rows_and_ignore_late_responses_without_changing_song(br
                     pending: !!document.querySelector('.track-skeleton'),
                     rows: document.querySelectorAll('.track-row').length,
                     animations: document.getAnimations().map(a => a.animationName),
+                    chrome: ['main', '.page-header', '#listening-tabs'].map(selector => {
+                        const node = document.querySelector(selector);
+                        const {x, y, width, height} = node.getBoundingClientRect();
+                        return {x, y, width, height};
+                    }),
                 });
             }
             return frames;
         }""")
         assert all(not frame["pending"] and frame["rows"] == 1 for frame in frames)
-        assert any("screen-in" in frame["animations"] for frame in frames)
+        if reduced:
+            assert all("screen-in" not in frame["animations"] for frame in frames)
+        else:
+            assert any("screen-in" in frame["animations"] for frame in frames)
+        assert all(frame["chrome"] == frames[0]["chrome"] for frame in frames)
         expect(page.locator(".track-select")).to_contain_text(title)
         expect(page.locator("#playing strong")).to_have_text("Current song")
         assert page.locator(".player").bounding_box()["height"] == height
@@ -240,8 +258,9 @@ def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_p
             assert all(a["duration"] == 240 for a in animations)
             assert any(0 < a["progress"] < 1 for a in animations)
             for animation in animations:
-                assert {frame["opacity"] for frame in animation["frames"]} == {"0", "1"}
-                assert len({frame["transform"] for frame in animation["frames"]}) == 2
+                expected = {"0", "1"} if animation["name"] == "screen-in" else {"1"}
+                assert {frame["opacity"] for frame in animation["frames"]} == expected
+                assert all(frame["transform"] in (None, "none") for frame in animation["frames"])
 
 
 def test_inspector_contents_do_not_rewrap_during_toggle(browser_page):  # noqa: F811
@@ -360,3 +379,81 @@ def test_collapse_and_navigation_in_one_task_preserves_inspector_width(browser_p
     page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(page.locator("#inspector-panel")).to_be_visible()
     assert page.locator("#inspector-panel").bounding_box()["width"] == width
+
+
+@pytest.mark.parametrize("width", [1440, 1024, 390])
+def test_first_recommendations_load_reserves_player_height(browser_page, width):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(page)
+    page.goto("http://crate.test/?view=dig")
+    expect(page.locator("#heading")).to_have_text("New dig")
+    requests = []
+    page.route("**/api/queue?*", lambda route: requests.append(route))
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    expect(page.get_by_role("status", name="Preparing your tracks")).to_be_visible()
+    pending = page.locator("main").bounding_box()
+    player_height = page.locator(".player").bounding_box()["height"]
+    assert len(requests) == 1
+    requests[0].fulfill(
+        json={
+            "items": [
+                {
+                    "track_id": 1,
+                    "title": "Discovery",
+                    "artist": "Producer",
+                    "facts": {},
+                    "links": [],
+                }
+            ]
+        }
+    )
+    expect(page.locator("#playing strong")).to_have_text("Discovery")
+    assert abs(page.locator(".player").bounding_box()["height"] - player_height) < 1
+    after = page.locator("main").bounding_box()
+    assert abs(after["height"] - pending["height"]) < 1
+    assert after["y"] == pending["y"]
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("reduced", [False, True])
+def test_browser_history_uses_shared_navigation_motion(
+    browser_page,  # noqa: F811
+    width,
+    reduced,
+):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    open_app(page)
+    page.evaluate("""() => {
+        window.originalAudio = document.querySelector('audio');
+        document.documentElement.style.setProperty('--motion-content', '500ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    expect(page.locator(".discovery-settings")).to_be_visible()
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    page.wait_for_function("!document.activeViewTransition")
+    for navigate, heading in [(page.go_back, "Recommendations"), (page.go_forward, "Settings")]:
+        navigate()
+        expect(page.locator("#heading")).to_have_text(heading)
+        if reduced:
+            assert not page.evaluate(
+                "document.getAnimations().some(a => a.animationName === 'screen-in')"
+            )
+        else:
+            page.wait_for_function(
+                "document.getAnimations().some(a => a.animationName === 'screen-in')"
+            )
+            timings = page.evaluate("""() => document.getAnimations().filter(a =>
+                ['screen-in', 'screen-out'].includes(a.animationName)
+            ).map(a => a.effect.getTiming())""")
+            assert len(timings) == 2
+            assert all(
+                timing["duration"] == 500 and timing["easing"] == "linear" for timing in timings
+            )
+            page.evaluate("document.activeViewTransition.finished")
+        assert page.evaluate("document.querySelector('audio') === window.originalAudio")

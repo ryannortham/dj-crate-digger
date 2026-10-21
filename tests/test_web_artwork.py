@@ -62,11 +62,32 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     assert 200 <= artwork["width"] <= 360
     assert abs(artwork["width"] - artwork["height"]) < 1
     if width > 850:
+        inspector = page.locator("#inspector").bounding_box()
+        assert artwork["x"] == inspector["x"]
+        assert artwork["y"] == inspector["y"]
+        assert artwork["width"] == inspector["width"]
+        for selector in ["#detail-heading h2", "#detail-heading p"]:
+            label = page.locator(selector).bounding_box()
+            assert artwork["y"] < label["y"]
+            assert label["y"] + label["height"] <= artwork["y"] + artwork["height"]
         main = page.locator("main").bounding_box()
         player = page.locator(".player").bounding_box()
         assert player["x"] == main["x"]
         assert player["width"] == main["width"]
         assert player["y"] == main["y"] + main["height"]
+        assert page.locator(".player").evaluate(
+            "node => getComputedStyle(node).backgroundColor === "
+            "getComputedStyle(node.querySelector('.track-transition-content')).backgroundColor"
+        )
+        assert page.locator(".player").evaluate(
+            "node => getComputedStyle(node).backgroundColor === "
+            "getComputedStyle(document.querySelector('.topbar')).backgroundColor"
+        )
+        expect(page.locator("main")).to_have_css("overflow-y", "auto")
+        for selector in [".sidebar", ".main-panel", "aside#inspector"]:
+            expect(page.locator(selector)).to_have_css("border-radius", "8px")
+        assert page.locator(".sidebar").bounding_box()["y"] == main["y"]
+        assert inspector["y"] + inspector["height"] == player["y"] + player["height"]
         controls = page.locator("#compact-playback").bounding_box()
         assert controls["x"] >= player["x"]
         assert controls["x"] + controls["width"] <= player["x"] + player["width"]
@@ -125,10 +146,12 @@ def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):  
     expect(page.locator(".sidebar nav button")).to_have_text(
         ["New dig", "Recommendations", "People"]
     )
+    nav_width = page.locator(".sidebar").bounding_box()["width"]
     page.get_by_role("button", name="Settings", exact=True).click()
     expect(page.get_by_label("More of", exact=True)).to_be_visible()
     page.wait_for_function(
-        "Math.abs(document.querySelector('.sidebar').getBoundingClientRect().width - 224) < 1"
+        "width => Math.abs(document.querySelector('.sidebar').getBoundingClientRect().width - width) < 1",
+        arg=nav_width,
     )
     sidebar = page.locator(".sidebar").bounding_box()
     page.get_by_role("tab", name="Activity", exact=True).click()
@@ -278,6 +301,7 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
         "document.querySelector('#inspector').getBoundingClientRect().width > " + str(initial)
     )
     box = page.get_by_role("separator", name="Library width").bounding_box()
+    expected_nav_width = page.locator(".sidebar").bounding_box()["width"] + 40
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 60)
     page.mouse.down()
     page.mouse.move(box["x"] + box["width"] / 2 + 40, box["y"] + 60, steps=10)
@@ -285,7 +309,7 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
     nav_width = page.locator(".sidebar").bounding_box()["width"]
     page.wait_for_function(
         "Math.abs(document.querySelector('.sidebar').getBoundingClientRect().width - "
-        + str(box["x"] + 40)
+        + str(expected_nav_width)
         + ") < 1"
     )
     nav_width = page.locator(".sidebar").bounding_box()["width"]
@@ -388,7 +412,7 @@ def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page
     for _ in range(2):
         expect(page.locator("#inspector #detail-actions")).to_have_count(0)
         expect(page.locator(".player #detail-actions")).to_be_visible()
-        assert_review_columns_align(page)
+        assert_review_controls_fit(page)
         centre = page.locator("#compact-playback").bounding_box()
         footer = page.locator(".player").bounding_box()
         assert centre["x"] >= footer["x"]
@@ -454,7 +478,7 @@ def test_footer_does_not_invent_an_artist_profile_without_a_saved_match(browser_
     expect(page.locator("#playing .player-artist a")).to_have_count(0)
 
 
-def assert_review_columns_align(page):
+def assert_review_controls_fit(page):
     row_buttons = page.locator(".track-row").first.locator(".review-actions button")
     player_buttons = page.locator(".player .review-actions button")
     for row_button, player_button in zip(row_buttons.all(), player_buttons.all(), strict=True):
@@ -478,7 +502,7 @@ def test_table_and_player_share_review_columns(browser_page, width, linked):  # 
     }
     open_app(page, queue={"items": [item]})
     expect(page.locator(".player .review-actions")).to_be_visible()
-    assert_review_columns_align(page)
+    assert_review_controls_fit(page)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -508,15 +532,20 @@ def test_review_alignment_with_scrolling_list_and_reserved_gutter(
     expect(page.locator(".track-row")).to_have_count(50)
     main = page.locator("main")
     assert main.evaluate("element => element.scrollHeight > element.clientHeight")
+    expect(main).to_have_css("overflow-y", "auto")
+    main.hover()
+    page.mouse.wheel(0, 500)
+    page.wait_for_function("document.querySelector('main').scrollTop > 0")
+    expect(page.locator(".track-row").first).to_have_css("border-radius", "0px")
     for surface in (main, page.locator(".player")):
         assert (
             surface.evaluate("element => element.offsetWidth - element.clientWidth")
             == scrollbar_width
         )
-    assert_review_columns_align(page)
+    assert_review_controls_fit(page)
     main.evaluate("element => element.scrollTop = 600")
-    assert_review_columns_align(page)
+    assert_review_controls_fit(page)
     if width > 850:
         page.locator("#toggle-detail").click()
-        assert_review_columns_align(page)
+        assert_review_controls_fit(page)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

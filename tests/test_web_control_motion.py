@@ -115,3 +115,73 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
     }""")
     expect(switch).not_to_be_checked()
     assert len(set(positions)) == 1 if reduced else len(set(positions)) > 2
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_notifications_and_phone_sheet_follow_shared_motion(browser_page, reduced):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    open_app(page)
+    expect(page.locator(".detail-ready")).to_be_visible()
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-content', '240ms');
+        document.documentElement.style.setProperty('--motion-panel', '320ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    page.route("**/api/tracks/1/review", lambda route: route.fulfill(status=503, json={}))
+    page.route("**/api/tracks/1", lambda route: route.fulfill(status=503, json={}))
+    page.locator(".track-row .review-up").click()
+    toast = page.locator("[data-sonner-toast]")
+    expect(toast).to_contain_text("Could not confirm the review")
+    for locator in [
+        page.locator("[data-sonner-toaster]"),
+        toast,
+        toast.locator("[data-close-button]"),
+    ]:
+        timing = locator.evaluate("""node => {
+            const style = getComputedStyle(node);
+            return [style.transitionDuration, style.transitionTimingFunction];
+        }""")
+        assert timing[0] == ("0s" if reduced else "0.24s")
+        if not reduced:
+            assert timing[1] == "linear"
+    toast.locator("[data-close-button]").click()
+    page.set_viewport_size({"width": 390, "height": 900})
+    page.locator(".track-select").click()
+    sheet = page.locator('[data-slot="sheet-content"]')
+    expect(sheet).to_be_visible()
+    for locator, duration in [(sheet, 0.32), (page.locator('[data-slot="sheet-overlay"]'), 0.24)]:
+        timing = locator.evaluate("""node => {
+            const style = getComputedStyle(node);
+            return [parseFloat(style.animationDuration), style.animationTimingFunction];
+        }""")
+        assert timing[0] == (0.00001 if reduced else duration)
+        if not reduced:
+            assert timing[1] == "linear"
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_panel_motion_follows_shared_duration_and_easing(browser_page, reduced):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    open_app(page)
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-panel', '320ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    for button in ["#toggle-nav", "#toggle-detail"]:
+        timings = page.locator(button).evaluate("""button => {
+            button.click();
+            return document.getAnimations().filter(animation =>
+                animation instanceof CSSTransition && animation.transitionProperty === 'flex-grow'
+            ).map(animation => animation.effect.getTiming());
+        }""")
+        if reduced:
+            assert not timings
+        else:
+            assert timings
+            assert all(
+                timing["duration"] == 320 and timing["easing"] == "linear" for timing in timings
+            )

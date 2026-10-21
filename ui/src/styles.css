@@ -39,7 +39,6 @@
   --motion-content: 160ms;
   --motion-panel: 200ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --motion-distance: 0.375rem;
   view-transition-name: none;
   --workspace-gutter: --spacing(7);
   --sidebar-inset: --spacing(3);
@@ -47,6 +46,7 @@
   --track-row-inset: --spacing(2);
   --review-actions-width: 7.25rem;
   --radius: 0.625rem;
+  --shell-background: #e5e8ee;
   --background: #fafbfe;
   --foreground: #242733;
   --card: #ffffff;
@@ -64,6 +64,7 @@
   --sidebar: #f1f3f7;
 }
 .dark {
+  --shell-background: #080a0e;
   --background: #101318;
   --foreground: #e8edf3;
   --card: #171b22;
@@ -235,6 +236,12 @@
   min-height: 0;
   min-width: 0;
 }
+.main-panel {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
 .player-slot {
   display: grid;
   grid-template-rows: 0fr;
@@ -259,6 +266,7 @@ main {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  background: var(--background);
   padding: 28px var(--workspace-gutter) 48px;
 }
 .page-header {
@@ -286,7 +294,13 @@ main {
   overflow-x: auto;
   overflow-y: hidden;
 }
-#settings-tabs [data-slot="tabs-trigger"]::after,
+#settings-tabs /* Keep notification controls on the same timing as the rest of the app. */
+.toaster[data-sonner-toaster] [data-sonner-toast] > *,
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled] :is([data-button], [data-close-button]) {
+  transition-duration: var(--motion-content);
+  transition-timing-function: var(--ease-standard);
+}
+[data-slot="tabs-trigger"]::after,
 #listening-tabs [data-slot="tabs-trigger"]::after {
   bottom: -3px;
 }
@@ -373,7 +387,7 @@ main {
 }
 .person-row {
   display: grid;
-  grid-template-columns: 48px minmax(120px, 1fr) 145px auto;
+  grid-template-columns: 48px minmax(120px, 1fr) 145px;
   gap: 18px;
   align-items: center;
   padding: 18px 0;
@@ -434,7 +448,7 @@ main {
   width: 100%;
   height: auto;
   aspect-ratio: 1;
-  border-radius: 10px;
+  border-radius: 0;
 }
 .hero-cover > span {
   font-size: clamp(28px, 5vw, 72px);
@@ -444,7 +458,7 @@ main {
   cursor: pointer;
   display: grid;
   grid-template-columns:
-    minmax(180px, 1fr) 196px minmax(180px, 0.9fr)
+    minmax(150px, 1fr) 196px minmax(140px, 0.9fr)
     85px var(--review-actions-width);
   gap: 12px;
   align-items: center;
@@ -462,7 +476,7 @@ main {
 }
 .track-row {
   border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  border-radius: 7px;
+  border-radius: 0;
   padding: 7px var(--track-row-inset);
 }
 .track-row:hover {
@@ -580,6 +594,7 @@ main {
   flex-shrink: 0;
 }
 aside#inspector {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -587,7 +602,26 @@ aside#inspector {
   overflow: hidden;
 }
 .inspector-heading {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
   justify-content: flex-start;
+}
+.inspector-heading button {
+  background: rgb(0 0 0 / 55%);
+  color: white;
+  border-radius: 50%;
+}
+.inspector-heading button:hover {
+  background: rgb(0 0 0 / 75%);
+}
+#inspector.collapsed .inspector-heading {
+  position: static;
+}
+#inspector.collapsed .inspector-heading button {
+  background: transparent;
+  color: var(--muted-foreground);
 }
 .inspector-body {
   flex: 1;
@@ -610,10 +644,46 @@ aside#inspector {
 .inspector-body > #detail {
   min-height: 0;
   overflow: auto;
-  padding: var(--sidebar-gap) var(--sidebar-inset) var(--sidebar-inset);
+  padding-bottom: var(--sidebar-inset);
+}
+.inspector-body #detail-content {
+  margin-top: var(--sidebar-gap);
+  padding-inline: var(--sidebar-inset);
+}
+.detail-heading {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+}
+.detail-heading > .hero-cover,
+.detail-identity {
+  grid-area: 1 / 1;
+}
+.detail-heading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    transparent 30%,
+    color-mix(in srgb, var(--card) 35%, transparent) 50%,
+    var(--card) 96%
+  );
+  pointer-events: none;
+}
+.detail-identity {
+  z-index: 1;
+  align-self: end;
+  min-width: 0;
+  padding: 48% var(--sidebar-inset) 4px;
+}
+.detail-identity p {
+  margin-top: 4px;
 }
 .detail-heading h2 {
   font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
   overflow-wrap: anywhere;
 }
 #detail {
@@ -802,11 +872,15 @@ aside#inspector {
   pointer-events: none;
   overflow: clip;
 }
+/* Hold the old screen underneath the incoming one, as in the track panels.
+   Fading both snapshots dims the whole workspace halfway through the change. */
 ::view-transition-old(.screen-transition) {
+  z-index: 0;
   animation: screen-out var(--motion-content) var(--ease-standard) both;
   mix-blend-mode: normal;
 }
 ::view-transition-new(.screen-transition) {
+  z-index: 1;
   animation: screen-in var(--motion-content) var(--ease-standard) both;
   mix-blend-mode: normal;
 }
@@ -830,21 +904,15 @@ aside#inspector {
 @keyframes screen-in {
   from {
     opacity: 0;
-    transform: translateY(var(--motion-distance));
   }
   to {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 @keyframes screen-out {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  from,
   to {
-    opacity: 0;
-    transform: translateY(calc(-1 * var(--motion-distance)));
+    opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -914,6 +982,37 @@ aside#inspector {
   grid-column: 1 / -1;
   grid-row: 2;
 }
+@media (min-width: 851px) {
+  .app-shell,
+  .topbar,
+  .player,
+  .player .track-transition-content {
+    background: var(--shell-background);
+  }
+  .topbar,
+  .player {
+    border: 0;
+  }
+  .workspace-panels {
+    background: var(--shell-background);
+  }
+  .desktop-body {
+    flex: 1;
+    min-height: 0;
+    padding: 0 8px 8px;
+  }
+  .sidebar,
+  .main-panel,
+  aside#inspector {
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .shell > [data-slot="resizable-handle"],
+  .workspace-panels > [data-slot="resizable-handle"] {
+    width: 8px;
+    background: transparent;
+  }
+}
 @media (max-width: 1400px) {
   .list-heading,
   .track-row {
@@ -930,7 +1029,7 @@ aside#inspector {
     gap: 10px;
   }
 }
-@media (max-width: 1100px) {
+@media (max-width: 1150px) {
   .list-heading,
   .track-row {
     grid-template-columns: minmax(100px, 1fr) var(--review-actions-width);
@@ -941,6 +1040,8 @@ aside#inspector {
   #date-heading {
     display: none;
   }
+}
+@media (max-width: 1100px) {
   .connection-group {
     grid-template-columns: 1fr;
     gap: 14px;
@@ -955,8 +1056,7 @@ aside#inspector {
   .person-row {
     grid-template-columns: 44px minmax(0, 1fr);
   }
-  .person-row > [role="combobox"],
-  .person-row > button {
+  .person-row > [role="combobox"] {
     grid-column: 2;
     justify-self: start;
   }

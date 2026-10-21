@@ -10,7 +10,7 @@ import {
 import { useTheme } from "next-themes";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
-const Toaster = ({ ...props }: ToasterProps) => {
+const Toaster = ({ style, toastOptions, ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme();
 
   return (
@@ -30,8 +30,21 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-text": "var(--foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
+          transitionDuration: "var(--motion-content)",
+          transitionTimingFunction: "var(--ease-standard)",
+          ...style,
         } as React.CSSProperties
       }
+      toastOptions={{
+        ...toastOptions,
+        style: {
+          transitionDuration: "var(--motion-content)",
+          transitionTimingFunction: "var(--ease-standard)",
+          animationDuration: "var(--motion-content)",
+          animationTimingFunction: "var(--ease-standard)",
+          ...toastOptions?.style,
+        },
+      }}
       {...props}
     />
   );

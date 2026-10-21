@@ -94,17 +94,13 @@ def test_people_preferences_round_trip_and_reorder_search_plan(library_page):
         return services.tracklists_fetch(dry_run=True)["sources"]["1001tracklists"]["plan"]
 
     assert plan()[0]["name"] == "Alpha"
+    services.prefs_set("Beta", "producer", "less")
     page.get_by_role("button", name="People", exact=True).click()
     preference = page.locator("#workspace").get_by_label("Beta: DJ preference", exact=True)
     choose(preference, "favourite")
     expect(preference).to_have_text("Favourite")
     expect(page.locator("[data-sonner-toast]").last).to_contain_text("saved")
     assert plan()[0]["name"] == "Beta"
-    choose(page.get_by_role("combobox", name="Role", exact=True), "producer")
-    producer = page.locator("#workspace").get_by_label("Beta: producer preference", exact=True)
-    choose(producer, "less")
-    expect(producer).to_have_text("Less")
-    choose(page.get_by_role("combobox", name="Role", exact=True), "dj")
     choose(preference, "")
     expect(preference).to_have_text("Normal")
     expect(page.locator("[data-sonner-toast]").last).to_contain_text("saved")

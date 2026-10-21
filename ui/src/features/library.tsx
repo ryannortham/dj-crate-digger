@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/accordion";
 import { Cover, Portrait } from "@/components/artwork";
 import { TrackTransition } from "@/components/track-transition";
-import { Choice, ExternalLink, Failure } from "@/components/shared";
+import { ExternalLink, Failure } from "@/components/shared";
 import { requestArtwork } from "./artwork-loader";
 
 export async function saveReview(id: number, verdict: Verdict | "clear") {
@@ -59,13 +59,12 @@ function sessionId() {
 }
 const presentationSession = sessionId();
 type LibraryPage = Queue & { scanned: number; exhausted: boolean };
-function libraryQuery(view: View, filter = "") {
-  const reviewed = view === "reviewed";
-  const queryKey = ["library", view, reviewed ? filter : ""] as const;
+function libraryQuery(view: View) {
+  const queryKey = ["library", view] as const;
   return {
     queryKey,
     queryFn: async (): Promise<LibraryPage> => {
-      const data = await readLibraryPage(view, filter, 0);
+      const data = await readLibraryPage(view, 0);
       return {
         ...data,
         scanned: data.items.length,
@@ -74,10 +73,10 @@ function libraryQuery(view: View, filter = "") {
     },
   };
 }
-function readLibraryPage(view: View, filter: string, offset: number) {
+function readLibraryPage(view: View, offset: number) {
   return api<Queue>(
     view === "reviewed"
-      ? `/api/tracks/reviewed?limit=50&offset=${offset}&${new URLSearchParams(filter ? { verdict: filter } : {})}`
+      ? `/api/tracks/reviewed?limit=50&offset=${offset}`
       : `/api/queue?limit=50&offset=${offset}`,
     view === "queue"
       ? { headers: { "X-Presentation-Session": presentationSession } }
@@ -87,7 +86,6 @@ function readLibraryPage(view: View, filter: string, offset: number) {
 export function useLibrary(view: View) {
   const [selection, setSelection] = useState<Track | null>(null);
   const [history, setHistory] = useState<Track[]>([]);
-  const [filter, setFilter] = useState("");
   const [pending, setPending] = useState(new Set<number>());
   const [uncertain, setUncertain] = useState(new Set<number>());
   const [append, setAppend] = useState({
@@ -101,9 +99,9 @@ export function useLibrary(view: View) {
   const lastView = useRef<View>("queue");
   if (listening) lastView.current = view;
   const listView = lastView.current;
-  const scope = `${listView}:${listView === "reviewed" ? filter : ""}`;
+  const scope = listView;
   const query = useQuery({
-    ...libraryQuery(listView, filter),
+    ...libraryQuery(listView),
     enabled: listening,
   });
   const tracks =
@@ -130,17 +128,14 @@ export function useLibrary(view: View) {
     queryFn: () => api<Track>(`/api/tracks/${selectedId}`),
     enabled: selectedId != null,
   });
-  const prefetch = useCallback(
-    (target: View) => {
-      if (target === "queue" || target === "reviewed")
-        void queryClient.prefetchQuery(libraryQuery(target, filter));
-    },
-    [filter],
-  );
+  const prefetch = useCallback((target: View) => {
+    if (target === "queue" || target === "reviewed")
+      void queryClient.prefetchQuery(libraryQuery(target));
+  }, []);
   const load = useCallback(
     async (more = false) => {
       if (!listening) return;
-      const { queryKey } = libraryQuery(listView, filter);
+      const { queryKey } = libraryQuery(listView);
       if (!more) {
         setUncertain(new Set());
         await queryClient.resetQueries({ queryKey, exact: true });
@@ -153,7 +148,7 @@ export function useLibrary(view: View) {
       setAppend({ scope, loading: true, error: "" });
       try {
         const offset = listView === "reviewed" ? current.items.length : 0;
-        const data = await readLibraryPage(listView, filter, offset);
+        const data = await readLibraryPage(listView, offset);
         const existing = new Set(current.items.map((track) => track.track_id));
         let scanned = offset + data.items.length;
         let exhausted = !data.items.length;
@@ -163,7 +158,7 @@ export function useLibrary(view: View) {
               50 &&
             scanned < (data.total || scanned)
           ) {
-            const next = await readLibraryPage(listView, filter, scanned);
+            const next = await readLibraryPage(listView, scanned);
             if (!next.items.length) {
               exhausted = true;
               break;
@@ -188,7 +183,7 @@ export function useLibrary(view: View) {
         fetching.current.delete(scope);
       }
     },
-    [listening, listView, filter, scope],
+    [listening, listView, scope],
   );
   const review = useCallback(
     async (track: Track, choice: Verdict | "clear") => {
@@ -259,8 +254,6 @@ export function useLibrary(view: View) {
     review,
     pending,
     uncertain,
-    filter,
-    setFilter,
     playHistory: (track: Track, items: Track[]) => {
       setHistory(items);
       setSelection(track);
@@ -406,21 +399,6 @@ export function TrackList({
   });
   return (
     <>
-      {reviewed && (
-        <div className="mb-5 max-w-xs">
-          <Choice
-            label="Show"
-            value={library.filter}
-            options={[
-              ["", "All reviews"],
-              ["up", "Liked"],
-              ["dismiss", "Skipped"],
-              ["down", "Disliked"],
-            ]}
-            onChange={library.setFilter}
-          />
-        </div>
-      )}
       <div
         id="notice"
         hidden={!notice || notice === dismissed}
@@ -744,10 +722,12 @@ export function Inspector({
       </p>
       <TrackTransition trackId={track.track_id}>
         <div className="detail-display" inert={library.detail.isPending}>
-          <div id="detail-heading" className="detail-heading space-y-3">
+          <div id="detail-heading" className="detail-heading">
             <Cover track={track} className="hero-cover" />
-            <h2>{track.title}</h2>
-            <p className="text-muted-foreground">{track.artist}</p>
+            <div className="detail-identity">
+              <h2>{track.title}</h2>
+              <p className="text-muted-foreground">{track.artist}</p>
+            </div>
           </div>
           <div
             id="detail-content"

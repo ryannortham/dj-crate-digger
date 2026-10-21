@@ -169,7 +169,11 @@ def test_list_tab_transition_never_paints_over_player(browser_page, width, tmp_p
         for index in range(1, 25)
     ]
     open_app(page, queue={"items": tracks, "total": len(tracks)})
-    page.route("**/api/tracks/reviewed**", lambda route: route.fulfill(json={"items": tracks}))
+    reviewed = [
+        {**track, "track_id": track["track_id"] + 100, "title": f"Reviewed {track['track_id']}"}
+        for track in tracks
+    ]
+    page.route("**/api/tracks/reviewed**", lambda route: route.fulfill(json={"items": reviewed}))
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '1500ms')")
     before = page.locator(".player").screenshot()
     for tab in ["Reviewed", "Current"]:
@@ -178,19 +182,33 @@ def test_list_tab_transition_never_paints_over_player(browser_page, width, tmp_p
             "document.getAnimations().some(a => a.animationName === 'screen-in')"
         )
         bounds = page.evaluate("""() => {
-            const main = document.querySelector('main');
+            const workspace = document.querySelector('#workspace-layout') ?? document.querySelector('main');
             const group = getComputedStyle(document.documentElement, '::view-transition-group(workspace)');
             for (const animation of document.getAnimations()) {
                 if (!['screen-in', 'screen-out'].includes(animation.animationName)) continue;
                 animation.pause();
                 animation.currentTime = 750;
             }
-            return {clip: group.overflow, height: parseFloat(group.height), main: main.clientHeight};
+            const old = getComputedStyle(document.documentElement, '::view-transition-old(workspace)');
+            const incoming = getComputedStyle(document.documentElement, '::view-transition-new(workspace)');
+            return {
+                clip: group.overflow,
+                height: parseFloat(group.height),
+                workspace: workspace.clientHeight,
+                outgoingOpacity: Number(old.opacity),
+                incomingOpacity: Number(incoming.opacity),
+                oldTransform: old.transform,
+                newTransform: incoming.transform,
+            };
         }""")
         assert bounds["clip"] in {"clip", "hidden"}
-        assert abs(bounds["height"] - bounds["main"]) < 1
+        assert abs(bounds["height"] - bounds["workspace"]) < 1
+        assert bounds["outgoingOpacity"] == 1
+        assert 0 < bounds["incomingOpacity"] < 1
+        assert bounds["oldTransform"] == bounds["newTransform"] == "none"
         # Compare actual pixels while the transition is paused halfway through.
         during = page.locator(".player").screenshot()
+        page.screenshot(path=str(tmp_path / f"{tab.lower()}-halfway.png"))
         if during != before:
             (tmp_path / "before.png").write_bytes(before)
             (tmp_path / "during.png").write_bytes(during)
@@ -215,10 +233,65 @@ def test_list_tab_transition_never_paints_over_player(browser_page, width, tmp_p
         }""",
             [base64.b64encode(image).decode() for image in [before, during]],
         )
-        # Compositing can round a couple of antialiased edge channels differently.
-        assert difference["length"] and difference["max"] <= 3 and difference["changed"] <= 12, (
+        # Blending an unchanged surface can round each channel by one level;
+        # antialiased edges can differ slightly more in a handful of pixels.
+        assert difference["length"] and (
+            difference["max"] <= 1 or (difference["max"] <= 3 and difference["changed"] <= 12)
+        ), (
             difference,
             str(tmp_path),
         )
         page.evaluate("document.activeViewTransition?.skipTransition()")
         page.wait_for_function("!document.activeViewTransition")
+
+
+@pytest.mark.parametrize("source", ["Settings", "New dig"])
+@pytest.mark.parametrize("width", [1440, 390])
+def test_recommendations_entry_crossfades_at_workspace_size(
+    browser_page,  # noqa: F811
+    source,
+    width,
+    tmp_path,
+):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(reduced_motion="no-preference")
+    open_app(page)
+    if width == 1440:
+        page.get_by_role("separator", name="Player width").press("ArrowLeft")
+    page.get_by_role("button", name=source, exact=True).click()
+    expect(page.locator("#heading")).to_have_text(source)
+    if source == "Settings":
+        expect(page.locator(".discovery-settings")).to_be_visible()
+    else:
+        expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_visible()
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    page.wait_for_function("!document.activeViewTransition")
+    page.evaluate("document.documentElement.style.setProperty('--motion-content', '1000ms')")
+    before = page.locator("main" if width == 390 else "#workspace-layout").bounding_box()
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("Recommendations")
+    page.wait_for_function("document.getAnimations().some(a => a.animationName === 'screen-in')")
+    snapshots = page.evaluate("""() => {
+        for (const animation of document.getAnimations()) {
+            if (!['screen-in', 'screen-out'].includes(animation.animationName)) continue;
+            animation.pause();
+            animation.currentTime = 500;
+        }
+        const snapshot = name => {
+            const style = getComputedStyle(document.documentElement, `::view-transition-${name}(workspace)`);
+            return {width: parseFloat(style.width), height: parseFloat(style.height), transform: style.transform};
+        };
+        return {old: snapshot('old'), incoming: snapshot('new')};
+    }""")
+    for snapshot in snapshots.values():
+        assert abs(snapshot["width"] - before["width"]) < 1
+        assert abs(snapshot["height"] - before["height"]) < 1
+        assert snapshot["transform"] == "none"
+    page.screenshot(path=str(tmp_path / "recommendations-entry-halfway.png"))
+    page.evaluate("document.activeViewTransition.skipTransition()")
+    page.wait_for_function("!document.activeViewTransition")
+    after = page.locator("main" if width == 390 else "#workspace-layout").bounding_box()
+    assert after == before

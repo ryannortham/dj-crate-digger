@@ -202,16 +202,13 @@ def test_people_preferences_are_independent_and_normal_refreshes_plan(app_page):
     app_page.get_by_role("button", name="People", exact=True).click()
     choose(app_page.get_by_label("Both: DJ preference", exact=True), "favourite")
     expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_enabled()
-    choose(app_page.get_by_role("combobox", name="Role", exact=True), "producer")
-    expect(app_page.get_by_label("Both: producer preference", exact=True)).to_have_text("Less")
     assert data["prefs"] == {"dj": "favourite", "producer": "less"}
-    app_page.get_by_role("button", name="Plan next dig", exact=True).click()
+    app_page.get_by_role("button", name="New dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
     app_page.get_by_role("button", name="People", exact=True).click()
-    choose(app_page.get_by_role("combobox", name="Role", exact=True), "dj")
     choose(app_page.get_by_label("Both: DJ preference", exact=True), "")
     expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_enabled()
-    app_page.get_by_role("button", name="Plan next dig", exact=True).click()
+    app_page.get_by_role("button", name="New dig", exact=True).click()
     expect(app_page.locator("#workspace")).not_to_contain_text("One of your favourites")
     assert data["prefs"] == {"dj": None, "producer": "less"}
     assert sum(path == "/api/tracklists/fetch" for _, path, _ in data["calls"]) == 2
@@ -330,30 +327,38 @@ def test_autosave_flushes_edit_made_during_request_even_after_navigation(app_pag
     assert data["settings"]["more_of"] == "Final preference"
 
 
-def test_people_dig_and_add_tracklist_submit_explicit_run_params(app_page):
+@pytest.mark.parametrize("width", [1440, 390])
+def test_people_directory_keeps_preferences_and_profile_navigation(app_page, width):
+    app_page.set_viewport_size({"width": width, "height": 844})
     data = mock_app(app_page)
+    app_page.route(
+        "**/api/people/1?*",
+        lambda r: r.fulfill(
+            json={
+                "person_id": 1,
+                "name": "Both",
+                "role": "dj",
+                "reviews": {"items": [], "total": 0},
+                "tracklists": {"items": [], "total": 0},
+            }
+        ),
+    )
     app_page.get_by_role("button", name="People", exact=True).click()
-    app_page.get_by_role("button", name="Plan a dig with Both", exact=True).click()
-    app_page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(app_page.locator("#run")).to_contain_text("Dig complete")
-    app_page.get_by_role("button", name="People", exact=True).click()
-    app_page.get_by_text("Add a tracklist", exact=True).click()
-    app_page.get_by_role("textbox", name="Tracks", exact=True).fill("Producer - New track")
-    app_page.get_by_label("Title for pasted tracks (optional)").fill("Both @ Home")
-    app_page.get_by_role("button", name="Add tracklist", exact=True).click()
-    expect(app_page.locator("#workspace")).to_contain_text("Tracklist added")
-    runs = [
-        json.loads(body)
-        for method, path, body in data["calls"]
-        if method == "POST" and path == "/api/runs"
-    ]
-    assert runs == [
-        {"kind": "sync", "params": {"artists": ["Both"], "source": "test"}},
-        {
-            "kind": "tracklists-add",
-            "params": {"text": "Producer - New track", "title": "Both @ Home"},
-        },
-    ]
+    expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_visible()
+    expect(app_page.locator("#workspace form")).to_have_count(0)
+    expect(app_page.get_by_role("combobox", name="Role", exact=True)).to_have_count(0)
+    expect(app_page.get_by_role("combobox", name="Preference", exact=True)).to_have_count(0)
+    expect(app_page.get_by_label("Name", exact=True)).to_have_count(0)
+    expect(app_page.get_by_role("button", name="Clear filters", exact=True)).to_have_count(0)
+    expect(app_page.get_by_role("button", name="Plan next dig", exact=True)).to_have_count(0)
+    expect(app_page.get_by_text("Add a tracklist", exact=True)).to_have_count(0)
+    expect(app_page.get_by_role("button", name="Plan a dig with Both")).to_have_count(0)
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    app_page.get_by_role("button", name="Both", exact=True).click()
+    expect(app_page.locator(".person-profile h2")).to_have_text("Both")
+    app_page.get_by_role("button", name="Back to people", exact=True).click()
+    expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_visible()
+    assert not any(method != "GET" for method, _, _ in data["calls"])
 
 
 def test_track_detail_cache_survives_navigation_without_duplicate_requests(app_page):
@@ -374,12 +379,9 @@ def test_secondary_navigation_and_layout(app_page, width):
     if width == 390:
         expect(app_page.locator("#mobile-settings")).to_be_visible()
     app_page.get_by_role("button", name="People", exact=True).click()
-    app_page.get_by_role("button", name="Plan next dig").click()
+    app_page.get_by_role("button", name="New dig").click()
     app_page.get_by_role("button", name="People", exact=True).click()
     expect(app_page.get_by_role("button", name="Both", exact=True)).to_be_visible()
-    app_page.get_by_label("Name", exact=True).fill("Nobody")
-    app_page.get_by_role("button", name="Clear filters", exact=True).click()
-    expect(app_page.get_by_label("Name", exact=True)).to_have_value("")
     expect(app_page.get_by_role("button", name="Saved history", exact=True)).to_have_count(0)
     app_page.get_by_role("button", name="Settings", exact=True).click()
     expect(app_page.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
