@@ -116,11 +116,11 @@ def test_tuning_fields_round_trip_without_overwriting_custom(library_page):
     before = services.settings_list()
     expect(page.get_by_role("combobox")).to_have_count(0)
     original_notes = services.settings_list()["notes"]
-    page.get_by_label("More of", exact=True).fill("Space for warm basslines")
-    expect(page.locator(".preference-fields .save-status").first).to_have_text("Saved")
+    with page.expect_response(lambda r: r.request.method == "PATCH"):
+        page.get_by_label("More of", exact=True).fill("Space for warm basslines")
     assert services.settings_list()["more_of"] == "Space for warm basslines"
-    page.get_by_label("Less of", exact=True).fill("Familiar-hit reworks")
-    expect(page.locator(".preference-fields .save-status").last).to_have_text("Saved")
+    with page.expect_response(lambda r: r.request.method == "PATCH"):
+        page.get_by_label("Less of", exact=True).fill("Familiar-hit reworks")
     page.reload()
     expect(page.get_by_label("More of", exact=True)).to_have_value("Space for warm basslines")
     expect(page.get_by_label("Less of", exact=True)).to_have_value("Familiar-hit reworks")
@@ -134,35 +134,79 @@ def test_tuning_fields_round_trip_without_overwriting_custom(library_page):
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_discovery_fields_save_individually_and_survive_reload(library_page, width):
+def test_discovery_choices_apply_individually_and_survive_reload(library_page, width):
     page, services = library_page
     page.set_viewport_size({"width": width, "height": 1000})
+    services.settings_set("freshness_half_life_days", 137)
+    services.settings_set("search_target_exploration_share", 0.13375)
     before = services.settings_list()
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Discovery", exact=True).click()
-    expected = before.copy()
-    for label, value, key in (
-        ("Explore beyond your usual DJs", "0.35", "search_target_exploration_share"),
-        ("Limit the effect of popularity", "0.25", "popularity_max_contribution"),
-        ("Recent-set boost", "2", "freshness_weight"),
-        ("Halve the boost after", "180", "freshness_half_life_days"),
-    ):
-        page.get_by_label(label, exact=True).select_option(value)
-        expect(page.locator(f'[data-setting="{key}"] .save-status')).to_have_text("Saved")
-        expected[key] = float(value)
-        assert services.settings_list() == expected
-    page.get_by_label("Explore beyond your usual DJs", exact=True).select_option("custom")
-    page.get_by_label("Custom share of searches (%)").fill("13.375")
+    exploration = page.get_by_role("radiogroup", name="Explore", exact=True)
+    expect(page.get_by_role("radiogroup")).to_have_count(3)
+    for group in page.get_by_role("radiogroup").all():
+        expect(group.get_by_role("radio")).to_have_count(5)
+    expect(page.get_by_role("slider")).to_have_count(0)
+    # Opening the page selects the nearest choice without rewriting existing preferences.
+    expect(exploration.get_by_role("radio", name="10%", exact=True)).to_be_checked()
+    assert services.settings_list() == before
     expect(
-        page.locator('[data-setting="search_target_exploration_share"] .save-status')
-    ).to_have_text("Saved")
-    expected["search_target_exploration_share"] = 0.13375
-    assert services.settings_list() == expected
+        page.locator('[data-setting="search_target_exploration_share"] .setting-effect')
+    ).to_have_text("Use 10% of searches to explore less familiar artists from your collection.")
+    expected = before.copy()
+    for group, choice, key, value in (
+        ("Explore", "10%", "search_target_exploration_share", 0.1),
+        ("Explore", "35%", "search_target_exploration_share", 0.35),
+        ("Track age", "Steadily", "freshness_weight", 2),
+        ("Popularity", "Strongly avoid", "popularity_preference", -1),
+        ("Popularity", "Avoid", "popularity_preference", -0.5),
+        ("Popularity", "No preference", "popularity_preference", 0),
+        ("Popularity", "Prefer", "popularity_preference", 0.5),
+        ("Popularity", "Strongly prefer", "popularity_preference", 1),
+    ):
+        option = page.get_by_role("radiogroup", name=group, exact=True).get_by_role(
+            "radio", name=choice, exact=True
+        )
+        with page.expect_response(lambda r: r.request.method == "PATCH"):
+            option.click()
+        expect(option).to_be_checked()
+        expected[key] = value
+        assert services.settings_list() == expected
+    # Native radio keyboard navigation moves exactly one choice.
+    with page.expect_response(lambda r: r.request.method == "PATCH"):
+        page.get_by_role("radio", name="Strongly prefer", exact=True).press("ArrowLeft")
+    expected["popularity_preference"] = 0.5
+    expect(page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
+    expect(page.locator('[data-setting="popularity_preference"] .setting-effect')).to_have_text(
+        "Prefer popular tracks."
+    )
+    # Repeated clicks cannot clear the selection.
+    page.get_by_role("radio", name="Prefer", exact=True).click()
+    for group in page.get_by_role("radiogroup").all():
+        expect(group.locator("input:checked")).to_have_count(1)
+    expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
+    expect(page.get_by_role("link", name="View recommendations →")).to_have_count(0)
     page.reload()
-    expect(page.get_by_label("Custom share of searches (%)")).to_have_value("13.375")
-    expect(page.get_by_label("Halve the boost after", exact=True)).to_have_value("180")
-    expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+    expect(page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
+    expect(page.get_by_role("radio", name="Steadily", exact=True)).to_be_checked()
+    expect(page.locator('[data-setting="freshness_weight"] .setting-effect')).to_have_text(
+        "Tracks lose priority after about three months, unless DJs keep playing them."
+    )
+    expect(page.get_by_label("Fade over", exact=True)).to_have_count(0)
+    assert services.settings_list() == expected
+    text = page.locator("#workspace").inner_text().lower()
+    assert all(word not in text for word in ("sav", "current:", "next dig", "recommendations"))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    for choice in page.locator(".setting-choice").all():
+        box = choice.bounding_box()
+        assert box["height"] >= 44
+        assert box["width"] >= 44
+    # Keep render evidence from the real app, served with an isolated database.
+    from pathlib import Path
+
+    evidence = Path(__file__).parents[1] / ".local" / "discovery-ui-review"
+    evidence.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(evidence / f"discovery-{width}.png"), full_page=True)
 
 
 def test_review_can_be_cleared_using_the_same_button(library_page):

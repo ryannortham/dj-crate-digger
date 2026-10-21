@@ -1,12 +1,37 @@
 # Full collection and evolving taste
 
+## Direct popularity preference
+
+`popularity_preference` is an explicit dial from −1 (prefer less-played tracks) through zero
+(ignore popularity) to +1 (prefer widely played tracks). It works before any reviews or training.
+Published global play counts supply the evidence; our fetched-set count is not a popularity
+measure. Missing counts remain unknown and make no adjustment; a confirmed zero also makes no
+adjustment, while remaining distinguishable in track details.
+
+Each popularity signal uses log(1 + count), divided by the current corpus's 95th percentile
+(at least one) and clipped to [0, 1]. With multiple popularity sources, the largest known
+normalised value is used once. Multiplying it by the dial gives the `popularity_preference`
+contribution, bounded to ±1. It affects recommendation acceptance and order, alongside fit and
+the other explicit preferences. Raw counts remain unchanged and visible in factual details.
+
+Review learning fixes popularity coefficients at zero so it cannot reverse or duplicate the
+explicit preference. The previous `popularity_max_contribution` setting is preserved but retired;
+its positive limit is not reinterpreted as a desire for popular music. New and existing installs
+start this dial at zero until the owner chooses a direction.
+
+This policy has new model semantics so previously learned popularity coefficients are not reused.
+It does not change assessment inputs or caches. Moving the dial does not invalidate either fit
+answers or the fitted model; it is a fixed adjustment like producer and DJ preferences. Learning
+and evaluation include it once as an offset. Development checks use fixtures and isolated copies;
+no live taste setting, review, snapshot or judgement is rewritten by this change.
+
 ## Reported popularity boundary
 
 All track assessments (fit and requested intent, in both taste modes) now use
 `assessment_card`. It retains the full non-popularity evidence and omits source signals whose
 learned feature starts with `popularity`. Factual cards, source observations and track details
 retain the original counts and labels. Reported global popularity can therefore affect a score
-only through its explicitly bounded learned contribution. This does not claim to remove a
+only through the explicit preference above. This does not claim to remove a
 model's prior familiarity with a recording or all correlations with popularity.
 
 Changed assessment inputs have new exact-input cache keys. Model semantics also include the
@@ -38,6 +63,9 @@ dislikes, this validates the popularity boundary and feedback handling, not impr
 like/dislike discrimination.
 
 ## Constrained review learning
+
+The dated rollout records in this section describe the earlier learned-popularity limit.
+The direct preference above supersedes that limit; other learning constraints still apply.
 
 Training, queue scoring and `model eval` now share one feature transform and policy. Each code
 feature is divided by its frozen population 95th percentile (at least one), then bounded to

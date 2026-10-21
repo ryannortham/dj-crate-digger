@@ -56,6 +56,22 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
     page.get_by_role("slider", name="Playback position").fill("45")
     page.wait_for_function("document.querySelector('audio').currentTime > 45")
     page.evaluate("window.savedAudio = document.querySelector('audio')")
+    page.locator(".audio-player").evaluate("node => window.savedControls = node")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    workspace = page.locator("main").bounding_box()
+    sidebar = page.locator(".sidebar").bounding_box()
+    assert workspace["width"] == page.viewport_size["width"] - sidebar["width"]
+    assert page.locator(".player").bounding_box()["width"] == workspace["width"]
+    for tab in ["Discovery", "Connections", "Activity", "Shortcuts", "Taste"]:
+        page.get_by_role("tab", name=tab, exact=True).click()
+        expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+        expect(page.locator("#playing strong")).to_have_text("Discovery 1")
+        assert page.locator("audio").evaluate(
+            "node => node === window.savedAudio && !node.paused && node.currentTime > 45"
+        )
+        assert page.locator(".audio-player").evaluate("node => node === window.savedControls")
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    expect(page.locator("#detail h2")).to_have_text("Discovery 1")
     page.set_viewport_size({"width": 390, "height": 900})
     page.locator(".track-select").first.click()
     page.locator("#close-detail").click()
@@ -65,6 +81,12 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
     page.get_by_role("button", name="Pause", exact=True).click()
     assert page.locator("audio").evaluate("node => node.paused")
     assert calls.count("POST") == 1
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Discovery", exact=True).click()
+    expect(page.locator(".audio-player")).to_be_visible()
+    footer = page.locator(".player").bounding_box()
+    workspace = page.locator("main").bounding_box()
+    assert workspace["y"] + workspace["height"] <= footer["y"]
     page.get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 2")
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
@@ -73,6 +95,11 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
     expect(page.locator("#playing strong")).to_have_text("Discovery 1")
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Previous track", exact=True)).to_be_disabled()
+    expect(page.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    expect(page.locator(".track-row.selected")).to_contain_text("Discovery 1")
 
 
 def test_playback_errors_retry_and_stale_selection(browser_page):  # noqa: F811

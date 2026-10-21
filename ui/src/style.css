@@ -1084,7 +1084,7 @@ header { margin-bottom: 16px; }
 .player-hint { margin-top: 12px; font-size: var(--text-meta); }
 @media (min-width: 851px) {
   .shell, body.has-player .shell { height: 100dvh; grid-template-columns: var(--nav-width) minmax(0, 1fr) var(--detail-width); }
-  .shell.wide { grid-template-columns: var(--nav-width) minmax(0, 1fr); }
+  .shell.wide, body.has-player .shell.wide { grid-template-columns: var(--nav-width) minmax(0, 1fr); }
   .player { display: none; }
   #toast { bottom: 24px; }
   .track-row { padding-right: 112px; }
@@ -1253,7 +1253,7 @@ main { scrollbar-gutter: stable; }
 .library-label { margin: 8px 12px 10px; font-size: var(--text-meta); }
 .sidebar nav { gap: 3px; }
 .sidebar nav button { display: flex; align-items: center; gap: 12px; padding: 9px 12px; font-size: var(--text-meta); font-weight: 400; }
-.sidebar nav .active { box-shadow: inset 2px 0 var(--accent); font-weight: 500; }
+.sidebar [data-view].active { box-shadow: inset 2px 0 var(--accent); font-weight: 500; }
 
 .keys { padding: 12px; opacity: .7; }
 main { padding: 16px 16px 24px; }
@@ -1677,10 +1677,10 @@ main { container-type: inline-size; container-name: workspace; }
   }
 }
 /* New dig keeps the selection readable with or without saved artist photos. */
-.sidebar nav [data-view="dig"].active { background: var(--field); }
 .shell.wide main.dig-view { padding: 40px clamp(24px, 4vw, 72px); }
-body:not(.has-player):not(.has-dig-track) .shell.wide:has(.dig-view) + .player { display: none; }
-body:not(.has-player):not(.has-dig-track) .shell.wide main.dig-view { height: 100%; }
+body:not(.has-track) .shell.wide + .player { display: none; }
+body:not(.has-track) .shell.wide main { height: 100%; }
+body.has-track .shell.wide + .player { display: grid; }
 
 .dig-view #eyebrow { display: block; order: 2; font-size: var(--text-body); color: var(--muted); letter-spacing: 0; text-transform: none; }
 .dig-view > header > div:first-child { display: flex; flex-direction: column; gap: 4px; }
@@ -1774,7 +1774,7 @@ summary.dig-history-heading::before { content: "›"; }
   .header-actions .dig-start { padding: 10px 20px; }
   .dig-history-content { margin-left: 0; }
   .shell.wide main.dig-view { padding: 16px 16px 28px; }
-  body.has-player .shell.wide main.dig-view, body.has-dig-track .shell.wide main.dig-view { padding-bottom: calc(var(--player-height) + 28px); }
+  body.has-track .shell.wide { height: calc(100dvh - var(--topbar-height) - var(--player-height) - 58px); }
   .shell.wide:has(.dig-view) + .player { display: grid; }
 }
 @media (max-width: 460px) {
@@ -1913,3 +1913,26 @@ summary.dig-history-heading::before { content: "›"; }
 
 .settings-view #settings-tabs { max-width: min(980px, 100%); overflow-x: auto; }
 .setting-row .setting-controls input { max-width: 100%; width: 100%; }
+#workspace[data-view="discovery"] { max-width: 680px; }
+.discovery-settings { padding-top: 4px; }
+.discovery-group { padding: 24px 0; border-bottom: 1px solid var(--border); }
+.discovery-settings .setting-row { display: block; padding: 0; border: 0; }
+.setting-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 24px; }
+.setting-heading .field { flex: 1; min-width: 0; }
+#workspace .discovery-settings .field > span { color: var(--text); font-size: 15px; font-weight: 600; }
+.discovery-settings .setting-controls { display: block; margin-top: 14px; }
+.save-status:empty { display: none; }
+.discovery-settings .save-status { min-height: 0; margin-top: 6px; }
+.setting-choices { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 4px; gap: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--sidebar); }
+.setting-choice { position: relative; display: flex; min-width: 0; cursor: pointer; }
+.discovery-settings .setting-choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.setting-choice > span { display: grid; place-items: center; flex: 1; min-height: 44px; padding: 6px 4px; border: 1px solid transparent; border-radius: 5px; text-align: center; font-size: 13px; line-height: 1.3; color: var(--muted); }
+.setting-choice:hover > span { color: var(--text); background: var(--field); }
+.setting-choice input:checked + span { color: var(--text); background: var(--selected); border-color: var(--accent); font-weight: 600; }
+.setting-choice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.setting-effect { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+@media (max-width: 650px) {
+  .discovery-group { padding: 20px 0; }
+  .setting-choices { gap: 2px; padding: 3px; }
+  .setting-choice > span { min-height: 52px; padding: 6px 2px; font-size: 12px; }
+}

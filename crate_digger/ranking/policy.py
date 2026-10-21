@@ -8,7 +8,7 @@ from statistics import mean, stdev
 
 from crate_digger.ranking.learn import auc, fit_bounded
 
-VERSION = "bounded-review-learning-v2-taste-acceptance"
+VERSION = "bounded-review-learning-v3-explicit-popularity"
 MIN_EACH_CLASS = 3
 
 
@@ -21,11 +21,11 @@ def scales(values: Sequence[dict[str, float | None]], features: Sequence[str]) -
     return result
 
 
-def bounds(features: Sequence[str], popularity_limit: float) -> list[tuple[float, float]]:
+def bounds(features: Sequence[str]) -> list[tuple[float, float]]:
     result = []
     for name in features:
         if name.startswith("popularity"):
-            result.append((-popularity_limit, popularity_limit))
+            result.append((0.0, 0.0))
         elif name in ("collection_artist", "cooccurrence", "fit"):
             result.append((0.0, math.inf))
         else:

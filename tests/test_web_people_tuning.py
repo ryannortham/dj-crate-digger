@@ -115,7 +115,7 @@ def mock_app(page):
         elif path == "/api/settings":
             if method == "PATCH":
                 change = json.loads(request.request.post_data)
-                if change.get("freshness_weight") == 0.11:
+                if change.get("freshness_weight") == 1:
                     status, body = 422, {"detail": "Choose a larger value for this fixture"}
                 else:
                     data["settings"].update(change)
@@ -232,17 +232,18 @@ def test_tuning_preserves_custom_values_and_reconciles_validation_error(app_page
     field = app_page.locator(".preference-field").filter(
         has=app_page.get_by_label("More of", exact=True)
     )
-    expect(field.get_by_role("status")).to_contain_text("Not saved")
+    expect(field.get_by_role("status")).to_contain_text("Couldn’t apply change")
     expect(field.get_by_role("status")).to_contain_text("Please try another preference")
     expect(app_page.get_by_label("More of", exact=True)).to_have_value("Warm basslines")
     expect(field.get_by_role("button", name="Retry")).to_be_visible()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
     app_page.get_by_role("tab", name="Taste", exact=True).click()
     expect(app_page.get_by_label("More of", exact=True)).to_have_value("Warm basslines")
-    expect(field.get_by_role("status")).to_contain_text("Not saved")
+    expect(field.get_by_role("status")).to_contain_text("Couldn’t apply change")
     app_page.unroute("**/api/settings")
-    field.get_by_role("button", name="Retry").click()
-    expect(field.get_by_role("status")).to_have_text("Saved")
+    with app_page.expect_response(lambda r: r.request.method == "PATCH"):
+        field.get_by_role("button", name="Retry").click()
+    expect(field.locator(".save-status")).to_have_text("")
     assert data["settings"]["more_of"] == "Warm basslines"
 
 
@@ -281,9 +282,9 @@ def test_settings_tab_keyboard_routes_and_shortcut_ignore_typing(app_page):
         "aria-selected", "true"
     )
     app_page.get_by_role("tab", name="Taste", exact=True).click()
-    app_page.get_by_label("More of", exact=True).fill("More vocals?")
+    with app_page.expect_response(lambda r: r.request.method == "PATCH"):
+        app_page.get_by_label("More of", exact=True).fill("More vocals?")
     expect(taste).to_have_attribute("aria-selected", "true")
-    expect(app_page.locator(".preference-fields .save-status").first).to_have_text("Saved")
     app_page.locator("#heading").click()
     app_page.keyboard.press("?")
     expect(app_page.get_by_role("heading", name="Keyboard shortcuts")).to_be_visible()
@@ -309,7 +310,7 @@ def test_autosave_flushes_edit_made_during_request_even_after_navigation(app_pag
     app_page.get_by_role("button", name="Settings", exact=True).click()
     field = app_page.get_by_label("More of", exact=True)
     field.fill("First draft")
-    expect(app_page.locator(".preference-fields .save-status").first).to_have_text("Saving…")
+    expect(app_page.locator(".preference-field").first).to_have_attribute("aria-busy", "true")
     field.fill("Final preference")
     app_page.get_by_role("tab", name="Activity", exact=True).click()
     data["settings"]["more_of"] = "First draft"
@@ -753,39 +754,38 @@ def test_settings_activity_keeps_saved_history_when_connections_fail(app_page):
     assert not [call for call in data["calls"] if call[0] in {"PATCH", "POST", "DELETE"}]
 
 
-def test_discovery_custom_values_autosave_validation_and_navigation(app_page):
+def test_discovery_choices_preserve_values_and_reconcile_failed_changes(app_page):
     data = mock_app(app_page)
     data["settings"]["search_target_exploration_share"] = 0.13333333333333333
     before = data["settings"].copy()
     app_page.get_by_role("button", name="Settings", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
-    expect(app_page.get_by_label("Recent-set boost", exact=True)).to_have_value("custom")
-    expect(app_page.get_by_label("Custom recent-set boost (points)")).to_have_value("0.37")
+    expect(app_page.get_by_role("radio")).to_have_count(15)
+    expect(app_page.get_by_role("slider")).to_have_count(0)
+    expect(app_page.get_by_role("combobox")).to_have_count(0)
+    for group in app_page.get_by_role("radiogroup").all():
+        expect(group.locator("input:checked")).to_have_count(1)
+    expect(app_page.get_by_label("Fade over", exact=True)).to_have_count(0)
     app_page.get_by_role("tab", name="Taste", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
-    expect(app_page.get_by_label("Recent-set boost", exact=True)).to_be_visible()
+    expect(app_page.get_by_role("radiogroup", name="Track age")).to_be_visible()
     assert data["settings"] == before
     assert not [call for call in data["calls"] if call[0] == "PATCH"]
-    boost = app_page.get_by_label("Custom recent-set boost (points)")
-    boost.fill("11")
+    recency = app_page.get_by_role("radiogroup", name="Track age")
+    recency.get_by_role("radio", name="Slowly", exact=True).check()
     expect(app_page.locator('[data-setting="freshness_weight"] .save-status')).to_contain_text(
-        "Enter a value"
+        "Couldn’t apply change"
     )
-    assert not [call for call in data["calls"] if call[0] == "PATCH"]
-    boost.fill("0.11")
-    expect(app_page.locator('[data-setting="freshness_weight"] .save-status')).to_contain_text(
-        "Not saved"
-    )
-    expect(boost).to_have_value("0.11")
-    boost.fill("0.42")
+    expect(recency.get_by_role("radio", name="Slowly", exact=True)).to_be_checked()
+    recency.get_by_role("radio", name="Steadily", exact=True).check()
     app_page.get_by_role("tab", name="Taste", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
-    expect(boost).to_have_value("0.42")
-    assert data["settings"] == {**before, "freshness_weight": 0.42}
+    expect(recency.get_by_role("radio", name="Steadily", exact=True)).to_be_checked()
+    assert data["settings"] == {**before, "freshness_weight": 2}
     app_page.reload()
     expect(app_page.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    expect(boost).to_have_value("0.42")
+    expect(recency.get_by_role("radio", name="Steadily", exact=True)).to_be_checked()
     app_page.set_viewport_size({"width": 390, "height": 844})
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")

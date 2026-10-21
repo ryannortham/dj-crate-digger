@@ -147,12 +147,14 @@ which may assess uncached candidates.
 
 A track's score is the sum of contributions:
 
-- **baseline** plus learned weights × features: each source's signals as log(1 + value), such
-  as `popularity_1001tracklists` (the track's plays across all 1001tracklists sets, unknown until
-  a fetched set page reports it), DJ line-ups (a multi-DJ set
+- **baseline** plus learned weights × features: non-popularity source signals as log(1 + value),
+  DJ line-ups (a multi-DJ set
   counts once), co-occurrence with owned tracks in the same sets, collection artist overlap,
   charts and playlists listing the track (`charts`), and the judge's
   **fit**
+- **popularity preference**: favour or penalise widely played tracks directly, using published
+  global play counts rather than our fetched-set count. Zero ignores popularity. Missing counts
+  make no adjustment. This applies immediately using existing assessments, without training.
 - **producer preferences**: `block` excludes; `less`, `more` and `favourite` adjust
 - **DJ preferences**: `less`, `more` and `favourite` adjust when that DJ played the track; a
   blocked DJ's sets are ignored as evidence
@@ -192,7 +194,8 @@ Settings to know:
 | `queue_size` / `exploration_share` | 30 / 0.1 | Legacy stored settings: saved-selection size / retired track exploration; neither limits the current list |
 | `judge_enabled` | on when the judge is ready | Ask the judge for fit and intent; `false` turns it off |
 | `dismissed_weight` | 0.3 | Sample weight of a dismissal |
-| `popularity_max_contribution` | 0.5 | Maximum score adjustment in either direction per learned popularity signal; 0 ignores popularity. Enforced during fitting; changing it returns to baseline until retraining. Raw play counts and cached judge answers stay intact. |
+| `popularity_preference` | 0 | −1 strongly prefers less-played tracks; +1 strongly prefers widely played tracks. Zero ignores popularity. Applies once as a visible score adjustment, without new assessments or training. |
+| `popularity_max_contribution` | 0.5 | Retired learned-popularity limit, retained for saved-settings compatibility; no effect. |
 | `producer_adjustments` | less −1, more 0.5, favourite 1 | Score change per producer preference |
 | `dj_adjustments` | less −0.5, more 0.15, favourite 0.25 | Score change when a DJ with that preference played the track |
 | `freshness_weight` / `freshness_half_life_days` | 1.0 / 90 | Boost for recently played tracks, halving every 90 days since the latest set; 0 turns it off |
@@ -404,10 +407,10 @@ uses stable coloured initials. Images load directly from `resources.tidal.com`; 
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
 login or failure hints without failing a sync; explicit `links match` reports failures. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
 will be searched next. Dig a selector or add a tracklist from People. **Settings** groups Taste,
-Discovery, Connections, Activity and Shortcuts in one tabbed page. Controls save automatically, one field
-at a time, and preserve custom values. More of / Less of are optional musical preferences;
+Discovery, Connections, Activity and Shortcuts in one tabbed page. Changes take effect automatically,
+one field at a time, and preserve custom values. More of / Less of are optional musical preferences;
 the app’s recommendation instructions are hidden. Legacy notes remain available through the CLI for compatibility; migrate their personal preferences into More of / Less of and clear the old notes explicitly.
-Blank new fields preserve existing assessment inputs. Discovery contains search exploration, the popularity influence limit, the recent-set boost and its fade period. Custom values remain editable, and changing one field leaves every other setting intact. Explicit person preferences still use
+Blank new fields preserve existing assessment inputs. Discovery has five choices each for unfamiliar-DJ searches, track popularity and recent-set priority. Popularity can favour less or more widely played tracks, with a neutral middle choice. The fade period stays out of the web UI. Existing custom values remain intact until a choice is selected, with the nearest option highlighted; changing one field leaves every other setting intact. Explicit person preferences still use
 the existing role-scoped adjustments; experimental model-led weighting is not enabled.
 **New dig** is the landing page and first sidebar item. Next on deck is populated from the
 local search plan, based on collection support and explicit DJ preferences. Opening the page never starts a sync, catalogue lookup or paid

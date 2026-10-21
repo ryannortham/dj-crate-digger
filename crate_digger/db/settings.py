@@ -39,8 +39,10 @@ class TasteSettings(BaseModel):
     # None means on whenever the judge backend is available, e.g. its API key is set.
     judge_enabled: bool | None = None
     dismissed_weight: float = Field(default=0.3, ge=0.0, le=1.0)
-    # Limit each learned popularity adjustment in either direction, including after retraining.
+    # Retained for saved-settings compatibility; popularity is now an explicit preference.
     popularity_max_contribution: float = Field(default=0.5, ge=0.0, le=10.0)
+    # Negative penalises widely played tracks; positive favours them; zero ignores plays.
+    popularity_preference: float = Field(default=0.0, ge=-1.0, le=1.0)
     # Score adjustments (logits) for producer preferences; block always excludes.
     producer_adjustments: dict[str, float] = Field(
         default_factory=lambda: {"less": -1.0, "more": 0.5, "favourite": 1.0}

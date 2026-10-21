@@ -26,10 +26,15 @@ from crate_digger.text.timeutil import now
 
 
 def priors(signals: Sequence[Signal] = ()) -> dict[str, float]:
-    """Starting weights: each source signal at its declared prior, code features neutral, and
-    fit trusted because it reads the owner's own card. Order is the learned feature order."""
+    """Neutral code/popularity weights, other signals' priors, and fit from the owner's card.
+
+    Popularity is a separate explicit preference. Order is the learned feature order.
+    """
     return (
-        {signal.feature: signal.prior for signal in signals}
+        {
+            signal.feature: 0.0 if signal.feature.startswith("popularity") else signal.prior
+            for signal in signals
+        }
         | {name: 0.0 for name in CODE_FEATURES}
         | {"fit": 1.0}
     )
@@ -42,7 +47,7 @@ ORDER_ONLY = frozenset({"freshness", "intent"})
 def model_semantics(settings: TasteSettings) -> str:
     return (
         f"{activity_taste.semantic_version(settings)}:{policy.VERSION}:"
-        f"{settings.popularity_max_contribution}:{settings.dismissed_weight}:{ASSESSMENT_VERSION}"
+        f"{settings.dismissed_weight}:{ASSESSMENT_VERSION}"
     )
 
 
@@ -179,6 +184,10 @@ class Ranker:
                 for member in self.corpus.identity.members(row[0])
             }
         self.learned = (*self.corpus.feature_names, "fit")
+        self.popularity_scales = policy.scales(
+            [self.corpus.features(t) for t in self.corpus.identity.groups],
+            [name for name in self.corpus.feature_names if name.startswith("popularity")],
+        )
         enabled = self.settings.judge_enabled
         if enabled is None:
             enabled = judge is not None and (judge.offline or judge.available)
@@ -234,7 +243,17 @@ class Ranker:
         contributions = {"baseline": self.model.bias}
         vector = learned_vector(values, self.corpus.feature_names, self.model.scales)
         for name, value in zip(self.learned, vector, strict=True):
-            contributions[name] = self.model.weights.get(name, 0.0) * value
+            if not name.startswith("popularity"):
+                contributions[name] = self.model.weights.get(name, 0.0) * value
+        popularity = [
+            min(1.0, max(0.0, values[name] / scale))
+            for name, scale in self.popularity_scales.items()
+            if values[name] is not None
+        ]
+        values["popularity"] = max(popularity) if popularity else None
+        contributions["popularity_preference"] = self.settings.popularity_preference * (
+            values["popularity"] or 0.0
+        )
         blocked, _, matches = self.corpus.producer(track_id)
         contributions["producer_preferences"] = self.corpus.production_preference(
             track_id, "producer"
@@ -517,7 +536,7 @@ class Ranker:
             offsets,
             [self.corpus.review_labels[t] != "dismiss" for t, _, _ in labelled],
             [self.priors[name] for name in self.learned],
-            policy.bounds(self.learned, self.settings.popularity_max_contribution),
+            policy.bounds(self.learned),
             coverage=not requires_fit
             or all(judged.get(t, {}).get("fit") is not None for t, _, _ in labelled),
         )

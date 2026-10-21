@@ -127,6 +127,39 @@ def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):  
     assert calls.count(("GET", "/api/crates")) == 0
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_settings_selection_matches_library_navigation(browser_page, theme):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.add_init_script(f'localStorage.setItem("crate-digger-theme", "{theme}")')
+    open_app(page)
+    selected_style = """node => {
+        const style = getComputedStyle(node);
+        return [style.backgroundColor, style.color, style.boxShadow, style.fontWeight];
+    }"""
+    expected = page.locator('.sidebar [data-view="queue"]').evaluate(selected_style)
+    page.get_by_role("button", name="Settings", exact=True).click()
+    settings = page.locator('.sidebar [data-view="tuning"]')
+    for tab in ["Taste", "Discovery", "Connections", "Activity", "Shortcuts"]:
+        page.get_by_role("tab", name=tab, exact=True).click()
+        expect(settings).to_have_attribute("aria-current", "page")
+        expect(page.locator(".sidebar [aria-current=page]")).to_have_count(1)
+        assert settings.evaluate(selected_style) == expected
+    page.get_by_role("button", name="New dig", exact=True).click()
+    assert page.locator('.sidebar [data-view="dig"]').evaluate(selected_style) == expected
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_settings_without_a_selected_track_has_no_empty_player(browser_page, width):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(page)
+    page.goto("http://crate.test/?view=discovery")
+    expect(page.get_by_role("radiogroup", name="Track age", exact=True)).to_be_visible()
+    expect(page.locator(".player")).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def test_reselecting_track_preserves_row_artwork_and_player(browser_page):  # noqa: F811
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})

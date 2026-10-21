@@ -473,7 +473,7 @@ let activePlayer = null;
 function clearPlayer() {
   playback.clear();
   activePlayer = null;
-  document.body.classList.remove("has-player", "has-dig-track");
+  document.body.classList.remove("has-player", "has-track");
   $("#playback-links").replaceChildren();
   $("#detail-actions").replaceChildren();
 }
@@ -488,6 +488,7 @@ function placePlayer() {
     $("#compact-playback").append(activePlayer);
 }
 function renderPlayer(item) {
+  document.body.classList.add("has-track");
   const available = (item.links || []).some(link => link.provider === "tidal");
   if (available) {
     playback.select(item);
@@ -844,9 +845,9 @@ const connections = {
   unmount() { activity.unmount(); },
 };
 async function playHistoryTrack(item, items) {
-  document.body.classList.add("has-dig-track");
   state.items = items; state.selected = item.track_id;
   renderPlayer(item);
+  renderReviewControls(item);
   if (activePlayer) await playback.play();
   else toast((item.links || []).length ? "Open this track using its provider link." : "No playback link is available for this track yet.");
 }
@@ -880,9 +881,6 @@ function changeView(view, push = true) {
   const path = view === "dig" ? "/" : `/?view=${view}`;
   if (push && location.pathname + location.search !== path) history.pushState(null, "", path);
   if (!push && location.pathname + location.search !== path) history.replaceState(null, "", path);
-  clearPlayer();
-  state.selected = null;
-  state.items = [];
   state.total = 0;
   const listening = ["queue", "reviewed"].includes(view);
   const titles = {

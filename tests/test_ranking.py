@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -66,17 +67,18 @@ def test_dj_block_leaves_their_productions_eligible(db: Database) -> None:
     assert track_id(db, "Other - Track") not in queue_ids(db)
 
 
-def test_favourite_dj_always_helps_whatever_popularity_learns(db: Database) -> None:
+def test_favourite_dj_adjustment_is_independent_of_popularity_preference(db: Database) -> None:
     seed_people(db)
     with db.connect() as conn:
         plays(db, conn, "Third - Track", 1)
         db.people.set_pref(conn, "Sam", "dj", "favourite")
+        db.settings.set_taste(conn, "popularity_preference", -0.5)
         db.settings.put(
             conn,
             "model",
             Model(
                 semantics=model_semantics(db.settings.taste(conn)),
-                weights={POPULARITY: -0.5},
+                weights={POPULARITY: 10},
                 scales={POPULARITY: math.log(2)},
                 version=1,
             ).as_dict(),
@@ -86,7 +88,8 @@ def test_favourite_dj_always_helps_whatever_popularity_learns(db: Database) -> N
     banger = ranker.breakdown(track_id(db, "Pat - Banger"))
     third = ranker.breakdown(track_id(db, "Third - Track"))
 
-    assert third["contributions"][POPULARITY] == -0.5
+    assert third["contributions"]["popularity_preference"] == round(-0.5 * math.log(2), 4)
+    assert POPULARITY not in third["contributions"]
     assert third["contributions"]["dj_preferences"] == 0.25
     assert banger["contributions"]["dj_preferences"] == 0.25
 
@@ -118,7 +121,12 @@ def test_current_ranking_is_complete_and_pages_are_stable_prefixes(db: Database)
 
 
 @pytest.mark.parametrize("liked_popular", [False, True])
-def test_learned_popularity_follows_reviews(db: Database, liked_popular: bool) -> None:
+@pytest.mark.parametrize("preference", [-0.75, 0.75])
+def test_review_learning_cannot_reverse_popularity_preference(
+    db: Database, liked_popular: bool, preference: float
+) -> None:
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "popularity_preference", preference)
     for index in range(40):
         add_set(db, f"https://example.test/{index}", ["DJ"], [f"Artist {index} - Track"])
         with db.connect() as conn:
@@ -129,17 +137,18 @@ def test_learned_popularity_follows_reviews(db: Database, liked_popular: bool) -
 
     model = Ranker(db, signals=SIGNALS).train()
 
-    assert model["status"] == "trained"
-    assert (model["weights"][POPULARITY] > 0) is liked_popular
-    assert model["popularity"] == {POPULARITY: "positive" if liked_popular else "negative"}
+    assert model["weights"][POPULARITY] == 0
     # Evaluation tests the exact production policy, not a separate unconstrained model.
     assert evaluate(Ranker(db, signals=SIGNALS))["validation"] == model["validation"]
     assert model["validation"]["candidate_auc"] >= model["validation"]["baseline_auc"]
 
-    # Retraining can learn either direction, but cannot escape the owner's scoring limit.
     ranker = Ranker(db, signals=SIGNALS)
     scored = ranker.breakdown(track_id(db, "Artist 39 - Track"))
-    assert scored["contributions"][POPULARITY] == (0.5 if liked_popular else -0.5)
+    assert scored["contributions"]["popularity_preference"] == preference
+    assert POPULARITY not in scored["contributions"]
+    tid = track_id(db, "Artist 39 - Track")
+    _, offsets = ranker.learning_rows([(tid, 1, 1)], {tid: {"fit": 0.8}}, ranker.learning_scales())
+    assert offsets == [preference]
 
 
 def test_skips_do_not_supply_missing_dislikes_and_clearing_labels_resets_weights(db):
@@ -171,11 +180,12 @@ def test_old_unconstrained_model_is_not_reinterpreted_as_bounded_weights(db):
 
 
 @pytest.mark.parametrize("weight", [-0.5, 0.5])
-def test_popularity_limit_preserves_fit_order_and_raw_evidence(db: Database, weight: float):
+def test_popularity_preference_preserves_fit_gap_and_raw_evidence(db: Database, weight: float):
     add_set(db, "https://example.test/popularity", ["DJ"], ["Low - Track", "High - Track"])
     with db.connect() as conn:
         plays(db, conn, "Low - Track", 0)
         plays(db, conn, "High - Track", 1000000)
+        db.settings.set_taste(conn, "popularity_preference", weight)
         db.settings.put(
             conn,
             "model",
@@ -193,14 +203,72 @@ def test_popularity_limit_preserves_fit_order_and_raw_evidence(db: Database, wei
     worse = ranker.score(high if weight > 0 else low, {"fit": 0.6})
     assert better.score > worse.score
     scored = ranker.score(high, {"fit": 0.8})
-    assert scored.contributions[POPULARITY] == (0.5 if weight > 0 else -0.5)
+    assert scored.contributions["popularity_preference"] == weight
     assert sum(scored.contributions.values()) == pytest.approx(scored.score)
     assert ranker.corpus.features(high)[POPULARITY] == pytest.approx(math.log1p(1000000))
     assert "Plays across all 1001tracklists sets: 1000000" in evidence_card(ranker.corpus, high)
 
     with db.connect() as conn:
-        db.settings.set_taste(conn, "popularity_max_contribution", 0)
-    assert Ranker(db, signals=SIGNALS).score(high).contributions[POPULARITY] == 0
+        db.settings.set_taste(conn, "popularity_preference", 0)
+    assert Ranker(db, signals=SIGNALS).score(high).contributions["popularity_preference"] == 0
+
+
+@pytest.mark.parametrize("taste_model", ["legacy", "activity"])
+def test_popularity_dial_reorders_cached_recommendations_without_reviews_or_api(db, taste_model):
+    tracks = ["Low - Track", "High - Track", "Medium - Track", "Unknown - Track"]
+    add_set(db, "https://test/popularity-dial", ["DJ"], tracks)
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "taste_model", taste_model)
+        for track, count in zip(tracks[:3], [0, 1000, 10], strict=True):
+            plays(db, conn, track, count)
+    ids = [track_id(db, track) for track in tracks]
+    api = FakeApi()
+    initial = Ranker(db, judge(db, api), signals=SIGNALS)
+    original = initial.queue()
+    calls = len(api.requests)
+    semantics = initial.model.semantics
+    cards = {t: initial.taste(t) for t in ids}
+    with db.read() as conn:
+        cached = [tuple(r) for r in conn.execute("SELECT * FROM judgements ORDER BY input_hash")]
+        assert conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 0
+    for preference, order in [(1, [1, 2, 0, 3]), (-1, [0, 3, 2, 1]), (0, [0, 1, 2, 3])]:
+        with db.connect() as conn:
+            db.settings.set_taste(conn, "popularity_preference", preference)
+        ranker = Ranker(db, judge(db, api, offline=True), signals=SIGNALS)
+        result = ranker.queue()
+        assert [item["track_id"] for item in result["items"]] == [ids[i] for i in order]
+        assert result["assessment"]["ready"] == 4 and result["assessment"]["withheld"] == 0
+        assert result["spend"]["requests"] == 0 and len(api.requests) == calls
+        assert ranker.model.semantics == semantics
+        assert {t: ranker.taste(t) for t in ids} == cards
+        scores = {item["track_id"]: item for item in result["items"]}
+        assert scores[ids[1]]["contributions"]["popularity_preference"] == preference
+        for tid in (ids[0], ids[3]):
+            assert scores[tid]["contributions"]["popularity_preference"] == 0
+        assert ranker.breakdown(ids[3])["values"]["popularity"] is None
+        assert ranker.breakdown(ids[0])["values"]["popularity"] == 0
+        if preference == 0:
+            assert result["items"] == original["items"]
+    with db.read() as conn:
+        assert cached == [
+            tuple(r) for r in conn.execute("SELECT * FROM judgements ORDER BY input_hash")
+        ]
+
+
+def test_multiple_popularity_sources_apply_the_preference_once(db):
+    add_set(db, "https://test/multiple-signals", ["DJ"], ["Maker - Track"])
+    tid = track_id(db, "Maker - Track")
+    other = replace(SIGNALS[0], source="other", feature="popularity_other", prior=5)
+    with db.connect() as conn:
+        plays(db, conn, "Maker - Track", 1000)
+        db.signals.observe(conn, tid, other.source, other.name, 500)
+        db.settings.set_taste(conn, "popularity_preference", -1)
+    ranker = Ranker(db, signals=[*SIGNALS, other])
+    assert ranker.priors[other.feature] == 0
+    scored = ranker.score(tid, {"fit": 0.8})
+    assert scored.values["popularity"] == 1
+    assert scored.contributions["popularity_preference"] == -1
+    assert sum(scored.contributions.values()) == pytest.approx(scored.score)
 
 
 def test_breakdown_contributions_sum_to_the_score(db: Database) -> None:
@@ -591,15 +659,16 @@ def test_cache_only_queue_reuses_assessments_and_intent_cannot_rescue_rejected_t
         assert list(conn.iterdump()) == before
 
 
-@pytest.mark.parametrize("liked_popular", [False, True])
-def test_review_learning_changes_acceptance_using_cached_fit_without_freshness(db, liked_popular):
+@pytest.mark.parametrize("liked_frequent", [False, True])
+def test_review_learning_changes_acceptance_using_cached_fit_without_freshness(db, liked_frequent):
     names = [f"Artist {i} - Track" for i in range(14)]
     add_set(db, "https://test/learn-gate", ["DJ"], names)
     for i, name in enumerate(names):
-        with db.connect() as conn:
-            plays(db, conn, name, 500 if i % 2 else 0)
+        if i % 2:
+            for extra in range(8):
+                add_set(db, f"https://test/learn/{i}/{extra}", [f"DJ {extra}"], [name])
         if i < 12:
-            review(db, name, "up" if bool(i % 2) == liked_popular else "down")
+            review(db, name, "up" if bool(i % 2) == liked_frequent else "down")
     enable(db)
     api = FakeApi(fit=2.0)
     ranker = Ranker(db, judge(db, api), signals=SIGNALS)
@@ -610,7 +679,7 @@ def test_review_learning_changes_acceptance_using_cached_fit_without_freshness(d
     trained = offline.train()
     assert trained["status"] == "trained"
     result = offline.queue()
-    expected = track_id(db, names[13 if liked_popular else 12])
+    expected = track_id(db, names[13 if liked_frequent else 12])
     assert [i["track_id"] for i in result["items"]] == [expected]
     assert result["assessment"]["not_recommended"] == 1
     with db.connect() as conn:
