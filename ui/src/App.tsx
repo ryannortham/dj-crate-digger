@@ -696,23 +696,25 @@ function Workspace({
       onEnded={advancePlayback}
     >
       <div className="app-shell">
-        {mobile && <div className="topbar">
-          {brand}
-          <div className="flex items-center gap-2">
-            {mobile && (
-              <Button
-                variant="ghost"
-                id="mobile-settings"
-                aria-label="Settings"
-                onClick={() => navigate("discovery")}
-              >
-                <Settings2 />
-                Settings
-              </Button>
-            )}
-            <ThemeButton id="theme" />
+        {mobile && (
+          <div className="topbar">
+            {brand}
+            <div className="flex items-center gap-2">
+              {mobile && (
+                <Button
+                  variant="ghost"
+                  id="mobile-settings"
+                  aria-label="Settings"
+                  onClick={() => navigate("discovery")}
+                >
+                  <Settings2 />
+                  Settings
+                </Button>
+              )}
+              <ThemeButton id="theme" />
+            </div>
           </div>
-        </div>}
+        )}
         {mobile ? (
           <div className="mobile-body">
             {content}

@@ -81,7 +81,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         )
         assert page.locator(".player").evaluate(
             "node => getComputedStyle(node).backgroundColor === "
-            "getComputedStyle(document.querySelector('.topbar')).backgroundColor"
+            "getComputedStyle(document.querySelector('.app-shell')).backgroundColor"
         )
         expect(page.locator("main")).to_have_css("overflow-y", "auto")
         for selector in [".sidebar", ".main-panel", "aside#inspector"]:
@@ -407,8 +407,17 @@ def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page
         "links": [{"provider": "tidal", "url": "https://tidal.com/track/7"}],
     }
     open_app(page, queue={"items": [item]})
+    expect(page.locator(".topbar")).to_have_count(0)
+    brand = page.locator(".sidebar-heading .brand")
+    expect(brand).to_have_accessible_name("Crate Digger")
+    expect(brand).to_be_visible()
+    assert page.locator(".sidebar").bounding_box()["y"] == 8
     theme = page.locator("#theme").bounding_box()
-    assert theme["x"] + theme["width"] >= width - 24
+    sidebar = page.locator(".sidebar").bounding_box()
+    settings = page.locator('.sidebar [data-view="discovery"]').bounding_box()
+    assert theme["x"] > settings["x"] + settings["width"]
+    assert theme["y"] == settings["y"]
+    assert theme["x"] + theme["width"] <= sidebar["x"] + sidebar["width"]
     for _ in range(2):
         expect(page.locator("#inspector #detail-actions")).to_have_count(0)
         expect(page.locator(".player #detail-actions")).to_be_visible()
@@ -423,6 +432,18 @@ def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page
         page.locator("#toggle-detail").click()
         assert page.locator("#theme").bounding_box() == theme
     page.screenshot(path=f"/tmp/crate-digger-layout-{width}.png")
+    page.locator("#toggle-nav").click()
+    expect(page.locator("#toggle-nav")).to_have_attribute("aria-expanded", "false")
+    page.locator("main").hover()
+    expect(brand.locator(".nav-label")).to_be_hidden()
+    expect(brand.locator("svg")).to_have_css("opacity", "1")
+    expect(page.locator("#theme")).to_be_visible()
+    expect(page.locator("#toggle-nav")).to_have_css("opacity", "0")
+    page.locator(".sidebar").hover()
+    expect(page.locator("#toggle-nav")).to_have_css("opacity", "1")
+    expect(brand.locator("svg")).to_have_css("opacity", "0")
+    page.locator("#toggle-nav").click()
+    expect(brand.locator(".nav-label")).to_be_visible()
 
 
 @pytest.mark.parametrize("width", [390, 1440])

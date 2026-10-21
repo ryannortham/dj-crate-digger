@@ -691,20 +691,14 @@ aside#inspector {
   left: 0;
   justify-content: flex-start;
 }
-.inspector-heading button {
-  background: rgb(0 0 0 / 55%);
-  color: white;
-  border-radius: 50%;
+#inspector:not(.collapsed) .inspector-heading button {
+  background: color-mix(in srgb, var(--card) 65%, transparent);
 }
-.inspector-heading button:hover {
-  background: rgb(0 0 0 / 75%);
+#inspector:not(.collapsed) .inspector-heading button:hover {
+  background: color-mix(in srgb, var(--accent) 80%, transparent);
 }
 #inspector.collapsed .inspector-heading {
   position: static;
-}
-#inspector.collapsed .inspector-heading button {
-  background: transparent;
-  color: var(--muted-foreground);
 }
 .inspector-body {
   flex: 1;

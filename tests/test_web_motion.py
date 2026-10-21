@@ -6,7 +6,7 @@ from test_web_browser import browser_page, open_app  # noqa: F401
 
 
 @pytest.mark.parametrize("reduced", [False, True])
-def test_panel_chevrons_stay_visible_when_collapsed_and_reveal_when_expanded(
+def test_panel_chevrons_reveal_over_sidebar_logo_and_keep_collapsed_inspector_visible(
     browser_page,  # noqa: F811
     reduced,
 ):
@@ -26,9 +26,12 @@ def test_panel_chevrons_stay_visible_when_collapsed_and_reveal_when_expanded(
         icon = toggle.locator("svg")
         other = page.locator("#toggle-detail" if direction == 1 else "#toggle-nav")
         for collapsed in [False, True]:
+            always_visible = collapsed and direction == -1
             page.locator("main").hover()
-            expect(toggle).to_have_css("opacity", "1" if collapsed else "0")
-            if collapsed:
+            expect(toggle).to_have_css("opacity", "1" if always_visible else "0")
+            if direction == 1:
+                expect(page.locator(".sidebar .brand-logo")).to_have_css("opacity", "1")
+            if always_visible:
                 expect(icon).to_have_css("transform", "matrix(1, 0, 0, 1, 0, 0)")
             else:
                 offset = icon.evaluate(
@@ -36,7 +39,7 @@ def test_panel_chevrons_stay_visible_when_collapsed_and_reveal_when_expanded(
                 )
                 assert offset * direction > 0
             page.locator(panel).hover()
-            if not reduced and not collapsed:
+            if not reduced and not always_visible:
                 page.wait_for_function(
                     "id => { const o = +getComputedStyle(document.getElementById(id)).opacity; "
                     "return o > 0 && o < 1; }",
@@ -47,12 +50,14 @@ def test_panel_chevrons_stay_visible_when_collapsed_and_reveal_when_expanded(
                 expect(toggle).to_have_css("opacity", "0")
                 page.locator(panel).hover()
             expect(toggle).to_have_css("opacity", "1")
+            if collapsed and direction == 1:
+                expect(page.locator(".sidebar .brand-logo")).to_have_css("opacity", "0")
             expect(icon).to_have_css("transform", "matrix(1, 0, 0, 1, 0, 0)")
             expect(other).to_have_css("opacity", "0")
             duration = icon.evaluate("node => getComputedStyle(node).transitionDuration")
             assert duration == ("0s" if reduced else "0.4s")
             page.locator("main").hover()
-            expect(toggle).to_have_css("opacity", "1" if collapsed else "0")
+            expect(toggle).to_have_css("opacity", "1" if always_visible else "0")
             toggle.focus()
             expect(toggle).to_have_css("opacity", "1")
             toggle.press("Enter")
