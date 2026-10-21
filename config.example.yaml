@@ -4,10 +4,6 @@
 
 # Shared by every collection.
 library:
-  root: /music/Collection     # tracks outside it are ignored
-  # rekordbox records Mac paths; rewrite them to the container mount.
-  path_map:
-    /Users/you/Music: /music
   ignored_artists: []
   ignored_genres: []
   preserved_duos: []          # e.g. [Chase & Status], kept whole when splitting artists
@@ -16,13 +12,9 @@ library:
 collections:
   rekordbox:
     enabled: true
-    mode: auto                # newest healthy master*.db, falling back to XML
     db_dir: /rekordbox
-    xml_path: /music/rekordbox/export.xml
     copy_dir: /data/rekordbox # databases are copied here; only the copy is opened
     skip_sampler: true        # rekordbox's bundled Loopmasters loops
-  files:
-    enabled: false            # also own audio files named Artist - Title under library.root
 
 database:
   path: /data/crate_digger.db

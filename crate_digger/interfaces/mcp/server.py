@@ -36,6 +36,21 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         setup hints."""
         return services.integrations_list()
 
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def integrations_configure(kind: str, name: str, field: str, value: Any) -> dict[str, Any]:
+        """Save one explicitly requested connection field from integrations_list. Applies to future
+        tasks without syncing, assessing tracks or changing playlists. Credentials are write-only.
+        """
+        return services.integrations_configure(kind, name, field, value)
+
+    @server.tool(annotations=WRITE)
+    def integrations_check(kind: str, name: str) -> dict[str, Any]:
+        """Explicitly test saved connection settings. Starts a run; poll runs_show.
+        May contact the service; the judge sends one small billed test request.
+        Does not sync collections, record reviews, assess tracks or change playlists.
+        """
+        return runner.submit("integrations-check", {"kind": kind, "name": name})
+
     @server.tool(annotations=READ)
     def diagnostics_show() -> dict[str, Any]:
         """Read-only schema/integrity, identity, ownership, link-evidence and cache checks.

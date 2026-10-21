@@ -92,6 +92,17 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
         for key, value, timestamp in expected["settings"]
     ]
     actual = snapshot(db)
+    # Migration 22 additionally materialises the corrected Track age defaults.
+    defaults = [
+        row
+        for row in actual["settings"]
+        if row[0] in {"freshness_weight", "freshness_half_life_days"}
+    ]
+    assert {key: value for key, value, _ in defaults} == {
+        "freshness_weight": "1.0",
+        "freshness_half_life_days": "180",
+    }
+    expected["settings"].extend(defaults)
     for table in actual.keys() - expected.keys():
         assert actual[table] == []
         expected[table] = []

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from crate_digger.collection.source import LibraryConfig
 from crate_digger.discovery.source import FetchConfig
@@ -70,7 +70,6 @@ class ApiConfig(ConfigModel):
 
 # Shared keys that moved; each plugin declares its own in `moved_keys`.
 MOVED_KEYS = {
-    "library.music_path": "library.root",
     "fetch.max_anchor_artists": "fetch.max_search_targets",
     "fetch.anchor_cooldown_productive_hours": "fetch.search_target_cooldown_productive_hours",
     "fetch.anchor_cooldown_empty_hours": "fetch.search_target_cooldown_empty_hours",
@@ -79,6 +78,9 @@ MOVED_KEYS = {
 
 
 class AppConfig(ConfigModel):
+    _path: Path = PrivateAttr(
+        default_factory=lambda: Path(os.environ.get("CRATE_DIGGER_CONFIG", "config.yaml")).resolve()
+    )
     enrichment: EnrichmentConfig = Field(default_factory=EnrichmentConfig)
     library: LibraryConfig = Field(default_factory=LibraryConfig)
     # Collections by plugin name, in precedence order; unlisted ones follow with defaults.
@@ -135,4 +137,6 @@ def load_config(path: Path | None = None) -> AppConfig:
     raw = {}
     if config_path.exists():
         raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-    return AppConfig.model_validate(raw)
+    config = AppConfig.model_validate(raw)
+    config._path = config_path.resolve()
+    return config

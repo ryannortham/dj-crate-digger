@@ -18,7 +18,7 @@ from crate_digger.integrations.rekordbox.source import select_rekordbox_source
 from crate_digger.models.owned import OwnedTrack
 from crate_digger.plugins import PluginConfig
 
-FIXTURE = Path(__file__).parent / "fixtures" / "rekordbox_demo.xml"
+pytestmark = pytest.mark.usefixtures("rekordbox_database")
 
 
 def write_db(path: Path, mtime: int) -> None:
@@ -27,21 +27,21 @@ def write_db(path: Path, mtime: int) -> None:
 
 
 def test_newest_healthy_database_wins_and_sources_are_untouched(tmp_path, monkeypatch) -> None:
-    source = tmp_path / "rekordbox"
+    source = tmp_path / "source-selection"
     source.mkdir()
     write_db(source / "master.db", 1_000)
     write_db(source / "master.backup.db", 3_000)
     write_db(source / "master.backup2.db", 2_000)
     write_db(source / "masterPlaylists6.xml", 500)
-    config = RekordboxConfig(db_dir=source, copy_dir=tmp_path / "copies", xml_path=FIXTURE)
+    config = RekordboxConfig(db_dir=source, copy_dir=tmp_path / "copies")
     healthy = {"master.db", "master.backup2.db"}
     monkeypatch.setattr(
         rekordbox_source, "_master_db_passes_check", lambda path: path.name in healthy
     )
 
-    kind, readable, original = select_rekordbox_source(config)
+    readable, original = select_rekordbox_source(config)
 
-    assert (kind, original.name) == ("master_db", "master.backup2.db")
+    assert original.name == "master.backup2.db"
     assert readable.parent == tmp_path / "copies"
     assert (readable.parent / "masterPlaylists6.xml").is_file()
     assert {p.name: p.stat().st_mtime for p in source.iterdir()} == {
@@ -52,16 +52,17 @@ def test_newest_healthy_database_wins_and_sources_are_untouched(tmp_path, monkey
     }
 
 
-def test_xml_is_the_fallback(tmp_path, monkeypatch) -> None:
-    source = tmp_path / "rekordbox"
+@pytest.mark.parametrize("has_database", [False, True])
+def test_missing_or_unhealthy_database_fails(tmp_path, monkeypatch, has_database) -> None:
+    source = tmp_path / "source-selection"
     source.mkdir()
-    write_db(source / "master.db", 1_000)
+    if has_database:
+        write_db(source / "master.db", 1_000)
     monkeypatch.setattr(rekordbox_source, "_master_db_passes_check", lambda path: False)
-    config = RekordboxConfig(db_dir=source, copy_dir=tmp_path / "copies", xml_path=FIXTURE)
+    config = RekordboxConfig(db_dir=source, copy_dir=tmp_path / "copies")
 
-    assert select_rekordbox_source(config)[0] == "xml"
-    with pytest.raises(FileNotFoundError):
-        select_rekordbox_source(config.model_copy(update={"mode": "master_db"}))
+    with pytest.raises(FileNotFoundError, match="No readable rekordbox database"):
+        select_rekordbox_source(config)
 
 
 class ShelfConfig(PluginConfig):
@@ -93,22 +94,16 @@ def shelf(monkeypatch) -> None:
 
 
 def services(tmp_path: Path, **collections: dict) -> Services:
-    """Services over the rekordbox XML fixture.
-
-    Sections given come first, in keyword order; defaults fill in the rest.
-    """
-    root = tmp_path / "music" / "Collection"
-    root.mkdir(parents=True, exist_ok=True)
-    defaults = {"rekordbox": {"mode": "xml", "xml_path": str(FIXTURE)}}
+    """Services using only temporary collection sources and an isolated database."""
+    collections["rekordbox"] = {
+        "db_dir": str(tmp_path / "rekordbox"),
+        "copy_dir": str(tmp_path / "copies"),
+        **collections.get("rekordbox", {}),
+    }
     config = AppConfig.model_validate(
         {
-            "library": {
-                "root": str(root),
-                "path_map": {"/Users/Ryan/Music": str(tmp_path / "music")},
-                "ignored_genres": ["House"],
-            },
-            "collections": collections
-            | {k: v for k, v in defaults.items() if k not in collections},
+            "library": {"ignored_genres": ["House"]},
+            "collections": collections,
             "database": {"path": str(tmp_path / "db.sqlite")},
         }
     )
@@ -121,11 +116,11 @@ def owned(db: Database) -> dict[str, dict]:
     return {f"{row['artist']} - {row['title']}": dict(row) for row in rows}
 
 
-def shelf_track(artist: str, title: str, root: Path, **fields) -> dict:
-    return {"artist": artist, "title": title, "location": str(root / f"{title}.mp3")} | fields
+def shelf_track(artist: str, title: str, **fields) -> dict:
+    return {"artist": artist, "title": title} | fields
 
 
-def test_sync_maps_paths_filters_and_marks_owned(tmp_path) -> None:
+def test_sync_keeps_database_locations_filters_genres_and_marks_owned(tmp_path) -> None:
     app = services(tmp_path)
 
     result = app.collection_sync()
@@ -135,12 +130,44 @@ def test_sync_maps_paths_filters_and_marks_owned(tmp_path) -> None:
     assert again == result
     row = owned(app.db)["Anti Up, Chris Lake - Do You Know"]
     assert row["rating"] == 5 and row["bpm"] == 128.0
-    assert row["location"] == str(tmp_path / "music/Collection/Anti Up/Do You Know.m4a")
+    assert row["location"] == "/Music/Anti Up, Chris Lake/Do You Know.m4a"
+
+
+def test_database_ownership_does_not_require_a_music_folder(tmp_path, rekordbox_database) -> None:
+    rekordbox_database.contents[0].FolderPath = "/Volumes/External/Late Tune.m4a"
+    rekordbox_database.contents[1].FolderPath = None
+    app = services(tmp_path)
+
+    assert app.collection_sync()["owned_tracks"] == 3
+    rows = owned(app.db)
+    assert rows["Sammy Virji - Late Tune"]["location"] == "/Volumes/External/Late Tune.m4a"
+    assert rows["Anti Up, Chris Lake - Do You Know"]["location"] is None
+    assert rekordbox_database.opened == rekordbox_database.closed
+
+
+def test_sampler_setting_filters_database_tracks(tmp_path, rekordbox_database) -> None:
+    rekordbox_database.contents[0].ArtistName = "Loopmasters"
+    app = services(tmp_path)
+
+    assert app.collection_sync()["owned_tracks"] == 2
+    app.config.collections["rekordbox"].skip_sampler = False
+    assert app.collection_sync()["owned_tracks"] == 3
+    assert "Loopmasters - Late Tune" in owned(app.db)
+
+
+def test_unreadable_database_preserves_previous_ownership(tmp_path) -> None:
+    app = services(tmp_path)
+    app.collection_sync()
+    before = owned(app.db)
+    (tmp_path / "rekordbox" / "master.db").unlink()
+
+    with pytest.raises(CollectionSyncError, match="No readable rekordbox database"):
+        app.collection_sync()
+    assert owned(app.db) == before
 
 
 def test_a_registered_collection_syncs_alongside_the_others(tmp_path, shelf) -> None:
-    root = tmp_path / "music" / "Collection"
-    app = services(tmp_path, shelf={"tracks": [shelf_track("Odd Mob", "Get Up", root)]})
+    app = services(tmp_path, shelf={"tracks": [shelf_track("Odd Mob", "Get Up")]})
 
     result = app.collection_sync()
 
@@ -148,14 +175,12 @@ def test_a_registered_collection_syncs_alongside_the_others(tmp_path, shelf) -> 
     assert result["owned_tracks"] == 4 and "Odd Mob - Get Up" in owned(app.db)
     assert [i["name"] for i in app.integrations_list() if i["kind"] == "collection"] == [
         "rekordbox",
-        "files",
         "shelf",
     ]
 
 
 def test_disabling_a_collection_removes_only_its_ownership(tmp_path, shelf) -> None:
-    root = tmp_path / "music" / "Collection"
-    tracks = [shelf_track("Odd Mob", "Get Up", root), shelf_track("Sammy Virji", "Late Tune", root)]
+    tracks = [shelf_track("Odd Mob", "Get Up"), shelf_track("Sammy Virji", "Late Tune")]
     services(tmp_path, shelf={"tracks": tracks}).collection_sync()
 
     app = services(tmp_path, shelf={"tracks": tracks, "enabled": False})
@@ -172,8 +197,7 @@ def test_disabling_a_collection_removes_only_its_ownership(tmp_path, shelf) -> N
 
 
 def test_a_failing_collection_keeps_its_tracks_and_fails_the_run(tmp_path, shelf) -> None:
-    root = tmp_path / "music" / "Collection"
-    services(tmp_path, shelf={"tracks": [shelf_track("Odd Mob", "Get Up", root)]}).collection_sync()
+    services(tmp_path, shelf={"tracks": [shelf_track("Odd Mob", "Get Up")]}).collection_sync()
     app = services(tmp_path, shelf={"fail": True})
     with app.db.connect() as conn:
         conn.execute("UPDATE tracks SET owned = 0")
@@ -210,12 +234,10 @@ def test_legacy_ownership_lasts_until_every_collection_has_synced(tmp_path, shel
 
 
 def test_the_first_collection_in_config_order_wins_each_field(tmp_path, shelf) -> None:
-    root = tmp_path / "music" / "Collection"
-    location = str(root / "Sammy Virji/Late Tune.flac")
+    location = "/Other Music/Sammy Virji/Late Tune.flac"
     late_tune = shelf_track(
         "Sammy Virji",
         "Late Tune",
-        root,
         genre="Garage",
         year=2025,
         bpm=131.0,
@@ -224,7 +246,7 @@ def test_the_first_collection_in_config_order_wins_each_field(tmp_path, shelf) -
         location=location,
         key=None,
     )
-    rekordbox = {"mode": "xml", "xml_path": str(FIXTURE)}
+    rekordbox = {}
 
     shelf_first = services(tmp_path, shelf={"tracks": [late_tune]}, rekordbox=rekordbox)
     shelf_first.collection_sync()
@@ -248,14 +270,12 @@ def test_the_first_collection_in_config_order_wins_each_field(tmp_path, shelf) -
         0,
         9,
     )
-    assert row["location"] == str(root / "Sammy Virji/Late Tune.m4a")
+    assert row["location"] == "/Music/Sammy Virji/Late Tune.m4a"
 
 
 def test_old_config_keys_name_their_new_location() -> None:
     with pytest.raises(ValueError, match="collections.rekordbox"):
-        AppConfig.model_validate({"rekordbox": {"source": "xml"}})
-    with pytest.raises(ValueError, match="library.root"):
-        AppConfig.model_validate({"library": {"music_path": "/music"}})
+        AppConfig.model_validate({"rekordbox": {"db_dir": "/rekordbox"}})
     with pytest.raises(ValueError, match="judge.openai_decisions"):
         AppConfig.model_validate({"decisions": {"model": "x"}})
     with pytest.raises(ValueError, match="Unknown collection 'serato'"):

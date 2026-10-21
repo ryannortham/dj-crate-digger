@@ -88,6 +88,8 @@ class RunRepository:
     def fail_interrupted(self, conn: sqlite3.Connection) -> None:
         """Mark runs left 'running' by a previous process as failed."""
         interrupted = conn.execute("SELECT id FROM runs WHERE status = 'running'").fetchall()
+        if not interrupted:
+            return
         for row in interrupted:
             last = conn.execute(
                 "SELECT elapsed FROM run_events WHERE run_id = ? ORDER BY sequence DESC LIMIT 1",

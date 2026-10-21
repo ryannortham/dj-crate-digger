@@ -53,14 +53,17 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
     page.get_by_role("button", name="Play", exact=True).click()
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
-    page.get_by_role("slider", name="Playback position").fill("45")
+    seek = page.get_by_role("slider", name="Playback position")
+    bar = seek.locator("xpath=ancestor::*[@data-slot='slider']").bounding_box()
+    page.mouse.click(bar["x"] + bar["width"] * 0.6, bar["y"] + bar["height"] / 2)
+    seek.press("ArrowRight")
     page.wait_for_function("document.querySelector('audio').currentTime > 45")
     page.evaluate("window.savedAudio = document.querySelector('audio')")
     page.locator(".audio-player").evaluate("node => window.savedControls = node")
     page.get_by_role("button", name="Settings", exact=True).click()
     workspace = page.locator("main").bounding_box()
     sidebar = page.locator(".sidebar").bounding_box()
-    assert workspace["width"] == page.viewport_size["width"] - sidebar["width"]
+    assert abs(workspace["width"] - (page.viewport_size["width"] - sidebar["width"])) <= 2
     assert page.locator(".player").bounding_box()["width"] == workspace["width"]
     for tab in ["Discovery", "Connections", "Activity", "Shortcuts"]:
         page.get_by_role("tab", name=tab, exact=True).click()

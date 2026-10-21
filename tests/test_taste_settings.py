@@ -19,6 +19,53 @@ DEFAULT_NOTES = (
 )
 
 
+@pytest.mark.parametrize(
+    "weight, half_life, expected_weight, expected_days",
+    [
+        (None, None, 1, 180),
+        (0, 90, 1, 0),
+        (1, 90, 1, 180),
+        (2, 90, 1, 90),
+        (5, 90, 1, 30),
+        (10, 90, 1, 14),
+        (0.37, 90, 0.37, 90),
+        (0.37, None, 0.37, 90),
+        (None, 137, 1, 137),
+        (2, 137, 2, 137),
+        (0.37, 137, 0.37, 137),
+    ],
+)
+def test_track_age_migration_preserves_selected_preset_or_custom_values(
+    tmp_path, weight, half_life, expected_weight, expected_days
+):
+    db = Database(tmp_path / "before-track-age.db")
+    with db.connect() as conn:
+        for number, script in enumerate(MIGRATIONS[:21], start=1):
+            conn.executescript(f"{script}\nPRAGMA user_version = {number};")
+        if weight is not None:
+            db.settings.put(conn, "freshness_weight", weight)
+        if half_life is not None:
+            db.settings.put(conn, "freshness_half_life_days", half_life)
+        db.settings.put(conn, "more_of", "Keep my preferences")
+        db.settings.put(conn, "model", {"version": 7, "weights": {"fit": 1}})
+        db.judgements.put(
+            conn, "keep-answer", track_id=None, model="test", question="fit", value=0.8
+        )
+        answers = [tuple(r) for r in conn.execute("SELECT * FROM judgements")]
+    db.migrate()
+    with db.read() as conn:
+        settings = db.settings.taste(conn)
+        assert settings.freshness_weight == expected_weight
+        assert settings.freshness_half_life_days == expected_days
+        assert settings.more_of == "Keep my preferences"
+        assert db.settings.get(conn, "model") == {"version": 7, "weights": {"fit": 1}}
+        assert [tuple(r) for r in conn.execute("SELECT * FROM judgements")] == answers
+        before = list(conn.iterdump())
+    db.migrate()
+    with db.read() as conn:
+        assert list(conn.iterdump()) == before
+
+
 @pytest.mark.parametrize("taste_model", ["legacy", "activity"])
 def test_music_preferences_preserve_notes_and_require_exact_input_assessments(db, taste_model):
     with db.connect() as conn:

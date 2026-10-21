@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import ClassVar
 
+from pydantic import Field
+
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import Kind, Plugin, PluginConfig
 
@@ -15,7 +17,7 @@ class ProviderConfig(PluginConfig):
     # A track without a match is searched again only after this many days, unless forced.
     search_cooldown_days: int = 7
     # How many tracks from the top of the queue `links match` and `playlist sync` cover.
-    queue_tracks: int = 50
+    queue_tracks: int = Field(default=50, ge=0)
     error_cooldown_hours: float = 1
     # Resolve only tracks lacking a link from another enabled, non-fallback provider.
     fallback_only: bool = False

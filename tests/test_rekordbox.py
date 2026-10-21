@@ -1,17 +1,17 @@
-from pathlib import Path
-
-from crate_digger.integrations.rekordbox.library import _content_to_track, parse_xml
-
-FIXTURE = Path(__file__).parent / "fixtures" / "rekordbox_demo.xml"
+from crate_digger.integrations.rekordbox.library import _content_to_track, parse_master_db
 
 
-def test_parse_xml_extracts_track_metadata() -> None:
-    tracks = parse_xml(FIXTURE)
+def test_master_database_extracts_metadata(rekordbox_database) -> None:
+    from crate_digger.integrations.rekordbox.source import select_rekordbox_source
+
+    readable, _ = select_rekordbox_source(rekordbox_database.config)
+    tracks = parse_master_db(readable)
     assert len(tracks) == 4
     assert tracks[0].artist == "Sammy Virji"
     assert tracks[0].year == 2024
     assert tracks[0].play_count == 9
-    assert tracks[0].location == "/Users/Ryan/Music/Collection/Sammy Virji/Late Tune.m4a"
+    assert tracks[0].location == "/Music/Sammy Virji/Late Tune.m4a"
+    assert rekordbox_database.opened == rekordbox_database.closed
 
 
 def test_master_db_content_maps_to_track() -> None:

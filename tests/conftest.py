@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -11,6 +13,95 @@ from crate_digger.integrations.openai_decisions.plugin import OpenAIDecisions, O
 from crate_digger.judging.judge import Judge
 from crate_digger.models.tracklist import Tracklist, TracklistEntry, TrackRef
 from crate_digger.text.set_titles import event_from_title, first_date
+
+
+@pytest.fixture
+def rekordbox_database(tmp_path, monkeypatch):
+    """A copied database with native content rows; no real rekordbox files are opened."""
+    from crate_digger.integrations.rekordbox.plugin import RekordboxConfig
+
+    source = tmp_path / "rekordbox"
+    source.mkdir()
+    (source / "master.db").write_bytes(b"fixture database")
+    config = RekordboxConfig(db_dir=source, copy_dir=tmp_path / "copies")
+    contents = [
+        SimpleNamespace(
+            ID=index,
+            ArtistName=artist,
+            Title=title,
+            GenreName=genre,
+            BPM=bpm,
+            StockDate=added,
+            DJPlayCount=plays,
+            Rating=rating,
+            FolderPath=f"/Music/{artist}/{title}.m4a",
+            KeyName=key,
+            ReleaseYear=year,
+        )
+        for index, (artist, title, genre, bpm, added, plays, rating, key, year) in enumerate(
+            [
+                ("Sammy Virji", "Late Tune", "UKG", 13200, "2024-11-30", 9, 0, "8A", 2024),
+                (
+                    "Anti Up, Chris Lake",
+                    "Do You Know",
+                    "Tech House",
+                    12800,
+                    "2024-11-30",
+                    6,
+                    5,
+                    "7A",
+                    2024,
+                ),
+                (
+                    "Chase & Status",
+                    "Baddadan",
+                    "Drum & Bass",
+                    17400,
+                    "2024-10-06",
+                    4,
+                    0,
+                    "4A",
+                    2023,
+                ),
+                ("Gorgon City", "Older Tune", "House", 12400, "2024-10-06", 11, 0, "6A", 2023),
+            ],
+            start=1,
+        )
+    ]
+    opened, closed = [], []
+    history = [
+        {
+            "ID": "play-1",
+            "HistoryID": "session-1",
+            "ContentID": "1",
+            "TrackNo": 1,
+            "DateCreated": "2026-10-01",
+            "Name": "HISTORY 2026-10-01",
+        }
+    ]
+
+    class DatabaseDouble:
+        def __init__(self, *, path, db_dir):
+            self.path = Path(path)
+            assert self.path.parent == config.copy_dir
+            assert Path(db_dir) == config.copy_dir
+            assert self.path.read_bytes() == b"fixture database"
+            opened.append(self.path)
+            self.session = self
+
+        def execute(self, query):
+            return SimpleNamespace(scalar=lambda: "ok", mappings=lambda: history)
+
+        def get_content(self):
+            return contents
+
+        def close(self):
+            closed.append(self.path)
+
+    monkeypatch.setitem(
+        sys.modules, "pyrekordbox", SimpleNamespace(Rekordbox6Database=DatabaseDouble)
+    )
+    return SimpleNamespace(config=config, contents=contents, opened=opened, closed=closed)
 
 
 @pytest.fixture

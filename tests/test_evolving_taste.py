@@ -262,15 +262,14 @@ def test_selector_evidence_uses_third_party_selections(db):
     assert role["recordings"] == 1
 
 
-def test_xml_retains_structured_remixer_and_source_identity(tmp_path):
-    from crate_digger.integrations.rekordbox.library import parse_xml
+def test_database_retains_structured_remixer_and_source_identity():
+    from types import SimpleNamespace
 
-    path = tmp_path / "collection.xml"
-    path.write_text(
-        '<DJ_PLAYLISTS><COLLECTION><TRACK TrackID="42" Artist="Original" '
-        'Name="Song" Remixer="Version Maker" /></COLLECTION></DJ_PLAYLISTS>'
+    from crate_digger.integrations.rekordbox.library import _content_to_track
+
+    track = _content_to_track(
+        SimpleNamespace(ID=42, ArtistName="Original", Title="Song", RemixerName="Version Maker")
     )
-    track = parse_xml(path)[0]
     assert track.source_id == "42"
     assert track.credits == (("Version Maker", "remix"),)
 

@@ -76,6 +76,10 @@ class Plugin:
     config_model: ClassVar[type[ConfigModel]] = PluginConfig
     # Old config keys this plugin's settings came from, with where they live now.
     moved_keys: ClassVar[dict[str, str]] = {}
+    setup_description: ClassVar[str] = ""
+    check_description: ClassVar[str] = "Test access using the saved settings."
+    # Curated editable fields: local config path -> (label, help).
+    setup_fields: ClassVar[dict[str, tuple[str, str]]] = {}
 
     def __init__(self, config: Any):
         self.config = config
@@ -83,6 +87,10 @@ class Plugin:
     def health(self) -> list[str]:
         """Setup hints for `status` and `integrations list`; empty when ready."""
         return []
+
+    def check(self) -> str:
+        """Test real access explicitly; return what was verified or raise on failure."""
+        raise NotImplementedError(f"{self.label} does not provide a connection test")
 
     def login(self, notify: Callable[[str], None]) -> dict:
         """Interactive login for plugins with the "login" capability; notify() shows the steps."""

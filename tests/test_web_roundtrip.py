@@ -6,6 +6,7 @@ import pytest
 from conftest import add_set, cache_assessments, own
 from fastapi.testclient import TestClient
 from playwright.sync_api import Error, expect, sync_playwright
+from web_helpers import choose
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -55,6 +56,8 @@ def library_page(tmp_path):
         except Error as error:
             pytest.skip(f"Chromium unavailable: {error}")
         page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.emulate_media(reduced_motion="reduce")
 
         def route(request):
             url = urlsplit(request.request.url)
@@ -88,18 +91,18 @@ def test_people_preferences_round_trip_and_reorder_search_plan(library_page):
     assert plan()[0]["name"] == "Alpha"
     page.get_by_role("button", name="People", exact=True).click()
     preference = page.locator("#workspace").get_by_label("Beta: DJ preference", exact=True)
-    preference.select_option("favourite")
-    expect(preference).to_have_value("favourite")
-    expect(page.locator("#toast")).to_contain_text("saved")
+    choose(preference, "favourite")
+    expect(preference).to_have_text("Favourite")
+    expect(page.locator("[data-sonner-toast]").last).to_contain_text("saved")
     assert plan()[0]["name"] == "Beta"
-    page.get_by_role("combobox", name="Role", exact=True).select_option("producer")
+    choose(page.get_by_role("combobox", name="Role", exact=True), "producer")
     producer = page.locator("#workspace").get_by_label("Beta: producer preference", exact=True)
-    producer.select_option("less")
-    expect(producer).to_have_value("less")
-    page.get_by_role("combobox", name="Role", exact=True).select_option("dj")
-    preference.select_option("")
-    expect(preference).to_have_value("")
-    expect(page.locator("#toast")).to_contain_text("saved")
+    choose(producer, "less")
+    expect(producer).to_have_text("Less")
+    choose(page.get_by_role("combobox", name="Role", exact=True), "dj")
+    choose(preference, "")
+    expect(preference).to_have_text("Normal")
+    expect(page.locator("[data-sonner-toast]").last).to_contain_text("saved")
     # Wait for the server-backed refresh, not merely the select's immediate value.
     expect(preference).to_be_enabled()
     assert plan()[0]["name"] == "Alpha"
@@ -172,7 +175,11 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     for group, choice, key, value in (
         ("Explore", "10%", "search_target_exploration_share", 0.1),
         ("Explore", "35%", "search_target_exploration_share", 0.35),
-        ("Track age", "Steadily", "freshness_weight", 2),
+        ("Track age", "Off", "freshness_half_life_days", 0),
+        ("Track age", "Slowly", "freshness_half_life_days", 180),
+        ("Track age", "Quickly", "freshness_half_life_days", 30),
+        ("Track age", "Very quickly", "freshness_half_life_days", 14),
+        ("Track age", "Steadily", "freshness_half_life_days", 90),
         ("Popularity", "Strongly avoid", "popularity_preference", -1),
         ("Popularity", "Avoid", "popularity_preference", -0.5),
         ("Popularity", "No preference", "popularity_preference", 0),
@@ -189,22 +196,22 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
         assert services.settings_list() == expected
     # Native radio keyboard navigation moves exactly one choice.
     with page.expect_response(lambda r: r.request.method == "PATCH"):
-        page.get_by_role("radio", name="Strongly prefer", exact=True).press("ArrowLeft")
+        page.get_by_role("radio", name="Strongly prefer", exact=True).press("ArrowLeft", delay=100)
     expected["popularity_preference"] = 0.5
     expect(page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
     expect(page.locator('[data-setting="popularity_preference"] .setting-effect')).to_have_text(
         "Prefer popular tracks."
     )
     # Repeated clicks cannot clear the selection.
-    page.get_by_role("radio", name="Prefer", exact=True).click()
+    page.get_by_text("Prefer", exact=True).click()
     for group in page.get_by_role("radiogroup").all():
-        expect(group.locator("input:checked")).to_have_count(1)
+        expect(group.locator('[role="radio"][aria-checked="true"]')).to_have_count(1)
     expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
     expect(page.get_by_role("link", name="View recommendations →")).to_have_count(0)
     page.reload()
     expect(page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
     expect(page.get_by_role("radio", name="Steadily", exact=True)).to_be_checked()
-    expect(page.locator('[data-setting="freshness_weight"] .setting-effect')).to_have_text(
+    expect(page.locator('[data-setting="freshness_half_life_days"] .setting-effect')).to_have_text(
         "Tracks lose priority after about three months, unless DJs keep playing them."
     )
     expect(page.get_by_label("Fade over", exact=True)).to_have_count(0)
@@ -250,7 +257,7 @@ def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_p
     page.reload()
     expect(page.locator(".track-row")).to_have_count(50)
     expect(page.locator("#count")).to_contain_text("110")
-    page.locator("#more").click()
+    page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
     expect(page.locator(".track-row")).to_have_count(100)
     selected = expected[75]
     page.locator(f'[data-track-id="{selected["track_id"]}"]').click()
@@ -258,11 +265,11 @@ def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_p
     expect(page.locator(f'[data-track-id="{selected["track_id"]}"]')).to_have_count(1)
     expect(page.locator(".track-row")).to_have_count(100)
     expect(page.locator("#count")).to_contain_text("110")
-    page.locator("#more").click()
+    page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
     expect(page.locator(".track-row")).to_have_count(110)
     assert page.locator(".track-select").evaluate_all(
         "nodes => nodes.map(n => Number(n.dataset.trackId))"
     ) == [i["track_id"] for i in expected]
-    expect(page.locator("#more")).to_be_hidden()
+    expect(page.get_by_role("button", name="Load more", exact=True)).to_have_count(0)
     page.reload()
     expect(page.locator("#count")).to_contain_text("109")

@@ -33,7 +33,7 @@ def test_integration_health_hints_become_next_steps(tmp_path: Path) -> None:
     missing = tmp_path / "missing"
     app = services(
         tmp_path,
-        collections={"rekordbox": {"db_dir": str(missing), "xml_path": str(missing / "x.xml")}},
+        collections={"rekordbox": {"db_dir": str(missing)}},
         providers={"tidal": {"enabled": False, "session_path": str(missing / "tidal.json")}},
     )
 

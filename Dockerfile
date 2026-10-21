@@ -1,5 +1,7 @@
 FROM node:24-alpine AS web
 WORKDIR /build
+COPY ui/package*.json ./ui/
+RUN npm --prefix ui ci
 COPY ui ./ui
 RUN npm --prefix ui run build
 

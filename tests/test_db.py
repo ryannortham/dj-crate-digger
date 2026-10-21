@@ -236,7 +236,15 @@ def test_retire_saved_history_preserves_reviews_taste_and_delivery(tmp_path):
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert not {"crates", "crate_tracks"} & names
         for table, rows in kept.items():
-            assert [tuple(r) for r in conn.execute(f"SELECT * FROM {table}")] == rows
+            actual = [tuple(r) for r in conn.execute(f"SELECT * FROM {table}")]
+            if table == "settings":
+                # Migration 22 additionally materialises the corrected Track age defaults.
+                actual = [
+                    r
+                    for r in actual
+                    if r[0] not in {"freshness_weight", "freshness_half_life_days"}
+                ]
+            assert actual == rows
         assert tuple(conn.execute("SELECT * FROM review_history").fetchone()) == (
             1,
             1,

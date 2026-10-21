@@ -8,6 +8,8 @@ from typing import Any
 Progress = Callable[[str, dict[str, Any]], None]
 
 LINES = {
+    "connection_checking": "Testing {label} connection…",
+    "connection_checked": "{label}: {message}",
     "person_artwork": "{label}: photo {outcome}, {name} {error}",
     "artwork_enriched": "Artwork: {used}/{budget} catalogue requests, {failed} failed, {deferred} deferred ({seconds}s)",
     "artwork_failed": "Artwork deferred: {error}",

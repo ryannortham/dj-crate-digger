@@ -781,6 +781,52 @@ def integrations_list(as_json: JsonOption = False) -> None:
     show(attempt(services().integrations_list), as_json, display.integrations_list)
 
 
+@groups["integrations"].command("configure")
+def integrations_configure(
+    kind: Annotated[
+        Literal["collection", "judge", "source", "provider"],
+        typer.Argument(help="Integration kind."),
+    ],
+    name: Annotated[str, typer.Argument(help="Integration name from integrations list.")],
+    field: Annotated[str, typer.Argument(help="Editable field key from integrations list --json.")],
+    value: Annotated[
+        str,
+        typer.Argument(
+            help="Value as text, or a JSON boolean or number. Use - to read a secret from stdin."
+        ),
+    ],
+    as_json: JsonOption = False,
+) -> None:
+    """Configure one connection field and apply it to subsequent tasks.
+
+    **Reads** the active config file and validates the selected integration field.
+    **Writes** one config field, or a private secret file for a credential. Does not sync or rank.
+    **Prints** the updated connection with setup hints; secret values are never printed.
+    """
+    raw = sys.stdin.read().strip() if value == "-" else value
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        parsed = raw
+    result = attempt(lambda: services().integrations_configure(kind, name, field, parsed))
+    show(result, as_json, lambda item: display.integrations_list([item]))
+
+
+@groups["integrations"].command("check")
+def integrations_check(
+    kind: Annotated[Literal["collection", "judge", "source", "provider"], typer.Argument()],
+    name: Annotated[str, typer.Argument(help="Integration name from integrations list.")],
+    as_json: JsonOption = False,
+) -> None:
+    """Test access using one integration's saved settings.
+
+    **Reads** a database copy or calls the remote service; the judge sends one small billed test.
+    **Writes** a run record and any database copy or browser/session files needed for access.
+    **Prints** what was verified or why access failed. Does not sync, rank or change playlists.
+    """
+    start("integrations-check", {"kind": kind, "name": name}, as_json)
+
+
 @groups["integrations"].command("login")
 def integrations_login(
     name: Annotated[

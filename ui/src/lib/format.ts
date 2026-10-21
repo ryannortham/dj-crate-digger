@@ -1,0 +1,89 @@
+import type { Assessment, Run } from "./types";
+export const labels = { up: "Liked", down: "Disliked", dismiss: "Skipped" };
+export function safeUrl(value?: string | null) {
+  try {
+    const url = new URL(value || "");
+    return url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+export function dateLabel(value?: string | null) {
+  const date = new Date(value || "");
+  return Number.isNaN(date.getTime())
+    ? "Date unknown"
+    : date.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+}
+export function queueNotice(assessment?: Assessment) {
+  if (!assessment?.withheld || assessment.ready !== 0) return "";
+  const n = assessment.withheld;
+  return `${n} ${n === 1 ? "track is" : "tracks are"} hidden because ${n === 1 ? "its assessment is" : "their assessments are"} missing or incomplete for your current taste settings. ${assessment.judge_enabled ? "The cause is not available in this status." : "Taste assessments are switched off."} No assessed recommendations are available yet.`;
+}
+const names: Record<string, string> = {
+  sync: "Dig",
+  "collection-sync": "Update collection",
+  "tracklists-fetch": "Find tracklists",
+  "tracklists-add": "Add tracklist",
+  "links-match": "Find listening links",
+  "playlist-sync": "Update review playlist",
+  "integrations-login": "Connect account",
+  "integrations-check": "Test connection",
+  "model-train": "Update recommendations",
+  "model-eval": "Check recommendations",
+};
+export const runLabel = (kind: string) => names[kind] || "Library task";
+export function readableMessage(value?: string | null, progress = false) {
+  const message = (value || "").replace(
+    /^[A-Za-z]+(?:Error|Unavailable):\s*/,
+    "",
+  );
+  if (
+    progress &&
+    /judg(?:e|ing)|model|train|\bfit\b|scor(?:e|ing)|exploration|weight|probability/i.test(
+      message,
+    )
+  )
+    return "Updating recommendations…";
+  return message
+    .replace(/\bjudg(?:e|ing)\b/gi, "music assessment")
+    .replace(/\bmodels?\b/gi, "recommendations")
+    .replace(/\btraining\b/gi, "updating recommendations")
+    .replace(/\bfit\b/gi, "match")
+    .replace(/\bscores?\b/gi, "match strength")
+    .replace(/\bexploration\b/gi, "wildcards")
+    .replace(/\bweights?\b/gi, "preference strength")
+    .replace(/\bprobability\b/gi, "likelihood");
+}
+export function runOutcome(run: Run) {
+  const name = run.params?.prepare_only ? "Suggestions" : runLabel(run.kind);
+  if (run.status === "running") return `${name} is running…`;
+  if (run.status === "done")
+    return `${name} complete.${run.result?.ranking_skipped ? ` ${run.result.ranking_skipped}` : ""}`;
+  if (run.status === "blocked")
+    return `${name} needs attention. Check Connections for setup instructions.`;
+  return `${name} failed. ${readableMessage(run.error)} Check Connections in Settings and try again.`;
+}
+export function runSummary(run: Run, details = true) {
+  if (run.kind === "integrations-check") return run.result?.message || "";
+  const result = run.result;
+  const parts: string[] = [];
+  if (result?.queue)
+    parts.push(
+      `${result.queue.total ?? result.queue.items?.length ?? 0} current recommendations updated.`,
+    );
+  if (details && result?.queue?.assessment?.withheld)
+    parts.push(
+      `${result.queue.assessment.withheld} tracks are hidden pending complete taste assessments.`,
+    );
+  if (details && result?.enrichment?.failed)
+    parts.push(`${result.enrichment.failed} artwork lookups failed.`);
+  if (details && result?.enrichment?.deferred)
+    parts.push(
+      `${result.enrichment.deferred} artwork lookups deferred until a later run.`,
+    );
+  return parts.join(" ");
+}

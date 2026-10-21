@@ -111,6 +111,16 @@ Assessment runs reuse exact-input answers. Results include `spend` for new reque
 
 If a run fails or `status` lists next steps, `integrations_list` shows each collection and the judge backend with any setup it still needs; pass those hints to the owner rather than guessing. A failed `collection_sync` names the collection it could not read; the others were still saved.
 
+For an explicit connection configuration request, read `integrations_list` for editable `fields`,
+then call `integrations_configure(kind, name, field, value)` for each requested field. It saves
+configuration without running tasks or changing taste. Credentials are write-only; direct the
+owner to Settings → Connections to enter keys privately. Environment and mounted secrets stay
+managed on the server. Wait for an active run to finish before changing connection settings.
+For an explicit request to test access, call `integrations_check(kind, name)` and poll the returned
+run with `runs_show`. This contacts the selected service; the judge sends one small, billable
+test request. It does not sync, assess library tracks, change taste or update playlists.
+`integrations_list` supplies local setup hints only; an empty hint list does not prove access.
+
 `blocked` means a source served a challenge page and is backing off; the result names it under `sources`, and the other sources still ran. Tell the owner, who can run `crate-digger sync --headed` at the Mac, and do not start another fetch. Provider playlist changes and integration logins are not available over MCP; the owner runs `crate-digger playlist sync` or `crate-digger integrations login NAME` at the Mac.
 
 ## Artwork and embedded listening

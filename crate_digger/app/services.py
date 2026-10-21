@@ -9,11 +9,12 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import threading
 from time import monotonic
 from typing import Any
 from uuid import uuid4
 
-from crate_digger.app import digs, outcomes, review_history
+from crate_digger.app import connections, digs, outcomes, review_history
 from crate_digger.app.config import AppConfig
 from crate_digger.app.diagnostics import inspect as inspect_diagnostics
 from crate_digger.app.progress import Progress
@@ -48,6 +49,7 @@ from crate_digger.ranking.scorer import Model, Ranker, priors
 class Services:
     def __init__(self, config: AppConfig, *, migrate: bool = True):
         self.config = config
+        self.operation_lock = threading.Lock()
         self.db = Database(config.database.path, config.library.preserved_duos)
         self.db.runs.redactor = Redactor(config)
         if migrate:
@@ -86,7 +88,7 @@ class Services:
 
     def _collection(self, name: str) -> CollectionSource:
         plugin = REGISTRY.get("collection", name)
-        return plugin(self.config.collections[name], self.config.library)  # type: ignore[call-arg]
+        return plugin(self.config.collections[name])  # type: ignore[return-value]
 
     def tracklist_sources(
         self, only: str | None = None, headed: bool = False
@@ -167,9 +169,29 @@ class Services:
                     "enabled": enabled,
                     "capabilities": list(plugin.capabilities),
                     "hints": instance.health() if enabled else [],
+                    "description": plugin.setup_description,
+                    "check_description": plugin.check_description,
+                    "fields": connections.fields(self.config, kind, name, plugin),
                 }
             )
         return rows
+
+    def integrations_configure(self, kind: str, name: str, field: str, value: Any) -> dict:
+        """Save one connection setting, applying it to subsequent operations immediately."""
+        if not self.operation_lock.acquire(blocking=False):
+            raise connections.BusyError(
+                "A task is running. Wait for it to finish before changing connections."
+            )
+        try:
+            self.config = connections.configure(self.config, kind, name, field, value)
+            self.db.runs.redactor.secrets.update(Redactor(self.config).secrets)
+            return next(
+                row
+                for row in self.integrations_list()
+                if row["kind"] == kind and row["name"] == name
+            )
+        finally:
+            self.operation_lock.release()
 
     def status(self) -> dict:
         with self.db.connect() as conn:
@@ -697,6 +719,23 @@ class Services:
             synced = links.sync_playlist(self.db, target, top, dry_run, progress)
             results[target.name] = synced | {"matched": matched}
         return {"providers": results}
+
+    def integrations_check(self, kind: str, name: str, progress: Progress | None = None) -> dict:
+        """Test one saved connection without syncing, ranking or changing playlists."""
+        plugin = REGISTRY.get(kind, name)
+        notify = progress or (lambda event, payload: None)
+        notify("connection_checking", {"label": plugin.label})
+        result = {"kind": kind, "name": name, "label": plugin.label}
+        try:
+            if not self._enabled(kind, name):
+                raise ValueError(f"Enable {plugin.label} before testing its connection.")
+            message = self._plugin(kind, name).check()
+            result.update(status="done", message=message)
+        except Exception as error:
+            message = self.db.runs.redactor.text(str(error))
+            result.update(status="failed", message=message, error=message)
+        notify("connection_checked", {"label": plugin.label, "message": message})
+        return result
 
     def integrations_login(self, name: str, progress: Progress | None = None) -> dict:
         """Interactive login for an integration that has one; progress receives the steps."""

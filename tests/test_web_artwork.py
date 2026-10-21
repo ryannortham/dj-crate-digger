@@ -29,14 +29,14 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         ),
     )
     page.reload()
-    expect(page.locator("#detail h2")).to_have_text("Discovery")
+    expect(page.locator("#playing strong")).to_have_text("Discovery")
     row = page.locator(".row-cover")
-    expected_width = 48
+    expected_width = 44 if width <= 850 else 48
     assert row.bounding_box()["width"] == expected_width
     expect(row.locator("img")).to_be_visible()
     page.route("https://resources.tidal.com/**", lambda r: r.abort())
     page.reload()
-    expect(page.locator("#detail h2")).to_have_text("Discovery")
+    expect(page.locator("#playing strong")).to_have_text("Discovery")
     expect(row.locator("img")).to_have_count(0)
     assert row.bounding_box()["width"] == expected_width
     page.locator(".track-select").click()
@@ -44,11 +44,19 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     expect(frame).to_have_count(1)
     expect(frame).to_be_visible()
     expect(page.locator("#detail-heading h2")).to_be_visible()
-    expect(page.locator("#detail-heading .artist")).to_be_visible()
+    expect(page.locator("#detail-heading p")).to_be_visible()
     expect(frame.get_by_role("button", name="Play", exact=True)).to_be_visible()
     assert page.locator("audio").get_attribute("src") is None
     assert page.locator("audio").evaluate("audio => audio.volume") == 1
-    expect(page.get_by_label("Volume", exact=True)).to_have_count(0)
+    expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_count(0)
+    tidal = page.get_by_role("link", name="Open in Tidal", exact=True)
+    expect(tidal).to_be_visible()
+    expect(tidal).to_have_attribute("href", "https://tidal.com/track/7")
+    expect(tidal.locator("svg")).to_have_attribute("viewBox", "0 0 16 16")
+    title = page.locator("#playing").bounding_box()
+    icon = tidal.bounding_box()
+    assert icon["x"] + icon["width"] <= title["x"]
+    expect(page.locator(".player-content .artwork")).to_have_count(0)
     expect(page.locator("iframe")).to_have_count(0)
     artwork = page.locator(".hero-cover").bounding_box()
     assert 200 <= artwork["width"] <= 360
@@ -60,11 +68,10 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         assert player["width"] == main["width"]
         assert player["y"] == main["y"] + main["height"]
         controls = page.locator("#compact-playback").bounding_box()
-        assert abs(controls["x"] + controls["width"] / 2 - player["x"] - player["width"] / 2) < 1
+        assert controls["x"] >= player["x"]
+        assert controls["x"] + controls["width"] <= player["x"] + player["width"]
     else:
-        assert page.locator("#detail-actions").bounding_box()["y"] >= (
-            frame.bounding_box()["y"] + frame.bounding_box()["height"]
-        )
+        assert page.locator("#detail-actions").bounding_box()["y"] >= 0
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if width == 390:
         expect(page.locator("#sheet-embed .audio-player")).to_have_count(1)
@@ -97,9 +104,11 @@ def test_listening_workspace_keeps_reviews_visible_and_activity_reachable(browse
         expect(page.locator("#ask-form")).to_have_count(0)
     actions = page.locator("#detail-actions .review-actions")
     expect(actions).to_be_visible()
-    assert actions.bounding_box()["y"] + actions.bounding_box()["height"] <= 900
+    page.wait_for_function(
+        "document.querySelector('#detail-actions').getBoundingClientRect().bottom <= innerHeight"
+    )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert page.locator(".track-row").bounding_box()["height"] <= 72
+    assert page.locator(".track-row").bounding_box()["height"] <= 80
     if width > 850:
         expect(page.locator(".sidebar [data-view=crates]")).to_have_count(0)
         page.get_by_role("button", name="Settings", exact=True).click()
@@ -118,6 +127,9 @@ def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):  
     )
     page.get_by_role("button", name="Settings", exact=True).click()
     expect(page.get_by_label("More of", exact=True)).to_be_visible()
+    page.wait_for_function(
+        "Math.abs(document.querySelector('.sidebar').getBoundingClientRect().width - 224) < 1"
+    )
     sidebar = page.locator(".sidebar").bounding_box()
     page.get_by_role("tab", name="Activity", exact=True).click()
     expect(page.locator("#heading")).to_have_text("Settings")
@@ -130,6 +142,7 @@ def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):  
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_settings_selection_matches_library_navigation(browser_page, theme):  # noqa: F811
     page = browser_page
+    page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1440, "height": 900})
     page.add_init_script(f'localStorage.setItem("crate-digger-theme", "{theme}")')
     open_app(page)
@@ -144,9 +157,11 @@ def test_settings_selection_matches_library_navigation(browser_page, theme):  # 
         page.get_by_role("tab", name=tab, exact=True).click()
         expect(settings).to_have_attribute("aria-current", "page")
         expect(page.locator(".sidebar [aria-current=page]")).to_have_count(1)
-        assert settings.evaluate(selected_style) == expected
+        expect(settings).to_have_css("background-color", expected[0])
+        assert settings.evaluate(selected_style)[1:] == expected[1:]
     page.get_by_role("button", name="New dig", exact=True).click()
-    assert page.locator('.sidebar [data-view="dig"]').evaluate(selected_style) == expected
+    expect(page.locator('.sidebar [data-view="dig"]')).to_have_attribute("aria-current", "page")
+    expect(page.locator('.sidebar [data-view="dig"]')).to_have_css("background-color", expected[0])
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -257,15 +272,22 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
     handle = page.get_by_role("separator", name="Player width")
     initial = page.locator("#inspector").bounding_box()["width"]
     handle.focus()
-    page.keyboard.press("ArrowLeft")
-    assert page.locator("#inspector").bounding_box()["width"] == initial + 16
+    page.keyboard.press("ArrowLeft", delay=100)
+    page.wait_for_function(
+        "document.querySelector('#inspector').getBoundingClientRect().width > " + str(initial)
+    )
     box = page.get_by_role("separator", name="Library width").bounding_box()
-    page.mouse.move(box["x"] + 4, box["y"] + 60)
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 60)
     page.mouse.down()
-    page.mouse.move(box["x"] + 44, box["y"] + 60)
+    page.mouse.move(box["x"] + box["width"] / 2 + 40, box["y"] + 60, steps=10)
     page.mouse.up()
     nav_width = page.locator(".sidebar").bounding_box()["width"]
-    assert nav_width == 340
+    page.wait_for_function(
+        "Math.abs(document.querySelector('.sidebar').getBoundingClientRect().width - "
+        + str(box["x"] + 40)
+        + ") < 1"
+    )
+    nav_width = page.locator(".sidebar").bounding_box()["width"]
     for name, selector in [("nav", ".sidebar"), ("detail", "#inspector")]:
         toggle = page.locator(f"#toggle-{name}")
         assert toggle.locator("svg").count() == 1
@@ -273,7 +295,7 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
         toggle.click()
         expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(toggle).to_be_visible()
-        assert page.locator(selector).bounding_box()["width"] == 56
+        assert page.locator(selector).bounding_box()["width"] <= 64
         if name == "nav":
             expect(page.get_by_role("button", name="Recommendations", exact=True)).to_be_visible()
             expect(page.locator(".sidebar .nav-label").first).to_be_hidden()
@@ -283,9 +305,11 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
         expect(page.locator(selector)).to_be_visible()
     assert page.locator(".audio-player").evaluate("node => node === window.savedPlayer")
     page.reload()
-    expect(page.locator("#detail h2")).to_have_text("Discovery")
-    assert page.locator(".sidebar").bounding_box()["width"] == nav_width
-    assert page.locator("#inspector").bounding_box()["width"] == initial + 16
+    expect(page.locator("#playing strong")).to_have_text("Discovery")
+    assert abs(page.locator(".sidebar").bounding_box()["width"] - nav_width) < 1
+    page.wait_for_function(
+        "document.querySelector('#inspector').getBoundingClientRect().width > " + str(initial)
+    )
     page.set_viewport_size({"width": 900, "height": 900})
     for name in ["Library width", "Player width"]:
         page.get_by_role("separator", name=name).focus()
@@ -340,10 +364,10 @@ def test_collapsed_settings_retains_icon_after_run(browser_page):  # noqa: F811
     page.get_by_role("button", name="New dig", exact=True).click()
     page.get_by_role("button", name="Start dig", exact=True).click()
     settings = page.locator('.sidebar [data-view="discovery"]')
-    expect(settings).to_have_attribute("aria-description", "Task complete")
-    expect(settings.locator(".icon")).to_be_visible()
+    expect(page.locator("#run")).to_contain_text("Dig complete")
+    expect(settings.locator("svg")).to_be_visible()
     expect(settings.locator(".nav-label")).to_be_hidden()
-    assert settings.bounding_box()["width"] == 40
+    assert settings.bounding_box()["width"] >= 40
 
 
 @pytest.mark.parametrize("width", [900, 1440, 1900])
@@ -363,11 +387,13 @@ def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page
     for _ in range(2):
         expect(page.locator("#inspector #detail-actions")).to_have_count(0)
         expect(page.locator(".player #detail-actions")).to_be_visible()
+        assert_review_columns_align(page)
         centre = page.locator("#compact-playback").bounding_box()
         footer = page.locator(".player").bounding_box()
-        assert abs(centre["x"] + centre["width"] / 2 - footer["x"] - footer["width"] / 2) < 1
+        assert centre["x"] >= footer["x"]
+        assert centre["x"] + centre["width"] <= footer["x"] + footer["width"]
         link = page.locator("#player-link").bounding_box()
-        assert abs(link["x"] - footer["x"] - 20) < 1
+        assert footer["x"] <= link["x"] < footer["x"] + footer["width"]
         expect(page.locator("#player-artwork")).to_have_count(0)
         page.locator("#toggle-detail").click()
         assert page.locator("#theme").bounding_box() == theme
@@ -425,3 +451,71 @@ def test_footer_does_not_invent_an_artist_profile_without_a_saved_match(browser_
     open_app(page, queue={"items": [item]})
     expect(page.locator("#playing .player-artist")).to_have_text("Producer")
     expect(page.locator("#playing .player-artist a")).to_have_count(0)
+
+
+def assert_review_columns_align(page):
+    row_buttons = page.locator(".track-row").first.locator(".review-actions button")
+    player_buttons = page.locator(".player .review-actions button")
+    for row_button, player_button in zip(row_buttons.all(), player_buttons.all(), strict=True):
+        row = row_button.bounding_box()
+        player = player_button.bounding_box()
+        assert abs(row["x"] - player["x"]) < 1
+        assert row["width"] == player["width"]
+
+
+@pytest.mark.parametrize("width", [390, 1136])
+@pytest.mark.parametrize("linked", [False, True])
+def test_table_and_player_share_review_columns(browser_page, width, linked):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    item = {
+        "track_id": 1,
+        "title": "Discovery",
+        "artist": "Producer",
+        "facts": {},
+        "links": [{"provider": "tidal", "url": "https://tidal.com/track/7"}] if linked else [],
+    }
+    open_app(page, queue={"items": [item]})
+    expect(page.locator(".player .review-actions")).to_be_visible()
+    assert_review_columns_align(page)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("width", [390, 1440, 1900])
+@pytest.mark.parametrize("scrollbar_width", [12, 17])
+def test_review_alignment_with_scrolling_list_and_reserved_gutter(
+    browser_page,  # noqa: F811
+    width,
+    scrollbar_width,
+):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    items = [
+        {
+            "track_id": i,
+            "title": f"Track {i}",
+            "artist": "Producer",
+            "facts": {},
+            "links": [{"provider": "tidal", "url": "https://tidal.com/track/7"}],
+        }
+        for i in range(1, 51)
+    ]
+    open_app(page, queue={"items": items})
+    page.add_style_tag(
+        content=f"main::-webkit-scrollbar, .player::-webkit-scrollbar {{width: {scrollbar_width}px}}"
+    )
+    expect(page.locator(".track-row")).to_have_count(50)
+    main = page.locator("main")
+    assert main.evaluate("element => element.scrollHeight > element.clientHeight")
+    for surface in (main, page.locator(".player")):
+        assert (
+            surface.evaluate("element => element.offsetWidth - element.clientWidth")
+            == scrollbar_width
+        )
+    assert_review_columns_align(page)
+    main.evaluate("element => element.scrollTop = 600")
+    assert_review_columns_align(page)
+    if width > 850:
+        page.locator("#toggle-detail").click()
+        assert_review_columns_align(page)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

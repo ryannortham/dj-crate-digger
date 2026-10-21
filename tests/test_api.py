@@ -202,6 +202,8 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "runs_show",
     }
     assert {tool["name"] for tool in tools} - read_only == {
+        "integrations_configure",
+        "integrations_check",
         "outcomes_display",
         "tracks_review",
         "prefs_set",

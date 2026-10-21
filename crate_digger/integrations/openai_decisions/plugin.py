@@ -84,6 +84,23 @@ def _retry_delay(response: httpx.Response, attempt: int) -> float:
 class OpenAIDecisions(JudgeBackend):
     name = "openai_decisions"
     label = "OpenAI Decisions"
+    setup_description = "Assess discovered tracks against your listening taste."
+    check_description = "Sends one small, billable test request using your API key and model."
+    setup_fields = {
+        "api_key": (
+            "API key",
+            "Stored privately on the server. Your saved key is never displayed.",
+        ),
+        "model": (
+            "Assessment model",
+            "Changing the model requires new track assessments on your next dig.",
+        ),
+        "base_url": ("API address", "The API endpoint used for music assessment."),
+        "max_concurrency": (
+            "Concurrent assessments",
+            "Maximum number of requests at once, from 1 to 64.",
+        ),
+    }
     capabilities = ("predicate", "score", "choice")
     config_model = OpenAIDecisionsConfig
     moved_keys = {"decisions": "judge.openai_decisions"}
@@ -137,6 +154,19 @@ class OpenAIDecisions(JudgeBackend):
             f"Set {self.config.api_key.sources()} so fit can rank tracks; "
             "tracks without current taste assessments are withheld from recommendations."
         ]
+
+    def check(self) -> str:
+        probe = type(self)(
+            self.config.model_copy(update={"timeout_seconds": 15.0, "max_retries": 0}),
+            transport=self.transport,
+        )
+        answers, _ = probe.ask(
+            "Connection test.",
+            [Question("connection", "Does the input contain the words Connection test?")],
+        )
+        if answers.get("connection") is None:
+            raise JudgeError("The assessment service did not return a valid test answer.")
+        return f"API key accepted. {self.config.model} returned a valid test assessment."
 
     def cache_material(self, question: Question | ChoiceQuestion, text: str) -> str:
         return json.dumps([self.config.model, question_payload(question), text], sort_keys=True)

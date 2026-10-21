@@ -11,7 +11,6 @@ services:
     volumes:
       - /mnt/tank/Apps/CrateDigger/Config:/config
       - /mnt/tank/Apps/CrateDigger/Data:/data
-      - /mnt/tank/Media/Music:/music:ro
       - /mnt/tank/Media/Rekordbox:/rekordbox:ro
     secrets:
       - openai_api_key

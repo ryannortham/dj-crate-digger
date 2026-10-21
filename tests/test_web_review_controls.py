@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import Error, expect, sync_playwright
+from web_helpers import choose
 
 from crate_digger.interfaces.api.app import STATIC
 
@@ -117,9 +118,11 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
 
     context.route("**/*", route)
     page = context.new_page()
+    page.set_default_timeout(5000)
+    page.emulate_media(reduced_motion="reduce")
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto("http://crate.test/?view=queue#token=fixture-only")
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
+    expect(page.locator("#playing strong")).to_have_text("Track 1")
     return page, verdicts, reviews, provider_requests, errors
 
 
@@ -216,7 +219,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(review_bro
     page, _, _, _, errors = open_review_page(review_browser, phone=True)
     first = page.locator('[data-track-id="1"]')
     first.click()
-    expect(page.get_by_role("dialog", name="Selected track", exact=True)).to_be_visible()
+    expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
     expect(page.locator("#close-detail")).to_be_focused()
     for _ in range(15):
         page.keyboard.press("Tab")
@@ -225,7 +228,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(review_bro
         )
     page.locator("#detail-actions").get_by_role("button", name="Like Track 1", exact=True).click()
     expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
-    assert page.evaluate("document.querySelector('#inspector').contains(document.activeElement)")
+    page.wait_for_function("document.querySelector('#inspector').contains(document.activeElement)")
     page.locator("#detail-actions .review-up").click()
     expect(page.locator("#detail-actions button[aria-pressed=true]")).to_have_count(0)
     page.keyboard.press("Escape")
@@ -239,7 +242,7 @@ def test_phone_inspector_resize_releases_background_in_connections(review_browse
     page, _, _, _, errors = open_review_page(review_browser, phone=True)
     page.locator('[data-track-id="1"]').click()
     expect(page.locator("#inspector")).to_have_attribute("aria-modal", "true")
-    assert page.locator("[inert]").count() == 4
+    assert page.locator("[data-aria-hidden=true]").count() > 0
     page.set_viewport_size({"width": 1440, "height": 1000})
     expect(page.locator("#inspector")).not_to_have_attribute("aria-modal", "true")
     assert page.locator("[inert]").count() == 0
@@ -257,12 +260,12 @@ def test_native_preference_dialog_remains_usable_inside_phone_inspector(review_b
     page, _, _, _, errors = open_review_page(review_browser, phone=True, people=True)
     page.locator('[data-track-id="1"]').click()
     page.get_by_role("button", name="Adjust Selector: DJ preference", exact=True).click()
-    dialog = page.get_by_role("dialog", name="Selector: DJ preference", exact=True)
+    dialog = page.get_by_role("dialog", name="Selector", exact=True)
     expect(dialog).to_be_visible()
-    dialog.get_by_role("combobox").select_option("more")
+    choose(dialog.get_by_role("combobox"), "more")
     expect(dialog).to_have_count(0)
-    expect(page.locator("#toast")).to_contain_text("preference saved")
-    assert page.evaluate("document.querySelector('#inspector').contains(document.activeElement)")
+    expect(page.locator("[data-sonner-toast]").last).to_contain_text("preference saved")
+    page.wait_for_function("document.querySelector('#inspector').contains(document.activeElement)")
     page.keyboard.press("Escape")
     expect(page.locator('[data-track-id="1"]')).to_be_focused()
     assert errors == []
@@ -275,9 +278,9 @@ def test_failed_reconnection_keeps_phone_inspector_usable(review_browser):
     expect(page.locator("#auth")).to_have_count(0)
     expect(page.locator("#detail-content")).to_contain_text("Allow cookies")
     page.keyboard.press("Tab")
-    assert page.evaluate("document.querySelector('#inspector').contains(document.activeElement)")
+    page.wait_for_function("document.querySelector('#inspector').contains(document.activeElement)")
     page.keyboard.press("Escape")
-    expect(page.locator('[data-track-id="1"]')).to_be_focused()
+    expect(page.locator('[data-track-id="2"]')).to_be_focused()
     assert errors == []
 
 
@@ -308,7 +311,7 @@ def test_changing_and_clearing_review_keeps_selected_track(review_browser):
     page.keyboard.press("l")
     expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     expect(page.locator('[data-track-id="1"]')).to_have_count(1)
-    page.get_by_role("button", name="Reviewed", exact=True).click()
+    page.get_by_role("tab", name="Reviewed", exact=True).click()
     page.locator('[data-track-id="1"]').click()
     controls = page.locator("#detail-actions")
     expect(controls.get_by_role("button", name="Like Track 1", exact=True)).to_have_attribute(

@@ -64,6 +64,11 @@ class RunBody(BaseModel):
     params: dict[str, Any] = {}
 
 
+class ConnectionBody(BaseModel):
+    field: str
+    value: Any
+
+
 def create_app(services: Services, token: str | None = None) -> FastAPI:
     token = token if token is not None else services.config.api.token.read()
     if not token:
@@ -166,6 +171,15 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     @app.get("/api/integrations")
     def integrations_list() -> list[dict]:
         return services.integrations_list()
+
+    @app.patch("/api/integrations/{kind}/{name}")
+    def integrations_configure(kind: str, name: str, body: ConnectionBody) -> dict:
+        return services.integrations_configure(kind, name, body.field, body.value)
+
+    @app.post("/api/integrations/{kind}/{name}/check")
+    def integrations_check(kind: str, name: str) -> dict:
+        run = runner.run("integrations-check", {"kind": kind, "name": name})
+        return run["result"] or {"status": "failed", "message": run["error"]}
 
     @app.get("/api/queue")
     def queue_list(request: Request, limit: int = 50, offset: int = 0) -> dict:

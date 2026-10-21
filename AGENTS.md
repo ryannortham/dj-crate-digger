@@ -13,15 +13,6 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 `.local/`) is git-ignored and lives here. The remote is the private GitHub repository
 `ryannortham/dj-crate-digger`; push only when the owner asks.
 
-## Development data boundary
-
-Build and test against temporary fixture databases or isolated copies. Treat the live database,
-collection sources and runtime taste/configuration as read-only during development. A request to
-fix or test the app, or criticism of recommendations, does not authorise recording reviews,
-editing taste notes/preferences, running a live sync/train, importing test answers or rebuilding
-saved results. Change live data only on an explicit instruction for that exact operation; this
-includes undoing an earlier unauthorised write.
-
 ## Commands
 
 - `make init` / `make test` / `make lint` / `make format` (run test, lint and format after changes)
@@ -109,7 +100,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   (`app.py` + `static/index.html`), `mcp/server.py`
 - `db/` – `Database`, numbered `migrations.py`, one small repository per table area
 - `collection/` – `source.py` (`CollectionSource` and the shared `LibraryConfig`), `filters.py`
-  (root, path map and ignore filters), `sync.py` (per-collection copies and the merge)
+  (artist and genre exclusions), `sync.py` (per-collection copies and the merge)
 - `discovery/` – `source.py` (`TracklistSource`, `Feed`, `Signal`, the shared `FetchConfig`), `fetch.py`
   (fetching from each enabled source with its own backoff), `manual.py` (adding one set by hand),
   `search_plan.py` (collection-backed candidate population, fallback order and exploration)
@@ -122,7 +113,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   cards), `scorer.py` (scoring, queue, learner), `evaluation.py` (the evaluation gate),
   `learn.py` (logistic regression and AUC)
 - `integrations/` – the registry, and one folder per vendor with its plugin in `plugin.py`:
-  - `rekordbox/` – choosing a healthy copied master.db or the XML export (`source.py`) and
+  - `rekordbox/` – choosing a healthy copied master.db (`source.py`) and
     reading it (`library.py`)
   - `tracklists_1001/` – `extractor.py`, the Playwright extractor carried over from v1 (keep its
     scraping behaviour unchanged apart from reading each track's global play count, reporting
@@ -224,14 +215,15 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 
 ## Conventions
 
-- Web app source lives in `ui/`: dependency-free ES modules, CSS and native accessible HTML
-  controls, built with Node. This keeps the Library design independent of component-kit defaults
-  and needs no package downloads. Edit the source, then rebuild the tracked `api/static/` assets;
+- Web app source lives in `ui/`: React and TypeScript, built with Vite and Tailwind CSS.
+  Use shared shadcn/ui components for controls and `styles.css` for layout and theme tokens. Install dependencies
+  with `npm --prefix ui ci`. Edit the source, then rebuild the tracked `api/static/` assets;
   the container builds them too. `make test`, `make lint` and `make format` include the frontend.
 - The web app shows factual listening context, with scoring internals kept in CLI/MCP. Preserve
   optimistic review reconciliation: an HTTP error can follow a successfully saved verdict.
-  People, Tuning and Activity use separate modules and share the run
-  controller in `activity.js`. Successful digs return to the current recommendations. Preserve review undo after navigation.
+  Screens live in `ui/src/features/` and share the run provider in `runs.tsx`.
+  Successful digs return to current recommendations. Review buttons toggle the saved verdict;
+  pending settings drafts survive navigation.
   Preserve custom settings unless explicitly changed; save settings one field at a time.
   Only the app shell, `/assets/` and `/health` are public; API and MCP requests require the bearer
   token. Playlist updates require confirmation in the UI.

@@ -64,7 +64,9 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `outcomes history [--track-id ID]` | Factual discovery, collection, exposure, success and review chronology |
 | `outcomes display PRESENTATION --track-id ID` | Idempotent receipt for an observed web display |
 | `model train\|eval` | Retrain; evaluation gate (`eval --no-judge` for offline) |
+| `integrations check KIND NAME [--json]` | Test real access using saved settings; records a run without syncing or changing playlists |
 | `integrations list` | Every collection and judge backend: enabled, capabilities, setup hints |
+| `integrations configure KIND NAME FIELD VALUE` | Save one connection field; use `list --json` for editable fields and `-` to read a secret from stdin |
 | `runs list\|show ID` | Recorded runs of long tasks |
 | `serve` | Review page, HTTP API and MCP server |
 
@@ -198,10 +200,17 @@ Settings to know:
 | `popularity_max_contribution` | 0.5 | Retired learned-popularity limit, retained for saved-settings compatibility; no effect. |
 | `producer_adjustments` | less −1, more 0.5, favourite 1 | Score change per producer preference |
 | `dj_adjustments` | less −0.5, more 0.15, favourite 0.25 | Score change when a DJ with that preference played the track |
-| `freshness_weight` / `freshness_half_life_days` | 1.0 / 90 | Boost for recently played tracks, halving every 90 days since the latest set; 0 turns it off |
+| `freshness_weight` / `freshness_half_life_days` | 1.0 / 180 | Independent boost strength and decay period since the latest set, chart or playlist appearance; a zero period turns it off |
 | `search_target_good_fit` / `search_target_prior_sets` | 0.75 / 3 | Retained historical outcome settings; neither affects artist selection |
 | `search_target_exploration_share` | 0.2 | Share of search slots reserved for little-known artists and DJs |
 | `search_target_dj_adjustments` | less −0.5, more 0.5, favourite 1 | Added once to the search score by DJ preference |
+
+The Track age choices set the decay period: Off (0), Slowly (180 days), Steadily (90 days),
+Quickly (30 days) and Very quickly (14 days). The boost halves over that period; a new dated
+appearance refreshes it. The choices do not change boost strength or recommendation eligibility.
+Schema 22 converts the previous UI presets to these periods and a common strength of 1, retaining
+their selected labels. Custom strengths or non-default decay periods are preserved. Cached track
+assessments remain valid; no judging or training is needed.
 
 New installations start with these editable notes. Existing installations retain their saved
 notes, including blank notes:
@@ -286,7 +295,8 @@ freshness. `tracklists fetch --dry-run` shows each source's plan in order and it
 Search candidates come from collection credits and explicit positive DJ preferences. Local
 collection support plus one DJ adjustment orders them without model calls. Fetched sets,
 source-only selectors and past predicted finds do not affect eligibility or ordering.
-Exploration alternates direct collection relationships and indirect credits on owned versions.
+Exploration favours less familiar collection credits outside the ordinary top picks, including
+indirect credits on owned versions. DJ preferences also guide exploration.
 Blocked DJs and recently searched people are skipped. A challenge blocks only that source,
 which backs off for `fetch.blocked_backoff_hours`; other sources still run.
 
@@ -301,22 +311,14 @@ section. Defaults live in `crate_digger/app/config.py` and, for each integration
 `crate_digger/integrations/<name>/plugin.py`. A key from an older layout fails with a message
 naming where it moved.
 
-- `library` holds what every collection shares: `root` (tracks outside it are ignored, after
-  `path_map` rewrites paths recorded on another machine), `ignored_artists`, `ignored_genres` and
+- `library` holds what every collection shares: `ignored_artists`, `ignored_genres` and
   `preserved_duos` (names such as `Chase & Status` kept whole when splitting artists).
-- `collections.<name>` configures each collection, with `enabled`. `rekordbox` takes `mode`
-  (`auto`: the newest healthy `master*.db`, falling back to the XML export; or `master_db`,
-  `xml`), `db_dir`, `xml_path`, `copy_dir` (databases are copied there and only the copy is
-  opened, along with `masterPlaylists6.xml`) and `skip_sampler` (rekordbox's bundled Loopmasters
-  loops). Optional `files` (`enabled: true`) also reads audio files named `Artist - Title`
-  recursively under `library.root`, including downloads not yet imported into rekordbox.
-  It reads filenames, not embedded tags; unrecognised audio filenames are counted in the run's
-  source summary, and symbolic links are skipped. It preserves remix/version labels and adds
-  no inferred ratings, genres or dates. Run `collection sync` after adding files (a full `sync`
-  also does this); queue reads use stored ownership. Keep `rekordbox` first for its metadata.
-  Collections listed first win: for each field (genre, BPM, key, year, date added, play count, rating, location) the
-  first collection with a value supplies it, and unlisted collections follow in registration
-  order.
+- `collections.rekordbox` configures the rekordbox database connection: `enabled`, `db_dir`,
+  `copy_dir` (the newest healthy `master.db` or `master.backup*.db` is copied there before
+  opening, along with `masterPlaylists6.xml`) and `skip_sampler` (rekordbox's bundled
+  Loopmasters loops). Run `collection sync` to refresh ownership; a full `sync` also does this.
+  Ownership comes from the database regardless of audio file location. The app does not scan
+  audio folders or import XML exports.
 - A collection that cannot be read keeps the tracks it last reported while the others save, and
   `collection sync` fails naming it. Tracks owned before collections were tracked separately
   count until every enabled collection has synced once.
@@ -366,14 +368,24 @@ and MCP still use `Authorization: Bearer <token>`; the browser session cannot ac
 Runs go one at a time,
 with statuses `running`, `done`, `blocked` and `failed`; `--headed` is CLI-only.
 
+**Settings → Connections** configures the rekordbox database folder, enabled integrations, assessment credentials
+and provider options. Changes save automatically, one field at a time. Use **Test connection** to check real access;
+the result describes what was verified. The assessment test sends one small, billable request. Changes apply
+to subsequent tasks and persist in the loaded config file; they do not start a sync. Paths are
+on the server. API keys are write-only and saved with private file permissions. Environment
+variables and mounted secrets remain managed on the server. `PATCH /api/integrations/{kind}/{name}`
+accepts `{"field": "enabled", "value": true}`; `GET /api/integrations` lists editable fields.
+
 Read endpoints also include `/api/tracks/reviewed` (`verdict`, `limit`, `offset`), `/api/people`
 (`role`, `preference`, `search`, `limit`, `offset`) and `/api/people/{id}` (`role`, `limit`,
 `offset`). Track detail includes each stored appearance and whether it counted towards ranking;
 queue facts include the last-seen date. `GET /api/tracklists/fetch?dry_run=true` reads the search
 plan without starting a run or opening a browser. These new reads do not request judgements.
 
-The web source is in `ui/`, using JavaScript modules and native HTML controls with no package
-dependencies. Node 24 or later builds the app with `make web`; `make serve` rebuilds before
+The web source is in `ui/`, using React, strict TypeScript and shadcn/ui components.
+Vite builds the app; Tailwind CSS and shared theme tokens provide light and dark themes.
+Run `npm --prefix ui ci` to install dependencies from the lockfile. Node 24 or later builds the app
+with `make web`; `make serve` rebuilds before
 starting the server. Generated assets are included in the Python package, so `crate-digger serve`
 also works without Node. After editing the frontend, run `make format`, `make lint` and `make test`.
 The container builds the frontend in a separate Node stage.
@@ -382,7 +394,7 @@ Tidal-linked tracks show large album covers and a scrolling appearance history b
 track list. A persistent bottom player provides previous/next, play/pause, seeking and volume
 using the existing Tidal device login; its controls move into the track sheet on phones.
 Audio continues when the phone sheet closes or the layout changes; selecting another track stops it. The desktop queue uses compact rows with DJ portraits, the latest set and
-review controls. Review buttons and the current verdict sit directly below the player.
+review controls. Review buttons and the current verdict also appear in the bottom player.
 Drag the desktop panel edges to resize them. Each panel has a collapse icon in its header;
 the library collapses to an icon rail and the player keeps an edge control to reopen it.
 Panel widths and collapsed states are saved in this browser.

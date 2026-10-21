@@ -1,0 +1,81 @@
+import { QueryClient } from "@tanstack/react-query";
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: false, refetchOnWindowFocus: false, staleTime: 30_000 },
+    mutations: { retry: false },
+  },
+});
+
+export async function api<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const request = () =>
+    fetch(path, {
+      credentials: "same-origin",
+      ...options,
+      headers: {
+        "X-Crate-Digger-Web": "1",
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  let response = await request();
+  if (response.status === 401) {
+    await fetch(import.meta.env.MODE === "development" ? "/session" : "/", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    response = await request();
+  }
+  if (response.status === 401)
+    throw new Error(
+      "Could not connect to your library. Allow cookies, then try again.",
+    );
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (
+      response.status === 422 &&
+      Array.isArray(body.detail) &&
+      /^\/api\/people\/(history|search)\?/.test(path) &&
+      body.detail.some(
+        (item: { loc?: string[] }) =>
+          item.loc?.[0] === "path" && item.loc?.[1] === "person_id",
+      )
+    )
+      throw new Error(
+        "Restart Crate Digger to finish this update, then refresh the page.",
+      );
+    throw new Error(
+      response.status === 409
+        ? "Another task is running. Wait for it to finish, then try again."
+        : [422, 502].includes(response.status)
+          ? (typeof body.detail === "string"
+              ? body.detail
+              : (body.detail || [])
+                  .map((item: { msg: string }) => item.msg)
+                  .join("; ")) || "Check the values and try again."
+          : "The request could not be completed. Try again or check Settings → Activity.",
+    );
+  }
+  return body as T;
+}
+export const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  body: JSON.stringify(body),
+});
+export function readStorage(key: string, fallback = "") {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+export function writeStorage(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* The app also works without browser storage. */
+  }
+}

@@ -76,6 +76,18 @@ def artwork_url(item: Any) -> str | None:
 class Tidal(Provider, PlaylistTarget, ArtworkProvider, PlaybackSource, PersonSearch):
     name = "tidal"
     label = "Tidal"
+    setup_description = "Match tracks for listening and keep a review playlist."
+    check_description = "Checks your saved sign-in with Tidal. Your playlists stay unchanged."
+    setup_fields = {
+        "playlist_name": (
+            "Review playlist name",
+            "Used next time you choose Update review playlist.",
+        ),
+        "queue_tracks": (
+            "Tracks to match",
+            "Number of current recommendations to match or add to the review playlist.",
+        ),
+    }
     capabilities = ("links", "playlist", "login", "artwork", "playback", "people")
     config_model = TidalConfig
     moved_keys = {"tidal": "providers.tidal, with playlist_max_tracks renamed to queue_tracks"}
@@ -98,6 +110,11 @@ class Tidal(Provider, PlaylistTarget, ArtworkProvider, PlaybackSource, PersonSea
         if isinstance(saved, dict) and (saved.get("refresh_token") or {}).get("data"):
             return []
         return ["Run `crate-digger integrations login tidal` to link tracks and sync the playlist."]
+
+    def check(self) -> str:
+        if not self.session().check_login():
+            raise RuntimeError("Tidal could not verify your account. Sign in again and retry.")
+        return "Your Tidal account is connected."
 
     def login(self, notify: Callable[[str], None]) -> dict:
         """Device-code login that works headless: notify() receives the link to open."""

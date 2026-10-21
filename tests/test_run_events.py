@@ -87,6 +87,12 @@ def test_interrupted_run_keeps_last_useful_progress(tmp_path):
     assert Runner(services(tmp_path)).show(run_id) == recovered
 
 
+def test_idle_run_recovery_is_read_only(tmp_path):
+    app = services(tmp_path)
+    with app.db.read() as conn:
+        app.db.runs.fail_interrupted(conn)
+
+
 def test_redaction_covers_events_params_results_errors_and_legacy_reads(tmp_path, monkeypatch):
     monkeypatch.setenv("CRATE_DIGGER_TOKEN", "configured-secret-123")
     app = services(tmp_path)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict
 
 from crate_digger.app.progress import Progress
-from crate_digger.collection.filters import keep
+from crate_digger.collection.filters import ignored
 from crate_digger.collection.source import CollectionSource, LibraryConfig
 from crate_digger.db import Database, listening, outcomes
 from crate_digger.db.owned import LEGACY
@@ -58,7 +58,7 @@ def sync(
             results[source.name] = {"label": source.label, "status": "failed", "error": str(error)}
             notify("collection_failed", {"label": source.label, "error": str(error)})
             continue
-        kept = [mapped for track in read.tracks if (mapped := keep(track, library))]
+        kept = [track for track in read.tracks if not ignored(track.artist, track.genre, library)]
         with db.connect() as conn:
             copies = _copies(db, conn, kept)
             outcomes.observe_collection(conn, source.name, copies)

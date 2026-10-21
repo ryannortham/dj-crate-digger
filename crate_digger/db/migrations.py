@@ -495,4 +495,29 @@ MIGRATIONS: list[str] = [
     DELETE FROM judgements WHERE question GLOB 'trait_*';
     DROP TABLE traits;
     """,
+    # 22: the old Track age presets changed strength instead of their advertised decay time.
+    # Convert only recognised presets with the old default half-life; retain custom settings.
+    """
+    CREATE TEMP TABLE freshness_preset AS
+        SELECT CASE weight WHEN 0 THEN 0 WHEN 1 THEN 180 WHEN 2 THEN 90
+                           WHEN 5 THEN 30 WHEN 10 THEN 14 END AS days
+        FROM (
+            SELECT COALESCE((SELECT json_extract(value, '$') FROM settings
+                             WHERE key = 'freshness_weight'), 1) AS weight,
+                   COALESCE((SELECT json_extract(value, '$') FROM settings
+                             WHERE key = 'freshness_half_life_days'), 90) AS days
+        ) WHERE days = 90 AND weight IN (0, 1, 2, 5, 10);
+    INSERT INTO settings (key, value, updated_at)
+        SELECT 'freshness_half_life_days', CAST(days AS TEXT), datetime('now')
+        FROM freshness_preset WHERE true
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
+    INSERT INTO settings (key, value, updated_at)
+        SELECT 'freshness_weight', '1.0', datetime('now') FROM freshness_preset WHERE true
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
+    DROP TABLE freshness_preset;
+    INSERT INTO settings (key, value, updated_at)
+        SELECT 'freshness_half_life_days', '90', datetime('now')
+        WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'freshness_weight')
+        ON CONFLICT(key) DO NOTHING;
+    """,
 ]

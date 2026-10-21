@@ -540,6 +540,7 @@ RESULTS: dict[str, Callable[[Any], str]] = {
     "links-backfill": links_backfill,
     "playlist-sync": playlist_sync,
     "integrations-login": integrations_login,
+    "integrations-check": lambda data: f"{data['label']}: {data['message']}",
 }
 
 

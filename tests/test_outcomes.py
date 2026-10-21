@@ -31,7 +31,7 @@ def app(tmp_path, shelf, monkeypatch):
 
 def add_to_collection(app, date_added=None):
     app.config.collections["shelf"].tracks = [
-        shelf_track("Artist", "New Find", app.config.library.root, date_added=date_added)
+        shelf_track("Artist", "New Find", date_added=date_added)
     ]
 
 
@@ -90,7 +90,7 @@ def test_initial_import_and_reenabled_collection_are_baselines(tmp_path, shelf, 
     app.collection_sync()
     app.config.collections["shelf"].enabled = True
     app.config.collections["shelf"].tracks.append(
-        shelf_track("Other", "Find", app.config.library.root, date_added="2026-10-03")
+        shelf_track("Other", "Find", date_added="2026-10-03")
     )
     app.collection_sync()
     assert {
@@ -263,9 +263,16 @@ def test_migration_preserves_existing_tables_and_does_not_invent_history(tmp_pat
     db = Database(path)
     db.migrate()
     with db.connect() as conn:
-        assert {
-            t: [tuple(r) for r in conn.execute(f'SELECT * FROM "{t}"')] for t in tables
-        } == before
+        for table in tables:
+            actual = [tuple(r) for r in conn.execute(f'SELECT * FROM "{table}"')]
+            if table == "settings":
+                # Migration 22 materialises the corrected Track age defaults.
+                actual = [
+                    row
+                    for row in actual
+                    if row[0] not in {"freshness_weight", "freshness_half_life_days"}
+                ]
+            assert actual == before[table]
         for table in (
             "discovery_observations",
             "collection_outcomes",
@@ -277,9 +284,7 @@ def test_migration_preserves_existing_tables_and_does_not_invent_history(tmp_pat
 
 def test_ambiguous_recording_does_not_become_adoption_or_success(app, monkeypatch):
     add_set(app.db, "test:bridge", ["DJ"], ["Alpha - Song", "Alpha & Bravo - Song", "Bravo - Song"])
-    app.config.collections["shelf"].tracks = [
-        shelf_track("Alpha", "Song", app.config.library.root, date_added="2026-10-03")
-    ]
+    app.config.collections["shelf"].tracks = [shelf_track("Alpha", "Song", date_added="2026-10-03")]
     monkeypatch.setattr(outcomes, "now", lambda: "2026-10-04T12:00:00+00:00")
     app.collection_sync()
     t = track_id(app.db, "Alpha - Song")
@@ -303,7 +308,7 @@ def test_exact_collection_time_and_unknown_timezone_are_distinguished(app, monke
 def test_multiple_copy_dates_cannot_fabricate_a_later_purchase(app, monkeypatch):
     add_to_collection(app, "2026-09-01")
     app.config.collections["shelf"].tracks.append(
-        shelf_track("Artist", "New Find", app.config.library.root, date_added="2026-10-03")
+        shelf_track("Artist", "New Find", date_added="2026-10-03")
     )
     monkeypatch.setattr(outcomes, "now", lambda: "2026-10-04T12:00:00+00:00")
     app.collection_sync()

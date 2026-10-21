@@ -289,6 +289,23 @@ class OneThousandOneTracklistsExtractor:
             playwright, self.playwright_config, self.config.user_data_dir, self.config.user_agent
         )
 
+    def check_connection(self) -> None:
+        """Check the home page with the same browser and challenge detection as discovery."""
+        with sync_playwright() as playwright:
+            browser = self._launch_browser(playwright)
+            try:
+                page = browser.new_page()
+                Stealth().apply_stealth_sync(page)
+                page.set_default_timeout(int(self.config.page_timeout_seconds * 1000))
+                response = page.goto(
+                    "https://www.1001tracklists.com/", wait_until="domcontentloaded"
+                )
+                self._detect_block(page, "connection-check")
+                if response is None or not response.ok:
+                    raise TracklistsAbortedError("1001tracklists did not return a successful page")
+            finally:
+                browser.close()
+
     def load(self, url: str) -> str | None:
         """Load one tracklist page in its own browser; None when the page shows no tracks."""
         with sync_playwright() as playwright:

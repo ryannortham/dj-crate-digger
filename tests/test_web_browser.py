@@ -1,6 +1,7 @@
 """Browser regressions with every request fulfilled locally; no live API or sync."""
 
 import json
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import Error, expect, sync_playwright
@@ -16,6 +17,8 @@ def browser_page():
         except Error as error:
             pytest.skip(f"Chromium is unavailable: {error}")
         page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.emulate_media(reduced_motion="reduce")
         yield page
         browser.close()
 
@@ -29,6 +32,7 @@ def open_app(
     unauthorised=False,
     run_error=None,
     run_events=None,
+    integrations=None,
 ):
     item = {"track_id": 1, "artist": "Producer", "title": "Discovery", "facts": {}, "links": []}
     saved = {"verdict": None}
@@ -72,7 +76,7 @@ def open_app(
             elif path == "/api/tracks/1":
                 body = {**item, "review": saved["verdict"], "appearances": []}
             elif path == "/api/integrations":
-                body = []
+                body = integrations or []
             elif path == "/api/runs" and request.request.method == "GET":
                 body = [{"id": 1, "kind": run_state["kind"], "status": run_status}]
             elif path == "/api/runs":
@@ -114,7 +118,7 @@ def open_app(
     page.route("**/*", route)
     page.goto("http://crate.test/?view=queue#token=fixture-only")
     if not unauthorised and (queue or {}).get("items", [item]):
-        expect(page.locator("#detail h2")).to_have_text(
+        expect(page.locator("#playing strong")).to_have_text(
             (queue or {}).get("items", [item])[0]["title"]
         )
     return calls
@@ -229,14 +233,14 @@ def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
     page.locator("#sync").click()
     page.get_by_role("button", name="Start dig", exact=True).click()
     page.clock.fast_forward(1300)
-    summary = page.locator("#run summary")
+    summary = page.get_by_role("button", name="Recent progress", exact=True)
     expect(summary).to_have_text("Recent progress")
     summary.click()
-    expect(page.locator("#run details")).to_have_attribute("open", "")
+    expect(summary).to_have_attribute("aria-expanded", "true")
     summary.focus()
     page.clock.fast_forward(1300)
     expect(summary).to_be_focused()
-    expect(page.locator("#run details")).to_have_attribute("open", "")
+    expect(summary).to_have_attribute("aria-expanded", "true")
     expect(page.locator("#run").get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
 
 
@@ -369,3 +373,80 @@ def test_played_by_portraits_are_readable_named_profile_links(browser_page):
     link.click()
     expect(page).to_have_url("http://crate.test/?view=people&person=7")
     expect(page.locator(".person-profile > div h2").first).to_have_text("Example DJ")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("fail_once", [False, True])
+def test_recommendations_load_on_scroll_and_retry_without_losing_tracks(
+    browser_page, width, fail_once
+):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(page)
+    items = [
+        {"track_id": i, "title": f"Track {i}", "artist": "Producer", "facts": {}, "links": []}
+        for i in range(1, 121)
+    ]
+    requests = []
+    failures = []
+
+    def queue(route):
+        offset = int(parse_qs(urlsplit(route.request.url).query)["offset"][0])
+        requests.append(offset)
+        if fail_once and offset == 50 and not failures:
+            failures.append(offset)
+            route.fulfill(status=503, json={"detail": "Temporarily unavailable"})
+        else:
+            route.fulfill(json={"items": items[offset : offset + 50], "total": len(items)})
+
+    page.route("**/api/queue?*", queue)
+    page.reload()
+    expect(page.locator(".track-row")).to_have_count(50)
+    expect(page.get_by_role("button", name="Load more", exact=True)).to_have_count(0)
+    assert requests == [0]
+    page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
+    if fail_once:
+        expect(page.get_by_role("alert")).to_contain_text("The request could not be completed")
+        expect(page.locator(".track-row")).to_have_count(50)
+        paused_requests = requests.copy()
+        page.wait_for_timeout(250)
+        assert requests == paused_requests
+        page.get_by_role("button", name="Try again", exact=True).click()
+    expect(page.locator(".track-row")).to_have_count(100)
+    assert page.locator("main").evaluate("element => element.scrollTop") > 0
+    expect(page.locator("#playing strong")).to_have_text("Track 1")
+    page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
+    expect(page.locator(".track-row")).to_have_count(120)
+    assert page.locator(".track-select").evaluate_all(
+        "nodes => nodes.map(node => Number(node.dataset.trackId))"
+    ) == list(range(1, 121))
+    finished_requests = requests.copy()
+    page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
+    page.wait_for_timeout(250)
+    assert requests == finished_requests
+
+
+def test_short_recommendation_page_fills_viewport_and_stops_at_empty_page(browser_page):
+    page = browser_page
+    open_app(page)
+    first = {"track_id": 1, "title": "Discovery", "artist": "Producer", "facts": {}}
+    requests = []
+
+    def queue(route):
+        offset = int(parse_qs(urlsplit(route.request.url).query)["offset"][0])
+        requests.append(offset)
+        # An out-of-date total must not cause an endless request loop.
+        route.fulfill(json={"items": [first] if offset == 0 else [], "total": 2})
+
+    page.route("**/api/queue?*", queue)
+    with page.expect_response(
+        lambda response: (
+            "/api/queue?" in response.url
+            and parse_qs(urlsplit(response.url).query).get("offset") == ["1"]
+        )
+    ):
+        page.reload()
+    expect(page.locator(".track-row")).to_have_count(1)
+    expect(page.get_by_role("status").filter(has_text="Loading more tracks…")).to_have_count(0)
+    page.wait_for_timeout(250)
+    assert requests == [0, 0, 1]

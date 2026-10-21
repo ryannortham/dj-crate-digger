@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from conftest import add_set, own, review, track_id
 
 from crate_digger.db import Database
@@ -161,3 +162,32 @@ def test_indirect_collection_credits_can_be_explored_without_inventing_support(d
     assert {"Original", "Remixer", "Uncredited"} <= {r["name"] for r in picks}
     assert all(r["pool"] == "explore" for r in picks if r["name"] in {"Original", "Uncredited"})
     assert all(r["collection"] == 0 for r in picks if r["name"] in {"Original", "Uncredited"})
+
+
+@pytest.mark.parametrize("share, slots", [(0.1, 1), (0.2, 2), (0.35, 3), (0.5, 5)])
+def test_exploration_changes_the_artists_not_just_their_labels(db, share, slots):
+    for n in range(15):
+        own(db, *(f"Artist {n:02d} - Track {i}" for i in range(15 - n)))
+    regular = plan(db, limit=10, search_target_exploration_share=0)
+    explored = plan(db, limit=10, search_target_exploration_share=share)
+    regular_ids = {r["person_id"] for r in regular}
+    picks = [r for r in explored if r["pool"] == "explore"]
+    assert len(picks) == slots
+    assert all(r["person_id"] not in regular_ids for r in picks)
+    assert all(r["collection"] < regular[-1]["collection"] for r in picks)
+    assert len({r["person_id"] for r in explored}) == 10
+    assert explored == plan(db, limit=10, search_target_exploration_share=share)
+
+
+def test_exploration_excludes_blocked_and_cooling_unfamiliar_people(db):
+    own(db, "Familiar - One", "Familiar - Two", "Available - One", "Cooling - One", "Blocked - One")
+    with db.connect() as conn:
+        db.people.set_pref(conn, "Blocked", "dj", "block")
+        db.people.record_search_target_check(
+            conn, db.people.find(conn, "Cooling")["id"], "1001tracklists", "empty"
+        )
+    picks = plan(db, limit=2, search_target_exploration_share=0.5)
+    assert [(r["name"], r["pool"]) for r in picks] == [
+        ("Familiar", "yield"),
+        ("Available", "explore"),
+    ]

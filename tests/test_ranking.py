@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from conftest import FakeApi, add_set, enable, judge, own, review, track_id, tracklist
@@ -459,6 +459,8 @@ def test_failed_fit_preserves_the_saved_model(db: Database, monkeypatch):
 
 
 def test_freshness_halves_every_half_life_and_follows_the_latest_set(db: Database) -> None:
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "freshness_half_life_days", 90)
     add_set(db, "https://example.test/new", ["DJ"], ["Fresh - Track"], "DJ @ Club 2026-10-03")
     add_set(db, "https://example.test/old", ["DJ"], ["Old - Track"], "DJ @ Club 2026-07-05")
     add_set(db, "https://example.test/undated", ["DJ"], ["Undated - Track"], "Radio Show")
@@ -479,6 +481,33 @@ def test_freshness_halves_every_half_life_and_follows_the_latest_set(db: Databas
         == 1.0
     )
     assert tracklist_date("2026-09-01") == date(2026, 9, 1) and tracklist_date(None) is None
+
+
+@pytest.mark.parametrize("days", [180, 90, 30, 14])
+def test_track_age_presets_change_decay_without_changing_strength_or_assessments(db, days):
+    today = date(2026, 10, 21)
+    then = today - timedelta(days=days)
+    add_set(db, "https://test/fresh", ["DJ"], ["Fresh - Song"], f"DJ @ Club {today}")
+    add_set(db, "https://test/older", ["DJ"], ["Older - Song"], f"DJ @ Club {then}")
+    api = FakeApi()
+    initial = Ranker(db, judge(db, api), today=today).queue()
+    calls = len(api.requests)
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "freshness_half_life_days", days)
+    ranker = Ranker(db, judge(db, api, offline=True), today=today)
+    changed = ranker.queue()
+    rows = {r["artist"]: r for r in changed["items"]}
+    assert rows["Fresh"]["contributions"]["freshness"] == 1
+    assert rows["Older"]["contributions"]["freshness"] == 0.5
+    assert changed["total"] == initial["total"] == 2
+    assert changed["assessment"] == initial["assessment"]
+    assert len(api.requests) == calls
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "freshness_half_life_days", 0)
+    off = Ranker(db, judge(db, api, offline=True), today=today).queue()
+    assert off["total"] == 2
+    assert all(row["contributions"]["freshness"] == 0 for row in off["items"])
+    assert len(api.requests) == calls
 
 
 def test_charts_make_candidates_and_count_apart_from_dj_sets(db: Database) -> None:
@@ -573,6 +602,8 @@ def test_latest_set_is_chronological_not_most_frequent_event(db: Database) -> No
 
 
 def test_current_order_combines_relevance_and_dated_freshness(db, monkeypatch):
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "freshness_half_life_days", 90)
     add_set(db, "https://test/old", ["Selector"], ["Favourite - Old"], "Selector @ Club 2026-07-05")
     add_set(
         db,

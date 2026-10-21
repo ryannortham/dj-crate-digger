@@ -1,4 +1,4 @@
-"""Reading rekordbox libraries: a copied master.db through pyrekordbox, or the XML export."""
+"""Reading a copied rekordbox master.db through pyrekordbox."""
 
 from __future__ import annotations
 
@@ -8,8 +8,6 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
-from xml.etree import ElementTree
 
 from crate_digger.models.owned import ListeningEntry
 
@@ -28,13 +26,6 @@ class RekordboxTrack:
     location: str | None = None
     source_id: str | None = None
     credits: tuple[tuple[str, str], ...] = ()
-
-
-def location_to_path(location: str | None) -> str | None:
-    if not location:
-        return None
-    parsed = urlparse(location)
-    return unquote(parsed.path if parsed.scheme == "file" else location)
 
 
 def _as_int(value: object) -> int | None:
@@ -111,7 +102,7 @@ def _content_to_track(content: Any) -> RekordboxTrack | None:
     title = getattr(content, "Title", None)
     if not artist or not title:
         return None
-    # The database stores BPM in hundredths; the XML export stores it as is.
+    # The database stores BPM in hundredths.
     bpm = _as_float(getattr(content, "BPM", None))
     stock_date = getattr(content, "StockDate", None)
     return RekordboxTrack(
@@ -130,28 +121,3 @@ def _content_to_track(content: Any) -> RekordboxTrack | None:
         if getattr(content, "RemixerName", None)
         else (),
     )
-
-
-def parse_xml(path: Path) -> list[RekordboxTrack]:
-    tracks: list[RekordboxTrack] = []
-    for element in ElementTree.parse(path).getroot().findall(".//TRACK"):
-        attrib = element.attrib
-        if not attrib.get("Artist") or not attrib.get("Name"):
-            continue
-        tracks.append(
-            RekordboxTrack(
-                artist=attrib["Artist"],
-                title=attrib["Name"],
-                genre=attrib.get("Genre"),
-                year=_as_int(attrib.get("Year")),
-                bpm=_as_float(attrib.get("AverageBpm")),
-                date_added=attrib.get("DateAdded"),
-                play_count=_as_int(attrib.get("PlayCount")) or 0,
-                rating=_as_int(attrib.get("Rating")) or 0,
-                key=attrib.get("Tonality"),
-                location=location_to_path(attrib.get("Location")),
-                source_id=attrib.get("TrackID"),
-                credits=((attrib["Remixer"], "remix"),) if attrib.get("Remixer") else (),
-            )
-        )
-    return tracks

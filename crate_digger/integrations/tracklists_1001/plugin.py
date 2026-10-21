@@ -23,9 +23,9 @@ NAME = "1001tracklists"
 
 
 class Tracklists1001Config(PluginConfig):
-    max_tracklists_per_search: int = 2
+    max_tracklists_per_search: int = Field(default=2, ge=1)
     max_tracks_per_tracklist: int | None = None
-    max_tracklist_age_days: int = 92
+    max_tracklist_age_days: int = Field(default=92, ge=0)
     skip_undated_tracklists: bool = False
     skip_known_tracklists: bool = True
     delay_between_artists_seconds: float = 6.0
@@ -48,6 +48,19 @@ class Tracklists1001(TracklistSource):
     canonical_url = staticmethod(canonical_url)
     name = NAME
     label = "1001tracklists"
+    setup_description = "Find tracks played in DJ sets and radio shows."
+    check_description = "Opens 1001tracklists with your saved browser session to check access."
+    setup_fields = {
+        "max_tracklists_per_search": (
+            "Sets per search",
+            "Maximum sets to fetch for each person searched.",
+        ),
+        "max_tracklist_age_days": ("Oldest set in days", "Only discover sets within this age."),
+        "user_data_dir": (
+            "Browser profile folder",
+            "Saved browser session on the server. For a challenge, run crate-digger sync --headed at the server.",
+        ),
+    }
     capabilities = ("people", "url")
     config_model = Tracklists1001Config
     url_patterns = (r"https?://(www\.)?1001tracklists\.com/",)
@@ -85,6 +98,21 @@ class Tracklists1001(TracklistSource):
             "browser where you can solve any challenge, and the saved profile lets later runs go "
             "headless."
         ]
+
+    def check(self) -> str:
+        from crate_digger.integrations.tracklists_1001.extractor import (
+            OneThousandOneTracklistsExtractor,
+        )
+
+        config = self.config.model_copy(
+            update={
+                "pause_for_captcha": False,
+                "browser": self.config.browser.model_copy(update={"headless": True}),
+                "page_timeout_seconds": min(self.config.page_timeout_seconds, 15.0),
+            }
+        )
+        OneThousandOneTracklistsExtractor(config, []).check_connection()
+        return "1001tracklists opened successfully with your browser session."
 
     def search(
         self,

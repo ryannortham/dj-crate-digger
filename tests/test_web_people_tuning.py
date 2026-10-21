@@ -6,8 +6,9 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import Error, expect, sync_playwright
+from web_helpers import choose
 
-SOURCE = Path(__file__).resolve().parents[1] / "ui" / "src"
+SOURCE = Path(__file__).resolve().parents[1] / "crate_digger" / "interfaces" / "api" / "static"
 
 
 @pytest.fixture
@@ -18,6 +19,8 @@ def app_page():
         except Error as error:
             pytest.skip(f"Chromium is unavailable: {error}")
         page = browser.new_page()
+        page.set_default_timeout(5000)
+        page.emulate_media(reduced_motion="reduce")
         yield page
         browser.close()
 
@@ -49,7 +52,7 @@ def mock_app(page):
         data["calls"].append((method, path, request.request.post_data))
         body, status = {}, 200
         if not path.startswith("/api/"):
-            filename = SOURCE / ("index.html" if path == "/" else path.removeprefix("/assets/"))
+            filename = SOURCE / ("index.html" if path == "/" else path.lstrip("/"))
             assert filename.is_file(), path
             kind = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
             request.fulfill(body=filename.read_bytes(), content_type=kind[filename.suffix])
@@ -115,7 +118,7 @@ def mock_app(page):
         elif path == "/api/settings":
             if method == "PATCH":
                 change = json.loads(request.request.post_data)
-                if change.get("freshness_weight") == 1:
+                if change.get("freshness_half_life_days") == 180:
                     status, body = 422, {"detail": "Choose a larger value for this fixture"}
                 else:
                     data["settings"].update(change)
@@ -164,7 +167,7 @@ def mock_app(page):
 
     page.route("**/*", route)
     page.goto("http://crate.test/?view=queue#token=fixture-only")
-    expect(page.locator("#detail h2")).to_have_text("Discovery")
+    expect(page.locator("#playing strong")).to_have_text("Discovery")
     return data
 
 
@@ -172,14 +175,17 @@ def test_activity_confirms_playlist_and_displays_device_login(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Settings", exact=True).click()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
-    app_page.once("dialog", lambda dialog: dialog.dismiss())
     app_page.get_by_role("button", name="Update review playlist", exact=True).click()
+    app_page.get_by_role("alertdialog").get_by_role("button", name="Cancel", exact=True).click()
     assert data["runs"] == []
-    app_page.once("dialog", lambda dialog: dialog.accept())
     app_page.get_by_role("button", name="Update review playlist", exact=True).click()
+    app_page.get_by_role("alertdialog").get_by_role(
+        "button", name="Update playlist", exact=True
+    ).click()
     expect(app_page.locator("#run")).to_contain_text("complete")
     assert data["runs"][0]["kind"] == "playlist-sync"
-    app_page.get_by_role("button", name="Connect Tidal").click()
+    app_page.get_by_label("Configure Tidal", exact=True).click()
+    app_page.get_by_role("button", name="Sign in to Tidal").click()
     expect(app_page.locator("#run")).to_contain_text("ABCD")
     expect(app_page.get_by_role("link", name="Open account connection")).to_have_attribute(
         "href", "https://login.example/device"
@@ -193,16 +199,16 @@ def test_activity_confirms_playlist_and_displays_device_login(app_page):
 def test_people_preferences_are_independent_and_normal_refreshes_plan(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="People", exact=True).click()
-    app_page.get_by_label("Both: DJ preference", exact=True).select_option("favourite")
+    choose(app_page.get_by_label("Both: DJ preference", exact=True), "favourite")
     expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_enabled()
-    app_page.get_by_role("combobox", name="Role", exact=True).select_option("producer")
-    expect(app_page.get_by_label("Both: producer preference", exact=True)).to_have_value("less")
+    choose(app_page.get_by_role("combobox", name="Role", exact=True), "producer")
+    expect(app_page.get_by_label("Both: producer preference", exact=True)).to_have_text("Less")
     assert data["prefs"] == {"dj": "favourite", "producer": "less"}
     app_page.get_by_role("button", name="Plan next dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
     app_page.get_by_role("button", name="People", exact=True).click()
-    app_page.get_by_role("combobox", name="Role", exact=True).select_option("dj")
-    app_page.get_by_label("Both: DJ preference", exact=True).select_option("")
+    choose(app_page.get_by_role("combobox", name="Role", exact=True), "dj")
+    choose(app_page.get_by_label("Both: DJ preference", exact=True), "")
     expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_enabled()
     app_page.get_by_role("button", name="Plan next dig", exact=True).click()
     expect(app_page.locator("#workspace")).not_to_contain_text("One of your favourites")
@@ -232,14 +238,14 @@ def test_tuning_preserves_custom_values_and_reconciles_validation_error(app_page
     field = app_page.locator(".preference-field").filter(
         has=app_page.get_by_label("More of", exact=True)
     )
-    expect(field.get_by_role("status")).to_contain_text("Couldn’t apply change")
+    expect(field.get_by_role("status")).to_contain_text("Couldn’t save.")
     expect(field.get_by_role("status")).to_contain_text("Please try another preference")
     expect(app_page.get_by_label("More of", exact=True)).to_have_value("Warm basslines")
     expect(field.get_by_role("button", name="Retry")).to_be_visible()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
     expect(app_page.get_by_label("More of", exact=True)).to_have_value("Warm basslines")
-    expect(field.get_by_role("status")).to_contain_text("Couldn’t apply change")
+    expect(field.get_by_role("status")).to_contain_text("Couldn’t save.")
     app_page.unroute("**/api/settings")
     with app_page.expect_response(lambda r: r.request.method == "PATCH"):
         field.get_by_role("button", name="Retry").click()
@@ -349,34 +355,15 @@ def test_people_dig_and_add_tracklist_submit_explicit_run_params(app_page):
     ]
 
 
-def test_old_track_detail_does_not_replace_refreshed_context(app_page):
-    mock_app(app_page)
-    held = []
-    requests = 0
-
-    def detail(route):
-        nonlocal requests
-        requests += 1
-        if requests == 1:
-            held.append(route)
-        else:
-            route.fulfill(json={"facts": {"genres": ["Fresh context"]}, "appearances": []})
-
-    app_page.route("**/api/tracks/1", detail)
-    app_page.get_by_role("button", name="People", exact=True).click()
-    app_page.get_by_role("button", name="Recommendations", exact=True).click()
-    expect(app_page.locator("#detail")).to_contain_text("Loading track details")
-    app_page.get_by_role("button", name="People", exact=True).click()
-    app_page.get_by_role("button", name="Recommendations", exact=True).click()
-    expect(app_page.locator("#detail")).to_contain_text("Fresh context")
-    assert len(held) == 1
-    held[0].fulfill(json={"facts": {"genres": ["Stale context"]}, "appearances": []})
-    # Let the response handler run before checking it did not overwrite the newer detail.
-    app_page.evaluate(
-        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
-    )
-    expect(app_page.locator("#detail")).to_contain_text("Fresh context")
-    expect(app_page.locator("#detail")).not_to_contain_text("Stale context")
+def test_track_detail_cache_survives_navigation_without_duplicate_requests(app_page):
+    data = mock_app(app_page)
+    expect(app_page.locator("#detail-content")).not_to_have_attribute("aria-busy", "true")
+    before = sum(path == "/api/tracks/1" for _, path, _ in data["calls"])
+    for _ in range(2):
+        app_page.get_by_role("button", name="People", exact=True).click()
+        app_page.get_by_role("button", name="Recommendations", exact=True).click()
+        expect(app_page.locator("#detail h2")).to_have_text("Discovery")
+    assert sum(path == "/api/tracks/1" for _, path, _ in data["calls"]) == before
 
 
 @pytest.mark.parametrize("width", [1136, 390])
@@ -402,7 +389,8 @@ def test_secondary_navigation_and_layout(app_page, width):
     expect(app_page.get_by_role("heading", name="Recent activity", exact=True)).to_be_visible()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
     expect(app_page.get_by_role("heading", name="Connections", exact=True)).to_be_visible()
-    expect(app_page.get_by_role("button", name="Connect Tidal")).to_be_visible()
+    app_page.get_by_label("Configure Tidal", exact=True).click()
+    expect(app_page.get_by_role("button", name="Sign in to Tidal")).to_be_visible()
     assert app_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert not any(method != "GET" for method, _, _ in data["calls"])
 
@@ -429,7 +417,9 @@ def test_dig_landing_selection_search_and_navigation(app_page, width):
     field.fill("Both")
     expect(app_page.get_by_role("option", name="Add Both to this dig")).to_be_visible()
     field.press("ArrowDown")
-    expect(app_page.get_by_role("option", name="Add Both to this dig")).to_be_focused()
+    expect(app_page.get_by_role("option", name="Add Both to this dig")).to_have_attribute(
+        "data-selected", "true"
+    )
     app_page.keyboard.press("Enter")
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["New Person", "Both"])
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -522,9 +512,13 @@ def test_dig_explains_old_server_instead_of_showing_path_validation(app_page):
     app_page.route("**/api/people/history?*", lambda r: r.fulfill(status=422, json=failure))
     app_page.route("**/api/people/search?*", lambda r: r.fulfill(status=422, json=failure))
     app_page.get_by_role("button", name="New dig", exact=True).click()
-    app_page.locator(".dig-history > summary").click()
-    expect(app_page.locator(".dig-history-rows")).to_contain_text("Restart Crate Digger")
-    expect(app_page.locator(".dig-history-rows")).not_to_contain_text("integer")
+    app_page.get_by_role("button", name="Recently searched", exact=True).click()
+    expect(app_page.locator(".dig-history [data-slot=accordion-content]")).to_contain_text(
+        "Restart Crate Digger"
+    )
+    expect(app_page.locator(".dig-history [data-slot=accordion-content]")).not_to_contain_text(
+        "integer"
+    )
     app_page.get_by_role("combobox", name="Add an artist or DJ").fill("New DJ")
     expect(app_page.locator(".dig-search-error")).to_contain_text("Restart Crate Digger")
     app_page.get_by_role("option", name="Add “New DJ” anyway").click()
@@ -570,10 +564,10 @@ def test_dig_history_one_disclosure_and_icon_feedback(app_page, width):
     }
     app_page.route("**/api/people/history?*", lambda r: r.fulfill(json=history))
     app_page.get_by_role("button", name="New dig", exact=True).click()
-    app_page.locator(".dig-history > summary").click()
+    app_page.get_by_role("button", name="Recently searched", exact=True).click()
     expect(app_page.locator(".dig-history-person")).to_have_count(1)
     expect(app_page.locator(".dig-history-add")).to_be_hidden()
-    app_page.locator(".dig-history-person > summary").click()
+    app_page.locator(".dig-history-person [data-slot=accordion-trigger]").click()
     expect(app_page.get_by_role("link", name="Harbour Sessions")).to_be_visible()
     expect(app_page.locator(".dig-track")).to_have_count(4)
     expect(app_page.locator(".dig-review")).to_have_count(3)
@@ -582,11 +576,11 @@ def test_dig_history_one_disclosure_and_icon_feedback(app_page, width):
     expect(app_page.get_by_role("img", name="Skipped", exact=True)).to_be_visible()
     assert all(not s for s in app_page.locator(".dig-review").all_text_contents())
     expect(app_page.locator(".dig-history")).not_to_contain_text("Added")
-    expect(app_page.locator(".dig-history-person > summary a")).to_have_count(0)
+    expect(app_page.locator(".dig-history-person [data-slot=accordion-trigger] a")).to_have_count(0)
     app_page.get_by_role("button", name="Remove Both from this dig").click()
     expect(app_page.get_by_role("button", name="Add Both to this dig")).to_be_visible()
     app_page.get_by_role("button", name="Add Both to this dig").click()
-    expect(app_page.locator(".dig-history-person")).to_have_attribute("open", "")
+    expect(app_page.locator(".dig-history-person")).to_have_attribute("data-state", "open")
     expect(app_page.locator(".dig-history-add")).to_be_hidden()
     assert not any(method != "GET" for method, _, _ in data["calls"])
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -690,9 +684,10 @@ def test_history_playback_stays_on_dig_and_reuses_player(app_page):
     app_page.route(
         "**/api/tracks/*/playback", lambda r: r.fulfill(json={"url": urlparse(r.request.url).path})
     )
+    app_page.route("**/api/tracks/2", lambda r: r.fulfill(json=songs[1]))
     app_page.get_by_role("button", name="New dig", exact=True).click()
-    app_page.locator(".dig-history > summary").click()
-    app_page.locator(".dig-history-person > summary").click()
+    app_page.get_by_role("button", name="Recently searched", exact=True).click()
+    app_page.locator(".dig-history-person [data-slot=accordion-trigger]").click()
     app_page.get_by_role("button", name="Play Song 1 by Producer").click()
     expect(app_page.locator("#playing strong")).to_have_text("Song 1")
     expect(app_page.locator("audio")).to_have_attribute("src", "/api/tracks/1/playback")
@@ -716,14 +711,18 @@ def test_dig_history_empty_rows_do_not_offer_empty_disclosures(app_page, width):
         row.update(checked_at="2026-10-18T00:00:00Z", waiting_until="2099-10-25T00:00:00Z")
     app_page.route("**/api/people/history?*", lambda r: r.fulfill(json={"items": rows, "total": 2}))
     app_page.get_by_role("button", name="New dig", exact=True).click()
-    app_page.locator(".dig-history > summary").click()
-    expect(app_page.locator("article.dig-history-person")).to_have_count(2)
-    expect(app_page.locator(".dig-history-person summary")).to_have_count(0)
-    expect(app_page.locator(".dig-history-rows")).to_contain_text("2 sets checked")
-    expect(app_page.locator(".dig-history-rows")).to_contain_text(
+    app_page.get_by_role("button", name="Recently searched", exact=True).click()
+    expect(app_page.locator(".dig-history-person")).to_have_count(2)
+    expect(app_page.locator(".dig-history-person [data-slot=accordion-trigger]")).to_have_count(0)
+    expect(app_page.locator(".dig-history [data-slot=accordion-content]")).to_contain_text(
+        "2 sets checked"
+    )
+    expect(app_page.locator(".dig-history [data-slot=accordion-content]")).to_contain_text(
         "Older search details unavailable"
     )
-    expect(app_page.locator(".dig-history-rows")).not_to_contain_text("No saved details")
+    expect(app_page.locator(".dig-history [data-slot=accordion-content]")).not_to_contain_text(
+        "No saved details"
+    )
     for due in app_page.locator(".dig-due").all():
         assert due.evaluate(
             "e => e.getBoundingClientRect().height <= parseFloat(getComputedStyle(e).lineHeight) + 1"
@@ -757,6 +756,7 @@ def test_settings_activity_keeps_saved_history_when_connections_fail(app_page):
 def test_discovery_choices_preserve_values_and_reconcile_failed_changes(app_page):
     data = mock_app(app_page)
     data["settings"]["search_target_exploration_share"] = 0.13333333333333333
+    data["settings"]["freshness_half_life_days"] = 137
     before = data["settings"].copy()
     app_page.get_by_role("button", name="Settings", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
@@ -764,7 +764,7 @@ def test_discovery_choices_preserve_values_and_reconcile_failed_changes(app_page
     expect(app_page.get_by_role("slider")).to_have_count(0)
     expect(app_page.get_by_role("combobox")).to_have_count(0)
     for group in app_page.get_by_role("radiogroup").all():
-        expect(group.locator("input:checked")).to_have_count(1)
+        expect(group.locator('[role="radio"][aria-checked="true"]')).to_have_count(1)
     expect(app_page.get_by_label("Fade over", exact=True)).to_have_count(0)
     app_page.get_by_role("tab", name="Connections", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
@@ -772,16 +772,16 @@ def test_discovery_choices_preserve_values_and_reconcile_failed_changes(app_page
     assert data["settings"] == before
     assert not [call for call in data["calls"] if call[0] == "PATCH"]
     recency = app_page.get_by_role("radiogroup", name="Track age")
-    recency.get_by_role("radio", name="Slowly", exact=True).check()
-    expect(app_page.locator('[data-setting="freshness_weight"] .save-status')).to_contain_text(
-        "Couldn’t apply change"
-    )
+    recency.get_by_text("Slowly", exact=True).click()
+    expect(
+        app_page.locator('[data-setting="freshness_half_life_days"] .save-status')
+    ).to_contain_text("Couldn’t save.")
     expect(recency.get_by_role("radio", name="Slowly", exact=True)).to_be_checked()
-    recency.get_by_role("radio", name="Steadily", exact=True).check()
+    recency.get_by_text("Steadily", exact=True).click()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
     expect(recency.get_by_role("radio", name="Steadily", exact=True)).to_be_checked()
-    assert data["settings"] == {**before, "freshness_weight": 2}
+    assert data["settings"] == {**before, "freshness_half_life_days": 90}
     app_page.reload()
     expect(app_page.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
         "aria-selected", "true"

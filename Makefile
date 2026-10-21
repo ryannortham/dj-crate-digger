@@ -1,11 +1,12 @@
 .PHONY: init test lint format build serve web
 
 init:
+	npm --prefix ui ci
 	uv sync
 	uv run playwright install chromium
 	npm --prefix ui run build
 
-test:
+test: web
 	uv run pytest
 	npm --prefix ui test
 

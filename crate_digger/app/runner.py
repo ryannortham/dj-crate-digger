@@ -10,6 +10,7 @@ from collections.abc import Callable
 from string import Formatter
 from typing import Any
 
+from crate_digger.app.connections import BusyError
 from crate_digger.app.progress import LINES, Progress, describe
 from crate_digger.app.services import Services
 from crate_digger.db.outcomes import CURRENT_RUN
@@ -26,10 +27,6 @@ def _failure_reasons(value):
     elif isinstance(value, list):
         for item in value:
             yield from _failure_reasons(item)
-
-
-class BusyError(RuntimeError):
-    pass
 
 
 class Runner:
@@ -51,11 +48,12 @@ class Runner:
         "links-backfill",
         "playlist-sync",
         "integrations-login",
+        "integrations-check",
     )
 
     def __init__(self, services: Services, secrets: tuple[str, ...] = ()):
         self.services = services
-        self._lock = threading.Lock()
+        self._lock = services.operation_lock
         self.current: int | None = None
         self._event_lock = threading.Lock()
         self._login: dict[int, dict] = {}

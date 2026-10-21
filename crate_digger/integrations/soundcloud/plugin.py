@@ -21,6 +21,15 @@ class SoundCloudConfig(ProviderConfig):
 class SoundCloud(Provider, ReferenceResolver):
     name = "soundcloud"
     label = "SoundCloud"
+    setup_description = "Find listening links from references in fetched tracklists."
+    check_description = "Checks that SoundCloud is reachable. No account is needed."
+    setup_fields = {
+        "fallback_only": (
+            "Use as a fallback",
+            "Only look up tracks without another listening link.",
+        ),
+        "queue_tracks": ("Tracks to match", "Number of current recommendations to look up."),
+    }
     capabilities = ("links", "references")
     config_model = SoundCloudConfig
     config: SoundCloudConfig
@@ -33,6 +42,11 @@ class SoundCloud(Provider, ReferenceResolver):
         return [
             "SoundCloud uses media references from stored tracklists; run `links backfill --provider soundcloud` for queue tracks missing references."
         ]
+
+    def check(self) -> str:
+        with httpx.Client(timeout=15.0, transport=self.transport, follow_redirects=True) as client:
+            client.get("https://soundcloud.com/").raise_for_status()
+        return "SoundCloud is reachable. Individual track links are checked when matching."
 
     def resolve(self, track: TrackRef, references: list[dict]) -> Candidate | None:
         errors = []

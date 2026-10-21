@@ -150,30 +150,29 @@ def choose_searches(
         (a for a in candidates if a["collection"] > 0 or a["preference"] in ("more", "favourite")),
         key=lambda a: (-a["score"], -a["collection"], a["name"]),
     )
-    # Explore both direct collection relationships and incidental original credits
-    # on owned versions. Neither pool depends on fetched sets or predicted finds.
-    collection_people = [a for a in candidates if a.get("collection_credit")]
-    explore_pools = [
-        sorted(
-            (a for a in collection_people if (a["collection"] > 0) == direct),
-            key=lambda a: (-a["score"], -a["collection"], a["name"], a["person_id"]),
-        )
-        for direct in (True, False)
-    ]
+    # Start outside the ordinary plan, with the weakest collection familiarity.
+    # DJ feedback still acts once: positive feedback encourages a search and
+    # negative feedback discourages it. Indirect remix credits remain eligible.
+    regular_ids = {a["person_id"] for a in ranked[:limit]}
+    explore_pool = sorted(
+        (a for a in candidates if a.get("collection_credit")),
+        key=lambda a: (
+            a["person_id"] in regular_ids,
+            a["collection"] - a["adjustment"],
+            a["collection"],
+            a["name"],
+            a["person_id"],
+        ),
+    )
     share = settings.search_target_exploration_share
     chosen: list[dict] = []
     used: set[int] = set()
-    explored = 0
     for index in range(min(limit, len(candidates))):
         search_target = None
         if math.floor((index + 1) * share) > math.floor(index * share):
-            for offset in range(len(explore_pools)):
-                pool = explore_pools[(explored + offset) % len(explore_pools)]
-                search_target = next((a for a in pool if a["person_id"] not in used), None)
-                if search_target:
-                    explored += 1
-                    chosen.append(search_target | {"pool": "explore"})
-                    break
+            search_target = next((a for a in explore_pool if a["person_id"] not in used), None)
+            if search_target:
+                chosen.append(search_target | {"pool": "explore"})
         if search_target is None:
             search_target = next((a for a in ranked if a["person_id"] not in used), None)
             if search_target is not None:
@@ -184,7 +183,7 @@ def choose_searches(
         used.add(search_target["person_id"])
     for search_target in chosen:
         search_target["reason"] = (
-            "Explore a person credited in your collection; their sets are not yet a proven match."
+            "Explore a less familiar person credited in your collection."
             if search_target["pool"] == "explore" and search_target.get("collection_credit")
             else "Explore a person with little evidence."
             if search_target["pool"] == "explore"

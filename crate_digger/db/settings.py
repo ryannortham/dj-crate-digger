@@ -52,9 +52,9 @@ class TasteSettings(BaseModel):
         default_factory=lambda: {"less": -0.5, "more": 0.15, "favourite": 0.25}
     )
     intent_weight: float = Field(default=2.0, ge=0.0, le=10.0)
-    # Boost for recently played tracks: weight × 0.5^(days since the latest set / half-life).
+    # Strength is independent of decay speed; a zero half-life switches the boost off.
     freshness_weight: float = Field(default=1.0, ge=0.0, le=10.0)
-    freshness_half_life_days: int = Field(default=90, ge=1, le=3650)
+    freshness_half_life_days: int = Field(default=180, ge=0, le=3650)
     # Reported yield is shrunk towards the average; fallback rewards observed finds only.
     search_target_good_fit: float = Field(default=0.75, ge=0.0, le=1.0)
     search_target_prior_sets: float = Field(default=3.0, ge=0.0, le=50.0)

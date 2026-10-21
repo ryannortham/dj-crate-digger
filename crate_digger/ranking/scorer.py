@@ -266,7 +266,9 @@ class Ranker:
         values["days_since_seen"] = age
         if age is not None:
             half_life = self.settings.freshness_half_life_days
-            contributions["freshness"] = self.settings.freshness_weight * 0.5 ** (age / half_life)
+            contributions["freshness"] = (
+                self.settings.freshness_weight * 0.5 ** (age / half_life) if half_life else 0.0
+            )
         excluded = None
         owned_id = self.corpus.collection_matches.get(track_id)
         if self.corpus.tracks[track_id]["owned"] or owned_id is not None:
