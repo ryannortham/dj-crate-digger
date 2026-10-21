@@ -6,6 +6,160 @@ from test_web_browser import browser_page, open_app  # noqa: F401
 
 
 @pytest.mark.parametrize("reduced", [False, True])
+def test_panel_chevrons_stay_visible_when_collapsed_and_reveal_when_expanded(
+    browser_page,  # noqa: F811
+    reduced,
+):
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    open_app(page)
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-fast', '400ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    for panel, toggle_id, direction in [
+        (".sidebar", "toggle-nav", 1),
+        ("#inspector", "toggle-detail", -1),
+    ]:
+        toggle = page.locator(f"#{toggle_id}")
+        icon = toggle.locator("svg")
+        other = page.locator("#toggle-detail" if direction == 1 else "#toggle-nav")
+        for collapsed in [False, True]:
+            page.locator("main").hover()
+            expect(toggle).to_have_css("opacity", "1" if collapsed else "0")
+            if collapsed:
+                expect(icon).to_have_css("transform", "matrix(1, 0, 0, 1, 0, 0)")
+            else:
+                offset = icon.evaluate(
+                    "node => new DOMMatrix(getComputedStyle(node).transform).m41"
+                )
+                assert offset * direction > 0
+            page.locator(panel).hover()
+            if not reduced and not collapsed:
+                page.wait_for_function(
+                    "id => { const o = +getComputedStyle(document.getElementById(id)).opacity; "
+                    "return o > 0 && o < 1; }",
+                    arg=toggle_id,
+                )
+                # Reverse an unfinished reveal, then hover again to finish it.
+                page.locator("main").hover()
+                expect(toggle).to_have_css("opacity", "0")
+                page.locator(panel).hover()
+            expect(toggle).to_have_css("opacity", "1")
+            expect(icon).to_have_css("transform", "matrix(1, 0, 0, 1, 0, 0)")
+            expect(other).to_have_css("opacity", "0")
+            duration = icon.evaluate("node => getComputedStyle(node).transitionDuration")
+            assert duration == ("0s" if reduced else "0.4s")
+            page.locator("main").hover()
+            expect(toggle).to_have_css("opacity", "1" if collapsed else "0")
+            toggle.focus()
+            expect(toggle).to_have_css("opacity", "1")
+            toggle.press("Enter")
+            expect(toggle).to_have_attribute("aria-expanded", str(collapsed).lower())
+            toggle.blur()
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_sidebar_contents_do_not_snap_during_toggle(browser_page, reduced):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    open_app(page)
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-panel', '400ms');
+        document.documentElement.style.setProperty('--motion-fast', '200ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    # Include both endpoints: a snap at the collapse threshold or cleanup must fail too.
+    for reverse, expanded in [(False, False), (False, True), (True, True)]:
+        frames = page.locator("#toggle-nav").evaluate(
+            """async (toggle, reverse) => {
+                const panel = document.getElementById('nav');
+                const buttons = [...panel.querySelectorAll('.nav-button')];
+                const sample = () => ({
+                    width: panel.getBoundingClientRect().width,
+                    headingInset: panel.getBoundingClientRect().right - toggle.getBoundingClientRect().right,
+                    items: buttons.map(button => {
+                        const label = button.querySelector('span');
+                        const icon = button.querySelector('svg').getBoundingClientRect();
+                        return {
+                            connected: button.isConnected,
+                            x: icon.x - panel.getBoundingClientRect().x,
+                            y: icon.y,
+                            labelWidth: label.getBoundingClientRect().width,
+                            labelHeight: label.getBoundingClientRect().height,
+                            opacity: Number(getComputedStyle(label).opacity),
+                        };
+                    }),
+                });
+                const frames = [sample()];
+                const start = performance.now();
+                toggle.click();
+                let reversed = false;
+                await new Promise(resolve => requestAnimationFrame(function sampleFrame(now) {
+                    if (reverse && !reversed && now - start >= 100) {
+                        toggle.click();
+                        reversed = true;
+                    }
+                    frames.push(sample());
+                    if (now - start < 800) requestAnimationFrame(sampleFrame);
+                    else resolve();
+                }));
+                return frames;
+            }""",
+            reverse,
+        )
+        for frame in frames:
+            assert abs(frame["headingInset"] - frames[0]["headingInset"]) < 1
+            for item, initial in zip(frame["items"], frames[0]["items"], strict=True):
+                assert item["connected"]
+                for dimension in ["x", "y", "labelWidth", "labelHeight"]:
+                    assert abs(item[dimension] - initial[dimension]) < 1, (dimension, frames)
+        assert all(item["opacity"] == int(expanded) for item in frames[-1]["items"])
+        if not reduced:
+            assert len({round(frame["width"]) for frame in frames}) > 2
+            assert any(0 < item["opacity"] < 1 for frame in frames for item in frame["items"])
+        expect(page.locator("#toggle-nav")).to_have_attribute(
+            "aria-expanded", str(expanded).lower()
+        )
+        assert page.locator(".shell").get_attribute("data-panel-motion") is None
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_inspector_drag_collapse_hides_contents_before_release(browser_page, reduced):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    open_app(page)
+    body = page.locator(".inspector-body")
+    handle = page.locator("#resize-detail")
+    start = handle.bounding_box()
+    x, y = start["x"] + start["width"] / 2, start["y"] + start["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(1420, y, steps=15)
+    assert page.locator("#inspector-panel").bounding_box()["width"] == 48
+    # onLayoutChanged only fires on release; the collapsed bar must already be empty.
+    expect(body).to_have_attribute("aria-hidden", "true")
+    expect(body).to_have_attribute("inert", "")
+    expect(body).to_be_hidden()
+    expect(page.locator("#toggle-detail")).to_have_attribute("aria-expanded", "false")
+    page.mouse.up()
+    expect(body).to_be_hidden()
+    # Re-expand using the same divider, still without releasing the pointer.
+    end = handle.bounding_box()
+    page.mouse.move(end["x"] + end["width"] / 2, y)
+    page.mouse.down()
+    page.mouse.move(x, y, steps=15)
+    expect(body).to_have_attribute("aria-hidden", "false")
+    expect(body).to_be_visible()
+    expect(page.locator("#toggle-detail")).to_have_attribute("aria-expanded", "true")
+    page.mouse.up()
+    assert page.locator(".workspace-panels").get_attribute("data-panel-motion") is None
+
+
+@pytest.mark.parametrize("reduced", [False, True])
 def test_panels_toggle_reverse_and_drag_without_lag(browser_page, reduced):  # noqa: F811
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})

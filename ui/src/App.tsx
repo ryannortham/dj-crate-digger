@@ -203,16 +203,16 @@ function NavigationButton({
       onFocus={() => preloadView(view)}
     >
       <Icon className="size-4" />
-      <span className={collapsed ? "sr-only" : "nav-label"}>{label}</span>
+      <span className="nav-label" aria-hidden="true">
+        {label}
+      </span>
     </Button>
   );
-  return collapsed ? (
+  return (
     <Tooltip>
       <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent side="right">{label}</TooltipContent>
+      {collapsed && <TooltipContent side="right">{label}</TooltipContent>}
     </Tooltip>
-  ) : (
-    button
   );
 }
 function Shortcuts() {
@@ -457,9 +457,24 @@ function Workspace({
       void load();
     }
   }, [load, runs.run]);
+  const brand = (
+    <a
+      href="?view=dig"
+      className="brand"
+      aria-label="Crate Digger"
+      onClick={(event) => {
+        event.preventDefault();
+        openDig();
+      }}
+    >
+      <AudioLines className="brand-logo size-5 text-primary" />
+      <span className="nav-label">Crate Digger</span>
+    </a>
+  );
   const sidebar = (
     <aside className={`sidebar ${navCollapsed && !mobile ? "collapsed" : ""}`}>
       <div className="sidebar-heading">
+        {!mobile && brand}
         {!mobile && (
           <Button
             id="toggle-nav"
@@ -495,14 +510,17 @@ function Workspace({
       </nav>
       <div className="sidebar-bottom">
         {!mobile && (
-          <NavigationButton
-            view="discovery"
-            label="Settings"
-            icon={Settings2}
-            active={settings}
-            collapsed={navCollapsed}
-            onClick={() => navigate("discovery")}
-          />
+          <>
+            <NavigationButton
+              view="discovery"
+              label="Settings"
+              icon={Settings2}
+              active={settings}
+              collapsed={navCollapsed}
+              onClick={() => navigate("discovery")}
+            />
+            <ThemeButton id="theme" />
+          </>
         )}
       </div>
     </aside>
@@ -678,18 +696,8 @@ function Workspace({
       onEnded={advancePlayback}
     >
       <div className="app-shell">
-        <div className="topbar">
-          <a
-            href="?view=dig"
-            className="brand"
-            onClick={(event) => {
-              event.preventDefault();
-              openDig();
-            }}
-          >
-            <AudioLines className="size-5 text-primary" />
-            <span>Crate Digger</span>
-          </a>
+        {mobile && <div className="topbar">
+          {brand}
           <div className="flex items-center gap-2">
             {mobile && (
               <Button
@@ -704,7 +712,7 @@ function Workspace({
             )}
             <ThemeButton id="theme" />
           </div>
-        </div>
+        </div>}
         {mobile ? (
           <div className="mobile-body">
             {content}
@@ -766,6 +774,11 @@ function Workspace({
                         ? initialInspectorLayout
                         : undefined)
                     }
+                    onLayoutChange={() => {
+                      // Dragging must hide contents before the pointer is released.
+                      const panel = detailRef.current;
+                      if (panel) setDetailCollapsed(panel.isCollapsed());
+                    }}
                     onLayoutChanged={(value, meta) => {
                       const present = "inspector-panel" in value;
                       const restoring = present && !inspectorPresent.current;
