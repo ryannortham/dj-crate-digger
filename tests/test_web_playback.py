@@ -62,7 +62,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
     sidebar = page.locator(".sidebar").bounding_box()
     assert workspace["width"] == page.viewport_size["width"] - sidebar["width"]
     assert page.locator(".player").bounding_box()["width"] == workspace["width"]
-    for tab in ["Discovery", "Connections", "Activity", "Shortcuts", "Taste"]:
+    for tab in ["Discovery", "Connections", "Activity", "Shortcuts"]:
         page.get_by_role("tab", name=tab, exact=True).click()
         expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
         expect(page.locator("#playing strong")).to_have_text("Discovery 1")

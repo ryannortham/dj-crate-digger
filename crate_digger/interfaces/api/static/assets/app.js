@@ -135,8 +135,9 @@ try {
   /* Browser access also works without local storage. */
 }
 function resumeRoute() {
-  const requested = new URLSearchParams(location.search).get("view");
-  const view = ["queue", "reviewed", "people", "tuning", "discovery", "connections", "activity", "shortcuts"].includes(requested) ? requested : "dig";
+  const requestedView = new URLSearchParams(location.search).get("view");
+  const requested = requestedView === "tuning" ? "discovery" : requestedView;
+  const view = ["queue", "reviewed", "people", "discovery", "connections", "activity", "shortcuts"].includes(requested) ? requested : "dig";
   changeView(view, false);
   const personId = Number(new URLSearchParams(location.search).get("person"));
   if (view === "people" && personId > 0)
@@ -171,7 +172,7 @@ function icon(name) {
     moon: "M20.9 13a9 9 0 0 1-9.9-9.9A9 9 0 1 0 20.9 13Z",
     help: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3 M12 17h.01",
     people: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 4a4 4 0 0 1 0 7 M22 21v-2a4 4 0 0 0-3-4",
-    tuning: "M3 6h18M3 12h18M3 18h18 M7 3v6M16 9v6M10 15v6",
+    discovery: "M3 6h18M3 12h18M3 18h18 M7 3v6M16 9v6M10 15v6",
     activity: "m2 12 5 0 3-8 4 16 3-8h5",
   };
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -831,11 +832,7 @@ const people = createPeople({
     }
   },
 });
-const tuning = createTuning({ api, el, button, onPeople: () => changeView("people") });
-const discovery = {
-  mount(target) { return tuning.mount(target, { section: "discovery" }); },
-  unmount() {},
-};
+const discovery = createTuning({ api, el, button });
 const connections = {
   mount(target) {
     const providers = el("div");
@@ -868,9 +865,9 @@ const shortcuts = {
   mount(target) { target.replaceChildren($("#shortcut-content").content.cloneNode(true)); },
   unmount() {},
 };
-const views = { people, tuning, discovery, connections, dig, activity: activityView, shortcuts };
-const settingsViews = ["tuning", "discovery", "connections", "activity", "shortcuts"];
-$("#mobile-settings").onclick = () => changeView("tuning");
+const views = { people, discovery, connections, dig, activity: activityView, shortcuts };
+const settingsViews = ["discovery", "connections", "activity", "shortcuts"];
+$("#mobile-settings").onclick = () => changeView("discovery");
 function changeView(view, push = true) {
   if (push && state.view === view) return;
   outcomeObserver.start(null);
@@ -887,7 +884,6 @@ function changeView(view, push = true) {
     queue: ["Recommendations", "Ranked by relevance and freshness"],
     reviewed: ["Reviewed", "Your recent listening"],
     people: ["People", "Selectors and producers"],
-    tuning: ["Settings", ""],
     discovery: ["Settings", ""],
     connections: ["Settings", ""],
     activity: ["Settings", ""],
@@ -923,7 +919,7 @@ function changeView(view, push = true) {
   $("#notice").hidden = true;
   $(".shell").classList.toggle("wide", !listening);
   document.querySelectorAll("[data-view]").forEach((b) => {
-    const parentView = view === "reviewed" ? "queue" : settingsViews.includes(view) ? "tuning" : view;
+    const parentView = view === "reviewed" ? "queue" : settingsViews.includes(view) ? "discovery" : view;
     const selected = b.dataset.view === (b.closest(".sidebar") ? parentView : view);
     b.classList.toggle("active", selected);
     b.setAttribute("aria-current", selected ? "page" : "false");

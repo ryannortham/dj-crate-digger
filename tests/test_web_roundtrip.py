@@ -109,7 +109,10 @@ def test_people_preferences_round_trip_and_reorder_search_plan(library_page):
 
 def test_tuning_fields_round_trip_without_overwriting_custom(library_page):
     page, services = library_page
-    page.get_by_role("button", name="Settings", exact=True).click()
+    page.goto("http://crate.test/?view=tuning")
+    expect(page).to_have_url("http://crate.test/?view=discovery")
+    expect(page.get_by_role("tab", name="Taste", exact=True)).to_have_count(0)
+    expect(page.get_by_role("heading", name="Taste", exact=True)).to_be_visible()
     expect(page.get_by_role("combobox", name="Wildcards", exact=True)).to_have_count(0)
     expect(page.get_by_role("combobox", name="Tracks per queue", exact=True)).to_have_count(0)
     assert services.settings_list()["exploration_share"] == 0.133
@@ -142,6 +145,18 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     before = services.settings_list()
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Discovery", exact=True).click()
+    expect(page.locator("#settings-tabs [role=tab]")).to_have_text(
+        ["Discovery", "Connections", "Activity", "Shortcuts"]
+    )
+    expect(page.get_by_role("tab", name="Taste", exact=True)).to_have_count(0)
+    expect(
+        page.locator("#workspace > section").last.get_by_role("heading", name="Taste", exact=True)
+    ).to_be_visible()
+    expect(
+        page.get_by_role("link", name="Manage DJ, producer and remixer preferences →")
+    ).to_have_count(0)
+    expect(page.get_by_label("More of", exact=True)).to_have_value(before["more_of"])
+    expect(page.get_by_label("Less of", exact=True)).to_have_value(before["less_of"])
     exploration = page.get_by_role("radiogroup", name="Explore", exact=True)
     expect(page.get_by_role("radiogroup")).to_have_count(3)
     for group in page.get_by_role("radiogroup").all():
@@ -194,7 +209,7 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     )
     expect(page.get_by_label("Fade over", exact=True)).to_have_count(0)
     assert services.settings_list() == expected
-    text = page.locator("#workspace").inner_text().lower()
+    text = page.locator(".discovery-settings").inner_text().lower()
     assert all(word not in text for word in ("sav", "current:", "next dig", "recommendations"))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     for choice in page.locator(".setting-choice").all():

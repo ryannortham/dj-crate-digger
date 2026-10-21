@@ -1894,7 +1894,6 @@ summary.dig-history-heading::before { content: "›"; }
 .setting-row select { width: 100%; }
 .setting-row .setting-controls { align-content: center; }
 .setting-row .save-status { width: 100%; }
-.settings-people-link { display: inline-block; margin-bottom: 24px; color: var(--accent); }
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #e5b76b; margin-left: auto; flex: 0 0 auto; }
 .status-dot[data-status="running"] { background: var(--accent); }
 .connection-status { color: var(--muted); font-size: 13px; }
@@ -1915,6 +1914,7 @@ summary.dig-history-heading::before { content: "›"; }
 .setting-row .setting-controls input { max-width: 100%; width: 100%; }
 #workspace[data-view="discovery"] { max-width: 680px; }
 .discovery-settings { padding-top: 4px; }
+.discovery-settings + .settings-section { margin-top: 24px; }
 .discovery-group { padding: 24px 0; border-bottom: 1px solid var(--border); }
 .discovery-settings .setting-row { display: block; padding: 0; border: 0; }
 .setting-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-height: 24px; }

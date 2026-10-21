@@ -139,8 +139,8 @@ def test_settings_selection_matches_library_navigation(browser_page, theme):  # 
     }"""
     expected = page.locator('.sidebar [data-view="queue"]').evaluate(selected_style)
     page.get_by_role("button", name="Settings", exact=True).click()
-    settings = page.locator('.sidebar [data-view="tuning"]')
-    for tab in ["Taste", "Discovery", "Connections", "Activity", "Shortcuts"]:
+    settings = page.locator('.sidebar [data-view="discovery"]')
+    for tab in ["Discovery", "Connections", "Activity", "Shortcuts"]:
         page.get_by_role("tab", name=tab, exact=True).click()
         expect(settings).to_have_attribute("aria-current", "page")
         expect(page.locator(".sidebar [aria-current=page]")).to_have_count(1)
@@ -339,7 +339,7 @@ def test_collapsed_settings_retains_icon_after_run(browser_page):  # noqa: F811
     page.locator("#toggle-nav").click()
     page.get_by_role("button", name="New dig", exact=True).click()
     page.get_by_role("button", name="Start dig", exact=True).click()
-    settings = page.locator('.sidebar [data-view="tuning"]')
+    settings = page.locator('.sidebar [data-view="discovery"]')
     expect(settings).to_have_attribute("aria-description", "Task complete")
     expect(settings.locator(".icon")).to_be_visible()
     expect(settings.locator(".nav-label")).to_be_hidden()

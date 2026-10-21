@@ -51,8 +51,8 @@ export async function saveSetting(api, key, value) {
   }
 }
 
-export function createTuning({ api, el, button, onPeople }) {
-  let root = null, generation = 0, settings, status, section = "taste";
+export function createTuning({ api, el, button }) {
+  let root = null, generation = 0, settings, status;
   const pending = new Set();
   const flushers = new Set();
   const drafts = new Map();
@@ -178,43 +178,35 @@ export function createTuning({ api, el, button, onPeople }) {
   }
   function render() {
     root.replaceChildren();
-    if (section === "discovery") {
-      const discovery = el("section", null, "discovery-settings");
-      discovery.setAttribute("aria-label", "Discovery preferences");
-      for (const spec of settingFields) {
-        const group = el("div", null, "discovery-group");
-        group.append(settingForm(spec));
-        discovery.append(group);
-      }
-      root.append(discovery);
-      return;
+    const discovery = el("section", null, "discovery-settings");
+    discovery.setAttribute("aria-label", "Discovery preferences");
+    for (const spec of settingFields) {
+      const group = el("div", null, "discovery-group");
+      group.append(settingForm(spec));
+      discovery.append(group);
     }
+    root.append(discovery);
     const preferences = el("section", null, "settings-section");
-    preferences.append(el("h2", "Your preferences"), el("p", "Optional. Your collection and reviews already guide your recommendations.", "muted"));
+    preferences.append(el("h2", "Taste"), el("p", "Optional. Your collection and reviews already guide your recommendations.", "muted"));
     const fields = el("div", null, "preference-fields");
     fields.append(
       settingForm({ key: "more_of", label: "More of", placeholder: "Deep, percussive house" }),
       settingForm({ key: "less_of", label: "Less of", placeholder: "Big vocal hooks and familiar remakes" }),
     );
     preferences.append(fields);
-    if (!(status.judge?.enabled && status.judge?.ready)) {
+    if (status?.judge && !(status.judge.enabled && status.judge.ready)) {
       preferences.append(el("p", "Connect music assessment in Connections to use these preferences.", "muted"));
     }
     root.append(preferences);
-    const people = el("a", "Manage DJ, producer and remixer preferences →", "settings-people-link");
-    people.href = "/?view=people";
-    if (onPeople) people.onclick = (event) => { event.preventDefault(); onPeople(); };
-    root.append(people);
   }
   return {
-    async mount(target, options = {}) {
+    async mount(target) {
       root = target;
-      section = options.section || "taste";
       const g = ++generation;
       root.replaceChildren(el("p", "Loading settings…", "muted"));
       try {
         while (pending.size) await Promise.all([...pending]);
-        const result = await Promise.all([api("/api/settings"), section === "discovery" ? Promise.resolve({}) : api("/api/status")]);
+        const result = await Promise.all([api("/api/settings"), api("/api/status").catch(() => null)]);
         if (!current(g)) return;
         [settings, status] = result;
         render();

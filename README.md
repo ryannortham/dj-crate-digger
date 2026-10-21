@@ -406,8 +406,8 @@ Image load failures try a smaller rendition of the same verified image once; una
 uses stable coloured initials. Images load directly from `resources.tidal.com`; playback uses
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
 login or failure hints without failing a sync; explicit `links match` reports failures. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
-will be searched next. Dig a selector or add a tracklist from People. **Settings** groups Taste,
-Discovery, Connections, Activity and Shortcuts in one tabbed page. Changes take effect automatically,
+will be searched next. Dig a selector or add a tracklist from People. **Settings** groups Discovery, Connections, Activity and Shortcuts in one tabbed page.
+Discovery includes the Taste fields More of / Less of. Changes take effect automatically,
 one field at a time, and preserve custom values. More of / Less of are optional musical preferences;
 the app’s recommendation instructions are hidden. Legacy notes remain available through the CLI for compatibility; migrate their personal preferences into More of / Less of and clear the old notes explicitly.
 Blank new fields preserve existing assessment inputs. Discovery has five choices each for unfamiliar-DJ searches, track popularity and recent-set priority. Popularity can favour less or more widely played tracks, with a neutral middle choice. The fade period stays out of the web UI. Existing custom values remain intact until a choice is selected, with the nearest option highlighted; changing one field leaves every other setting intact. Explicit person preferences still use

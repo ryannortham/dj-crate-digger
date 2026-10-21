@@ -237,7 +237,7 @@ def test_tuning_preserves_custom_values_and_reconciles_validation_error(app_page
     expect(app_page.get_by_label("More of", exact=True)).to_have_value("Warm basslines")
     expect(field.get_by_role("button", name="Retry")).to_be_visible()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
-    app_page.get_by_role("tab", name="Taste", exact=True).click()
+    app_page.get_by_role("tab", name="Discovery", exact=True).click()
     expect(app_page.get_by_label("More of", exact=True)).to_have_value("Warm basslines")
     expect(field.get_by_role("status")).to_contain_text("Couldn’t apply change")
     app_page.unroute("**/api/settings")
@@ -264,7 +264,7 @@ def test_late_tuning_response_does_not_replace_people_view(app_page):
 
 def test_selector_search_guidance_is_not_offered(app_page):
     mock_app(app_page)
-    app_page.locator('[data-view="tuning"]').first.click()
+    app_page.locator('[data-view="discovery"]').first.click()
     expect(app_page.get_by_label("More of", exact=True)).to_be_visible()
     expect(app_page.get_by_label("Search guidance", exact=True)).to_have_count(0)
 
@@ -272,7 +272,7 @@ def test_selector_search_guidance_is_not_offered(app_page):
 def test_settings_tab_keyboard_routes_and_shortcut_ignore_typing(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Settings", exact=True).click()
-    taste = app_page.get_by_role("tab", name="Taste", exact=True)
+    taste = app_page.get_by_role("tab", name="Discovery", exact=True)
     taste.focus()
     app_page.keyboard.press("End")
     expect(app_page.get_by_role("tab", name="Shortcuts", exact=True)).to_be_focused()
@@ -281,7 +281,7 @@ def test_settings_tab_keyboard_routes_and_shortcut_ignore_typing(app_page):
     expect(app_page.get_by_role("tab", name="Shortcuts", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    app_page.get_by_role("tab", name="Taste", exact=True).click()
+    app_page.get_by_role("tab", name="Discovery", exact=True).click()
     with app_page.expect_response(lambda r: r.request.method == "PATCH"):
         app_page.get_by_label("More of", exact=True).fill("More vocals?")
     expect(taste).to_have_attribute("aria-selected", "true")
@@ -318,7 +318,7 @@ def test_autosave_flushes_edit_made_during_request_even_after_navigation(app_pag
         lambda r: r.method == "PATCH" and r.post_data_json == {"more_of": "Final preference"}
     ):
         held[0].fulfill(json=data["settings"])
-    app_page.get_by_role("tab", name="Taste", exact=True).click()
+    app_page.get_by_role("tab", name="Discovery", exact=True).click()
     expect(field).to_have_value("Final preference")
     assert data["settings"]["more_of"] == "Final preference"
 
@@ -394,7 +394,7 @@ def test_secondary_navigation_and_layout(app_page, width):
     expect(app_page.get_by_label("Name", exact=True)).to_have_value("")
     expect(app_page.get_by_role("button", name="Saved history", exact=True)).to_have_count(0)
     app_page.get_by_role("button", name="Settings", exact=True).click()
-    expect(app_page.get_by_role("tab", name="Taste", exact=True)).to_have_attribute(
+    expect(app_page.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
     expect(app_page.locator("#workspace")).to_be_visible()
@@ -766,7 +766,7 @@ def test_discovery_choices_preserve_values_and_reconcile_failed_changes(app_page
     for group in app_page.get_by_role("radiogroup").all():
         expect(group.locator("input:checked")).to_have_count(1)
     expect(app_page.get_by_label("Fade over", exact=True)).to_have_count(0)
-    app_page.get_by_role("tab", name="Taste", exact=True).click()
+    app_page.get_by_role("tab", name="Connections", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
     expect(app_page.get_by_role("radiogroup", name="Track age")).to_be_visible()
     assert data["settings"] == before
@@ -778,7 +778,7 @@ def test_discovery_choices_preserve_values_and_reconcile_failed_changes(app_page
     )
     expect(recency.get_by_role("radio", name="Slowly", exact=True)).to_be_checked()
     recency.get_by_role("radio", name="Steadily", exact=True).check()
-    app_page.get_by_role("tab", name="Taste", exact=True).click()
+    app_page.get_by_role("tab", name="Connections", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
     expect(recency.get_by_role("radio", name="Steadily", exact=True)).to_be_checked()
     assert data["settings"] == {**before, "freshness_weight": 2}
