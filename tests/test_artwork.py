@@ -680,3 +680,76 @@ def test_photo_search_fallback_obeys_budget_and_propagates_errors(monkeypatch):
     with pytest.raises(RuntimeError, match="Catalogue unavailable"):
         p.person_artwork_from_tracks("Artist", ["123"], LookupBudget(3))
     assert calls == ["search"]
+
+
+def test_standalone_people_save_tidal_portraits_profiles_and_cooldowns(svc, monkeypatch):
+    provider = Tidal(TidalConfig())
+    calls = []
+
+    def search(query, **kwargs):
+        calls.append(query)
+        return (
+            {
+                "artists": [
+                    SimpleNamespace(
+                        id=18308401, name="OOTORO", picture="photo", image=lambda size: PHOTO
+                    )
+                ]
+            }
+            if query == "OOTORO"
+            else {"artists": []}
+        )
+
+    monkeypatch.setattr(provider, "session", lambda: SimpleNamespace(search=search))
+    monkeypatch.setattr(svc, "providers", lambda: [provider])
+    monkeypatch.setattr(svc, "judge", lambda **kw: pytest.fail("Artwork must not judge"))
+    with svc.db.connect() as conn:
+        pid = svc.db.people.get_or_create(conn, "OOTORO")
+        missing = svc.db.people.get_or_create(conn, "Unknown")
+    before = svc.db.path.read_bytes()
+    assert svc.artwork_show(person_ids=[pid, missing])["pending"] == {
+        "tracks": [],
+        "people": sorted([pid, missing]),
+    }
+    assert svc.db.path.read_bytes() == before
+    assert calls == []
+    run = Runner(svc).run("artwork-enrich", {"person_ids": [pid, missing, pid]})
+    assert run["status"] == "done"
+    assert sorted(calls) == ["OOTORO", "Unknown"]
+    snapshot = svc.artwork_show(person_ids=[pid, missing])
+    assert snapshot["items"] == []
+    assert snapshot["pending"] == {"tracks": [], "people": []}
+    person = next(p for p in snapshot["people"] if p["person_id"] == pid)
+    assert person["artwork"][0]["url"] == PHOTO
+    assert person["artwork"][0]["profile_url"] == "https://tidal.com/browse/artist/18308401"
+    with svc.db.read() as conn:
+        saved = conn.execute("SELECT * FROM person_artwork WHERE person_id=?", (pid,)).fetchone()
+        assert saved["external_id"] == "18308401"
+        assert saved["outcome"] == "matched"
+    svc.artwork_enrich(person_ids=[pid, missing])
+    assert len(calls) == 2
+    from fastapi.testclient import TestClient
+
+    from crate_digger.interfaces.api.app import create_app
+
+    with TestClient(create_app(svc, token="fixture")) as client:
+        url = f"/api/artwork?person_ids={pid}"
+        assert client.get(url).status_code == 401
+        response = client.get(url, headers={"Authorization": "Bearer fixture"})
+        assert response.status_code == 200
+        assert response.json()["people"][0]["artwork"][0]["profile_url"].endswith("/18308401")
+    with pytest.raises(ValueError):
+        svc.artwork_show([1] * 100, [pid] * 101)
+    with pytest.raises(KeyError):
+        svc.artwork_enrich(person_ids=[999999])
+    with pytest.raises(KeyError):
+        svc.artwork_show(person_ids=[999999])
+
+
+@pytest.mark.parametrize("ids", [[], [0], [-1], ["1"], [True], list(range(1, 202))])
+def test_artwork_rejects_invalid_person_batches(svc, ids):
+    with pytest.raises(ValueError):
+        svc.artwork_enrich(person_ids=ids)
+    with pytest.raises(ValueError):
+        svc.artwork_show(person_ids=ids)
+    assert Store.calls == []

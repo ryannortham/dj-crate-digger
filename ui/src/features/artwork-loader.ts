@@ -16,6 +16,17 @@ interface ArtworkSnapshot {
 }
 
 export function applyArtwork(snapshot: ArtworkSnapshot) {
+  queryClient.setQueryData<Record<number, Person>>(
+    ["artwork-people"],
+    (data) => ({
+      ...data,
+      ...Object.fromEntries(
+        snapshot.people
+          .filter((p) => p.person_id !== undefined)
+          .map((p) => [p.person_id, p]),
+      ),
+    }),
+  );
   const links = new Map(
     snapshot.items.map((item) => [item.track_id, item.links]),
   );
@@ -58,7 +69,16 @@ export function applyArtwork(snapshot: ArtworkSnapshot) {
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 1200));
 
-export async function enrichArtwork(trackIds: number[]) {
+// Negative request IDs own standalone portraits; positive IDs own track artwork.
+const requestIds = (trackIds: number[], personIds: number[]) => [
+  ...trackIds,
+  ...personIds.map((id) => -id),
+];
+
+export async function enrichArtwork(
+  trackIds: number[],
+  personIds: number[] = [],
+) {
   let run: Run;
   for (;;) {
     try {
@@ -66,7 +86,10 @@ export async function enrichArtwork(trackIds: number[]) {
         "/api/runs",
         json("POST", {
           kind: "artwork-enrich",
-          params: { track_ids: trackIds },
+          params: {
+            track_ids: trackIds,
+            ...(personIds.length ? { person_ids: personIds } : {}),
+          },
         }),
       );
       break;
@@ -76,15 +99,16 @@ export async function enrichArtwork(trackIds: number[]) {
       await pause();
     }
   }
-  const query = new URLSearchParams(
-    trackIds.map((id) => ["track_ids", String(id)]),
-  );
+  const query = new URLSearchParams([
+    ...trackIds.map((id) => ["track_ids", String(id)]),
+    ...personIds.map((id) => ["person_ids", String(id)]),
+  ]);
   for (;;) {
     const snapshot = await api<ArtworkSnapshot>(`/api/artwork?${query}`);
     applyArtwork(snapshot);
     if (snapshot.pending) {
       updateArtworkPending(
-        trackIds,
+        requestIds(trackIds, personIds),
         new Set([
           ...snapshot.pending.tracks.map(coverKey),
           ...snapshot.pending.people.map(portraitKey),
@@ -105,7 +129,10 @@ const active = new Set<number>();
 const checked = new Map<number, number>();
 let working: Promise<void> | undefined;
 
-export function requestArtwork(tracks: Track[]): Promise<void> {
+export function requestArtwork(
+  tracks: Track[],
+  people: Person[] = [],
+): Promise<void> {
   const now = Date.now();
   for (const [id, time] of checked)
     if (now - time >= 60_000) checked.delete(id);
@@ -144,6 +171,18 @@ export function requestArtwork(tracks: Track[]): Promise<void> {
       ]);
     }
   }
+  for (const person of people) {
+    if (
+      person.person_id === undefined ||
+      person.artwork?.some((image) => artworkUrl(image.url))
+    )
+      continue;
+    const id = -person.person_id;
+    if (!pending.has(id) && !active.has(id) && !checked.has(id)) {
+      pending.add(id);
+      beginArtwork(id, [portraitKey(person.person_id)]);
+    }
+  }
   if (!working && pending.size) {
     working = (async () => {
       while (pending.size) {
@@ -155,7 +194,10 @@ export function requestArtwork(tracks: Track[]): Promise<void> {
         try {
           let run: Run;
           do {
-            run = await enrichArtwork(ids);
+            run = await enrichArtwork(
+              ids.filter((id) => id > 0),
+              ids.filter((id) => id < 0).map((id) => -id),
+            );
             // A page can exceed the shared request budget; continue only while making progress.
           } while (
             run.result?.enrichment?.deferred &&

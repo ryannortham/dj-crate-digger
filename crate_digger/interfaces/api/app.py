@@ -196,8 +196,11 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         return services.identity_repair(dry_run=True)
 
     @app.get("/api/artwork")
-    def artwork_show(track_ids: Annotated[list[int], Query()]) -> dict:
-        return services.artwork_show(track_ids)
+    def artwork_show(
+        track_ids: Annotated[list[int] | None, Query()] = None,
+        person_ids: Annotated[list[int] | None, Query()] = None,
+    ) -> dict:
+        return services.artwork_show(track_ids, person_ids)
 
     @app.get("/api/tracks/reviewed")
     def tracks_reviewed(verdict: str | None = None, limit: int = 50, offset: int = 0) -> dict:

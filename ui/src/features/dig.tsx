@@ -39,6 +39,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { useRuns } from "./runs";
+import { requestArtwork } from "./artwork-loader";
 
 export const personKey = (person: Person) =>
   person.name
@@ -473,6 +474,21 @@ function DigSource({
       ? preset.map((name) => ({ name }))
       : (drafts.get(source) ?? plan.plan.slice(0, plan.stop_after ?? 10)),
   );
+  const portraits = useQuery<Record<number, Person>>({
+    queryKey: ["artwork-people"],
+    enabled: false,
+    initialData: {},
+  });
+  const displayed = selected.map((person) => {
+    const saved =
+      person.person_id === undefined
+        ? undefined
+        : portraits.data[person.person_id];
+    return saved ? { ...person, artwork: saved.artwork } : person;
+  });
+  useEffect(() => {
+    void requestArtwork([], selected);
+  }, [selected]);
   const { busy, start } = useRuns();
   useEffect(() => {
     drafts.set(source, selected);
@@ -520,9 +536,9 @@ function DigSource({
           prepare your selection.
         </p>
       )}
-      <SearchPeople selected={selected} add={add} disabled={busy} />
+      <SearchPeople selected={displayed} add={add} disabled={busy} />
       <div className="dig-grid mt-6" aria-label="People in this dig">
-        {selected.map((person) => (
+        {displayed.map((person) => (
           <article className="dig-person group" key={personKey(person)}>
             <Portrait person={person} className="dig-portrait" />
             <Button

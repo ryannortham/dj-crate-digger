@@ -132,10 +132,12 @@ artwork. The shared request budget can defer items, and optional failures preser
 from a catalogue login: the web embed has its own Tidal browser sign-in and supports previews.
 
 For missing images on specific tracks, `artwork_enrich(track_ids=[...])` starts a bounded run
-for those tracks and their credited people/selectors. Supply 1–200 IDs. Existing images stay;
+for those tracks and their credited people/selectors. Use `person_ids=[...]` to enrich
+standalone people, including Next on deck. Supply 1–200 IDs across both lists. Existing images stay;
 saved misses and errors respect provider cooldowns. Poll `runs_show` for completion and
-`artwork_show(track_ids=[...])` for stored images arriving during the run. The recommendations
-page starts this work automatically for each loaded page; ordinary reads stay cache-only.
+`artwork_show(track_ids=[...], person_ids=[...])` for stored images and profile links arriving
+during the run. Recommendations and Next on deck start this work automatically for their
+loaded tracks or selected people; ordinary reads stay cache-only.
 
 ## Factual outcomes
 

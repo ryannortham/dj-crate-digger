@@ -264,16 +264,20 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return runner.submit("model-eval", {"judge": judge})
 
     @server.tool(annotations=READ)
-    def artwork_show(track_ids: list[int]) -> dict[str, Any]:
-        """Read stored covers and portraits for 1–200 track IDs; no network or judging."""
-        return services.artwork_show(track_ids)
+    def artwork_show(
+        track_ids: list[int] | None = None, person_ids: list[int] | None = None
+    ) -> dict[str, Any]:
+        """Read stored covers and portraits for 1–200 track or person IDs; no network or judging."""
+        return services.artwork_show(track_ids, person_ids)
 
     @server.tool(annotations=WRITE)
-    def artwork_enrich(track_ids: list[int]) -> dict[str, Any]:
-        """Start a bounded run filling missing images for 1–200 tracks and their people.
+    def artwork_enrich(
+        track_ids: list[int] | None = None, person_ids: list[int] | None = None
+    ) -> dict[str, Any]:
+        """Start a bounded run filling missing images for 1–200 track or person IDs.
         Respects saved miss/error cooldowns. Poll runs_show and artwork_show for arrivals.
         """
-        return runner.submit("artwork-enrich", {"track_ids": track_ids})
+        return runner.submit("artwork-enrich", {"track_ids": track_ids, "person_ids": person_ids})
 
     @server.tool(annotations=WRITE)
     def links_match(provider: str | None = None, force: bool = False) -> dict[str, Any]:

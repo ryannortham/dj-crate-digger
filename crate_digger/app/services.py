@@ -618,11 +618,17 @@ class Services:
         judge_ = self.judge(progress=progress) if judge else None
         return evaluate(self.ranker(), judge_, progress)
 
-    def artwork_show(self, track_ids: list[int]) -> dict:
-        """Read stored images and links for explicit tracks without ranking or network calls."""
-        self._artwork_ids(track_ids)
+    def artwork_show(
+        self, track_ids: list[int] | None = None, person_ids: list[int] | None = None
+    ) -> dict:
+        """Read stored images and links for explicit tracks or people without network calls."""
+        track_ids, person_ids = track_ids or [], person_ids or []
+        self._artwork_ids(track_ids + person_ids)
         corpus = LibraryReads(self).corpus
-        people = set()
+        people = set(person_ids)
+        for pid in people:
+            if pid not in corpus.people:
+                raise KeyError(f"No person {pid}")
         items = []
         for tid in dict.fromkeys(track_ids):
             if tid not in corpus.tracks:
@@ -630,25 +636,37 @@ class Services:
             items.append({"track_id": tid, "links": corpus.links(tid)})
             people.update(p for p, _ in corpus.credits.get(tid, []))
             people.update(p for sid in corpus.counted(tid) for p in corpus.curators.get(sid, []))
+        providers = {p.name: p for p in self.providers()}
         return {
             "items": items,
-            "people": [corpus.person(pid) for pid in sorted(people)],
+            "people": [digs.person(corpus, providers, pid) for pid in sorted(people)],
             "pending": artwork.pending_images(self, corpus, track_ids, people),
         }
 
     @staticmethod
     def _artwork_ids(track_ids: list[int]) -> None:
         if not 1 <= len(track_ids) <= 200 or any(type(t) is not int or t <= 0 for t in track_ids):
-            raise ValueError("Supply between 1 and 200 positive track IDs")
+            raise ValueError("Supply between 1 and 200 positive track or person IDs")
 
-    def artwork_enrich(self, track_ids: list[int], progress: Progress | None = None) -> dict:
-        """Fill missing images for these tracks and their people, respecting saved cooldowns."""
-        self._artwork_ids(track_ids)
+    def artwork_enrich(
+        self,
+        track_ids: list[int] | None = None,
+        progress: Progress | None = None,
+        person_ids: list[int] | None = None,
+    ) -> dict:
+        """Fill missing images for selected tracks and people, respecting saved cooldowns."""
+        track_ids, person_ids = track_ids or [], person_ids or []
+        self._artwork_ids(track_ids + person_ids)
         with self.db.connect() as conn:
             for tid in track_ids:
                 if not self.db.tracks.get(conn, tid):
                     raise KeyError(f"No track {tid}")
-        report = artwork.enrich(self, list(dict.fromkeys(track_ids)), progress, missing_only=True)
+            for pid in person_ids:
+                if not conn.execute("SELECT 1 FROM people WHERE id=?", (pid,)).fetchone():
+                    raise KeyError(f"No person {pid}")
+        report = artwork.enrich(
+            self, list(dict.fromkeys(track_ids)), progress, person_ids=person_ids, missing_only=True
+        )
         return {"enrichment": report, "status": "partial" if report["failed"] else "done"}
 
     def links_match(

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-// Each queued track owns its cover and portraits; shared portraits can belong to several pages.
+// Each queued request owns its images; shared portraits can belong to several pages.
 const requests = new Map<number, Set<string>>();
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());

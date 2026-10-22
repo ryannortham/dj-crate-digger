@@ -181,3 +181,92 @@ def test_each_placeholder_stops_for_misses_and_failed_downloads(browser_page, wi
         expect(rows.nth(index).locator(".row-cover")).to_have_attribute("data-artwork", "missing")
     state["running"] = False
     expect(page.locator(".artwork-spinner")).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_next_on_deck_saves_arrivals_and_settles_misses(browser_page, width):  # noqa: F811
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(page, queue={"items": []})
+    state = {"ready": False}
+    batches = []
+    photo = "https://resources.tidal.com/images/ootoro/320x320.jpg"
+    profile = "https://tidal.com/browse/artist/18308401"
+
+    def people():
+        return [
+            {
+                "person_id": 95,
+                "name": "OOTORO",
+                "artwork": [
+                    {
+                        "provider": "tidal",
+                        "external_id": "18308401",
+                        "url": photo,
+                        "profile_url": profile,
+                    }
+                ]
+                if state["ready"]
+                else [],
+            },
+            {"person_id": 96, "name": "Missing", "artwork": []},
+        ]
+
+    page.route(
+        "**/api/tracklists/fetch?*",
+        lambda r: r.fulfill(json={"sources": {"test": {"stop_after": 2, "plan": people()}}}),
+    )
+
+    def run(route):
+        params = route.request.post_data_json["params"]
+        batches.append(params)
+        route.fulfill(json={"id": 10, "kind": "artwork-enrich", "status": "running"})
+
+    page.route("**/api/runs", run)
+    page.route(
+        "**/api/runs/10",
+        lambda r: r.fulfill(
+            json={
+                "id": 10,
+                "kind": "artwork-enrich",
+                "status": "done" if state["ready"] else "running",
+            }
+        ),
+    )
+
+    def snapshot(route):
+        assert set(parse_qs(urlsplit(route.request.url).query)["person_ids"]) <= {"95", "96"}
+        route.fulfill(
+            json={
+                "items": [],
+                "people": people(),
+                "pending": {"tracks": [], "people": [] if state["ready"] else [95]},
+            }
+        )
+
+    page.route("**/api/artwork?*", snapshot)
+    page.route(
+        "https://resources.tidal.com/**",
+        lambda r: r.fulfill(
+            content_type="image/svg+xml",
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="purple"/></svg>',
+        ),
+    )
+    page.locator("#sync").click()
+    cards = page.locator(".dig-person")
+    expect(cards).to_have_count(2)
+    expect(cards.nth(0).locator(".artwork-spinner")).to_have_count(1)
+    expect(cards.nth(1).locator(".artwork-spinner")).to_have_count(0)
+    # Edits made during lookup survive arrivals and navigation.
+    page.get_by_role("button", name="Remove Missing from this dig").click()
+    state["ready"] = True
+    expect(cards).to_have_count(1)
+    expect(cards.locator("img")).to_have_attribute("src", photo)
+    expect(cards.get_by_role("link", name="OOTORO")).to_have_attribute("href", profile)
+    expect(cards.locator(".artwork-spinner")).to_have_count(0)
+    assert batches == [{"track_ids": [], "person_ids": [95, 96]}]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.reload()
+    expect(cards).to_have_count(2)
+    expect(cards.first.locator("img")).to_have_attribute("src", photo)
+    expect(cards.first.get_by_role("link", name="OOTORO")).to_have_attribute("href", profile)

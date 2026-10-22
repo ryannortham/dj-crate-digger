@@ -416,6 +416,8 @@ Each image placeholder shows a subtle spinner while its artwork is queued or loa
 independently when the image downloads, the lookup finds no match, or the request fails.
 Existing images are kept. The browser starts `artwork-enrich` through `/api/runs` for the loaded
 track IDs and polls the cache-only `/api/artwork?track_ids=ID` response for arrivals.
+Next on deck uses the same flow with `person_ids` to save missing portraits and Tidal profile
+links for selected people. Cards update as results arrive without changing your selection.
 Tidal catalogue lookups run up to four at a time, with separate HTTP sessions and a shared
 request budget. Results are saved as they arrive; image downloads also run concurrently in the browser.
 

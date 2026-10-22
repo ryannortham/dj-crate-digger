@@ -697,32 +697,40 @@ def settings_set(
 @groups["artwork"].command("show")
 def artwork_show(
     track_id: Annotated[
-        list[int], typer.Option("--track-id", help="Track ID; repeat for several.")
-    ],
+        list[int] | None, typer.Option("--track-id", help="Track ID; repeat for several.")
+    ] = None,
+    person_id: Annotated[
+        list[int] | None, typer.Option("--person-id", help="Person ID; repeat for several.")
+    ] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Show cached covers and portraits for selected tracks.
+    """Show cached covers and portraits for selected tracks or people.
 
     **Reads** stored links and images only. **Writes** nothing.
     **Prints** the stored artwork, or the full result with --json.
     """
-    show(attempt(lambda: services().artwork_show(track_id)), as_json, display.artwork_show)
+    show(
+        attempt(lambda: services().artwork_show(track_id, person_id)), as_json, display.artwork_show
+    )
 
 
 @groups["artwork"].command("enrich")
 def artwork_enrich(
     track_id: Annotated[
-        list[int], typer.Option("--track-id", help="Track ID; repeat for several.")
-    ],
+        list[int] | None, typer.Option("--track-id", help="Track ID; repeat for several.")
+    ] = None,
+    person_id: Annotated[
+        list[int] | None, typer.Option("--person-id", help="Person ID; repeat for several.")
+    ] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Fill missing covers and portraits for selected tracks within the enrichment budget.
+    """Fill missing covers and portraits for selected tracks or people within the enrichment budget.
 
     **Reads** selected tracks, their people and enabled artwork providers; no judging.
     **Writes** links, images, miss/error cooldowns and a run record.
     **Prints** requests used, failures and deferred lookups.
     """
-    start("artwork-enrich", {"track_ids": track_id}, as_json)
+    start("artwork-enrich", {"track_ids": track_id, "person_ids": person_id}, as_json)
 
 
 @groups["links"].command("match")

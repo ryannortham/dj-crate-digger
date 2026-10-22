@@ -230,3 +230,57 @@ it("settles individual misses and failures while other images are still pending"
     portrait: false,
   });
 });
+
+it("shares batching and spinners with standalone people without colliding with track IDs", async () => {
+  const state = renderHook(() => useArtworkPending(portraitKey(501)));
+  const submitted: unknown[] = [];
+  vi.mocked(api).mockImplementation(async (path, options) => {
+    if (path === "/api/runs") {
+      submitted.push(JSON.parse(options!.body as string).params);
+      return { id: 1, status: "done" };
+    }
+    return {
+      items: [],
+      people: [
+        {
+          person_id: 501,
+          name: "OOTORO",
+          artwork: [
+            {
+              provider: "tidal",
+              url: photo,
+              profile_url: "https://tidal.com/browse/artist/18308401",
+            },
+          ],
+        },
+      ],
+      pending: { tracks: [], people: [] },
+    };
+  });
+  let task: Promise<void>;
+  act(() => {
+    task = requestArtwork([], [{ person_id: 501, name: "OOTORO" }]);
+  });
+  expect(state.result.current).toBe(true);
+  await act(async () => {
+    await Promise.all([
+      task,
+      requestArtwork([track(501)], [{ person_id: 501, name: "OOTORO" }]),
+    ]);
+  });
+  expect(submitted).toEqual([
+    { track_ids: [], person_ids: [501] },
+    { track_ids: [501] },
+  ]);
+  expect(state.result.current).toBe(false);
+  expect(queryClient.getQueryData(["artwork-people"])).toMatchObject({
+    501: {
+      name: "OOTORO",
+      artwork: [
+        { url: photo, profile_url: "https://tidal.com/browse/artist/18308401" },
+      ],
+    },
+  });
+  await requestArtwork([], [{ person_id: 501, name: "OOTORO" }]);
+  expect(submitted).toHaveLength(2);
+});
