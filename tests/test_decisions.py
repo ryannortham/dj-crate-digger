@@ -52,6 +52,40 @@ def test_refusals_and_errors_give_null_features(db: Database) -> None:
     assert failing.spend()["errors"] == 2
 
 
+def test_cached_empty_assessments_retry_only_missing_questions(db: Database) -> None:
+    api = FakeApi()
+    cached = judge(db, api)
+    intent = intent_question("sunset set")
+    with db.connect() as conn:
+        for question, value in [(FIT, None), (intent, 0.5)]:
+            db.judgements.put(
+                conn,
+                cached.input_hash(question, "evidence"),
+                track_id=None,
+                model=cached.backend.model,
+                question=question.name,
+                value=value,
+            )
+    offline = judge(db, api, offline=True)
+    assert offline.ask(None, "evidence", [FIT, intent]) == {"fit": None, "intent": 0.5}
+    assert api.requests == []
+    assert cached.ask(None, "evidence", [FIT, intent]) == {"fit": 0.75, "intent": 0.5}
+    assert [q["name"] for q in api.requests[0]["questions"]] == ["fit"]
+    assert cached.ask(None, "evidence", [FIT, intent]) == {"fit": 0.75, "intent": 0.5}
+    assert len(api.requests) == 1
+
+
+def test_a_new_empty_answer_can_retry_without_becoming_a_score(db: Database) -> None:
+    api = FakeApi(refuse=True)
+    cached = judge(db, api)
+    assert cached.ask(None, "evidence", [FIT]) == {"fit": None}
+    assert judge(db, api, offline=True).ask(None, "evidence", [FIT]) == {"fit": None}
+    assert len(api.requests) == 1
+    api.refuse = False
+    assert cached.ask(None, "evidence", [FIT]) == {"fit": 0.75}
+    assert len(api.requests) == 2
+
+
 def test_taste_card_leaves_out_the_judged_track(db: Database) -> None:
     seed(db)
     review(db, "Liked - Tune", "up")

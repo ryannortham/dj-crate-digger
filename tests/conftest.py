@@ -15,6 +15,36 @@ from crate_digger.models.tracklist import Tracklist, TracklistEntry, TrackRef
 from crate_digger.text.set_titles import event_from_title, first_date
 
 
+@pytest.fixture(scope="session")
+def chromium():
+    """Share the browser process; each test still gets fresh contexts and storage."""
+    from playwright.sync_api import Error, sync_playwright
+
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch()
+        except Error as error:
+            pytest.skip(f"Chromium is unavailable: {error}")
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def web_browser(chromium):
+    yield chromium
+    # Includes mobile contexts and popups created by review-control helpers.
+    for context in chromium.contexts:
+        context.close()
+
+
+@pytest.fixture
+def browser_page(web_browser):
+    page = web_browser.new_page()
+    page.set_default_timeout(5000)
+    page.emulate_media(reduced_motion="reduce")
+    return page
+
+
 @pytest.fixture
 def rekordbox_database(tmp_path, monkeypatch):
     """A copied database with native content rows; no real rekordbox files are opened."""

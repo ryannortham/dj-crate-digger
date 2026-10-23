@@ -25,6 +25,9 @@ export function queueNotice(assessment?: Assessment) {
 }
 const names: Record<string, string> = {
   sync: "Dig",
+  "digs-start": "Dig",
+  "assessments-retry": "Assessment retry",
+  "digs-prepare": "Prepare sets",
   "collection-sync": "Update collection",
   "tracklists-fetch": "Find tracklists",
   "tracklists-add": "Add tracklist",
@@ -41,6 +44,8 @@ export function readableMessage(value?: string | null, progress = false) {
     /^[A-Za-z]+(?:Error|Unavailable):\s*/,
     "",
   );
+  if (/Unknown run kind/.test(message))
+    return "This action is not available on the server yet. Refresh the app and try again.";
   if (
     progress &&
     /judg(?:e|ing)|model|train|\bfit\b|scor(?:e|ing)|exploration|weight|probability/i.test(
@@ -62,10 +67,12 @@ export function runOutcome(run: Run) {
   const name = run.params?.prepare_only ? "Suggestions" : runLabel(run.kind);
   if (run.status === "running") return `${name} is running…`;
   if (run.status === "done")
-    return `${name} complete.${run.result?.ranking_skipped ? ` ${run.result.ranking_skipped}` : ""}`;
+    return `${name} complete.${run.result?.queue?.assessment?.withheld ? ` ${run.result.queue.assessment.withheld} ${run.result.queue.assessment.withheld === 1 ? "track awaits" : "tracks await"} assessment and can be retried separately.` : ""}${run.result?.ranking_skipped ? ` ${run.result.ranking_skipped}` : ""}`;
+  if (run.kind === "assessments-retry")
+    return `${name} incomplete. ${readableMessage(run.result?.error || run.error)}`;
   if (run.status === "blocked")
     return `${name} needs attention. Check Connections for setup instructions.`;
-  return `${name} failed. ${readableMessage(run.error)} Check Connections in Settings and try again.`;
+  return `${name} failed. ${readableMessage(run.result?.error || run.error)} Check Connections in Settings and try again.`;
 }
 export function runSummary(run: Run, details = true) {
   if (run.kind === "integrations-check") return run.result?.message || "";

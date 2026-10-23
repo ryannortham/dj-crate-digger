@@ -13,10 +13,12 @@ from crate_digger.integrations.tidal.plugin import Tidal, TidalConfig, artwork_u
 from crate_digger.providers import artwork, links
 from crate_digger.providers.provider import (
     ArtworkProvider,
+    BiographyProvider,
     Candidate,
     LookupBudget,
     LookupDeferred,
     PersonArtwork,
+    PersonBiography,
     Provider,
     ProviderConfig,
 )
@@ -684,6 +686,7 @@ def test_photo_search_fallback_obeys_budget_and_propagates_errors(monkeypatch):
 
 def test_standalone_people_save_tidal_portraits_profiles_and_cooldowns(svc, monkeypatch):
     provider = Tidal(TidalConfig())
+    monkeypatch.setattr(provider, "person_biography", lambda *_: None)
     calls = []
 
     def search(query, **kwargs):
@@ -753,3 +756,82 @@ def test_artwork_rejects_invalid_person_batches(svc, ids):
     with pytest.raises(ValueError):
         svc.artwork_show(person_ids=ids)
     assert Store.calls == []
+
+
+class BiographyStore(Store, BiographyProvider):
+    def person_biography(self, external_id, budget):
+        budget.take()
+        return PersonBiography("A saved biography.", "Catalogue editor")
+
+
+def test_biographies_budget_cache_failure_and_identity(svc, monkeypatch):
+    from crate_digger.providers import biographies
+
+    provider = BiographyStore(ProviderConfig())
+    monkeypatch.setattr(svc, "providers", lambda: [provider])
+    with svc.db.connect() as conn:
+        pid = svc.db.people.get_or_create(conn, "DJ")
+    artwork.people(svc.db, provider, [pid], LookupBudget(1))
+    assert svc.people_show(pid, "dj")["biography_pending"]
+    report = biographies.enrich(svc.db, provider, [pid], LookupBudget(0))
+    assert report["deferred"] == 1
+    assert svc.people_show(pid, "dj")["biography_pending"]
+    svc.artwork_enrich(person_ids=[pid])
+    person = svc.people_show(pid, "dj")
+    assert not person["biography_pending"]
+    assert person["artwork"][0]["biography"] == "A saved biography."
+    assert person["artwork"][0]["biography_source"] == "Catalogue editor"
+
+    def fail(*args):
+        raise RuntimeError("Catalogue unavailable")
+
+    monkeypatch.setattr(provider, "person_biography", fail)
+    assert biographies.enrich(svc.db, provider, [pid], LookupBudget(1))["failed"] == 0
+    assert biographies.enrich(svc.db, provider, [pid], LookupBudget(1), force=True)["failed"] == 1
+    assert svc.people_show(pid, "dj")["artwork"][0]["biography"] == "A saved biography."
+    assert not svc.people_show(pid, "dj")["biography_pending"]
+    with svc.db.connect() as conn:
+        conn.execute(
+            "UPDATE person_artwork SET external_id='replacement' WHERE person_id=?", (pid,)
+        )
+    assert "biography" not in svc.people_show(pid, "dj")["artwork"][0]
+    assert svc.people_show(pid, "dj")["biography_pending"]
+    monkeypatch.setattr(provider, "person_biography", lambda *_: None)
+    assert biographies.enrich(svc.db, provider, [pid], LookupBudget(1))["missed"] == 1
+    assert not svc.people_show(pid, "dj")["biography_pending"]
+
+
+def test_tidal_biography_strips_markup_preserves_credit_and_counts_requests(monkeypatch):
+    from tidalapi.exceptions import ObjectNotFound
+
+    provider = Tidal(TidalConfig())
+    calls = []
+
+    def request(method, path):
+        calls.append((method, path))
+        return SimpleNamespace(
+            json=lambda: {
+                "text": '[wimpLink artistId="7"]Artist[/wimpLink] &amp; friends.<br/><b>More</b><script>bad()</script>',
+                "source": "TiVo",
+            }
+        )
+
+    monkeypatch.setattr(
+        provider, "session", lambda: SimpleNamespace(request=SimpleNamespace(request=request))
+    )
+    budget = LookupBudget(1)
+    result = provider.person_biography("7", budget)
+    assert result == PersonBiography("Artist & friends.\n\nMore", "TiVo")
+    assert budget.used == 1
+    assert calls == [("GET", "artists/7/bio")]
+    with pytest.raises(LookupDeferred):
+        provider.person_biography("7", budget)
+    assert len(calls) == 1
+
+    def missing(*args):
+        raise ObjectNotFound("No biography")
+
+    monkeypatch.setattr(
+        provider, "session", lambda: SimpleNamespace(request=SimpleNamespace(request=missing))
+    )
+    assert provider.person_biography("7", LookupBudget(1)) is None

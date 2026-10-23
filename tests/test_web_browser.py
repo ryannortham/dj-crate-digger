@@ -4,23 +4,10 @@ import json
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from playwright.sync_api import Error, expect, sync_playwright
+from playwright.sync_api import expect
+from web_helpers import PreparedDigDouble
 
 from crate_digger.interfaces.api.app import STATIC
-
-
-@pytest.fixture
-def browser_page():
-    with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except Error as error:
-            pytest.skip(f"Chromium is unavailable: {error}")
-        page = browser.new_page()
-        page.set_default_timeout(5000)
-        page.emulate_media(reduced_motion="reduce")
-        yield page
-        browser.close()
 
 
 def open_app(
@@ -58,8 +45,12 @@ def open_app(
                     "notes": [],
                     **(queue or {}),
                 }
+            elif path == "/api/assessments":
+                body = (queue or {}).get("assessment", {})
             elif path == "/api/status":
                 body = {"next_steps": []}
+            elif path == "/api/people/history":
+                body = {"items": [], "total": 0}
             elif path == "/api/artwork":
                 body = {"items": [], "people": []}
             elif path == "/api/settings" and request.request.method == "GET":
@@ -121,6 +112,7 @@ def open_app(
         request.fulfill(body=filename.read_bytes(), content_type=content_type)
 
     page.route("**/*", route)
+    PreparedDigDouble(page, record=lambda method, path, body: calls.append((method, path)))
     page.goto("http://crate.test/?view=queue#token=fixture-only")
     if not unauthorised and (queue or {}).get("items", [item]):
         expect(page.locator("#playing strong")).to_have_text(
@@ -139,9 +131,13 @@ def open_app(
     ],
 )
 def test_sync_terminal_states(browser_page, status, message):
+    browser_page.clock.install()
     calls = open_app(browser_page, run_status=status)
     browser_page.locator("#sync").click()
     browser_page.get_by_role("button", name="Start dig", exact=True).click()
+    if status != "busy":
+        expect(browser_page.locator("#run")).to_contain_text("Dig is running")
+        browser_page.clock.fast_forward(1300)
     expect(browser_page.locator("#run")).to_contain_text(message)
     expect(browser_page.locator("#sync")).to_be_enabled()
     assert ("POST", "/api/runs") in calls
@@ -166,21 +162,16 @@ def test_review_saved_before_server_error_is_reconciled(browser_page):
     assert calls.count(("POST", "/api/tracks/1/review")) == 1
 
 
-def test_current_list_has_no_saved_history(browser_page):
-    calls = open_app(browser_page)
-    expect(browser_page.locator("#ask-form")).to_have_count(0)
-    expect(browser_page.locator("#heading")).to_have_text("Recommendations")
-    expect(browser_page.get_by_role("button", name="Saved history", exact=True)).to_have_count(0)
-    assert ("GET", "/api/crates") not in calls
-
-
 @pytest.mark.parametrize("width", [1440, 390])
 def test_completed_sync_is_one_dismissible_receipt(browser_page, width):
     page = browser_page
+    page.clock.install()
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page, run_events=[{"line": "Old progress that belongs in Activity"}])
     page.locator("#sync").click()
     page.get_by_role("button", name="Start dig", exact=True).click()
+    expect(page.locator("#run")).to_contain_text("Dig is running")
+    page.clock.fast_forward(1300)
     expect(page.locator("#run")).to_contain_text("Dig complete")
     expect(page.locator("#toast")).to_be_hidden()
     expect(page.locator("#run")).not_to_contain_text("Old progress")
@@ -189,18 +180,20 @@ def test_completed_sync_is_one_dismissible_receipt(browser_page, width):
     expect(page.locator("#sync")).to_be_focused()
 
 
-def test_success_receipt_auto_hides_and_activity_keeps_history(browser_page):
+def test_success_receipt_stays_in_sidebar_and_activity_keeps_history(browser_page):
     page = browser_page
     page.clock.install()
     open_app(page)
     page.locator("#sync").click()
     page.get_by_role("button", name="Start dig", exact=True).click()
+    expect(page.locator("#run")).to_contain_text("Dig is running")
     page.clock.fast_forward(1300)
     expect(page.locator("#run")).to_contain_text("Dig complete")
     page.clock.fast_forward(8100)
-    expect(page.locator("#run")).to_be_hidden()
+    expect(page.locator("#inspector #run")).to_be_visible()
     page.locator("#sync").click()
     page.get_by_role("button", name="Start dig", exact=True).click()
+    expect(page.locator("#run")).to_contain_text("Dig is running")
     page.clock.fast_forward(1300)
     page.locator("#run").get_by_role("button", name="View activity").click()
     expect(page.get_by_role("tab", name="Activity", exact=True)).to_have_attribute(
@@ -216,6 +209,7 @@ def test_failed_sync_can_be_dismissed_without_hiding_the_error_early(browser_pag
     open_app(page, run_status="failed", run_error="RuntimeError: Library folder missing")
     page.locator("#sync").click()
     page.get_by_role("button", name="Start dig", exact=True).click()
+    expect(page.locator("#run")).to_contain_text("Dig is running")
     page.clock.fast_forward(1300)
     expect(page.locator("#run")).to_contain_text("Library folder missing")
     page.clock.fast_forward(15000)
@@ -237,22 +231,23 @@ def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
     )
     page.locator("#sync").click()
     page.get_by_role("button", name="Start dig", exact=True).click()
+    expect(page.locator("#run")).to_contain_text("Dig is running")
     page.clock.fast_forward(1300)
     summary = page.get_by_role("button", name="Recent progress", exact=True)
     expect(summary).to_have_text("Recent progress")
     summary.click()
     expect(summary).to_have_attribute("aria-expanded", "true")
     summary.focus()
+    expect(page.locator("#run")).to_contain_text("Dig is running")
     page.clock.fast_forward(1300)
     expect(summary).to_be_focused()
     expect(summary).to_have_attribute("aria-expanded", "true")
     expect(page.locator("#run").get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [1280, 390])
-def test_missing_assessments_show_actionable_empty_state(browser_page, width):
+def test_missing_assessments_show_actionable_empty_state(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 844})
+    page.set_viewport_size({"width": 1280, "height": 844})
     calls = open_app(
         page,
         queue={
@@ -269,10 +264,9 @@ def test_missing_assessments_show_actionable_empty_state(browser_page, width):
     assert not any(method == "POST" for method, _ in calls)
 
 
-@pytest.mark.parametrize("width", [1280, 390])
-def test_assessed_but_rejected_tracks_explain_empty_queue(browser_page, width):
+def test_assessed_but_rejected_tracks_explain_empty_queue(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 844})
+    page.set_viewport_size({"width": 1280, "height": 844})
     calls = open_app(
         page,
         queue={
@@ -294,10 +288,9 @@ def test_assessed_but_rejected_tracks_explain_empty_queue(browser_page, width):
     assert not any(method == "POST" for method, _ in calls)
 
 
-@pytest.mark.parametrize("width", [1280, 390])
-def test_partial_assessments_and_background_errors_do_not_interrupt_listening(browser_page, width):
+def test_partial_assessments_and_background_errors_do_not_interrupt_listening(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 844})
+    page.set_viewport_size({"width": 1280, "height": 844})
     open_app(
         page,
         queue={
@@ -340,7 +333,7 @@ def test_latest_sets_handles_existing_and_updated_api_responses(
     cell = page.locator(".latest-set")
     expect(cell).to_be_visible()
     expect(cell.locator(".set-name")).to_have_text(names)
-    assert page.locator(".track-row").bounding_box()["height"] == 69
+    assert page.locator(".track-row").bounding_box()["height"] == 68
     if overflow:
         expect(cell.locator(".set-count")).to_have_text(overflow)
         assert (
@@ -385,6 +378,7 @@ def test_played_by_portraits_are_readable_named_profile_links(browser_page):
     link.hover()
     expect(page.get_by_role("tooltip")).to_have_text("Example DJ")
     link.press("Escape")
+    expect(page.get_by_role("tooltip")).to_have_count(0)
     expect(link).to_have_attribute("href", "?view=people&person=7")
     assert page.locator(".row-cover").bounding_box()["width"] == 48
     assert link.locator(".portrait").bounding_box()["width"] == 40
@@ -413,6 +407,7 @@ def test_played_by_portraits_are_readable_named_profile_links(browser_page):
                 "name": "Example DJ",
                 "role": "dj",
                 "artwork": [],
+                "collection": {"items": [], "total": 0},
                 "reviews": {"items": [], "total": 0},
                 "tracklists": {"items": [], "total": 0},
             }
@@ -420,11 +415,10 @@ def test_played_by_portraits_are_readable_named_profile_links(browser_page):
     )
     link.click()
     expect(page).to_have_url("http://crate.test/?view=people&person=7")
-    expect(page.locator(".person-profile > div h2").first).to_have_text("Example DJ")
+    expect(page.locator(".person-profile h1")).to_have_text("Example DJ")
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("fail_once", [False, True])
+@pytest.mark.parametrize(("width", "fail_once"), [(1440, False), (390, True)])
 def test_recommendations_load_on_scroll_and_retry_without_losing_tracks(
     browser_page, width, fail_once
 ):

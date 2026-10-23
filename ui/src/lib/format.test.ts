@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { dateLabel, queueNotice, readableMessage, safeUrl } from "./format";
+import {
+  dateLabel,
+  queueNotice,
+  readableMessage,
+  runOutcome,
+  safeUrl,
+} from "./format";
 it.each(["javascript:alert(1)", "http://example.test", "/api/private"])(
   "rejects unsafe external URL %s",
   (url) => expect(safeUrl(url)).toBeNull(),
@@ -23,3 +29,59 @@ it("keeps useful ordinary progress", () =>
   expect(readableMessage("Found 12 tracklists.", true)).toBe(
     "Found 12 tracklists.",
   ));
+
+it("shows the actual dig failure rather than mixed historical model diagnostics", () => {
+  expect(
+    runOutcome({
+      id: 273,
+      kind: "digs-start",
+      status: "failed",
+      error: "no_reliable_improvement; Some track assessments are incomplete.",
+      result: { error: "Some track assessments are incomplete." },
+    }),
+  ).toBe(
+    "Dig failed. Some track assessments are incomplete. Check Connections in Settings and try again.",
+  );
+});
+
+it("preserves failures from runs without a structured top-level error", () => {
+  expect(
+    runOutcome({
+      id: 1,
+      kind: "sync",
+      status: "failed",
+      error: "Source unavailable",
+    }),
+  ).toContain("Source unavailable");
+});
+
+it("reports a completed import with withheld assessments as retryable", () => {
+  expect(
+    runOutcome({
+      id: 1,
+      kind: "digs-start",
+      status: "done",
+      result: {
+        queue: {
+          assessment: {
+            withheld: 1,
+            ready: 2,
+            judge_enabled: true,
+          },
+        },
+      },
+    }),
+  ).toBe(
+    "Dig complete. 1 track awaits assessment and can be retried separately.",
+  );
+});
+
+it("keeps server action diagnostics out of user-facing errors", () => {
+  expect(
+    readableMessage(
+      "Unknown run kind 'assessments-retry'; choose from sync, model-train",
+    ),
+  ).toBe(
+    "This action is not available on the server yet. Refresh the app and try again.",
+  );
+});

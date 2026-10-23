@@ -1,12 +1,12 @@
 """Framework composition: disclosure, combobox and form accessibility contracts."""
 
 from playwright.sync_api import expect
-from test_web_browser import browser_page, open_app  # noqa: F401
+from test_web_browser import open_app
 from test_web_connections import integrations, open_connections
 from test_web_people_tuning import mock_app
 
 
-def test_tabs_and_activity_disclosure_keep_their_accessible_relationships(browser_page):  # noqa: F811
+def test_tabs_and_activity_disclosure_keep_their_accessible_relationships(browser_page):
     page = browser_page
     open_app(page, run_events=[{"line": "Read the collection"}])
     page.get_by_role("button", name="Settings", exact=True).click()
@@ -37,7 +37,7 @@ def test_tabs_and_activity_disclosure_keep_their_accessible_relationships(browse
     expect(page.locator(f"[id='{content_id}']")).to_be_hidden()
 
 
-def test_search_dismissal_and_reopening_preserve_combobox_keyboard_behaviour(browser_page):  # noqa: F811
+def test_search_dismissal_and_reopening_preserve_combobox_keyboard_behaviour(browser_page):
     page = browser_page
     mock_app(page)
     page.get_by_role("button", name="New dig", exact=True).click()
@@ -62,7 +62,7 @@ def test_search_dismissal_and_reopening_preserve_combobox_keyboard_behaviour(bro
     expect(field).to_be_focused()
 
 
-def test_form_controls_have_real_help_targets_and_labels(browser_page):  # noqa: F811
+def test_form_controls_have_real_help_targets_and_labels(browser_page):
     page = browser_page
     data = integrations()
     data[0]["fields"].append(

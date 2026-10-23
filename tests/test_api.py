@@ -182,6 +182,8 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
     assert init.status_code == 200
     read_only = {tool["name"] for tool in tools if tool["annotations"].get("readOnlyHint")}
     assert read_only == {
+        "digs_show",
+        "assessments_show",
         "artwork_show",
         "diagnostics_show",
         "outcomes_history",
@@ -203,6 +205,11 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "runs_show",
     }
     assert {tool["name"] for tool in tools} - read_only == {
+        "digs_prepare",
+        "digs_add",
+        "digs_remove",
+        "digs_review",
+        "digs_start",
         "artwork_enrich",
         "integrations_configure",
         "integrations_check",
@@ -218,6 +225,7 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "tracklists_fetch",
         "tracklists_add",
         "model_train",
+        "assessments_retry",
         "model_eval",
         "links_match",
         "links_backfill",

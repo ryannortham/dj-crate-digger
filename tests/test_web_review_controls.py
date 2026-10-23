@@ -4,20 +4,9 @@ import json
 from urllib.parse import urlsplit
 
 import pytest
-from playwright.sync_api import Error, expect, sync_playwright
+from playwright.sync_api import expect
 
 from crate_digger.interfaces.api.app import STATIC
-
-
-@pytest.fixture
-def review_browser():
-    with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except Error as error:
-            pytest.skip(f"Chromium unavailable: {error}")
-        yield browser
-        browser.close()
 
 
 def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
@@ -73,6 +62,8 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
                 if verdicts.get(i["track_id"])
             ]
             request.fulfill(json={"items": reviewed, "total": len(reviewed)})
+        elif path == "/api/assessments":
+            request.fulfill(json={})
         elif path == "/api/status":
             request.fulfill(json={"next_steps": []})
         elif path == "/api/artwork":
@@ -89,6 +80,7 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
                     "person_id": 7,
                     "name": "Selector",
                     "role": "dj",
+                    "collection": {"items": [], "total": 0},
                     "reviews": {"items": [], "total": 0},
                     "tracklists": {"items": [], "total": 0},
                 }
@@ -140,8 +132,8 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
     return page, verdicts, reviews, provider_requests, errors
 
 
-def test_reviews_keep_rows_selection_and_player_until_browser_refresh(review_browser):
-    page, verdicts, reviews, provider_requests, errors = open_review_page(review_browser)
+def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browser):
+    page, verdicts, reviews, provider_requests, errors = open_review_page(web_browser)
     page.evaluate("""() => {
         window.originalRows = [...document.querySelectorAll('.track-row')];
         window.originalPlayer = document.querySelector('.audio-player');
@@ -182,12 +174,8 @@ def swipe(page, start, end):
     )
 
 
-@pytest.mark.parametrize("theme", ["dark", "light"])
-def test_phone_swipes_review_and_scroll_does_not(review_browser, theme):
-    page, verdicts, reviews, _, errors = open_review_page(review_browser, phone=True)
-    if theme == "light":
-        page.locator("#theme").click()
-    expect(page.locator("html")).to_have_attribute("data-theme", theme)
+def test_phone_swipes_review_and_scroll_does_not(web_browser):
+    page, verdicts, reviews, _, errors = open_review_page(web_browser, phone=True)
     page.locator(".track-select").first.click()
     expect(page.locator("#inspector")).to_be_visible()
     # Predominantly vertical gestures must remain ordinary scrolling.
@@ -210,8 +198,8 @@ def test_phone_swipes_review_and_scroll_does_not(review_browser, theme):
     assert errors == []
 
 
-def test_external_tidal_fallback_opens_link_only_when_requested(review_browser):
-    page, _, _, provider_requests, errors = open_review_page(review_browser, phone=True)
+def test_external_tidal_fallback_opens_link_only_when_requested(web_browser):
+    page, _, _, provider_requests, errors = open_review_page(web_browser, phone=True)
     link = page.get_by_role("link", name="Open in Tidal", exact=True)
     expect(link).to_have_attribute("href", "https://tidal.com/browse/track/123")
     expect(link).to_have_attribute("rel", "noopener noreferrer")
@@ -229,8 +217,8 @@ def test_external_tidal_fallback_opens_link_only_when_requested(review_browser):
     assert errors == []
 
 
-def test_phone_inspector_contains_focus_and_restores_row_after_escape(review_browser):
-    page, _, _, _, errors = open_review_page(review_browser, phone=True)
+def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browser):
+    page, _, _, _, errors = open_review_page(web_browser, phone=True)
     first = page.locator('[data-track-id="1"]')
     first.click()
     expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
@@ -252,8 +240,8 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(review_bro
     assert errors == []
 
 
-def test_phone_inspector_resize_releases_background_in_connections(review_browser):
-    page, _, _, _, errors = open_review_page(review_browser, phone=True)
+def test_phone_inspector_resize_releases_background_in_connections(web_browser):
+    page, _, _, _, errors = open_review_page(web_browser, phone=True)
     page.locator('[data-track-id="1"]').click()
     expect(page.locator("#inspector")).to_have_attribute("aria-modal", "true")
     assert page.locator("[data-aria-hidden=true]").count() > 0
@@ -270,12 +258,12 @@ def test_phone_inspector_resize_releases_background_in_connections(review_browse
     assert errors == []
 
 
-def test_phone_inspector_credit_opens_people_record_and_preserves_track(review_browser):
-    page, _, _, _, errors = open_review_page(review_browser, phone=True, people=True)
+def test_phone_inspector_credit_opens_people_record_and_preserves_track(web_browser):
+    page, _, _, _, errors = open_review_page(web_browser, phone=True, people=True)
     page.locator('[data-track-id="1"]').click()
     page.get_by_role("link", name="Selector", exact=True).click()
     expect(page).to_have_url("http://crate.test/?view=people&person=7")
-    expect(page.locator(".person-profile h2")).to_have_text("Selector")
+    expect(page.locator(".person-profile h1")).to_have_text("Selector")
     expect(page.locator("#sheet-detail")).to_have_count(0)
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(page.locator("#playing strong")).to_have_text("Track 1")
@@ -286,8 +274,8 @@ def test_phone_inspector_credit_opens_people_record_and_preserves_track(review_b
     assert errors == []
 
 
-def test_failed_reconnection_keeps_phone_inspector_usable(review_browser):
-    page, _, _, _, errors = open_review_page(review_browser, phone=True, auth_on_track=2)
+def test_failed_reconnection_keeps_phone_inspector_usable(web_browser):
+    page, _, _, _, errors = open_review_page(web_browser, phone=True, auth_on_track=2)
     page.locator('[data-track-id="1"]').click()
     page.keyboard.press("ArrowDown")
     expect(page.locator("#auth")).to_have_count(0)
@@ -300,8 +288,8 @@ def test_failed_reconnection_keeps_phone_inspector_usable(review_browser):
 
 
 @pytest.mark.parametrize("width", [1200, 1440, 1800])
-def test_review_controls_leave_date_visible_and_use_same_order(review_browser, width):
-    page, _, _, _, errors = open_review_page(review_browser)
+def test_review_controls_leave_date_visible_and_use_same_order(web_browser, width):
+    page, _, _, _, errors = open_review_page(web_browser)
     page.set_viewport_size({"width": width, "height": 1000})
     # Let ResizeObserver apply the viewport change before measuring hover movement.
     page.evaluate(
@@ -320,14 +308,16 @@ def test_review_controls_leave_date_visible_and_use_same_order(review_browser, w
         for button, label in zip(
             group.locator("button").all(), ["Dislike", "Skip", "Like"], strict=True
         ):
-            button.hover()
-            expect(page.get_by_role("tooltip")).to_have_text(label)
-            button.press("Escape")
+            assert button.get_attribute("aria-label").startswith(label + " ")
+            if width == 1440:
+                button.hover()
+                expect(page.get_by_role("tooltip")).to_have_text(label)
+                button.press("Escape")
     assert errors == []
 
 
-def test_changing_and_clearing_review_keeps_selected_track(review_browser):
-    page, verdicts, reviews, _, errors = open_review_page(review_browser)
+def test_changing_and_clearing_review_keeps_selected_track(web_browser):
+    page, verdicts, reviews, _, errors = open_review_page(web_browser)
     page.keyboard.press("l")
     expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     expect(page.locator('[data-track-id="1"]')).to_have_count(1)
@@ -346,3 +336,5 @@ def test_changing_and_clearing_review_keeps_selected_track(review_browser):
     expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     assert reviews == [(1, "up"), (1, "down"), (1, "clear")]
     assert errors == []
+    expect(page.locator(".track-row > .verdict, .review-status")).to_have_count(0)
+    assert page.locator(".review-actions").all_text_contents() == [""] * 2

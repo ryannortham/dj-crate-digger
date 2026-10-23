@@ -79,3 +79,15 @@ def test_unavailable_backend_stops_later_choice_requests(db, monkeypatch):
     assert cached.choose("raw evidence", CHOICE) == {"1": None, "2": None}
     assert cached.choose("different", CHOICE) == {"1": None, "2": None}
     assert len(calls) == 1
+
+
+def test_cached_empty_choice_can_retry_and_valid_distribution_is_reused(db):
+    api = ChoiceAPI([{"value": "1", "probability": 1}])
+    cached = judge(db, api)
+    assert cached.choose("evidence", CHOICE) == {"1": None, "2": None}
+    assert judge(db, api, offline=True).choose("evidence", CHOICE) == {"1": None, "2": None}
+    assert api.calls == 1
+    api.probabilities = [{"value": "1", "probability": 0.7}, {"value": "2", "probability": 0.3}]
+    assert cached.choose("evidence", CHOICE) == {"1": 0.7, "2": 0.3}
+    assert cached.choose("evidence", CHOICE) == {"1": 0.7, "2": 0.3}
+    assert api.calls == 2

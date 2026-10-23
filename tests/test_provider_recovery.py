@@ -292,7 +292,7 @@ def test_reference_backfill_is_scoped_idempotent_and_respects_challenges(db):
     assert (
         backfill(db, [source], provider, [other], FetchConfig(), force=True)["status"] == "blocked"
     )
-    assert source.calls == []
+    assert source.calls == ["a"]
 
 
 def test_fallback_policy_and_partial_failures_are_visible(tmp_path, monkeypatch):

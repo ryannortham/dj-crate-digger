@@ -248,3 +248,41 @@ def test_the_source_reads_curators_event_date_and_plays_from_the_page() -> None:
     assert tracklist.curators == ["Odd Mob & OMNOM"] and tracklist.event == "Desert Sky, Coachella"
     assert tracklist.entries[0].signals == {"plays": 2974}
     assert source.handles(url) and not source.handles("https://crates.test/chart/1")
+
+
+def test_preparation_reuses_downloaded_set_contents_during_search_refresh(monkeypatch):
+    from types import SimpleNamespace
+
+    import pytest
+
+    source = Tracklists1001(
+        Tracklists1001Config(
+            delay_between_artists_seconds=0,
+            delay_between_tracklists_seconds=0,
+        )
+    )
+    url = "https://www.1001tracklists.com/tracklist/test/set.html"
+    [cached] = source._tracklists(OneThousandOneTracklistsExtractor.parse_tracklist(HTML, url))
+    page = SimpleNamespace(is_closed=lambda: False, set_default_timeout=lambda value: None)
+    browser = SimpleNamespace(new_page=lambda: page, close=lambda: None)
+
+    @contextmanager
+    def playwright():
+        yield None
+
+    monkeypatch.setattr(tracklists_1001, "sync_playwright", playwright)
+    monkeypatch.setattr(tracklists_1001.Stealth, "apply_stealth_sync", lambda self, page: None)
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_launch_browser", lambda *args: browser)
+    monkeypatch.setattr(
+        OneThousandOneTracklistsExtractor,
+        "_search_artist",
+        lambda *args: [TracklistSearchResult(url, datetime.now(UTC).date())],
+    )
+    monkeypatch.setattr(
+        OneThousandOneTracklistsExtractor,
+        "_load_tracklist",
+        lambda *args: pytest.fail("Prepared set must not be downloaded again"),
+    )
+    result = source.prepare("Selector", set(), {url: cached})
+    assert result.tracklists == [cached]
+    assert result.checks[0]["outcome"] == "productive"

@@ -8,6 +8,8 @@ from typing import Any
 Progress = Callable[[str, dict[str, Any]], None]
 
 LINES = {
+    "dig_selector_preparing": "{label}: preparing sets for {artist}",
+    "dig_selector_prepared": "{artist}: {count} sets prepared",
     "connection_checking": "Testing {label} connection…",
     "connection_checked": "{label}: {message}",
     "person_artwork": "{label}: photo {outcome}, {name} {error}",
@@ -24,7 +26,6 @@ LINES = {
     "collection_failed": "Could not read {label}, keeping its previous tracks: {error}",
     "plan_chosen": "Searching {label}: {count} people in plan order, stopping once "
     "{stop_after} yield sets",
-    "source_backoff": "{label}: backing off until {until}",
     "feed_read": "{label} feed {feed}: {outcome}, {tracks} tracks",
     "artist_start": "{artist}: searching",
     "search_results": "{artist}: {found} tracklists found",
@@ -33,7 +34,7 @@ LINES = {
     "set_loaded": "  stored {tracks} tracks: {title}",
     "artist_done": "{artist}: {loaded} loaded, {known} already stored, {old} too old, "
     "{undated} undated",
-    "blocked": "Blocked by {label}, backing off: {reason}",
+    "blocked": "Blocked by {label}: {reason}",
     "aborted": "Stopped: {reason}",
     "judging": "Judging with {label}: {done}/{total} ({requests} new requests)",
     "eval_model": "Leave-one-out fit of {model} over {reviews} reviews",

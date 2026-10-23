@@ -2,12 +2,12 @@
 
 import pytest
 from playwright.sync_api import expect
-from test_web_browser import browser_page, open_app  # noqa: F401
+from test_web_browser import open_app
 from test_web_connections import integrations
 
 
 @pytest.mark.parametrize("reduced", [False, True])
-def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced):  # noqa: F811
+def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced):
     page = browser_page
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     data = integrations()
@@ -118,7 +118,7 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
 
 
 @pytest.mark.parametrize("reduced", [False, True])
-def test_notifications_and_phone_sheet_follow_shared_motion(browser_page, reduced):  # noqa: F811
+def test_notifications_and_phone_sheet_follow_shared_motion(browser_page, reduced):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
@@ -162,7 +162,7 @@ def test_notifications_and_phone_sheet_follow_shared_motion(browser_page, reduce
 
 
 @pytest.mark.parametrize("reduced", [False, True])
-def test_panel_motion_follows_shared_duration_and_easing(browser_page, reduced):  # noqa: F811
+def test_panel_motion_follows_shared_duration_and_easing(browser_page, reduced):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")

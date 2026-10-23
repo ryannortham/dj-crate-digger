@@ -77,10 +77,12 @@ class OneThousandOneTracklistsExtractor:
         playwright_config: BrowserConfig | None = None,
         known_source_urls: set[str] | None = None,
         stop_after: int = 10,
+        cached_discoveries: dict[str, list[Discovery]] | None = None,
     ):
         self.config = config
         self.playwright_config = playwright_config or config.browser
         self.stop_after = stop_after
+        self.cached_discoveries = cached_discoveries or {}
         self.artists = artists
         self.known_source_urls = {
             self._normalise_tracklist_url(url) for url in known_source_urls or set()
@@ -148,8 +150,13 @@ class OneThousandOneTracklistsExtractor:
                             )
                             continue
                         self._progress(progress, "set_loading", artist=artist, url=result.url)
-                        html = self._load_tracklist(page, result.url)
-                        if not html:
+                        cached = self.cached_discoveries.get(
+                            self._normalise_tracklist_url(result.url)
+                        )
+                        html = (
+                            None if cached is not None else self._load_tracklist(page, result.url)
+                        )
+                        if not html and cached is None:
                             self._progress(
                                 progress,
                                 "set_skipped",
@@ -158,7 +165,9 @@ class OneThousandOneTracklistsExtractor:
                                 reason="no tracks on page",
                             )
                             continue
-                        loaded_skip_reason = self._loaded_tracklist_skip_reason(html)
+                        loaded_skip_reason = (
+                            self._loaded_tracklist_skip_reason(html) if html else None
+                        )
                         if loaded_skip_reason:
                             if loaded_skip_reason == "old":
                                 old += 1
@@ -172,8 +181,12 @@ class OneThousandOneTracklistsExtractor:
                                 reason=loaded_skip_reason,
                             )
                             continue
-                        parsed = self.parse_tracklist(
-                            html, result.url, max_tracks=self.config.max_tracks_per_tracklist
+                        parsed = (
+                            cached
+                            if cached is not None
+                            else self.parse_tracklist(
+                                html, result.url, max_tracks=self.config.max_tracks_per_tracklist
+                            )
                         )
                         # Make the successful load visible to later source searches in this
                         # extractor run before another credited selector can return the same set.

@@ -4,12 +4,12 @@ import base64
 
 import pytest
 from playwright.sync_api import expect
-from test_web_browser import browser_page, open_app  # noqa: F401
+from test_web_browser import open_app
 
 
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("reduced", [False, True])
-def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduced):  # noqa: F811
+def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduced):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
@@ -120,7 +120,7 @@ def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduc
     page.evaluate("cancelAnimationFrame(window.sampling)")
 
 
-def test_panel_toggles_during_crossfade_do_not_capture_or_fade_the_shell(browser_page):  # noqa: F811
+def test_panel_toggles_during_crossfade_do_not_capture_or_fade_the_shell(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     page.emulate_media(reduced_motion="no-preference")
@@ -160,7 +160,7 @@ def test_panel_toggles_during_crossfade_do_not_capture_or_fade_the_shell(browser
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_list_tab_transition_never_paints_over_player(browser_page, width, tmp_path):  # noqa: F811
+def test_list_tab_transition_never_paints_over_player(browser_page, width, tmp_path):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(reduced_motion="no-preference")
@@ -208,7 +208,6 @@ def test_list_tab_transition_never_paints_over_player(browser_page, width, tmp_p
         assert bounds["oldTransform"] == bounds["newTransform"] == "none"
         # Compare actual pixels while the transition is paused halfway through.
         during = page.locator(".player").screenshot()
-        page.screenshot(path=str(tmp_path / f"{tab.lower()}-halfway.png"))
         if during != before:
             (tmp_path / "before.png").write_bytes(before)
             (tmp_path / "during.png").write_bytes(during)
@@ -252,10 +251,9 @@ def test_list_tab_transition_never_paints_over_player(browser_page, width, tmp_p
 @pytest.mark.parametrize("source", ["Settings", "New dig"])
 @pytest.mark.parametrize("width", [1440, 390])
 def test_recommendations_entry_crossfades_at_workspace_size(
-    browser_page,  # noqa: F811
+    browser_page,
     source,
     width,
-    tmp_path,
 ):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
@@ -294,7 +292,6 @@ def test_recommendations_entry_crossfades_at_workspace_size(
         assert abs(snapshot["width"] - before["width"]) < 1
         assert abs(snapshot["height"] - before["height"]) < 1
         assert snapshot["transform"] == "none"
-    page.screenshot(path=str(tmp_path / "recommendations-entry-halfway.png"))
     page.evaluate("document.activeViewTransition.skipTransition()")
     page.wait_for_function("!document.activeViewTransition")
     after = page.locator("main" if width == 390 else "#workspace-layout").bounding_box()

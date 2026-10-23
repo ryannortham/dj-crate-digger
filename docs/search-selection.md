@@ -2,7 +2,7 @@
 
 Search planning is local and deterministic. `discovery/search_plan.py` orders collection
 support plus one explicit DJ preference adjustment. Candidates are collection credits and
-positive DJ preferences. Blocks, source cooldowns/backoff, exploration and search limits apply.
+positive DJ preferences. Blocks, individual search cooldowns, exploration and search limits apply.
 Fetched sets and model predictions do not supply candidates or scores.
 
 Exploration slots choose collection credits outside the ordinary top picks first. Within that
@@ -29,3 +29,27 @@ and results as records of past operations; they are never inputs to current sele
 
 Decisions continues to assess songs. This change removes person assessment only; it does not
 introduce learned selector affinity or claim improved discovery quality.
+
+## Prepared digs
+
+`digs prepare` uses this same local ordering, then searches and downloads sets into a separate
+pending cache. It does not import tracks or call the judge. Automatic empty results are omitted
+from the screen; manually added selectors keep an empty/error row. `digs show` is cache-only.
+
+The draft and full set contents persist in SQLite. Search results are fresh for 24 hours by
+default; prepared contents remain until used and are reused on discovery refresh. Known imported
+source URLs are filtered on every read. Manual additions override individual cooldowns. A source
+challenge stops the current attempt without a timed pause; Retry and Refresh can search again
+immediately. Searches and source-browser work run through the single Runner.
+Successful searches record the ordinary per-source check; failures do not record an empty check.
+Skip has its own per-source deadline and does not overwrite the search outcome.
+
+Selector up/down writes one explicit DJ preference adjustment; skip applies its separate cooldown.
+Down/skip excludes that selector's pending sets. Clear restores the previous state without undoing
+newer preference changes made elsewhere. In-flight searches update only search data, preserving
+selection edits. `digs start` freezes the included ready URLs immediately, without waiting for the
+remaining selectors. The current source request finishes before import starts; newly arriving
+sets stay in the draft for a later dig. Import deduplicates shared sets, then refreshes the model
+and current recommendations without searching sources again. Imported digs remain retryable if
+assessment fails. Successful completion removes the consumed selectors and retains unfinished
+selectors and skipped cached contents for later.

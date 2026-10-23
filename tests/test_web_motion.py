@@ -2,12 +2,12 @@
 
 import pytest
 from playwright.sync_api import expect
-from test_web_browser import browser_page, open_app  # noqa: F401
+from test_web_browser import open_app
 
 
 @pytest.mark.parametrize("reduced", [False, True])
 def test_panel_chevrons_reveal_over_sidebar_logo_and_keep_collapsed_inspector_visible(
-    browser_page,  # noqa: F811
+    browser_page,
     reduced,
 ):
     page = browser_page
@@ -15,7 +15,7 @@ def test_panel_chevrons_reveal_over_sidebar_logo_and_keep_collapsed_inspector_vi
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     open_app(page)
     page.evaluate("""() => {
-        document.documentElement.style.setProperty('--motion-fast', '400ms');
+        document.documentElement.style.setProperty('--motion-fast', '200ms');
         document.documentElement.style.setProperty('--ease-standard', 'linear');
     }""")
     for panel, toggle_id, direction in [
@@ -55,7 +55,7 @@ def test_panel_chevrons_reveal_over_sidebar_logo_and_keep_collapsed_inspector_vi
             expect(icon).to_have_css("transform", "matrix(1, 0, 0, 1, 0, 0)")
             expect(other).to_have_css("opacity", "0")
             duration = icon.evaluate("node => getComputedStyle(node).transitionDuration")
-            assert duration == ("0s" if reduced else "0.4s")
+            assert duration == ("0s" if reduced else "0.2s")
             page.locator("main").hover()
             expect(toggle).to_have_css("opacity", "1" if always_visible else "0")
             toggle.focus()
@@ -66,7 +66,7 @@ def test_panel_chevrons_reveal_over_sidebar_logo_and_keep_collapsed_inspector_vi
 
 
 @pytest.mark.parametrize("reduced", [False, True])
-def test_sidebar_contents_do_not_snap_during_toggle(browser_page, reduced):  # noqa: F811
+def test_sidebar_contents_do_not_snap_during_toggle(browser_page, reduced):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
@@ -102,13 +102,18 @@ def test_sidebar_contents_do_not_snap_during_toggle(browser_page, reduced):  # n
                 const start = performance.now();
                 toggle.click();
                 let reversed = false;
+                let settledFrames = 0;
                 await new Promise(resolve => requestAnimationFrame(function sampleFrame(now) {
                     if (reverse && !reversed && now - start >= 100) {
                         toggle.click();
                         reversed = true;
+                        settledFrames = 0;
                     }
                     frames.push(sample());
-                    if (now - start < 800) requestAnimationFrame(sampleFrame);
+                    const moving = document.querySelector('[data-panel-motion]');
+                    settledFrames = moving ? 0 : settledFrames + 1;
+                    if (now - start < 800 && ((reverse && !reversed) || settledFrames < 2))
+                        requestAnimationFrame(sampleFrame);
                     else resolve();
                 }));
                 return frames;
@@ -132,7 +137,7 @@ def test_sidebar_contents_do_not_snap_during_toggle(browser_page, reduced):  # n
 
 
 @pytest.mark.parametrize("reduced", [False, True])
-def test_inspector_drag_collapse_hides_contents_before_release(browser_page, reduced):  # noqa: F811
+def test_inspector_drag_collapse_hides_contents_before_release(browser_page, reduced):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
@@ -165,7 +170,7 @@ def test_inspector_drag_collapse_hides_contents_before_release(browser_page, red
 
 
 @pytest.mark.parametrize("reduced", [False, True])
-def test_panels_toggle_reverse_and_drag_without_lag(browser_page, reduced):  # noqa: F811
+def test_panels_toggle_reverse_and_drag_without_lag(browser_page, reduced):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
@@ -221,7 +226,7 @@ def test_panels_toggle_reverse_and_drag_without_lag(browser_page, reduced):  # n
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_player_height_is_stable_for_unlinked_tracks_and_errors(browser_page, width):  # noqa: F811
+def test_player_height_is_stable_for_unlinked_tracks_and_errors(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     tracks = [
@@ -264,7 +269,7 @@ def test_player_height_is_stable_for_unlinked_tracks_and_errors(browser_page, wi
         assert page.locator("main").bounding_box() == before
 
 
-def test_navigation_transitions_keep_audio_and_latest_tab(browser_page):  # noqa: F811
+def test_navigation_transitions_keep_audio_and_latest_tab(browser_page):
     page = browser_page
     page.emulate_media(reduced_motion="no-preference")
     open_app(page)
@@ -286,7 +291,7 @@ def test_navigation_transitions_keep_audio_and_latest_tab(browser_page):  # noqa
 
 @pytest.mark.parametrize("reduced", [False, True])
 def test_list_tabs_cache_rows_and_ignore_late_responses_without_changing_song(
-    browser_page,  # noqa: F811
+    browser_page,
     reduced,
 ):
     page = browser_page
@@ -373,7 +378,7 @@ def test_list_tabs_cache_rows_and_ignore_late_responses_without_changing_song(
 
 
 @pytest.mark.parametrize("reduced", [False, True])
-def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_page, reduced):  # noqa: F811
+def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_page, reduced):
     page = browser_page
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     open_app(page)
@@ -422,7 +427,7 @@ def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_p
                 assert all(frame["transform"] in (None, "none") for frame in animation["frames"])
 
 
-def test_inspector_contents_do_not_rewrap_during_toggle(browser_page):  # noqa: F811
+def test_inspector_contents_do_not_rewrap_during_toggle(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     page.emulate_media(reduced_motion="no-preference")
@@ -466,7 +471,7 @@ def test_inspector_contents_do_not_rewrap_during_toggle(browser_page):  # noqa: 
 
 
 @pytest.mark.parametrize("collapsed", [False, True])
-def test_navigation_preserves_resized_sidebars(browser_page, collapsed):  # noqa: F811
+def test_navigation_preserves_resized_sidebars(browser_page, collapsed):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     open_app(page)
@@ -520,7 +525,7 @@ def test_navigation_preserves_resized_sidebars(browser_page, collapsed):  # noqa
     assert abs(page.locator("#inspector-panel").bounding_box()["width"] - detail_width) < 1
 
 
-def test_collapse_and_navigation_in_one_task_preserves_inspector_width(browser_page):  # noqa: F811
+def test_collapse_and_navigation_in_one_task_preserves_inspector_width(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     open_app(page)
@@ -541,7 +546,7 @@ def test_collapse_and_navigation_in_one_task_preserves_inspector_width(browser_p
 
 
 @pytest.mark.parametrize("width", [1440, 1024, 390])
-def test_first_recommendations_load_reserves_player_height(browser_page, width):  # noqa: F811
+def test_first_recommendations_load_reserves_player_height(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
@@ -577,7 +582,7 @@ def test_first_recommendations_load_reserves_player_height(browser_page, width):
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("reduced", [False, True])
 def test_browser_history_uses_shared_navigation_motion(
-    browser_page,  # noqa: F811
+    browser_page,
     width,
     reduced,
 ):

@@ -4,6 +4,7 @@ import * as React from "react";
 import { Command as CommandPrimitive } from "cmdk";
 import { cn } from "@/lib/utils";
 import { SearchIcon } from "lucide-react";
+import { Input } from "@/components/ui/input";
 
 import {
   Dialog,
@@ -62,8 +63,27 @@ function CommandDialog({
 
 function CommandInput({
   className,
+  variant = "default",
+  children,
   ...props
-}: React.ComponentProps<typeof CommandPrimitive.Input>) {
+}: React.ComponentProps<typeof CommandPrimitive.Input> & {
+  variant?: "default" | "search";
+}) {
+  if (variant === "search") {
+    return (
+      <div data-slot="command-input-wrapper" className="relative">
+        <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <CommandPrimitive.Input
+          data-slot="command-input"
+          className={cn("pl-9", className)}
+          {...props}
+          asChild
+        >
+          {children || <Input aria-expanded={props["aria-expanded"]} />}
+        </CommandPrimitive.Input>
+      </div>
+    );
+  }
   return (
     <div
       data-slot="command-input-wrapper"
@@ -77,7 +97,9 @@ function CommandInput({
           className,
         )}
         {...props}
-      />
+      >
+        {children}
+      </CommandPrimitive.Input>
     </div>
   );
 }

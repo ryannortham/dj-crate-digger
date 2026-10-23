@@ -33,6 +33,7 @@ def person(corpus: Corpus, providers: dict[str, Provider], person_id: int) -> di
         provider = providers.get(image["provider"])
         if isinstance(provider, PersonSearch):
             image["profile_url"] = provider.person_url(image["external_id"])
+            image["provider_label"] = provider.label
     return result
 
 
@@ -132,6 +133,10 @@ def history(services: Services, source: str | None, search: str, limit: int, off
         ]
         result = page(checks, limit, offset)
         legacy = legacy_details(conn, result["items"], corpus.people, corpus.identity)
+        skipped = {
+            (row["source"], row["person_id"]): parse(row["until"])
+            for row in conn.execute("SELECT * FROM selector_cooldowns")
+        }
         items = []
         for row in result["items"]:
             sets = json.loads(row["sets"]) if row["sets"] is not None else None
@@ -141,6 +146,9 @@ def history(services: Services, source: str | None, search: str, limit: int, off
                 sets, ids = recovered.get("sets"), recovered.get("recommendations")
             checked = parse(row["checked_at"])
             due = checked + timedelta(hours=cooldown_hours(services.config.fetch, row["outcome"]))
+            skip_until = skipped.get((row["source"], row["person_id"]))
+            if skip_until and skip_until > due:
+                due = skip_until
             items.append(
                 person(corpus, providers, row["person_id"])
                 | {

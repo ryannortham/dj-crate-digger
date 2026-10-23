@@ -1,7 +1,11 @@
+import { TrackTitle } from "@/components/track-title";
+import { SetLink } from "@/components/set-link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Info, ThumbsUp, SkipForward, ThumbsDown } from "lucide-react";
+import { Info } from "lucide-react";
+import { TrackPlaybackButton } from "./playback";
+import { FeedbackActions } from "@/components/feedback-actions";
 import { toast } from "sonner";
 import { api, json, queryClient } from "@/lib/api";
 import { dateLabel, queueNotice } from "@/lib/format";
@@ -17,7 +21,7 @@ import {
 } from "@/components/ui/accordion";
 import { Cover, Portrait } from "@/components/artwork";
 import { TrackTransition } from "@/components/track-transition";
-import { ExternalLink, Failure } from "@/components/shared";
+import { Failure } from "@/components/shared";
 import { requestArtwork } from "./artwork-loader";
 
 export async function saveReview(id: number, verdict: Verdict | "clear") {
@@ -269,38 +273,15 @@ export function ReviewActions({
   library: LibraryState;
 }) {
   return (
-    <div className="review-actions flex shrink-0 gap-1">
-      {(
-        [
-          ["down", "Dislike", ThumbsDown],
-          ["dismiss", "Skip", SkipForward],
-          ["up", "Like", ThumbsUp],
-        ] as const
-      ).map(([verdict, label, Icon]) => (
-        <Button
-          key={verdict}
-          variant={track.verdict === verdict ? "secondary" : "ghost"}
-          size="icon"
-          className={`review-${verdict} size-9 data-[selected=true]:text-primary`}
-          data-selected={track.verdict === verdict}
-          aria-label={`${label} ${track.title}`}
-          aria-pressed={track.verdict === verdict}
-          tooltip={
-            track.verdict === verdict ? `Undo ${label.toLowerCase()}` : label
-          }
-          aria-disabled={
-            library.pending.has(track.track_id) ||
-            library.uncertain.has(track.track_id)
-          }
-          onClick={(event) => {
-            event.stopPropagation();
-            void library.review(track, verdict);
-          }}
-        >
-          <Icon className="size-4" />
-        </Button>
-      ))}
-    </div>
+    <FeedbackActions
+      name={track.title}
+      verdict={track.verdict}
+      pending={
+        library.pending.has(track.track_id) ||
+        library.uncertain.has(track.track_id)
+      }
+      onReview={(verdict) => void library.review(track, verdict)}
+    />
   );
 }
 function useVisibleOutcomes(
@@ -363,11 +344,13 @@ export function TrackList({
   library,
   reviewed,
   onOpen,
+  onPlay,
   onPerson,
 }: {
   library: LibraryState;
   reviewed: boolean;
   onOpen: () => void;
+  onPlay: (id: number) => void;
   onPerson: (id: number) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -514,27 +497,30 @@ export function TrackList({
                     onOpen();
                   }}
                 >
-                  <Button
-                    variant="ghost"
-                    className="track-select"
-                    data-track-id={track.track_id}
-                    aria-current={
-                      library.selected?.track_id === track.track_id
-                        ? "true"
-                        : "false"
-                    }
-                    onClick={() => {
-                      library.select(track.track_id);
-                      onOpen();
-                    }}
-                  >
-                    <span className="track-number">{index + 1}</span>
-                    <Cover track={track} className="row-cover" />
-                    <span className="track-title">
-                      <strong>{track.title}</strong>
-                      <span>{track.artist}</span>
-                    </span>
-                  </Button>
+                  <div className="track-entry">
+                    <TrackPlaybackButton
+                      track={track}
+                      position={index + 1}
+                      onPlay={onPlay}
+                    />
+                    <Button
+                      variant="ghost"
+                      className="track-select"
+                      data-track-id={track.track_id}
+                      aria-current={
+                        library.selected?.track_id === track.track_id
+                          ? "true"
+                          : "false"
+                      }
+                      onClick={() => {
+                        library.select(track.track_id);
+                        onOpen();
+                      }}
+                    >
+                      <Cover track={track} className="row-cover" />
+                      <TrackTitle track={track} />
+                    </Button>
+                  </div>
                   <div className="track-facts">
                     {people.slice(0, 5).map((person) => (
                       <Hint
@@ -759,17 +745,7 @@ export function Inspector({
                     </p>
                   )}
                   {appearances.map((item, index) => (
-                    <article className="appearance space-y-2" key={index}>
-                      <ExternalLink
-                        href={item.url}
-                        className="appearance-event block text-sm"
-                      >
-                        {item.title}
-                      </ExternalLink>
-                      <time className="block text-xs text-muted-foreground">
-                        {dateLabel(item.recorded_at)}
-                      </time>
-                    </article>
+                    <SetLink item={item} key={index} />
                   ))}
                   {facts.signals?.some((signal) => signal.value != null) && (
                     <div className="pt-2">

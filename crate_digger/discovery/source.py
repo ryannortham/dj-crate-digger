@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import ClassVar
 
+from pydantic import Field
+
 from crate_digger.app.progress import Progress
 from crate_digger.models.tracklist import Kind, Tracklist
 from crate_digger.plugins import ConfigModel, Plugin, PluginConfig
@@ -20,9 +22,10 @@ class FetchConfig(ConfigModel):
     search_target_cooldown_productive_hours: int = 168
     search_target_cooldown_empty_hours: int = 168
     search_target_cooldown_error_hours: int = 168
-    blocked_backoff_hours: int = 24
     # A followed feed is read again only after this long.
     feed_cooldown_hours: int = 24
+    search_cache_hours: int = Field(default=24, ge=1)
+    selector_skip_cooldown_hours: int = Field(default=168, ge=1)
 
 
 @dataclass(frozen=True)
@@ -108,6 +111,16 @@ class TracklistSource(Plugin):
     def fetch(self, url: str) -> Tracklist:
         """The tracklist at this URL (capability "url")."""
         raise NotImplementedError
+
+    def prepare(
+        self,
+        person: str,
+        known_urls: set[str],
+        cached: dict[str, Tracklist],
+        progress: Progress | None = None,
+    ) -> SearchResult:
+        """Discover complete sets without importing them. Sources may reuse cached pages."""
+        return self.search([person], known_urls, 1, progress)
 
     def feeds(self) -> list[Feed]:
         """Every feed this source offers (capability "feeds")."""

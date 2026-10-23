@@ -116,6 +116,54 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.people_history(source, search, limit, offset)
 
     @server.tool(annotations=READ)
+    def digs_show(source: str | None = None) -> dict[str, Any]:
+        """Read the persistent pending dig and prepared sets, without network calls."""
+        return services.digs_show(source)
+
+    @server.tool(annotations=WRITE)
+    def digs_prepare(source: str | None = None, refresh: bool = False) -> dict[str, Any]:
+        """Queue set preparation without importing or judging. Poll digs_show while pending.
+        Uses local selection, source cooldowns and a 24-hour search cache; refresh rechecks.
+        """
+        result = services.digs_prepare(source, refresh, enqueue_only=True)
+        runner.wake_digs()
+        return result
+
+    @server.tool(annotations=WRITE)
+    def digs_add(name: str, source: str | None = None, refresh: bool = False) -> dict[str, Any]:
+        """Add a manual selector immediately and prepare their sets in the background.
+        Overrides their automatic cooldown, reuses fresh searches. Poll digs_show for results.
+        """
+        result = services.digs_add(name, source, refresh)
+        runner.wake_digs()
+        return result
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def digs_remove(person_id: int, source: str | None = None) -> dict[str, Any]:
+        """Remove a pending selector without changing preferences or cooldowns."""
+        return services.digs_remove(person_id, source)
+
+    @server.tool(annotations=WRITE)
+    def digs_review(
+        person_id: int,
+        verdict: Literal["up", "down", "dismiss", "clear"],
+        source: str | None = None,
+    ) -> dict[str, Any]:
+        """Explicit selector feedback: up/down changes DJ priority; dismiss sets a cooldown.
+        Down/dismiss excludes their sets. Clear restores previous feedback. Requires owner intent.
+        """
+        result = services.digs_review(person_id, verdict, source)
+        runner.wake_digs()
+        return result
+
+    @server.tool(annotations=WRITE)
+    def digs_start(source: str | None = None) -> dict[str, Any]:
+        """Start a run importing exactly the included prepared sets, then assess tracks.
+        Syncs ownership without repeating source searches/downloads. Poll runs_show.
+        """
+        return runner.submit("digs-start", {"source": source})
+
+    @server.tool(annotations=READ)
     def tracks_history(
         track_id: int | None = None,
         month: str | None = None,
@@ -252,6 +300,17 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         'Artist - Title' lines."""
         return runner.submit("tracklists-add", {"url": url, "text": text, "title": title})
 
+    @server.tool(annotations=READ)
+    def assessments_show() -> dict[str, Any]:
+        """Read cached assessment readiness; no judging, fetching or writes."""
+        return services.assessments_show()
+
+    @server.tool(annotations=WRITE)
+    def assessments_retry() -> dict[str, Any]:
+        """Retry missing current track assessments, reusing valid answers and frozen taste.
+        Can spend API calls; does not sync collections, fetch sets or retrain the model."""
+        return runner.submit("assessments-retry", {})
+
     @server.tool(annotations=WRITE)
     def model_train() -> dict[str, Any]:
         """Apply latest review examples and retrain; uncached assessments can spend API calls.
@@ -274,7 +333,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     def artwork_enrich(
         track_ids: list[int] | None = None, person_ids: list[int] | None = None
     ) -> dict[str, Any]:
-        """Start a bounded run filling missing images for 1–200 track or person IDs.
+        """Start a bounded run filling images and cached biographies for 1–200 track or person IDs.
         Respects saved miss/error cooldowns. Poll runs_show and artwork_show for arrivals.
         """
         return runner.submit("artwork-enrich", {"track_ids": track_ids, "person_ids": person_ids})
@@ -292,7 +351,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         provider: str, track_ids: list[int] | None = None, force: bool = False
     ) -> dict[str, Any]:
         """Start a refresh of missing media references for explicit tracks or the cached queue.
-        Reads source pages with normal challenge/backoff handling, without paid judging.
+        Reads source pages without paid judging. A challenge stops this attempt; retries can run immediately.
         Poll runs_show; failures and blocked pages are reported.
         """
         return runner.submit(

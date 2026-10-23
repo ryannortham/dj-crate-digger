@@ -1,0 +1,533 @@
+"""Prepared searches never import tracks or repeat discovery when a dig starts."""
+
+import threading
+import time
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from conftest import own, tracklist
+from fastapi.testclient import TestClient
+
+from crate_digger.app.config import AppConfig
+from crate_digger.app.runner import Runner
+from crate_digger.app.services import Services
+from crate_digger.db import digs as storage
+from crate_digger.discovery.search_plan import search_candidates
+from crate_digger.discovery.source import SearchResult, TracklistSource
+from crate_digger.integrations import REGISTRY
+from crate_digger.interfaces.api.app import create_app
+from crate_digger.plugins import PluginConfig
+
+
+@pytest.fixture
+def prepared(tmp_path, monkeypatch):
+    class Source(TracklistSource):
+        name, label, capabilities = "test", "Test source", ("people", "url")
+        config_model = PluginConfig
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(PluginConfig(enabled=True))
+            self.calls, self.results = [], {}
+            self.started, self.release = threading.Event(), threading.Event()
+            self.hold = False
+
+        def search(self, people, known_urls, stop_after, progress=None):
+            self.calls.extend(people)
+            if self.hold:
+                self.started.set()
+                assert self.release.wait(5)
+            name = people[0]
+            result = self.results.get(
+                name,
+                [
+                    tracklist(
+                        f"https://test/{name}", [name], [f"Producer - {name}"], source=self.name
+                    )
+                ],
+            )
+            if isinstance(result, Exception):
+                raise result
+            if isinstance(result, SearchResult):
+                return result
+            return SearchResult(
+                tracklists=[s for s in result if s.url not in known_urls],
+                checks=[{"artist": name, "outcome": "productive" if result else "empty"}],
+            )
+
+    monkeypatch.setitem(REGISTRY.plugins, ("source", "test"), Source)
+    services = Services(
+        AppConfig.model_validate(
+            {
+                "database": {"path": str(tmp_path / "test.db")},
+                "sources": {"1001tracklists": {"enabled": False}, "test": {"enabled": True}},
+            }
+        )
+    )
+    source = Source()
+    monkeypatch.setattr(services, "tracklist_sources", lambda only=None, headed=False: [source])
+    monkeypatch.setattr(services, "providers", lambda *args: [])
+    monkeypatch.setattr(
+        services, "collection_sync", lambda **kwargs: {"owned_tracks": 1, "collections": {}}
+    )
+    monkeypatch.setattr(services, "model_train", lambda **kwargs: {})
+    monkeypatch.setattr(services, "queue_list", lambda *args, **kwargs: {"items": [], "total": 0})
+    monkeypatch.setattr("crate_digger.app.services.artwork.optional", lambda *args, **kwargs: {})
+    return services, source
+
+
+def selector(state, name):
+    return next(row for row in state["selectors"] if row["name"] == name)
+
+
+def test_preparation_is_isolated_and_start_imports_exactly_once(prepared):
+    services, source = prepared
+    own(services.db, "Selector - Owned")
+    result = services.digs_prepare()
+    assert result["status"] == "done"
+    state = result["dig"]
+    assert state["can_start"] and state["set_count"] == 1
+    with services.db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM tracklists").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM tracks WHERE owned=0").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM judgements").fetchone()[0] == 0
+    before = source.calls.copy()
+    result = services.digs_start()
+    assert result["tracklists"]["tracklists"] == 1 and source.calls == before
+    with services.db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM tracklists").fetchone()[0] == 1
+        assert not conn.execute("SELECT 1 FROM dig_drafts").fetchone()
+        assert conn.execute("SELECT recommendations FROM person_searches").fetchone()[0] == "[]"
+    with pytest.raises(ValueError):
+        services.digs_start()
+
+
+def test_start_while_loading_freezes_ready_subset_and_keeps_unfinished_selectors(prepared):
+    services, source = prepared
+    runner = Runner(services)
+    services.digs_add("Ready")
+    services.digs_prepare(queued_only=True)
+    source.hold = True
+    services.digs_add("Loading")
+    runner.wake_digs()
+    assert source.started.wait(2)
+    # Readiness, adding and feedback remain available during the source request.
+    assert services.digs_show()["can_start"]
+    services.digs_add("Queued")
+    queued = selector(services.digs_show(), "Queued")
+    services.digs_review(queued["person_id"], "up")
+    run = runner.submit("digs-start", {})
+    assert run["status"] == "running"
+    assert services.digs_show()["locked"]
+    source.release.set()
+    deadline = time.monotonic() + 3
+    while runner.show(run["id"])["status"] == "running" and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert runner.show(run["id"])["status"] == "done"
+    # The saved run finishes before its worker's final wake-up of remaining preparation.
+    deadline = time.monotonic() + 3
+    while services.digs_show()["pending"] and time.monotonic() < deadline:
+        time.sleep(0.01)
+    worker = runner._dig_thread
+    if worker:
+        worker.join(3)
+        assert not worker.is_alive()
+    with services.db.read() as conn:
+        assert [r[0] for r in conn.execute("SELECT title FROM tracklists")] == [
+            "Ready @ Test Venue 2026-10-01"
+        ]
+    state = services.digs_show()
+    assert {r["name"] for r in state["selectors"]} == {"Loading", "Queued"}
+    assert state["can_start"] and state["selector_count"] == 2
+    assert source.calls == ["Ready", "Loading", "Queued"]
+
+
+def test_fresh_searches_and_prepared_contents_survive_restart(prepared):
+    services, source = prepared
+    services.digs_add("Manual")
+    services.digs_prepare(queued_only=True)
+    calls = source.calls.copy()
+    services.digs_remove(selector(services.digs_show(), "Manual")["person_id"])
+    state = services.digs_add("MANUAL")
+    assert len(state["selectors"]) == 1 and state["can_start"]
+    services.digs_prepare(queued_only=True)
+    assert source.calls == calls
+    Runner(services)
+    state = services.digs_show()
+    assert state["set_count"] == 1
+    with services.db.read() as conn:
+        saved = storage.sets(conn, "test")
+        assert saved["https://test/Manual"].entries[0].track.title == "Manual"
+
+
+def test_automatic_selection_counts_ready_rows_not_all_fresh_cached_rows(prepared):
+    services, source = prepared
+    own(services.db, "A - Owned", "B - Owned", "C - Owned")
+    for name in ("A", "B", "C"):
+        services.digs_add(name)
+    services.digs_prepare(queued_only=True)
+    with services.db.connect() as conn:
+        conn.execute("DELETE FROM dig_drafts")
+        conn.execute("DELETE FROM search_target_checks")
+    services.config.fetch.max_search_targets = 1
+    calls = source.calls.copy()
+    state = services.digs_prepare()["dig"]
+    assert state["selector_count"] == 1 and state["can_start"]
+    assert source.calls == calls
+
+
+def test_manual_add_overrides_cooldown_and_stale_cache_is_rechecked(prepared):
+    services, source = prepared
+    state = services.digs_add("Manual")
+    pid = selector(state, "Manual")["person_id"]
+    services.digs_prepare(queued_only=True)
+    services.digs_review(pid, "dismiss")
+    assert not selector(services.digs_show(), "Manual")["included"]
+    assert selector(services.digs_add("Manual"), "Manual")["status"] == "ready"
+    assert len(source.calls) == 1
+    with services.db.connect() as conn:
+        conn.execute(
+            "UPDATE dig_search_cache SET checked_at=?",
+            ((datetime.now(UTC) - timedelta(hours=25)).isoformat(),),
+        )
+    assert selector(services.digs_add("Manual"), "Manual")["status"] == "queued"
+    services.digs_prepare(queued_only=True)
+    assert len(source.calls) == 2
+
+
+def test_search_cache_expiry_does_not_bypass_automatic_cooldowns(prepared):
+    services, source = prepared
+    own(services.db, "Selector - Owned")
+    services.digs_prepare()
+    with services.db.connect() as conn:
+        conn.execute(
+            "UPDATE dig_search_cache SET checked_at=?",
+            ((datetime.now(UTC) - timedelta(hours=25)).isoformat(),),
+        )
+    services.digs_prepare()
+    assert source.calls == ["Selector"]
+    with services.db.connect() as conn:
+        conn.execute(
+            "UPDATE search_target_checks SET checked_at=?",
+            ((datetime.now(UTC) - timedelta(days=8)).isoformat(),),
+        )
+    services.digs_prepare()
+    assert source.calls == ["Selector", "Selector"]
+
+
+def test_like_dislike_and_skip_are_independent_of_producer_preferences(prepared):
+    services, _ = prepared
+    own(services.db, "Selector - Owned")
+    services.prefs_set("Selector", "producer", "more")
+    state = services.digs_add("Selector")
+    pid = selector(state, "Selector")["person_id"]
+    services.digs_review(pid, "down")
+    assert {p["role"]: p["preference"] for p in services.prefs_list()} == {
+        "producer": "more",
+        "dj": "less",
+    }
+    services.digs_review(pid, "clear")
+    assert services.prefs_list("dj") == []
+    services.digs_review(pid, "up")
+    assert services.prefs_list("dj")[0]["preference"] == "more"
+    services.digs_review(pid, "dismiss")
+    assert services.prefs_list("dj") == []
+    with services.db.read() as conn:
+        assert not search_candidates(
+            conn, services.config.fetch, services.db.settings.taste(conn), "test"
+        )
+    services.digs_review(pid, "clear")
+    with services.db.read() as conn:
+        assert search_candidates(
+            conn, services.config.fetch, services.db.settings.taste(conn), "test"
+        )
+    services.digs_review(pid, "down")
+    services.prefs_set("Selector", "dj", "favourite")
+    services.digs_review(pid, "clear")
+    assert services.prefs_list("dj")[0]["preference"] == "favourite"
+
+
+def test_failures_do_not_create_empty_search_caches_or_cooldowns(prepared):
+    services, source = prepared
+    source.results["Broken"] = RuntimeError("Unavailable")
+    services.digs_add("Broken")
+    result = services.digs_prepare(queued_only=True)
+    assert result["status"] == "failed"
+    assert selector(result["dig"], "Broken")["status"] == "failed"
+    with services.db.read() as conn:
+        assert not conn.execute("SELECT 1 FROM dig_search_cache").fetchone()
+        assert not conn.execute("SELECT 1 FROM search_target_checks").fetchone()
+    source.results["Broken"] = []
+    services.digs_add("Broken", refresh=True)
+    result = services.digs_prepare(queued_only=True)
+    assert selector(result["dig"], "Broken")["status"] == "empty"
+    with services.db.read() as conn:
+        assert conn.execute("SELECT outcome FROM search_target_checks").fetchone()[0] == "empty"
+
+
+def test_history_reports_the_skip_deadline_instead_of_an_earlier_search_deadline(prepared):
+    services, _ = prepared
+    services.digs_add("Selector")
+    services.digs_prepare(queued_only=True)
+    pid = selector(services.digs_show(), "Selector")["person_id"]
+    with services.db.connect() as conn:
+        conn.execute(
+            "UPDATE search_target_checks SET checked_at=?",
+            ((datetime.now(UTC) - timedelta(days=6)).isoformat(),),
+        )
+    services.digs_review(pid, "dismiss")
+    with services.db.read() as conn:
+        until = conn.execute("SELECT until FROM selector_cooldowns").fetchone()[0]
+    assert services.people_history("test")["items"][0]["waiting_until"] == until
+
+
+def test_source_challenge_stops_attempt_but_retry_can_search_immediately(prepared):
+    services, source = prepared
+    source.results["Blocked"] = SearchResult(blocked=True, reason="Challenge")
+    services.digs_add("Blocked")
+    services.digs_add("Later")
+    assert services.digs_prepare(queued_only=True)["status"] == "blocked"
+    assert source.calls == ["Blocked"]
+    with services.db.read() as conn:
+        assert services.db.settings.get(conn, "backoff:test") is None
+    services.digs_add("Later", refresh=True)
+    result = services.digs_prepare(queued_only=True)
+    assert result["status"] == "done"
+    assert selector(result["dig"], "Later")["status"] == "ready"
+    assert source.calls == ["Blocked", "Later"]
+    source.results.pop("Blocked")
+    services.digs_prepare(refresh=True)
+    assert source.calls == ["Blocked", "Later", "Blocked", "Later"]
+
+
+def test_preparation_ignores_existing_source_backoff(prepared):
+    services, source = prepared
+    own(services.db, "Automatic - Owned")
+    with services.db.connect() as conn:
+        services.db.settings.put(
+            conn, "backoff:test", (datetime.now(UTC) + timedelta(days=1)).isoformat()
+        )
+    services.digs_add("Manual")
+    with services.db.connect() as conn:
+        conn.execute(
+            "UPDATE dig_selectors SET status='blocked', error=?",
+            ("Searching is paused until 2099-10-23T00:00:00+00:00",),
+        )
+    result = services.digs_prepare()
+    assert result["status"] == "done"
+    assert selector(result["dig"], "Manual")["error"] is None
+    with services.db.connect() as conn:
+        conn.execute("DELETE FROM dig_drafts")
+    result = services.digs_prepare()
+    assert result["status"] == "done"
+    assert source.calls == ["Manual", "Automatic"]
+    assert "blocked_until" not in result["dig"]
+
+
+def test_pause_removal_migration_releases_saved_timer_errors(prepared):
+    services, _ = prepared
+    services.digs_add("Paused")
+    services.digs_add("Challenge")
+    with services.db.connect() as conn:
+        services.db.settings.put(conn, "backoff:test", "2099-10-23T00:00:00+00:00")
+        conn.execute(
+            "UPDATE dig_selectors SET status='blocked', error=? WHERE person_id=?",
+            (
+                "Searching is paused until 2099-10-23T00:00:00+00:00",
+                selector(services.digs_show(), "Paused")["person_id"],
+            ),
+        )
+        conn.execute(
+            "UPDATE dig_selectors SET status='blocked', error=? WHERE person_id=?",
+            ("Source challenge", selector(services.digs_show(), "Challenge")["person_id"]),
+        )
+        conn.execute("PRAGMA user_version=25")
+    services.db.migrate()
+    state = services.digs_show()
+    assert selector(state, "Paused")["status"] == "queued"
+    assert selector(state, "Paused")["error"] is None
+    assert selector(state, "Challenge")["error"] == "Source challenge"
+    with services.db.read() as conn:
+        assert services.db.settings.get(conn, "backoff:test") is None
+    services.db.migrate()
+    assert services.digs_show() == state
+
+
+def test_exclusion_during_background_search_cannot_be_resurrected(prepared):
+    services, source = prepared
+    runner = Runner(services)
+    source.hold = True
+    state = services.digs_add("Slow")
+    pid = selector(state, "Slow")["person_id"]
+    runner.wake_digs()
+    assert source.started.wait(3)
+    services.digs_add("Slow")
+    services.digs_review(pid, "down")
+    source.release.set()
+    deadline = time.monotonic() + 5
+    while runner._dig_thread is not None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    state = services.digs_show()
+    assert source.calls == ["Slow"]
+    assert selector(state, "Slow")["status"] == "ready"
+    assert not selector(state, "Slow")["included"]
+    services.digs_review(pid, "clear")
+    assert services.digs_show()["can_start"]
+
+
+def test_manual_add_is_prepared_before_the_remaining_automatic_backlog(prepared):
+    services, source = prepared
+    own(services.db, "A - Owned", "B - Owned", "C - Owned")
+    services.config.fetch.max_search_targets = 2
+    runner = Runner(services)
+    source.hold = True
+    services.digs_prepare(enqueue_only=True)
+    runner.wake_digs()
+    assert source.started.wait(3)
+    services.digs_add("Manual")
+    source.release.set()
+    deadline = time.monotonic() + 5
+    while runner._dig_thread is not None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert source.calls == ["A", "Manual", "B"]
+
+
+def test_skipped_sets_stay_cached_and_shared_sets_import_once(prepared):
+    services, source = prepared
+    shared = tracklist("https://test/shared", ["A", "B"], ["Producer - Shared"], source="test")
+    source.results.update(A=[shared], B=[shared])
+    services.digs_add("A")
+    services.digs_add("B")
+    services.digs_prepare(queued_only=True)
+    state = services.digs_show()
+    assert state["set_count"] == 1 and state["selector_count"] == 2
+    services.digs_add("Skipped")
+    services.digs_prepare(queued_only=True)
+    services.digs_review(selector(services.digs_show(), "Skipped")["person_id"], "dismiss")
+    result = services.digs_start()
+    assert result["tracklists"]["tracklists"] == 1
+    receipts = result["tracklists"]["sources"]["test"]["searched"]
+    assert len(receipts) == 2 and all(len(r["sets"]) == 1 for r in receipts)
+    with services.db.read() as conn:
+        assert "https://test/Skipped" in storage.sets(conn, "test")
+    services.digs_add("Skipped")
+    assert services.digs_show()["can_start"]
+
+
+def test_failed_assessment_can_retry_imported_dig_without_refetch(prepared, monkeypatch):
+    services, source = prepared
+    services.digs_add("Manual")
+    services.digs_prepare(queued_only=True)
+
+    def fail(**kwargs):
+        raise RuntimeError("Assessment failed")
+
+    monkeypatch.setattr(services, "model_train", fail)
+    with pytest.raises(RuntimeError):
+        services.digs_start()
+    assert services.digs_show()["imported"] and services.digs_show()["can_start"]
+    monkeypatch.setattr(services, "model_train", lambda **kwargs: {})
+    services.digs_start()
+    assert source.calls == ["Manual"]
+    with services.db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM tracklists").fetchone()[0] == 1
+
+
+def test_missing_assessments_finish_import_and_release_selectors_for_next_dig(
+    prepared, monkeypatch
+):
+    services, source = prepared
+    services.digs_add("Manual")
+    services.digs_prepare(queued_only=True)
+    monkeypatch.setattr(
+        services,
+        "queue_list",
+        lambda **kwargs: {
+            "items": [],
+            "total": 0,
+            "assessment": {"withheld": 1, "status": "blocked"},
+        },
+    )
+    result = services.digs_start()
+    assert result["status"] == "done"
+    assert result["queue"]["assessment"]["withheld"] == 1
+    assert not services.digs_show()["imported"]
+    assert services.digs_show()["selectors"] == []
+    with services.db.read() as conn:
+        assert conn.execute("SELECT recommendations FROM person_searches").fetchone()[0] == "[]"
+    assert services.people_history()["items"][0]["name"] == "Manual"
+    services.digs_add("Next selector")
+    pid = selector(services.digs_show(), "Next selector")["person_id"]
+    services.digs_review(pid, "dismiss")
+    assert services.assessments_retry()["status"] == "failed"
+    monkeypatch.setattr(services, "queue_list", lambda **kwargs: {"items": [], "total": 0})
+    assert services.assessments_retry()["status"] == "done"
+    assert source.calls == ["Manual"]
+
+
+def test_api_read_is_cache_only_and_add_returns_pending_card(prepared):
+    services, source = prepared
+    source.hold = True
+    with TestClient(create_app(services, token="test")) as client:
+        headers = {"Authorization": "Bearer test"}
+        assert client.get("/api/digs").status_code == 401
+        assert client.get("/api/digs", headers=headers).json()["selectors"] == []
+        assert source.calls == []
+        response = client.post("/api/digs/selectors", headers=headers, json={"name": "Manual"})
+        assert response.status_code == 202
+        assert selector(response.json(), "Manual")["status"] == "queued"
+        assert source.started.wait(3)
+        assert (
+            client.delete(
+                f"/api/digs/selectors/{selector(response.json(), 'Manual')['person_id']}",
+                headers=headers,
+            ).status_code
+            == 200
+        )
+        source.release.set()
+        deadline = time.monotonic() + 5
+        while (
+            client.get("/api/digs", headers=headers).json()["selectors"][0]["status"] == "preparing"
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
+
+
+def test_assessment_retry_preserves_taste_and_valid_cached_answers(prepared, monkeypatch):
+    from conftest import FakeApi, add_set, enable, judge
+
+    services, source = prepared
+    enable(services.db)
+    add_set(services.db, "https://test/previous", ["Selector"], ["New - One", "New - Two"])
+    api = FakeApi()
+    monkeypatch.setattr(services, "judge", lambda **kwargs: judge(services.db, api, **kwargs))
+    monkeypatch.setattr(services, "queue_list", Services.queue_list.__get__(services))
+    ranker = services.ranker(services.judge())
+    candidates = sorted(ranker.corpus.candidates())
+    ranker.judgements(candidates)
+    api.requests.clear()
+    with services.db.connect() as conn:
+        conn.execute("UPDATE judgements SET value=NULL WHERE track_id=?", (candidates[1],))
+        valid_before = tuple(
+            conn.execute("SELECT * FROM judgements WHERE track_id=?", (candidates[0],)).fetchone()
+        )
+        before = [tuple(r) for r in conn.execute("SELECT * FROM taste_reviews")]
+
+    def forbidden(**kwargs):
+        raise AssertionError("Retry must not refresh taste, retrain, or sync collections")
+
+    monkeypatch.setattr(services, "model_train", forbidden)
+    monkeypatch.setattr(services, "collection_sync", forbidden)
+    result = services.assessments_retry()
+    assert result["status"] == "done"
+    assert len(api.requests) == 1
+    assert source.calls == []
+    with services.db.read() as conn:
+        assert [tuple(r) for r in conn.execute("SELECT * FROM taste_reviews")] == before
+        assert (
+            tuple(
+                conn.execute(
+                    "SELECT * FROM judgements WHERE track_id=?", (candidates[0],)
+                ).fetchone()
+            )
+            == valid_before
+        )

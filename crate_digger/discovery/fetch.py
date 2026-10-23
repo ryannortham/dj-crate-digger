@@ -1,4 +1,4 @@
-"""Fetching tracklists from every enabled source, each with its own plan, feeds and backoff."""
+"""Fetching tracklists from every enabled source, each with its own plan and feeds."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def fetch(
         return {"dry_run": True, "sources": results}
     if prepare_only:
         return {
-            "status": "blocked" if any(r["blocked_until"] for r in results.values()) else "done",
+            "status": "done",
             "prepared": True,
             "sources": results,
         }
@@ -81,7 +81,6 @@ def fetch_source(
 
     Requested artists search people only. Every track of each new tracklist is stored.
     """
-    backoff_key = f"backoff:{source.name}"
     artists = requested_artists(artists)
     stop_after = len(artists) if artists is not None else config.max_search_targets
     searches_people = "people" in source.capabilities
@@ -91,8 +90,6 @@ def fetch_source(
     before_tracks = set()
     waiting = []
     with db.read() as conn:
-        until = parse(db.settings.get(conn, backoff_key))
-        backing_off = bool(until and until > now)
         plan: list[dict] = []
         if artists and searches_people:
             plan = [
@@ -132,7 +129,6 @@ def fetch_source(
     if dry_run or prepare_only:
         return label | {
             "can_search_people": searches_people,
-            "blocked_until": until.isoformat() if backing_off and until else None,
             "stop_after": stop_after,
             "plan": plan,
             "selection": selection,
@@ -147,12 +143,6 @@ def fetch_source(
                 for f in followed
             ],
         }
-    if backing_off and until:
-        reason = f"backing off until {until.isoformat()}"
-        if progress:
-            progress("source_backoff", label | {"until": until.isoformat()})
-        return label | {"status": "blocked", "reason": reason, "plan": plan, "selection": selection}
-
     stored = {"tracklists": 0, "tracks": 0, "unidentified_tracks": 0}
     stored_ids = []
     observed_signals = {}
@@ -171,10 +161,6 @@ def fetch_source(
         stored["tracks"] += kept
         stored["unidentified_tracks"] += len(tracklist.entries) - kept
         return kept
-
-    def back_off(conn) -> None:
-        backoff = timedelta(hours=config.blocked_backoff_hours)
-        db.settings.put(conn, backoff_key, (datetime.now(UTC) + backoff).isoformat())
 
     names = [entry["name"] for entry in plan]
     checks: list[dict] = []
@@ -195,8 +181,6 @@ def fetch_source(
                         conn, person_id, source.name, str(check["outcome"]), stamp
                     )
                     check["search_id"] = searches.record(conn, person_id, source.name, stamp, check)
-            if blocked:
-                back_off(conn)
 
     feeds: list[dict] = []
     for feed in [] if blocked else due:
@@ -211,8 +195,6 @@ def fetch_source(
             if outcome == "read":
                 tracklist.feed, tracklist.kind = feed["feed"], feed["kind"]
                 tracks = save(conn, tracklist)
-            if blocked:
-                back_off(conn)
             db.feeds.record_check(conn, source.name, feed["feed"], outcome)
         feeds.append(
             {

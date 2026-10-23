@@ -48,9 +48,7 @@ def backfill(db, sources, provider, track_ids, fetch_config, force=False, progre
         source = plugins.get(page["source"])
         if source is None:
             continue
-        with db.connect() as conn:
-            until = parse(db.settings.get(conn, f"backoff:{source.name}"))
-        if source.name in blocked or (until and until > at):
+        if source.name in blocked:
             blocked.add(source.name)
             failed.update(ids)
             outcomes.append({"tracklist_id": page_id, "outcome": "blocked", "source": source.name})
@@ -85,12 +83,6 @@ def backfill(db, sources, provider, track_ids, fetch_config, force=False, progre
         except SourceBlocked as error:
             blocked.add(source.name)
             failed.update(ids)
-            with db.connect() as conn:
-                db.settings.put(
-                    conn,
-                    f"backoff:{source.name}",
-                    (at + timedelta(hours=fetch_config.blocked_backoff_hours)).isoformat(),
-                )
             outcomes.append(
                 {
                     "tracklist_id": page_id,

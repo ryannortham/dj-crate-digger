@@ -116,3 +116,16 @@ class PersonSearch:
 
     def person_url(self, external_id: str) -> str | None:
         raise NotImplementedError
+
+
+@dataclass(frozen=True)
+class PersonBiography:
+    text: str
+    source: str = ""
+
+
+class BiographyProvider:
+    """Optional biographies for an already verified catalogue identity."""
+
+    def person_biography(self, external_id: str, budget: LookupBudget) -> PersonBiography | None:
+        raise NotImplementedError

@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 import pytest
 from conftest import add_set, cache_assessments, own
 from fastapi.testclient import TestClient
-from playwright.sync_api import Error, expect, sync_playwright
+from playwright.sync_api import expect
 from web_helpers import choose
 
 from crate_digger.app.config import AppConfig
@@ -46,23 +46,14 @@ def test_activity_opens_stored_progress_safely_without_starting_a_run(library_pa
 
 
 @pytest.fixture
-def library_page(tmp_path):
+def library_page(tmp_path, browser_page):
     services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
     add_set(services.db, "https://test/alpha", ["Alpha"], ["Beta - First"])
     add_set(services.db, "https://test/beta", ["Beta"], ["Other - Second"])
     services.settings_set("exploration_share", 0.133)
     cache_assessments(services)
-    with (
-        TestClient(create_app(services, token="fixture"), base_url="http://crate.test") as client,
-        sync_playwright() as pw,
-    ):
-        try:
-            browser = pw.chromium.launch()
-        except Error as error:
-            pytest.skip(f"Chromium unavailable: {error}")
-        page = browser.new_page()
-        page.set_default_timeout(5000)
-        page.emulate_media(reduced_motion="reduce")
+    page = browser_page
+    with TestClient(create_app(services, token="fixture"), base_url="http://crate.test") as client:
 
         def route(request):
             url = urlsplit(request.request.url)
@@ -83,7 +74,7 @@ def library_page(tmp_path):
         page.goto("http://crate.test/?view=queue#token=fixture")
         expect(page.locator(".track-row")).to_have_count(2)
         yield page, services
-        browser.close()
+        page.context.close()
 
 
 def test_people_preferences_round_trip_and_reorder_search_plan(library_page):

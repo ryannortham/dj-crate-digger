@@ -118,7 +118,14 @@ export async function enrichArtwork(
         ),
       );
     }
-    if (run.status !== "running") return run;
+    if (run.status !== "running") {
+      await Promise.all(
+        personIds.map((id) =>
+          queryClient.invalidateQueries({ queryKey: ["people", id] }),
+        ),
+      );
+      return run;
+    }
     await pause();
     run = await api<Run>(`/api/runs/${run.id}`);
   }
@@ -174,13 +181,16 @@ export function requestArtwork(
   for (const person of people) {
     if (
       person.person_id === undefined ||
-      person.artwork?.some((image) => artworkUrl(image.url))
+      (person.artwork?.some((image) => artworkUrl(image.url)) &&
+        !person.biography_pending)
     )
       continue;
     const id = -person.person_id;
     if (!pending.has(id) && !active.has(id) && !checked.has(id)) {
       pending.add(id);
-      beginArtwork(id, [portraitKey(person.person_id)]);
+      if (!person.artwork?.some((image) => artworkUrl(image.url))) {
+        beginArtwork(id, [portraitKey(person.person_id)]);
+      }
     }
   }
   if (!working && pending.size) {

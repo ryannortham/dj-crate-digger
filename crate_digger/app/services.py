@@ -14,7 +14,7 @@ from time import monotonic
 from typing import Any
 from uuid import uuid4
 
-from crate_digger.app import connections, digs, outcomes, review_history
+from crate_digger.app import connections, digs, outcomes, prepared_digs, review_history
 from crate_digger.app.config import AppConfig
 from crate_digger.app.diagnostics import inspect as inspect_diagnostics
 from crate_digger.app.progress import Progress
@@ -33,7 +33,7 @@ from crate_digger.integrations import REGISTRY
 from crate_digger.judging.backend import JudgeBackend
 from crate_digger.judging.judge import Judge
 from crate_digger.plugins import Plugin
-from crate_digger.providers import artwork, references
+from crate_digger.providers import artwork, biographies, references
 from crate_digger.providers.provider import (
     ArtworkProvider,
     LookupBudget,
@@ -366,6 +366,29 @@ class Services:
         """Latest search per person and source, with exact sets and frozen recommendations."""
         return digs.history(self, source, search, limit, offset)
 
+    def digs_show(self, source: str | None = None) -> dict:
+        """Read the persistent pending dig and prepared set summaries, without network IO."""
+        return prepared_digs.show(self, source)
+
+    def digs_add(
+        self,
+        name: str,
+        source: str | None = None,
+        refresh: bool = False,
+        profile_url: str | None = None,
+        artwork: list | None = None,
+    ) -> dict:
+        """Queue a manual selector immediately; preparation fills the same stored row."""
+        return prepared_digs.add(self, name, source, refresh, profile_url, artwork)
+
+    def digs_remove(self, person_id: int, source: str | None = None) -> dict:
+        """Remove a selector without changing their preference or cooldown."""
+        return prepared_digs.remove(self, person_id, source)
+
+    def digs_review(self, person_id: int, verdict: str, source: str | None = None) -> dict:
+        """Like/dislike changes the DJ preference; skip sets a separate cooldown; clear undoes."""
+        return prepared_digs.review(self, person_id, verdict, source)
+
     def people_list(
         self,
         role: str | None = None,
@@ -378,7 +401,19 @@ class Services:
         return page(reads.directory(role, preference, search), limit, offset)
 
     def people_show(self, person_id: int, role: str, limit: int = 50, offset: int = 0) -> dict:
-        return LibraryReads(self, people=True).person(person_id, role, limit, offset)
+        reads = LibraryReads(self, people=True)
+        result = reads.person(person_id, role, limit, offset)
+        providers = {p.name: p for p in self.providers()}
+        return (
+            result
+            | biographies.decorate(self.db, digs.person(reads.corpus, providers, person_id))
+            | {
+                "biography_pending": any(
+                    biographies.pending(self.db, provider, [person_id])
+                    for provider in providers.values()
+                )
+            }
+        )
 
     def tracklists_list(self, limit: int = 20) -> list[dict]:
         with self.db.connect() as conn:
@@ -496,6 +531,39 @@ class Services:
 
     # Long-running tasks, normally started through Runner so each is recorded as a run
 
+    def digs_prepare(
+        self,
+        source: str | None = None,
+        refresh: bool = False,
+        progress: Progress | None = None,
+        *,
+        enqueue_only: bool = False,
+        queued_only: bool = False,
+    ) -> dict:
+        """Discover and cache complete pending sets without importing or judging tracks."""
+        if not queued_only:
+            result = prepared_digs.enqueue(self, source, refresh)
+            if enqueue_only:
+                return result
+        return prepared_digs.prepare(self, source, progress)
+
+    def digs_start(self, source: str | None = None, progress: Progress | None = None) -> dict:
+        """Sync ownership, import exactly the prepared sets and refresh recommendations."""
+        state = self.digs_show(source)
+        source = (
+            state["source"] if state.get("locked") else prepared_digs.reserve_start(self, source)
+        )
+        try:
+            collection = self.collection_sync(progress=progress)
+            fetched = prepared_digs.consume(self, source)
+            result = {"status": "done", "collection": collection, "tracklists": fetched}
+            self._refresh_recommendations(result, fetched, progress, history=False)
+            self._record_search_recommendations(fetched, result["queue"])
+            prepared_digs.finish(self, source)
+            return result
+        finally:
+            prepared_digs.release_start(self, source)
+
     def sync(
         self,
         headed: bool = False,
@@ -550,21 +618,28 @@ class Services:
                 "Recommendations were not reassessed because some tracklist searches or feeds failed."
             )
         elif fetched["status"] == "done":
-            result["model"] = self.model_train(progress=progress)
-            queue = self.queue_list(progress=progress)
-            result["queue"] = queue
-            search_ids = [
-                check["search_id"]
-                for details in fetched.get("sources", {}).values()
-                for check in details.get("searched", [])
-                if "search_id" in check
-            ]
-            with self.db.connect() as conn:
-                searches.recommendations(conn, search_ids, queue["items"], TrackIdentity.load(conn))
-            result["enrichment"] = artwork.optional(
-                self, [i["track_id"] for i in queue["items"]], progress, next_dig=True
-            )
+            self._refresh_recommendations(result, fetched, progress)
         return result
+
+    def _refresh_recommendations(self, result, fetched, progress, *, history=True):
+        result["model"] = self.model_train(progress=progress)
+        queue = self.queue_list(progress=progress)
+        result["queue"] = queue
+        if history:
+            self._record_search_recommendations(fetched, queue)
+        result["enrichment"] = artwork.optional(
+            self, [i["track_id"] for i in queue["items"]], progress, next_dig=True
+        )
+
+    def _record_search_recommendations(self, fetched, queue):
+        search_ids = [
+            check["search_id"]
+            for details in fetched.get("sources", {}).values()
+            for check in details.get("searched", [])
+            if "search_id" in check
+        ]
+        with self.db.connect() as conn:
+            searches.recommendations(conn, search_ids, queue["items"], TrackIdentity.load(conn))
 
     def collection_sync(
         self, collection: str | None = None, progress: Progress | None = None
@@ -605,6 +680,24 @@ class Services:
                 names = ", ".join(s.label for s in sources) or "none"
                 raise ValueError(f"No enabled source reads {url}; enabled sources: {names}")
         return manual.add(self.db, url=url, text=text, title=title, source=source)
+
+    def assessments_show(self) -> dict:
+        """Read current readiness from cached answers without judging or writes."""
+        return self.queue_list(limit=1, offline=True).get("assessment", {})
+
+    def assessments_retry(self, progress: Progress | None = None) -> dict:
+        """Retry missing current assessments without refreshing taste or fetching sets."""
+        queue = self.queue_list(progress=progress)
+        withheld = queue.get("assessment", {}).get("withheld", 0)
+        return {
+            "status": "failed" if withheld else "done",
+            "queue": queue,
+            **(
+                {"error": "Some track assessments are still unavailable. You can retry them later."}
+                if withheld
+                else {}
+            ),
+        }
 
     def model_train(self, progress: Progress | None = None) -> dict:
         with self.db.connect() as conn:

@@ -1,4 +1,4 @@
-.PHONY: init test lint format build serve web
+.PHONY: init test test-browser lint format build serve web
 
 init:
 	npm --prefix ui ci
@@ -9,6 +9,9 @@ init:
 test: web
 	uv run pytest
 	npm --prefix ui test
+
+test-browser: web
+	uv run pytest tests/test_web*.py --durations=10
 
 lint:
 	uv run ruff check .

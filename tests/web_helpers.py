@@ -1,5 +1,99 @@
 """Interactions shared by the shadcn/Radix browser acceptance tests."""
 
+import copy
+from urllib.parse import urlsplit
+
+
+class PreparedDigDouble:
+    """Persistent pending dig HTTP double; all set data stays local to the browser test."""
+
+    def __init__(self, page, people=None, record=None):
+        self.people = people or [{"name": "Selector", "person_id": 1}]
+        self.record = record
+        self.rows = []
+        self.pending_names = set()
+        self.fail_feedback = False
+        self.exists = True
+        for person in self.people() if callable(self.people) else self.people:
+            self.add(person)
+        page.route("**/api/digs**", self.route)
+
+    def add(self, person):
+        row = next(
+            (r for r in self.rows if r["name"].casefold() == person["name"].casefold()), None
+        )
+        if row is None:
+            row = {
+                "person_id": person.get(
+                    "person_id", max((r["person_id"] for r in self.rows), default=0) + 1
+                ),
+                "name": person["name"],
+                "status": "ready",
+                "sets": [
+                    {
+                        "title": f"{person['name']} @ Test Venue",
+                        "url": f"https://example.test/{len(self.rows) + 1}",
+                        "recorded_at": "2026-10-18",
+                        "tracks": 12,
+                    }
+                ],
+                "manual": False,
+            }
+            self.rows.append(row)
+        row.update({k: v for k, v in person.items() if v is not None})
+        row.update(included=True, removed=False, verdict=None)
+        if person["name"] in self.pending_names:
+            row.update(status="preparing", sets=[])
+        return row
+
+    def snapshot(self):
+        if callable(self.people):
+            for person in self.people():
+                row = next((r for r in self.rows if r["person_id"] == person["person_id"]), None)
+                if row:
+                    row.update(person)
+        active = [r for r in self.rows if r["included"] and not r["removed"]]
+        return copy.deepcopy(
+            {
+                "source": "test",
+                "sources": [{"name": "test", "label": "Test source"}],
+                "exists": self.exists,
+                "selectors": self.rows,
+                "pending": any(r["status"] in {"queued", "preparing"} for r in active),
+                "busy": any(r["status"] == "preparing" for r in active),
+                "can_start": any(r["status"] == "ready" and r["sets"] for r in active),
+                "set_count": len(
+                    {s["url"] for r in active if r["status"] == "ready" for s in r["sets"]}
+                ),
+                "selector_count": sum(r["status"] == "ready" and bool(r["sets"]) for r in active),
+            }
+        )
+
+    def route(self, route):
+        request = route.request
+        path, method = urlsplit(request.url).path, request.method
+        if self.record:
+            self.record(method, path, request.post_data)
+        status = 200
+        if path == "/api/digs/selectors" and method == "POST":
+            person = request.post_data_json
+            self.add(person)["manual"] = True
+            status = 202
+        elif path.endswith("/review"):
+            pid = int(path.split("/")[-2])
+            row = next(r for r in self.rows if r["person_id"] == pid)
+            verdict = request.post_data_json["verdict"]
+            row.update(
+                verdict=None if verdict == "clear" else verdict, included=verdict in {"clear", "up"}
+            )
+            status = 500 if self.fail_feedback else 200
+        elif method == "DELETE":
+            pid = int(path.rsplit("/", 1)[-1])
+            next(r for r in self.rows if r["person_id"] == pid).update(included=False, removed=True)
+        elif path == "/api/digs/prepare":
+            status = 202
+        route.fulfill(status=status, json=self.snapshot())
+
 
 def choose(control, value):
     labels = {

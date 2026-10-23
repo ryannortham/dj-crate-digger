@@ -4,11 +4,12 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import expect
-from test_web_browser import browser_page, open_app  # noqa: F401
+from test_web_browser import open_app
+from web_helpers import PreparedDigDouble
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_background_artwork_arrives_during_review_and_after_pagination(browser_page, width):  # noqa: F811
+def test_background_artwork_arrives_during_review_and_after_pagination(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page, queue={"items": []})
@@ -124,7 +125,7 @@ def test_background_artwork_arrives_during_review_and_after_pagination(browser_p
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_each_placeholder_stops_for_misses_and_failed_downloads(browser_page, width):  # noqa: F811
+def test_each_placeholder_stops_for_misses_and_failed_downloads(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page, queue={"items": []})
@@ -217,6 +218,8 @@ def test_next_on_deck_saves_arrivals_and_settles_misses(browser_page, width):  #
         lambda r: r.fulfill(json={"sources": {"test": {"stop_after": 2, "plan": people()}}}),
     )
 
+    PreparedDigDouble(page, people=people)
+
     def run(route):
         params = route.request.post_data_json["params"]
         batches.append(params)
@@ -258,15 +261,19 @@ def test_next_on_deck_saves_arrivals_and_settles_misses(browser_page, width):  #
     expect(cards.nth(0).locator(".artwork-spinner")).to_have_count(1)
     expect(cards.nth(1).locator(".artwork-spinner")).to_have_count(0)
     # Edits made during lookup survive arrivals and navigation.
-    page.get_by_role("button", name="Remove Missing from this dig").click()
+    page.get_by_role("button", name="Remove Missing").click()
     state["ready"] = True
     expect(cards).to_have_count(1)
     expect(cards.locator("img")).to_have_attribute("src", photo)
-    expect(cards.get_by_role("link", name="OOTORO")).to_have_attribute("href", profile)
+    expect(cards.get_by_role("link", name="OOTORO", exact=True)).to_have_attribute(
+        "href", "?view=people&person=95"
+    )
     expect(cards.locator(".artwork-spinner")).to_have_count(0)
     assert batches == [{"track_ids": [], "person_ids": [95, 96]}]
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.reload()
-    expect(cards).to_have_count(2)
+    expect(cards).to_have_count(1)
     expect(cards.first.locator("img")).to_have_attribute("src", photo)
-    expect(cards.first.get_by_role("link", name="OOTORO")).to_have_attribute("href", profile)
+    expect(cards.first.get_by_role("link", name="OOTORO", exact=True)).to_have_attribute(
+        "href", "?view=people&person=95"
+    )

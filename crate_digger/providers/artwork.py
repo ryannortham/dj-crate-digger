@@ -6,7 +6,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
-from crate_digger.providers import links
+from crate_digger.providers import biographies, links
 from crate_digger.providers.lookups import lookups
 from crate_digger.providers.provider import ArtworkProvider, LookupBudget, LookupDeferred
 from crate_digger.ranking.corpus import Corpus
@@ -206,7 +206,8 @@ def enrich(
             track_ids,
             missing_only=missing_only,
         )
-        results[provider.name] = {"tracks": tracks, "people": photos}
+        bios = biographies.enrich(services.db, provider, person_ids, budget, force)
+        results[provider.name] = {"tracks": tracks, "people": photos, "biographies": bios}
     report = {
         "providers": results,
         "budget": budget.limit,
@@ -214,14 +215,17 @@ def enrich(
         "seconds": round(monotonic() - started, 2),
     }
     report["failed"] = sum(
-        r["tracks"].get("failed", 0) + r["people"]["failed"] for r in results.values()
+        r["tracks"].get("failed", 0) + r["people"]["failed"] + r["biographies"]["failed"]
+        for r in results.values()
     )
     report["deferred"] = sum(
-        r["tracks"].get("deferred", 0) + r["people"]["deferred"] for r in results.values()
+        r["tracks"].get("deferred", 0) + r["people"]["deferred"] + r["biographies"]["deferred"]
+        for r in results.values()
     )
     report["completed"] = sum(
         r["tracks"].get("checked", 0)
         + sum(r["people"][outcome] for outcome in ("matched", "missed", "failed"))
+        + sum(r["biographies"][outcome] for outcome in ("matched", "missed", "failed"))
         for r in results.values()
     )
     if progress and match_tracks:

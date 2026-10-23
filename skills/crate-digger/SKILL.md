@@ -16,6 +16,12 @@ current fit answers are withheld. Explain `partial` or `blocked` readiness;
 an empty blocked list means assessments are needed, not that no music was found. Do not
 substitute unassessed library tracks or start paid assessment without an explicit dig request.
 
+Completed dig imports move selectors into history even when assessments remain withheld.
+Call `assessments_show` to read current cached readiness without API calls.
+When the owner asks to retry missing assessments, call `assessments_retry` and poll `runs_show`.
+This can spend API calls, reuses valid answers and preserves frozen taste; it does not fetch
+sets, sync collections or retrain. Report any remaining withheld tracks.
+
 ## Reading stored evidence
 
 - `tracks_show` reads cached assessments only, never spending API calls. Uncached assessment features stay unknown. It includes `appearances`: every stored tracklist, with its kind, curators, event, date, URL and `counted` flag. Count only counted sets when explaining the `sets` total. Queue facts include `last_seen` from counted tracklists.
@@ -56,8 +62,9 @@ link. Link confidence does not establish ownership.
 
 Optional SoundCloud resolves source references for tracks lacking a preferred listening link.
 For requested tracks missing references, run `links_backfill(provider="soundcloud", track_ids=[...])`
-and poll; omitted IDs use the cached queue. It loads only relevant source pages and honours
-challenge/backoff handling, without paid judging. Then use `links_match(provider="soundcloud")`.
+and poll; omitted IDs use the cached queue. It loads only relevant source pages without paid
+judging. A source challenge ends the current attempt; retries can run immediately.
+Then use `links_match(provider="soundcloud")`.
 Share returned external links. Embedded playback is not implemented.
 
 ## Recording reviews
@@ -88,21 +95,32 @@ producer/DJ roles. Each source keeps its own search checks and cooldowns. Settin
 the current names. Fetch arguments such as `artists` and result fields such as `person_id`,
 `plan` and `searched` are unchanged.
 
-To prepare a dig list, call `sync(prepare_only=true, source=...)` and poll its run. This updates
-the collection and returns a local plan without searching sets, changing preferences, calling a
-judge or ranking tracks. `tracklists_fetch(prepare_only=true)` uses the stored collection instead.
-Both retain source backoff; combine neither with named artists. Present the local plan and
-waiting people with their next-eligible dates. Collection support and explicit DJ preferences
-order picks; exploration uses direct and indirect collection credits. Source-only people need
-an explicit positive DJ preference or manual addition. Honour blocks and cooldowns.
+For the prepared-set workflow, call `digs_prepare(source=...)`, then poll `digs_show` until
+`pending` is false. Preparation uses the local selector plan and downloads complete sets without
+importing or judging tracks. `digs_show` is cache-only and includes actual set titles, dates and
+readiness. Report failed/blocked checks separately from selectors with no new sets.
 
-For a reviewed dig list, pass `sync(artists=[...], source=...)` in the agreed order. This updates
-the collection, searches exactly those names and updates the current list on success. Explicit
-lists skip automatic person reassessment, reselection and feeds; they attempt the whole list
-rather than stopping at the automatic productive-search limit. Source backoff/challenges still
-apply. Empty lists are rejected, never interpreted as automatic selection. Removing a person
-from one dig changes only that request, not their persistent preference. Criticism of a suggested
-list is not an instruction to save dislikes for everyone on it.
+`digs_add(name, source=...)` adds a manual selector immediately and queues their search. Poll
+`digs_show` for the same row to fill in. Fresh searches are reused for 24 hours by default.
+Manual additions override individual cooldowns. A source challenge ends the current attempt;
+retries can run immediately.
+`digs_prepare(refresh=true)` explicitly rechecks discovery while reusing prepared page contents.
+
+Use `digs_review(person_id, verdict, source)` only for explicit owner feedback: `up` raises DJ
+priority, `down` lowers it and excludes their sets, `dismiss` excludes them and sets a skip
+cooldown, and `clear` undoes the last feedback. Producer/remixer preferences are independent.
+`digs_remove` excludes a selector without changing taste or cooldown. Criticism while developing
+the app is not permission to save live feedback.
+
+When the owner starts the prepared dig, call `digs_start(source=...)` and poll `runs_show`.
+It updates ownership, imports exactly the included prepared sets and refreshes recommendations,
+without repeating source searches or downloads. Skipped sets remain cached for later. If
+assessment fails after import, retry `digs_start`; the saved import is reused.
+
+`sync(prepare_only=true)` and `tracklists_fetch(prepare_only=true)` remain local planning tools
+without source searches or judging. Plain `sync` retains collection/fetch/ranking behaviour;
+use `digs_start` to consume a prepared selection. Explicit `sync(artists=[...], source=...)`
+searches the supplied names in order without feeds or automatic reselection.
 
 Long tasks start a run and return it at once: `sync` (collection, then tracklists), `collection_sync` (optional `collection` to sync just one), `tracklists_fetch` (optional `artists`, which searches people only, and `source` to fetch just one source), `tracklists_add` (`url`, or `text` of a DJ set's `Artist - Title` lines with a `title`), `model_train`, `model_eval` (`judge=false` for code-only signals) and `links_match` (optional `provider`; links the top of the queue to each provider). Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Only one run goes at a time: a busy error means another is running, so report it rather than retrying in a loop. `tracklists_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
 
@@ -120,7 +138,7 @@ run with `runs_show`. This contacts the selected service; the judge sends one sm
 test request. It does not sync, assess library tracks, or change taste.
 `integrations_list` supplies local setup hints only; an empty hint list does not prove access.
 
-`blocked` means a source served a challenge page and is backing off; the result names it under `sources`, and the other sources still ran. Tell the owner, who can run `crate-digger sync --headed` at the Mac, and do not start another fetch. Integration logins are not available over MCP; the owner runs `crate-digger integrations login NAME` at the Mac.
+`blocked` means a source served a challenge page; the result names it under `sources`, and the other sources still ran. Report the challenge; another attempt can run immediately. The owner can run `crate-digger sync --headed` at the Mac to solve a challenge. Integration logins are not available over MCP; the owner runs `crate-digger integrations login NAME` at the Mac.
 
 ## Artwork and embedded listening
 
@@ -131,7 +149,7 @@ optionally enriches current recommendations, then people; `links_match` also ref
 artwork. The shared request budget can defer items, and optional failures preserve current recommendations. Report enrichment failures/deferred counts and login hints. Do not claim full playback
 from a catalogue login: the web embed has its own Tidal browser sign-in and supports previews.
 
-For missing images on specific tracks, `artwork_enrich(track_ids=[...])` starts a bounded run
+For missing images and provider biographies on specific tracks or people, `artwork_enrich(track_ids=[...])` starts a bounded run
 for those tracks and their credited people/selectors. Use `person_ids=[...]` to enrich
 standalone people, including Next on deck. Supply 1–200 IDs across both lists. Existing images stay;
 saved misses and errors respect provider cooldowns. Poll `runs_show` for completion and
@@ -162,7 +180,7 @@ weights remain authoritative. Ranking, exploration and repetition policy are unc
 
 `tracklists_fetch`/`sync` choose search targets locally from collection credits and positive
 DJ preferences. Collection support plus one DJ adjustment orders picks; exploration, blocks,
-cooldowns and source backoff remain. Owned remixes support their credited makers rather than
+individual search cooldowns remain. Owned remixes support their credited makers rather than
 endorsing the original artist's selections. Fetched sets and predicted successes do not affect
 ordering. Named artists preserve supplied order and bypass selection.
 

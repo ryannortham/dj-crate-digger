@@ -107,6 +107,12 @@ def search_candidates(
             (source,),
         )
     }
+    skipped = {
+        row["person_id"]: parse(row["until"])
+        for row in conn.execute(
+            "SELECT person_id, until FROM selector_cooldowns WHERE source=?", (source,)
+        )
+    }
 
     candidates = []
     population = sorted(
@@ -119,6 +125,8 @@ def search_candidates(
         due = (
             checked + timedelta(hours=cooldown_hours(config, check["outcome"])) if checked else None
         )
+        if skipped.get(person_id) and (due is None or skipped[person_id] > due):
+            due = skipped[person_id]
         cooling = due is not None and due > at
         if preference == "block" or (cooling and not include_cooling):
             continue

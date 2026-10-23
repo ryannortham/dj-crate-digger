@@ -252,3 +252,22 @@ def test_partial_result_keeps_redacted_failure_reason(tmp_path, monkeypatch):
     assert "Lookup refused" in result["error"]
     assert "private-credential" not in json.dumps(result)
     assert result["events"][-1]["event"] == "run_failed"
+
+
+def test_run_errors_exclude_model_validation_and_successful_lookup_reasons(tmp_path, monkeypatch):
+    app = services(tmp_path)
+    monkeypatch.setattr(
+        app,
+        "sync",
+        lambda progress: {
+            "status": "failed",
+            "model": {"status": "neutral", "validation": {"reason": "no_reliable_improvement"}},
+            "enrichment": {"status": "done", "outcomes": [{"reason": "Already matched"}]},
+            "error": "One assessment is incomplete",
+            "source": {"status": "partial", "reason": "Source lookup incomplete"},
+        },
+    )
+    result = Runner(app).run("sync", {})
+    assert result["error"] == "One assessment is incomplete; Source lookup incomplete"
+    assert result["result"]["model"]["validation"]["reason"] == "no_reliable_improvement"
+    assert "no_reliable_improvement" not in result["events"][-1]["line"]

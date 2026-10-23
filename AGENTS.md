@@ -100,7 +100,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - `collection/` – `source.py` (`CollectionSource` and the shared `LibraryConfig`), `filters.py`
   (artist and genre exclusions), `sync.py` (per-collection copies and the merge)
 - `discovery/` – `source.py` (`TracklistSource`, `Feed`, `Signal`, the shared `FetchConfig`), `fetch.py`
-  (fetching from each enabled source with its own backoff), `manual.py` (adding one set by hand),
+  (fetching from each enabled source), `manual.py` (adding one set by hand),
   `search_plan.py` (collection-backed candidate population, fallback order and exploration)
 - `providers/` – `provider.py` (`Provider`, `Candidate`, `ProviderConfig`),
   `matching.py` (query variants, credit checks and fuzzy scoring), `links.py` (linking queue
@@ -135,7 +135,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   DJ facts (DJs, events, line-ups, co-occurrence, DJ preferences) come from sets only; charts and
   playlists feed the `charts` feature and card line; every kind counts towards freshness.
 - **Tracklist source** – a plugin finding tracklists by searching people and/or reading feeds;
-  each has its own plan, search target cooldowns (`search_target_checks`) and backoff.
+  each has its own plan and search target cooldowns (`search_target_checks`).
 - **Feed** – a chart or playlist a source publishes again and again; the owner follows feeds
   (`feeds` table, taste) and each fetch reads the current edition after `fetch.feed_cooldown_hours`.
 - **Search target** – a person searched on a source to find their tracklists.
@@ -196,9 +196,10 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   default score; a backend raises `JudgeUnavailable` (such as a rejected key) to stop further
   requests in that operation. A backend must keep its cache material stable, and a signal's `card_label` and
   values must not change, or every candidate is re-judged.
-- Scraping is headless by default: a challenge page ends that source's search as `blocked` and
-  starts its backoff (`backoff:<source>`); the other sources still run and the run ends
-  `blocked`. Only the CLI may ask for `--headed`. Add no anti-detection beyond the
+- Scraping is headless by default: a challenge page ends that source's current search as
+  `blocked`; the other sources still run and the run ends `blocked`. A new attempt can run
+  immediately. Keep source-wide pause timers out of searches and reference refreshes.
+  Only the CLI may ask for `--headed`. Add no anti-detection beyond the
   carried-over extractor.
 - MCP cannot start `integrations login`.
 - Schema changes: append a script to `db/migrations.py`; never edit an applied one. The schema
@@ -257,7 +258,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 
 - `discovery/search_plan.py` chooses people locally from collection credits and positive DJ
   preferences using collection support plus one DJ adjustment. Preserve exploration, blocks,
-  source backoff/cooldowns and search limits. Remix ownership supports its credited maker;
+  individual search cooldowns and search limits. Remix ownership supports its credited maker;
   indirect original credits remain eligible for exploration. Source-only people need a positive
   DJ preference or manual addition. Fetched sets and model predictions do not affect selection.
 - Search planning and fetching make no judge calls. Decisions assesses songs only. Keep person

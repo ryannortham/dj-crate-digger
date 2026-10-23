@@ -151,7 +151,27 @@ function useRoute() {
       void flushDrafts();
       const params = new URLSearchParams({ view });
       if (person) params.set("person", String(person));
-      history.pushState(null, "", `?${params}`);
+      if (
+        current.view === "people" &&
+        current.person &&
+        view === "people" &&
+        !person &&
+        history.state?.peopleList
+      ) {
+        history.back();
+        return;
+      }
+      history.pushState(
+        {
+          peopleList:
+            current.view === "people" &&
+            !current.person &&
+            view === "people" &&
+            !!person,
+        },
+        "",
+        `?${params}`,
+      );
       commitRoute({ view, person });
     },
     [commitRoute],
@@ -288,6 +308,7 @@ function Workspace({
   );
   const [sheet, setSheet] = useState(false),
     [autoplay, setAutoplay] = useState(0);
+  const [digControls, setDigControls] = useState<HTMLDivElement | null>(null);
   const playerFooter = useRef<HTMLElement>(null);
   const obscuredPlayerHeight = useRef<number | undefined>(undefined);
   const [navCollapsed, setNavCollapsed] = useState(
@@ -315,9 +336,10 @@ function Workspace({
   }, [detailCollapsed]);
   const listening = view === "queue" || view === "reviewed",
     settings = settingsViews.includes(view);
+  const hasInspector = listening || view === "dig";
   const previousLayout = useDefaultLayout({
     id: "crate-digger-panels",
-    panelIds: listening
+    panelIds: hasInspector
       ? ["nav", "content", "inspector-panel"]
       : ["nav", "content"],
     storage: {
@@ -338,7 +360,7 @@ function Workspace({
   });
   const inspectorLayout = useDefaultLayout({
     id: "crate-digger-inspector",
-    panelIds: listening ? ["content", "inspector-panel"] : ["content"],
+    panelIds: hasInspector ? ["content", "inspector-panel"] : ["content"],
     storage,
   });
   const initialLayout = legacyLayout && {
@@ -450,7 +472,7 @@ function Workspace({
   useEffect(() => {
     if (
       runs.run?.status === "done" &&
-      runs.run.kind === "sync" &&
+      ["sync", "digs-start"].includes(runs.run.kind) &&
       refreshedRun.current !== runs.run.id
     ) {
       refreshedRun.current = runs.run.id;
@@ -530,11 +552,21 @@ function Workspace({
   );
   const screen = (
     <div key={view} className="screen-content">
-      <RunBanner openActivity={() => navigate("activity")} />
+      {view !== "dig" && (mobile || !hasInspector) && (
+        <RunBanner
+          persistent={listening}
+          showAssessmentRetry={listening}
+          openActivity={() => navigate("activity")}
+        />
+      )}
       {listening ? (
         <TrackList
           library={library}
           reviewed={view === "reviewed"}
+          onPlay={(id) => {
+            library.select(id);
+            setAutoplay((value) => value + 1);
+          }}
           onOpen={() => {
             if (mobile) {
               obscuredPlayerHeight.current =
@@ -548,12 +580,19 @@ function Workspace({
         <div id="workspace" data-view={view}>
           <Suspense fallback={<Loading />}>
             {view === "dig" ? (
-              <Dig preset={preset} play={playHistory} />
+              <Dig
+                controlsTarget={digControls}
+                inlineControls={mobile}
+                openActivity={() => navigate("activity")}
+                preset={preset}
+                play={playHistory}
+                onPresetConsumed={() => setPreset(undefined)}
+              />
             ) : view === "people" ? (
               <People
                 personId={person}
                 onProfile={selectPerson}
-                onDig={openDig}
+                play={playHistory}
               />
             ) : view === "discovery" ? (
               <Discovery />
@@ -621,8 +660,16 @@ function Workspace({
     </div>
   );
   const main = (
-    <main className={settings ? "settings-view" : ""}>
-      <header className="page-header">
+    <main
+      className={
+        settings
+          ? "settings-view"
+          : view === "people" && person
+            ? "person-view"
+            : ""
+      }
+    >
+      <header className="page-header" hidden={view === "people" && !!person}>
         <div>
           <h1 id="heading">{viewTitles[view]}</h1>
           {listening && (
@@ -636,11 +683,6 @@ function Workspace({
                       ? `reviewed track${total === 1 ? "" : "s"}`
                       : `track${total === 1 ? "" : "s"} to discover`
                   }`}
-            </p>
-          )}
-          {view === "dig" && (
-            <p className="mt-2 text-sm text-muted-foreground">
-              Choose who to search. Find the records you’re missing.
             </p>
           )}
         </div>
@@ -772,7 +814,7 @@ function Workspace({
                     orientation="horizontal"
                     defaultLayout={
                       inspectorLayout.defaultLayout ??
-                      (listening && initialInspectorLayout
+                      (hasInspector && initialInspectorLayout
                         ? initialInspectorLayout
                         : undefined)
                     }
@@ -826,11 +868,13 @@ function Workspace({
                     <ResizablePanel id="content" minSize={400}>
                       {content}
                     </ResizablePanel>
-                    {listening && (
+                    {hasInspector && (
                       <>
                         <ResizableHandle
                           id="resize-detail"
-                          aria-label="Player width"
+                          aria-label={
+                            view === "dig" ? "Dig panel width" : "Player width"
+                          }
                         />
                         <ResizablePanel
                           id="inspector-panel"
@@ -853,8 +897,12 @@ function Workspace({
                                 size="icon"
                                 aria-label={
                                   detailCollapsed
-                                    ? "Expand player sidebar"
-                                    : "Collapse player sidebar"
+                                    ? view === "dig"
+                                      ? "Expand dig sidebar"
+                                      : "Expand player sidebar"
+                                    : view === "dig"
+                                      ? "Collapse dig sidebar"
+                                      : "Collapse player sidebar"
                                 }
                                 aria-expanded={!detailCollapsed}
                                 onClick={() =>
@@ -869,14 +917,38 @@ function Workspace({
                               </Button>
                             </div>
                             <div
-                              className="inspector-body"
+                              className={`inspector-body ${view === "dig" ? "dig-run-panel" : ""}`}
                               inert={detailCollapsed}
                               aria-hidden={detailCollapsed}
                             >
-                              <Inspector
-                                library={library}
-                                onPerson={selectPerson}
-                              />
+                              {view === "dig" ? (
+                                <>
+                                  <h2>Your dig</h2>
+                                  <div
+                                    ref={setDigControls}
+                                    className="dig-panel-controls"
+                                  />
+                                  <RunBanner
+                                    persistent
+                                    showAssessmentRetry
+                                    openActivity={() => navigate("activity")}
+                                  />
+                                </>
+                              ) : (
+                                <>
+                                  <div className="inspector-runs">
+                                    <RunBanner
+                                      persistent
+                                      showAssessmentRetry={listening}
+                                      openActivity={() => navigate("activity")}
+                                    />
+                                  </div>
+                                  <Inspector
+                                    library={library}
+                                    onPerson={selectPerson}
+                                  />
+                                </>
+                              )}
                             </div>
                           </aside>
                         </ResizablePanel>
@@ -971,11 +1043,19 @@ function Application() {
   }, [resolvedTheme]);
   const completed = useCallback(
     (run: Run) => {
+      if (run.result?.queue)
+        void queryClient.invalidateQueries({ queryKey: ["library"] });
       if (run.status === "done") {
         void queryClient.invalidateQueries({ queryKey: ["plan"] });
         void queryClient.invalidateQueries({ queryKey: ["integrations"] });
         void queryClient.invalidateQueries({ queryKey: ["library"] });
-        if (run.kind === "sync" && run.result?.queue) navigate("queue");
+        void queryClient.invalidateQueries({ queryKey: ["dig"] });
+        void queryClient.invalidateQueries({ queryKey: ["search-history"] });
+        if (
+          ["sync", "digs-start", "assessments-retry"].includes(run.kind) &&
+          run.result?.queue
+        )
+          navigate("queue");
       }
     },
     [navigate],

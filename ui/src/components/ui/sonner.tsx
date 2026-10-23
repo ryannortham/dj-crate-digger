@@ -30,6 +30,7 @@ const Toaster = ({ style, toastOptions, ...props }: ToasterProps) => {
           "--normal-text": "var(--foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
+          fontFamily: "var(--font-sans)",
           transitionDuration: "var(--motion-content)",
           transitionTimingFunction: "var(--ease-standard)",
           ...style,
@@ -37,7 +38,18 @@ const Toaster = ({ style, toastOptions, ...props }: ToasterProps) => {
       }
       toastOptions={{
         ...toastOptions,
+        actionButtonStyle: {
+          background: "var(--toast-action-background, var(--secondary))",
+          color: "var(--foreground)",
+          borderRadius: "var(--radius-md)",
+          height: "calc(var(--spacing) * 8)",
+          paddingInline: "calc(var(--spacing) * 3)",
+          fontFamily: "inherit",
+          fontSize: "var(--text-sm)",
+          ...toastOptions?.actionButtonStyle,
+        },
         style: {
+          fontSize: "var(--text-sm)",
           transitionDuration: "var(--motion-content)",
           transitionTimingFunction: "var(--ease-standard)",
           animationDuration: "var(--motion-content)",

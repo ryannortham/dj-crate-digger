@@ -5,7 +5,6 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
-from test_web_browser import browser_page as browser_page
 from test_web_browser import open_app
 
 from crate_digger.app.config import AppConfig, load_config

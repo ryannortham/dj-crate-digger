@@ -10,9 +10,11 @@ from collections.abc import Callable
 from string import Formatter
 from typing import Any
 
+from crate_digger.app import prepared_digs
 from crate_digger.app.connections import BusyError
 from crate_digger.app.progress import LINES, Progress, describe
 from crate_digger.app.services import Services
+from crate_digger.db.digs import pending_sources
 from crate_digger.db.outcomes import CURRENT_RUN
 from crate_digger.judging.judge import OPERATION_FAILURES
 
@@ -20,7 +22,10 @@ from crate_digger.judging.judge import OPERATION_FAILURES
 def _failure_reasons(value):
     if isinstance(value, dict):
         for key, item in value.items():
-            if key in {"error", "reason"} and isinstance(item, str) and item:
+            failure = key == "error" or (
+                key == "reason" and value.get("status") in {"failed", "partial", "blocked"}
+            )
+            if failure and isinstance(item, str) and item:
                 yield item
             elif isinstance(item, dict | list):
                 yield from _failure_reasons(item)
@@ -43,12 +48,15 @@ class Runner:
         "tracklists-fetch",
         "tracklists-add",
         "model-train",
+        "assessments-retry",
         "model-eval",
         "links-match",
         "artwork-enrich",
         "links-backfill",
         "integrations-login",
         "integrations-check",
+        "digs-prepare",
+        "digs-start",
     )
 
     def __init__(self, services: Services, secrets: tuple[str, ...] = ()):
@@ -57,9 +65,54 @@ class Runner:
         self.current: int | None = None
         self._event_lock = threading.Lock()
         self._login: dict[int, dict] = {}
+        self._dig_lock = threading.Lock()
+        self._dig_thread: threading.Thread | None = None
         services.db.runs.redactor.secrets.update(filter(None, secrets))
         with services.db.connect() as conn:
             services.db.runs.fail_interrupted(conn)
+            conn.execute("UPDATE dig_selectors SET status='queued' WHERE status='preparing'")
+            conn.execute("UPDATE dig_drafts SET starting=0")
+            conn.execute("UPDATE dig_drafts SET start_selection=NULL WHERE commit_result IS NULL")
+
+    def wake_digs(self) -> None:
+        """Drain persisted preparation requests through the same one-at-a-time runner."""
+        with self._dig_lock:
+            if self._dig_thread is not None:
+                return
+
+            def target():
+                try:
+                    while True:
+                        with self._dig_lock:
+                            with self.services.db.read() as conn:
+                                sources = [
+                                    s
+                                    for s in pending_sources(conn)
+                                    if s in self.services.config.enabled_sources()
+                                ]
+                            if not sources:
+                                self._dig_thread = None
+                                return
+                        try:
+                            run = self.run(
+                                "digs-prepare", {"source": sources[0], "queued_only": True}
+                            )
+                            if run["status"] == "failed" and not run.get("result"):
+                                with self.services.db.connect() as conn:
+                                    conn.execute(
+                                        "UPDATE dig_selectors SET status='failed', error=? "
+                                        "WHERE source=? AND status IN ('queued', 'preparing')",
+                                        (run["error"], sources[0]),
+                                    )
+                        except BusyError:
+                            time.sleep(0.25)
+                finally:
+                    with self._dig_lock:
+                        if self._dig_thread is threading.current_thread():
+                            self._dig_thread = None
+
+            self._dig_thread = threading.Thread(target=target, name="dig-preparation", daemon=True)
+            self._dig_thread.start()
 
     def _method(self, kind: str, params: dict[str, Any]) -> Callable[..., dict]:
         if kind not in self.KINDS:
@@ -78,16 +131,27 @@ class Runner:
     def run(self, kind: str, params: dict[str, Any], progress: Progress | None = None) -> dict:
         """Run synchronously and return the run record."""
         method = self._method(kind, params)
-        self._acquire()
+        if kind == "digs-start":
+            params = params | {
+                "source": prepared_digs.reserve_start(self.services, params.get("source"))
+            }
+            self._lock.acquire()
+        else:
+            self._acquire()
         try:
             return self._execute(kind, method, params, progress)
         finally:
             self.current = None
             self._lock.release()
+            if kind == "digs-start":
+                prepared_digs.release_start(self.services, params["source"])
+                self.wake_digs()
 
     def submit(self, kind: str, params: dict[str, Any]) -> dict:
         """Start a run in the background and return its record immediately."""
         method = self._method(kind, params)
+        if kind == "digs-start":
+            return self._submit_dig(method, params)
         self._acquire()
         started = threading.Event()
         run_ids: list[int] = []
@@ -110,6 +174,31 @@ class Runner:
             raise RuntimeError(f"Run {kind} failed to start")
         return self.show(run_ids[0])
 
+    def _submit_dig(self, method: Callable[..., dict], params: dict[str, Any]) -> dict:
+        params = params | {
+            "source": prepared_digs.reserve_start(self.services, params.get("source"))
+        }
+        try:
+            with self.services.db.connect() as conn:
+                run_id = self.services.db.runs.start(conn, "digs-start", params)
+        except Exception:
+            prepared_digs.release_start(self.services, params["source"])
+            raise
+
+        def target():
+            # Preparation yields after its current selector. The saved selection excludes
+            # that selector even if it finishes before this worker acquires the lock.
+            with self._lock:
+                try:
+                    self._execute("digs-start", method, params, None, run_id=run_id)
+                finally:
+                    self.current = None
+                    prepared_digs.release_start(self.services, params["source"])
+            self.wake_digs()
+
+        threading.Thread(target=target, name="run-digs-start", daemon=True).start()
+        return self.show(run_id)
+
     def _execute(
         self,
         kind: str,
@@ -117,10 +206,12 @@ class Runner:
         params: dict[str, Any],
         progress: Progress | None,
         on_start: Callable[[int], None] | None = None,
+        run_id: int | None = None,
     ) -> dict:
         db = self.services.db
-        with db.connect() as conn:
-            run_id = db.runs.start(conn, kind, params)
+        if run_id is None:
+            with db.connect() as conn:
+                run_id = db.runs.start(conn, kind, params)
         self.current = run_id
         if on_start:
             on_start(run_id)

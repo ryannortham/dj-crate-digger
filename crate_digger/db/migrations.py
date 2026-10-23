@@ -520,4 +520,77 @@ MIGRATIONS: list[str] = [
         WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'freshness_weight')
         ON CONFLICT(key) DO NOTHING;
     """,
+    # 23: prepared digs are separate from imported tracklists and search cooldowns.
+    """
+    CREATE TABLE dig_drafts (
+        source TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        starting INTEGER NOT NULL DEFAULT 0,
+        commit_result TEXT
+    );
+    CREATE TABLE dig_selectors (
+        source TEXT NOT NULL REFERENCES dig_drafts(source) ON DELETE CASCADE,
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        position INTEGER NOT NULL,
+        manual INTEGER NOT NULL DEFAULT 0,
+        included INTEGER NOT NULL DEFAULT 1,
+        removed INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'queued',
+        error TEXT,
+        refresh INTEGER NOT NULL DEFAULT 0,
+        verdict TEXT,
+        feedback_before TEXT,
+        profile_url TEXT,
+        artwork TEXT,
+        PRIMARY KEY(source, person_id)
+    );
+    CREATE TABLE dig_search_cache (
+        source TEXT NOT NULL,
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        checked_at TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        urls TEXT NOT NULL,
+        config_hash TEXT NOT NULL,
+        search_id INTEGER REFERENCES person_searches(id),
+        PRIMARY KEY(source, person_id)
+    );
+    CREATE TABLE dig_set_cache (
+        source TEXT NOT NULL,
+        url TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        fetched_at TEXT NOT NULL,
+        config_hash TEXT NOT NULL,
+        PRIMARY KEY(source, url)
+    );
+    CREATE TABLE selector_cooldowns (
+        source TEXT NOT NULL,
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        until TEXT NOT NULL,
+        PRIMARY KEY(source, person_id)
+    );
+    """,
+    # 24: freeze the ready subset when starting while other selectors are still preparing.
+    """
+    ALTER TABLE dig_drafts ADD COLUMN start_selection TEXT;
+    """,
+    # 25: cache provider biographies independently of portrait availability and failures.
+    """
+    CREATE TABLE person_biographies (
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        provider TEXT NOT NULL,
+        external_id TEXT NOT NULL,
+        text TEXT,
+        source TEXT,
+        outcome TEXT NOT NULL,
+        error TEXT,
+        checked_at TEXT NOT NULL,
+        PRIMARY KEY(person_id, provider)
+    );
+    """,
+    # 26: remove source pause timers and release drafts stopped by the retired timer.
+    """
+    DELETE FROM settings WHERE key LIKE 'backoff:%';
+    UPDATE dig_selectors SET status='queued', error=NULL
+    WHERE status='blocked' AND error LIKE 'Searching is paused until %';
+    """,
 ]

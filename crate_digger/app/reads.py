@@ -42,6 +42,21 @@ class LibraryReads:
                     "ORDER BY reviewed_at DESC, track_id DESC"
                 )
             ]
+            self.last_played: dict[int, str] = {}
+            if people:
+                enabled_collections = set(services.config.enabled_collections())
+                for entry in conn.execute(
+                    "SELECT track_id, collection, played_on FROM listening_entries "
+                    "WHERE active=1 AND track_id IS NOT NULL AND played_on IS NOT NULL"
+                ):
+                    if entry["collection"] not in enabled_collections or not parse(
+                        entry["played_on"]
+                    ):
+                        continue
+                    track_id = self.corpus.identity.representative[entry["track_id"]]
+                    previous = self.last_played.get(track_id)
+                    if previous is None or parse(entry["played_on"]) > parse(previous):
+                        self.last_played[track_id] = entry["played_on"]
             self.search_waits: dict[int, list[dict]] = defaultdict(list)
             if people:
                 enabled = {s.name: s.label for s in services.tracklist_sources()}
@@ -184,7 +199,31 @@ class LibraryReads:
             raise KeyError(f"No {role} person {person_id}")
         appearances = [self.corpus.appearance(t) for t in self.person_lists[role][person_id]]
         appearances.sort(key=lambda a: (a["recorded_at"] or "", a["tracklist_id"]), reverse=True)
+        collection = [
+            {
+                "track_id": track_id,
+                "last_played": self.last_played.get(track_id),
+                **{
+                    field: self.corpus.tracks[track_id][field]
+                    for field in (
+                        "title",
+                        "artist",
+                        "bpm",
+                        "musical_key",
+                        "genre",
+                        "rating",
+                        "play_count",
+                        "date_added",
+                    )
+                },
+            }
+            for track_id in self.collection_tracks[person_id]
+        ]
+        collection.sort(
+            key=lambda t: (t["title"].casefold(), t["artist"].casefold(), t["track_id"])
+        )
         return row | {
+            "collection": page(collection, limit, offset),
             "tracklists": page(appearances, limit, offset),
             "reviews": self.reviewed(None, limit, offset, self.person_tracks[role][person_id]),
         }

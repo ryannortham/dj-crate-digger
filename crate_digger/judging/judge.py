@@ -56,7 +56,7 @@ class Judge:
         with self.db.connect() as conn:
             for question in questions:
                 cached = self.db.judgements.get(conn, self.input_hash(question, text))
-                if cached is MISSING:
+                if cached is MISSING or cached is None:
                     missing.append(question)
                 else:
                     values[question.name] = cached  # type: ignore[assignment]
@@ -108,7 +108,7 @@ class Judge:
         missing = {key: None for key in hashes}
         with self.db.connect() as conn:
             cached = {key: self.db.judgements.get(conn, h) for key, h in hashes.items()}
-        if all(v is not MISSING for v in cached.values()):
+        if all(v is not MISSING and v is not None for v in cached.values()):
             return cached
         self.unavailable = self.unavailable or (self.operation_failures or {}).get(
             self.backend.name

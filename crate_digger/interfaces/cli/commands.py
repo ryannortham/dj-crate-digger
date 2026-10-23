@@ -57,7 +57,9 @@ GROUPS = {
     "artwork": "Stored covers and portraits for selected tracks.",
     "integrations": "Collections, sources, the judge and providers: state, setup, login.",
     "model": "Learned weights: training and the evaluation gate.",
+    "assessments": "Retry incomplete current track assessments.",
     "runs": "Recorded runs of long tasks.",
+    "digs": "Prepare sets, choose selectors and start a dig without fetching twice.",
 }
 groups = {name: typer.Typer(help=text, no_args_is_help=True) for name, text in GROUPS.items()}
 for name, group in groups.items():
@@ -299,6 +301,85 @@ def collection_sync(
     start("collection-sync", {"collection": collection}, as_json)
 
 
+@groups["digs"].command("show")
+def digs_show(source: str | None = None, as_json: JsonOption = False) -> None:
+    """Show the persistent pending dig.
+
+    **Reads** cached selectors and set summaries. **Writes** nothing.
+    **Prints** pending selectors, sets and search status; no network calls.
+    """
+    show(attempt(lambda: services().digs_show(source)), as_json, display.digs_show)
+
+
+@groups["digs"].command("prepare")
+def digs_prepare(
+    source: str | None = None, refresh: bool = False, as_json: JsonOption = False
+) -> None:
+    """Prepare complete sets without importing or assessing tracks.
+
+    **Reads** collection-backed plans, preferences, source pages and cached sets.
+    **Writes** a persistent pending dig, search caches, cooldowns and a run; no judging.
+    **Prints** preparation progress and the resulting selectors and sets.
+    """
+    start("digs-prepare", {"source": source, "refresh": refresh}, as_json)
+
+
+@groups["digs"].command("add")
+def digs_add(
+    name: str, source: str | None = None, refresh: bool = False, as_json: JsonOption = False
+) -> None:
+    """Add a manual selector and prepare their sets, overriding their automatic cooldown.
+
+    **Reads** the search cache and source pages when stale or explicitly refreshed.
+    **Writes** the pending selector and prepared sets, without importing or judging tracks.
+    **Prints** the preparation run and its result.
+    """
+    attempt(lambda: services().digs_add(name, source, refresh))
+    start("digs-prepare", {"source": source, "queued_only": True}, as_json)
+
+
+@groups["digs"].command("remove")
+def digs_remove(person_id: int, source: str | None = None, as_json: JsonOption = False) -> None:
+    """Remove a selector from the pending dig without feedback.
+
+    **Reads** the pending dig. **Writes** only its selection.
+    **Prints** the updated dig; preferences and cooldowns are preserved.
+    """
+    show(attempt(lambda: services().digs_remove(person_id, source)), as_json, display.digs_show)
+
+
+@groups["digs"].command("review")
+def digs_review(
+    person_id: int,
+    verdict: Literal["up", "down", "dismiss", "clear"],
+    source: str | None = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Like, dislike, skip or undo selector feedback.
+
+    **Reads** pending selectors, DJ preferences and skip cooldowns.
+    **Writes** DJ priority for up/down, a cooldown for dismiss, or restores prior state for clear.
+    Down and dismiss exclude this selector from the pending dig.
+    **Prints** the updated pending dig. No judging or source calls.
+    """
+    show(
+        attempt(lambda: services().digs_review(person_id, verdict, source)),
+        as_json,
+        display.digs_show,
+    )
+
+
+@groups["digs"].command("start")
+def digs_start(source: str | None = None, as_json: JsonOption = False) -> None:
+    """Process exactly the included prepared sets and refresh recommendations.
+
+    **Reads** collections and cached set contents; no source searches or page downloads.
+    **Writes** owned tracks, included sets/tracks, assessments, ranking and a run.
+    **Prints** import and recommendation counts. Excluded sets stay cached for later.
+    """
+    start("digs-start", {"source": source}, as_json)
+
+
 @groups["tracklists"].command("fetch")
 def tracklists_fetch(
     artist: Annotated[
@@ -326,8 +407,8 @@ def tracklists_fetch(
     It stops once
     `fetch.max_search_targets` people have yielded tracklists. A source with feeds then reads
     the current edition of each feed you follow (`feeds list`) that it has not read for
-    `fetch.feed_cooldown_hours`. A challenge page ends that source's fetch as blocked and pauses
-    it for `fetch.blocked_backoff_hours`; the other sources still run.
+    `fetch.feed_cooldown_hours`. A challenge page ends that source's current fetch as blocked;
+    the other sources still run. A new fetch can retry immediately.
 
     With --prepare-only, print the local search plan without searching sources
     or training/ranking tracks. Cannot combine with --artist.
@@ -724,10 +805,10 @@ def artwork_enrich(
     ] = None,
     as_json: JsonOption = False,
 ) -> None:
-    """Fill missing covers and portraits for selected tracks or people within the enrichment budget.
+    """Fill covers, portraits and biographies for selected tracks or people within the enrichment budget.
 
     **Reads** selected tracks, their people and enabled artwork providers; no judging.
-    **Writes** links, images, miss/error cooldowns and a run record.
+    **Writes** links, images, biographies, miss/error cooldowns and a run record.
     **Prints** requests used, failures and deferred lookups.
     """
     start("artwork-enrich", {"track_ids": track_id, "person_ids": person_id}, as_json)
@@ -766,15 +847,13 @@ def links_backfill(
             "--track-id", help="Track to refresh; repeat for several. Default: cached queue."
         ),
     ] = None,
-    force: Annotated[
-        bool, typer.Option(help="Ignore reference refresh cooldowns, but respect source backoff.")
-    ] = False,
+    force: Annotated[bool, typer.Option(help="Ignore reference refresh cooldowns.")] = False,
     as_json: JsonOption = False,
 ) -> None:
     """Refresh missing source media references for requested tracks or the current cached queue.
 
     **Reads** stored appearances and their source pages through normal loaders; no paid judging.
-    **Writes** source references, page observations, cooldowns/backoff and a run record.
+    **Writes** source references, page observations, refresh checks and a run record.
     **Prints** found references, failures and per-page outcomes.
     """
     start("links-backfill", {"provider": provider, "track_ids": track_id, "force": force}, as_json)
@@ -856,6 +935,33 @@ def integrations_login(
     **Next** `links match`.
     """
     start("integrations-login", {"name": name}, as_json)
+
+
+@groups["assessments"].command("show")
+def assessments_show(as_json: JsonOption = False) -> None:
+    """Read current assessment readiness without API calls.
+
+    **Reads** stored tracks, frozen taste and cached answers.
+    **Writes** nothing. **Prints** ready and withheld track counts.
+    """
+    show(
+        attempt(lambda: services().assessments_show()),
+        as_json,
+        lambda data: (
+            f"{data.get('ready', 0)} tracks ready; {data.get('withheld', 0)} awaiting assessment."
+        ),
+    )
+
+
+@groups["assessments"].command("retry")
+def assessments_retry(as_json: JsonOption = False) -> None:
+    """Retry missing current track assessments separately from a dig.
+
+    **Reads** stored tracks, frozen taste and valid cached answers; no collection or source calls.
+    **Writes** missing assessment answers and a run; the frozen taste and model stay unchanged.
+    **Prints** recommendation readiness and remaining withheld tracks.
+    """
+    start("assessments-retry", {}, as_json)
 
 
 @groups["model"].command("train")

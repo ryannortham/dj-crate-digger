@@ -82,9 +82,24 @@ def test_people_independent_roles_evidence_filters_and_detail(services: Services
     assert blocked["tracks"] == blocked["tracklists"] == 0
     only_pref = services.people_list(preference="more")["items"][0]
     assert only_pref["tracks"] == only_pref["liked_tracks"] == only_pref["owned_tracks"] == 0
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE tracks SET bpm=128, musical_key='Am', genre='House', rating=4, play_count=12 WHERE id=?",
+            (track_id(db, "Both - Production"),),
+        )
     detail = services.people_show(selector["person_id"], "dj", limit=1)
     assert detail["reviews"]["total"] == 2 and len(detail["reviews"]["items"]) == 1
     assert detail["tracklists"]["total"] == 1
+    assert detail["collection"]["total"] == 1
+    assert {
+        key: detail["collection"]["items"][0][key]
+        for key in ("bpm", "musical_key", "genre", "rating", "play_count")
+    } == {"bpm": 128, "musical_key": "Am", "genre": "House", "rating": 4, "play_count": 12}
+    assert detail["collection"]["items"][0]["title"] == "Production"
+    assert (
+        services.people_show(selector["person_id"], "dj", limit=1, offset=1)["collection"]["items"]
+        == []
+    )
     assert services.people_list(role="producer", limit=1)["total"] == 2
     assert services.people_list(role="producer", limit=1, offset=1)["items"][0] == producer
     with TestClient(create_app(services, token="secret")) as client:
@@ -137,3 +152,61 @@ def test_directory_keeps_entire_collection_including_cooldowns_and_remix_credits
     assert by_name["Original"]["owned_productions"] == 0
     assert by_name["Version Maker"]["owned_remixes"] == 1
     assert services.people_list(role="dj", search="Artist 069")["total"] == 1
+
+
+def test_person_profile_links_use_saved_provider_identity_without_lookup(services, monkeypatch):
+    from crate_digger.providers.provider import PersonSearch
+
+    class Catalogue(PersonSearch):
+        name = "catalogue"
+        label = "Catalogue"
+
+        def person_url(self, external_id):
+            return f"https://example.test/artist/{external_id}"
+
+        def search_people(self, *args, **kwargs):
+            pytest.fail("Profile reads must not search")
+
+    own(services.db, "Artist - Song")
+    with services.db.connect() as conn:
+        person = services.db.people.find(conn, "Artist")
+        conn.execute(
+            "INSERT INTO person_artwork VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                person["id"],
+                "catalogue",
+                "123",
+                "Artist",
+                "https://example.test/photo",
+                "done",
+                None,
+                "2026-10-21",
+            ),
+        )
+    monkeypatch.setattr(services, "providers", lambda: [Catalogue()])
+    monkeypatch.setattr(services, "judge", lambda **kwargs: pytest.fail("Profile must not judge"))
+    profile = services.people_show(person["id"], "dj")
+    assert profile["artwork"][0]["profile_url"] == "https://example.test/artist/123"
+    assert profile["artwork"][0]["provider_label"] == "Catalogue"
+    assert profile["collection"]["total"] == 1
+
+
+def test_profile_collection_dates_only_use_active_enabled_listening_history(services):
+    own(services.db, "Artist - Song")
+    tid = track_id(services.db, "Artist - Song")
+    with services.db.connect() as conn:
+        pid = services.db.people.find(conn, "Artist")["id"]
+        conn.execute("UPDATE tracks SET date_added='2026-09-01' WHERE id=?", (tid,))
+        for collection, entry, day, active in [
+            ("rekordbox", "1", "2026-10-01", 1),
+            ("rekordbox", "2", "2026-10-03", 1),
+            ("rekordbox", "3", "2026-10-05", 0),
+            ("disabled", "4", "2026-10-07", 1),
+        ]:
+            conn.execute(
+                "INSERT INTO listening_entries VALUES (?, 'library', ?, 'session', 'track', ?, 1, ?, ?, 'day', '2026-10-01', '2026-10-01', ?)",
+                (collection, entry, tid, day, day, active),
+            )
+    item = services.people_show(pid, "dj")["collection"]["items"][0]
+    assert item["date_added"] == "2026-09-01"
+    assert item["last_played"] == "2026-10-03"

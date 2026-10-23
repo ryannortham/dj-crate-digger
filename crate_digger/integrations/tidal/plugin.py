@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -15,9 +16,11 @@ from crate_digger.providers.matching import search_queries
 from crate_digger.providers.playback import PlaybackResponse, PlaybackSource, PlaybackUnavailable
 from crate_digger.providers.provider import (
     ArtworkProvider,
+    BiographyProvider,
     Candidate,
     LookupBudget,
     PersonArtwork,
+    PersonBiography,
     PersonCandidate,
     PersonSearch,
     Provider,
@@ -72,7 +75,7 @@ def artwork_url(item: Any) -> str | None:
     return None
 
 
-class Tidal(Provider, ArtworkProvider, PlaybackSource, PersonSearch):
+class Tidal(Provider, ArtworkProvider, PlaybackSource, PersonSearch, BiographyProvider):
     name = "tidal"
     label = "Tidal"
     setup_description = "Match tracks for listening."
@@ -256,3 +259,30 @@ class Tidal(Provider, ArtworkProvider, PlaybackSource, PersonSearch):
                     url = candidate.artwork_url
                     break
         return PersonArtwork(str(artist.id), artist.name, url) if url else None
+
+    def person_biography(self, external_id: str, budget: LookupBudget) -> PersonBiography | None:
+        from bs4 import BeautifulSoup
+        from tidalapi.exceptions import ObjectNotFound
+
+        if not external_id.isdigit():
+            raise ValueError("Invalid Tidal artist ID")
+        budget.take()
+        try:
+            payload = self.session().request.request("GET", f"artists/{external_id}/bio").json()
+        except ObjectNotFound:
+            return None
+        raw = payload.get("text") or ""
+        if not isinstance(raw, str):
+            raise ValueError("Invalid Tidal biography")
+        # Catalogue markup is content, never HTML to execute in the browser.
+        soup = BeautifulSoup(re.sub(r"\[/?wimpLink\b[^\]]*\]", "", raw), "html.parser")
+        for tag in soup(["script", "style"]):
+            tag.decompose()
+        for tag in soup.find_all("br"):
+            tag.replace_with("\n\n")
+        text = "\n\n".join(
+            " ".join(paragraph.split())
+            for paragraph in soup.get_text().split("\n\n")
+            if paragraph.strip()
+        )
+        return PersonBiography(text, str(payload.get("source") or "")) if text else None

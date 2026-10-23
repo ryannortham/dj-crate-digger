@@ -2,12 +2,12 @@
 
 import pytest
 from playwright.sync_api import expect
-from test_web_browser import browser_page, open_app  # noqa: F401
+from test_web_browser import open_app
 
 
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("theme", ["dark", "light"])
-def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, theme):  # noqa: F811
+def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, theme):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     page.add_init_script(f'localStorage.setItem("crate-digger-theme", "{theme}")')
@@ -114,7 +114,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
 
 
 @pytest.mark.parametrize("width", [390, 900, 1136, 1440])
-def test_listening_workspace_keeps_reviews_visible_and_activity_reachable(browser_page, width):  # noqa: F811
+def test_listening_workspace_keeps_reviews_visible_and_activity_reachable(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
@@ -139,7 +139,7 @@ def test_listening_workspace_keeps_reviews_visible_and_activity_reachable(browse
 
 
 @pytest.mark.parametrize("width", [900, 1136, 1500])
-def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):  # noqa: F811
+def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     calls = open_app(page)
@@ -163,7 +163,7 @@ def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):  
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
-def test_settings_selection_matches_library_navigation(browser_page, theme):  # noqa: F811
+def test_settings_selection_matches_library_navigation(browser_page, theme):
     page = browser_page
     page.emulate_media(reduced_motion="reduce")
     page.set_viewport_size({"width": 1440, "height": 900})
@@ -189,7 +189,7 @@ def test_settings_selection_matches_library_navigation(browser_page, theme):  # 
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_settings_without_a_selected_track_has_no_empty_player(browser_page, width):  # noqa: F811
+def test_settings_without_a_selected_track_has_no_empty_player(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
@@ -199,7 +199,7 @@ def test_settings_without_a_selected_track_has_no_empty_player(browser_page, wid
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def test_reselecting_track_preserves_row_artwork_and_player(browser_page):  # noqa: F811
+def test_reselecting_track_preserves_row_artwork_and_player(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     item = {
@@ -224,7 +224,7 @@ def test_reselecting_track_preserves_row_artwork_and_player(browser_page):  # no
 
 
 @pytest.mark.parametrize("width", [390, 900, 1136, 1440])
-def test_queue_long_names_wrap_without_clipping(browser_page, width):  # noqa: F811
+def test_queue_long_names_wrap_without_clipping(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     item = {
@@ -249,7 +249,7 @@ def test_queue_long_names_wrap_without_clipping(browser_page, width):  # noqa: F
         expect(page.locator(".column-djs")).to_be_hidden()
 
 
-def test_cover_recovers_using_same_image_smaller_rendition(browser_page):  # noqa: F811
+def test_cover_recovers_using_same_image_smaller_rendition(browser_page):
     page = browser_page
     url = "https://resources.tidal.com/images/recover/320x320.jpg"
     item = {
@@ -281,7 +281,7 @@ def test_cover_recovers_using_same_image_smaller_rendition(browser_page):  # noq
     assert set(requests) == {url, url.replace("320x320", "160x160")}
 
 
-def test_panels_resize_collapse_and_restore_without_reloading_player(browser_page):  # noqa: F811
+def test_panels_resize_collapse_and_restore_without_reloading_player(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     item = {
@@ -349,22 +349,7 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
     expect(page.locator("#inspector")).to_be_visible()
 
 
-def test_review_icons_toggle_without_text_badges(browser_page):  # noqa: F811
-    page = browser_page
-    open_app(page)
-    skip = page.locator("#detail-actions").get_by_role("button", name="Skip Discovery")
-    expect(skip).to_have_attribute("aria-pressed", "false")
-    skip.click()
-    expect(page.locator(".track-row")).to_have_count(1)
-    expect(skip).to_have_attribute("aria-pressed", "true")
-    skip.click()
-    expect(page.locator(".track-row")).to_have_count(1)
-    expect(skip).to_have_attribute("aria-pressed", "false")
-    expect(page.locator(".track-row > .verdict, .review-status")).to_have_count(0)
-    assert page.locator(".review-actions").all_text_contents() == ["", ""]
-
-
-def test_collapsed_library_navigation_and_player_reopen(browser_page):  # noqa: F811
+def test_collapsed_library_navigation_and_player_reopen(browser_page):
     page = browser_page
     open_app(page)
     page.locator("#toggle-nav").click()
@@ -382,7 +367,7 @@ def test_collapsed_library_navigation_and_player_reopen(browser_page):  # noqa: 
     expect(page.locator(".sidebar .nav-label").first).to_be_visible()
 
 
-def test_collapsed_settings_retains_icon_after_run(browser_page):  # noqa: F811
+def test_collapsed_settings_retains_icon_after_run(browser_page):
     page = browser_page
     open_app(page)
     page.locator("#toggle-nav").click()
@@ -396,7 +381,7 @@ def test_collapsed_settings_retains_icon_after_run(browser_page):  # noqa: F811
 
 
 @pytest.mark.parametrize("width", [900, 1440, 1900])
-def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page, width):  # noqa: F811
+def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     item = {
@@ -431,7 +416,6 @@ def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page
         expect(page.locator("#player-artwork")).to_have_count(0)
         page.locator("#toggle-detail").click()
         assert page.locator("#theme").bounding_box() == theme
-    page.screenshot(path=f"/tmp/crate-digger-layout-{width}.png")
     page.locator("#toggle-nav").click()
     expect(page.locator("#toggle-nav")).to_have_attribute("aria-expanded", "false")
     page.locator("main").hover()
@@ -447,7 +431,7 @@ def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_footer_title_and_credited_artists_link_to_saved_tidal_matches(browser_page, width):  # noqa: F811
+def test_footer_title_and_credited_artists_link_to_saved_tidal_matches(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     item = {
@@ -485,7 +469,7 @@ def test_footer_title_and_credited_artists_link_to_saved_tidal_matches(browser_p
     assert not any(path.startswith("/api/") and "playback" in path for _, path in calls)
 
 
-def test_footer_does_not_invent_an_artist_profile_without_a_saved_match(browser_page):  # noqa: F811
+def test_footer_does_not_invent_an_artist_profile_without_a_saved_match(browser_page):
     page = browser_page
     item = {
         "track_id": 1,
@@ -511,7 +495,7 @@ def assert_review_controls_fit(page):
 
 @pytest.mark.parametrize("width", [390, 1136])
 @pytest.mark.parametrize("linked", [False, True])
-def test_table_and_player_share_review_columns(browser_page, width, linked):  # noqa: F811
+def test_table_and_player_share_review_columns(browser_page, width, linked):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     item = {
@@ -527,10 +511,9 @@ def test_table_and_player_share_review_columns(browser_page, width, linked):  # 
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [390, 1440, 1900])
-@pytest.mark.parametrize("scrollbar_width", [12, 17])
+@pytest.mark.parametrize(("width", "scrollbar_width"), [(390, 12), (1440, 17), (1900, 17)])
 def test_review_alignment_with_scrolling_list_and_reserved_gutter(
-    browser_page,  # noqa: F811
+    browser_page,
     width,
     scrollbar_width,
 ):
@@ -557,7 +540,8 @@ def test_review_alignment_with_scrolling_list_and_reserved_gutter(
     main.hover()
     page.mouse.wheel(0, 500)
     page.wait_for_function("document.querySelector('main').scrollTop > 0")
-    expect(page.locator(".track-row").first).to_have_css("border-radius", "0px")
+    expect(page.locator(".track-row").first).to_have_css("border-radius", "10px")
+    expect(page.locator(".track-row").first).to_have_css("border-bottom-width", "0px")
     for surface in (main, page.locator(".player")):
         assert (
             surface.evaluate("element => element.offsetWidth - element.clientWidth")

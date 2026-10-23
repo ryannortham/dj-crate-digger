@@ -74,8 +74,8 @@ class Tracklists1001(TracklistSource):
         ),
     )
     moved_keys = {
-        "tracklists_1001": "sources.1001tracklists; max_search_targets, the search target cooldowns "
-        "and blocked_backoff_hours moved to fetch",
+        "tracklists_1001": "sources.1001tracklists; max_search_targets and the search target "
+        "cooldowns moved to fetch",
         "playwright": "sources.1001tracklists.browser",
     }
     config: Tracklists1001Config
@@ -121,7 +121,20 @@ class Tracklists1001(TracklistSource):
         stop_after: int,
         progress: Progress | None = None,
     ) -> SearchResult:
+        return self._search(people, known_urls, stop_after, progress)
+
+    def prepare(
+        self,
+        person: str,
+        known_urls: set[str],
+        cached: dict[str, Tracklist],
+        progress: Progress | None = None,
+    ) -> SearchResult:
+        return self._search([person], known_urls, 1, progress, cached)
+
+    def _search(self, people, known_urls, stop_after, progress=None, cached=None) -> SearchResult:
         from crate_digger.integrations.tracklists_1001.extractor import (
+            Discovery,
             OneThousandOneTracklistsExtractor,
         )
 
@@ -135,8 +148,33 @@ class Tracklists1001(TracklistSource):
             if progress:
                 progress(event, {"label": self.label} | payload)
 
+        kwargs = {}
+        if cached is not None:
+            kwargs["cached_discoveries"] = {
+                self.canonical_url(url): [
+                    Discovery(
+                        artist=entry.track.artist,
+                        title=entry.track.title,
+                        source_url=tracklist.url,
+                        context={
+                            "tracklist_title": tracklist.title,
+                            "recorded_at": tracklist.recorded_at,
+                            "genres": tracklist.genres,
+                            "cue": entry.cue,
+                            "plays": entry.signals.get("plays"),
+                            **(
+                                {"soundcloud_ref": entry.media_references["soundcloud"]}
+                                if "soundcloud" in entry.media_references
+                                else {}
+                            ),
+                        },
+                    )
+                    for entry in tracklist.entries
+                ]
+                for url, tracklist in cached.items()
+            }
         extractor = OneThousandOneTracklistsExtractor(
-            self.config, people, known_source_urls=known_urls, stop_after=stop_after
+            self.config, people, known_source_urls=known_urls, stop_after=stop_after, **kwargs
         )
         result = extractor.search(labelled)
         return SearchResult(

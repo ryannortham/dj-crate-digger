@@ -4,7 +4,7 @@ import io
 import wave
 
 from playwright.sync_api import expect
-from test_web_browser import browser_page, open_app  # noqa: F401
+from test_web_browser import open_app
 
 
 def item(track_id=1):
@@ -48,7 +48,35 @@ def local_audio(page):
     return calls
 
 
-def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa: F811
+def test_row_play_icon_starts_selected_and_other_tracks(browser_page):
+    page = browser_page
+    page.set_viewport_size({"width": 1900, "height": 1000})
+    open_app(page, queue={"items": [item(), item(2)]})
+    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
+    calls = local_audio(page)
+    first = page.locator(".track-row").first
+    first.hover()
+    expect(first.locator(".track-play")).to_have_attribute("fill", "none")
+    first.get_by_role("button", name="Play Discovery 1", exact=True).click()
+    page.wait_for_function("!document.querySelector('audio').paused")
+    pause = first.get_by_role("button", name="Pause Discovery 1", exact=True)
+    expect(pause.locator("svg")).to_have_class("lucide lucide-pause track-play text-foreground")
+    pause.click()
+    page.wait_for_function("document.querySelector('audio').paused")
+    first.get_by_role("button", name="Play Discovery 1", exact=True).click()
+    page.wait_for_function("!document.querySelector('audio').paused")
+    second = page.locator(".track-row").nth(1)
+    second.hover()
+    second.get_by_role("button", name="Play Discovery 2", exact=True).click()
+    expect(page.locator("#playing strong")).to_have_text("Discovery 2")
+    page.wait_for_function("""() => {
+        const audio = document.querySelector('audio');
+        return audio.getAttribute('src') === '/api/tracks/2/playback' && !audio.paused;
+    }""")
+    assert calls.count("POST") == 2
+
+
+def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     page = browser_page
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
@@ -110,7 +138,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):  # noqa
     expect(page.locator(".track-row.selected")).to_contain_text("Discovery 1")
 
 
-def test_space_toggles_playback_without_stealing_control_keys(browser_page):  # noqa: F811
+def test_space_toggles_playback_without_stealing_control_keys(browser_page):
     page = browser_page
     open_app(page, queue={"items": [item()]})
     calls = local_audio(page)
@@ -147,7 +175,7 @@ def test_space_toggles_playback_without_stealing_control_keys(browser_page):  # 
     assert calls.count("POST") == 1
 
 
-def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):  # noqa: F811
+def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
     page = browser_page
     open_app(
         page,
@@ -169,7 +197,7 @@ def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page): 
     assert calls.count("POST") == 2
 
 
-def test_playback_errors_retry_and_stale_selection(browser_page):  # noqa: F811
+def test_playback_errors_retry_and_stale_selection(browser_page):
     page = browser_page
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))

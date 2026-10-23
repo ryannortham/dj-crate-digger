@@ -1,5 +1,28 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { requestArtwork } from "@/features/artwork-loader";
+import { Card } from "@/components/ui/card";
+import { TrackTitle } from "@/components/track-title";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  ThumbsUp,
+  ThumbsDown,
+  SkipForward,
+} from "lucide-react";
+import {
+  Accordion,
+  AccordionItem,
+  AccordionTrigger,
+  AccordionContent,
+} from "@/components/ui/accordion";
+import { SetLink } from "@/components/set-link";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, json, queryClient } from "@/lib/api";
 import { dateLabel, labels, safeUrl } from "@/lib/format";
@@ -9,8 +32,9 @@ import type {
   PersonProfile,
   Preference,
   Role,
+  Track,
 } from "@/lib/types";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -188,125 +212,400 @@ function Paging({
     </div>
   );
 }
+type ProfileSection = "reviews" | "collection" | "tracklists";
+const profileSections = [
+  ["reviews", "Reviews"],
+  ["collection", "Collection"],
+  ["tracklists", "Sets"],
+] as const;
+const profilePageSize = 20;
+function getProfile(id: number, role: Role, offset = 0) {
+  return api<PersonProfile>(
+    `/api/people/${id}?${new URLSearchParams({ role, limit: String(profilePageSize), offset: String(offset) })}`,
+  );
+}
+function ProfileRows({
+  id,
+  role,
+  section,
+  initial,
+  play,
+}: {
+  id: number;
+  role: Role;
+  section: ProfileSection;
+  initial: PersonProfile;
+  play: (track: Track, items: Track[]) => void;
+}) {
+  const query = useInfiniteQuery({
+    queryKey: ["people", id, role, section],
+    initialPageParam: 0,
+    initialData: { pages: [initial], pageParams: [0] },
+    queryFn: ({ pageParam }) => getProfile(id, role, pageParam),
+    getNextPageParam: (last, _pages, offset) =>
+      offset + profilePageSize < last[section].total
+        ? offset + profilePageSize
+        : undefined,
+  });
+  const scroll = useRef<HTMLDivElement>(null);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const { hasNextPage, isFetching, isError, fetchNextPage } = query;
+  useEffect(() => {
+    if (!hasNextPage || isFetching || isError || !sentinel.current) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) void fetchNextPage();
+      },
+      { root: scroll.current?.closest("main"), rootMargin: "80px" },
+    );
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetching, isError, fetchNextPage]);
+  const total = query.data.pages[0][section].total;
+  let rows: ReactNode;
+  if (section === "tracklists") {
+    rows = query.data.pages
+      .flatMap((page) => page.tracklists.items)
+      .map((item, index) => (
+        <Card key={`${item.url}-${index}`} className="profile-item-card">
+          <SetLink item={item} />
+        </Card>
+      ));
+  } else {
+    rows = query.data.pages
+      .flatMap((page) => page[section].items)
+      .map((item) => (
+        <Card key={item.track_id} className="profile-item-card profile-track">
+          {section === "reviews" ? (
+            <Button
+              variant="ghost"
+              className="profile-track-select"
+              aria-label={`Play ${item.title}`}
+              onClick={() =>
+                play(
+                  item,
+                  query.data.pages.flatMap((page) => page.reviews.items),
+                )
+              }
+            >
+              <Cover track={item} className="row-cover" />
+              <TrackTitle track={item} />
+            </Button>
+          ) : (
+            <div className="profile-collection-track">
+              <TrackTitle track={item} />
+              <dl className="profile-metadata">
+                {(
+                  [
+                    ["BPM", item.bpm || null],
+                    ["Key", item.musical_key],
+                    ["Genre", item.genre],
+                    ["Rating", item.rating ? `${item.rating}/5` : null],
+                    ["Plays", item.play_count ?? null],
+                  ] as const
+                )
+                  .filter(
+                    ([, value]) =>
+                      value !== null && value !== undefined && value !== "",
+                  )
+                  .map(([label, value]) => (
+                    <div key={label}>
+                      <dt>{label}:</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+              </dl>
+              {(item.date_added || item.last_played) && (
+                <dl className="profile-dates">
+                  {item.date_added && (
+                    <div>
+                      <dt>Added:</dt>
+                      <dd>{dateLabel(item.date_added)}</dd>
+                    </div>
+                  )}
+                  {item.last_played && (
+                    <div>
+                      <dt>Last played:</dt>
+                      <dd>{dateLabel(item.last_played)}</dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+            </div>
+          )}
+          {section === "reviews" && (
+            <div className="profile-review text-sm text-muted-foreground">
+              {item.reviewed_at && (
+                <span className="profile-date">
+                  <span>Reviewed:</span>
+                  <time dateTime={item.reviewed_at}>
+                    {dateLabel(item.reviewed_at)}
+                  </time>
+                </span>
+              )}
+              <span className="profile-verdict" data-verdict={item.verdict}>
+                {item.verdict === "up" ? (
+                  <ThumbsUp />
+                ) : item.verdict === "down" ? (
+                  <ThumbsDown />
+                ) : (
+                  <SkipForward />
+                )}
+                {item.verdict && labels[item.verdict]}
+              </span>
+            </div>
+          )}
+        </Card>
+      ));
+  }
+  return (
+    <div
+      ref={scroll}
+      className="profile-rows"
+      tabIndex={total ? 0 : undefined}
+      role="region"
+      aria-label={profileSections.find(([key]) => key === section)?.[1]}
+    >
+      {!total && (
+        <p className="py-4 text-sm text-muted-foreground">
+          {section === "reviews"
+            ? "No reviews yet."
+            : section === "collection"
+              ? "No tracks in your collection."
+              : "No sets yet."}
+        </p>
+      )}
+      {rows}
+      {query.error && (
+        <Failure
+          error={query.error}
+          retry={() =>
+            void (query.isFetchNextPageError
+              ? query.fetchNextPage()
+              : query.refetch())
+          }
+        />
+      )}
+      {hasNextPage && (
+        <div ref={sentinel} className="py-3">
+          <Button
+            variant="ghost"
+            disabled={isFetching}
+            onClick={() => void fetchNextPage()}
+          >
+            {isFetching ? "Loading…" : "Load more"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
 function Profile({
   id,
   role,
   onBack,
-  onDig,
+  play,
 }: {
   id: number;
   role: Role;
   onBack: () => void;
-  onDig: (names: string[]) => void;
+  play: (track: Track, items: Track[]) => void;
 }) {
-  const [offset, setOffset] = useState(0);
   const query = useQuery({
-    queryKey: ["people", id, role, offset],
-    queryFn: () =>
-      api<PersonProfile>(
-        `/api/people/${id}?${new URLSearchParams({ role, limit: "20", offset: String(offset) })}`,
-      ),
+    queryKey: ["people", id, role],
+    queryFn: () => getProfile(id, role),
   });
-  if (query.isPending) return <Loading />;
-  if (query.error)
-    return <Failure error={query.error} retry={() => void query.refetch()} />;
+  const [expanded, setExpanded] = useState([
+    "reviews",
+    "collection",
+    "tracklists",
+  ]);
   const person = query.data;
+  useEffect(() => {
+    if (person?.biography_pending)
+      void requestArtwork(
+        [],
+        [
+          {
+            name: person.name,
+            person_id: person.person_id,
+            artwork: person.artwork,
+            biography_pending: true,
+          },
+        ],
+      );
+  }, [person]);
+  const biography = person?.artwork?.find((image) => image.biography);
+  const biographyTitle = useRef<HTMLHeadingElement>(null);
   return (
-    <div className="space-y-6">
-      <Button variant="ghost" onClick={onBack}>
-        Back to people
-      </Button>
-      <section className="person-profile flex flex-wrap items-center gap-5 rounded-xl border bg-card p-6">
-        <Portrait person={person} className="hero-portrait" />
-        <div className="min-w-0 flex-1">
-          <h2>{person.name}</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {evidence(person)}
-          </p>
-        </div>
-        <div className="space-y-2">
-          <PreferenceControl
-            name={person.name}
-            role={role}
-            initial={person.preference || ""}
-            scope={person.preference_scope}
-          />
-          {role === "dj" && (
-            <Button
-              variant="outline"
-              aria-label={`Plan a dig with ${person.name}`}
-              onClick={() => onDig([person.name])}
+    <div className="person-profile">
+      {(query.isPending || query.error) && (
+        <Button variant="ghost" aria-label="Back to people" onClick={onBack}>
+          <ArrowLeft />
+          People
+        </Button>
+      )}
+      {query.isPending ? (
+        <Loading />
+      ) : query.error ? (
+        <Failure error={query.error} retry={() => void query.refetch()} />
+      ) : (
+        person && (
+          <>
+            <header className="profile-heading">
+              <Portrait person={person} className="profile-hero-image" />
+              <Button
+                variant="ghost"
+                size="icon"
+                className="profile-back"
+                aria-label="Back to people"
+                tooltip="Back to people"
+                onClick={onBack}
+              >
+                <ArrowLeft />
+              </Button>
+              <div className="profile-hero-identity">
+                <h1 id="person-heading">{person.name}</h1>
+              </div>
+              <div className="profile-details">
+                {biography?.biography && (
+                  <div className="profile-biography space-y-2 max-w-prose">
+                    <h2 className="text-sm font-semibold">About</h2>
+                    <p className="line-clamp-3 text-sm text-muted-foreground leading-relaxed">
+                      {biography.biography}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Dialog>
+                        <DialogTrigger asChild>
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="h-auto p-0"
+                          >
+                            Read more
+                          </Button>
+                        </DialogTrigger>
+                        <DialogContent
+                          onOpenAutoFocus={(event) => {
+                            event.preventDefault();
+                            biographyTitle.current?.focus();
+                          }}
+                        >
+                          <DialogHeader>
+                            <DialogTitle ref={biographyTitle} tabIndex={-1}>
+                              About {person.name}
+                            </DialogTitle>
+                            <DialogDescription>
+                              {biography.biography_source
+                                ? `${biography.biography_source} · `
+                                : ""}
+                              {biography.provider_label || biography.provider}
+                            </DialogDescription>
+                          </DialogHeader>
+                          <div className="max-h-[60dvh] overflow-y-auto space-y-4 text-sm leading-relaxed">
+                            {biography.biography
+                              .split("\n\n")
+                              .map((paragraph, index) => (
+                                <p key={index}>{paragraph}</p>
+                              ))}
+                          </div>
+                        </DialogContent>
+                      </Dialog>
+                      <span className="text-xs text-muted-foreground">
+                        {biography.biography_source
+                          ? `${biography.biography_source} · `
+                          : ""}
+                        {biography.provider_label || biography.provider}
+                      </span>
+                    </div>
+                  </div>
+                )}
+                <div className="profile-links">
+                  {person.artwork?.some((image) =>
+                    safeUrl(image.profile_url),
+                  ) && (
+                    <span className="text-sm text-muted-foreground">
+                      Profiles
+                    </span>
+                  )}
+                  {person.artwork
+                    ?.filter((image) => safeUrl(image.profile_url))
+                    .map((image) => (
+                      <ExternalLink
+                        key={image.provider}
+                        href={image.profile_url}
+                        className={buttonVariants({
+                          variant: "secondary",
+                          size: "sm",
+                        })}
+                      >
+                        {image.provider_label || image.provider}
+                        <ArrowUpRight />
+                      </ExternalLink>
+                    ))}
+                </div>
+              </div>
+            </header>
+            <Accordion
+              className="profile-sections"
+              type="multiple"
+              value={expanded}
+              onValueChange={setExpanded}
             >
-              Plan a dig
-            </Button>
-          )}
-        </div>
-        <p className="basis-full text-sm text-muted-foreground">
-          {role === "dj" ? "DJ" : "Producer"} preferences apply only to this
-          role.
-        </p>
-      </section>
-      <section>
-        <h3>Recent tracklists</h3>
-        {!person.tracklists.items.length && <p>No tracklists on this page.</p>}
-        {person.tracklists.items.map((item, i) => (
-          <article key={i} className="flex justify-between gap-4 border-b py-4">
-            <div>
-              <strong>{item.title}</strong>
-              <p className="text-sm text-muted-foreground">
-                {[
-                  item.curators?.join(", "),
-                  item.event,
-                  dateLabel(item.recorded_at),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-            </div>
-            {safeUrl(item.url) && (
-              <ExternalLink href={item.url}>Open tracklist</ExternalLink>
-            )}
-          </article>
-        ))}
-      </section>
-      <section>
-        <h3>Tracks you reviewed</h3>
-        {!person.reviews.items.length && <p>No reviews on this page.</p>}
-        {person.reviews.items.map((item) => (
-          <article
-            key={item.track_id}
-            className="flex items-center gap-4 border-b py-4"
-          >
-            <Cover track={item} />
-            <strong>
-              {item.artist} — {item.title}
-            </strong>
-            <span className="text-sm text-muted-foreground">
-              {item.verdict && labels[item.verdict]} ·{" "}
-              {dateLabel(item.reviewed_at)}
-            </span>
-          </article>
-        ))}
-      </section>
-      <Paging
-        offset={offset}
-        total={Math.max(person.tracklists.total, person.reviews.total)}
-        limit={20}
-        onChange={setOffset}
-      />
+              {profileSections.map(([section, title]) => (
+                <AccordionItem
+                  value={section}
+                  key={section}
+                  className={`profile-section profile-section-${section}`}
+                >
+                  <AccordionTrigger className="px-1 text-base font-semibold">
+                    <span className="flex items-baseline gap-3">
+                      {title}
+                      <span className="text-sm font-normal text-muted-foreground">
+                        {person[section].total}
+                      </span>
+                    </span>
+                  </AccordionTrigger>
+                  <AccordionContent className="pb-0">
+                    <ProfileRows
+                      id={id}
+                      role={role}
+                      section={section}
+                      initial={person}
+                      play={play}
+                    />
+                  </AccordionContent>
+                </AccordionItem>
+              ))}
+            </Accordion>
+          </>
+        )
+      )}
     </div>
   );
 }
 export function People({
   personId,
   onProfile,
-  onDig,
+  play,
 }: {
   personId?: number;
   onProfile: (id?: number) => void;
-  onDig: (names?: string[]) => void;
+  play: (track: Track, items: Track[]) => void;
 }) {
   const [offset, setOffset] = useState(0);
+  const listScroll = useRef(0);
+  useLayoutEffect(() => {
+    const main = document.querySelector("main");
+    if (!main) return;
+    main.scrollTop = personId ? 0 : listScroll.current;
+    if (personId) return;
+    const remember = () => {
+      listScroll.current = main.scrollTop;
+    };
+    main.addEventListener("scroll", remember);
+    return () => main.removeEventListener("scroll", remember);
+  }, [personId]);
   const query = useQuery({
     queryKey: ["people", "dj", offset],
     queryFn: () =>
@@ -322,7 +621,7 @@ export function People({
         id={personId}
         role="dj"
         onBack={() => onProfile()}
-        onDig={onDig}
+        play={play}
       />
     );
   return (
@@ -346,11 +645,10 @@ export function People({
               key={person.person_id || person.name}
               className="person-row"
             >
-              <Portrait person={person} />
-              <div className="min-w-0">
+              <div className="person-identity">
                 <Button
                   variant="link"
-                  className="h-auto justify-start p-0 text-left text-base text-foreground"
+                  className="h-auto justify-start whitespace-normal p-0 text-left text-base text-foreground"
                   onClick={() => onProfile(person.person_id)}
                 >
                   {person.name}

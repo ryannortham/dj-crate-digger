@@ -69,6 +69,17 @@ class ConnectionBody(BaseModel):
     value: Any
 
 
+class DigPrepareBody(BaseModel):
+    source: str | None = None
+    refresh: bool = False
+
+
+class DigAddBody(DigPrepareBody):
+    name: str
+    profile_url: str | None = None
+    artwork: list[dict] | None = None
+
+
 def create_app(services: Services, token: str | None = None) -> FastAPI:
     token = token if token is not None else services.config.api.token.read()
     if not token:
@@ -83,6 +94,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         async with mcp.session_manager.run():
+            runner.wake_digs()
             yield
 
     app = FastAPI(
@@ -181,6 +193,10 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         run = runner.run("integrations-check", {"kind": kind, "name": name})
         return run["result"] or {"status": "failed", "message": run["error"]}
 
+    @app.get("/api/assessments")
+    def assessments_show() -> dict:
+        return services.assessments_show()
+
     @app.get("/api/queue")
     def queue_list(request: Request, limit: int = 50, offset: int = 0) -> dict:
         if "intent" in request.query_params:
@@ -247,6 +263,32 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     @app.get("/api/people/{person_id}")
     def people_show(person_id: int, role: str, limit: int = 50, offset: int = 0) -> dict:
         return services.people_show(person_id, role, limit, offset)
+
+    @app.get("/api/digs")
+    def digs_show(source: str | None = None) -> dict:
+        return services.digs_show(source)
+
+    @app.post("/api/digs/prepare", status_code=202)
+    def digs_prepare(body: DigPrepareBody) -> dict:
+        result = services.digs_prepare(body.source, body.refresh, enqueue_only=True)
+        runner.wake_digs()
+        return result
+
+    @app.post("/api/digs/selectors", status_code=202)
+    def digs_add(body: DigAddBody) -> dict:
+        result = services.digs_add(**body.model_dump())
+        runner.wake_digs()
+        return result
+
+    @app.delete("/api/digs/selectors/{person_id}")
+    def digs_remove(person_id: int, source: str | None = None) -> dict:
+        return services.digs_remove(person_id, source)
+
+    @app.post("/api/digs/selectors/{person_id}/review")
+    def digs_review(person_id: int, body: ReviewBody, source: str | None = None) -> dict:
+        result = services.digs_review(person_id, body.verdict, source)
+        runner.wake_digs()
+        return result
 
     @app.get("/api/tracklists/fetch")
     def tracklists_fetch(dry_run: bool = True, source: str | None = None) -> dict:

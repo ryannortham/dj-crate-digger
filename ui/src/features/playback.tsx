@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -109,7 +110,7 @@ export function usePlayback(track: Track | null, autoplay: number) {
   useEffect(() => {
     if (autoplay !== lastAutoplay.current) {
       lastAutoplay.current = autoplay;
-      void play();
+      if (audio.current?.paused) void play();
     }
   }, [autoplay, play]);
   useEffect(() => {
@@ -151,10 +152,57 @@ export function usePlayback(track: Track | null, autoplay: number) {
           "Playback stopped. Press Play to reconnect, or open this track in Tidal.",
       }));
   };
-  return { audio, state, available, play, seek, sync, failed };
+  return { audio, state, available, trackId: id, play, seek, sync, failed };
 }
 export type PlaybackState = ReturnType<typeof usePlayback>;
 const PlaybackContext = createContext<PlaybackState | null>(null);
+const RowPlaybackContext = createContext<{
+  trackId: number | undefined;
+  playing: boolean;
+  loading: boolean;
+  play: PlaybackState["play"];
+} | null>(null);
+
+export function TrackPlaybackButton({
+  track,
+  position,
+  onPlay,
+}: {
+  track: Track;
+  position: number;
+  onPlay: (id: number) => void;
+}) {
+  const playback = useContext(RowPlaybackContext);
+  if (!playback) throw new Error("Track playback requires PlaybackProvider");
+  const current = playback.trackId === track.track_id;
+  const playing = current && playback.playing;
+  const className =
+    "track-number text-sm font-normal tabular-nums text-muted-foreground";
+  if (!track.links?.some((link) => link.provider === "tidal"))
+    return <span className={`${className} size-8`}>{position}</span>;
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className={className}
+      aria-label={`${playing ? "Pause" : "Play"} ${track.title}`}
+      disabled={current && playback.loading}
+      onClick={() => {
+        if (current) void playback.play();
+        else onPlay(track.track_id);
+      }}
+    >
+      <span className="track-position" aria-hidden="true">
+        {position}
+      </span>
+      {playing ? (
+        <Pause className="track-play text-foreground" aria-hidden="true" />
+      ) : (
+        <Play className="track-play text-foreground" aria-hidden="true" />
+      )}
+    </Button>
+  );
+}
 
 // Children belong to the workspace; audio events only update this provider and
 // the controls consuming it, without rendering the library on every time update.
@@ -170,6 +218,20 @@ export function PlaybackProvider({
   children: ReactNode;
 }) {
   const playback = usePlayback(track, autoplay);
+  const rowPlayback = useMemo(
+    () => ({
+      trackId: playback.trackId,
+      playing: playback.state.playing,
+      loading: playback.state.loading,
+      play: playback.play,
+    }),
+    [
+      playback.trackId,
+      playback.state.playing,
+      playback.state.loading,
+      playback.play,
+    ],
+  );
   return (
     <PlaybackContext value={playback}>
       <audio
@@ -186,7 +248,7 @@ export function PlaybackProvider({
         }}
         onError={playback.failed}
       />
-      {children}
+      <RowPlaybackContext value={rowPlayback}>{children}</RowPlaybackContext>
     </PlaybackContext>
   );
 }

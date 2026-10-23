@@ -122,7 +122,7 @@ def test_fetch_stores_whole_sets_with_owned_tracks_flagged(db: Database) -> None
     assert checks[person["id"]]["outcome"] == "productive"
 
 
-def test_blocked_fetch_backs_off(db: Database) -> None:
+def test_blocked_fetch_can_retry_immediately(db: Database) -> None:
     own(db, "Owned - Tune")
     source = OneSource(SearchResult(blocked=True, reason="challenge page"))
 
@@ -132,9 +132,12 @@ def test_blocked_fetch_backs_off(db: Database) -> None:
 
     assert first["status"] == "blocked"
     assert second["status"] == "blocked"
-    assert "backing off" in second["sources"]["1001tracklists"]["reason"]
-    assert len(source.calls) == 1
-    assert plan["blocked_until"] and [entry["name"] for entry in plan["plan"]] == ["Owned"]
+    assert second["sources"]["1001tracklists"]["reason"] == "challenge page"
+    assert len(source.calls) == 2
+    assert "blocked_until" not in plan
+    assert [entry["name"] for entry in plan["plan"]] == ["Owned"]
+    with db.read() as conn:
+        assert db.settings.get(conn, "backoff:1001tracklists") is None
 
 
 def test_dry_run_shows_the_plan_without_searching_or_storing(db: Database) -> None:
@@ -195,13 +198,11 @@ def test_a_blocked_source_leaves_the_others_running(tmp_path, stub) -> None:
 
     assert first["status"] == "blocked" and first["tracklists"] == 1
     assert first["sources"]["1001tracklists"]["status"] == "done"
-    # 1001tracklists searched Owned, so only its plan holds the cooldown; only crates backs off.
-    assert plans["1001tracklists"]["blocked_until"] is None
+    # Only the successful search records an individual search cooldown.
     assert "Owned" not in [entry["name"] for entry in plans["1001tracklists"]["plan"]]
-    assert plans["crates"]["blocked_until"]
     assert "Owned" in [entry["name"] for entry in plans["crates"]["plan"]]
-    assert "backing off" in again["sources"]["crates"]["reason"]
-    assert len(stub.calls) == 2
+    assert again["sources"]["crates"]["reason"] == "challenge page"
+    assert len(stub.calls) == 3
 
 
 def test_tracklists_add_routes_by_url(tmp_path, stub) -> None:
@@ -311,7 +312,7 @@ def test_followed_feeds_are_read_until_unfollowed(tmp_path, stub, charts) -> Non
         app.feeds_unfollow("charts", "top-100/tech-house")
 
 
-def test_a_failing_feed_is_retried_and_a_blocked_one_backs_off(tmp_path, stub, charts) -> None:
+def test_failed_and_blocked_feeds_can_retry_without_a_pause(tmp_path, stub, charts) -> None:
     app = services(tmp_path)
     app.feeds_follow("charts", "top-100/tech-house")
     app.feeds_follow("charts", "staff/picks")
@@ -331,7 +332,8 @@ def test_a_failing_feed_is_retried_and_a_blocked_one_backs_off(tmp_path, stub, c
     assert second["status"] == "blocked"
     # The feed that failed is retried at once and now reads; the block stops the source.
     assert [f["outcome"] for f in second["sources"]["charts"]["feeds"]] == ["read", "blocked"]
-    assert "backing off" in third["sources"]["charts"]["reason"]
+    assert third["sources"]["charts"]["reason"] == "challenge page"
+    assert [f["outcome"] for f in third["sources"]["charts"]["feeds"]] == ["blocked"]
 
 
 def test_artists_requested_search_people_only(tmp_path, stub, charts) -> None:

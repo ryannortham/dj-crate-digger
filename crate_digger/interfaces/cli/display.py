@@ -81,6 +81,17 @@ def status(data: dict) -> str:
     return "\n".join(parts)
 
 
+def digs_show(data: dict) -> str:
+    rows = [
+        [r["person_id"], r["name"], r["status"], len(r["sets"]), r.get("verdict") or ""]
+        for r in data["selectors"]
+        if r["included"] and not r["removed"]
+    ]
+    return table(["id", "selector", "status", "sets", "feedback"], rows) + (
+        f"\n{data.get('selector_count', 0)} selectors, {data.get('set_count', 0)} prepared sets."
+    )
+
+
 def sync(data: dict) -> str:
     if data.get("dry_run"):
         reads = "; ".join(f"{c['label']}: {c['reads']}" for c in data["collection"].values())
@@ -90,6 +101,8 @@ def sync(data: dict) -> str:
     text = collection_sync(data["collection"]) + "\n\n" + tracklists_fetch(data["tracklists"])
     if queue := data.get("queue"):
         text += f"\n\n{queue['total']} current recommendations updated."
+        if withheld := queue.get("assessment", {}).get("withheld", 0):
+            text += f" {withheld} awaiting assessment; retry with assessments retry."
     if skipped := data.get("ranking_skipped") or data.get("crate_skipped"):
         text += f"\n\n{skipped}"
     return text + enrichment_summary(data)
@@ -126,8 +139,6 @@ def _fetch_plan(data: dict) -> str:
     ]
     if not data["plan"] and not feeds:
         return f"{data['label']}: no people to search and no followed feeds."
-    if data["blocked_until"]:
-        lines.append(f"Backing off until {data['blocked_until']}: a fetch now ends blocked.")
     lines.append(
         f"Would search in this order, stopping once {data['stop_after']} people yield tracklists. "
         "No source searches are performed in this view."
@@ -228,6 +239,8 @@ def queue_list(data: dict) -> str:
         f"model v{data['model_version']}, judge {'on' if data['judge'] else 'off'}.",
         *data["notes"],
     ]
+    if withheld := data.get("assessment", {}).get("withheld", 0):
+        lines.append(f"{withheld} awaiting assessment; retry with assessments retry.")
     if data.get("spend") and (data["spend"]["requests"] or data["spend"]["errors"]):
         lines.append(_spend(data["spend"]))
     return "\n".join(lines)
@@ -536,6 +549,9 @@ def artwork_show(data: dict) -> str:
 
 
 RESULTS: dict[str, Callable[[Any], str]] = {
+    "digs-prepare": lambda data: digs_show(data["dig"]),
+    "digs-start": sync,
+    "assessments-retry": lambda data: queue_list(data["queue"]),
     "identity-repair": identity_repair,
     "sync": sync,
     "collection-sync": collection_sync,

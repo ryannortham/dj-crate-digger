@@ -10,12 +10,16 @@ export type View =
   | "activity"
   | "shortcuts";
 export interface Artwork {
+  biography?: string;
+  biography_source?: string;
+  provider_label?: string;
   provider?: string;
   url?: string;
   external_id?: string;
   profile_url?: string;
 }
 export interface Person {
+  biography_pending?: boolean;
   name: string;
   person_id?: number;
   role?: Role;
@@ -63,6 +67,13 @@ export interface Facts {
   charts?: string[];
 }
 export interface Track {
+  date_added?: string | null;
+  last_played?: string | null;
+  bpm?: number | null;
+  musical_key?: string | null;
+  genre?: string | null;
+  rating?: number | null;
+  play_count?: number | null;
   track_id: number;
   title: string;
   artist: string;
@@ -96,6 +107,7 @@ export interface Queue extends Page<Track> {
 export interface PersonProfile extends Omit<Person, "tracklists"> {
   tracklists: Page<Appearance>;
   reviews: Page<Track>;
+  collection: Page<Track>;
 }
 export interface HistoryPerson extends Person {
   checked_at?: string;
@@ -107,12 +119,41 @@ export interface HistoryPerson extends Person {
 export interface SourcePlan {
   label?: string;
   can_search_people?: boolean;
-  blocked_until?: string | null;
   plan: Person[];
   stop_after?: number;
 }
 export interface Plan {
   sources: Record<string, SourcePlan>;
+}
+export interface DigSelector extends Person {
+  person_id: number;
+  manual: boolean;
+  included: boolean;
+  removed: boolean;
+  status:
+    | "queued"
+    | "preparing"
+    | "ready"
+    | "empty"
+    | "failed"
+    | "blocked"
+    | "deferred";
+  error?: string | null;
+  verdict?: Verdict | null;
+  sets: (Appearance & { url: string; tracks: number })[];
+}
+export interface PreparedDig {
+  source: string;
+  sources: { name: string; label: string }[];
+  exists: boolean;
+  imported?: boolean;
+  locked?: boolean;
+  pending?: boolean;
+  busy?: boolean;
+  selectors: DigSelector[];
+  set_count?: number;
+  selector_count?: number;
+  can_start?: boolean;
 }
 export type SettingValue = string | number | boolean;
 export type Settings = Record<string, SettingValue>;
@@ -158,6 +199,7 @@ export interface Run {
     recorded_at?: string;
   }[];
   result?: {
+    error?: string;
     message?: string;
     queue?: Partial<Queue>;
     ranking_skipped?: string;

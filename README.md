@@ -64,6 +64,8 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `integrations login NAME` | Device login for an integration that needs one, such as `tidal` |
 | `outcomes history [--track-id ID]` | Factual discovery, collection, exposure, success and review chronology |
 | `outcomes display PRESENTATION --track-id ID` | Idempotent receipt for an observed web display |
+| `assessments show` | Read ready and withheld assessment counts without API calls |
+| `assessments retry` | Retry missing assessments with frozen taste and cached valid answers; no fetching or retraining |
 | `model train\|eval` | Retrain; evaluation gate (`eval --no-judge` for offline) |
 | `integrations check KIND NAME [--json]` | Test real access using saved settings; records a run without syncing |
 | `integrations list` | Every collection and judge backend: enabled, capabilities, setup hints |
@@ -73,7 +75,7 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 
 Output: stdout carries the result, a readable summary by default or the full result with
 `--json`; stderr carries timestamped progress lines. Exit codes: 0 done, 1 failed, 2 blocked (the
-source served a challenge page and is backing off) or a usage error. Commands never prompt, except
+source served a challenge page) or a usage error. Commands never prompt, except
 `--headed` waiting for you to solve a challenge.
 
 Long tasks (`sync`, `collection sync`, `tracklists fetch`, `tracklists add`, `model train|eval`,
@@ -137,9 +139,9 @@ queue tracks without a link from an enabled non-fallback provider. Disabled prov
 retained. Future source loads save media references automatically. For older data, use
 `links backfill --provider soundcloud --track-id ID` (repeat `--track-id` as needed), or omit IDs
 for the cached current queue. This explicit operation loads only relevant stored source pages,
-respects source challenges/backoff, and updates references without replacing tracklists or
-importing the rest of a fetched page. `--force` bypasses reference retry cooldowns, not source
-backoff. Then run `links match --provider soundcloud` to resolve the references.
+stops the current attempt on a source challenge, and updates references without replacing tracklists
+or importing the rest of a fetched page. `--force` bypasses reference retry cooldowns.
+Then run `links match --provider soundcloud` to resolve the references.
 
 HTTP uses `links-backfill` through `/api/runs`; MCP uses `links_backfill`. Both return a run to
 poll. Backfill uses cached judgements only. Ordinary link matching retains normal queue ranking,
@@ -297,8 +299,8 @@ collection support plus one DJ adjustment orders them without model calls. Fetch
 source-only selectors and past predicted finds do not affect eligibility or ordering.
 Exploration favours less familiar collection credits outside the ordinary top picks, including
 indirect credits on owned versions. DJ preferences also guide exploration.
-Blocked DJs and recently searched people are skipped. A challenge blocks only that source,
-which backs off for `fetch.blocked_backoff_hours`; other sources still run.
+Blocked DJs and recently searched people are skipped. A challenge ends only that source's current
+attempt; other sources still run. Another attempt can start immediately, without a pause timer.
 
 An owned remix/edit supports its credited version maker rather than automatically supporting
 the original artist. Unknown remix credits stay unknown. DJ adjustments also guide exploration;
@@ -323,8 +325,7 @@ naming where it moved.
   `collection sync` fails naming it. Tracks owned before collections were tracked separately
   count until every enabled collection has synced once.
 - `fetch` holds limits every source shares: `max_search_targets` (each source stops once this
-  many people yield tracklists), the search target cooldowns per outcome, `feed_cooldown_hours` and
-  `blocked_backoff_hours`.
+  many people yield tracklists), the search target cooldowns per outcome and `feed_cooldown_hours`.
 - `sources.<name>` configures each tracklist source, with `enabled`; `tracklists fetch` runs the enabled ones
   in config order. `1001tracklists` takes the extractor's settings (`max_tracklists_per_search`,
   `max_tracklist_age_days`, delays, `user_data_dir` for the browser profile, `debug_dir`) and
@@ -353,7 +354,7 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 `crate-digger serve` exposes, on one port:
 
 - `/` – Library web app. Open the address printed by `serve`; the browser connects automatically. Review the current queue or revisit reviewed tracks, inspect where tracks were
-  played, and use Like, Skip, Dislike and Undo. **New dig** starts a sync run and shows its progress and result. The theme is remembered per device.
+  played, and use Like, Skip, Dislike and Undo. **New dig** prepares sets and starts a dig run and shows its progress and result. The theme is remembered per device.
 - `/health` – unauthenticated health check
 - `/api/...` – `status`, `integrations`, `queue`, `tracks/{id}` (and `/review`), `tracklists`,
   `feeds`, `prefs`, `settings`, and `runs`: `POST /api/runs {"kind":
@@ -418,6 +419,10 @@ Existing images are kept. The browser starts `artwork-enrich` through `/api/runs
 track IDs and polls the cache-only `/api/artwork?track_ids=ID` response for arrivals.
 Next on deck uses the same flow with `person_ids` to save missing portraits and Tidal profile
 links for selected people. Cards update as results arrive without changing your selection.
+People profiles also cache biographies from supported providers for verified artist identities.
+Opening a profile uses the same bounded enrichment runner; the profile API itself remains cache-only.
+Bios retain their supplied source credit, refresh after 30 days and preserve saved text on errors.
+Tidal currently supplies biographies but no artist genre tags through this integration.
 Tidal catalogue lookups run up to four at a time, with separate HTTP sessions and a shared
 request budget. Results are saved as they arrive; image downloads also run concurrently in the browser.
 
@@ -438,13 +443,31 @@ one field at a time, and preserve custom values. More of / Less of are optional 
 the app’s recommendation instructions are hidden. Legacy notes remain available through the CLI for compatibility; migrate their personal preferences into More of / Less of and clear the old notes explicitly.
 Blank new fields preserve existing assessment inputs. Discovery has five choices each for unfamiliar-DJ searches, track popularity and recent-set priority. Popularity can favour less or more widely played tracks, with a neutral middle choice. The fade period stays out of the web UI. Existing custom values remain intact until a choice is selected, with the nearest option highlighted; changing one field leaves every other setting intact. Explicit person preferences still use
 the existing role-scoped adjustments; experimental model-led weighting is not enabled.
-**New dig** is the landing page and first sidebar item. Next on deck is populated from the
-local search plan, based on collection support and explicit DJ preferences. Opening the page never starts a sync, catalogue lookup or paid
-assessment. Add or remove people, then select **Start dig**; selection edits survive navigation
-within the page session. The search dropdown searches stored people and connected catalogues,
-including artists outside the collection, and accepts a name without a catalogue match. Choosing
-a result preserves its profile and photo in this dig. It does not change taste or the collection.
-Artist names link to verified provider profiles; missing photos use initials.
+**New dig** is the landing page and first sidebar item. It prepares sets in the background
+from the collection-backed selector plan, without importing tracks or calling the judge.
+Only selectors with usable new sets appear as automatic suggestions. Each row lists the actual
+prepared set links. Add an artist or DJ by name or catalogue search: their row appears
+immediately and fills in as its background search finishes. Manual empty results stay visible;
+failed searches offer Retry and never count as empty results. Pending digs survive navigation,
+reloads and server restarts.
+
+Like and Dislike adjust the selector's DJ preference, independently of producer/remixer taste.
+Dislike excludes their sets from this dig. Skip excludes them and starts a separate selector
+cooldown (seven days by default); Undo restores the prior selection and feedback. The controls
+match Recommendations. **Start dig**, at the bottom right, freezes the ready sets shown when
+clicked, updates ownership, imports those cached sets, assesses their tracks and refreshes
+Recommendations. Unfinished selectors stay in the draft for later; they do not block the button.
+The current source request finishes before import starts. Starting does not repeat source searches
+or set-page downloads. A failed assessment can retry the imported dig.
+Skipped sets remain prepared for later rather than being marked processed.
+
+Search results are cached for `fetch.search_cache_hours` (default 24). Refresh sets explicitly
+rechecks discovery, reusing already prepared page contents. Automatic checks retain the existing
+per-outcome search cooldowns. `fetch.selector_skip_cooldown_hours` defaults to 168. Manual addition
+overrides a selector's automatic/skip cooldown while reusing fresh search results. A source
+challenge stops the current preparation attempt; Retry and Refresh can search again immediately.
+Successful preparation records factual
+search history; ordinary reads stay cache-only.
 
 Recommendations contains the current ranked list and Reviewed. Saved history retains earlier
 selections. The current list includes every eligible recording, with 50 rows loaded at a time.
@@ -456,18 +479,21 @@ checked in their latest search and the distinct tracks recommended from those se
 successful dig. Review icons show today's feedback; unreviewed tracks have no icon. The set
 count covers newly loaded set pages, not skipped known pages or search results. Recommendation
 membership is saved at dig completion and survives subsequent reviews. Older searches and
-incomplete digs show unavailable details rather than invented counts. **Back on deck** gives the
+incomplete digs omit unavailable recommendation details. **Back on deck** gives the
 automatic repeat date; **+ Add** includes someone earlier and disappears if already selected.
 History is read-only and does not replay assessments or provider lookups.
 
-Use `sync --prepare-only` for the same preparation in CLI (or MCP `sync(prepare_only=true)`).
-`tracklists fetch --prepare-only` prepares the stored collection's local plan without updating it.
-Neither preparation path makes judge calls, ranks tracks or searches sources. Dry-runs stay read-only.
-The final Start dig run updates the collection,
-searches exactly that list in order and updates the current ranking on success. Removing someone applies only
-to that dig; it does not save a dislike. Explicit lists attempt every name, while source challenges
-and backoff can still stop the run. The equivalent CLI is `sync --artist 'First' --artist 'Second'
---source 1001tracklists`; MCP `sync` accepts `artists` and `source` too.
+Use `digs prepare [--source NAME] [--refresh]`, `digs show`, `digs add NAME`,
+`digs review PERSON_ID up|down|dismiss|clear`, `digs remove PERSON_ID` and `digs start`
+for this flow in the CLI. All accept `--json`; source-specific actions accept `--source`.
+The equivalent MCP tools use underscores. `digs_add` and `digs_prepare` queue background work;
+poll `digs_show` until pending work finishes. `digs_start` returns a run to poll with `runs_show`.
+HTTP uses `/api/digs`, `/api/digs/prepare` and `/api/digs/selectors`.
+
+`sync --prepare-only` and `tracklists fetch --prepare-only` remain local planning tools;
+they do not search or download sets. Plain `sync` and explicit `sync --artist ...` retain their
+existing collection/fetch/ranking behaviour. Use `digs start` to consume a prepared selection.
+
 People includes all collection credits, independently of the next plan or cooldowns. Collection
 tracks and production/remix counts are separate from tracks a DJ played in their known sets.
 Settings → Activity shows saved progress. Connections contains account setup and connection tests.
@@ -509,7 +535,7 @@ review-based. [Metric definitions and study limits](docs/outcomes.md) describe t
 
 `tracklists fetch` and `sync` choose people locally from collection credits and explicit positive
 DJ preferences. Collection support uses owned recordings, plays, ratings and addition dates;
-one DJ preference adjustment is added. Blocks, per-source cooldowns/backoff, collection
+one DJ preference adjustment is added. Blocks, per-source cooldowns, collection
 exploration and productive-search limits remain enforced. Remix ownership supports its credited
 remixer rather than endorsing the original artist's selections. Indirect collection credits
 can enter exploration; source-only people need a positive DJ preference or manual addition.
@@ -519,3 +545,7 @@ has no assessment cache or search guidance. Named `--artist` requests preserve s
 and skip feeds. Runs retain selected people separately from actual searches and factual finds.
 Decisions remains responsible for song fit and requested intent, independently of
 search selection. [Selection behaviour](docs/search-selection.md).
+
+Completed dig imports move their selectors into history even when some songs remain withheld.
+Use **Retry missing assessments** in the task panel, or `assessments retry`, to retry those
+answers separately without fetching sets, syncing collections or refreshing the taste context.
