@@ -195,17 +195,17 @@ def test_activity_displays_device_login(app_page):
     expect(app_page.get_by_role("link", name="Open account connection")).to_have_count(0)
 
 
-def test_people_preferences_are_independent_and_normal_refreshes_plan(app_page):
+def test_people_priorities_are_independent_and_neutral_refreshes_plan(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="People", exact=True).click()
-    choose(app_page.get_by_label("Both: DJ preference", exact=True), "favourite")
-    expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_enabled()
+    choose(app_page.get_by_label("Both: DJ priority", exact=True), "favourite")
+    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_enabled()
     assert data["prefs"] == {"dj": "favourite", "producer": "less"}
     app_page.get_by_role("button", name="New dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
     app_page.get_by_role("button", name="People", exact=True).click()
-    choose(app_page.get_by_label("Both: DJ preference", exact=True), "")
-    expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_enabled()
+    choose(app_page.get_by_label("Both: DJ priority", exact=True), "")
+    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_enabled()
     app_page.get_by_role("button", name="New dig", exact=True).click()
     expect(app_page.locator("#workspace")).not_to_contain_text("One of your favourites")
     assert data["prefs"] == {"dj": None, "producer": "less"}
@@ -255,12 +255,12 @@ def test_late_tuning_response_does_not_replace_people_view(app_page):
     app_page.get_by_role("button", name="Settings", exact=True).click()
     expect(app_page.locator("#workspace")).to_contain_text("Loading settings")
     app_page.get_by_role("button", name="People", exact=True).click()
-    expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_visible()
+    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
     assert data["held"]
     for request in data["held"]:
         request.fulfill(json=data["settings"])
     expect(app_page.locator("#heading")).to_have_text("People")
-    expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_visible()
+    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
     expect(app_page.get_by_role("button", name="Save your notes", exact=True)).to_have_count(0)
 
 
@@ -359,19 +359,38 @@ def test_people_directory_keeps_preferences_and_profile_navigation(app_page, wid
         ),
     )
     app_page.get_by_role("button", name="People", exact=True).click()
-    expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_visible()
+    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
     row = app_page.locator(".person-row")
     row_box = row.bounding_box()
-    identity_box = row.locator(":scope > div").bounding_box()
+    identity_box = row.locator(".person-identity").bounding_box()
     preference_box = row.get_by_role("combobox").bounding_box()
-    assert identity_box["width"] >= row_box["width"] - (180 if width > 1100 else 1)
-    assert 140 <= preference_box["width"] <= 150
+    expect(row.locator(".person-portrait")).to_be_visible()
+    expect(row).to_have_attribute("data-slot", "card")
+    expect(row.locator(".person-metadata dt")).to_have_text(
+        [
+            "Collection:",
+            "Sets:",
+            "Liked:",
+            "Next search:",
+        ]
+    )
+    expect(row.locator(".person-metadata dd").first).to_have_text("3")
+    expect(row.locator(".person-metadata dd").nth(1)).to_have_text("3")
+    expect(row.locator(".person-metadata dd").nth(2)).to_have_text("5")
+    expect(row.get_by_text("DJ priority", exact=True)).to_be_visible()
+    expect(row.get_by_role("combobox")).to_have_attribute(
+        "aria-describedby", "people-priority-help"
+    )
+    expect(
+        app_page.get_by_text(
+            "DJ priority influences digs and recommendations. Neutral applies no boost or penalty."
+        )
+    ).to_have_class("sr-only")
+    assert 115 <= preference_box["width"] <= 125
     assert row_box["height"] < 240
-    if width > 1100:
-        assert preference_box["x"] >= identity_box["x"] + identity_box["width"]
-    else:
-        assert preference_box["x"] == identity_box["x"]
-        assert preference_box["y"] >= identity_box["y"] + identity_box["height"]
+    assert preference_box["y"] >= identity_box["y"] + identity_box["height"]
+    assert identity_box["x"] >= row_box["x"]
+    assert identity_box["x"] + identity_box["width"] <= row_box["x"] + row_box["width"]
     expect(app_page.locator("#workspace form")).to_have_count(0)
     expect(app_page.get_by_role("combobox", name="Role", exact=True)).to_have_count(0)
     expect(app_page.get_by_role("combobox", name="Preference", exact=True)).to_have_count(0)
@@ -381,11 +400,62 @@ def test_people_directory_keeps_preferences_and_profile_navigation(app_page, wid
     expect(app_page.get_by_text("Add a tracklist", exact=True)).to_have_count(0)
     expect(app_page.get_by_role("button", name="Plan a dig with Both")).to_have_count(0)
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    app_page.get_by_role("button", name="Both", exact=True).click()
+    app_page.mouse.move(0, 0)
+    background = row.evaluate("el => getComputedStyle(el).backgroundColor")
+    row.hover(position={"x": row_box["width"] - 8, "y": 8})
+    app_page.wait_for_function(
+        "background => getComputedStyle(document.querySelector('.person-row')).backgroundColor !== background",
+        arg=background,
+    )
+    choose(row.get_by_role("combobox"), "More")
+    expect(row.get_by_role("combobox")).to_contain_text("More")
+    expect(app_page.locator(".person-profile")).to_have_count(0)
+    assert data["prefs"]["dj"] == "more"
+    row.click(position={"x": row_box["width"] - 8, "y": 8})
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
     app_page.get_by_role("button", name="Back to people", exact=True).click()
-    expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_visible()
-    assert not any(method != "GET" for method, _, _ in data["calls"])
+    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
+    app_page.get_by_role("button", name="Both", exact=True).focus()
+    app_page.keyboard.press("Enter")
+    expect(app_page.locator(".person-profile h1")).to_have_text("Both")
+    assert all(method == "GET" or path == "/api/prefs" for method, path, _ in data["calls"])
+
+
+def test_people_pagination_keeps_loaded_cards_when_next_page_fails(app_page):
+    mock_app(app_page)
+    reads = []
+    state = {"fail": True}
+
+    def people(route):
+        offset = int(parse_qs(urlparse(route.request.url).query)["offset"][0])
+        reads.append(offset)
+        if offset and state["fail"]:
+            route.fulfill(status=503, json={"detail": "Could not load more people"})
+            return
+        route.fulfill(
+            json={
+                "items": [
+                    {"person_id": pid, "name": f"Person {pid}"}
+                    for pid in range(1, 32)[offset : offset + 30]
+                ],
+                "total": 31,
+            }
+        )
+
+    app_page.route("**/api/people?*", people)
+    app_page.get_by_role("button", name="People", exact=True).click()
+    cards = app_page.locator(".person-row")
+    expect(cards).to_have_count(30)
+    app_page.locator("main").evaluate("el => el.scrollTop = el.scrollHeight")
+    expect(app_page.get_by_role("alert")).to_contain_text("The request could not be completed")
+    expect(cards).to_have_count(30)
+    assert reads == [0, 30]
+    state["fail"] = False
+    app_page.get_by_role("button", name="Try again", exact=True).click()
+    expect(cards).to_have_count(31)
+    expect(app_page.get_by_role("alert")).to_have_count(0)
+    assert reads == [0, 30, 30]
+    expect(cards.last.get_by_role("button", name="Person 31", exact=True)).to_be_visible()
 
 
 def test_track_detail_cache_survives_navigation_without_duplicate_requests(app_page):
@@ -925,7 +995,7 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
     expect(sets_region.get_by_text("Both @ Venue 24", exact=True)).to_be_attached()
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     profile_view.get_by_role("button", name="Back to people").click()
-    expect(app_page.get_by_label("Both: DJ preference", exact=True)).to_be_visible()
+    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
     app_page.go_forward()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
 

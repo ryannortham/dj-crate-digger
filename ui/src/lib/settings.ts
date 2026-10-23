@@ -13,7 +13,7 @@ export const settingFields: SettingSpec[] = [
       [
         0,
         "0%",
-        "Choose searches from collection support and your DJ preferences.",
+        "Choose searches from collection support and your DJ priorities.",
       ],
       [
         0.1,

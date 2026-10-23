@@ -18,6 +18,7 @@ import { SetLink } from "@/components/set-link";
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -49,7 +50,7 @@ import { Cover, Portrait } from "@/components/artwork";
 export const preferenceLevels = [
   ["block", "Block"],
   ["less", "Less"],
-  ["", "Normal"],
+  ["", "Neutral"],
   ["more", "More"],
   ["favourite", "Favourite"],
 ] as const;
@@ -59,7 +60,7 @@ export function preferenceRequest(
   value: string,
 ): [string, RequestInit] {
   if (!preferenceLevels.some(([key]) => key === value))
-    throw new Error("Choose a valid preference.");
+    throw new Error("Choose a valid priority.");
   return value
     ? ["/api/prefs", json("PUT", { name, role, preference: value })]
     : [
@@ -73,12 +74,14 @@ function PreferenceControl({
   initial,
   scope,
   onSaved,
+  describedBy,
 }: {
   name: string;
   role: Role;
   initial?: string | null;
   scope?: string;
   onSaved?: () => void;
+  describedBy?: string;
 }) {
   const [value, setValue] = useState(initial || ""),
     [busy, setBusy] = useState(false),
@@ -103,9 +106,7 @@ function PreferenceControl({
       setLegacy(false);
       await queryClient.invalidateQueries({ queryKey: ["prefs"] });
       void queryClient.invalidateQueries({ queryKey: ["people"] });
-      toast.success(
-        `${name}: ${role === "dj" ? "DJ" : role} preference saved.`,
-      );
+      toast.success(`${name}: ${role === "dj" ? "DJ" : role} priority saved.`);
       onSaved?.();
     } catch (error) {
       try {
@@ -125,13 +126,14 @@ function PreferenceControl({
   }
   return (
     <Choice
-      label={`${name}: ${role === "dj" ? "DJ" : role} preference`}
+      label={`${name}: ${role === "dj" ? "DJ" : role} priority`}
+      aria-describedby={describedBy}
       value={current}
       options={preferenceLevels}
       disabled={busy || uncertain || (initial === undefined && saved.isPending)}
       help={
         legacy
-          ? "Legacy preference applies to all production credits. Changing it scopes it to original productions."
+          ? "Legacy priority applies to all production credits. Changing it scopes it to original productions."
           : undefined
       }
       onChange={(next) => void change(next)}
@@ -146,7 +148,7 @@ export function PreferenceDialog({ name, role }: { name: string; role: Role }) {
         <Button
           variant="link"
           className="h-auto p-0 text-foreground"
-          aria-label={`Adjust ${name}: ${role === "dj" ? "DJ" : role} preference`}
+          aria-label={`Adjust ${name}: ${role === "dj" ? "DJ" : role} priority`}
         >
           {name}
         </Button>
@@ -155,7 +157,7 @@ export function PreferenceDialog({ name, role }: { name: string; role: Role }) {
         <DialogHeader>
           <DialogTitle>{name}</DialogTitle>
           <DialogDescription>
-            {role === "dj" ? "DJ" : role} preference. Changes apply only to this
+            {role === "dj" ? "DJ" : role} priority. Changes apply only to this
             role.
           </DialogDescription>
         </DialogHeader>
@@ -166,50 +168,6 @@ export function PreferenceDialog({ name, role }: { name: string; role: Role }) {
         />
       </DialogContent>
     </Dialog>
-  );
-}
-function evidence(person: Person | PersonProfile) {
-  const sets =
-    typeof person.tracklists === "number"
-      ? person.tracklists
-      : person.tracklists?.total || 0;
-  return person.role === "dj"
-    ? `${person.collection_tracks || 0} collection tracks${person.owned_productions ? ` · ${person.owned_productions} original productions` : ""}${person.owned_remixes ? ` · ${person.owned_remixes} remixes / edits` : ""} · ${sets ? `${sets} known sets · ${person.liked_tracks || 0} liked tracks in their sets` : "No sets fetched yet"}`
-    : `${person.liked_tracks || 0} liked tracks · ${person.owned_tracks || 0} in your collection · ${sets} tracklists`;
-}
-function Paging({
-  offset,
-  total,
-  limit,
-  onChange,
-}: {
-  offset: number;
-  total: number;
-  limit: number;
-  onChange: (offset: number) => void;
-}) {
-  return (
-    <div className="paging flex items-center gap-4 py-5">
-      <Button
-        variant="outline"
-        onClick={() => onChange(Math.max(0, offset - limit))}
-        disabled={!offset}
-      >
-        Previous
-      </Button>
-      <span className="text-sm text-muted-foreground">
-        {total
-          ? `${offset + 1}–${Math.min(offset + limit, total)} of ${total}`
-          : "No results"}
-      </span>
-      <Button
-        variant="outline"
-        disabled={offset + limit >= total}
-        onClick={() => onChange(offset + limit)}
-      >
-        Next
-      </Button>
-    </div>
   );
 }
 type ProfileSection = "reviews" | "collection" | "tracklists";
@@ -593,8 +551,8 @@ export function People({
   onProfile: (id?: number) => void;
   play: (track: Track, items: Track[]) => void;
 }) {
-  const [offset, setOffset] = useState(0);
   const listScroll = useRef(0);
+  const more = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const main = document.querySelector("main");
     if (!main) return;
@@ -606,14 +564,56 @@ export function People({
     main.addEventListener("scroll", remember);
     return () => main.removeEventListener("scroll", remember);
   }, [personId]);
-  const query = useQuery({
-    queryKey: ["people", "dj", offset],
-    queryFn: () =>
+  const query = useInfiniteQuery({
+    queryKey: ["people", "dj"],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
       api<Page<Person>>(
-        `/api/people?${new URLSearchParams({ role: "dj", offset: String(offset), limit: "30" })}`,
+        `/api/people?${new URLSearchParams({ role: "dj", offset: String(pageParam), limit: "30" })}`,
       ),
+    getNextPageParam: (last, _pages, offset) =>
+      last.items.length && offset + last.items.length < last.total
+        ? offset + last.items.length
+        : undefined,
     enabled: !personId,
   });
+  const portraits = useQuery<Record<number, Person>>({
+    queryKey: ["artwork-people"],
+    enabled: false,
+    initialData: {},
+  });
+  const people = useMemo(
+    () =>
+      query.data?.pages
+        .flatMap((page) => page.items)
+        .map((person) => {
+          const portrait =
+            person.person_id === undefined
+              ? undefined
+              : portraits.data[person.person_id];
+          return portrait ? { ...person, artwork: portrait.artwork } : person;
+        }) ?? [],
+    [query.data, portraits.data],
+  );
+  useEffect(() => {
+    if (!personId && people.length) void requestArtwork([], people);
+  }, [personId, people]);
+  const { hasNextPage, isFetching, isError, fetchNextPage } = query;
+  useEffect(() => {
+    const sentinel = more.current;
+    if (personId || !sentinel || !hasNextPage || isFetching || isError) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          void fetchNextPage();
+        }
+      },
+      { root: sentinel.closest("main"), rootMargin: "0px 0px 400px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [personId, hasNextPage, isFetching, isError, fetchNextPage]);
   if (personId)
     return (
       <Profile
@@ -625,62 +625,105 @@ export function People({
       />
     );
   return (
-    <div className="space-y-6">
-      <p className="text-sm text-muted-foreground">
-        Everyone credited in your collection, plus people from known sets and
-        your preferences. Ordered by liked tracks, collection credits and known
-        sets.
+    <div className="people-directory flex flex-col gap-6">
+      <p id="people-priority-help" className="sr-only">
+        DJ priority influences digs and recommendations. Neutral applies no
+        boost or penalty.
       </p>
       {query.isPending ? (
         <Loading />
-      ) : query.error ? (
+      ) : query.error && !query.data ? (
         <Failure error={query.error} retry={() => void query.refetch()} />
       ) : (
         <>
-          {!query.data.items.length && (
+          {!people.length && (
             <p>No people yet. Sync your collection to get started.</p>
           )}
-          {query.data.items.map((person) => (
-            <article
-              key={person.person_id || person.name}
-              className="person-row"
-            >
-              <div className="person-identity">
+          <div className="people-grid" aria-label="People">
+            {people.map((person) => (
+              <Card
+                role="article"
+                key={person.person_id || person.name}
+                className="person-row"
+              >
+                <Portrait person={person} className="person-portrait" />
                 <Button
                   variant="link"
-                  className="h-auto justify-start whitespace-normal p-0 text-left text-base text-foreground"
+                  className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
                   onClick={() => onProfile(person.person_id)}
                 >
                   {person.name}
                 </Button>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {evidence({ ...person, role: "dj" })}
+                <div className="person-identity">
+                  <dl className="profile-metadata person-metadata">
+                    {[
+                      ["Collection", person.collection_tracks ?? 0],
+                      ["Sets", person.tracklists ?? 0],
+                      ["Liked", person.liked_tracks ?? 0],
+                    ].map(([label, value]) => (
+                      <div key={label}>
+                        <dt>{label}:</dt>
+                        <dd>{value}</dd>
+                      </div>
+                    ))}
+                    {person.search_waits?.map((wait) => (
+                      <div className="person-search" key={wait.source}>
+                        <dt>Next search:</dt>
+                        <dd>
+                          <time
+                            dateTime={wait.until}
+                            title={`${wait.source}: ${new Date(wait.until).toLocaleString("en-GB")}`}
+                          >
+                            {new Date(wait.until).toLocaleString("en-GB", {
+                              day: "numeric",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </time>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+                <div className="person-preference">
+                  <span className="text-xs font-medium">DJ priority</span>
+                  <PreferenceControl
+                    key={`${person.name}:${person.preference}`}
+                    name={person.name}
+                    role="dj"
+                    initial={person.preference || ""}
+                    scope={person.preference_scope}
+                    describedBy="people-priority-help"
+                  />
+                </div>
+              </Card>
+            ))}
+          </div>
+          {query.error && (
+            <Failure
+              error={query.error}
+              retry={() =>
+                void (query.isFetchNextPageError
+                  ? fetchNextPage()
+                  : query.refetch())
+              }
+            />
+          )}
+          {hasNextPage && (
+            <div
+              ref={more}
+              className="py-3"
+              role="status"
+              aria-label="Loading more people"
+            >
+              {isFetching && !query.error && (
+                <p className="text-sm text-muted-foreground">
+                  Loading more people…
                 </p>
-                {person.search_waits?.map((wait) => (
-                  <p
-                    key={wait.source}
-                    className="text-xs text-muted-foreground"
-                  >
-                    {wait.source}: next automatic search after{" "}
-                    {new Date(wait.until).toLocaleString("en-GB")}
-                  </p>
-                ))}
-              </div>
-              <PreferenceControl
-                key={`${person.name}:${person.preference}`}
-                name={person.name}
-                role="dj"
-                initial={person.preference || ""}
-                scope={person.preference_scope}
-              />
-            </article>
-          ))}
-          <Paging
-            offset={offset}
-            total={query.data.total}
-            limit={query.data.limit || 30}
-            onChange={setOffset}
-          />
+              )}
+            </div>
+          )}
         </>
       )}
     </div>

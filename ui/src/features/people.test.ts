@@ -12,7 +12,7 @@ it.each(["dj", "producer", "remixer"] as const)(
     });
   },
 );
-it("Normal deletes only the named role", () => {
+it("Neutral deletes only the named role", () => {
   const [path, request] = preferenceRequest("A & B", "dj", "");
   expect(request.method).toBe("DELETE");
   expect(new URL(path, "https://test").searchParams.get("name")).toBe("A & B");

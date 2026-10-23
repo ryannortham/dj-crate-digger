@@ -5,7 +5,127 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
-from web_helpers import PreparedDigDouble
+from web_helpers import PreparedDigDouble, choose
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_people_load_automatically_and_share_portrait_cooldowns(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 844})
+    open_app(page, queue={"items": []})
+    photo = "https://resources.tidal.com/images/person/320x320.jpg"
+    state = {"ready": False, "priority": None}
+    batches, reads = [], []
+
+    def person(pid):
+        return {
+            "person_id": pid,
+            "name": f"DJ {pid}",
+            "collection_tracks": 3,
+            "tracklists": 2,
+            "liked_tracks": 1,
+            "preference": state["priority"] if pid == 2001 else None,
+            "artwork": [{"provider": "tidal", "url": photo}]
+            if pid == 2002 or (pid == 2001 and state["ready"])
+            else [],
+        }
+
+    def people(route):
+        offset = int(parse_qs(urlsplit(route.request.url).query)["offset"][0])
+        reads.append(offset)
+        route.fulfill(
+            json={
+                "items": [person(pid) for pid in range(2001, 2032)][offset : offset + 30],
+                "total": 31,
+            }
+        )
+
+    def run(route):
+        body = route.request.post_data_json
+        assert body["kind"] == "artwork-enrich"
+        assert body["params"]["track_ids"] == []
+        batches.append(body["params"]["person_ids"])
+        route.fulfill(json={"id": 50, "status": "done" if state["ready"] else "running"})
+
+    def snapshot(route):
+        ids = [int(pid) for pid in parse_qs(urlsplit(route.request.url).query)["person_ids"]]
+        route.fulfill(
+            json={
+                "items": [],
+                "people": [person(pid) for pid in ids],
+                "pending": {"tracks": [], "people": [] if state["ready"] else [2001]},
+            }
+        )
+
+    def priority(route):
+        if route.request.method == "PUT":
+            state["priority"] = route.request.post_data_json["preference"]
+        elif route.request.method == "DELETE":
+            state["priority"] = None
+        route.fulfill(
+            json=[{"name": "DJ 2001", "role": "dj", "preference": state["priority"]}]
+            if state["priority"]
+            else []
+        )
+
+    page.route("**/api/people?*", people)
+    page.route("**/api/runs", run)
+    page.route("**/api/artwork?*", snapshot)
+    page.route("**/api/prefs**", priority)
+    page.route(
+        "**/api/runs/50",
+        lambda r: r.fulfill(json={"id": 50, "status": "done" if state["ready"] else "running"}),
+    )
+    page.route(
+        "https://resources.tidal.com/**",
+        lambda r: r.fulfill(
+            content_type="image/svg+xml",
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="purple"/></svg>',
+        ),
+    )
+    page.route(
+        "**/api/people/2031?*",
+        lambda r: r.fulfill(
+            json={
+                **person(2031),
+                "role": "dj",
+                **{
+                    key: {"items": [], "total": 0}
+                    for key in ("reviews", "collection", "tracklists")
+                },
+            }
+        ),
+    )
+    page.get_by_role("button", name="People", exact=True).click()
+    cards = page.locator(".person-row")
+    expect(cards).to_have_count(30)
+    expect(cards.first.locator(".artwork-spinner")).to_have_count(1)
+    expect(cards.nth(1).locator("img")).to_have_attribute("src", photo)
+    expect(cards.nth(2).locator(".artwork-spinner")).to_have_count(0)
+    expect(cards.first.get_by_role("combobox")).to_have_text("Neutral")
+    choose(cards.first.get_by_role("combobox"), "More")
+    expect(cards.first.get_by_role("combobox")).to_be_enabled()
+    state["ready"] = True
+    expect(cards.first.locator("img")).to_have_attribute("src", photo)
+    expect(cards.first.locator(".artwork-spinner")).to_have_count(0)
+    expect(cards.first.get_by_role("combobox")).to_have_text("More")
+    assert batches == [[pid for pid in range(2001, 2031) if pid != 2002]]
+    assert 30 not in reads
+    expect(page.get_by_role("button", name="Next", exact=True)).to_have_count(0)
+
+    page.locator("main").evaluate("el => el.scrollTop = el.scrollHeight")
+    expect(cards).to_have_count(31)
+    expect(cards.last.locator(".person-portrait")).to_have_attribute("data-artwork", "missing")
+    assert batches[-1] == [2031]
+    assert reads[-1] == 30
+    page.get_by_role("button", name="DJ 2031", exact=True).click()
+    expect(page.locator(".person-profile h1")).to_have_text("DJ 2031")
+    page.get_by_role("button", name="Back to people", exact=True).click()
+    expect(cards).to_have_count(31)
+    expect(cards.first.get_by_role("combobox")).to_have_text("More")
+    assert page.locator("main").evaluate("el => el.scrollTop") > 0
+    assert len(batches) == 2
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 @pytest.mark.parametrize("width", [1440, 390])

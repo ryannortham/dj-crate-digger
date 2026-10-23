@@ -87,13 +87,13 @@ def test_people_preferences_round_trip_and_reorder_search_plan(library_page):
     assert plan()[0]["name"] == "Alpha"
     services.prefs_set("Beta", "producer", "less")
     page.get_by_role("button", name="People", exact=True).click()
-    preference = page.locator("#workspace").get_by_label("Beta: DJ preference", exact=True)
+    preference = page.locator("#workspace").get_by_label("Beta: DJ priority", exact=True)
     choose(preference, "favourite")
     expect(preference).to_have_text("Favourite")
     expect(page.locator("[data-sonner-toast]").last).to_contain_text("saved")
     assert plan()[0]["name"] == "Beta"
     choose(preference, "")
-    expect(preference).to_have_text("Normal")
+    expect(preference).to_have_text("Neutral")
     expect(page.locator("[data-sonner-toast]").last).to_contain_text("saved")
     # Wait for the server-backed refresh, not merely the select's immediate value.
     expect(preference).to_be_enabled()

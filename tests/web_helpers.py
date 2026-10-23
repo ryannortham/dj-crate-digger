@@ -97,7 +97,7 @@ class PreparedDigDouble:
 
 def choose(control, value):
     labels = {
-        "": "Normal",
+        "": "Neutral",
         "favourite": "Favourite",
         "more": "More",
         "less": "Less",
