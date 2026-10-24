@@ -91,7 +91,7 @@ def test_people_load_automatically_and_share_portrait_cooldowns(browser_page, wi
                 "role": "dj",
                 **{
                     key: {"items": [], "total": 0}
-                    for key in ("reviews", "collection", "tracklists")
+                    for key in ("recommendations", "collection", "tracklists")
                 },
             }
         ),
@@ -120,7 +120,7 @@ def test_people_load_automatically_and_share_portrait_cooldowns(browser_page, wi
     assert reads[-1] == 30
     page.get_by_role("button", name="DJ 2031", exact=True).click()
     expect(page.locator(".person-profile h1")).to_have_text("DJ 2031")
-    page.get_by_role("button", name="Back to people", exact=True).click()
+    page.get_by_role("button", name="Back", exact=True).click()
     expect(cards).to_have_count(31)
     expect(cards.first.get_by_role("combobox")).to_have_text("More")
     assert page.locator("main").evaluate("el => el.scrollTop") > 0

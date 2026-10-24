@@ -154,6 +154,70 @@ def test_directory_keeps_entire_collection_including_cooldowns_and_remix_credits
     assert services.people_list(role="dj", search="Artist 069")["total"] == 1
 
 
+def test_people_rank_artists_without_cooldown_or_exploration_rotation(services, monkeypatch):
+    from crate_digger.discovery.search_plan import rank_candidates, search_candidates
+
+    db = services.db
+    services.config.fetch.max_search_targets = 2
+    own(db, *(f"Artist {i:02d} - Song" for i in range(18)))
+    own(db, "Original - Song (Version Maker Remix)", "Blocked - Song", "Cooling - Song")
+    add_set(db, "https://test/liked", ["Source only"], ["Discovery - Song"])
+    review(db, "Discovery - Song", "up")
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "search_target_exploration_share", 0.5)
+        db.people.set_pref(conn, "Favourite", "dj", "favourite")
+        db.people.set_pref(conn, "Blocked", "dj", "block")
+        db.people.record_search_target_check(
+            conn, db.people.find(conn, "Cooling")["id"], "1001tracklists", "empty"
+        )
+        conn.execute("UPDATE tracks SET play_count=100 WHERE artist='Artist 17'")
+        conn.execute("UPDATE tracks SET play_count=200 WHERE artist='Cooling'")
+    with db.read() as conn:
+        ranked = rank_candidates(
+            search_candidates(
+                conn,
+                services.config.fetch,
+                db.settings.taste(conn),
+                "1001tracklists",
+                include_cooling=True,
+            )
+        )
+    monkeypatch.setattr(services, "judge", lambda **kwargs: pytest.fail("People must not judge"))
+    for source in services.tracklist_sources():
+        monkeypatch.setattr(
+            type(source), "search", lambda *a, **kw: pytest.fail("People must not search")
+        )
+    rows = services.people_list(role="dj", limit=200)["items"]
+    names = [p["name"] for p in rows]
+    assert names[: len(ranked)] == [p["name"] for p in ranked]
+    assert names[0] == "Cooling" and rows[0]["search_waits"]
+    assert names.index("Artist 17") < names.index("Artist 00")
+    assert names[-2:] == ["Blocked", "Source only"]
+    assert set(names[:-2]) == {f"Artist {i:02d}" for i in range(18)} | {
+        "Cooling",
+        "Favourite",
+        "Original",
+        "Version Maker",
+    }
+    assert len(names) == len(set(names))
+    assert services.people_list(role="dj", limit=3, offset=3)["items"] == rows[3:6]
+    filtered = services.people_list(role="dj", search="Artist", limit=200)["items"]
+    assert filtered == [p for p in rows if "Artist" in p["name"]]
+    with db.connect() as conn:
+        db.settings.set_taste(conn, "search_target_exploration_share", 0)
+        conn.execute("DELETE FROM search_target_checks")
+    services.config.fetch.max_search_targets = 1
+    assert [p["name"] for p in services.people_list(role="dj", limit=200)["items"]] == names
+
+
+def test_people_without_a_search_source_remain_accessible(services, monkeypatch):
+    own(services.db, "Zed - Song", "Alpha - Song")
+    with services.db.connect() as conn:
+        services.db.people.set_pref(conn, "Zed", "dj", "favourite")
+    monkeypatch.setattr(services, "tracklist_sources", lambda: [])
+    assert [p["name"] for p in services.people_list(role="dj")["items"]] == ["Zed", "Alpha"]
+
+
 def test_person_profile_links_use_saved_provider_identity_without_lookup(services, monkeypatch):
     from crate_digger.providers.provider import PersonSearch
 
@@ -184,7 +248,13 @@ def test_person_profile_links_use_saved_provider_identity_without_lookup(service
             ),
         )
     monkeypatch.setattr(services, "providers", lambda: [Catalogue()])
-    monkeypatch.setattr(services, "judge", lambda **kwargs: pytest.fail("Profile must not judge"))
+    original_judge = services.judge
+
+    def cached_judge(**kwargs):
+        assert kwargs.get("offline") is True
+        return original_judge(**kwargs)
+
+    monkeypatch.setattr(services, "judge", cached_judge)
     profile = services.people_show(person["id"], "dj")
     assert profile["artwork"][0]["profile_url"] == "https://example.test/artist/123"
     assert profile["artwork"][0]["provider_label"] == "Catalogue"

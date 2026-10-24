@@ -56,7 +56,7 @@ class Judge:
         with self.db.connect() as conn:
             for question in questions:
                 cached = self.db.judgements.get(conn, self.input_hash(question, text))
-                if cached is MISSING or cached is None:
+                if cached is MISSING:
                     missing.append(question)
                 else:
                     values[question.name] = cached  # type: ignore[assignment]
@@ -84,6 +84,12 @@ class Judge:
             self.tokens += tokens
             self.requests += 1
         values |= answers
+        for question in missing:
+            if answers.get(question.name) is None and self.progress:
+                self.progress(
+                    "assessment_unanswered",
+                    {"track_id": track_id, "question": question.name},
+                )
         if self.persist:
             share = tokens // len(missing)
             with self.db.connect() as conn:

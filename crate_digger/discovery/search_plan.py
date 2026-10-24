@@ -148,15 +148,19 @@ def search_candidates(
     return candidates
 
 
+def rank_candidates(candidates: list[dict]) -> list[dict]:
+    """Rank collection support plus the explicit DJ adjustment, without rotation."""
+    return sorted(candidates, key=lambda a: (-a["score"], -a["collection"], a["name"]))
+
+
 def choose_searches(
     candidates: list[dict],
     settings: TasteSettings,
     limit: int,
 ) -> list[dict]:
     """Order collection support and DJ preferences, reserving collection exploration slots."""
-    ranked = sorted(
-        (a for a in candidates if a["collection"] > 0 or a["preference"] in ("more", "favourite")),
-        key=lambda a: (-a["score"], -a["collection"], a["name"]),
+    ranked = rank_candidates(
+        [a for a in candidates if a["collection"] > 0 or a["preference"] in ("more", "favourite")]
     )
     # Start outside the ordinary plan, with the weakest collection familiarity.
     # DJ feedback still acts once: positive feedback encourages a search and

@@ -52,7 +52,7 @@ def test_refusals_and_errors_give_null_features(db: Database) -> None:
     assert failing.spend()["errors"] == 2
 
 
-def test_cached_empty_assessments_retry_only_missing_questions(db: Database) -> None:
+def test_cached_empty_assessments_are_not_requested_again(db: Database) -> None:
     api = FakeApi()
     cached = judge(db, api)
     intent = intent_question("sunset set")
@@ -69,20 +69,22 @@ def test_cached_empty_assessments_retry_only_missing_questions(db: Database) -> 
     offline = judge(db, api, offline=True)
     assert offline.ask(None, "evidence", [FIT, intent]) == {"fit": None, "intent": 0.5}
     assert api.requests == []
-    assert cached.ask(None, "evidence", [FIT, intent]) == {"fit": 0.75, "intent": 0.5}
-    assert [q["name"] for q in api.requests[0]["questions"]] == ["fit"]
-    assert cached.ask(None, "evidence", [FIT, intent]) == {"fit": 0.75, "intent": 0.5}
-    assert len(api.requests) == 1
+    assert cached.ask(None, "evidence", [FIT, intent]) == {"fit": None, "intent": 0.5}
+    assert api.requests == []
 
 
-def test_a_new_empty_answer_can_retry_without_becoming_a_score(db: Database) -> None:
+def test_empty_answer_is_logged_and_cached_until_input_changes(db: Database) -> None:
     api = FakeApi(refuse=True)
     cached = judge(db, api)
+    events = []
+    cached.progress = lambda event, payload: events.append((event, payload))
     assert cached.ask(None, "evidence", [FIT]) == {"fit": None}
-    assert judge(db, api, offline=True).ask(None, "evidence", [FIT]) == {"fit": None}
-    assert len(api.requests) == 1
+    assert events == [("assessment_unanswered", {"track_id": None, "question": "fit"})]
+    assert cached.spend()["errors"] == 0
     api.refuse = False
-    assert cached.ask(None, "evidence", [FIT]) == {"fit": 0.75}
+    assert judge(db, api).ask(None, "evidence", [FIT]) == {"fit": None}
+    assert len(api.requests) == 1
+    assert cached.ask(None, "new evidence", [FIT]) == {"fit": 0.75}
     assert len(api.requests) == 2
 
 

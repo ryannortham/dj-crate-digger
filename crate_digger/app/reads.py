@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from crate_digger.discovery.search_plan import cooldown_hours
+from crate_digger.discovery.search_plan import cooldown_hours, rank_candidates, search_candidates
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.text.timeutil import parse
 
@@ -27,6 +27,7 @@ def page(items: list[dict], limit: int, offset: int) -> dict:
 
 class LibraryReads:
     def __init__(self, services: Services, *, people: bool = False):
+        self.dj_order: dict[int, int] = {}
         with services.db.read() as conn:
             settings = services.db.settings.taste(conn)
             self.corpus = Corpus(
@@ -42,6 +43,23 @@ class LibraryReads:
                     "ORDER BY reviewed_at DESC, track_id DESC"
                 )
             ]
+            self.recommended_at: dict[int, str] = {}
+            if people:
+                for exposure in conn.execute(
+                    "SELECT track_id, MIN(observed_at) AS recommended_at "
+                    "FROM ("
+                    "SELECT track_id, observed_at FROM recommendation_exposures "
+                    "WHERE stage='delivered' UNION ALL "
+                    "SELECT rec.value AS track_id, r.finished_at AS observed_at "
+                    "FROM person_searches s JOIN json_each(s.recommendations) rec "
+                    "JOIN runs r ON r.id=s.run_id WHERE r.finished_at IS NOT NULL"
+                    ") GROUP BY track_id"
+                ):
+                    track_id = self.corpus.identity.representative[exposure["track_id"]]
+                    stamp = exposure["recommended_at"]
+                    self.recommended_at[track_id] = min(
+                        self.recommended_at.get(track_id, stamp), stamp
+                    )
             self.last_played: dict[int, str] = {}
             if people:
                 enabled_collections = set(services.config.enabled_collections())
@@ -59,7 +77,19 @@ class LibraryReads:
                         self.last_played[track_id] = entry["played_on"]
             self.search_waits: dict[int, list[dict]] = defaultdict(list)
             if people:
-                enabled = {s.name: s.label for s in services.tracklist_sources()}
+                sources = services.tracklist_sources()
+                source = next((s for s in sources if "people" in s.capabilities), None)
+                candidates = search_candidates(
+                    conn,
+                    services.config.fetch,
+                    settings,
+                    source.name if source else "",
+                    include_cooling=True,
+                )
+                self.dj_order = {
+                    p["person_id"]: i for i, p in enumerate(rank_candidates(candidates))
+                }
+                enabled = {s.name: s.label for s in sources}
                 for check in conn.execute("SELECT * FROM search_target_checks"):
                     checked = parse(check["checked_at"])
                     if checked is None or check["source"] not in enabled:
@@ -184,12 +214,21 @@ class LibraryReads:
         return sorted(
             rows,
             key=lambda r: (
-                -r["liked_tracks"],
-                -r["collection_tracks"] if r["role"] == "dj" else -r["owned_tracks"],
-                -r["tracklists"],
-                r["name"].casefold(),
-                r["person_id"],
-                r["role"],
+                (
+                    self.dj_order.get(r["person_id"], len(self.dj_order)),
+                    r["name"].casefold(),
+                    r["person_id"],
+                )
+                if r["role"] == "dj"
+                else (
+                    len(self.dj_order) + 1,
+                    -r["liked_tracks"],
+                    -r["owned_tracks"],
+                    -r["tracklists"],
+                    r["name"].casefold(),
+                    r["person_id"],
+                    r["role"],
+                )
             ),
         )
 

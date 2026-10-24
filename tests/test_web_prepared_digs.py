@@ -478,7 +478,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     expect(result).to_contain_text("Dig complete")
 
 
-def test_partial_dig_moves_artists_to_history_and_retries_separately_after_reload(
+def test_partial_dig_moves_artists_to_history_without_assessment_nag_after_reload(
     browser_page, prepared, monkeypatch
 ):
     services, source = prepared
@@ -526,21 +526,19 @@ def test_partial_dig_moves_artists_to_history_and_retries_separately_after_reloa
         page.goto("http://crate.test/?view=dig")
         page.get_by_role("button", name="Start dig", exact=True).click()
         expect(page.locator("#heading")).to_have_text("Recommendations")
-        expect(page.get_by_role("button", name="Retry missing assessments")).to_be_visible()
+        expect(page.get_by_role("button", name="Retry missing assessments")).to_have_count(0)
         page.get_by_role("button", name="New dig", exact=True).click()
         expect(page.locator(".dig-selector")).to_have_count(0)
         page.get_by_role("tab", name="History", exact=True).click()
         expect(page.locator(".dig-history").get_by_text("Manual", exact=True)).to_be_visible()
         page.reload()
         retry = page.get_by_role("button", name="Retry missing assessments")
-        expect(retry).to_be_visible()
+        expect(retry).to_have_count(0)
         page.get_by_role("button", name="People", exact=True).click()
         expect(retry).to_have_count(0)
         page.get_by_role("button", name="New dig", exact=True).click()
-        expect(retry).to_be_visible()
-        retry.click()
         expect(retry).to_have_count(0)
-        assert len(online_calls) == 2
+        assert len(online_calls) == 1
         assert len(model_calls) == 1
         assert source.calls == ["Manual"]
         page.context.close()
@@ -560,21 +558,8 @@ def test_automatic_selector_being_prepared_is_visible_with_artwork_spinner(brows
     expect(page.get_by_text("No new sets ready.", exact=False)).to_have_count(0)
 
 
-def test_retry_submission_error_shows_readable_message_not_internal_run_names(browser_page):
+def test_missing_assessments_do_not_show_a_retry_prompt(browser_page):
     page = browser_page
     open_app(page, queue={"assessment": {"ready": 1, "withheld": 1, "judge_enabled": True}})
-    page.route(
-        "**/api/runs",
-        lambda route: route.fulfill(
-            status=422,
-            json={"detail": "Unknown run kind 'assessments-retry'; choose from sync, model-train"},
-        ),
-    )
-    page.get_by_role("button", name="Retry missing assessments").click()
-    expect(
-        page.get_by_text(
-            "This action is not available on the server yet. Refresh the app and try again.",
-            exact=True,
-        )
-    ).to_be_visible()
-    expect(page.get_by_text("Unknown run kind", exact=False)).to_have_count(0)
+    expect(page.get_by_role("button", name="Retry missing assessments")).to_have_count(0)
+    expect(page.get_by_text("awaiting assessment", exact=False)).to_have_count(0)

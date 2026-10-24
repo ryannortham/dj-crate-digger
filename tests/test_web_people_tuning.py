@@ -1,6 +1,7 @@
 """People, tuning and activity flows with local request doubles and no external side effects."""
 
 import json
+import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -353,7 +354,7 @@ def test_people_directory_keeps_preferences_and_profile_navigation(app_page, wid
                 "name": "Both",
                 "role": "dj",
                 "collection": {"items": [], "total": 0},
-                "reviews": {"items": [], "total": 0},
+                "recommendations": {"items": [], "total": 0},
                 "tracklists": {"items": [], "total": 0},
             }
         ),
@@ -413,7 +414,7 @@ def test_people_directory_keeps_preferences_and_profile_navigation(app_page, wid
     assert data["prefs"]["dj"] == "more"
     row.click(position={"x": row_box["width"] - 8, "y": 8})
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
-    app_page.get_by_role("button", name="Back to people", exact=True).click()
+    app_page.get_by_role("button", name="Back", exact=True).click()
     expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
     app_page.get_by_role("button", name="Both", exact=True).focus()
     app_page.keyboard.press("Enter")
@@ -901,11 +902,11 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
             "track_id": i,
             "title": f"Track {i}",
             "artist": "Both",
-            "verdict": "up",
-            "reviewed_at": "2026-10-21",
+            "links": [{"provider": "tidal", "url": f"https://tidal.com/track/{i}"}],
         }
         for i in range(25)
     ]
+    tracks[0]["verdict"] = "up"
     sets = [
         {
             "title": f"Both @ Venue {i}",
@@ -932,7 +933,7 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
                 **{
                     key: {"items": rows[offset : offset + 20], "total": len(rows)}
                     for key, rows in [
-                        ("reviews", tracks),
+                        ("recommendations", tracks),
                         ("collection", tracks),
                         ("tracklists", sets),
                     ]
@@ -947,11 +948,11 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
     expect(profile_view.get_by_role("link", name="Catalogue")).to_have_attribute(
         "href", "https://example.test/artist/1"
     )
-    expect(profile_view.get_by_role("button", name="Reviews 25")).to_have_attribute(
+    expect(profile_view.get_by_role("button", name="Recommendations 25")).to_have_attribute(
         "aria-expanded", "true"
     )
     expect(app_page.locator("h1:visible")).to_have_text("Both")
-    review_box = profile_view.locator(".profile-section-reviews").bounding_box()
+    review_box = profile_view.locator(".profile-section-recommendations").bounding_box()
     collection_box = profile_view.locator(".profile-section-collection").bounding_box()
     if width > 1000:
         assert collection_box["x"] >= review_box["x"] + review_box["width"]
@@ -962,8 +963,11 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
         assert sets_box["x"] >= collection_box["x"] + collection_box["width"]
         assert abs(sets_box["width"] - collection_box["width"]) < 1
         assert abs(review_box["width"] - collection_box["width"]) < 1
-    expect(profile_view.locator(".profile-section-reviews .profile-item-card")).to_have_count(20)
-    reviews = profile_view.get_by_role("region", name="Reviews", exact=True)
+    expect(
+        profile_view.locator(".profile-section-recommendations .profile-item-card")
+    ).to_have_count(20)
+    reviews = profile_view.get_by_role("region", name="Recommendations", exact=True)
+    expect(reviews.locator(".profile-item-card").first).to_contain_text("Liked")
     if width > 1000:
         assert reviews.evaluate("""el => {
             const main = el.closest('main');
@@ -994,7 +998,7 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
     sets_region.locator(".profile-item-card").nth(19).scroll_into_view_if_needed()
     expect(sets_region.get_by_text("Both @ Venue 24", exact=True)).to_be_attached()
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    profile_view.get_by_role("button", name="Back to people").click()
+    profile_view.get_by_role("button", name="Back").click()
     expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
     app_page.go_forward()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
@@ -1013,7 +1017,7 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page,
                 "name": "Both",
                 "role": "dj",
                 "collection": {"items": [], "total": 0},
-                "reviews": {"items": [], "total": 0},
+                "recommendations": {"items": [], "total": 0},
                 "tracklists": {"items": [], "total": 0},
                 "artwork": [
                     {
@@ -1040,3 +1044,147 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page,
     assert dialog.locator("script").count() == 0
     dialog.press("Escape")
     expect(dialog).to_be_hidden()
+
+
+def test_direct_profile_back_falls_back_to_people(app_page):
+    mock_app(app_page)
+    app_page.route(
+        "**/api/people/1?*",
+        lambda route: route.fulfill(status=503, json={"detail": "Profile unavailable"}),
+    )
+    app_page.goto("http://crate.test/?view=people&person=1")
+    app_page.get_by_role("button", name="Back", exact=True).click()
+    expect(app_page).to_have_url("http://crate.test/?view=people")
+    expect(app_page.locator(".person-row")).to_have_count(1)
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_profile_card_hover_playback_reviews_and_dates(app_page, width):
+    app_page.set_viewport_size({"width": width, "height": 1000})
+    mock_app(app_page)
+    errors = []
+    app_page.on("pageerror", lambda error: errors.append(str(error)))
+    songs = [
+        {
+            "track_id": 2,
+            "title": "Profile song",
+            "artist": "Both",
+            "recommended_at": "2026-10-20",
+            "reviewed_at": "2026-10-21",
+            "verdict": "up",
+            "links": [{"provider": "tidal", "url": "https://tidal.com/track/2"}],
+        },
+        {"track_id": 3, "title": "Unreviewed song", "artist": "Both"},
+    ]
+    verdicts = {2: "up", 3: None}
+    saved = []
+    detail_reads = []
+    mode = {"response": "ok"}
+    app_page.route(
+        "**/api/people/1?*",
+        lambda route: route.fulfill(
+            json={
+                "person_id": 1,
+                "name": "Both",
+                "recommendations": {"items": songs, "total": 2},
+                "collection": {"items": [], "total": 0},
+                "tracklists": {"items": [], "total": 0},
+            }
+        ),
+    )
+
+    def track_route(route):
+        path = urlparse(route.request.url).path
+        tid = int(path.split("/")[3])
+        if path.endswith("/review"):
+            verdict = json.loads(route.request.post_data)["verdict"]
+            saved.append((tid, verdict))
+            if mode["response"] != "rejected":
+                verdicts[tid] = None if verdict == "clear" else verdict
+            route.fulfill(status=500 if mode["response"] != "ok" else 200, json={})
+        elif path.endswith("/playback"):
+            route.fulfill(status=404, json={"detail": "Fixture has no audio"})
+        else:
+            detail_reads.append(tid)
+            route.fulfill(
+                json={
+                    **next(song for song in songs if song["track_id"] == tid),
+                    "review": verdicts[tid],
+                }
+            )
+
+    app_page.route(re.compile(r"/api/tracks/[23](?:/|$)"), track_route)
+    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Both", exact=True).click()
+    cards = app_page.locator(".profile-recommendation")
+    card = cards.first
+    expect(card.locator("time[datetime='2026-10-20']")).to_have_text("20 Oct 2026")
+    expect(card.locator("time[datetime='2026-10-21']")).to_have_text("21 Oct 2026")
+    expect(cards.nth(1)).not_to_contain_text("Reviewed:")
+    assert card.locator(".review-actions button").evaluate_all(
+        "els => els.map(el => el.getAttribute('aria-label'))"
+    ) == ["Like Profile song", "Skip Profile song", "Dislike Profile song"]
+    buttons = card.locator(".review-actions button")
+    boxes = [buttons.nth(i).bounding_box() for i in range(3)]
+    assert boxes[0]["y"] < boxes[1]["y"] < boxes[2]["y"]
+    assert abs(boxes[0]["x"] - boxes[2]["x"]) < 1
+    app_page.mouse.move(0, 0)
+    background = card.evaluate("el => getComputedStyle(el).backgroundColor")
+    expect(card.locator(".profile-playback-overlay")).to_have_css("opacity", "0")
+    cards.nth(1).hover()
+    expect(cards.nth(1).locator(".track-play")).to_have_count(0)
+    expect(
+        cards.nth(1).get_by_role("button", name="Play Unreviewed song", exact=True)
+    ).to_have_count(0)
+    card.hover()
+    artwork_box = card.locator(".row-cover").bounding_box()
+    overlay_box = card.locator(".profile-playback-overlay").bounding_box()
+    assert artwork_box == overlay_box
+    card_box = card.bounding_box()
+    assert abs(artwork_box["x"] - card_box["x"] - 12) < 1
+    assert abs(artwork_box["y"] - card_box["y"] - 12) < 1
+    assert card_box["height"] <= (128 if width < 600 else 112)
+    expect(card.locator(".profile-playback-overlay")).to_have_css("opacity", "1")
+    assert card.evaluate("el => getComputedStyle(el).backgroundColor") != background
+    card.get_by_role("button", name="Like Profile song", exact=True).click()
+    expect(card.get_by_role("button", name="Like Profile song", exact=True)).to_have_attribute(
+        "aria-pressed", "false"
+    )
+    assert saved == [(2, "clear")]
+    expect(card).not_to_contain_text("Reviewed:")
+    expect(app_page.locator("#playing strong")).to_have_text("Discovery")
+    assert 2 not in detail_reads
+    mode["response"] = "saved-error"
+    card.get_by_role("button", name="Skip Profile song", exact=True).click()
+    expect(card.get_by_role("button", name="Skip Profile song", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(card).to_contain_text("Reviewed:")
+    mode["response"] = "rejected"
+    card.get_by_role("button", name="Dislike Profile song", exact=True).click()
+    expect(card.get_by_role("button", name="Skip Profile song", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(card.get_by_role("button", name="Dislike Profile song", exact=True)).to_have_attribute(
+        "aria-pressed", "false"
+    )
+    # Clicking the card's date area also activates playback, without a nested button.
+    dates_box = card.locator(".profile-recommendation-dates").bounding_box()
+    app_page.mouse.click(
+        dates_box["x"] + dates_box["width"] / 2, dates_box["y"] + dates_box["height"] / 2
+    )
+    expect(app_page.locator("#playing strong")).to_have_text("Profile song")
+    app_page.locator("audio").evaluate("""el => {
+        Object.defineProperty(el, 'paused', {value: false, configurable: true});
+        el.pause = () => {
+            Object.defineProperty(el, 'paused', {value: true, configurable: true});
+            el.dispatchEvent(new Event('pause'));
+        };
+        el.dispatchEvent(new Event('play'));
+    }""")
+    expect(card.get_by_role("button", name="Pause Profile song", exact=True)).to_be_visible()
+    card.get_by_role("button", name="Pause Profile song", exact=True).click()
+    expect(card.get_by_role("button", name="Play Profile song", exact=True)).to_be_visible()
+    assert len(saved) == 3
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert errors == []

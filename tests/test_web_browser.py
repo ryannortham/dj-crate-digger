@@ -408,7 +408,7 @@ def test_played_by_portraits_are_readable_named_profile_links(browser_page):
                 "role": "dj",
                 "artwork": [],
                 "collection": {"items": [], "total": 0},
-                "reviews": {"items": [], "total": 0},
+                "recommendations": {"items": [], "total": 0},
                 "tracklists": {"items": [], "total": 0},
             }
         ),

@@ -36,6 +36,8 @@ LINES = {
     "{undated} undated",
     "blocked": "Blocked by {label}: {reason}",
     "aborted": "Stopped: {reason}",
+    "assessment_unanswered": "Track {track_id}: {question} assessment returned no answer; "
+    "cached until input changes.",
     "judging": "Judging with {label}: {done}/{total} ({requests} new requests)",
     "eval_model": "Leave-one-out fit of {model} over {reviews} reviews",
     "link_matched": "{label} {done}/{total}: {outcome}, {track} {error}",

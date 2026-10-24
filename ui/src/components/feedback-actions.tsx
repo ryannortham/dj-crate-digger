@@ -9,6 +9,7 @@ export function FeedbackActions({
   pending = false,
   showLike = true,
   dismissLabel = "Skip",
+  orientation = "horizontal",
   onReview,
 }: {
   name: string;
@@ -17,10 +18,13 @@ export function FeedbackActions({
   pending?: boolean;
   showLike?: boolean;
   dismissLabel?: "Skip" | "Remove";
+  orientation?: "horizontal" | "vertical";
   onReview: (verdict: Verdict) => void;
 }) {
   return (
-    <div className="review-actions flex shrink-0 gap-1">
+    <div
+      className={`review-actions flex shrink-0 gap-1 ${orientation === "vertical" ? "flex-col" : ""}`}
+    >
       {(
         [
           ["down", "Dislike", ThumbsDown],
@@ -33,6 +37,12 @@ export function FeedbackActions({
         ] as const
       )
         .filter(([value]) => showLike || value !== "up")
+        .sort((a, b) =>
+          orientation === "vertical"
+            ? ["up", "dismiss", "down"].indexOf(a[0]) -
+              ["up", "dismiss", "down"].indexOf(b[0])
+            : 0,
+        )
         .map(([value, label, Icon]) => (
           <Button
             key={value}

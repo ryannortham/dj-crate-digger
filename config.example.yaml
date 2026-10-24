@@ -21,7 +21,7 @@ database:
 
 # Limits every tracklist source shares.
 fetch:
-  max_search_targets: 10      # each source stops once this many people yield tracklists
+  max_search_targets: 14      # each source stops once this many people yield tracklists
   feed_cooldown_hours: 24     # a followed feed is read again after this long
 
 # Tracklist sources, fetched in this order by `tracklists fetch`.

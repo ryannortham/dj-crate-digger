@@ -52,7 +52,7 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `people list [--role producer\|remixer\|dj] [--preference LEVEL] [--search TEXT] [--limit N] [--offset N]` | People ordered by evidence, with separate producer, remixer and DJ preferences |
 | `people search QUERY [--limit N]` | Search stored people and connected catalogues without changing the collection or taste |
 | `people history [--source NAME] [--search TEXT] [--limit N] [--offset N]` | Latest searches, exact sets, historical recommendations and current review feedback |
-| `people show ID --role producer\|remixer\|dj [--limit N] [--offset N]` | A person's recent tracklists and reviewed tracks |
+| `people show ID --role producer\|remixer\|dj [--limit N] [--offset N]` | A person's collection, recent tracklists, reviewed tracks and current recommendations |
 | `tracks review ID up\|down\|dismiss\|clear` | Record a verdict change and retrain |
 | `tracks history [--track-id ID] [--month YYYY-MM] [--verdict up\|down\|dismiss\|clear]` | Review changes with the current verdict alongside |
 | `prefs list\|set\|remove` | Producer, remixer and DJ preferences |

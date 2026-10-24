@@ -979,11 +979,7 @@ export function Dig({
       {inlineControls ? (
         <footer className="dig-footer">
           {controls}
-          <RunBanner
-            persistent
-            showAssessmentRetry
-            openActivity={openActivity}
-          />
+          <RunBanner persistent openActivity={openActivity} />
         </footer>
       ) : (
         controlsTarget && createPortal(controls, controlsTarget)

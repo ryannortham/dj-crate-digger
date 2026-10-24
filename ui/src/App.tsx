@@ -151,24 +151,8 @@ function useRoute() {
       void flushDrafts();
       const params = new URLSearchParams({ view });
       if (person) params.set("person", String(person));
-      if (
-        current.view === "people" &&
-        current.person &&
-        view === "people" &&
-        !person &&
-        history.state?.peopleList
-      ) {
-        history.back();
-        return;
-      }
       history.pushState(
-        {
-          peopleList:
-            current.view === "people" &&
-            !current.person &&
-            view === "people" &&
-            !!person,
-        },
+        { personOrigin: view === "people" && !!person },
         "",
         `?${params}`,
       );
@@ -176,7 +160,13 @@ function useRoute() {
     },
     [commitRoute],
   );
-  return { ...route, navigate };
+  const backFromPerson = useCallback(() => {
+    if (history.state?.personOrigin) {
+      void flushDrafts();
+      history.back();
+    } else navigate("people");
+  }, [navigate]);
+  return { ...route, navigate, backFromPerson };
 }
 function ThemeButton({ id }: { id?: string }) {
   const { resolvedTheme, setTheme } = useTheme();
@@ -286,12 +276,14 @@ function Workspace({
   view,
   person,
   navigate: navigateRoute,
+  backFromPerson,
   preset,
   setPreset,
 }: {
   view: View;
   person?: number;
   navigate: (view: View, person?: number) => void;
+  backFromPerson: () => void;
   preset?: string[];
   setPreset: (names?: string[]) => void;
 }) {
@@ -405,7 +397,10 @@ function Workspace({
     setPreset(names);
     navigate("dig");
   };
-  const selectPerson = (id?: number) => navigate("people", id);
+  const selectPerson = (id?: number) => {
+    if (id === undefined) backFromPerson();
+    else navigate("people", id);
+  };
   useEffect(() => {
     setSheet(false);
   }, [mobile, view]);
@@ -555,7 +550,6 @@ function Workspace({
       {view !== "dig" && (mobile || !hasInspector) && (
         <RunBanner
           persistent={listening}
-          showAssessmentRetry={listening}
           openActivity={() => navigate("activity")}
         />
       )}
@@ -590,6 +584,7 @@ function Workspace({
               />
             ) : view === "people" ? (
               <People
+                library={library}
                 personId={person}
                 onProfile={selectPerson}
                 play={playHistory}
@@ -930,7 +925,6 @@ function Workspace({
                                   />
                                   <RunBanner
                                     persistent
-                                    showAssessmentRetry
                                     openActivity={() => navigate("activity")}
                                   />
                                 </>
@@ -939,7 +933,6 @@ function Workspace({
                                   <div className="inspector-runs">
                                     <RunBanner
                                       persistent
-                                      showAssessmentRetry={listening}
                                       openActivity={() => navigate("activity")}
                                     />
                                   </div>
@@ -1035,7 +1028,7 @@ function Workspace({
   );
 }
 function Application() {
-  const { view, person, navigate } = useRoute();
+  const { view, person, navigate, backFromPerson } = useRoute();
   const [preset, setPreset] = useState<string[]>();
   const { resolvedTheme } = useTheme();
   useEffect(() => {
@@ -1066,6 +1059,7 @@ function Application() {
         view={view}
         person={person}
         navigate={navigate}
+        backFromPerson={backFromPerson}
         preset={preset}
         setPreset={setPreset}
       />

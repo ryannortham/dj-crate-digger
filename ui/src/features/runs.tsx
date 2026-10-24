@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api, ApiError, json, queryClient } from "@/lib/api";
+import { api, json, queryClient } from "@/lib/api";
 import {
   dateLabel,
   readableMessage,
@@ -17,7 +17,7 @@ import {
   runSummary,
   safeUrl,
 } from "@/lib/format";
-import type { Assessment, Queue, Run } from "@/lib/types";
+import type { Run } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -97,9 +97,6 @@ export function RunsProvider({
       }
       if (!mounted.current) return null;
       await queryClient.invalidateQueries({ queryKey: ["runs"] });
-      await queryClient.invalidateQueries({
-        queryKey: ["assessment-readiness"],
-      });
       await complete.current(next);
       lock.current = false;
       setBusy(false);
@@ -181,11 +178,9 @@ export function RunsProvider({
 export function RunBanner({
   openActivity,
   persistent = false,
-  showAssessmentRetry = false,
 }: {
   openActivity: () => void;
   persistent?: boolean;
-  showAssessmentRetry?: boolean;
 }) {
   const { run, busy, hidden, error, dismiss, resume } = useRuns();
   const root = useRef<HTMLDivElement>(null);
@@ -304,42 +299,7 @@ export function RunBanner({
           </div>
         )}
       </div>
-      {showAssessmentRetry && <AssessmentRetry />}
     </>
-  );
-}
-function AssessmentRetry() {
-  const { busy, start } = useRuns();
-  const readiness = useQuery({
-    queryKey: ["assessment-readiness"],
-    queryFn: async () => {
-      try {
-        return await api<Assessment>("/api/assessments");
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404)
-          return (await api<Queue>("/api/queue?limit=1")).assessment;
-        throw error;
-      }
-    },
-    enabled: !busy,
-    staleTime: 30_000,
-  });
-  const withheld = readiness.data?.withheld || 0;
-  if (!withheld || busy) return null;
-  return (
-    <div className="space-y-2">
-      <p className="text-sm text-muted-foreground">
-        {withheld} {withheld === 1 ? "track is" : "tracks are"} awaiting
-        assessment. Completed artists are in History.
-      </p>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => void start("assessments-retry")}
-      >
-        Retry missing assessments
-      </Button>
-    </div>
   );
 }
 function RunRow({ run }: { run: Run }) {

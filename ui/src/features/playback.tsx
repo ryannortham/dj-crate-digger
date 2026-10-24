@@ -24,6 +24,7 @@ import { Slider } from "@/components/ui/slider";
 import { ExternalLink } from "@/components/shared";
 import { TrackTransition } from "@/components/track-transition";
 import { ReviewActions, type LibraryState } from "./library";
+import { Cover } from "@/components/artwork";
 
 export function usePlayback(track: Track | null, autoplay: number) {
   const audio = useRef<HTMLAudioElement>(null),
@@ -167,39 +168,63 @@ export function TrackPlaybackButton({
   track,
   position,
   onPlay,
+  artwork = false,
+  children,
 }: {
   track: Track;
   position: number;
   onPlay: (id: number) => void;
+  artwork?: boolean;
+  children?: ReactNode;
 }) {
   const playback = useContext(RowPlaybackContext);
   if (!playback) throw new Error("Track playback requires PlaybackProvider");
   const current = playback.trackId === track.track_id;
   const playing = current && playback.playing;
-  const className =
-    "track-number text-sm font-normal tabular-nums text-muted-foreground";
+  const className = artwork
+    ? "profile-track-select"
+    : "track-number text-sm font-normal tabular-nums text-muted-foreground";
   if (!track.links?.some((link) => link.provider === "tidal"))
-    return <span className={`${className} size-8`}>{position}</span>;
+    return artwork ? (
+      <div className={className}>
+        <Cover track={track} className="row-cover" />
+        {children}
+      </div>
+    ) : (
+      <span className={`${className} size-8`}>{position}</span>
+    );
+  const icon = playing ? (
+    <Pause className="track-play text-foreground" aria-hidden="true" />
+  ) : (
+    <Play className="track-play text-foreground" aria-hidden="true" />
+  );
   return (
     <Button
       variant="ghost"
-      size="icon-sm"
+      size={artwork ? "default" : "icon-sm"}
       className={className}
       aria-label={`${playing ? "Pause" : "Play"} ${track.title}`}
       disabled={current && playback.loading}
+      data-playing={playing}
       onClick={() => {
         if (current) void playback.play();
         else onPlay(track.track_id);
       }}
     >
-      <span className="track-position" aria-hidden="true">
-        {position}
-      </span>
-      {playing ? (
-        <Pause className="track-play text-foreground" aria-hidden="true" />
+      {artwork ? (
+        <span className="profile-playback-artwork">
+          <Cover track={track} className="row-cover" />
+          <span className="profile-playback-overlay">{icon}</span>
+        </span>
       ) : (
-        <Play className="track-play text-foreground" aria-hidden="true" />
+        <>
+          <span className="track-position" aria-hidden="true">
+            {position}
+          </span>
+          {icon}
+        </>
       )}
+      {children}
     </Button>
   );
 }

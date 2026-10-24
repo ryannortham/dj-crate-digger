@@ -1,13 +1,7 @@
 import { requestArtwork } from "@/features/artwork-loader";
 import { Card } from "@/components/ui/card";
 import { TrackTitle } from "@/components/track-title";
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  ThumbsUp,
-  ThumbsDown,
-  SkipForward,
-} from "lucide-react";
+import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import {
   Accordion,
   AccordionItem,
@@ -45,7 +39,9 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Choice, ExternalLink, Failure, Loading } from "@/components/shared";
-import { Cover, Portrait } from "@/components/artwork";
+import { Portrait } from "@/components/artwork";
+import { ReviewActions, type LibraryState } from "./library";
+import { TrackPlaybackButton } from "./playback";
 
 export const preferenceLevels = [
   ["block", "Block"],
@@ -170,9 +166,9 @@ export function PreferenceDialog({ name, role }: { name: string; role: Role }) {
     </Dialog>
   );
 }
-type ProfileSection = "reviews" | "collection" | "tracklists";
+type ProfileSection = "recommendations" | "collection" | "tracklists";
 const profileSections = [
-  ["reviews", "Reviews"],
+  ["recommendations", "Recommendations"],
   ["collection", "Collection"],
   ["tracklists", "Sets"],
 ] as const;
@@ -188,12 +184,14 @@ function ProfileRows({
   section,
   initial,
   play,
+  library,
 }: {
   id: number;
   role: Role;
   section: ProfileSection;
   initial: PersonProfile;
   play: (track: Track, items: Track[]) => void;
+  library: LibraryState;
 }) {
   const query = useInfiniteQuery({
     queryKey: ["people", id, role, section],
@@ -233,22 +231,26 @@ function ProfileRows({
     rows = query.data.pages
       .flatMap((page) => page[section].items)
       .map((item) => (
-        <Card key={item.track_id} className="profile-item-card profile-track">
-          {section === "reviews" ? (
-            <Button
-              variant="ghost"
-              className="profile-track-select"
-              aria-label={`Play ${item.title}`}
-              onClick={() =>
+        <Card
+          key={item.track_id}
+          className={`profile-item-card profile-track ${section === "recommendations" ? "profile-recommendation" : ""}`}
+        >
+          {section === "recommendations" ? (
+            <TrackPlaybackButton
+              track={item}
+              position={0}
+              artwork
+              onPlay={() =>
                 play(
                   item,
-                  query.data.pages.flatMap((page) => page.reviews.items),
+                  query.data.pages.flatMap(
+                    (page) => page.recommendations.items,
+                  ),
                 )
               }
             >
-              <Cover track={item} className="row-cover" />
               <TrackTitle track={item} />
-            </Button>
+            </TrackPlaybackButton>
           ) : (
             <div className="profile-collection-track">
               <TrackTitle track={item} />
@@ -291,27 +293,36 @@ function ProfileRows({
               )}
             </div>
           )}
-          {section === "reviews" && (
-            <div className="profile-review text-sm text-muted-foreground">
-              {item.reviewed_at && (
-                <span className="profile-date">
-                  <span>Reviewed:</span>
-                  <time dateTime={item.reviewed_at}>
-                    {dateLabel(item.reviewed_at)}
-                  </time>
-                </span>
+          {section === "recommendations" && (
+            <>
+              <dl className="profile-dates profile-recommendation-dates">
+                {[
+                  ["Recommended", item.recommended_at],
+                  ["Reviewed", item.reviewed_at],
+                ]
+                  .filter(([, value]) => value)
+                  .map(([label, value]) => (
+                    <div key={label}>
+                      <dt>{label}:</dt>
+                      <dd>
+                        {value ? (
+                          <time dateTime={value}>{dateLabel(value)}</time>
+                        ) : (
+                          "—"
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
+              <ReviewActions
+                track={item}
+                library={library}
+                orientation="vertical"
+              />
+              {item.verdict && (
+                <span className="sr-only">{labels[item.verdict]}</span>
               )}
-              <span className="profile-verdict" data-verdict={item.verdict}>
-                {item.verdict === "up" ? (
-                  <ThumbsUp />
-                ) : item.verdict === "down" ? (
-                  <ThumbsDown />
-                ) : (
-                  <SkipForward />
-                )}
-                {item.verdict && labels[item.verdict]}
-              </span>
-            </div>
+            </>
           )}
         </Card>
       ));
@@ -326,8 +337,8 @@ function ProfileRows({
     >
       {!total && (
         <p className="py-4 text-sm text-muted-foreground">
-          {section === "reviews"
-            ? "No reviews yet."
+          {section === "recommendations"
+            ? "No recommendations or reviewed tracks."
             : section === "collection"
               ? "No tracks in your collection."
               : "No sets yet."}
@@ -363,18 +374,20 @@ function Profile({
   role,
   onBack,
   play,
+  library,
 }: {
   id: number;
   role: Role;
   onBack: () => void;
   play: (track: Track, items: Track[]) => void;
+  library: LibraryState;
 }) {
   const query = useQuery({
     queryKey: ["people", id, role],
     queryFn: () => getProfile(id, role),
   });
   const [expanded, setExpanded] = useState([
-    "reviews",
+    "recommendations",
     "collection",
     "tracklists",
   ]);
@@ -398,9 +411,9 @@ function Profile({
   return (
     <div className="person-profile">
       {(query.isPending || query.error) && (
-        <Button variant="ghost" aria-label="Back to people" onClick={onBack}>
+        <Button variant="ghost" aria-label="Back" onClick={onBack}>
           <ArrowLeft />
-          People
+          Back
         </Button>
       )}
       {query.isPending ? (
@@ -416,8 +429,8 @@ function Profile({
                 variant="ghost"
                 size="icon"
                 className="profile-back"
-                aria-label="Back to people"
-                tooltip="Back to people"
+                aria-label="Back"
+                tooltip="Back"
                 onClick={onBack}
               >
                 <ArrowLeft />
@@ -531,6 +544,7 @@ function Profile({
                       section={section}
                       initial={person}
                       play={play}
+                      library={library}
                     />
                   </AccordionContent>
                 </AccordionItem>
@@ -546,10 +560,12 @@ export function People({
   personId,
   onProfile,
   play,
+  library,
 }: {
   personId?: number;
   onProfile: (id?: number) => void;
   play: (track: Track, items: Track[]) => void;
+  library: LibraryState;
 }) {
   const listScroll = useRef(0);
   const more = useRef<HTMLDivElement>(null);
@@ -622,6 +638,7 @@ export function People({
         role="dj"
         onBack={() => onProfile()}
         play={play}
+        library={library}
       />
     );
   return (

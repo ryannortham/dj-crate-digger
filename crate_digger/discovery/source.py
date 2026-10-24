@@ -18,7 +18,7 @@ from crate_digger.plugins import Kind as PluginKind
 class FetchConfig(ConfigModel):
     """Limits for `tracklists fetch`, applied to each source."""
 
-    max_search_targets: int = 10
+    max_search_targets: int = 14
     search_target_cooldown_productive_hours: int = 168
     search_target_cooldown_empty_hours: int = 168
     search_target_cooldown_error_hours: int = 168

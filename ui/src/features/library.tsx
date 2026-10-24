@@ -2,14 +2,21 @@ import { TrackTitle } from "@/components/track-title";
 import { SetLink } from "@/components/set-link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type InfiniteData } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { TrackPlaybackButton } from "./playback";
 import { FeedbackActions } from "@/components/feedback-actions";
 import { toast } from "sonner";
 import { api, json, queryClient } from "@/lib/api";
 import { dateLabel, queueNotice } from "@/lib/format";
-import type { Person, Queue, Track, Verdict, View } from "@/lib/types";
+import type {
+  Person,
+  PersonProfile,
+  Queue,
+  Track,
+  Verdict,
+  View,
+} from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Hint } from "@/components/ui/tooltip";
@@ -193,16 +200,42 @@ export function useLibrary(view: View) {
     async (track: Track, choice: Verdict | "clear") => {
       const id = track.track_id;
       if (locks.current.has(id) || uncertain.has(id)) return;
-      const actual =
-        records.current.find((item) => item.track_id === id) || track;
+      const actual = listening
+        ? records.current.find((item) => item.track_id === id) || track
+        : track;
       const previous = actual.verdict;
       const verdict = choice === previous ? "clear" : choice;
-      const update = (value: Verdict | null | undefined) => {
+      const stamp = new Date().toISOString();
+      const update = (
+        value: Verdict | null | undefined,
+        reviewedAt: string | null | undefined,
+      ) => {
         const change = (item: Track) =>
-          item.track_id === id ? { ...item, verdict: value } : item;
+          item.track_id === id
+            ? { ...item, verdict: value, reviewed_at: reviewedAt }
+            : item;
         queryClient.setQueriesData<LibraryPage>(
           { queryKey: ["library"] },
           (data) => (data ? { ...data, items: data.items.map(change) } : data),
+        );
+        const profile = (data: PersonProfile): PersonProfile =>
+          data.recommendations
+            ? {
+                ...data,
+                recommendations: {
+                  ...data.recommendations,
+                  items: data.recommendations.items.map(change),
+                },
+              }
+            : data;
+        queryClient.setQueriesData<PersonProfile | InfiniteData<PersonProfile>>(
+          { queryKey: ["people"] },
+          (data) =>
+            !data
+              ? data
+              : "pages" in data
+                ? { ...data, pages: data.pages.map(profile) }
+                : profile(data),
         );
         setSelection((item) => (item ? change(item) : item));
         setHistory((items) => items.map(change));
@@ -210,18 +243,25 @@ export function useLibrary(view: View) {
       locks.current.add(id);
       setPending(new Set(locks.current));
       await queryClient.cancelQueries({ queryKey: ["library"] });
-      update(verdict === "clear" ? null : verdict);
+      await queryClient.cancelQueries({ queryKey: ["people"] });
+      update(
+        verdict === "clear" ? null : verdict,
+        verdict === "clear" ? null : stamp,
+      );
       const result = await saveReview(id, verdict);
       locks.current.delete(id);
       setPending(new Set(locks.current));
       if (result.unknown) {
-        update(previous);
+        update(previous, actual.reviewed_at);
         setUncertain((ids) => new Set([...ids, id]));
         toast.error(
           "Could not confirm the review. Refresh the browser to check before trying again.",
         );
       } else {
-        update(result.verdict);
+        update(
+          result.verdict,
+          result.saved ? (result.verdict ? stamp : null) : actual.reviewed_at,
+        );
         queryClient.setQueryData<Track>(["track", id], (detail) =>
           detail ? { ...detail, review: result.verdict } : detail,
         );
@@ -233,8 +273,12 @@ export function useLibrary(view: View) {
         queryKey: ["library"],
         refetchType: "none",
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["people"],
+        refetchType: "none",
+      });
     },
-    [uncertain],
+    [uncertain, listening],
   );
   const appending =
     append.scope === scope && (append.loading || !!append.error);
@@ -268,13 +312,16 @@ export type LibraryState = ReturnType<typeof useLibrary>;
 export function ReviewActions({
   track,
   library,
+  orientation,
 }: {
   track: Track;
   library: LibraryState;
+  orientation?: "horizontal" | "vertical";
 }) {
   return (
     <FeedbackActions
       name={track.title}
+      orientation={orientation}
       verdict={track.verdict}
       pending={
         library.pending.has(track.track_id) ||

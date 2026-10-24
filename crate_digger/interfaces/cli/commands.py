@@ -578,7 +578,7 @@ def people_show(
 ) -> None:
     """One producer, remixer or selector, with recent tracklists and reviewed tracks.
 
-    **Reads** stored evidence for this role. **Writes** nothing.
+    **Reads** stored evidence and cached recommendation assessments for this role. **Writes** nothing.
     **Prints** their evidence and pages of tracklists and reviews.
     """
     show(

@@ -403,6 +403,39 @@ class Services:
     def people_show(self, person_id: int, role: str, limit: int = 50, offset: int = 0) -> dict:
         reads = LibraryReads(self, people=True)
         result = reads.person(person_id, role, limit, offset)
+        tracks = reads.person_tracks[role][person_id]
+        ranker = self.ranker(self.judge(offline=True))
+        recommendations = [item for item in ranker.queue()["items"] if item["track_id"] in tracks]
+        reviewed = sorted(tracks & ranker.corpus.reviewed_ids)
+        assessments = ranker.judgements(reviewed)
+        for track_id in reviewed:
+            scored = ranker.score(track_id, assessments[track_id])
+            recommendations.append(
+                scored.as_dict()
+                | {
+                    "score": scored.score if scored.recommendation_score is not None else None,
+                    "verdict": ranker.corpus.reviews.get(track_id),
+                    "facts": ranker.corpus.facts(track_id),
+                    "links": ranker.corpus.links(track_id),
+                }
+            )
+        recommendations.sort(
+            key=lambda item: (
+                item["score"] is None,
+                -(item["score"] or 0),
+                item["track_id"],
+            )
+        )
+        reviewed_at = {
+            reads.corpus.identity.representative[row["track_id"]]: row["reviewed_at"]
+            for row in reversed(reads.reviews)
+        }
+        for item in recommendations:
+            item["recommended_at"] = reads.recommended_at.get(item["track_id"])
+            item["reviewed_at"] = reviewed_at.get(item["track_id"])
+        result["recommendations"] = page(
+            [item for item in recommendations if item["recommended_at"]], limit, offset
+        )
         providers = {p.name: p for p in self.providers()}
         return (
             result

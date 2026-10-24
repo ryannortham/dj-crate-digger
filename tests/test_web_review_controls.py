@@ -81,7 +81,7 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
                     "name": "Selector",
                     "role": "dj",
                     "collection": {"items": [], "total": 0},
-                    "reviews": {"items": [], "total": 0},
+                    "recommendations": {"items": [], "total": 0},
                     "tracklists": {"items": [], "total": 0},
                 }
             )
@@ -258,8 +258,9 @@ def test_phone_inspector_resize_releases_background_in_connections(web_browser):
     assert errors == []
 
 
-def test_phone_inspector_credit_opens_people_record_and_preserves_track(web_browser):
-    page, _, _, _, errors = open_review_page(web_browser, phone=True, people=True)
+@pytest.mark.parametrize("phone", [False, True])
+def test_inspector_profile_back_returns_to_recommendations(web_browser, phone):
+    page, _, _, _, errors = open_review_page(web_browser, phone=phone, people=True)
     page.locator('[data-track-id="1"]').click()
     page.get_by_role("link", name="Selector", exact=True).click()
     expect(page).to_have_url("http://crate.test/?view=people&person=7")
@@ -267,7 +268,14 @@ def test_phone_inspector_credit_opens_people_record_and_preserves_track(web_brow
     expect(page.locator("#sheet-detail")).to_have_count(0)
     expect(page.get_by_role("dialog")).to_have_count(0)
     expect(page.locator("#playing strong")).to_have_text("Track 1")
-    page.go_back()
+    page.get_by_role("button", name="Back", exact=True).click()
+    expect(page).to_have_url("http://crate.test/?view=queue")
+    page.go_forward()
+    expect(page.locator(".person-profile h1")).to_have_text("Selector")
+    page.reload()
+    expect(page.locator(".person-profile h1")).to_have_text("Selector")
+    page.get_by_role("button", name="Back", exact=True).click()
+    expect(page).to_have_url("http://crate.test/?view=queue")
     page.locator('[data-track-id="1"]').click()
     expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     expect(page.get_by_role("link", name="Selector", exact=True)).to_be_visible()

@@ -506,7 +506,7 @@ def test_assessment_retry_preserves_taste_and_valid_cached_answers(prepared, mon
     ranker.judgements(candidates)
     api.requests.clear()
     with services.db.connect() as conn:
-        conn.execute("UPDATE judgements SET value=NULL WHERE track_id=?", (candidates[1],))
+        conn.execute("DELETE FROM judgements WHERE track_id=?", (candidates[1],))
         valid_before = tuple(
             conn.execute("SELECT * FROM judgements WHERE track_id=?", (candidates[0],)).fetchone()
         )

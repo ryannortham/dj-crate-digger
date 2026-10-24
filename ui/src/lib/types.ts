@@ -79,7 +79,8 @@ export interface Track {
   artist: string;
   verdict?: Verdict | null;
   review?: Verdict | null;
-  reviewed_at?: string;
+  reviewed_at?: string | null;
+  recommended_at?: string | null;
   facts?: Facts;
   links?: Link[];
   appearances?: Appearance[];
@@ -106,7 +107,7 @@ export interface Queue extends Page<Track> {
 }
 export interface PersonProfile extends Omit<Person, "tracklists"> {
   tracklists: Page<Appearance>;
-  reviews: Page<Track>;
+  recommendations: Page<Track>;
   collection: Page<Track>;
 }
 export interface HistoryPerson extends Person {
