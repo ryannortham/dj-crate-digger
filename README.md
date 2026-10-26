@@ -30,8 +30,8 @@ uv run crate-digger queue list        # or `serve` for the review page
 
 The browser profile saved by `--headed` lets later runs go headless; they never wait for input.
 Then, every few days: `sync`, `queue list`, and `tracks review ID up|down|dismiss` (or the review
-page). Recommendations require current taste assessments. Missing, stale or unanswered fit
-assessments withhold that track; the app shows how many are waiting. Existing
+page). Recommendations require usable taste assessments. Missing or unanswered fit
+assessments withhold that track; earlier valid fits stay usable with their original context and date. Existing
 valid cached assessments remain readable without an API key. Reads never trigger paid calls;
 run an explicit `sync` to assess new or changed candidates. Learned weights require at least
 three thumbs-up and three explicit thumbs-down, plus a passing validation check.
@@ -55,7 +55,7 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `tracks show ID` | Every score contribution and the facts behind it |
 | `tracks reviewed [--verdict up\|down\|dismiss] [--limit N] [--offset N]` | Current reviewed tracks, newest first |
 | `people list [--role producer\|remixer\|dj] [--preference LEVEL] [--search TEXT] [--limit N] [--offset N]` | Artists ordered by evidence, with separate producer, remixer and DJ preferences |
-| `people search QUERY [--limit N]` | Search stored people and connected catalogues without changing the collection or taste |
+| `people search QUERY [--limit N] [--no-catalogue]` | Search stored people by selector trust, then connected catalogues, without changing the collection or taste |
 | `people history [--source NAME] [--search TEXT] [--limit N] [--offset N]` | Latest searches, exact sets, historical recommendations and current review feedback |
 | `people show ID --role producer\|remixer\|dj [--limit N] [--offset N]` | A person's collection, recent tracklists, reviewed tracks and current recommendations |
 | `tracks review ID up\|down\|dismiss\|clear` | Record a verdict change and update local ranking without paid calls |
@@ -199,15 +199,23 @@ In song mode, reviews update bounded producer/selector deltas immediately while 
 assessments and fitted weights. Other modes retrain weights from cached answers. Track details,
 review writes and undo never call the judge. A missing assessment stays unknown.
 
-Review examples in the taste card stay stable during listening. A successful `sync`, or explicit
-`model train`, applies the latest likes and dislikes and refreshes learned weights; the next
-ranking assesses every eligible candidate against that updated taste. Blocked, failed and partial
-fetches do not apply new review examples. Migration preserves existing examples and cached answers.
-Notes, collection/evidence changes and model changes can still invalidate relevant
-cached answers. New uncached queue candidates can therefore spend API calls.
+Review examples stay stable during listening. Each successful dig updates the shared context,
+assesses all newly discovered eligible recordings and refreshes the previous top 500 still-eligible
+recordings. An empty installation assesses every discovery. Ordinary digs reuse fitted weights;
+`model train` explicitly evaluates new weights. Blocked, failed and partial fetches do not apply
+new review examples. Owned, reviewed and blocked recordings remain ineligible, including equivalents.
 
-Assessments persist by exact input. Repeated assessments reuse cached answers; changed evidence
-asks only the affected questions again. Run results report request/token usage and estimated cost.
+Shared evidence uses up to 500 collection examples, 200 balanced like/dislike examples and 100
+recent listening sessions, within a 128,000-byte UTF-8 ceiling. Collection selection mixes plays,
+recent additions, ratings and artist diversity. Counts may shrink further to meet the byte limit.
+Full ownership, reviews and listening history stay in the database for eligibility and local learning.
+See [assessment policy](docs/local-feedback.md#incremental-refresh-and-evidence-budgets) for details.
+
+Assessments persist by exact input. Earlier valid fits from the same model and taste mode remain
+usable with their original date and context; unchanged exact inputs reuse their answers. Failed
+refreshes preserve those fits, and successful batches checkpoint immediately. `assessments retry`
+retries the last refresh's failed targets without refetching sets or refreshing the whole library.
+Run results report current/retained/withheld counts, refresh coverage, token usage and estimated cost.
 
 Settings to know:
 
@@ -217,6 +225,9 @@ Settings to know:
 | `more_of` / `less_of` | blank | Optional musical preferences; added to assessments only when populated |
 | `queue_size` / `exploration_share` | 30 / 0.1 | Legacy stored settings: saved-selection size / retired track exploration; neither limits the current list |
 | `judge_enabled` | on when the judge is ready | Ask the judge for fit and intent; `false` turns it off |
+| `assessment_refresh_limit` | 500 | Previously ranked eligible recordings to revisit per dig, in addition to every new recording |
+| `context_collection_examples` / `context_review_examples` | 500 / 200 | Maximum owned and balanced reviewed recording examples in shared assessment context |
+| `context_history_sessions` / `context_max_bytes` | 100 / 128000 | Maximum recent listening sessions and shared-context UTF-8 bytes; examples shrink further if necessary |
 | `dismissed_weight` | 0.3 | Sample weight of a dismissal |
 | `popularity_preference` | 0 | −1 strongly prefers less-played tracks; +1 strongly prefers widely played tracks. Zero ignores popularity. Applies once as a visible score adjustment, without new assessments or training. |
 | `popularity_max_contribution` | 0.5 | Retired learned-popularity limit, retained for saved-settings compatibility; no effect. |
@@ -485,10 +496,16 @@ the existing role-scoped adjustments; experimental model-led weighting is not en
 **New dig** is the landing page and first sidebar item. It prepares sets in the background
 from the collection-backed selector plan, without importing tracks or calling the judge.
 Only selectors with usable new sets appear as automatic suggestions. Each row lists the actual
-prepared set links. Add an artist or DJ by name or catalogue search: their row appears
+prepared set links. Artist search shows database matches first, ordered by selector trust,
+in a floating menu while catalogue suggestions load below them. Up to three external matches
+appear, prioritising exact names and then close prefix matches. External suggestions matching a stored name are hidden;
+this does not verify or attach their provider profile. Add an artist or DJ by name or catalogue search: their row appears
 immediately and fills in as its background search finishes. Manual empty results stay visible;
 failed searches offer Retry and never count as empty results. Pending digs survive navigation,
 reloads and server restarts.
+Artists already on deck remain selectable; adding one again refreshes their search in place.
+The picker closes only after the artist is saved, then opens On deck and brings their card into
+view while sets are checked. Failed additions keep the search open for retry.
 
 Remove excludes the selector's sets from this dig and lowers their DJ preference,
 independently of producer/remixer taste. Undo restores the prior selection and feedback.
@@ -502,7 +519,7 @@ Skipped sets remain prepared for later rather than being marked processed.
 Search results are cached for `fetch.search_cache_hours` (default 24). Refresh sets explicitly
 rechecks discovery, reusing already prepared page contents. Automatic checks retain the existing
 per-outcome search cooldowns. `fetch.selector_skip_cooldown_hours` defaults to 168. Manual addition
-overrides a selector's automatic/skip cooldown while reusing fresh search results. A source
+overrides a selector's automatic cooldown and clears their skip cooldown while reusing fresh search results. A source
 challenge stops the current preparation attempt; Retry and Refresh can search again immediately.
 Successful preparation records factual
 search history; ordinary reads stay cache-only.

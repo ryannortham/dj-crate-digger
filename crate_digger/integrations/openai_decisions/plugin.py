@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import random
 import re
 import threading
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
 from pydantic import Field
 
+from crate_digger.integrations.openai_decisions.rate_limits import RateGate, shared_gate
 from crate_digger.judging.backend import JudgeBackend, JudgeError, JudgeUnavailable
 from crate_digger.judging.inputs import AssessmentInput, BilledTokens, StructuredInput
 from crate_digger.judging.questions import ChoiceQuestion, Question
@@ -30,8 +33,10 @@ class OpenAIDecisionsConfig(ConfigModel):
         default_factory=lambda: secret("CRATE_DIGGER_OPENAI_API_KEY", "openai_api_key")
     )
     timeout_seconds: float = 60.0
-    max_concurrency: int = Field(default=16, ge=1, le=64)
+    max_concurrency: int = Field(default=4, ge=1, le=64)
     max_retries: int = Field(default=4, ge=0, le=10)
+    request_spacing_seconds: float = Field(default=0.25, ge=0, le=60)
+    retry_window_seconds: float = Field(default=120, ge=1, le=600)
     usd_per_million_input_tokens: float = 0.10
     usd_per_million_cached_tokens: float = 0.01
     usd_per_million_cache_write_30m_tokens: float = 0.125
@@ -93,6 +98,13 @@ def _retry_delay(response: httpx.Response, attempt: int) -> float:
             raise ValueError("Invalid retry delay")
         return delay + random.uniform(0, 0.25)
     except ValueError:
+        try:
+            date = parsedate_to_datetime(response.headers.get("retry-after", ""))
+            if date.tzinfo is None:
+                date = date.replace(tzinfo=UTC)
+            return max(0, (date - datetime.now(UTC)).total_seconds()) + random.uniform(0, 0.25)
+        except (TypeError, ValueError, OverflowError):
+            pass
         match = re.search(r"try again in ([\d.]+)s", response.text)
         return (float(match.group(1)) if match else min(2.0**attempt, 30.0)) + random.uniform(
             0, 0.25
@@ -131,6 +143,14 @@ class OpenAIDecisions(JudgeBackend):
         self._client: httpx.Client | None = None
         self._session_lock = threading.Lock()
         self._sessions = 0
+        key = hashlib.sha256(config.api_key.read().encode()).hexdigest()
+        self._rate = (
+            shared_gate((config.base_url, config.model, key), config.request_spacing_seconds)
+            if transport is None
+            else RateGate(config.request_spacing_seconds)
+        )
+        self.progress = None
+        self._unavailable = None
         self.usage_totals = {"cached_tokens": 0, "cache_write_tokens": 0}
 
     @contextmanager
@@ -244,11 +264,25 @@ class OpenAIDecisions(JudgeBackend):
             payload["prompt_cache_options"] = {"mode": "explicit", "ttl": "30m"}
         try:
             with self.session() as client:
+                deadline = self._rate.clock() + self.config.retry_window_seconds
+                estimated_tokens = max(1, len(json.dumps(payload).encode()) // 3)
                 for attempt in range(self.config.max_retries + 1):
+                    if self._unavailable:
+                        raise JudgeUnavailable(self._unavailable)
+                    self._rate.wait(estimated_tokens, deadline)
+                    if self._unavailable:
+                        raise JudgeUnavailable(self._unavailable)
                     response = client.post(
-                        "/decisions", headers={"Authorization": f"Bearer {key}"}, json=payload
+                        "/decisions",
+                        headers={"Authorization": f"Bearer {key}"},
+                        json=payload,
+                        timeout=min(
+                            self.config.timeout_seconds, max(0.01, deadline - self._rate.clock())
+                        ),
                     )
-                    if response.status_code == 429:
+                    self._rate.observe(response.headers)
+                    error = {}
+                    if response.is_error:
                         try:
                             error = response.json().get("error", {})
                         except ValueError:
@@ -256,29 +290,48 @@ class OpenAIDecisions(JudgeBackend):
                         if not isinstance(error, dict):
                             error = {}
                         if (
-                            error.get("code") in {"credit_balance_exhausted", "insufficient_quota"}
+                            error.get("code")
+                            in {
+                                "credit_balance_exhausted",
+                                "insufficient_quota",
+                                "billing_hard_limit_reached",
+                                "monthly_budget_exceeded",
+                            }
                             or error.get("type") == "insufficient_quota"
                         ):
-                            raise JudgeUnavailable(
-                                f"Decisions quota exhausted: {error.get('message', '')}"
+                            message = f"Decisions quota exhausted ({error.get('code')}): {error.get('message', '')}"
+                            self._unavailable = message
+                            raise JudgeUnavailable(message)
+                    if response.status_code in (401, 403):
+                        message = f"OpenAI rejected the Decisions API key ({response.status_code}); check {self.config.api_key.sources()}"
+                        self._unavailable = message
+                        raise JudgeUnavailable(message)
+                    if response.status_code in RETRY_STATUSES:
+                        delay = _retry_delay(response, attempt)
+                        self._rate.throttle(delay)
+                        if self.progress:
+                            self.progress(
+                                "assessment_waiting",
+                                {
+                                    "label": self.label,
+                                    "seconds": round(delay, 1),
+                                    "reason": error.get("code") or str(response.status_code),
+                                },
                             )
                     if (
                         response.status_code not in RETRY_STATUSES
                         or attempt == self.config.max_retries
                     ):
                         break
-                    delay = _retry_delay(response, attempt)
-                    if delay > 60:
+                    if self._rate.clock() + delay > deadline:
                         raise JudgeUnavailable(
                             f"Decisions requests deferred for server retry delay {delay:.1f}s"
                         )
-                    time.sleep(delay)
-                if response.status_code in (401, 403):
-                    raise JudgeUnavailable(
-                        f"OpenAI rejected the Decisions API key ({response.status_code}): "
-                        f"check {self.config.api_key.sources()}"
+                if response.is_error:
+                    raise JudgeError(
+                        f"Decisions HTTP {response.status_code} ({error.get('code') or error.get('type') or 'unknown'}): {error.get('message') or response.reason_phrase}; request {response.headers.get('x-request-id', 'unknown')}"
                     )
-                response.raise_for_status()
+                self._rate.success()
                 body = response.json()
         except (httpx.HTTPError, ValueError) as error:
             raise JudgeError(f"Decisions request failed: {error}") from error

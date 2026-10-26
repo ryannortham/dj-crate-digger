@@ -8,7 +8,12 @@ from time import monotonic
 
 from crate_digger.providers import biographies, covers, links
 from crate_digger.providers.lookups import lookups
-from crate_digger.providers.provider import ArtworkProvider, LookupBudget, LookupDeferred
+from crate_digger.providers.provider import (
+    ArtworkProvider,
+    BiographyProvider,
+    LookupBudget,
+    LookupDeferred,
+)
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.text.normalise import clean_token
 from crate_digger.text.timeutil import now, parse
@@ -211,6 +216,13 @@ def enrich(
                     if tid not in ids
                     and not any(member in primary_covers for member in corpus.identity.members(tid))
                 ]
+
+        def phase(detail, label=provider.label):
+            if progress:
+                progress("artwork_phase", {"label": label, "detail": detail})
+
+        if match_tracks:
+            phase(f"Checking listening links and covers for {len(ids):,} tracks")
         tracks = (
             match_visible_tracks(
                 services, provider, ids, budget, force, progress, missing_only=missing_only
@@ -221,6 +233,8 @@ def enrich(
         remaining = budget.limit - budget.used
         cover_budget = LookupBudget(remaining - remaining // 3)
         try:
+            if cover_ids:
+                phase(f"Finding supplementary covers for {len(cover_ids):,} tracks")
             supplementary = (
                 covers.enrich(services, provider, corpus, cover_ids, cover_budget, force)
                 if cover_ids
@@ -228,6 +242,7 @@ def enrich(
             )
         finally:
             budget.take(cover_budget.used)
+        phase(f"Checking artist photos for {len(set(person_ids)):,} people")
         photos = people(
             services.db,
             provider,
@@ -238,6 +253,8 @@ def enrich(
             track_ids,
             missing_only=missing_only,
         )
+        if isinstance(provider, BiographyProvider):
+            phase("Checking saved artist biographies and refreshing eligible profiles")
         bios = biographies.enrich(services.db, provider, person_ids, budget, force)
         results[provider.name] = {
             "tracks": tracks,

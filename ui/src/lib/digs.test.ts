@@ -1,7 +1,43 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { saveSelectorReview } from "./digs";
+import { removeSelector, saveSelectorReview } from "./digs";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("reconciles a committed neutral removal after a lost response", async () => {
+  const state = {
+    selectors: [
+      { person_id: 4, removed: true, included: false, verdict: null },
+    ],
+  };
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response("{}", { status: 500 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify(state)));
+  vi.stubGlobal("fetch", fetch);
+  expect(await removeSelector("test", 4)).toEqual(state);
+  expect(fetch.mock.calls.map((call) => call[0])).toEqual([
+    "/api/digs/selectors/4?source=test",
+    "/api/digs?source=test",
+  ]);
+  expect(fetch.mock.calls[0][1].method).toBe("DELETE");
+});
+
+it("does not treat an unsaved neutral removal as successful", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 500 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            selectors: [{ person_id: 4, removed: false, included: true }],
+          }),
+        ),
+      ),
+  );
+  await expect(removeSelector("test", 4)).rejects.toThrow();
+});
 
 it.each(["down", "dismiss", "up", "clear"] as const)(
   "reconciles a committed selector %s after a lost response without repeating the write",

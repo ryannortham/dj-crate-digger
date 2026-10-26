@@ -111,6 +111,17 @@ export interface Assessment {
   not_recommended?: number;
   recommended?: number;
   status?: string;
+  current?: number;
+  retained?: number;
+  deferred?: number;
+  refresh?: {
+    new?: number;
+    existing?: number;
+    limit?: number;
+    requested?: number;
+    refreshed: number;
+    failed: number;
+  };
 }
 export interface Page<T> {
   items: T[];
@@ -226,9 +237,20 @@ export interface RunStage {
   unit?: string;
   scope?: string;
   detail?: string;
+  activity?: {
+    sequence: number;
+    elapsed: number;
+    event: string;
+    scope?: string | null;
+    detail: string;
+  }[];
+  activity_count?: number;
   tracks?: number;
   sets?: number;
   withheld?: number;
+  retained?: number;
+  deferred?: number;
+  refresh?: Assessment["refresh"];
   warning?: string;
   error?: string;
 }
@@ -258,6 +280,7 @@ export interface Run {
   events_truncated?: boolean;
   events?: RunEvent[];
   result?: {
+    status?: string;
     error?: string;
     message?: string;
     queue?: Partial<Queue>;

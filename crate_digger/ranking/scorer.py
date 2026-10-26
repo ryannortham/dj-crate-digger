@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
-from crate_digger.db import Database
+from crate_digger.db import Database, assessments
 from crate_digger.db.affinities import all_adjustments
 from crate_digger.db.settings import TasteSettings
 from crate_digger.discovery.source import Signal
@@ -175,16 +176,44 @@ class Ranker:
     ):
         self.db = db
         self.priors = priors(signals)
+        self.bounded_context = True
+        self._prepared_context = None
+        self.current_fit_ids = set()
+        self._using_retained = set()
+        self._receipt_contexts = {}
+        self._taste_hashes = {}
+        self.checkpoint = None
         with db.connect() as conn:
             self.settings: TasteSettings = db.settings.taste(conn)
             self.corpus = Corpus(conn, self.settings, today, signals, providers)
             self.model = Model.load(conn, db, self.priors)
             self._activity_snapshot = activity_taste.load(conn)
             self._artist_snapshot = artists.load(conn)
+            snapshot = (
+                self._artist_snapshot
+                if self.settings.taste_model == "artist"
+                else self._activity_snapshot
+            )
+            self.assessment_members = {
+                m for r in (snapshot or {}).get("recordings", []) for m in r["members"]
+            }
             self._artist_adjustments = all_adjustments(conn)
+            self._refresh_summary = db.settings.get(conn, "assessment_refresh_summary")
+            self._refresh_retry_ids = {
+                self.corpus.identity.representative.get(tid, tid)
+                for tid in db.settings.get(conn, "assessment_refresh_retry", [])
+            }
+            self._retained = {}
+            if judge:
+                for row in assessments.load(conn, self.settings.taste_model, judge.backend.model):
+                    tid = self.corpus.identity.representative.get(row["track_id"])
+                    if tid is not None:
+                        old = self._retained.get(tid)
+                        if old is None or row["assessed_at"] > old["assessed_at"]:
+                            self._retained[tid] = row
             self.feedback = (
                 feedback.LocalFeedback(
-                    self.corpus, self._activity_snapshot, self._artist_adjustments
+                    self.corpus, self.assessment_snapshot, self._artist_adjustments
                 )
                 if self.settings.taste_model == "activity"
                 else None
@@ -204,18 +233,68 @@ class Ranker:
         if enabled is None:
             enabled = judge is not None and (judge.offline or judge.available)
         self.judge = judge if enabled else None
+        if (
+            self.settings.taste_model == "activity"
+            and self.judge
+            and not self.judge.offline
+            and self.judge.persist
+        ):
+            from crate_digger.ranking.refresh import save_exact
+
+            self.checkpoint = lambda ids: save_exact(self, ids)
+
+    @property
+    def assessment_snapshot(self):
+        if self.settings.taste_model == "artist":
+            if not self.bounded_context:
+                return self._artist_snapshot
+            from crate_digger.ranking.context import prepare
+
+            if self._prepared_context is None:
+                self._prepared_context = prepare(
+                    self._artist_snapshot,
+                    self.settings,
+                    lambda selected: artists.shared(selected, self._artist_adjustments),
+                )
+            return self._prepared_context[0]
+        if not self.bounded_context:
+            return self._activity_snapshot
+        if self._prepared_context is None:
+            self._prepared_context = activity_taste.prepare(self._activity_snapshot, self.settings)
+        return self._prepared_context[0]
 
     def taste(self, exclude_track_id: int | None):
         if self.settings.taste_model == "artist":
             excluded = self.corpus.identity.members(exclude_track_id) if exclude_track_id else ()
+            if self.bounded_context:
+                if not excluded:
+                    _ = self.assessment_snapshot
+                    return self._prepared_context[1]
+                from crate_digger.ranking.context import prepare
+
+                return prepare(
+                    self._artist_snapshot,
+                    self.settings,
+                    lambda selected: artists.shared(selected, self._artist_adjustments),
+                    excluded,
+                )[1]
             return artists.shared(self._artist_snapshot, self._artist_adjustments, excluded)
         if self.settings.taste_model == "activity":
             excluded = self.corpus.identity.members(exclude_track_id) if exclude_track_id else ()
-            return activity_taste.card(self._activity_snapshot, self.settings, excluded)
+            if self.bounded_context and not excluded:
+                _ = self.assessment_snapshot
+                return self._prepared_context[1]
+            return activity_taste.card(
+                self._activity_snapshot, self.settings, excluded, bounded=self.bounded_context
+            )
         if exclude_track_id is None or exclude_track_id not in self._taste_review_ids:
-            return self._base_taste
-        with self.db.connect() as conn:
-            return taste_card(conn, self.corpus, exclude_track_id)
+            text = self._base_taste
+        else:
+            with self.db.connect() as conn:
+                text = taste_card(conn, self.corpus, exclude_track_id)
+        if self.bounded_context and len(text.encode()) > self.settings.context_max_bytes:
+            raise ValueError("Taste directions exceed the shared context byte budget.")
+        return text
 
     def judgements(
         self, track_ids: list[int], judge: Judge | None = None, *, scope: str = "candidates"
@@ -227,7 +306,15 @@ class Ranker:
         if self.settings.taste_model in ("activity", "artist"):
             if self.settings.taste_model == "artist" and self._artist_snapshot is None:
                 return {track_id: {} for track_id in track_ids}
-            return self._batched_judgements(track_ids, judge, scope)
+            current = {
+                tid: {"fit": self._retained[tid]["value"]}
+                for tid in track_ids
+                if scope != "reviews" and self._receipt_current(tid, judge)
+            }
+            remaining = [tid for tid in track_ids if tid not in current]
+            if remaining:
+                current.update(self._batched_judgements(remaining, judge, scope))
+            return self._reuse(track_ids, current, scope)
         requests: list[tuple[int, str, list[Question]]] = []
         for track_id in track_ids:
             evidence = assessment_card(
@@ -239,10 +326,68 @@ class Ranker:
             requests.append((track_id, f"{self.taste(track_id)}\n\n{evidence}", questions))
         results: dict[int, dict[str, float | None]] = {track_id: {} for track_id in track_ids}
         for (track_id, _, _), answers in zip(
-            requests, judge.ask_many(requests, scope=scope), strict=True
+            requests,
+            judge.ask_many(
+                requests,
+                scope=scope,
+                on_result=(lambda index, _: self.checkpoint([requests[index][0]]))
+                if self.checkpoint
+                else None,
+            ),
+            strict=True,
         ):
             results[track_id] |= answers
+        return self._reuse(track_ids, results, scope)
+
+    def _reuse(self, ids, results, scope):
+        if scope == "reviews":
+            return results
+        for tid in ids:
+            if results[tid].get("fit") is not None:
+                self.current_fit_ids.add(tid)
+                self._using_retained.discard(tid)
+            elif tid in self._retained:
+                results[tid]["fit"] = self._retained[tid]["value"]
+                self._using_retained.add(tid)
         return results
+
+    def _feedback_context(self, track_id):
+        if track_id in self._using_retained:
+            row = self._retained[track_id]
+            if row["context_id"] not in self._receipt_contexts:
+                self._receipt_contexts[row["context_id"]] = json.loads(row["baseline"])
+            return row["context_id"], self._receipt_contexts[row["context_id"]]
+        return None
+
+    def _receipt_current(self, track_id, judge):
+        from crate_digger.ranking.requests import CANDIDATE_INPUT_FORMAT, candidate_question, digest
+
+        row = self._retained.get(track_id)
+        if (
+            self.settings.taste_model != "activity"
+            or row is None
+            or row["model"] != judge.backend.model
+        ):
+            return False
+        if row["context_id"] not in self._receipt_contexts:
+            self._receipt_contexts[row["context_id"]] = json.loads(row["baseline"])
+        context = self._receipt_contexts[row["context_id"]].get("request_context", {})
+        if context.get("format") != CANDIDATE_INPUT_FORMAT:
+            return False
+        excluded = (
+            track_id
+            if self.assessment_members.intersection(self.corpus.identity.members(track_id))
+            else None
+        )
+        if excluded not in self._taste_hashes:
+            self._taste_hashes[excluded] = digest(self.taste(excluded))
+        return (
+            context["taste"] == self._taste_hashes[excluded]
+            and context["facts"].get(str(track_id))
+            == digest(assessment_card(self.corpus, track_id, complete=True) or "")
+            and context["questions"].get(str(track_id))
+            == judge.input_hash(candidate_question(track_id), "")
+        )
 
     def _batched_judgements(self, track_ids, judge, scope="candidates"):
         from crate_digger.ranking.requests import fit_requests
@@ -254,10 +399,25 @@ class Ranker:
         # Questions remain independent and every candidate is still assessed.
         weights = [len(targets) for targets, _, _ in plans]
         total = sum(weights)
-        answers = judge.ask_many(requests[:1], weights=weights[:1], total=total, scope=scope)
+        answers = judge.ask_many(
+            requests[:1],
+            weights=weights[:1],
+            total=total,
+            scope=scope,
+            on_result=(lambda index, _: self.checkpoint(plans[index][0]))
+            if self.checkpoint and scope != "reviews"
+            else None,
+        )
         if requests[1:]:
             answers += judge.ask_many(
-                requests[1:], weights=weights[1:], offset=weights[0], total=total, scope=scope
+                requests[1:],
+                weights=weights[1:],
+                offset=weights[0],
+                total=total,
+                scope=scope,
+                on_result=(lambda index, _: self.checkpoint(plans[index + 1][0]))
+                if self.checkpoint and scope != "reviews"
+                else None,
             )
         for (targets, _, _), batch in zip(plans, answers, strict=True):
             for t in targets:
@@ -303,7 +463,9 @@ class Ranker:
             contributions["dj_preferences"] = self.feedback.legacy_adjustment(
                 self.corpus.dj(track_id)[1], "dj"
             )
-            contributions.update(self.feedback.contributions(track_id))
+            contributions.update(
+                self.feedback.contributions(track_id, self._feedback_context(track_id))
+            )
         age = self.corpus.days_since_seen(track_id)
         values["days_since_seen"] = age
         if age is not None:
@@ -414,17 +576,34 @@ class Ranker:
             "recommended": len(recommended),
             "not_recommended": len(assessed) - len(recommended),
             "withheld": withheld,
+            "current": sum(item.track_id not in self._using_retained for item in assessed),
+            "retained": sum(item.track_id in self._using_retained for item in assessed),
             "judge_enabled": bool(self.judge),
         }
         if withheld:
+            notes.append(f"{withheld} tracks withheld: no usable assessment is available.")
+        if assessment["retained"]:
             notes.append(
-                f"{withheld} tracks withheld: current taste assessments are missing or incomplete."
+                f"{assessment['retained']} tracks use earlier assessments; new tracks and the top {self.settings.assessment_refresh_limit} are refreshed each dig."
+            )
+        if self._refresh_summary is not None:
+            assessment["refresh"] = self._refresh_summary
+            assessment["deferred"] = sum(
+                item.values.get("fit") is None and item.track_id not in self._refresh_retry_ids
+                for item in eligible
             )
         ranked = sorted(recommended, key=lambda s: (-s.score, s.track_id))
         items = []
         end = offset + limit if limit is not None else None
         for rank, item in enumerate(ranked[offset:end], start=offset + 1):
             entry = item.as_dict() | {"rank": rank}
+            if item.track_id in self._retained:
+                receipt = self._retained[item.track_id]
+                entry["assessment"] = {
+                    "status": "retained" if item.track_id in self._using_retained else "current",
+                    "context_id": receipt["context_id"],
+                    "assessed_at": receipt["assessed_at"],
+                }
             entry["links"] = self.corpus.links(item.track_id)
             entry["facts"] = self._summary(item.track_id)
             items.append(entry)
@@ -495,7 +674,16 @@ class Ranker:
         scored = self.score(track_id, judged)
         return scored.as_dict() | {
             "values": scored.values,
-            "local_feedback": self.feedback.detail(track_id) if self.feedback else None,
+            "local_feedback": self.feedback.detail(track_id, self._feedback_context(track_id))
+            if self.feedback
+            else None,
+            "assessment": {
+                "status": "retained" if track_id in self._using_retained else "current",
+                "assessed_at": self._retained[track_id]["assessed_at"],
+                "context_id": self._retained[track_id]["context_id"],
+            }
+            if track_id in self._retained
+            else None,
             "artist_evidence": artists.profile(
                 self._artist_snapshot,
                 self._artist_adjustments,
@@ -522,17 +710,43 @@ class Ranker:
         }
 
     def labelled(self) -> list[tuple[int, float, float]]:
-        """(track_id, label, sample weight) for every review."""
+        """(track_id, label, sample weight), bounded for explicit paid training."""
         weights = {
             "up": (1.0, 1.0),
             "down": (0.0, 1.0),
             "dismiss": (0.0, self.settings.dismissed_weight),
         }
-        return [
+        rows = [
             (track_id, *weights[verdict])
             for track_id, verdict in sorted(self.corpus.review_labels.items())
             if track_id in self.corpus.tracks
         ]
+        if len(rows) <= self.settings.context_review_examples:
+            return rows
+        # Paid training is an explicit operation, using a bounded, class-balanced sample.
+        from crate_digger.ranking.context import balanced_reviews
+
+        with self.db.connect() as conn:
+            dates = {
+                self.corpus.identity.representative[r["track_id"]]: r["reviewed_at"]
+                for r in conn.execute("SELECT * FROM reviews ORDER BY reviewed_at, track_id")
+            }
+        examples = [
+            {
+                "track_id": tid,
+                "review": self.corpus.review_labels[tid],
+                "reviewed_at": dates.get(tid),
+            }
+            for tid, _, _ in rows
+        ]
+        selected = balanced_reviews(examples, self.settings.context_review_examples)
+        selected += sorted(
+            [r for r in examples if r["review"] == "dismiss"],
+            key=lambda r: (r["reviewed_at"] or "", r["track_id"]),
+            reverse=True,
+        )[: self.settings.context_review_examples - len(selected)]
+        ids = {r["track_id"] for r in selected}
+        return [row for row in rows if row[0] in ids]
 
     def train(self) -> dict:
         """Promote constrained weights only when held-out explicit reviews support them."""

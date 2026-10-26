@@ -384,9 +384,9 @@ class Services:
     def tracks_reviewed(self, verdict: str | None = None, limit: int = 50, offset: int = 0) -> dict:
         return LibraryReads(self).reviewed(verdict, limit, offset)
 
-    def people_search(self, query: str, limit: int = 10) -> dict:
-        """Explicit read-only catalogue search, including people outside the collection."""
-        return digs.search(self, query, limit)
+    def people_search(self, query: str, limit: int = 10, catalogue: bool = True) -> dict:
+        """Search by selector trust, optionally including connected catalogue suggestions."""
+        return digs.search(self, query, limit, catalogue)
 
     def people_history(
         self, source: str | None = None, search: str = "", limit: int = 50, offset: int = 0
@@ -651,6 +651,9 @@ class Services:
             state["source"] if state.get("locked") else prepared_digs.reserve_start(self, source)
         )
         try:
+            from crate_digger.ranking import refresh
+
+            previous = refresh.begin(self)
             with stage(progress, "collection", "Update your collection") as task:
                 collection = self.collection_sync(progress=task)
                 task.update(tracks=collection.get("owned_tracks", 0))
@@ -658,7 +661,9 @@ class Services:
                 fetched = prepared_digs.consume(self, source, progress=task)
                 task.update(sets=fetched["tracklists"], tracks=fetched["tracks"])
             result = {"status": "done", "collection": collection, "tracklists": fetched}
-            self._refresh_recommendations(result, fetched, progress, history=False)
+            self._refresh_recommendations(
+                result, fetched, progress, history=False, previous=previous
+            )
             self._record_search_recommendations(fetched, result["queue"])
             prepared_digs.finish(self, source)
             return result
@@ -692,6 +697,9 @@ class Services:
                 ),
             }
         notify = progress or (lambda event, payload: None)
+        from crate_digger.ranking import refresh
+
+        previous = None if prepare_only else refresh.begin(self)
         notify("step", {"name": "collection sync"})
         with stage(progress, "collection", "Update your collection") as task:
             collection = self.collection_sync(progress=task)
@@ -731,13 +739,42 @@ class Services:
                 "Recommendations were not reassessed because some tracklist searches or feeds failed."
             )
         elif fetched["status"] == "done":
-            self._refresh_recommendations(result, fetched, progress)
+            self._refresh_recommendations(result, fetched, progress, previous=previous)
         return result
 
-    def _refresh_recommendations(self, result, fetched, progress, *, history=True):
+    def _refresh_recommendations(self, result, fetched, progress, *, history=True, previous=None):
+        from crate_digger.ranking import refresh
+
+        previous = previous or refresh.begin(self)
         with stage(progress, "recommendations", "Update recommendations") as task:
-            result["model"] = self.model_train(progress=task)
-            queue = self.queue_list(progress=task)
+            with self.db.connect() as conn:
+                self.db.reviews.refresh_taste(conn, self.db.tracks.duos)
+            ranker = self.ranker(self.judge(progress=task))
+            selected, selection = refresh.select(ranker, previous)
+            task.update(
+                detail=f"Assessing {selection['new']} new tracks and refreshing {selection['existing']} existing tracks",
+                refresh=selection,
+            )
+            snapshot = ranker.assessment_snapshot or {}
+            if snapshot.get("sampling"):
+                task.update(
+                    detail=f"Using {len(snapshot['recordings'])} collection/review examples and up to {ranker.settings.context_history_sessions} listening sessions"
+                )
+            failed = refresh.assess(ranker, selected)
+            if ranker.judge:
+                task.update(
+                    done=len(selected), total=len(selected), unit="tracks", scope="candidates"
+                )
+            selection |= {"refreshed": len(ranker.current_fit_ids), "failed": len(failed)}
+            result["model"] = ranker.model.as_dict() | {
+                "training": "reused; paid training is explicit"
+            }
+            queue = self.queue_list(offline=True)
+            queue["spend"] = ranker.judge.spend() if ranker.judge else None
+            queue.setdefault("assessment", {})["refresh"] = selection
+            queue["assessment"].setdefault(
+                "deferred", max(0, queue["assessment"].get("withheld", 0) - len(failed))
+            )
             result["queue"] = queue
             if history:
                 self._record_search_recommendations(fetched, queue)
@@ -745,7 +782,22 @@ class Services:
                 detail="Recommendations updated",
                 tracks=queue["total"],
                 withheld=queue.get("assessment", {}).get("withheld", 0),
+                retained=queue.get("assessment", {}).get("retained", 0),
+                deferred=queue.get("assessment", {}).get("deferred", 0),
+                refresh=selection,
+                warning=f"{queue.get('assessment', {}).get('retained', 0):,} tracks use retained assessments."
+                if queue.get("assessment", {}).get("retained")
+                else "",
             )
+            if failed or (queue.get("spend") or {}).get("errors"):
+                result["status"] = "partial"
+                result["error"] = (
+                    f"{len(failed)} track assessments could not be refreshed. Earlier usable results were kept; retry assessments to finish."
+                )
+                task.status = "failed"
+                task.update(
+                    warning="Some assessments could not be refreshed; earlier usable results were kept."
+                )
         with stage(progress, "enrichment", "Find listening links and artwork") as task:
             enrichment = artwork.optional(
                 self, [i["track_id"] for i in queue["items"]], task, next_dig=True
@@ -812,9 +864,28 @@ class Services:
         return self.queue_list(limit=1, offline=True).get("assessment", {})
 
     def assessments_retry(self, progress: Progress | None = None) -> dict:
-        """Retry missing current assessments without refreshing taste or fetching sets."""
-        queue = self.queue_list(progress=progress)
-        withheld = queue.get("assessment", {}).get("withheld", 0)
+        """Retry the last refresh's failed targets without importing or refreshing taste."""
+        from crate_digger.ranking import refresh
+
+        with self.db.connect() as conn:
+            retry = self.db.settings.get(conn, "assessment_refresh_retry")
+        if retry is None:
+            # Installs without an incremental dig retain the explicit retry action.
+            queue = self.queue_list(progress=progress)
+            withheld = queue.get("assessment", {}).get("withheld", 0)
+        else:
+            ranker = self.ranker(self.judge(progress=progress))
+            eligible = {tid for tid in ranker.corpus.candidates() if not ranker.score(tid).excluded}
+            selected = [tid for tid in retry if tid in eligible]
+            failed = refresh.assess(ranker, selected) if ranker.judge else selected
+            queue = self.queue_list(offline=True)
+            queue["spend"] = ranker.judge.spend() if ranker.judge else None
+            queue["assessment"]["refresh"] = {
+                "requested": len(selected),
+                "refreshed": len(selected) - len(failed),
+                "failed": len(failed),
+            }
+            withheld = len(failed)
         return {
             "status": "failed" if withheld else "done",
             "queue": queue,

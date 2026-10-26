@@ -611,12 +611,182 @@ def test_exact_library_search_result_does_not_offer_duplicate_manual_add(app_pag
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_dig_can_choose_a_profile_for_an_existing_name_without_duplicate_search(app_page, width):
+def test_adding_fisher_confirms_save_and_reveals_its_card_on_deck(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 900})
     data = mock_app(app_page)
+    for pid in range(2, 26):
+        data["dig"].add({"person_id": pid, "name": f"Selector {pid}"})
+    fisher = data["dig"].add({"person_id": 200, "name": "Fisher"})
+    fisher.update(included=False, removed=True, in_batch=False, status="deferred", sets=[])
+    data["dig"].pending_names.add("Fisher")
+    app_page.route(
+        "**/api/people/search?*",
+        lambda route: route.fulfill(json={"items": [{"person_id": 200, "name": "Fisher"}]}),
+    )
+    held = []
+    app_page.route("**/api/digs/selectors", lambda route: held.append(route))
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    field = app_page.get_by_role("combobox", name="Add an artist or DJ")
+    field.fill("Fisher")
+    app_page.get_by_role("option", name="Add Fisher to this dig", exact=True).click()
+    expect(field).to_have_value("Fisher")
+    expect(field).to_have_js_property("readOnly", True)
+    expect(app_page.locator(".dig-search-status")).to_have_text("Adding artist…")
+    expect(app_page.get_by_role("tab", name="On deck", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    data["dig"].route(held.pop())
+    expect(app_page.get_by_role("tab", name="On deck", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    card = app_page.locator('.dig-selector[data-person-id="200"]')
+    expect(card).to_be_in_viewport()
+    expect(card.locator(".dig-set-spinner")).to_be_visible()
+    expect(card.locator(".dig-person-name")).to_have_text("Fisher")
+    expect(field).to_have_value("")
+    expect(app_page.locator(".dig-matches")).to_be_hidden()
+    assert fisher["manual"] and fisher["included"] and not fisher["removed"]
+    app_page.reload()
+    expect(card).to_be_visible()
+    expect(card.locator(".dig-set-spinner")).to_be_visible()
+
+
+@pytest.mark.parametrize("status", [200, 500])
+def test_unsaved_artist_keeps_picker_open_for_retry(app_page, status):
+    data = mock_app(app_page)
+    app_page.route(
+        "**/api/people/search?*",
+        lambda route: route.fulfill(json={"items": [{"name": "Fisher", "person_id": 200}]}),
+    )
+    failing = [True]
+
+    def add(route):
+        if failing[0]:
+            route.fulfill(status=status, json=data["dig"].snapshot())
+        else:
+            route.fallback()
+
+    app_page.route("**/api/digs/selectors", add)
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    field = app_page.get_by_role("combobox", name="Add an artist or DJ")
+    field.fill("Fisher")
+    app_page.get_by_role("option", name="Add Fisher to this dig", exact=True).click()
+    expect(app_page.locator("[data-sonner-toast]")).to_be_visible()
+    expect(field).to_have_value("Fisher")
+    expect(field).to_be_enabled()
+    expect(
+        app_page.get_by_role("option", name="Add Fisher to this dig", exact=True)
+    ).to_be_enabled()
+    expect(app_page.locator(".dig-matches")).to_be_visible()
+    expect(app_page.locator(".dig-person-name")).to_have_text(["Both"])
+    failing[0] = False
+    app_page.get_by_role("option", name="Add Fisher to this dig", exact=True).click()
+    expect(app_page.locator(".dig-person-name")).to_have_text(["Both", "Fisher"])
+    expect(field).to_have_value("")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_dig_shows_local_matches_while_catalogues_load_and_keeps_dropdown_compact(app_page, width):
+    app_page.set_viewport_size({"width": width, "height": 900})
+    data = mock_app(app_page)
+    held = []
+    local = [
+        {"name": "Dom Trusted", "person_id": 2, "selector_trust": 0.8},
+        {
+            "name": "Dom",
+            "person_id": 3,
+            "selector_trust": 0.2,
+            "search_waits": [{"source": "test", "until": "2099-01-01"}],
+        },
+    ]
+
+    def search(route):
+        query = parse_qs(urlparse(route.request.url).query)
+        if query.get("catalogue") == ["false"]:
+            route.fulfill(json={"items": local})
+        else:
+            held.append(route)
+
+    app_page.route("**/api/people/search?*", search)
+    app_page.get_by_role("button", name="New dig", exact=True).click()
+    card = app_page.locator(".dig-selector").first
+    expect(card).to_be_visible()
+    card_top = card.bounding_box()["y"]
+    tabs_top = app_page.locator(".dig-tab-heading").bounding_box()["y"]
+    field = app_page.get_by_role("combobox", name="Add an artist or DJ")
+    with app_page.expect_request(
+        lambda request: (
+            "/api/people/search?" in request.url and "catalogue=false" not in request.url
+        )
+    ):
+        field.fill("dom")
+    options = app_page.locator(".dig-matches [role=option] .truncate")
+    expect(options).to_have_text(["Dom Trusted", "Dom"])
+    expect(app_page.locator(".dig-search-status")).to_have_text("Searching…")
+    expect(app_page.get_by_role("option", name="Add Dom to this dig", exact=True)).to_be_enabled()
+    bounds = field.bounding_box()
+    assert bounds["width"] <= 512
+    assert bounds["x"] + bounds["width"] <= width
+    assert abs(card.bounding_box()["y"] - card_top) < 1
+    assert abs(app_page.locator(".dig-tab-heading").bounding_box()["y"] - tabs_top) < 1
+    held[0].fulfill(
+        json={
+            "items": local
+            + [
+                {"name": "Dóm", "profile_url": "https://tidal.com/browse/artist/7"},
+                {
+                    "name": "Dom Dolla",
+                    "provider_label": "Tidal",
+                    "profile_url": "https://tidal.com/browse/artist/8",
+                },
+                {"name": "Dom Two", "provider_label": "Beatport"},
+                {"name": "Dom Three", "provider_label": "Tidal"},
+                {"name": "Dom Four", "provider_label": "Tidal"},
+                {"name": "Dom Five", "provider_label": "Beatport"},
+            ],
+            "errors": [{"provider": "beatport", "message": "Beatport search is unavailable."}],
+        }
+    )
+    expect(options).to_have_text(["Dom Trusted", "Dom", "Dom Dolla", "Dom Two", "Dom Three"])
+    assert abs(card.bounding_box()["y"] - card_top) < 1
+    menu = app_page.locator(".dig-matches").bounding_box()
+    assert menu["y"] >= bounds["y"] + bounds["height"]
+    assert menu["y"] + menu["height"] > card_top
+    assert app_page.evaluate(
+        "([x, y]) => !!document.elementFromPoint(x, y)?.closest('.dig-matches')",
+        [menu["x"] + 24, card_top + 8],
+    )
+    expect(app_page.locator(".dig-search-status")).to_have_count(0)
+    expect(app_page.locator(".dig-matches a, .dig-matches .lucide-plus")).to_have_count(0)
+    expect(app_page.locator(".dig-matches")).not_to_contain_text("search is unavailable")
+    expect(app_page.locator(".dig-matches")).not_to_contain_text("Use profile")
+    field.press("Escape")
+    expect(app_page.locator(".dig-matches")).to_be_hidden()
+    assert abs(card.bounding_box()["y"] - card_top) < 1
+    field.press("ArrowDown")
+    expect(app_page.locator(".dig-matches")).to_be_visible()
+    field.press("ArrowUp")
+    field.press("Enter")
+    expect(field).to_have_value("")
+    expect(app_page.locator(".dig-matches")).to_be_hidden()
+    expect(app_page.locator(".dig-person-name")).to_have_text(["Both", "Dom Trusted"])
+    assert data["dig"].rows[-1]["name"] == "Dom Trusted"
+    field.fill("dom")
+    app_page.get_by_role("option", name="Add Dom to this dig", exact=True).click()
+    expect(app_page.locator(".dig-person-name")).to_have_text(["Both", "Dom Trusted", "Dom"])
+    assert data["dig"].rows[-1]["name"] == "Dom"
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("combined_local", [False, True])
+def test_dig_can_readd_fisher_and_hides_external_duplicates(app_page, width, combined_local):
+    app_page.set_viewport_size({"width": width, "height": 900})
+    data = mock_app(app_page)
+    data["dig"].rows[0]["name"] = "Fisher"
+    database = {"name": "Fisher", "person_id": 1}
     candidates = [
         {
-            "name": "Both",
+            "name": "FISHER" if i == 7 else "Fisher",
             "provider": "tidal",
             "provider_label": "Tidal",
             "external_id": str(i),
@@ -624,39 +794,51 @@ def test_dig_can_choose_a_profile_for_an_existing_name_without_duplicate_search(
         }
         for i in (7, 8)
     ]
-    app_page.route("**/api/people/search?*", lambda r: r.fulfill(json={"items": candidates}))
+
+    def search(route):
+        local = parse_qs(urlparse(route.request.url).query).get("catalogue") == ["false"]
+        items = [database] + ([] if local and not combined_local else candidates)
+        route.fulfill(json={"items": items})
+
+    app_page.route("**/api/people/search?*", search)
     app_page.get_by_role("button", name="New dig", exact=True).click()
     field = app_page.get_by_role("combobox", name="Add an artist or DJ")
-    field.fill("Both")
-    choices = app_page.get_by_role("option", name="Use this profile for Both", exact=True)
-    expect(choices).to_have_count(2)
-    choices.first.click()
+    with app_page.expect_response(
+        lambda response: (
+            "/api/people/search?" in response.url and "catalogue=false" not in response.url
+        )
+    ):
+        field.fill("fisher")
+    choices = app_page.locator(".dig-matches [role=option]")
+    expect(choices).to_have_count(1)
+    expect(choices).to_have_attribute("aria-label", "Add Fisher to this dig")
+    expect(choices).to_be_enabled()
+    expect(choices).to_have_attribute("aria-selected", "true")
+    expect(app_page.locator(".dig-matches")).not_to_contain_text("Use profile")
+    with app_page.expect_response(
+        lambda response: (
+            response.url.endswith("/api/digs/selectors") and response.request.method == "POST"
+        )
+    ):
+        field.press("Enter")
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_attribute(
         "href", "?view=people&person=1"
     )
     expect(app_page.locator(".dig-footer > [role=status]")).to_have_count(0)
-    field.fill("Both")
-    expect(app_page.get_by_role("option", name="Add Both to this dig", exact=True)).to_be_disabled()
-    expect(app_page.get_by_role("option", name="Add “Both” anyway")).to_be_disabled()
-    app_page.get_by_role("option", name="Use this profile for Both", exact=True).click()
-    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_attribute(
-        "href", "?view=people&person=1"
-    )
     app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="New dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_attribute(
         "href", "?view=people&person=1"
     )
     assert len(data["dig"].rows) == 1
-    assert data["dig"].rows[0]["profile_url"] == candidates[1]["profile_url"]
-    app_page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(app_page.locator("#run")).to_contain_text("Dig complete")
     writes = [
         json.loads(body)
         for method, path, body in data["calls"]
-        if method == "POST" and path == "/api/runs"
+        if method == "POST" and path == "/api/digs/selectors"
     ]
-    assert writes == [{"kind": "digs-start", "params": {"source": "test"}}]
+    assert len(writes) == 1
+    assert writes[0]["name"] == "Fisher" and writes[0]["refresh"] is True
+    assert "profile_url" not in writes[0]
 
 
 def test_dig_explains_old_server_instead_of_showing_path_validation(app_page):
@@ -676,6 +858,7 @@ def test_dig_explains_old_server_instead_of_showing_path_validation(app_page):
     app_page.get_by_role("tab", name="History", exact=True).click()
     expect(app_page.locator(".dig-history")).to_contain_text("Restart Crate Digger")
     expect(app_page.locator(".dig-history")).not_to_contain_text("integer")
+    app_page.get_by_role("tab", name="On deck", exact=True).click()
     app_page.get_by_role("combobox", name="Add an artist or DJ").fill("New DJ")
     expect(app_page.locator(".dig-search-error")).to_contain_text("Restart Crate Digger")
     app_page.get_by_role("option", name="Add “New DJ” anyway").click()
@@ -733,16 +916,14 @@ def test_dig_history_one_disclosure_and_icon_feedback(app_page, width):
     expect(app_page.get_by_role("img", name="Disliked", exact=True)).to_be_visible()
     expect(app_page.get_by_role("img", name="Skipped", exact=True)).to_be_visible()
     assert all(not s for s in app_page.locator(".dig-review").all_text_contents())
-    expect(app_page.locator(".dig-history")).to_contain_text("Added")
+    expect(app_page.locator(".dig-history")).not_to_contain_text("Added")
     expect(app_page.locator(".dig-history-person [data-slot=accordion-trigger] a")).to_have_count(0)
     app_page.get_by_role("tab", name="On deck", exact=True).click()
     app_page.get_by_role("button", name="Remove Both").click()
     app_page.get_by_role("tab", name="History", exact=True).click()
     app_page.locator(".dig-history-person [data-slot=accordion-trigger]").click()
-    expect(app_page.get_by_role("button", name="Add Both to this dig")).to_be_visible()
-    app_page.get_by_role("button", name="Add Both to this dig").click()
-    expect(app_page.locator(".dig-history-person")).to_have_attribute("data-state", "open")
-    expect(app_page.locator(".dig-history-add")).to_be_hidden()
+    expect(app_page.get_by_role("button", name="Add Both to this dig")).to_have_count(0)
+    expect(app_page.get_by_role("searchbox", name="Search history")).to_be_visible()
     assert not any(path == "/api/runs" and method == "POST" for method, path, _ in data["calls"])
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -771,11 +952,15 @@ def test_late_search_response_cannot_replace_new_query_or_navigation(app_page):
     expect(app_page.locator(".dig-matches")).to_have_attribute("aria-busy", "true")
     field.fill("Second")
     expect(app_page.get_by_role("option", name="Add “Second” anyway")).to_be_visible()
-    held[0].fulfill(json={"items": [{"name": "Wrong old result"}]})
+    old = [r for r in held if parse_qs(urlparse(r.request.url).query)["query"] == ["First"]]
+    for route in old:
+        route.fulfill(json={"items": [{"name": "Wrong old result"}]})
     expect(app_page.locator(".dig-matches")).not_to_contain_text("Wrong old result")
     expect(app_page.locator(".dig-matches")).to_have_attribute("aria-busy", "true")
     app_page.get_by_role("button", name="Artists", exact=True).click()
-    held[1].fulfill(json={"items": [{"name": "Late second result"}]})
+    for route in held:
+        if parse_qs(urlparse(route.request.url).query)["query"] == ["Second"]:
+            route.fulfill(json={"items": [{"name": "Late second result"}]})
     expect(app_page.locator("#workspace")).not_to_contain_text("Late second result")
 
 
@@ -900,7 +1085,7 @@ def test_settings_activity_keeps_saved_history_when_connections_fail(app_page):
     app_page.get_by_role("button", name="Settings", exact=True).click()
     app_page.get_by_role("tab", name="Activity", exact=True).click()
     expect(app_page.locator("#workspace")).to_contain_text("42 current recommendations updated.")
-    app_page.get_by_role("button", name="Details", exact=True).click()
+    app_page.get_by_role("button", name="Details for Dig", exact=True).click()
     expect(app_page.locator(".saved-progress")).to_contain_text("Found 12 tracklists.")
     assert not [call for call in data["calls"] if call[0] in {"PATCH", "POST", "DELETE"}]
 

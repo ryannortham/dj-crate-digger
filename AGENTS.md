@@ -188,11 +188,12 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   collections and freshly fetched tracklists.
 - Assessments persist exact-input fit answers. Requests never become taste.
   Keep unknown cached features null, and never make review/undo/track-detail reads spend API calls.
-- The judge judges every eligible candidate. Add no shortlists or per-set caps: the owner rejected
-  hidden limits on the queue.
-- Current recommendations withhold tracks missing exact-input fit assessments
-  (and intent answers when requested). Report readiness and withheld counts; never silently
-  substitute freshness-only rankings. Reads remain cache-only, including after invalidation.
+- Each dig assesses all newly discovered eligible recordings plus the previous top 500 eligible
+  recordings. This limits refresh spend, never queue membership. Keep earlier same-model/mode fits
+  usable with timestamp/context provenance and their original feedback baseline. See
+  [docs/local-feedback.md](docs/local-feedback.md) for sampling, checkpoints and retry semantics.
+- Recommendations require a usable fit (and an exact intent answer when requested). Report current,
+  retained and withheld counts; never substitute freshness-only rankings. Reads remain cache-only.
 - Preferences act once, as visible score adjustments; keep them off the taste card.
 - A score is the sum of its contributions, and `tracks show` must show every one. Reasons come
   from facts, never from model-written text.
@@ -283,8 +284,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 preferences, shared context or evaluation changes, read `docs/evolving-taste.md`. Validate
 migrations and sync on an isolated database and rekordbox copy directory before live activation.
 For immediate review effects, manual adjustments, frozen coefficients or assessment reuse, read
-[docs/local-feedback.md](docs/local-feedback.md). Song mode retains the working v2 full evidence
-and existing 200-question batches. It is active locally after the owner's 25 October correction.
+[docs/local-feedback.md](docs/local-feedback.md). Song mode retains candidate evidence and
+200-question batches, with bounded shared collection/review evidence and incremental refresh.
 Search selection uses no model batching.
 
 

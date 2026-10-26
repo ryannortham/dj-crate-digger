@@ -32,12 +32,12 @@ def test_activity_opens_stored_progress_safely_without_starting_a_run(library_pa
     page.get_by_role("tab", name="Activity", exact=True).click()
     expect(page.locator("#workspace")).to_contain_text("Source unavailable")
     page.get_by_role("article").filter(has_text="Find tracklists").get_by_role(
-        "button", name="Details", exact=True
+        "button", name="Details for Find tracklists", exact=True
     ).click()
     expect(page.locator("#workspace")).to_contain_text("source page")
     assert page.evaluate("window.progressExecuted") is None
     assert page.locator("#workspace img[src=x]").count() == 0
-    page.get_by_role("button", name="Hide details", exact=True).click()
+    page.get_by_role("button", name="Details for Find tracklists", exact=True).click()
     with services.db.connect() as conn:
         assert (
             conn.execute("SELECT COUNT(*) FROM runs WHERE kind != 'artwork-enrich'").fetchone()[0]

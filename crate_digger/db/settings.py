@@ -16,6 +16,11 @@ class TasteSettings(BaseModel):
 
     # Explicit rollout: existing installations keep their scores until validated activation.
     taste_model: Literal["legacy", "activity", "artist"] = "legacy"
+    assessment_refresh_limit: int = Field(default=500, ge=0, le=10000)
+    context_collection_examples: int = Field(default=500, ge=1, le=5000)
+    context_review_examples: int = Field(default=200, ge=2, le=1000)
+    context_history_sessions: int = Field(default=100, ge=1, le=1000)
+    context_max_bytes: int = Field(default=128000, ge=4096, le=1000000)
     activity_session_half_life: float = Field(default=8.0, ge=1.0, le=1000)
     activity_addition_half_life: float = Field(default=30.0, ge=1.0, le=10000)
     activity_session_prior: float = Field(default=2.0, ge=1.0, le=100.0)

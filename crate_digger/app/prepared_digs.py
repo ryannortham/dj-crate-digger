@@ -271,6 +271,9 @@ def add(
         pid = services.db.people.get_or_create(conn, name)
         if pid is None:
             raise ValueError("Enter an artist or DJ name")
+        conn.execute(
+            "DELETE FROM selector_cooldowns WHERE source=? AND person_id=?", (plugin.name, pid)
+        )
         _insert(services, conn, plugin, pid, manual=True, refresh=refresh)
         row = next(r for r in storage.selectors(conn, plugin.name) if r["person_id"] == pid)
         status = row["status"]
@@ -604,6 +607,17 @@ def consume(services: Services, source: str | None, progress: Progress | None = 
         )
     # Publish only after the import transaction commits; progress uses its own connection.
     if progress:
+        for index, url in enumerate(imported, 1):
+            tracklist = cached[url]
+            progress(
+                "set_imported",
+                {
+                    "title": tracklist.title,
+                    "tracks": len(tracklist.entries),
+                    "done": index,
+                    "total": total,
+                },
+            )
         progress(
             "stage_progress",
             {

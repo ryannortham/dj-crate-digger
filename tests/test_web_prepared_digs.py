@@ -1,6 +1,6 @@
 """Prepared dig interactions use durable server-shaped doubles, never live sources."""
 
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from conftest import own
@@ -217,7 +217,7 @@ def test_long_dig_keeps_footer_at_viewport_edge_without_hiding_the_last_set(brow
 
 
 @pytest.mark.parametrize("width", [1262, 390])
-def test_compact_recent_rows_align_actions_and_only_show_available_details(browser_page, width):
+def test_history_filters_rows_and_only_shows_available_details(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 745})
     open_app(page)
@@ -244,9 +244,13 @@ def test_compact_recent_rows_align_actions_and_only_show_available_details(brows
         )
     ]
     rows[0]["profile_url"] = "https://example.test/vnssa"
-    page.route(
-        "**/api/people/history?*", lambda route: route.fulfill(json={"items": rows, "total": 3})
-    )
+
+    def history(route):
+        search = parse_qs(urlsplit(route.request.url).query).get("search", [""])[0]
+        matches = [row for row in rows if search.casefold() in row["name"].casefold()]
+        route.fulfill(json={"items": matches, "total": len(matches)})
+
+    page.route("**/api/people/history?*", history)
     page.get_by_role("button", name="New dig", exact=True).click()
     start = page.get_by_role("button", name="Start dig", exact=True)
     expect(start).to_be_in_viewport()
@@ -256,10 +260,22 @@ def test_compact_recent_rows_align_actions_and_only_show_available_details(brows
     if width > 700:
         assert start.bounding_box()["y"] < 500
     page.get_by_role("tab", name="History", exact=True).click()
-    actions = [
-        page.get_by_role("button", name=f"Add {r['name']} to this dig").bounding_box() for r in rows
-    ]
-    assert max(b["x"] for b in actions) - min(b["x"] for b in actions) <= 1
+    expect(page.get_by_role("combobox", name="Add an artist or DJ")).to_have_count(0)
+    expect(page.locator(".dig-history-person")).to_have_count(3)
+    expect(
+        page.locator(".dig-history").get_by_role("button", name="Add", exact=False)
+    ).to_have_count(0)
+    expect(page.get_by_role("link", name="Open VNSSA profile")).to_have_count(0)
+    expect(page.locator(".dig-history-metadata dt")).to_have_text(
+        ["Last search:", "Next search:"] * 3
+    )
+    for key in page.locator(".dig-history-metadata dt").all():
+        assert key.evaluate(
+            "e => e.getBoundingClientRect().height <= parseFloat(getComputedStyle(e).lineHeight) + 1"
+        )
+    image = page.locator(".dig-history-person .person-card-image").first
+    assert "linear-gradient" in image.evaluate("e => getComputedStyle(e).maskImage")
+    assert image.evaluate("e => getComputedStyle(e).borderRadius") == "0px"
     if width > 700:
         assert (
             max(
@@ -268,12 +284,34 @@ def test_compact_recent_rows_align_actions_and_only_show_available_details(brows
             )
             <= 80
         )
+    summary = page.locator(".dig-history-summary").first
+    trigger = summary.get_by_role("button")
+    summary.hover(position={"x": 12, "y": 12})
+    assert trigger.evaluate("e => getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"
+    summary.click(position={"x": 12, "y": 12})
+    expect(page.get_by_role("link", name="VNSSA @ Warehouse")).to_be_visible()
+    expect(trigger).to_be_focused()
+    trigger.press("Enter")
+    expect(trigger).to_have_attribute("aria-expanded", "false")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Shift+Tab")
+    expect(trigger).to_be_focused()
+    assert trigger.evaluate("e => getComputedStyle(e, '::after').outlineStyle") == "solid"
     page.get_by_role("button", name="A.M.C 1 set checked").click()
     expect(page.get_by_role("link", name="A.M.C @ Let It Roll")).to_be_visible()
     expect(page.get_by_text("Recommended tracks", exact=True)).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     expect(start).to_be_in_viewport()
+    page.locator("main").evaluate("e => e.scrollTop = 0")
     page.screenshot(path=f"/tmp/crate-dig-history-{width}.png", full_page=True)
+    field = page.get_by_role("searchbox", name="Search history")
+    field.fill("anti")
+    expect(page.locator(".dig-history-person")).to_have_count(1)
+    expect(page.locator(".dig-history-person strong")).to_have_text("Anti Up")
+    field.fill("missing")
+    expect(page.get_by_text("No recent searches found.")).to_be_visible()
+    field.clear()
+    expect(page.locator(".dig-history-person")).to_have_count(3)
 
 
 def test_empty_automatic_results_are_hidden_and_manual_errors_remain_actionable(browser_page):
@@ -304,7 +342,64 @@ def test_empty_automatic_results_are_hidden_and_manual_errors_remain_actionable(
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_disabled()
     remove.click()
     expect(page.locator(".dig-selector-heading strong")).to_have_text(["Manual failed"])
-    assert draft.rows[1]["verdict"] == "down"
+    assert draft.rows[1]["removed"]
+    assert draft.rows[1]["verdict"] is None
+    page.get_by_role("button", name="Undo", exact=True).click()
+    expect(page.locator(".dig-selector-heading strong")).to_have_text(
+        ["Manual empty", "Manual failed"]
+    )
+    assert not draft.rows[1]["removed"]
+    assert draft.rows[1]["verdict"] is None
+
+
+@pytest.mark.parametrize("preference", [None, "favourite"])
+def test_real_api_empty_removal_preserves_preference_and_undo_after_lost_response(
+    browser_page, prepared, preference
+):
+    services, source = prepared
+    source.results["Manual empty"] = []
+    services.digs_add("Manual empty")
+    services.digs_prepare(queued_only=True)
+    if preference:
+        services.prefs_set("Manual empty", "dj", preference)
+    before = services.prefs_list("dj")
+    page = browser_page
+    with TestClient(create_app(services, token="fixture"), base_url="http://crate.test") as client:
+
+        def route(route):
+            url = urlsplit(route.request.url)
+            response = client.request(
+                route.request.method,
+                url.path + (f"?{url.query}" if url.query else ""),
+                content=route.request.post_data,
+                headers=route.request.headers,
+            )
+            route.fulfill(
+                status=500 if route.request.method == "DELETE" else response.status_code,
+                body=response.content,
+                content_type=response.headers.get("content-type", "text/plain"),
+            )
+
+        page.route("**/*", route)
+        page.goto("http://crate.test/?view=dig")
+        expect(page.get_by_text("No new sets", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Remove Manual empty", exact=True).click()
+        expect(page.locator(".dig-selector")).to_have_count(0)
+        expect(page.get_by_text("Selector removed", exact=True)).to_be_visible()
+        assert services.prefs_list("dj") == before
+        state = services.digs_show()["selectors"][0]
+        assert state["removed"] and not state["included"] and state["verdict"] is None
+        with services.db.read() as conn:
+            assert not conn.execute("SELECT 1 FROM selector_cooldowns").fetchone()
+        page.get_by_role("button", name="Undo", exact=True).click()
+        expect(page.get_by_text("No new sets", exact=True)).to_be_visible()
+        assert services.prefs_list("dj") == before
+        assert source.calls == ["Manual empty"]
+        page.get_by_role("button", name="Remove Manual empty", exact=True).click()
+        expect(page.locator(".dig-selector")).to_have_count(0)
+        page.reload()
+        expect(page.locator(".dig-selector")).to_have_count(0)
+        assert services.prefs_list("dj") == before
 
 
 def test_blocked_search_can_retry_without_a_timed_pause(browser_page):
@@ -664,8 +759,8 @@ def test_partial_dig_moves_artists_to_history_without_assessment_nag_after_reloa
         expect(retry).to_have_count(0)
         page.get_by_role("button", name="New dig", exact=True).click()
         expect(retry).to_have_count(0)
-        assert len(online_calls) == 1
-        assert len(model_calls) == 1
+        assert len(online_calls) == 0  # The final queue read is cache-only.
+        assert len(model_calls) == 0  # Ordinary digs reuse fitted coefficients.
         assert source.calls == ["Manual"]
         page.context.close()
 

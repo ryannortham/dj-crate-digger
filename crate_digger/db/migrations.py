@@ -652,4 +652,21 @@ MIGRATIONS: list[str] = [
         snapshot TEXT NOT NULL
     );
     """,
+    # 32: usable assessments retain their exact source and per-context feedback baseline.
+    """
+    CREATE TABLE assessment_contexts (
+        id TEXT PRIMARY KEY,
+        taste_model TEXT NOT NULL,
+        baseline TEXT NOT NULL
+    );
+    CREATE TABLE track_assessments (
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        taste_model TEXT NOT NULL,
+        model TEXT NOT NULL,
+        input_hash TEXT NOT NULL REFERENCES judgements(input_hash),
+        context_id TEXT NOT NULL REFERENCES assessment_contexts(id),
+        assessed_at TEXT NOT NULL,
+        PRIMARY KEY(track_id, taste_model, model)
+    );
+    """,
 ]

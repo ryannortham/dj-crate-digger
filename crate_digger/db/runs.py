@@ -45,8 +45,23 @@ class RunRepository:
         timestamp = now()
         clean = {}
         for key, value in list(self.redactor.clean(payload).items())[:16]:
-            if key in {"sequence", "recorded_at", "elapsed", "event", "line"} or not isinstance(
-                value, str | int | float | bool
+            refresh_counts = (
+                key == "refresh"
+                and event in {"stage_progress", "stage_finished"}
+                and isinstance(value, dict)
+            )
+            if refresh_counts:
+                value = {
+                    k: v
+                    for k, v in value.items()
+                    if k in {"new", "existing", "limit", "requested", "refreshed", "failed"}
+                    and type(v) is int
+                    and v >= 0
+                }
+            if (
+                key in {"sequence", "recorded_at", "elapsed", "event", "line"}
+                or not isinstance(value, str | int | float | bool)
+                and not refresh_counts
             ):
                 continue
             candidate = clean | {key[:64]: value[:512] if isinstance(value, str) else value}
@@ -162,6 +177,7 @@ class RunRepository:
             )
         ]
         result["events_truncated"] = bool(result["events"] and result["events"][0]["sequence"] > 1)
+        run_progress.restore_activity(result["progress"], result["events"])
         return self.redactor.clean(result)
 
     def recent(self, conn: sqlite3.Connection, limit: int = 20) -> list[dict]:

@@ -101,11 +101,19 @@ def sync(data: dict) -> str:
     text = collection_sync(data["collection"]) + "\n\n" + tracklists_fetch(data["tracklists"])
     if queue := data.get("queue"):
         text += f"\n\n{queue['total']} current recommendations updated."
-        if withheld := queue.get("assessment", {}).get("withheld", 0):
-            text += f" {withheld} awaiting assessment; retry with assessments retry."
+        if queue.get("assessment", {}).get("withheld", 0):
+            text += assessment_notice(queue["assessment"])
     if skipped := data.get("ranking_skipped") or data.get("crate_skipped"):
         text += f"\n\n{skipped}"
     return text + enrichment_summary(data)
+
+
+def assessment_notice(assessment: dict) -> str:
+    withheld = assessment["withheld"]
+    deferred = assessment.get("deferred", 0)
+    if deferred:
+        return f" {withheld} awaiting assessment; {deferred} outside this dig's refresh budget. Retry failed targets with assessments retry."
+    return f" {withheld} awaiting assessment; retry with assessments retry."
 
 
 def collection_sync(data: dict) -> str:
@@ -239,8 +247,8 @@ def queue_list(data: dict) -> str:
         f"model v{data['model_version']}, judge {'on' if data['judge'] else 'off'}.",
         *data["notes"],
     ]
-    if withheld := data.get("assessment", {}).get("withheld", 0):
-        lines.append(f"{withheld} awaiting assessment; retry with assessments retry.")
+    if data.get("assessment", {}).get("withheld", 0):
+        lines.append(assessment_notice(data["assessment"]).strip())
     if data.get("spend") and (data["spend"]["requests"] or data["spend"]["errors"]):
         lines.append(_spend(data["spend"]))
     return "\n".join(lines)

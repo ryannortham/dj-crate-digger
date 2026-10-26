@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   ExternalLink as ExternalLinkIcon,
   ThumbsUp,
-  Plus,
+  Search,
   SkipForward,
   ThumbsDown,
   X,
@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError, json, queryClient } from "@/lib/api";
-import { saveSelectorReview } from "@/lib/digs";
+import { removeSelector, saveSelectorReview } from "@/lib/digs";
 import { dateLabel, labels } from "@/lib/format";
 import type {
   HistoryPerson,
@@ -27,6 +27,7 @@ import { Cover, Portrait } from "@/components/artwork";
 import { Choice, ExternalLink, Failure, Loading } from "@/components/shared";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -68,30 +69,71 @@ function SearchPeople({
   add,
   selected,
   disabled,
-  onSearch,
 }: {
-  add: (person: Person) => void;
+  add: (person: Person, refresh?: boolean) => Promise<boolean>;
   selected: Person[];
   disabled: boolean;
-  onSearch: (text: string) => void;
 }) {
   const [text, setText] = useState(""),
     [open, setOpen] = useState(false);
-  const query = useDebounced(text.trim());
+  const [active, setActive] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const search = text.trim();
+  const query = useDebounced(search);
+  const stored = useQuery({
+    queryKey: ["search-people", search, "stored"],
+    queryFn: () =>
+      api<Page<Person>>(
+        `/api/people/search?${new URLSearchParams({ query: search, limit: "10", catalogue: "false" })}`,
+      ),
+    enabled: !!search && open,
+  });
   const found = useQuery({
     queryKey: ["search-people", query],
     queryFn: () =>
       api<Page<Person> & { errors?: { message: string }[] }>(
         `/api/people/search?${new URLSearchParams({ query, limit: "10" })}`,
       ),
-    enabled: !!query && open,
+    enabled: !!query && query === search && open,
   });
-  const matches = query === text.trim() ? found.data?.items || [] : [];
-  const choose = (person: Person) => {
-    add(person);
-    setText("");
-    onSearch("");
-    setOpen(false);
+  const catalogue = query === search ? found.data?.items || [] : [];
+  const local = (stored.data?.items || []).filter(
+    (person) => person.person_id != null,
+  );
+  const database = local.length
+    ? local
+    : catalogue.filter((person) => person.person_id != null);
+  const names = new Set(database.map(personKey));
+  const matches = [
+    ...database,
+    ...catalogue
+      .filter(
+        (person) => person.person_id == null && !names.has(personKey(person)),
+      )
+      .slice(0, 3),
+  ];
+  const firstMatch = matches.length ? `0:${matches[0].name}` : "";
+  useEffect(() => {
+    setActive(firstMatch || `manual:${search}`);
+  }, [search, firstMatch]);
+  const fetching =
+    submitting || stored.isFetching || query !== search || found.isFetching;
+  const error = stored.error || (query === search ? found.error : null);
+  const choose = async (person: Person) => {
+    if (submitting || disabled) return;
+    setSubmitting(true);
+    try {
+      const saved = await add(
+        person,
+        selected.some((item) => personKey(item) === personKey(person)),
+      );
+      if (saved) {
+        setText("");
+        setOpen(false);
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
   const manual = !matches.some(
     (person) =>
@@ -102,6 +144,8 @@ function SearchPeople({
     <Command
       label="Add an artist or DJ"
       shouldFilter={false}
+      value={active}
+      onValueChange={setActive}
       className="dig-add h-auto overflow-visible bg-transparent"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
@@ -120,9 +164,9 @@ function SearchPeople({
         aria-expanded={open}
         value={text}
         disabled={disabled}
+        readOnly={submitting}
         onValueChange={(value) => {
           setText(value);
-          onSearch(value);
           setOpen(!!value.trim());
         }}
         onFocus={() => setOpen(!!text.trim())}
@@ -130,95 +174,52 @@ function SearchPeople({
       <CommandList
         hidden={!open}
         className="dig-matches mt-2 rounded-xl bg-popover shadow-md"
-        aria-busy={found.isFetching}
+        aria-busy={fetching}
         aria-label="Matching artists"
       >
         <CommandGroup>
-          {found.isFetching && (
+          {matches.map((person, index) => (
+            <CommandItem
+              key={`${person.name}:${profileUrl(person)}:${index}`}
+              disabled={disabled || submitting}
+              value={`${index}:${person.name}`}
+              onSelect={() => void choose(person)}
+              aria-label={`Add ${person.name} to this dig`}
+            >
+              <Portrait person={person} />
+              <span className="min-w-0">
+                <span className="block truncate">{person.name}</span>
+                {person.provider_label && (
+                  <small className="block text-muted-foreground">
+                    {person.provider_label}
+                  </small>
+                )}
+              </span>
+            </CommandItem>
+          ))}
+          {manual && (
+            <CommandItem
+              value={`manual:${text}`}
+              onSelect={() => void choose({ name: text.trim() })}
+              disabled={disabled || submitting}
+              aria-label={`Add “${text.trim()}” anyway`}
+            >
+              Add “{text.trim()}” anyway
+            </CommandItem>
+          )}
+          {fetching && (
             <p
               className="dig-search-status px-3 py-2 text-sm text-muted-foreground"
               role="status"
             >
-              Searching…
+              {submitting ? "Adding artist…" : "Searching…"}
             </p>
           )}
-          {matches.map((person, index) => {
-            const existing = selected.find(
-              (item) => personKey(item) === personKey(person),
-            );
-            const replacing =
-              existing &&
-              profileUrl(person) &&
-              profileUrl(person) !== profileUrl(existing);
-            return (
-              <div
-                className="flex items-center"
-                key={`${person.name}:${profileUrl(person)}:${index}`}
-              >
-                <CommandItem
-                  className="flex-1"
-                  disabled={!!existing && !replacing}
-                  value={`${index}:${person.name}`}
-                  onSelect={() => choose(person)}
-                  aria-label={
-                    replacing
-                      ? `Use this profile for ${person.name}`
-                      : `Add ${person.name} to this dig`
-                  }
-                >
-                  <Portrait person={person} />
-                  <span>
-                    {person.name}
-                    {person.provider_label && (
-                      <small className="block text-muted-foreground">
-                        {person.provider_label}
-                      </small>
-                    )}
-                  </span>
-                  {replacing ? (
-                    <span className="ml-auto text-xs">Use profile</span>
-                  ) : (
-                    <Plus className="ml-auto" />
-                  )}
-                </CommandItem>
-                {profileUrl(person) && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Open ${person.name} profile`}
-                    asChild
-                  >
-                    <ExternalLink href={profileUrl(person)}>
-                      <ExternalLinkIcon className="size-4" />
-                    </ExternalLink>
-                  </Button>
-                )}
-              </div>
-            );
-          })}
-          {manual && (
-            <CommandItem
-              value={`manual:${text}`}
-              onSelect={() => choose({ name: text.trim() })}
-              disabled={selected.some(
-                (person) => personKey(person) === personKey({ name: text }),
-              )}
-              aria-label={`Add “${text.trim()}” anyway`}
-            >
-              <Plus />
-              Add “{text.trim()}” anyway
-            </CommandItem>
-          )}
-          {found.error && (
+          {error && (
             <p className="dig-search-error px-3 py-2 text-sm text-destructive">
-              {found.error.message}
-            </p>
-          )}
-          {found.data?.errors?.map((error, i) => (
-            <p key={i} className="px-3 py-2 text-sm text-muted-foreground">
               {error.message}
             </p>
-          ))}
+          )}
         </CommandGroup>
       </CommandList>
     </Command>
@@ -226,20 +227,15 @@ function SearchPeople({
 }
 function HistoryEntry({
   person,
-  selected,
-  add,
   play,
 }: {
   person: HistoryPerson;
-  selected: boolean;
-  add: (person: Person) => void;
   play: (track: Track, tracks: Track[]) => void;
 }) {
   const expandable = !!(person.sets?.length || person.recommendations?.length),
     count = person.set_count ?? person.sets?.length;
   const identity = (
     <>
-      <Portrait person={person} />
       <span className="dig-history-identity flex-1 text-left">
         <strong className="block">{person.name}</strong>
         <span className="dig-history-facts mt-1 flex flex-wrap gap-x-3 text-sm text-muted-foreground">
@@ -260,58 +256,53 @@ function HistoryEntry({
           )}
           {person.sets == null && <span>Older search details unavailable</span>}
         </span>
-        <span className="mt-1 block text-xs text-muted-foreground">
-          Searched{" "}
-          <time title={dateLabel(person.checked_at)}>
-            {historyDate(person.checked_at)}
-          </time>{" "}
-          ·{" "}
-          {new Date(person.waiting_until || "") > new Date()
-            ? `Back on deck ${historyDate(person.waiting_until)}`
-            : "Ready for another search"}
-        </span>
       </span>
     </>
   );
   return (
     <AccordionItem value={person.name} asChild>
       <Card className="dig-history-person dig-person-card">
-        <div className="dig-history-heading">
-          {expandable ? (
-            <AccordionTrigger className="min-w-0 flex-1 justify-start gap-3 hover:no-underline">
-              {identity}
-            </AccordionTrigger>
-          ) : (
-            <div className="dig-history-static flex min-w-0 items-center gap-3">
-              {identity}
-            </div>
-          )}
-          <div className="dig-history-actions">
-            {profileUrl(person) && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`Open ${person.name} profile`}
-                asChild
-              >
-                <ExternalLink href={profileUrl(person)}>
-                  <ExternalLinkIcon className="size-4" />
-                </ExternalLink>
-              </Button>
+        <Portrait person={person} className="person-card-image" />
+        <div className="dig-history-summary">
+          <div className="dig-history-heading">
+            {expandable ? (
+              <AccordionTrigger className="min-w-0 flex-1 justify-start gap-3 hover:no-underline">
+                {identity}
+              </AccordionTrigger>
+            ) : (
+              <div className="dig-history-static flex min-w-0 items-center gap-3">
+                {identity}
+              </div>
             )}
-            {
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={`Add ${person.name} to this dig`}
-                disabled={selected}
-                onClick={() => add(person)}
-              >
-                {!selected && <Plus className="size-4" />}
-                {selected ? "Added" : "Add"}
-              </Button>
-            }
           </div>
+          <dl className="profile-metadata dig-history-metadata">
+            <div>
+              <dt>Last search:</dt>
+              <dd>
+                <time
+                  dateTime={person.checked_at}
+                  title={dateLabel(person.checked_at)}
+                >
+                  {historyDate(person.checked_at)}
+                </time>
+              </dd>
+            </div>
+            <div>
+              <dt>Next search:</dt>
+              <dd>
+                {new Date(person.waiting_until || "") > new Date() ? (
+                  <time
+                    dateTime={person.waiting_until!}
+                    title={dateLabel(person.waiting_until)}
+                  >
+                    {historyDate(person.waiting_until)}
+                  </time>
+                ) : (
+                  "Ready now"
+                )}
+              </dd>
+            </div>
+          </dl>
         </div>
         {expandable && (
           <AccordionContent>
@@ -399,14 +390,10 @@ function HistoryEntry({
 }
 function RecentSearches({
   source,
-  selected,
-  add,
   play,
   search,
 }: {
   source: string;
-  selected: Person[];
-  add: (person: Person) => void;
   play: (track: Track, tracks: Track[]) => void;
   search: string;
 }) {
@@ -446,15 +433,7 @@ function RecentSearches({
         {query.data.pages
           .flatMap((page) => page.items)
           .map((person) => (
-            <HistoryEntry
-              key={person.name}
-              person={person}
-              selected={selected.some(
-                (item) => personKey(item) === personKey(person),
-              )}
-              add={add}
-              play={play}
-            />
+            <HistoryEntry key={person.name} person={person} play={play} />
           ))}
       </Accordion>
       {!query.data.pages[0].items.length && (
@@ -497,6 +476,7 @@ export function Dig({
   const [adding, setAdding] = useState(0);
   const initialised = useRef(new Set<string>());
   const selectorList = useRef<HTMLDivElement>(null);
+  const addedPerson = useRef<number | null>(null);
   const departures = useRef(new Map<number, Animation>());
   const movements = useRef(new Set<Animation>());
   useEffect(() => {
@@ -528,7 +508,7 @@ export function Dig({
   const data = query.data;
   const selected =
     data?.selectors.filter(
-      (p) => p.included && !p.removed && p.in_batch !== false,
+      (p) => p.included && !p.removed && (p.manual || p.in_batch !== false),
     ) || [];
   const portraits = useQuery<Record<number, Person>>({
     queryKey: ["artwork-people"],
@@ -547,6 +527,19 @@ export function Dig({
       : p,
   );
   const frozen = foregroundBusy || !!data?.imported || !!data?.locked;
+  useEffect(() => {
+    if (tab !== "next" || addedPerson.current == null) return;
+    const frame = requestAnimationFrame(() => {
+      const card = selectorList.current?.querySelector<HTMLElement>(
+        `[data-person-id="${addedPerson.current}"]`,
+      );
+      if (card) {
+        card.scrollIntoView({ block: "nearest", behavior: "instant" });
+        addedPerson.current = null;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tab, people]);
 
   async function prepare(refresh = false) {
     setPreparing(true);
@@ -595,7 +588,12 @@ export function Dig({
   }, [people.map((p) => p.person_id).join(",")]);
 
   async function add(person: Person, refresh = false) {
-    if (frozen) return;
+    if (frozen) {
+      toast.error(
+        "Wait for the current dig to finish before adding an artist.",
+      );
+      return false;
+    }
     setAdding((count) => count + 1);
     try {
       await queryClient.cancelQueries({ queryKey: key });
@@ -609,9 +607,22 @@ export function Dig({
           artwork: person.artwork,
         }),
       );
+      const saved = next.selectors.find(
+        (item) =>
+          personKey(item) === personKey(person) &&
+          item.manual &&
+          item.included &&
+          !item.removed,
+      );
+      if (!saved)
+        throw new Error("The artist was not added to New dig. Try again.");
+      addedPerson.current = saved.person_id;
       queryClient.setQueryData(key, next);
+      setTab("next");
+      return true;
     } catch (error) {
       toast.error((error as Error).message);
+      return false;
     } finally {
       setAdding((count) => count - 1);
       void queryClient.invalidateQueries({ queryKey: key });
@@ -630,7 +641,10 @@ export function Dig({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.source, preset]);
 
-  async function review(personId: number, verdict: "down" | "clear") {
+  async function updateSelector(
+    personId: number,
+    action: "down" | "clear" | "remove",
+  ) {
     if (!data?.source || pending.has(personId)) return;
     setPending((rows) => new Set(rows).add(personId));
     await queryClient.cancelQueries({ queryKey: key });
@@ -644,24 +658,39 @@ export function Dig({
             p.person_id === personId
               ? {
                   ...p,
-                  verdict: verdict === "clear" ? null : verdict,
-                  included: verdict === "clear",
+                  verdict:
+                    action === "remove"
+                      ? p.verdict
+                      : action === "clear"
+                        ? null
+                        : action,
+                  included: action === "clear",
+                  removed: action === "remove" || p.removed,
                 }
               : p,
           ),
         },
     );
     try {
-      const next = await saveSelectorReview(data.source, personId, verdict);
+      const next =
+        action === "remove"
+          ? await removeSelector(data.source, personId)
+          : await saveSelectorReview(data.source, personId, action);
       queryClient.setQueryData(key, next);
       void queryClient.invalidateQueries({ queryKey: ["people"] });
       void queryClient.invalidateQueries({ queryKey: ["plan"] });
       void queryClient.invalidateQueries({ queryKey: ["library"] });
-      if (verdict === "down") {
+      if (action !== "clear") {
+        const person = previous?.selectors.find(
+          (p) => p.person_id === personId,
+        );
         toast.success("Selector removed", {
           action: {
             label: "Undo",
-            onClick: () => void review(personId, "clear"),
+            onClick: () => {
+              if (action === "remove" && person) void add(person);
+              else void updateSelector(personId, "clear");
+            },
           },
         });
       }
@@ -833,12 +862,20 @@ export function Dig({
           onChange={setSource}
         />
       )}
-      <SearchPeople
-        selected={selected}
-        add={(person) => void add(person)}
-        disabled={frozen}
-        onSearch={setText}
-      />
+      {tab === "history" ? (
+        <div className="dig-history-search">
+          <Search className="size-4 text-muted-foreground" aria-hidden="true" />
+          <Input
+            type="search"
+            aria-label="Search history"
+            placeholder="Search history…"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+        </div>
+      ) : (
+        <SearchPeople selected={selected} add={add} disabled={frozen} />
+      )}
       <Tabs value={tab} onValueChange={setTab} className="dig-tabs">
         <div className="dig-tab-heading">
           <TabsList variant="line" aria-label="Dig views">
@@ -894,7 +931,12 @@ export function Dig({
                       aria-disabled={pending.has(person.person_id)}
                       onClick={() =>
                         void leave(person.person_id, () =>
-                          review(person.person_id, "down"),
+                          updateSelector(
+                            person.person_id,
+                            !person.sets.length && person.status === "empty"
+                              ? "remove"
+                              : "down",
+                          ),
                         )
                       }
                     >
@@ -944,18 +986,12 @@ export function Dig({
           </div>
           {!people.length && !data.pending && !preparing && !prepareError && (
             <p className="dig-empty">
-              No new sets ready. Add a selector or choose someone from History.
+              No new sets ready. Add an artist or DJ to search for sets.
             </p>
           )}
         </TabsContent>
         <TabsContent value="history">
-          <RecentSearches
-            source={data.source}
-            search={search}
-            selected={selected}
-            add={(person) => void add(person)}
-            play={play}
-          />
+          <RecentSearches source={data.source} search={search} play={play} />
         </TabsContent>
       </Tabs>
       {inlineControls ? (

@@ -404,9 +404,10 @@ def test_recommendation_predicate_keeps_full_evidence_without_adequacy_gate(db):
     targets, text, questions = next(iter(fit_requests(ranker, ids)))
     assert len(questions) == len(targets) == 1
     assert text.startswith(ranker.taste(None))
-    assert questions[0].instructions.split("\n", 1)[1] == assessment_card(
+    assert text.split("\n\nCandidate evidence:\n", 1)[1] == assessment_card(
         ranker.corpus, targets[0], complete=True
     )
+    assert "recording " + str(targets[0]) in questions[0].instructions
     answers = ranker.judgements(ids)
     assert answers[ids[0]] == {"fit": 0.9}
     assert all(

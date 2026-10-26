@@ -74,9 +74,14 @@ function preloadView(view: View) {
   if (load) void load().catch(() => {});
 }
 import { People } from "@/features/people";
-import { Activity, RunBanner, RunsProvider, useRuns } from "@/features/runs";
+import { RunBanner, RunsProvider, useRuns } from "@/features/runs";
+import { Activity } from "@/features/activity";
 import { Inspector, TrackList, useLibrary } from "@/features/library";
-import { Player, PlaybackProvider, isPlayable } from "@/features/playback";
+import {
+  Player,
+  PlaybackProvider,
+  adjacentPlayableTrack,
+} from "@/features/playback";
 import { Loading } from "@/components/shared";
 
 const settingsViews: View[] = [
@@ -366,11 +371,12 @@ function Workspace({
       (100 * legacyLayout["inspector-panel"]) / (100 - legacyLayout.nav),
   };
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
-  const navigatePlayback = (offset: number) => {
-    const index = library.tracks.findIndex(
-      (track) => track.track_id === library.selected?.track_id,
+  const navigatePlayback = (direction: -1 | 1) => {
+    const track = adjacentPlayableTrack(
+      library.tracks,
+      library.selected?.track_id,
+      direction,
     );
-    const track = library.tracks[index + offset];
     if (track) {
       library.select(track.track_id);
       setAutoplay((value) => value + 1);
@@ -379,17 +385,6 @@ function Workspace({
   const playHistory = (track: Track, items: Track[]) => {
     library.playHistory(track, items);
     setAutoplay((value) => value + 1);
-  };
-  const advancePlayback = () => {
-    const index = library.tracks.findIndex(
-      (track) => track.track_id === library.selected?.track_id,
-    );
-    if (index < 0) return;
-    const next = library.tracks.slice(index + 1).find(isPlayable);
-    if (next) {
-      library.select(next.track_id);
-      setAutoplay((value) => value + 1);
-    }
   };
   const openDig = (names?: string[]) => {
     setPreset(names);
@@ -729,7 +724,7 @@ function Workspace({
     <PlaybackProvider
       track={library.selected}
       autoplay={autoplay}
-      onEnded={advancePlayback}
+      onEnded={() => navigatePlayback(1)}
     >
       <div className="app-shell">
         {mobile && (

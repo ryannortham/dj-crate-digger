@@ -7,6 +7,7 @@ import sqlite3
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
+from crate_digger.app import affinities
 from crate_digger.app.reads import page
 from crate_digger.db.searches import legacy_details
 from crate_digger.discovery.search_plan import cooldown_hours
@@ -49,7 +50,8 @@ def decorate_plan(services: Services, result: dict) -> dict:
     return result
 
 
-def search(services: Services, query: str, limit: int) -> dict:
+def search(services: Services, query: str, limit: int, catalogue: bool = True) -> dict:
+    """Return stored matches by selector trust, followed by distinct catalogue suggestions."""
     query = query.strip()
     query_key = clean_token(query)
     if not query_key or len(query) > 200:
@@ -63,13 +65,31 @@ def search(services: Services, query: str, limit: int) -> dict:
             for pid, name in corpus.people.items()
             if query_key in clean_token(name)
         ]
-    rows.sort(key=lambda p: (clean_token(p["name"]) != query_key, p["name"].casefold()))
+        if rows:
+            values = affinities.evidence(conn, corpus, display=True)
+            for row in rows:
+                detail = affinities.detail(values, row["person_id"], row["name"])
+                row["selector_trust"] = detail.get("display_roles", detail["roles"])["selector"][
+                    "value"
+                ]
+    rows.sort(
+        key=lambda p: (
+            -p["selector_trust"],
+            clean_token(p["name"]) != query_key,
+            p["name"].casefold(),
+        )
+    )
+    stored_names = {clean_token(row["name"]) for row in rows}
     rows = rows[:limit]
-    identities = {}
-    for row in rows:
-        for image in row.get("artwork", []):
-            identities.setdefault((image["provider"], image["external_id"]), row)
+    if not catalogue:
+        return {"items": rows, "errors": []}
+    identities = {
+        (image["provider"], image["external_id"])
+        for row in rows
+        for image in row.get("artwork", [])
+    }
     errors = []
+    suggestions = []
     for provider in providers.values():
         if not isinstance(provider, PersonSearch):
             continue
@@ -86,13 +106,11 @@ def search(services: Services, query: str, limit: int) -> dict:
             candidate_key = clean_token(candidate.name)
             if query_key not in candidate_key:
                 continue
-            # Only merge a verified identity, never an arbitrary same-name artist.
             identity = (provider.name, candidate.external_id)
-            existing = identities.get(identity)
-            if existing:
-                existing["profile_url"] = candidate.profile_url
+            # Suggestions never replace a stored person's profile metadata.
+            if identity in identities or candidate_key in stored_names:
                 continue
-            rows.append(
+            suggestions.append(
                 {
                     "name": candidate.name,
                     "provider": provider.name,
@@ -109,9 +127,15 @@ def search(services: Services, query: str, limit: int) -> dict:
                     ],
                 }
             )
-            identities[identity] = rows[-1]
-    rows.sort(key=lambda p: (clean_token(p["name"]) != query_key, p.get("person_id") is None))
-    return {"items": rows[:limit], "errors": errors}
+            identities.add(identity)
+
+    def match_order(candidate: dict) -> tuple[bool, bool, int]:
+        name = clean_token(candidate["name"])
+        # Provider result order breaks ties between equally close names.
+        return name != query_key, not name.startswith(query_key), len(name)
+
+    suggestions.sort(key=match_order)
+    return {"items": (rows + suggestions[:3])[:limit], "errors": errors}
 
 
 def history(services: Services, source: str | None, search: str, limit: int, offset: int) -> dict:

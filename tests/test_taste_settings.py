@@ -67,7 +67,7 @@ def test_track_age_migration_preserves_selected_preset_or_custom_values(
 
 
 @pytest.mark.parametrize("taste_model", ["legacy", "activity"])
-def test_music_preferences_preserve_notes_and_require_exact_input_assessments(db, taste_model):
+def test_music_preferences_preserve_notes_and_retain_older_activity_assessments(db, taste_model):
     with db.connect() as conn:
         db.settings.set_taste(conn, "taste_model", taste_model)
     add_set(db, "https://fixture.test/preferences", ["Selector"], ["Maker - Discovery"])
@@ -84,7 +84,13 @@ def test_music_preferences_preserve_notes_and_require_exact_input_assessments(db
     assert "Popular singalong tracks" in changed.taste(tid)
     assert "Long minimal arrangements" in changed.taste(tid)
     assert DEFAULT_NOTES in changed.taste(tid)
-    assert changed.judgements([tid])[tid].get("fit") is None
+    value = changed.judgements([tid])[tid].get("fit")
+    if taste_model == "activity":
+        assert value is not None
+        assert tid in changed._using_retained
+        assert tid not in changed.current_fit_ids
+    else:
+        assert value is None
     assert len(api.requests) == 1
     with db.connect() as conn:
         db.settings.set_taste(conn, "more_of", "")

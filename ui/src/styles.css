@@ -460,13 +460,60 @@ main {
   overflow-wrap: anywhere;
 }
 .activity-row {
-  display: grid;
-  gap: 10px;
-  padding: 20px 0;
-  border-bottom: 1px solid var(--border);
+  min-width: 0;
 }
-.activity-row > button {
-  justify-self: start;
+.activity-history {
+  max-width: 800px;
+}
+.activity-day > h3 {
+  margin-bottom: --spacing(2);
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+.activity-day + .activity-day {
+  padding-top: --spacing(4);
+  border-top: 1px solid var(--border);
+}
+.activity-day [data-slot="trace-collapsible-trigger"],
+.activity-day [data-slot="trace-line"] {
+  width: 100%;
+}
+.activity-row
+  > [data-slot="trace-collapsible"]
+  > [data-slot="trace-collapsible-trigger"],
+.activity-artwork > [data-slot="trace-collapsible-trigger"] {
+  min-height: 44px;
+}
+.activity-day [data-slot="trace-title"] {
+  flex: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.activity-day [data-slot="trace-description"],
+.activity-day time {
+  font-size: var(--text-xs);
+}
+.activity-day time {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.activity-summary {
+  margin: 0 0 --spacing(2) --spacing(6);
+  max-width: 72ch;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.activity-day .saved-progress {
+  font-size: var(--text-sm);
+}
+.activity-background-note {
+  margin-bottom: --spacing(2);
+  font-size: var(--text-xs);
+}
+.activity-event-log {
+  margin-top: --spacing(4);
 }
 .run-banner {
   margin: 16px 0;
@@ -975,6 +1022,37 @@ main:has(#workspace[data-view="dig"]) {
   flex-direction: column;
   gap: 12px;
 }
+.dig-add {
+  position: relative;
+  z-index: 20;
+  width: 100%;
+  max-width: 32rem;
+}
+.dig-history-search {
+  position: relative;
+  width: 100%;
+  max-width: 32rem;
+}
+.dig-history-search > svg {
+  position: absolute;
+  top: 50%;
+  left: --spacing(3);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.dig-history-search input {
+  padding-left: --spacing(9);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  box-shadow: none;
+}
+.dig-matches {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+}
 .dig-tab-heading {
   display: flex;
   align-items: center;
@@ -1226,13 +1304,55 @@ main:has(#workspace[data-view="dig"]) {
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
+.run-stage-activity {
+  display: grid;
+  gap: --spacing(2);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.run-stage-activity li {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+  gap: --spacing(2);
+  overflow-wrap: anywhere;
+}
+.run-activity-time {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
 .run-stage-note {
   margin-top: --spacing(2);
   color: var(--foreground);
 }
+.dig-history-person {
+  --hero-fade-start: 0px;
+  --hero-fade-end: 128px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: --spacing(28);
+}
+.dig-history-person.dig-person-card {
+  padding: 0;
+  gap: 0;
+}
+.dig-history-summary {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: --spacing(3);
+  min-height: --spacing(28);
+  padding: --spacing(4);
+}
+.dig-history-heading,
+.dig-history-person .dig-history-metadata {
+  margin-left: --spacing(20);
+}
 .dig-history-heading {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 12px;
 }
@@ -1242,23 +1362,26 @@ main:has(#workspace[data-view="dig"]) {
 .dig-history-heading [data-slot="accordion-trigger"] {
   align-items: center;
   padding-block: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.dig-history-heading [data-slot="accordion-trigger"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-xl);
+  cursor: pointer;
+  transition: background-color var(--motion-content) var(--ease-standard);
+}
+.dig-history-heading [data-slot="accordion-trigger"]:hover::after {
+  background-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.dig-history-heading [data-slot="accordion-trigger"]:focus-visible::after {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 .dig-history-static {
   padding-block: 0;
-}
-.dig-history-actions {
-  display: flex;
-  align-items: center;
-  justify-content: end;
-  gap: 4px;
-  min-width: 116px;
-}
-.dig-history-actions > button:last-child {
-  width: 76px;
-}
-.dig-history-person .portrait {
-  width: 40px;
-  height: 40px;
 }
 .dig-history-identity strong {
   display: inline;
@@ -1267,10 +1390,19 @@ main:has(#workspace[data-view="dig"]) {
   display: inline-flex;
   margin: 0 0 0 12px;
 }
+.dig-history-person .dig-history-metadata {
+  margin-top: 0;
+  text-align: left;
+}
+.dig-history-metadata dt {
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
 .dig-history-content {
   display: grid;
   gap: 16px;
-  margin-left: 52px;
+  margin-left: --spacing(20);
+  padding-inline: --spacing(4);
 }
 .dig-history-content h3 {
   color: var(--muted-foreground);
@@ -1682,20 +1814,17 @@ main:has(#workspace[data-view="dig"]) {
   .dig-history-heading {
     gap: 4px;
   }
-  .dig-history-actions {
-    gap: 0;
-    min-width: 96px;
-  }
-  .dig-history-actions > button:last-child {
-    width: 60px;
-  }
   .dig-history-facts {
     display: flex;
     margin: 2px 0 0;
   }
-  .dig-history-person .portrait {
-    width: 32px;
-    height: 32px;
+  .dig-history-person .dig-history-metadata {
+    flex-direction: column;
+    gap: --spacing(1);
+  }
+  .dig-history-person .dig-history-metadata > div {
+    display: grid;
+    grid-template-columns: --spacing(22) minmax(0, 1fr);
   }
   .dig-history-content {
     margin-left: 0;

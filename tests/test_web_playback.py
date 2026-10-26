@@ -3,6 +3,7 @@
 import io
 import wave
 
+import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
 
@@ -183,6 +184,55 @@ def test_space_toggles_playback_without_stealing_control_keys(browser_page):
     page.keyboard.press("Space")
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     assert calls.count("POST") == 1
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_transport_skips_unplayable_tracks_and_disables_at_playable_ends(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    preview = {
+        **item(5),
+        "links": [{"provider": "beatport", "label": "Beatport", "playback_mode": "preview"}],
+    }
+    open_app(
+        page,
+        queue={
+            "items": [
+                {**item(), "links": []},
+                item(2),
+                {**item(3), "links": []},
+                {**item(4), "links": [{"provider": "tidal", "playback_mode": None}]},
+                preview,
+                {**item(6), "links": []},
+            ]
+        },
+    )
+    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
+    page.route("**/api/tracks/5", lambda route: route.fulfill(json=preview))
+    calls = local_audio(page)
+    page.locator(".track-select").nth(1).click()
+    if width == 390:
+        page.locator("#close-detail").click()
+    page.get_by_role("button", name="Play", exact=True).click()
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    previous = page.get_by_role("button", name="Previous track", exact=True)
+    next_track = page.get_by_role("button", name="Next track", exact=True)
+    expect(previous).to_be_disabled()
+    expect(next_track).to_be_enabled()
+    page.evaluate("window.savedAudio = document.querySelector('audio')")
+    next_track.click()
+    expect(page.locator("#playing strong")).to_have_text("Discovery 5")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    expect(page.locator(".audio-player")).to_be_visible()
+    expect(next_track).to_be_disabled()
+    expect(previous).to_be_enabled()
+    previous.click()
+    expect(page.locator("#playing strong")).to_have_text("Discovery 2")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    expect(previous).to_be_disabled()
+    expect(next_track).to_be_enabled()
+    assert page.evaluate("window.savedAudio === document.querySelector('audio')")
+    assert calls.count("POST") == 3
 
 
 def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):

@@ -245,7 +245,11 @@ def api_key(monkeypatch, tmp_path: Path) -> None:
 
 def judge(db: Database, api: FakeApi, retries: int = 0, **kwargs) -> Judge:
     config = OpenAIDecisionsConfig.model_validate(
-        {"api_key": {"env": "CRATE_DIGGER_TEST_KEY"}, "max_retries": retries}
+        {
+            "api_key": {"env": "CRATE_DIGGER_TEST_KEY"},
+            "max_retries": retries,
+            "request_spacing_seconds": 0,
+        }
     )
     return Judge(db, OpenAIDecisions(config, httpx.MockTransport(api)), **kwargs)
 

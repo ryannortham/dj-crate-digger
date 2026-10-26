@@ -71,6 +71,8 @@ class Judge:
         if self.offline or self.unavailable:
             return values | {question.name: None for question in missing}
         try:
+            if hasattr(self.backend, "progress"):
+                self.backend.progress = self.progress
             answers, tokens = self.backend.ask(text, missing)
         except JudgeUnavailable as error:
             with self._lock:
@@ -158,6 +160,7 @@ class Judge:
         offset: int = 0,
         total: int | None = None,
         scope: str = "candidates",
+        on_result=None,
     ) -> list[dict[str, float | None]]:
         """Run ask() for (track_id, text, questions) requests concurrently, in order."""
         weights = weights if weights is not None else [1] * len(requests)
@@ -187,6 +190,8 @@ class Judge:
             for future in as_completed(pending):
                 index = pending[future]
                 results[index] = future.result()
+                if on_result:
+                    on_result(index, results[index])
                 done += weights[index]
                 if done - reported >= max(1, total // 100) or done == total:
                     report()

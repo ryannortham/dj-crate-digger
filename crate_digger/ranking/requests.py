@@ -1,5 +1,6 @@
-"""Independent track questions sharing frozen taste evidence."""
+"""Independent questions about candidate facts supplied in the shared input."""
 
+import hashlib
 from dataclasses import replace
 
 from crate_digger.judging.questions import ACTIVITY_FIT
@@ -7,44 +8,41 @@ from crate_digger.ranking import artists
 from crate_digger.ranking.cards import assessment_card
 
 TRACKS_PER_REQUEST = 200
+CANDIDATE_INPUT_FORMAT = "candidate-batch-input-v1"
+CANDIDATE_MARKER = "\n\nCandidate evidence:\n"
+
+
+def candidate_question(track_id):
+    return replace(
+        ACTIVITY_FIT,
+        name=f"fit_{track_id}",
+        instructions=f"Using the supplied taste context and candidate evidence, should recording {track_id} be recommended to this owner? Evaluate this recording independently of other candidates.",
+    )
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def fit_requests(ranker, track_ids):
     artist = ranker.settings.taste_model == "artist"
-    snapshot = ranker._artist_snapshot if artist else ranker._activity_snapshot
-    represented = {m for r in (snapshot or {}).get("recordings", []) for m in r["members"]}
-    shared = []
-    separate = []
-    for t in sorted(set(track_ids)):
-        if represented.intersection(ranker.corpus.identity.members(t)):
-            separate.append([t])
+    shared, separate = [], []
+    for tid in sorted(set(track_ids)):
+        if ranker.assessment_members.intersection(ranker.corpus.identity.members(tid)):
+            separate.append([tid])
         else:
-            shared.append(t)
+            shared.append(tid)
     groups = [shared[i : i + TRACKS_PER_REQUEST] for i in range(0, len(shared), TRACKS_PER_REQUEST)]
     for group in groups + separate:
+        prefix = ranker.taste(group[0] if group in separate else None)
         if artist:
+            yield group, prefix, [artists.question(ranker.corpus, tid) for tid in group]
+            continue
+        cards = {tid: assessment_card(ranker.corpus, tid, complete=True) for tid in group}
+        targets = [tid for tid in group if cards[tid] is not None]
+        if targets:
             yield (
-                group,
-                ranker.taste(group[0] if group in separate else None),
-                [artists.question(ranker.corpus, t) for t in group],
+                targets,
+                prefix + CANDIDATE_MARKER + "\n\n".join(cards[tid] for tid in targets),
+                [candidate_question(tid) for tid in targets],
             )
-            continue
-        cards = {t: assessment_card(ranker.corpus, t, complete=True) for t in group}
-        targets = [t for t in group if cards[t] is not None]
-        if not targets:
-            continue
-        prefix = ranker.taste(
-            group[0] if represented.intersection(ranker.corpus.identity.members(group[0])) else None
-        )
-        # Candidate facts belong to their question, so changing batch membership cannot
-        # change another track's evidence or its exact-input cache key.
-        text = prefix + "\n\nCandidate evidence:\nSee each question's target evidence."
-        questions = [
-            replace(
-                ACTIVITY_FIT,
-                name=f"fit_{t}",
-                instructions=ACTIVITY_FIT.instructions + "\n" + cards[t],
-            )
-            for t in targets
-        ]
-        yield targets, text, questions

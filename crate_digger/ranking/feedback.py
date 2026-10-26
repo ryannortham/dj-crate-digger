@@ -74,19 +74,34 @@ class LocalFeedback:
             for m in r["members"]
         }
         self._profiles = {}
+        self._baselines = {}
 
-    def profiles(self, track_id):
+    def profiles(self, track_id, baseline=None):
         excluded = tuple(self.corpus.identity.members(track_id))
-        key = excluded if self.represented.intersection(excluded) else ()
+        frozen, members = self.baseline, set()
+        if baseline:
+            if baseline[0] not in self._baselines:
+                snapshot = frozen_snapshot(self.corpus, baseline[1])
+                self._baselines[baseline[0]] = (
+                    snapshot,
+                    {m for row in snapshot["recordings"] for m in row["members"]},
+                )
+            frozen, members = self._baselines[baseline[0]]
+        key = (
+            baseline[0] if baseline else None,
+            excluded
+            if self.represented.intersection(excluded) or members.intersection(excluded)
+            else (),
+        )
         if key not in self._profiles:
             self._profiles[key] = (
-                artists.profile(self.current, self.adjustments, key)["people"],
-                artists.profile(self.baseline, excluded=key)["people"],
+                artists.profile(self.current, self.adjustments, excluded)["people"],
+                artists.profile(frozen, excluded=excluded)["people"],
             )
         return self._profiles[key]
 
-    def detail(self, track_id):
-        current, baseline = self.profiles(track_id)
+    def detail(self, track_id, baseline=None):
+        current, baseline = self.profiles(track_id, baseline)
         result = {}
         for role, people in artists.candidate(self.corpus, track_id).items():
             rows = []
@@ -105,8 +120,8 @@ class LocalFeedback:
             result[role] = rows
         return result
 
-    def contributions(self, track_id):
-        detail = self.detail(track_id)
+    def contributions(self, track_id, baseline=None):
+        detail = self.detail(track_id, baseline)
         producers = detail["producer"]
         production = sum(r["delta"] for r in producers) / max(len(producers), 1)
         selection = sum(r["delta"] for r in detail["selector"])

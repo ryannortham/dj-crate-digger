@@ -89,10 +89,11 @@ def test_explicit_refresh_absorbs_feedback_once_and_invalidates_only_exact_answe
     app.model_train()
     assert len(api.requests) == calls  # Too few labels to assess training targets.
     assert app.affinities_show(maker)["roles"]["producer"]["value"] == 1 / 3
-    assert score(app, "Maker - Sibling")["contributions"]["producer_feedback"] == 0
-    assert app.queue_list(offline=True)["assessment"]["withheld"] == 5
+    assert score(app, "Maker - Sibling")["contributions"]["producer_feedback"] > 0
+    assert app.queue_list(offline=True)["assessment"]["retained"] == 5
     app.queue_list()
     assert len(api.requests) == calls + 1
+    assert score(app, "Maker - Sibling")["contributions"]["producer_feedback"] == 0
     calls = len(api.requests)
     app.model_train()
     app.queue_list()
@@ -189,10 +190,11 @@ def test_song_evidence_and_direction_remain_in_the_real_request(songs):
     assert "Disfavour familiar-hit reworks" in shared and "UK garage" in shared
     assert "artist_overrides" not in shared
     assert body["prompt_cache_options"] == {"mode": "explicit", "ttl": "30m"}
-    questions = json.dumps(body["questions"])
-    assert "Maker - Sibling" in questions
-    assert "Owned tracks played in the same sets" in questions
-    assert "Set genres:" in questions
+    evidence = content[1]["text"]
+    assert "Maker - Sibling" in evidence
+    assert "Owned tracks played in the same sets" in evidence
+    assert "Set genres:" not in evidence
+    assert "Maker - Sibling" not in json.dumps(body["questions"])
     assert all(q["type"] == "predicate" for q in body["questions"])
 
 

@@ -185,7 +185,7 @@ def test_migration_preserves_reviews_and_seeds_the_existing_taste(tmp_path):
         old_evidence = (
             "Track: New - Track\nCredits: New (artist)\n"
             "Played in 1 fetched sets by 1 DJs\nDJs: Selector\n"
-            "Events and venues: none\nSet genres: unknown\n"
+            "Events and venues: none\n"
             "Owned tracks played in the same sets: none"
         )
         old_input = f"{old_card}\n\n{old_evidence}"

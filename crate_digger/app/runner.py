@@ -246,6 +246,8 @@ class Runner:
                 "tracks",
                 "sets",
                 "withheld",
+                "retained",
+                "deferred",
                 "error",
             }
             redactor = db.runs.redactor
@@ -254,6 +256,16 @@ class Runner:
                 for k, v in payload.items()
                 if k in fields and isinstance(v, str | int | float | bool)
             }
+            if event in {"stage_progress", "stage_finished"} and isinstance(
+                payload.get("refresh"), dict
+            ):
+                clean["refresh"] = {
+                    key: value
+                    for key, value in payload["refresh"].items()
+                    if key in {"new", "existing", "limit", "requested", "refreshed", "failed"}
+                    and type(value) is int
+                    and value >= 0
+                }
             if event == "login":
                 redactor.secrets.update(
                     re.findall(r"\bcode\s+([\w-]+)", str(payload.get("message", "")), re.I)

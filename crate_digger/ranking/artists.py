@@ -38,6 +38,10 @@ def candidate(corpus, track_id):
 def capture(conn, corpus, duos=()):
     """Store IDs and source facts, never merged play counts or model predictions."""
     reviews, conflicts = corpus.identity.reviews(list(conn.execute("SELECT * FROM taste_reviews")))
+    review_dates = {
+        corpus.identity.representative[r["track_id"]]: r["reviewed_at"]
+        for r in conn.execute("SELECT * FROM taste_reviews ORDER BY reviewed_at, track_id")
+    }
     for conflict in corpus.review_conflicts:
         reviews.pop(conflict["track_id"], None)
     from crate_digger.integrations import REGISTRY
@@ -88,6 +92,7 @@ def capture(conn, corpus, duos=()):
                 "track_id": tid,
                 "members": list(members),
                 "review": reviews.get(tid),
+                "reviewed_at": review_dates.get(tid),
                 "roles": candidate(corpus, tid),
                 "copies": copies[tid],
             }

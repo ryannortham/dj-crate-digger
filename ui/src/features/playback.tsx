@@ -32,6 +32,22 @@ const canPlay = (link: Link) =>
   (link.playback_mode === undefined && link.provider === "tidal");
 export const isPlayable = (track: Track) => !!track.links?.some(canPlay);
 
+export function adjacentPlayableTrack(
+  tracks: Track[],
+  trackId: number | undefined,
+  direction: -1 | 1,
+) {
+  const current = tracks.findIndex((track) => track.track_id === trackId);
+  if (current < 0) return;
+  for (
+    let index = current + direction;
+    index >= 0 && index < tracks.length;
+    index += direction
+  ) {
+    if (isPlayable(tracks[index])) return tracks[index];
+  }
+}
+
 export function usePlayback(track: Track | null, autoplay: number) {
   const audio = useRef<HTMLAudioElement>(null),
     generation = useRef(0),
@@ -419,14 +435,11 @@ export function PlaybackControls({
   navigate,
 }: {
   library: LibraryState;
-  navigate: (offset: number) => void;
+  navigate: (direction: -1 | 1) => void;
 }) {
   const playback = useContext(PlaybackContext);
   if (!playback) throw new Error("Playback controls require PlaybackProvider");
-  const index = library.tracks.findIndex(
-      (track) => track.track_id === library.selected?.track_id,
-    ),
-    state = playback.state;
+  const state = playback.state;
   const selectedSource =
     playback.sources.find((link) => link.provider === playback.choice) ||
     playback.sources[0];
@@ -453,7 +466,13 @@ export function PlaybackControls({
           variant="ghost"
           size="icon"
           aria-label="Previous track"
-          disabled={index <= 0}
+          disabled={
+            !adjacentPlayableTrack(
+              library.tracks,
+              library.selected?.track_id,
+              -1,
+            )
+          }
           onClick={() => navigate(-1)}
         >
           <SkipBack />
@@ -483,7 +502,13 @@ export function PlaybackControls({
           variant="ghost"
           size="icon"
           aria-label="Next track"
-          disabled={index < 0 || index >= library.tracks.length - 1}
+          disabled={
+            !adjacentPlayableTrack(
+              library.tracks,
+              library.selected?.track_id,
+              1,
+            )
+          }
           onClick={() => navigate(1)}
         >
           <SkipForward />
@@ -593,7 +618,7 @@ export function Player({
   compact = false,
 }: {
   library: LibraryState;
-  navigate: (offset: number) => void;
+  navigate: (direction: -1 | 1) => void;
   compact?: boolean;
 }) {
   const track = library.selected;

@@ -116,7 +116,6 @@ def evidence_card(
         ),
         f"DJs: {'; '.join(facts['djs']) or 'none'}",
         f"Events and venues: {'; '.join(facts['events']) or 'none'}",
-        f"Set genres: {'; '.join(facts['genres']) or 'unknown'}",
         f"Owned tracks played in the same sets: {'; '.join(facts['co_played_owned']) or 'none'}",
     ]
     if facts["metadata"]:

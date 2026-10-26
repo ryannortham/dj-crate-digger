@@ -562,7 +562,7 @@ def test_intent_failures_are_reported_without_claiming_success(db: Database, mon
 
     assert result["notes"] == [
         "intent scored 0 of 1 tracks; 1 received no intent answer; no crate saved",
-        "1 tracks withheld: current taste assessments are missing or incomplete.",
+        "1 tracks withheld: no usable assessment is available.",
     ]
     assert result["items"] == []
     assert result["assessment"]["withheld"] == 1
@@ -661,6 +661,8 @@ def test_queue_accepts_only_positive_taste_predictions_after_assessing_every_tra
         "status": "partial",
         "eligible": 5,
         "ready": 4,
+        "current": 4,
+        "retained": 0,
         "recommended": 2,
         "not_recommended": 2,
         "withheld": 1,

@@ -55,6 +55,7 @@ def sync(
     with db.connect() as conn:
         outcomes.configure_collections(conn, enabled)
     for source in sources:
+        notify("collection_reading", {"label": source.label})
         try:
             read = source.read()
         except Exception as error:

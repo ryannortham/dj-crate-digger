@@ -20,18 +20,18 @@ def test_tabs_and_activity_disclosure_keep_their_accessible_relationships(browse
         history.pushState = (...args) => { window.navigationCount++; return push(...args); };
     }""")
     page.get_by_role("tab", name="Activity", exact=True).click()
-    trigger = page.get_by_role("button", name="Details", exact=True)
+    trigger = page.get_by_role("button", name="Details for Dig", exact=True)
     expect(trigger).to_have_attribute("aria-expanded", "false")
     assert page.evaluate("window.navigationCount") == 1
     trigger.focus()
     trigger.press("Enter")
-    trigger = page.get_by_role("button", name="Hide details", exact=True)
+    trigger = page.get_by_role("button", name="Details for Dig", exact=True)
     expect(trigger).to_have_attribute("aria-expanded", "true")
     content_id = trigger.get_attribute("aria-controls")
     expect(trigger).to_be_focused()
     expect(page.locator(f"[id='{content_id}']")).to_contain_text("Read the collection")
     trigger.press("Space")
-    expect(page.get_by_role("button", name="Details", exact=True)).to_have_attribute(
+    expect(page.get_by_role("button", name="Details for Dig", exact=True)).to_have_attribute(
         "aria-expanded", "false"
     )
     expect(page.locator(f"[id='{content_id}']")).to_be_hidden()

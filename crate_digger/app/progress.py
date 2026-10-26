@@ -18,6 +18,7 @@ LINES = {
     "connection_checking": "Testing {label} connection…",
     "connection_checked": "{label}: {message}",
     "person_artwork": "{label}: photo {outcome}, {name} {error}",
+    "artwork_phase": "{label}: {detail}",
     "artwork_enriched": "Artwork: {used}/{budget} catalogue requests, {failed} failed, {deferred} deferred ({seconds}s)",
     "artwork_failed": "Artwork deferred: {error}",
     "run_started": "Task started.",
@@ -28,6 +29,8 @@ LINES = {
     "identity_repaired": "Identity repair complete; backup: {backup}",
     "step": "== {name} ==",
     "collection_read": "Read {tracks} tracks from {label} ({source})",
+    "collection_reading": "Reading your {label} collection…",
+    "set_imported": "Imported selected set {done}/{total}: {title} ({tracks} tracks)",
     "collection_failed": "Could not read {label}, keeping its previous tracks: {error}",
     "plan_chosen": "Searching {label}: {count} people in plan order, stopping once "
     "{stop_after} yield sets",
@@ -44,6 +47,7 @@ LINES = {
     "assessment_unanswered": "Track {track_id}: {question} assessment returned no answer; "
     "cached until input changes.",
     "judging": "Judging with {label}: {done}/{total} ({requests} new requests)",
+    "assessment_waiting": "{label}: waiting {seconds}s before retrying ({reason})",
     "eval_model": "Leave-one-out fit of {model} over {reviews} reviews",
     "link_matched": "{label} {done}/{total}: {outcome}, {track} {error}",
     "login": "{message}",

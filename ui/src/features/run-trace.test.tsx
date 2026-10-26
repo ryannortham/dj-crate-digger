@@ -93,3 +93,57 @@ it("names failures and skipped stages explicitly", () => {
     }),
   ).toBeVisible();
 });
+
+it("distinguishes selected refresh work from tracks deferred by the budget", () => {
+  const next = structuredClone(run);
+  next.progress!.stages[1] = {
+    ...next.progress!.stages[1],
+    refresh: { new: 32, existing: 500, refreshed: 530, failed: 2 },
+    withheld: 12,
+    deferred: 10,
+  };
+  render(<RunTrace run={next} />);
+  expect(
+    screen.getByText(
+      "32 new tracks · 500 existing tracks selected for refresh. 530 assessed successfully.",
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      "12 tracks have no usable assessment; 10 are outside this dig’s refresh budget.",
+    ),
+  ).toBeVisible();
+});
+
+it("shows processed items and phase counts when a completed stage is expanded", () => {
+  const detailed = structuredClone(run);
+  detailed.progress!.stages[0].activity = [
+    {
+      sequence: 2,
+      elapsed: 1,
+      event: "collection_reading",
+      detail: "Reading your Library collection",
+    },
+    {
+      sequence: 3,
+      elapsed: 4,
+      event: "collection_read",
+      detail: "Library: 1,234 tracks read",
+    },
+  ];
+  detailed.progress!.stages[0].activity_count = 25;
+  render(<RunTrace run={detailed} />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Updated your collection" }),
+  );
+  expect(
+    screen.getByRole("list", { name: "Update your collection activity" }),
+  ).toBeVisible();
+  expect(screen.getByText("Reading your Library collection")).toBeVisible();
+  expect(screen.getByText("Library: 1,234 tracks read")).toBeVisible();
+  expect(screen.getByText("+4s")).toBeVisible();
+  expect(screen.getByText("Latest 2 of 25 updates")).toBeVisible();
+  expect(
+    screen.queryByText("This stage has finished."),
+  ).not.toBeInTheDocument();
+});

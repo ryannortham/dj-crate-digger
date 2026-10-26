@@ -20,7 +20,7 @@ def services(tmp_path):
     return Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
 
 
-def test_catalogue_search_keeps_unverified_library_hit_and_distinct_namesakes(
+def test_catalogue_search_hides_library_duplicates_without_attaching_unverified_profiles(
     services, monkeypatch
 ):
     own(services.db, "Mara - Owned")
@@ -37,10 +37,10 @@ def test_catalogue_search_keeps_unverified_library_hit_and_distinct_namesakes(
     monkeypatch.setattr(services, "providers", lambda *args: [tidal])
     before = services.db.path.read_bytes()
     found = services.people_search("Mara")
-    assert [p.get("external_id") for p in found["items"]] == [None, "7", "8", "9"]
+    assert [p.get("external_id") for p in found["items"]] == [None, "9"]
     assert found["items"][0]["name"] == "Mara"
     assert found["items"][0]["artwork"] == []
-    assert found["items"][1]["profile_url"] == "https://tidal.com/browse/artist/7"
+    assert found["items"][1]["profile_url"] == "https://tidal.com/browse/artist/9"
     assert found["items"][1]["artwork"][0]["url"] is None
     assert all(p.get("person_id") is None for p in found["items"][1:])
     assert services.db.path.read_bytes() == before
@@ -72,7 +72,7 @@ def test_plan_exposes_saved_photo_and_profile_without_lookup(services, monkeypat
     assert services.db.path.read_bytes() == before
 
 
-def test_search_filters_related_artists_and_prioritises_exact_names(services, monkeypatch):
+def test_search_keeps_database_before_exact_catalogue_matches(services, monkeypatch):
     own(services.db, "Jeff Mills Tribute - Owned")
     tidal = Tidal(TidalConfig())
     artists = [
@@ -87,7 +87,7 @@ def test_search_filters_related_artists_and_prioritises_exact_names(services, mo
     monkeypatch.setattr(services, "providers", lambda *args: [tidal])
     before = services.db.path.read_bytes()
     found = services.people_search("Jeff Mills", limit=2)
-    assert [p["external_id"] for p in found["items"]] == ["8", "9"]
+    assert [p["name"] for p in found["items"]] == ["Jeff Mills Tribute", "Jeff Mills"]
     partial = services.people_search("jeff")
     assert [p["name"] for p in partial["items"]] == [
         "Jeff Mills Tribute",
@@ -98,7 +98,7 @@ def test_search_filters_related_artists_and_prioritises_exact_names(services, mo
     assert services.db.path.read_bytes() == before
 
 
-def test_search_merges_verified_identity_and_keeps_same_name_alternative(services, monkeypatch):
+def test_search_preserves_stored_profile_and_hides_same_name_alternatives(services, monkeypatch):
     own(services.db, "Mara - Owned")
     with services.db.connect() as conn:
         pid = services.db.people.find(conn, "Mara")["id"]
@@ -118,11 +118,80 @@ def test_search_merges_verified_identity_and_keeps_same_name_alternative(service
     )
     monkeypatch.setattr(services, "providers", lambda *args: [tidal])
     found = services.people_search("Mara")["items"]
-    assert len(found) == 2
+    assert len(found) == 1
     assert found[0]["person_id"] == pid
-    assert found[0]["profile_url"] == "https://tidal.com/browse/artist/7"
-    assert found[1]["external_id"] == "8"
-    assert found[1].get("person_id") is None
+    assert found == services.people_search("Mara", catalogue=False)["items"]
+    assert found[0]["artwork"][0]["profile_url"] == "https://tidal.com/browse/artist/7"
+
+
+def test_search_returns_best_three_external_matches_across_catalogues(services, monkeypatch):
+    from crate_digger.integrations.beatport.plugin import Beatport, BeatportConfig
+    from crate_digger.providers.provider import PersonCandidate
+
+    own(services.db, "Dom Local - Owned")
+    tidal, beatport = Tidal(TidalConfig()), Beatport(BeatportConfig())
+    for provider, names in (
+        (tidal, ["Related Artist", "Dom Local", "Disco Dom", "Dom Very Long", "Domino"]),
+        (beatport, ["Dom X", "Dom"]),
+    ):
+        candidates = [
+            PersonCandidate(str(i), name, f"https://test/{provider.name}/{i}")
+            for i, name in enumerate(names)
+        ]
+        monkeypatch.setattr(
+            provider, "search_people", lambda query, limit, items=candidates: items + items[-1:]
+        )
+    monkeypatch.setattr(services, "providers", lambda *args: [tidal, beatport])
+    before = services.db.path.read_bytes()
+    found = services.people_search("dom", limit=20)["items"]
+    assert [p["name"] for p in found] == ["Dom Local", "Dom", "Dom X", "Domino"]
+    assert [p["provider"] for p in found[1:]] == ["beatport", "beatport", "tidal"]
+    assert services.people_search("dom", limit=2)["items"] == found[:2]
+    assert services.db.path.read_bytes() == before
+
+
+def test_local_search_uses_current_selector_trust_without_network_or_writes(services, monkeypatch):
+    services.settings_set("taste_model", "activity")
+    own(services.db, "Maker - Owned")
+    add_set(services.db, "first", ["Dom Trusted"], ["Maker - Owned"])
+    add_set(services.db, "second", ["Dom"], ["Other - Unknown"])
+    with services.db.connect() as conn:
+        unknown = services.db.people.get_or_create(conn, "Dom Unknown")
+        trusted = services.db.people.find(conn, "Dom Trusted")["id"]
+        exact = services.db.people.find(conn, "Dom")["id"]
+        services.db.people.record_search_target_check(conn, trusted, "1001tracklists", "empty")
+        conn.execute(
+            "INSERT INTO selector_cooldowns VALUES ('1001tracklists', ?, '2099-01-01')",
+            (trusted,),
+        )
+    services.affinities_set(exact, "producer", 1.0)
+    services.affinities_set(unknown, "selector", -0.2)
+    tidal = Tidal(TidalConfig())
+    monkeypatch.setattr(
+        tidal, "search_people", lambda *args: pytest.fail("Local search went online")
+    )
+    monkeypatch.setattr(services, "providers", lambda *args: [tidal])
+    monkeypatch.setattr(
+        services, "judge", lambda **kwargs: pytest.fail("Search constructed a judge")
+    )
+    before = services.db.path.read_bytes()
+    found = services.people_search("dom", catalogue=False)
+    assert [p["person_id"] for p in found["items"]] == [trusted, exact, unknown]
+    for person in found["items"]:
+        detail = services.affinities_show(person["person_id"], display=True)
+        assert (
+            person["selector_trust"]
+            == detail.get("display_roles", detail["roles"])["selector"]["value"]
+        )
+    assert services.people_search("dom", limit=1, catalogue=False)["items"] == found["items"][:1]
+    with TestClient(create_app(services, token="fixture")) as client:
+        response = client.get(
+            "/api/people/search?query=dom&catalogue=false",
+            headers={"Authorization": "Bearer fixture"},
+        )
+        assert response.status_code == 200
+        assert response.json() == found
+    assert services.db.path.read_bytes() == before
 
 
 def test_history_freezes_membership_and_reads_current_feedback(services, monkeypatch):

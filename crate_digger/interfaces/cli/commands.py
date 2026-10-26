@@ -540,13 +540,24 @@ def people_list(
 
 
 @groups["people"].command("search")
-def people_search(query: str, limit: LimitOption = 10, as_json: JsonOption = False) -> None:
+def people_search(
+    query: str,
+    limit: LimitOption = 10,
+    catalogue: Annotated[
+        bool, typer.Option(help="Include connected catalogue suggestions.")
+    ] = True,
+    as_json: JsonOption = False,
+) -> None:
     """Find a person in the library and connected catalogues.
 
     **Reads** stored people and provider search results. **Writes** nothing.
     **Prints** matching names, photos and profile links, including catalogue failures.
     """
-    show(attempt(lambda: services().people_search(query, limit)), as_json, display.people_search)
+    show(
+        attempt(lambda: services().people_search(query, limit, catalogue)),
+        as_json,
+        display.people_search,
+    )
 
 
 @groups["people"].command("history")

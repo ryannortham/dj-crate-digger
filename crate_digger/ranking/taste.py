@@ -18,6 +18,10 @@ def capture(conn, corpus) -> dict:
     """Raw frozen facts allow target exclusion BEFORE any derived aggregation."""
     rows = []
     reviews, conflicts = corpus.identity.reviews(list(conn.execute("SELECT * FROM taste_reviews")))
+    review_dates = {
+        corpus.identity.representative[r["track_id"]]: r["reviewed_at"]
+        for r in conn.execute("SELECT * FROM taste_reviews ORDER BY reviewed_at, track_id")
+    }
     # A dismiss/up conflict is still a conflict even though dismiss is not an avoid example.
     for conflict in corpus.review_conflicts:
         reviews.pop(conflict["track_id"], None)
@@ -37,6 +41,7 @@ def capture(conn, corpus) -> dict:
                 "versions": list(recording_title(track["title"])[1]),
                 "owned": bool(owned),
                 "review": reviews.get(t),
+                "reviewed_at": review_dates.get(t),
                 "credits": [
                     {"name": corpus.people[p], "role": role}
                     for p, role in sorted(corpus.credits[t])
@@ -266,7 +271,7 @@ def profile(snapshot: dict | None, settings, excluded=()) -> dict:
     }
 
 
-def card(snapshot, settings, excluded=()) -> str:
+def _card(snapshot, settings, excluded=()) -> str:
     data = profile(snapshot, settings, excluded)
     data["owner_notes"] = settings.notes
     if settings.more_of or settings.less_of:
@@ -337,13 +342,33 @@ def card(snapshot, settings, excluded=()) -> str:
         "review_downs",
     ]
     data["role_evidence"] = [[r[k] for k in data["role_columns"]] for r in roles]
+    sampled = bool(snapshot and snapshot.get("sampling"))
     data["interpretation"] += (
-        " Tables use their column lists in order. Every recording is present; none is sampled. "
-        "Title retains version identity; version_credits lists remixer/editor roles. "
+        " Tables use their column lists in order. "
+        + (
+            "Recording examples are sampled; omitted records are not negative evidence. "
+            if sampled
+            else "Every recording is present; none is sampled. "
+        )
+        + "Title retains version identity; version_credits lists remixer/editor roles. "
         "Original artist on a remix is not original-production endorsement. "
         "Role rows retain parsed collaborators and independently aggregated evidence."
     )
+    if sampled:
+        data["evidence_sampling"] = snapshot["sampling"]
     return "Taste context:\n" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def prepare(snapshot, settings, excluded=()):
+    from crate_digger.ranking.context import prepare as prepare_context
+
+    return prepare_context(snapshot, settings, lambda selected: _card(selected, settings), excluded)
+
+
+def card(snapshot, settings, excluded=(), *, bounded=True) -> str:
+    return (
+        prepare(snapshot, settings, excluded)[1] if bounded else _card(snapshot, settings, excluded)
+    )
 
 
 def semantic_version(settings) -> str:

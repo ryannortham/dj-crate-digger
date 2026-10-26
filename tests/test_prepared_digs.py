@@ -93,7 +93,21 @@ def test_preparation_is_isolated_and_start_imports_exactly_once(prepared):
         assert conn.execute("SELECT COUNT(*) FROM tracks WHERE owned=0").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM judgements").fetchone()[0] == 0
     before = source.calls.copy()
-    result = services.digs_start()
+    events = []
+
+    def progress(event, payload):
+        events.append((event, payload))
+        if event == "set_imported":
+            # The progress writer opens a separate connection; import must have committed.
+            with services.db.connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                assert conn.execute("SELECT COUNT(*) FROM tracklists").fetchone()[0] == 1
+
+    result = services.digs_start(progress=progress)
+    imported = [p for event, p in events if event == "set_imported"]
+    assert len(imported) == 1
+    assert imported[0]["title"] == "Selector @ Test Venue 2026-10-01"
+    assert imported[0]["tracks"] == imported[0]["done"] == imported[0]["total"] == 1
     assert result["tracklists"]["tracklists"] == 1 and source.calls == before
     with services.db.read() as conn:
         assert conn.execute("SELECT COUNT(*) FROM tracklists").fetchone()[0] == 1
@@ -235,6 +249,9 @@ def test_manual_add_overrides_cooldown_and_stale_cache_is_rechecked(prepared):
     assert not selector(services.digs_show(), "Manual")["included"]
     assert selector(services.digs_add("Manual"), "Manual")["status"] == "ready"
     assert len(source.calls) == 1
+    with services.db.read() as conn:
+        assert not conn.execute("SELECT 1 FROM selector_cooldowns").fetchone()
+        assert conn.execute("SELECT 1 FROM search_target_checks").fetchone()
     with services.db.connect() as conn:
         conn.execute(
             "UPDATE dig_search_cache SET checked_at=?",
@@ -263,6 +280,23 @@ def test_search_cache_expiry_does_not_bypass_automatic_cooldowns(prepared):
         )
     services.digs_prepare()
     assert source.calls == ["Selector", "Selector"]
+
+
+def test_explicit_readd_refreshes_an_existing_selector_without_duplicating_it(prepared):
+    services, source = prepared
+    state = services.digs_add("Fisher")
+    pid = selector(state, "Fisher")["person_id"]
+    services.digs_prepare(queued_only=True)
+    services.digs_review(pid, "dismiss")
+    state = services.digs_add("Fisher", refresh=True)
+    assert len(state["selectors"]) == 1
+    assert selector(state, "Fisher")["status"] == "queued"
+    assert selector(state, "Fisher")["included"]
+    services.digs_prepare(queued_only=True)
+    assert source.calls == ["Fisher", "Fisher"]
+    with services.db.read() as conn:
+        assert not conn.execute("SELECT 1 FROM selector_cooldowns").fetchone()
+        assert conn.execute("SELECT COUNT(*) FROM person_searches").fetchone()[0] == 2
 
 
 def test_like_dislike_and_skip_are_independent_of_producer_preferences(prepared):
@@ -469,18 +503,22 @@ def test_skipped_sets_stay_cached_and_shared_sets_import_once(prepared):
 
 
 def test_failed_assessment_can_retry_imported_dig_without_refetch(prepared, monkeypatch):
+    from crate_digger.ranking import refresh
+
     services, source = prepared
     services.digs_add("Manual")
     services.digs_prepare(queued_only=True)
 
-    def fail(**kwargs):
+    original = refresh.select
+
+    def fail(*args, **kwargs):
         raise RuntimeError("Assessment failed")
 
-    monkeypatch.setattr(services, "model_train", fail)
+    monkeypatch.setattr(refresh, "select", fail)
     with pytest.raises(RuntimeError):
         services.digs_start()
     assert services.digs_show()["imported"] and services.digs_show()["can_start"]
-    monkeypatch.setattr(services, "model_train", lambda **kwargs: {})
+    monkeypatch.setattr(refresh, "select", original)
     services.digs_start()
     assert source.calls == ["Manual"]
     with services.db.read() as conn:
@@ -490,20 +528,17 @@ def test_failed_assessment_can_retry_imported_dig_without_refetch(prepared, monk
 def test_missing_assessments_finish_import_and_release_selectors_for_next_dig(
     prepared, monkeypatch
 ):
+    from conftest import FakeApi, judge
+
     services, source = prepared
+    api = FakeApi(refuse=True)
+    services.settings_set("judge_enabled", True)
+    monkeypatch.setattr(services, "judge", lambda **kwargs: judge(services.db, api, **kwargs))
+    monkeypatch.setattr(services, "queue_list", Services.queue_list.__get__(services))
     services.digs_add("Manual")
     services.digs_prepare(queued_only=True)
-    monkeypatch.setattr(
-        services,
-        "queue_list",
-        lambda **kwargs: {
-            "items": [],
-            "total": 0,
-            "assessment": {"withheld": 1, "status": "blocked"},
-        },
-    )
     result = services.digs_start()
-    assert result["status"] == "done"
+    assert result["status"] == "partial"
     assert result["queue"]["assessment"]["withheld"] == 1
     assert not services.digs_show()["imported"]
     assert services.digs_show()["selectors"] == []
@@ -514,7 +549,7 @@ def test_missing_assessments_finish_import_and_release_selectors_for_next_dig(
     pid = selector(services.digs_show(), "Next selector")["person_id"]
     services.digs_review(pid, "dismiss")
     assert services.assessments_retry()["status"] == "failed"
-    monkeypatch.setattr(services, "queue_list", lambda **kwargs: {"items": [], "total": 0})
+    api.refuse = False
     assert services.assessments_retry()["status"] == "done"
     assert source.calls == ["Manual"]
 

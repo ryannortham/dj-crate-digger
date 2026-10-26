@@ -6,33 +6,20 @@ import {
   useRef,
   useState,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, json, queryClient } from "@/lib/api";
 import { streamRun } from "@/lib/run-stream";
 import { RunTrace } from "./run-trace";
-import {
-  dateLabel,
-  readableMessage,
-  runLabel,
-  runOutcome,
-  runSummary,
-  safeUrl,
-} from "@/lib/format";
+import { readableMessage, runOutcome, runSummary, safeUrl } from "@/lib/format";
 import type { Run } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from "@/components/ui/collapsible";
 import {
   Accordion,
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { ExternalLink, Failure, Loading } from "@/components/shared";
+import { ExternalLink } from "@/components/shared";
 
 interface RunsState {
   run: Run | null;
@@ -364,91 +351,5 @@ export function RunBanner({
         )}
       </div>
     </>
-  );
-}
-function RunRow({ run }: { run: Run }) {
-  const [open, setOpen] = useState(false);
-  const { run: live } = useRuns();
-  const current = live?.id === run.id ? live : run;
-  const detail = useQuery({
-    queryKey: ["run", run.id],
-    queryFn: () => api<Run>(`/api/runs/${run.id}`),
-    enabled: open,
-  });
-  const saved = live?.id === run.id ? live : detail.data;
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} asChild>
-      <article className="activity-row" data-status={current.status}>
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h3>{runLabel(run.kind)}</h3>
-            <p className="text-sm text-muted-foreground">
-              {runOutcome(current)}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              {runSummary(current)}
-            </p>
-          </div>
-          <time className="text-xs text-muted-foreground">
-            {dateLabel(run.started_at)}
-          </time>
-        </div>
-        <CollapsibleTrigger asChild>
-          <Button size="sm" variant="ghost">
-            {open ? "Hide details" : "Details"}
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent className="saved-progress text-sm text-muted-foreground data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0">
-          {detail.error && !saved ? (
-            <Failure error={detail.error} />
-          ) : !saved ? (
-            <Loading />
-          ) : (
-            <>
-              {saved.events_truncated && (
-                <p>Only recent event details are available.</p>
-              )}
-              {!!saved.progress?.stages.length && <RunTrace run={saved} />}
-              {!saved.events?.length && !saved.progress?.stages.length && (
-                <p>No saved progress is available for this task.</p>
-              )}
-              {saved.events?.map((event, i) => (
-                <p key={i}>
-                  {event.recorded_at} {readableMessage(event.line, true)}
-                </p>
-              ))}
-            </>
-          )}
-        </CollapsibleContent>
-      </article>
-    </Collapsible>
-  );
-}
-export function Activity() {
-  const { busy, resume } = useRuns();
-  const runs = useQuery({
-    queryKey: ["runs"],
-    queryFn: () => api<Run[]>("/api/runs"),
-    staleTime: 0,
-  });
-  useEffect(() => {
-    const active = runs.data?.find(
-      (run) => run.status === "running" && run.kind !== "digs-prepare",
-    );
-    if (active && !busy) void resume(active);
-  }, [runs.data, busy, resume]);
-  return (
-    <section className="space-y-5">
-      <h2>Recent activity</h2>
-      {runs.isPending ? (
-        <Loading />
-      ) : runs.error ? (
-        <Failure error={runs.error} retry={() => void runs.refetch()} />
-      ) : runs.data.length ? (
-        runs.data.map((run) => <RunRow key={run.id} run={run} />)
-      ) : (
-        <p className="text-muted-foreground">No activity yet.</p>
-      )}
-    </section>
   );
 }

@@ -65,9 +65,12 @@ export function readableMessage(value?: string | null, progress = false) {
 }
 export function runOutcome(run: Run) {
   const name = run.params?.prepare_only ? "Suggestions" : runLabel(run.kind);
+  const assessment = run.result?.queue?.assessment;
   if (run.status === "running") return `${name} is running…`;
   if (run.status === "done")
-    return `${name} complete.${run.result?.queue?.assessment?.withheld ? ` ${run.result.queue.assessment.withheld} ${run.result.queue.assessment.withheld === 1 ? "track awaits" : "tracks await"} assessment and can be retried separately.` : ""}${run.result?.ranking_skipped ? ` ${run.result.ranking_skipped}` : ""}`;
+    return `${name} complete.${assessment?.deferred ? ` ${assessment.deferred} tracks await a future refresh.` : assessment?.withheld ? ` ${assessment.withheld} ${assessment.withheld === 1 ? "track awaits" : "tracks await"} assessment and can be retried separately.` : ""}${run.result?.ranking_skipped ? ` ${run.result.ranking_skipped}` : ""}`;
+  if (run.result?.status === "partial" && assessment?.refresh)
+    return `${name} incomplete. ${readableMessage(run.result.error)}`;
   if (run.kind === "assessments-retry")
     return `${name} incomplete. ${readableMessage(run.result?.error || run.error)}`;
   if (run.status === "blocked")
@@ -85,6 +88,10 @@ export function runSummary(run: Run, details = true) {
   if (details && result?.queue?.assessment?.withheld)
     parts.push(
       `${result.queue.assessment.withheld} tracks are hidden pending complete taste assessments.`,
+    );
+  if (details && result?.queue?.assessment?.retained)
+    parts.push(
+      `${result.queue.assessment.retained} tracks retain earlier assessments.`,
     );
   if (details && result?.enrichment?.failed)
     parts.push(`${result.enrichment.failed} artwork lookups failed.`);

@@ -51,6 +51,8 @@ def open_app(
                 body = {"next_steps": []}
             elif path == "/api/people/history":
                 body = {"items": [], "total": 0}
+            elif path == "/api/people/search":
+                body = {"items": [], "errors": []}
             elif path == "/api/artwork":
                 body = {"items": [], "people": []}
             elif path == "/api/settings" and request.request.method == "GET":
@@ -205,7 +207,9 @@ def test_success_stays_in_activity_without_recommendation_feedback(browser_page)
     expect(page.get_by_role("tab", name="Activity", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    expect(page.locator("#workspace")).to_contain_text("Dig complete")
+    expect(page.get_by_role("button", name="Details for Dig", exact=True)).to_contain_text(
+        "Complete"
+    )
 
 
 def test_failed_sync_can_be_dismissed_without_hiding_the_error_early(browser_page):

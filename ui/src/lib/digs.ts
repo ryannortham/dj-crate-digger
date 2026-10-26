@@ -1,6 +1,23 @@
 import { api, json } from "./api";
 import type { PreparedDig, Verdict } from "./types";
 
+export async function removeSelector(
+  source: string,
+  personId: number,
+): Promise<PreparedDig> {
+  const query = new URLSearchParams({ source });
+  try {
+    return await api<PreparedDig>(`/api/digs/selectors/${personId}?${query}`, {
+      method: "DELETE",
+    });
+  } catch (error) {
+    const saved = await api<PreparedDig>(`/api/digs?${query}`);
+    const person = saved.selectors.find((row) => row.person_id === personId);
+    if (!person?.removed || person.included) throw error;
+    return saved;
+  }
+}
+
 export async function saveSelectorReview(
   source: string,
   personId: number,

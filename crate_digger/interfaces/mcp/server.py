@@ -104,9 +104,9 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.people_list(role, preference, search, limit, offset)
 
     @server.tool(annotations=READ)
-    def people_search(query: str, limit: int = 10) -> dict[str, Any]:
-        """Explicitly search stored people and connected catalogues; writes no data or taste."""
-        return services.people_search(query, limit)
+    def people_search(query: str, limit: int = 10, catalogue: bool = True) -> dict[str, Any]:
+        """Search stored people by selector trust, then optional catalogues; writes nothing."""
+        return services.people_search(query, limit, catalogue)
 
     @server.tool(annotations=READ)
     def people_history(

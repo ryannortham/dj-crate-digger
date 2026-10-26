@@ -57,6 +57,23 @@ function summary(stage: RunStage) {
   return "";
 }
 
+function fallbackDetail(stage: RunStage) {
+  if (stage.status === "pending") return "Waiting for the earlier stages.";
+  if (stage.status === "skipped") return "This stage did not run.";
+  if (stage.id === "collection" && stage.tracks !== undefined)
+    return `Refreshed ownership for ${stage.tracks.toLocaleString("en-GB")} tracks from your enabled collections.`;
+  if (stage.id === "import" && stage.sets !== undefined)
+    return `Imported ${stage.sets.toLocaleString("en-GB")} selected sets containing ${(stage.tracks || 0).toLocaleString("en-GB")} track entries from the prepared cache.`;
+  if (stage.id === "recommendations" && stage.total !== undefined)
+    return `Checked ${(stage.done || 0).toLocaleString("en-GB")} of ${stage.total.toLocaleString("en-GB")} ${stage.scope === "reviews" ? "reviewed" : "candidate"} tracks against your taste.`;
+  return (
+    stage.detail ||
+    (stage.status === "running"
+      ? "In progress…"
+      : "No item details were recorded for this stage.")
+  );
+}
+
 function StageRow({ stage }: { stage: RunStage }) {
   const [open, setOpen] = useState<boolean>();
   const running = stage.status === "running";
@@ -106,15 +123,47 @@ function StageRow({ stage }: { stage: RunStage }) {
       </TraceCollapsibleTrigger>
       {summary(stage) && <p className="run-stage-summary">{summary(stage)}</p>}
       <TraceCollapsibleContent>
-        <p>
-          {stage.status === "pending"
-            ? "Waiting for the earlier stages."
-            : stage.status === "skipped"
-              ? "This stage did not run."
-              : stage.detail ||
-                (running ? "In progress…" : "This stage has finished.")}
-        </p>
+        {stage.refresh && stage.refresh.new !== undefined && (
+          <p>
+            {stage.refresh.new.toLocaleString("en-GB")} new tracks ·{" "}
+            {stage.refresh.existing?.toLocaleString("en-GB")} existing tracks
+            selected for refresh.
+            {stage.refresh.refreshed !== undefined
+              ? ` ${stage.refresh.refreshed.toLocaleString("en-GB")} assessed successfully.`
+              : ""}
+          </p>
+        )}
+        {stage.activity?.length ? (
+          <>
+            {(stage.activity_count || 0) > stage.activity.length && (
+              <p className="run-stage-note">
+                Latest {stage.activity.length} of{" "}
+                {stage.activity_count!.toLocaleString("en-GB")} updates
+              </p>
+            )}
+            <ol
+              className="run-stage-activity"
+              aria-label={`${stage.name} activity`}
+            >
+              {stage.activity.map((entry) => (
+                <li key={entry.sequence}>
+                  <span
+                    className="run-activity-time"
+                    title="Time since the dig started"
+                  >
+                    +{duration(entry.elapsed)}
+                  </span>
+                  <span>{entry.detail}</span>
+                </li>
+              ))}
+            </ol>
+          </>
+        ) : (
+          <p>{fallbackDetail(stage)}</p>
+        )}
         {stage.scope &&
+          !stage.activity?.length &&
+          stage.total === undefined &&
           stage.status === "running" &&
           stage.id === "recommendations" && (
             <p>
@@ -129,8 +178,9 @@ function StageRow({ stage }: { stage: RunStage }) {
       </TraceCollapsibleContent>
       {!!stage.withheld && (
         <p className="run-stage-note">
-          {stage.withheld.toLocaleString("en-GB")} tracks await complete
-          assessments.
+          {stage.deferred
+            ? `${stage.withheld.toLocaleString("en-GB")} tracks have no usable assessment; ${stage.deferred.toLocaleString("en-GB")} are outside this dig’s refresh budget.`
+            : `${stage.withheld.toLocaleString("en-GB")} tracks await complete assessments.`}
         </p>
       )}
       {stage.warning && <p className="run-stage-note">{stage.warning}</p>}

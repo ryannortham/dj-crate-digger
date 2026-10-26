@@ -27,6 +27,20 @@ def trace_run():
                     "tracks": 12480,
                     "started_elapsed": 0,
                     "finished_elapsed": 4,
+                    "activity": [
+                        {
+                            "sequence": 2,
+                            "elapsed": 1,
+                            "event": "collection_reading",
+                            "detail": "Reading your Library collection",
+                        },
+                        {
+                            "sequence": 3,
+                            "elapsed": 4,
+                            "event": "collection_read",
+                            "detail": "Library: 12,480 tracks read",
+                        },
+                    ],
                 },
                 {
                     "id": "import",
@@ -36,6 +50,14 @@ def trace_run():
                     "tracks": 143,
                     "started_elapsed": 4,
                     "finished_elapsed": 5,
+                    "activity": [
+                        {
+                            "sequence": 5,
+                            "elapsed": 5,
+                            "event": "set_imported",
+                            "detail": "Imported Selector @ Warehouse · 24 track entries",
+                        },
+                    ],
                 },
                 {
                     "id": "recommendations",
@@ -106,6 +128,10 @@ def test_trace_survives_updates_navigation_and_reload(browser_page, width, motio
     expect(banner).to_contain_text("12,480 owned tracks")
     expect(banner).to_contain_text("8 sets · 143 track entries")
     expect(banner).to_contain_text("200 of 620 tracks checked")
+    banner.get_by_role("button", name="Updated your collection 4s", exact=True).click()
+    expect(banner).to_contain_text("Library: 12,480 tracks read")
+    banner.get_by_role("button", name="Imported selected sets 1s", exact=True).click()
+    expect(banner).to_contain_text("Imported Selector @ Warehouse · 24 track entries")
     trigger = banner.get_by_role("button", name="Updating recommendations", exact=True)
     trigger.click()
     trigger.focus()
@@ -122,6 +148,10 @@ def test_trace_survives_updates_navigation_and_reload(browser_page, width, motio
     expect(banner).to_contain_text("400 of 620 tracks checked")
     page.reload()
     expect(page.locator("#run")).to_contain_text("400 of 620 tracks checked")
+    page.locator("#run").get_by_role(
+        "button", name="Updated your collection 4s", exact=True
+    ).click()
+    expect(page.locator("#run")).to_contain_text("Library: 12,480 tracks read")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     row = page.locator('[data-stage="enrichment"] [data-slot="trace-title"]')
     expect(row).to_be_visible()
@@ -157,3 +187,84 @@ def test_completed_trace_keeps_warnings_and_returns_to_recommendations(browser_p
     expect(page.locator("main #run")).to_contain_text("150 current recommendations")
     expect(page.locator("main #run")).to_contain_text("2 tracks await complete assessments.")
     expect(page.locator("main #run")).to_contain_text("1 lookup failed; 3 deferred.")
+
+
+@pytest.mark.parametrize(("width", "motion"), [(1440, "reduce"), (390, "no-preference")])
+def test_activity_groups_artwork_and_reuses_saved_traces(browser_page, width, motion):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(reduced_motion=motion)
+    calls = open_app(page)
+    dig = trace_run()
+    dig.update(status="done", finished_at="2026-10-26T00:02:14Z")
+    dig["progress"]["state"] = "done"
+    for stage in dig["progress"]["stages"]:
+        stage["status"] = "done"
+    dig["events"] = [{"sequence": 1, "elapsed": 2, "line": "Saved diagnostic marker"}]
+
+    def task(run_id, kind="artwork-enrich", status="done", **kwargs):
+        return {
+            "id": run_id,
+            "kind": kind,
+            "status": status,
+            "started_at": f"2026-10-26T00:{run_id:02}:00Z",
+            **kwargs,
+        }
+
+    runs = [
+        task(8, "digs-prepare"),
+        task(7),
+        task(6, status="failed", error="Catalogue unavailable"),
+        task(5),
+        task(4, "assessments-retry", "failed", error="Some assessments are unavailable"),
+        task(3, result={"enrichment": {"failed": 1, "deferred": 2}}),
+        dig,
+        task(2, started_at="2026-10-25T00:00:00Z"),
+    ]
+    details = []
+
+    def detail(route):
+        run_id = int(route.request.url.rsplit("/", 1)[-1])
+        details.append(run_id)
+        route.fulfill(json=next(run for run in runs if run["id"] == run_id))
+
+    page.route("**/api/runs", lambda route: route.fulfill(json=runs))
+    page.route("**/api/runs/*", detail)
+    before = len([call for call in calls if call[0] == "POST"])
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Activity", exact=True).click()
+    history = page.locator(".activity-history")
+    expect(history.locator(".activity-row")).to_have_count(5)
+    expect(history).to_contain_text("Catalogue unavailable")
+    expect(history).to_contain_text("Some assessments are unavailable")
+    expect(history).to_contain_text("1 artwork lookups failed")
+    expect(history).to_contain_text("2 artwork lookups deferred")
+    expect(history.get_by_role("button", name="Artwork updates 2 tasks")).to_have_attribute(
+        "aria-expanded", "false"
+    )
+    assert details == []
+    page.wait_for_function("""() => !document.getAnimations().some(animation =>
+        animation.playState === 'running' && animation.effect.getTiming().iterations !== Infinity
+    )""")
+    page.screenshot(path=str(Path("/tmp") / f"crate-activity-{width}.png"))
+    group = history.get_by_role("button", name="Artwork updates 2 tasks")
+    group.focus()
+    group.press("Enter")
+    expect(group).to_be_focused()
+    expect(history.locator(".activity-row")).to_have_count(7)
+    assert details == []
+    page.locator('[data-run-id="7"]').get_by_role("button").click()
+    expect(history).to_contain_text("No saved progress is available for this task.")
+    assert details == [7]
+    page.locator('[data-run-id="1"]').get_by_role("button", name="Details for Dig").click()
+    expect(history.get_by_label("Dig stages")).to_be_visible()
+    expect(history.get_by_text("Saved diagnostic marker")).to_have_count(0)
+    history.get_by_role("button", name="Updated your collection 4s").click()
+    expect(history).to_contain_text("Library: 12,480 tracks read")
+    history.get_by_role("button", name="Event log", exact=True).click()
+    expect(history.get_by_text("Saved diagnostic marker")).to_be_visible()
+    assert details == [7, 1]
+    assert len([call for call in calls if call[0] == "POST"]) == before
+    assert page.locator("button button").count() == 0
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path=str(Path("/tmp") / f"crate-activity-expanded-{width}.png"))
