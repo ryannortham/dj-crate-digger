@@ -280,3 +280,45 @@ def test_profile_collection_dates_only_use_active_enabled_listening_history(serv
     item = services.people_show(pid, "dj")["collection"]["items"][0]
     assert item["date_added"] == "2026-09-01"
     assert item["last_played"] == "2026-10-03"
+
+
+def test_profile_collection_orders_last_played_then_added_descending_before_paging(services):
+    rows = [
+        ("Old play", "2026-10-01", 99, "2026-10-20"),
+        ("Fewer plays", "2026-10-03", 1, "2026-10-20"),
+        ("Older addition", "2026-10-03", 3, "2026-09-01"),
+        ("Newer addition", "2026-10-03", 3, "2026-10-01"),
+        ("Unplayed", None, 0, "2026-10-21"),
+        ("Missing metadata", None, 0, None),
+        ("Missing addition", None, 0, None),
+        ("No history", None, 4, "2026-10-01"),
+    ]
+    own(services.db, *(f"Artist - {title}" for title, *_ in rows))
+    with services.db.connect() as conn:
+        pid = services.db.people.find(conn, "Artist")["id"]
+        for title, played, plays, added in rows:
+            tid = track_id(services.db, f"Artist - {title}")
+            conn.execute(
+                "UPDATE tracks SET play_count=?, date_added=? WHERE id=?", (plays, added, tid)
+            )
+            if played:
+                conn.execute(
+                    "INSERT INTO listening_entries VALUES ('rekordbox', 'library', ?, "
+                    "'session', 'track', ?, 1, ?, ?, 'day', '2026-10-01', '2026-10-01', 1)",
+                    (title, tid, played, played),
+                )
+    expected = [
+        "Fewer plays",
+        "Newer addition",
+        "Older addition",
+        "Old play",
+        "Unplayed",
+        "No history",
+        "Missing metadata",
+        "Missing addition",
+    ]
+    assert [
+        item["title"]
+        for offset in range(0, len(rows), 2)
+        for item in services.people_show(pid, "dj", limit=2, offset=offset)["collection"]["items"]
+    ] == expected

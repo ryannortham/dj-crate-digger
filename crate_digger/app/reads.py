@@ -259,7 +259,12 @@ class LibraryReads:
             for track_id in self.collection_tracks[person_id]
         ]
         collection.sort(
-            key=lambda t: (t["title"].casefold(), t["artist"].casefold(), t["track_id"])
+            key=lambda t: (
+                parse(t["last_played"]) or datetime.min.replace(tzinfo=UTC),
+                parse(t["date_added"]) or datetime.min.replace(tzinfo=UTC),
+                -t["track_id"],
+            ),
+            reverse=True,
         )
         return row | {
             "collection": page(collection, limit, offset),
