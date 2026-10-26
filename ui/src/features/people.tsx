@@ -15,6 +15,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -185,6 +186,7 @@ function ProfileRows({
   initial,
   play,
   library,
+  onRowHeight,
 }: {
   id: number;
   role: Role;
@@ -192,6 +194,7 @@ function ProfileRows({
   initial: PersonProfile;
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
+  onRowHeight?: (height: number) => void;
 }) {
   const query = useInfiniteQuery({
     queryKey: ["people", id, role, section],
@@ -205,6 +208,45 @@ function ProfileRows({
   });
   const scroll = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!scroll.current || !onRowHeight) return;
+    const cards = Array.from(
+      scroll.current.querySelectorAll<HTMLElement>(".profile-track"),
+    );
+    // Measure content so the shared minimum can shrink again after a resize.
+    const measure = () => {
+      const heights = cards.map((card) => {
+        const style = getComputedStyle(card);
+        const height = (selector: string) =>
+          card.querySelector(selector)?.getBoundingClientRect().height ?? 0;
+        const content =
+          section === "collection"
+            ? height(".profile-collection-track")
+            : Math.max(
+                height(".profile-track-select"),
+                height(".review-actions"),
+              ) +
+              height(".profile-recommendation-dates") +
+              parseFloat(style.rowGap);
+        return (
+          content +
+          parseFloat(style.paddingTop) +
+          parseFloat(style.paddingBottom)
+        );
+      });
+      onRowHeight(Math.max(0, ...heights));
+    };
+    const observer = new ResizeObserver(measure);
+    cards.forEach((card) =>
+      card
+        .querySelectorAll(
+          ".profile-collection-track, .profile-track-select, .profile-recommendation-dates, .review-actions",
+        )
+        .forEach((content) => observer.observe(content)),
+    );
+    measure();
+    return () => observer.disconnect();
+  }, [query.data, section, onRowHeight]);
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
   useEffect(() => {
     if (!hasNextPage || isFetching || isError || !sentinel.current) return;
@@ -253,15 +295,36 @@ function ProfileRows({
             </TrackPlaybackButton>
           ) : (
             <div className="profile-collection-track">
-              <TrackTitle track={item} />
-              <dl className="profile-metadata">
+              <div className="profile-collection-details">
+                <TrackTitle track={item} />
+                <dl className="profile-dates profile-collection-activity">
+                  {item.play_count != null && (
+                    <div>
+                      <dt>Plays:</dt>
+                      <dd>{item.play_count}</dd>
+                    </div>
+                  )}
+                  {item.last_played && (
+                    <div>
+                      <dt>Last played:</dt>
+                      <dd>{dateLabel(item.last_played)}</dd>
+                    </div>
+                  )}
+                  {item.date_added && (
+                    <div>
+                      <dt>Added:</dt>
+                      <dd>{dateLabel(item.date_added)}</dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
+              <dl className="profile-metadata profile-collection-metadata">
                 {(
                   [
+                    ["Genre", item.genre],
                     ["BPM", item.bpm || null],
                     ["Key", item.musical_key],
-                    ["Genre", item.genre],
                     ["Rating", item.rating ? `${item.rating}/5` : null],
-                    ["Plays", item.play_count ?? null],
                   ] as const
                 )
                   .filter(
@@ -275,22 +338,6 @@ function ProfileRows({
                     </div>
                   ))}
               </dl>
-              {(item.date_added || item.last_played) && (
-                <dl className="profile-dates">
-                  {item.date_added && (
-                    <div>
-                      <dt>Added:</dt>
-                      <dd>{dateLabel(item.date_added)}</dd>
-                    </div>
-                  )}
-                  {item.last_played && (
-                    <div>
-                      <dt>Last played:</dt>
-                      <dd>{dateLabel(item.last_played)}</dd>
-                    </div>
-                  )}
-                </dl>
-              )}
             </div>
           )}
           {section === "recommendations" && (
@@ -302,7 +349,14 @@ function ProfileRows({
                 ]
                   .filter(([, value]) => value)
                   .map(([label, value]) => (
-                    <div key={label}>
+                    <div
+                      key={label}
+                      className={
+                        label === "Reviewed"
+                          ? "profile-reviewed-date"
+                          : undefined
+                      }
+                    >
                       <dt>{label}:</dt>
                       <dd>
                         {value ? (
@@ -314,11 +368,7 @@ function ProfileRows({
                     </div>
                   ))}
               </dl>
-              <ReviewActions
-                track={item}
-                library={library}
-                orientation="vertical"
-              />
+              <ReviewActions track={item} library={library} />
               {item.verdict && (
                 <span className="sr-only">{labels[item.verdict]}</span>
               )}
@@ -392,6 +442,8 @@ function Profile({
     "tracklists",
   ]);
   const person = query.data;
+  const [recommendationHeight, setRecommendationHeight] = useState(0);
+  const [collectionHeight, setCollectionHeight] = useState(0);
   useEffect(() => {
     if (person?.biography_pending)
       void requestArtwork(
@@ -519,6 +571,11 @@ function Profile({
             </header>
             <Accordion
               className="profile-sections"
+              style={
+                {
+                  "--profile-track-height": `${Math.max(recommendationHeight, collectionHeight)}px`,
+                } as CSSProperties
+              }
               type="multiple"
               value={expanded}
               onValueChange={setExpanded}
@@ -545,6 +602,13 @@ function Profile({
                       initial={person}
                       play={play}
                       library={library}
+                      onRowHeight={
+                        section === "recommendations"
+                          ? setRecommendationHeight
+                          : section === "collection"
+                            ? setCollectionHeight
+                            : undefined
+                      }
                     />
                   </AccordionContent>
                 </AccordionItem>
