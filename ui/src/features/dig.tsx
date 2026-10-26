@@ -133,7 +133,7 @@ function SearchPeople({
         hidden={!open}
         className="dig-matches mt-2 rounded-xl bg-popover shadow-md"
         aria-busy={found.isFetching}
-        aria-label="Matching people"
+        aria-label="Matching artists"
       >
         <CommandGroup>
           {found.isFetching && (
@@ -626,7 +626,7 @@ export function Dig({
       for (const name of preset) await add({ name });
       onPresetConsumed();
     })();
-    // An explicit People -> Dig action is consumed once, rather than replayed on every poll.
+    // An explicit Artists -> Dig action is consumed once, rather than replayed on every poll.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.source, preset]);
 
@@ -875,7 +875,7 @@ export function Dig({
           <div
             ref={selectorList}
             className="dig-selectors dig-grid"
-            aria-label="People in this dig"
+            aria-label="Artists in this dig"
           >
             {people.map((person) => (
               <Card

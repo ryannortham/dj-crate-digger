@@ -198,13 +198,13 @@ def test_activity_displays_device_login(app_page):
 
 def test_people_priorities_are_independent_and_neutral_refreshes_plan(app_page):
     data = mock_app(app_page)
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     choose(app_page.get_by_label("Both: DJ priority", exact=True), "favourite")
     expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_enabled()
     assert data["prefs"] == {"dj": "favourite", "producer": "less"}
     app_page.get_by_role("button", name="New dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     choose(app_page.get_by_label("Both: DJ priority", exact=True), "")
     expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_enabled()
     app_page.get_by_role("button", name="New dig", exact=True).click()
@@ -255,12 +255,12 @@ def test_late_tuning_response_does_not_replace_people_view(app_page):
     data["hold_settings"] = True
     app_page.get_by_role("button", name="Settings", exact=True).click()
     expect(app_page.locator("#workspace")).to_contain_text("Loading settings")
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
     assert data["held"]
     for request in data["held"]:
         request.fulfill(json=data["settings"])
-    expect(app_page.locator("#heading")).to_have_text("People")
+    expect(app_page.locator("#heading")).to_have_text("Artists")
     expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
     expect(app_page.get_by_role("button", name="Save your notes", exact=True)).to_have_count(0)
 
@@ -359,7 +359,7 @@ def test_people_directory_keeps_preferences_and_profile_navigation(app_page, wid
             }
         ),
     )
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
     row = app_page.locator(".person-row")
     row_box = row.bounding_box()
@@ -444,7 +444,7 @@ def test_people_pagination_keeps_loaded_cards_when_next_page_fails(app_page):
         )
 
     app_page.route("**/api/people?*", people)
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     cards = app_page.locator(".person-row")
     expect(cards).to_have_count(30)
     app_page.locator("main").evaluate("el => el.scrollTop = el.scrollHeight")
@@ -464,7 +464,7 @@ def test_track_detail_cache_survives_navigation_without_duplicate_requests(app_p
     expect(app_page.locator("#detail-content")).not_to_have_attribute("aria-busy", "true")
     before = sum(path == "/api/tracks/1" for _, path, _ in data["calls"])
     for _ in range(2):
-        app_page.get_by_role("button", name="People", exact=True).click()
+        app_page.get_by_role("button", name="Artists", exact=True).click()
         app_page.get_by_role("button", name="Recommendations", exact=True).click()
         expect(app_page.locator("#detail h2")).to_have_text("Discovery")
     assert sum(path == "/api/tracks/1" for _, path, _ in data["calls"]) == before
@@ -476,9 +476,9 @@ def test_secondary_navigation_and_layout(app_page, width):
     data = mock_app(app_page)
     if width == 390:
         expect(app_page.locator("#mobile-settings")).to_be_visible()
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="New dig").click()
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     expect(app_page.get_by_role("button", name="Both", exact=True)).to_be_visible()
     expect(app_page.get_by_role("button", name="Saved history", exact=True)).to_have_count(0)
     app_page.get_by_role("button", name="Settings", exact=True).click()
@@ -512,7 +512,7 @@ def test_dig_landing_selection_search_and_navigation(app_page, width):
     field.fill("New Person")
     app_page.get_by_role("option", name="Add “New Person” anyway").click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="New dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
     app_page.get_by_role("button", name="Remove Both").click()
@@ -592,7 +592,7 @@ def test_dig_can_choose_a_profile_for_an_existing_name_without_duplicate_search(
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_attribute(
         "href", "?view=people&person=1"
     )
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="New dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_attribute(
         "href", "?view=people&person=1"
@@ -724,7 +724,7 @@ def test_late_search_response_cannot_replace_new_query_or_navigation(app_page):
     held[0].fulfill(json={"items": [{"name": "Wrong old result"}]})
     expect(app_page.locator(".dig-matches")).not_to_contain_text("Wrong old result")
     expect(app_page.locator(".dig-matches")).to_have_attribute("aria-busy", "true")
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     held[1].fulfill(json={"items": [{"name": "Late second result"}]})
     expect(app_page.locator("#workspace")).not_to_contain_text("Late second result")
 
@@ -746,7 +746,7 @@ def test_dig_controls_recover_if_run_finishes_after_navigation(app_page):
     app_page.get_by_role("button", name="New dig", exact=True).click()
     app_page.get_by_role("button", name="Start dig", exact=True).click()
     expect(app_page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="New dig", exact=True).click()
     expect(app_page.get_by_role("combobox", name="Add an artist or DJ")).to_be_disabled()
     held[0].fulfill(json={"id": 5, "kind": "sync", "status": "done", "events": [], "result": {}})
@@ -951,7 +951,7 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
         )
 
     app_page.route("**/api/people/1?*", profile)
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="Both", exact=True).click()
     profile_view = app_page.locator(".person-profile")
     expect(profile_view.get_by_role("link", name="Catalogue")).to_have_attribute(
@@ -1080,7 +1080,7 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page,
             }
         ),
     )
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="Both", exact=True).click()
     expect(app_page.locator(".profile-hero-identity h1")).to_have_text("Both")
     expect(app_page.locator(".profile-biography")).to_contain_text("Editorial staff · Catalogue")
@@ -1163,7 +1163,7 @@ def test_profile_card_hover_playback_reviews_and_dates(app_page, width):
             )
 
     app_page.route(re.compile(r"/api/tracks/[23](?:/|$)"), track_route)
-    app_page.get_by_role("button", name="People", exact=True).click()
+    app_page.get_by_role("button", name="Artists", exact=True).click()
     person_card = app_page.locator(".person-row").first
     person_text_inset = (
         person_card.locator(".person-name").bounding_box()["x"] - person_card.bounding_box()["x"]

@@ -534,7 +534,7 @@ def test_partial_dig_moves_artists_to_history_without_assessment_nag_after_reloa
         page.reload()
         retry = page.get_by_role("button", name="Retry missing assessments")
         expect(retry).to_have_count(0)
-        page.get_by_role("button", name="People", exact=True).click()
+        page.get_by_role("button", name="Artists", exact=True).click()
         expect(retry).to_have_count(0)
         page.get_by_role("button", name="New dig", exact=True).click()
         expect(retry).to_have_count(0)

@@ -718,9 +718,9 @@ export function People({
       ) : (
         <>
           {!people.length && (
-            <p>No people yet. Sync your collection to get started.</p>
+            <p>No artists yet. Sync your collection to get started.</p>
           )}
-          <div className="people-grid" aria-label="People">
+          <div className="people-grid" aria-label="Artists">
             {people.map((person) => (
               <Card
                 role="article"
@@ -796,11 +796,11 @@ export function People({
               ref={more}
               className="py-3"
               role="status"
-              aria-label="Loading more people"
+              aria-label="Loading more artists"
             >
               {isFetching && !query.error && (
                 <p className="text-sm text-muted-foreground">
-                  Loading more people…
+                  Loading more artists…
                 </p>
               )}
             </div>

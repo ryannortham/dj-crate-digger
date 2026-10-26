@@ -49,7 +49,7 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `queue list [--limit N]` | Current relevance-and-freshness ranking; optional limit/offset only page it |
 | `tracks show ID` | Every score contribution and the facts behind it |
 | `tracks reviewed [--verdict up\|down\|dismiss] [--limit N] [--offset N]` | Current reviewed tracks, newest first |
-| `people list [--role producer\|remixer\|dj] [--preference LEVEL] [--search TEXT] [--limit N] [--offset N]` | People ordered by evidence, with separate producer, remixer and DJ preferences |
+| `people list [--role producer\|remixer\|dj] [--preference LEVEL] [--search TEXT] [--limit N] [--offset N]` | Artists ordered by evidence, with separate producer, remixer and DJ preferences |
 | `people search QUERY [--limit N]` | Search stored people and connected catalogues without changing the collection or taste |
 | `people history [--source NAME] [--search TEXT] [--limit N] [--offset N]` | Latest searches, exact sets, historical recommendations and current review feedback |
 | `people show ID --role producer\|remixer\|dj [--limit N] [--offset N]` | A person's collection, recent tracklists, reviewed tracks and current recommendations |
@@ -283,7 +283,7 @@ This feature does not capture replay manifests or reproduce past recommendations
 
 A **tracklist** is a DJ set, a chart or a curated playlist. Sources find them in two ways:
 
-- **People.** A search target is a person searched on a source (1001tracklists finds their DJ sets;
+- **Artists.** A search target is a person searched on a source (1001tracklists finds their DJ sets;
   a source such as Beatport could find their charts).
 - **Feeds.** A chart or playlist a source publishes again and again, such as a genre's top 100.
   You choose them: `feeds list --available`, then `feeds follow SOURCE FEED`. Each fetch reads
@@ -419,7 +419,7 @@ Existing images are kept. The browser starts `artwork-enrich` through `/api/runs
 track IDs and polls the cache-only `/api/artwork?track_ids=ID` response for arrivals.
 Next on deck uses the same flow with `person_ids` to save missing portraits and Tidal profile
 links for selected people. Cards update as results arrive without changing your selection.
-People profiles also cache biographies from supported providers for verified artist identities.
+Artists profiles also cache biographies from supported providers for verified artist identities.
 Opening a profile uses the same bounded enrichment runner; the profile API itself remains cache-only.
 Bios retain their supplied source credit, refresh after 30 days and preserve saved text on errors.
 Tidal currently supplies biographies but no artist genre tags through this integration.
@@ -436,8 +436,8 @@ Missing covers retry after the provider cooldown, and saved portraits refresh af
 Image load failures try a smaller rendition of the same verified image once; unavailable artwork
 uses stable coloured initials. Images load directly from `resources.tidal.com`; playback uses
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
-login or failure hints without failing a sync; explicit `links match` reports failures. People lists DJs and producers separately, with levels from Block to Favourite and a view of who
-will be searched next. Dig a selector or add a tracklist from People. **Settings** groups Discovery, Connections, Activity and Shortcuts in one tabbed page.
+login or failure hints without failing a sync; explicit `links match` reports failures. Artists lists DJs and producers separately, with levels from Block to Favourite and a view of who
+will be searched next. Dig a selector or add a tracklist from Artists. **Settings** groups Discovery, Connections, Activity and Shortcuts in one tabbed page.
 Discovery includes the Taste fields More of / Less of. Changes take effect automatically,
 one field at a time, and preserve custom values. More of / Less of are optional musical preferences;
 the app’s recommendation instructions are hidden. Legacy notes remain available through the CLI for compatibility; migrate their personal preferences into More of / Less of and clear the old notes explicitly.
@@ -494,7 +494,7 @@ HTTP uses `/api/digs`, `/api/digs/prepare` and `/api/digs/selectors`.
 they do not search or download sets. Plain `sync` and explicit `sync --artist ...` retain their
 existing collection/fetch/ranking behaviour. Use `digs start` to consume a prepared selection.
 
-People includes all collection credits, independently of the next plan or cooldowns. Collection
+Artists includes all collection credits, independently of the next plan or cooldowns. Collection
 tracks and production/remix counts are separate from tracks a DJ played in their known sets.
 Settings → Activity shows saved progress. Connections contains account setup and connection tests.
 Press `?` to open Settings → Shortcuts.
@@ -540,7 +540,7 @@ exploration and productive-search limits remain enforced. Remix ownership suppor
 remixer rather than endorsing the original artist's selections. Indirect collection credits
 can enter exploration; source-only people need a positive DJ preference or manual addition.
 
-New dig, dry-runs and People use this same local plan. Selection makes no model requests and
+New dig, dry-runs and Artists use this same local plan. Selection makes no model requests and
 has no assessment cache or search guidance. Named `--artist` requests preserve supplied order
 and skip feeds. Runs retain selected people separately from actual searches and factual finds.
 Decisions remains responsible for song fit and requested intent, independently of

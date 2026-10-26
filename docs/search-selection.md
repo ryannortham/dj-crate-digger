@@ -17,14 +17,14 @@ remixes support their credited makers; original credits on someone else's remix 
 for exploration without receiving fabricated production support. Source-only people require a
 positive DJ preference or manual addition. Producer, remixer and DJ preferences remain separate.
 
-New dig and People use this local scoring without paid calls. `sync --prepare-only` updates the collection
+New dig and Artists use this local scoring without paid calls. `sync --prepare-only` updates the collection
 and returns a local plan; `tracklists fetch --prepare-only` uses stored collection data. Neither
 searches sources, ranks tracks or calls a judge. Explicit artist lists retain supplied order,
 skip selection and feeds, and cannot be combined with preparation.
 
-The People directory ranks artists by the same collection support plus DJ preference score.
+The Artists directory ranks artists by the same collection support plus DJ preference score.
 Cooldowns do not change this ranking; their indicators remain visible. Exploration slots and
-search limits apply only to dig selection. People outside automatic selection (including blocks)
+search limits apply only to dig selection. Artists outside automatic selection (including blocks)
 follow alphabetically. Filtering and pagination preserve that order. Producer and remixer
 directory views keep their evidence ordering.
 

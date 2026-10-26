@@ -144,7 +144,7 @@ def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):
     page.set_viewport_size({"width": width, "height": 900})
     calls = open_app(page)
     expect(page.locator(".sidebar nav button")).to_have_text(
-        ["New dig", "Recommendations", "People"]
+        ["New dig", "Recommendations", "Artists"]
     )
     nav_width = page.locator(".sidebar").bounding_box()["width"]
     page.get_by_role("button", name="Settings", exact=True).click()

@@ -96,7 +96,7 @@ def test_people_load_automatically_and_share_portrait_cooldowns(browser_page, wi
             }
         ),
     )
-    page.get_by_role("button", name="People", exact=True).click()
+    page.get_by_role("button", name="Artists", exact=True).click()
     cards = page.locator(".person-row")
     expect(cards).to_have_count(30)
     expect(cards.first.locator(".artwork-spinner")).to_have_count(1)

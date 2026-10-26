@@ -89,7 +89,7 @@ const viewTitles: Record<View, string> = {
   dig: "New dig",
   queue: "Recommendations",
   reviewed: "Reviewed tracks",
-  people: "People",
+  people: "Artists",
   discovery: "Settings",
   connections: "Settings",
   activity: "Settings",
@@ -98,7 +98,7 @@ const viewTitles: Record<View, string> = {
 const navigation = [
   ["dig", "New dig", Search],
   ["queue", "Recommendations", ListMusic],
-  ["people", "People", Users],
+  ["people", "Artists", Users],
 ] as const;
 function readRoute() {
   const params = new URLSearchParams(location.search);
