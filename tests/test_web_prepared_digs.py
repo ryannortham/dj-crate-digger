@@ -670,7 +670,7 @@ def test_partial_dig_moves_artists_to_history_without_assessment_nag_after_reloa
         page.context.close()
 
 
-def test_automatic_selector_being_prepared_is_visible_with_artwork_spinner(browser_page):
+def test_automatic_selector_being_prepared_is_visible_with_set_spinner(browser_page):
     page = browser_page
     open_app(page)
     PreparedDigDouble(

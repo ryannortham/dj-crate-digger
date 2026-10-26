@@ -9,6 +9,97 @@ from web_helpers import PreparedDigDouble, choose
 
 
 @pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("first_ready", ["photo", "sets"])
+def test_new_dig_loads_photos_and_sets_independently(browser_page, width, first_ready):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(page, queue={"items": []})
+    draft = PreparedDigDouble(
+        page,
+        [{"person_id": 95, "name": "New selector", "status": "preparing", "sets": []}],
+    )
+    state = {"photo": False}
+    photo = "https://resources.tidal.com/images/new-selector/320x320.jpg"
+    page.route(
+        "**/api/runs",
+        lambda r: (
+            r.fulfill(json={"id": 10, "kind": "artwork-enrich", "status": "running"})
+            if r.request.method == "POST"
+            else r.fallback()
+        ),
+    )
+    page.route(
+        "**/api/runs/10",
+        lambda r: r.fulfill(
+            json={
+                "id": 10,
+                "kind": "artwork-enrich",
+                "status": "done" if state["photo"] else "running",
+            }
+        ),
+    )
+    page.route(
+        "**/api/artwork?*",
+        lambda r: r.fulfill(
+            json={
+                "items": [],
+                "people": [
+                    {
+                        "person_id": 95,
+                        "name": "New selector",
+                        "artwork": [{"provider": "tidal", "url": photo}] if state["photo"] else [],
+                    }
+                ],
+                "pending": {"tracks": [], "people": [] if state["photo"] else [95]},
+            }
+        ),
+    )
+    page.route(
+        "https://resources.tidal.com/**",
+        lambda r: r.fulfill(
+            content_type="image/svg+xml",
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="purple"/></svg>',
+        ),
+    )
+    page.get_by_role("button", name="New dig", exact=True).click()
+    card = page.locator(".dig-selector")
+    photo_spinner = card.locator(".dig-hero-image .artwork-spinner")
+    sets_spinner = card.locator(".dig-selector-sets .dig-set-spinner")
+    expect(photo_spinner).to_be_visible()
+    expect(sets_spinner).to_be_visible()
+    expect(card.get_by_role("status")).to_have_text("Loading sets…")
+    styles = card.locator(".artwork-spinner svg, .dig-set-spinner svg").evaluate_all(
+        "icons => icons.map(icon => { const s = getComputedStyle(icon); "
+        "return [s.width, s.height, s.color, s.opacity, s.animationDuration]; })"
+    )
+    assert styles[0] == styles[1]
+    photo_box, sets_box = photo_spinner.bounding_box(), sets_spinner.bounding_box()
+    assert (
+        photo_box["x"] + photo_box["width"] <= sets_box["x"]
+        if width == 1440
+        else photo_box["y"] + photo_box["height"] <= sets_box["y"]
+    )
+
+    def finish(kind):
+        if kind == "photo":
+            state["photo"] = True
+            expect(card.locator(".dig-hero-image")).to_have_attribute("data-artwork", "ready")
+            expect(photo_spinner).to_have_count(0)
+        else:
+            draft.rows[0].update(
+                status="ready",
+                sets=[{"title": "New selector @ Club", "url": "https://example.test/set"}],
+            )
+            expect(card.get_by_role("link", name="New selector @ Club")).to_be_visible()
+            expect(sets_spinner).to_have_count(0)
+
+    finish(first_ready)
+    expect(sets_spinner if first_ready == "photo" else photo_spinner).to_be_visible()
+    finish("sets" if first_ready == "photo" else "photo")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
 def test_people_load_automatically_and_share_portrait_cooldowns(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 844})

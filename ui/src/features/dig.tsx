@@ -875,11 +875,6 @@ export function Dig({
                   person={person}
                   className="dig-hero-image person-card-image"
                 />
-                {["queued", "preparing"].includes(person.status) && (
-                  <span className="dig-set-spinner" aria-hidden="true">
-                    <LoaderCircle className="size-5 motion-safe:animate-spin" />
-                  </span>
-                )}
                 <div className="dig-selector-heading">
                   <strong>
                     <a
@@ -908,6 +903,15 @@ export function Dig({
                   </div>
                 </div>
                 <div className="dig-selector-sets">
+                  {["queued", "preparing"].includes(person.status) && (
+                    <span className="dig-set-spinner" role="status">
+                      <LoaderCircle
+                        className="size-4 motion-safe:animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span className="sr-only">Loading sets…</span>
+                    </span>
+                  )}
                   {person.sets.map((set) => (
                     <div className="dig-prepared-set" key={set.url}>
                       <ExternalLink className="dig-set-link" href={set.url}>
