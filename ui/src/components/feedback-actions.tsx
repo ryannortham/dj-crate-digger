@@ -1,4 +1,4 @@
-import { ThumbsDown, SkipForward, ThumbsUp, X } from "lucide-react";
+import { ThumbsDown, SkipForward, ThumbsUp } from "lucide-react";
 import type { Verdict } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
@@ -7,8 +7,6 @@ export function FeedbackActions({
   verdict,
   disabled = false,
   pending = false,
-  showLike = true,
-  dismissLabel = "Skip",
   orientation = "horizontal",
   onReview,
 }: {
@@ -16,8 +14,6 @@ export function FeedbackActions({
   verdict?: Verdict | null;
   disabled?: boolean;
   pending?: boolean;
-  showLike?: boolean;
-  dismissLabel?: "Skip" | "Remove";
   orientation?: "horizontal" | "vertical";
   onReview: (verdict: Verdict) => void;
 }) {
@@ -28,15 +24,11 @@ export function FeedbackActions({
       {(
         [
           ["down", "Dislike", ThumbsDown],
-          [
-            "dismiss",
-            dismissLabel,
-            dismissLabel === "Remove" ? X : SkipForward,
-          ],
+          ["dismiss", "Skip", SkipForward],
           ["up", "Like", ThumbsUp],
         ] as const
       )
-        .filter(([value]) => showLike || value !== "up")
+        .slice()
         .sort((a, b) =>
           orientation === "vertical"
             ? ["up", "dismiss", "down"].indexOf(a[0]) -

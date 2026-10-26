@@ -169,21 +169,25 @@ def test_manual_background_card_updates_in_place_and_survives_reload(browser_pag
     assert button["x"] + button["width"] >= footer["x"] + footer["width"] - 1
 
 
-def test_feedback_uses_shared_icon_controls_and_reconciles_lost_response(browser_page):
+def test_remove_uses_negative_feedback_and_reconciles_lost_response(browser_page):
     page = browser_page
     open_app(page)
     draft = PreparedDigDouble(page, [{"person_id": 1, "name": "Odd Mob"}])
     draft.fail_feedback = True
     page.get_by_role("button", name="New dig", exact=True).click()
     actions = page.locator(".dig-selector .review-actions")
-    expect(actions.get_by_role("button")).to_have_count(2)
+    expect(actions.get_by_role("button")).to_have_count(1)
     assert actions.get_by_role("button").evaluate_all(
         "nodes => nodes.map(n => n.getAttribute('aria-label'))"
-    ) == ["Dislike Odd Mob", "Remove Odd Mob"]
-    page.get_by_role("button", name="Dislike Odd Mob", exact=True).click()
+    ) == ["Remove Odd Mob"]
+    expect(page.get_by_role("button", name="Dislike Odd Mob", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Remove Odd Mob", exact=True).click()
     expect(page.locator(".dig-selector")).to_have_count(0)
+    assert draft.rows[0]["verdict"] == "down"
+    expect(page.get_by_text("Selector removed", exact=True)).to_be_visible()
     page.get_by_role("button", name="Undo", exact=True).click()
     expect(page.locator(".dig-selector")).to_have_count(1)
+    assert draft.rows[0]["verdict"] is None
     expect(page.get_by_role("button", name="Like Odd Mob", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Remove Odd Mob", exact=True).click()
     expect(page.locator(".dig-selector")).to_have_count(0)
@@ -294,9 +298,13 @@ def test_empty_automatic_results_are_hidden_and_manual_errors_remain_actionable(
     expect(page.locator(".dig-selector-heading strong")).to_have_text(
         ["Manual empty", "Manual failed"]
     )
-    expect(page.get_by_role("button", name="Remove Manual empty from this dig")).to_be_visible()
+    remove = page.get_by_role("button", name="Remove Manual empty", exact=True)
+    expect(remove).to_be_visible()
     expect(page.get_by_role("button", name="Retry", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_disabled()
+    remove.click()
+    expect(page.locator(".dig-selector-heading strong")).to_have_text(["Manual failed"])
+    assert draft.rows[1]["verdict"] == "down"
 
 
 def test_blocked_search_can_retry_without_a_timed_pause(browser_page):
@@ -327,7 +335,7 @@ def test_blocked_search_can_retry_without_a_timed_pause(browser_page):
     expect(page.get_by_role("button", name="Refresh sets", exact=True)).to_be_enabled()
 
 
-def test_real_api_preparation_manual_add_skip_and_start_without_refetch(browser_page, prepared):
+def test_real_api_removal_lowers_selector_preference_and_undo_restores_it(browser_page, prepared):
     services, source = prepared
     own(services.db, "Known - Owned")
     page = browser_page
@@ -358,6 +366,16 @@ def test_real_api_preparation_manual_add_skip_and_start_without_refetch(browser_
             page.locator(".dig-selector").filter(has_text="Manual").locator(".dig-set-spinner")
         ).to_be_visible()
         page.get_by_role("button", name="Remove Known", exact=True).click()
+        expect(page.get_by_role("button", name="Remove Known", exact=True)).to_have_count(0)
+        assert [(p["name"], p["preference"]) for p in services.prefs_list("dj")] == [
+            ("Known", "less")
+        ]
+        page.get_by_role("button", name="Undo", exact=True).click()
+        expect(page.get_by_role("button", name="Remove Known", exact=True)).to_be_visible()
+        assert services.prefs_list("dj") == []
+        page.get_by_role("button", name="Remove Known", exact=True).click()
+        expect(page.get_by_role("button", name="Remove Known", exact=True)).to_have_count(0)
+        assert services.prefs_list("dj")[0]["preference"] == "less"
         source.release.set()
         expect(page.get_by_role("link", name="Manual @ Test Venue 2026-10-01")).to_be_visible()
         expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
@@ -373,7 +391,9 @@ def test_real_api_preparation_manual_add_skip_and_start_without_refetch(browser_
 
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("reduced", [False, True])
-def test_removing_cards_collapses_the_gap_and_preserves_skip_and_undo(browser_page, width, reduced):
+def test_removing_cards_collapses_the_gap_and_preserves_feedback_and_undo(
+    browser_page, width, reduced
+):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
@@ -413,13 +433,13 @@ def test_removing_cards_collapses_the_gap_and_preserves_skip_and_undo(browser_pa
         assert not page.evaluate("document.getAnimations().some(a => a.id === 'dig-card-remove')")
     expect(cards).to_have_count(2)
     assert abs(cards.first.bounding_box()["y"] - first["y"]) < 1
-    assert draft.rows[0]["verdict"] == "dismiss"
+    assert draft.rows[0]["verdict"] == "down"
     assert not draft.rows[0]["removed"]
     page.get_by_role("button", name="Undo", exact=True).click()
     expect(cards).to_have_count(3)
     page.get_by_role("button", name="Remove Selector 2", exact=True).click()
     expect(cards).to_have_count(2)
-    assert draft.rows[1]["verdict"] == "dismiss"
+    assert draft.rows[1]["verdict"] == "down"
 
 
 def test_navigating_during_card_exit_still_saves_the_removal(browser_page):
@@ -435,7 +455,7 @@ def test_navigating_during_card_exit_still_saves_the_removal(browser_page):
     page.wait_for_function("!document.querySelector('.dig-editor')")
     page.get_by_role("button", name="New dig", exact=True).click()
     expect(page.locator(".dig-selector")).to_have_count(0)
-    assert draft.rows[0]["verdict"] == "dismiss"
+    assert draft.rows[0]["verdict"] == "down"
     assert not page.evaluate("document.getAnimations().some(a => a.id === 'dig-card-remove')")
 
 

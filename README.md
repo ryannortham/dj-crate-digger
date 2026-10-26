@@ -490,10 +490,9 @@ immediately and fills in as its background search finishes. Manual empty results
 failed searches offer Retry and never count as empty results. Pending digs survive navigation,
 reloads and server restarts.
 
-Like and Dislike adjust the selector's DJ preference, independently of producer/remixer taste.
-Dislike excludes their sets from this dig. Skip excludes them and starts a separate selector
-cooldown (seven days by default); Undo restores the prior selection and feedback. The controls
-match Recommendations. **Start dig**, at the bottom right, freezes the ready sets shown when
+Remove excludes the selector's sets from this dig and lowers their DJ preference,
+independently of producer/remixer taste. Undo restores the prior selection and feedback.
+**Start dig**, at the bottom right, freezes the ready sets shown when
 clicked, updates ownership, imports those cached sets, assesses their tracks and refreshes
 Recommendations. Unfinished selectors stay in the draft for later; they do not block the button.
 The current source request finishes before import starts. Starting does not repeat source searches

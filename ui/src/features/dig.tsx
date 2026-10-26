@@ -20,7 +20,6 @@ import type {
   Page,
   Person,
   PreparedDig,
-  Verdict,
   Track,
 } from "@/lib/types";
 import { useDebounced } from "@/hooks/use-debounced";
@@ -29,7 +28,6 @@ import { Choice, ExternalLink, Failure, Loading } from "@/components/shared";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { FeedbackActions } from "@/components/feedback-actions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Command,
@@ -632,7 +630,7 @@ export function Dig({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.source, preset]);
 
-  async function review(personId: number, verdict: Verdict | "clear") {
+  async function review(personId: number, verdict: "down" | "clear") {
     if (!data?.source || pending.has(personId)) return;
     setPending((rows) => new Set(rows).add(personId));
     await queryClient.cancelQueries({ queryKey: key });
@@ -647,7 +645,7 @@ export function Dig({
               ? {
                   ...p,
                   verdict: verdict === "clear" ? null : verdict,
-                  included: verdict === "up" || verdict === "clear",
+                  included: verdict === "clear",
                 }
               : p,
           ),
@@ -659,16 +657,13 @@ export function Dig({
       void queryClient.invalidateQueries({ queryKey: ["people"] });
       void queryClient.invalidateQueries({ queryKey: ["plan"] });
       void queryClient.invalidateQueries({ queryKey: ["library"] });
-      if (verdict === "down" || verdict === "dismiss") {
-        toast.success(
-          verdict === "down" ? "Selector disliked" : "Selector removed",
-          {
-            action: {
-              label: "Undo",
-              onClick: () => void review(personId, "clear"),
-            },
+      if (verdict === "down") {
+        toast.success("Selector removed", {
+          action: {
+            label: "Undo",
+            onClick: () => void review(personId, "clear"),
           },
-        );
+        });
       }
     } catch (error) {
       queryClient.setQueryData(key, previous);
@@ -804,20 +799,6 @@ export function Dig({
       });
     }
   }
-  async function remove(personId: number) {
-    try {
-      await queryClient.cancelQueries({ queryKey: key });
-      const next = await api<PreparedDig>(
-        `/api/digs/selectors/${personId}?${new URLSearchParams({ source: data!.source })}`,
-        { method: "DELETE" },
-      );
-      queryClient.setQueryData(key, next);
-    } catch (error) {
-      toast.error((error as Error).message);
-    } finally {
-      void queryClient.invalidateQueries({ queryKey: key });
-    }
-  }
   if (query.isPending) return <Loading text="Loading your next dig…" />;
   if (query.error)
     return <Failure error={query.error} retry={() => void query.refetch()} />;
@@ -908,22 +889,23 @@ export function Dig({
                       {person.name}
                     </a>
                   </strong>
-                  <FeedbackActions
-                    showLike={false}
-                    dismissLabel="Remove"
-                    name={person.name}
-                    verdict={person.verdict}
-                    disabled={frozen}
-                    pending={pending.has(person.person_id)}
-                    onReview={(verdict) => {
-                      const next =
-                        person.verdict === verdict ? "clear" : verdict;
-                      const action = () => review(person.person_id, next);
-                      if (next === "down" || next === "dismiss")
-                        void leave(person.person_id, action);
-                      else void action();
-                    }}
-                  />
+                  <div className="review-actions flex shrink-0 gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Remove ${person.name}`}
+                      tooltip="Remove"
+                      disabled={frozen}
+                      aria-disabled={pending.has(person.person_id)}
+                      onClick={() =>
+                        void leave(person.person_id, () =>
+                          review(person.person_id, "down"),
+                        )
+                      }
+                    >
+                      <X className="size-4" />
+                    </Button>
+                  </div>
                 </div>
                 <div className="dig-selector-sets">
                   {person.sets.map((set) => (
@@ -950,19 +932,6 @@ export function Dig({
                   {!person.sets.length && person.status === "empty" && (
                     <div className="dig-selector-empty">
                       <p>No new sets</p>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Remove ${person.name} from this dig`}
-                        disabled={frozen}
-                        onClick={() =>
-                          void leave(person.person_id, () =>
-                            remove(person.person_id),
-                          )
-                        }
-                      >
-                        <X /> Remove
-                      </Button>
                     </div>
                   )}
                 </div>
