@@ -319,6 +319,60 @@ def test_autosave_flushes_edit_made_during_request_even_after_navigation(app_pag
     assert data["settings"]["more_of"] == "Final preference"
 
 
+@pytest.mark.parametrize("width", [1440, 390])
+def test_artist_skeletons_follow_directory_and_profile_layouts(app_page, width):
+    app_page.set_viewport_size({"width": width, "height": 844})
+    mock_app(app_page)
+    held = []
+    app_page.route("**/api/people?*", lambda route: held.append(route))
+    app_page.get_by_role("button", name=re.compile("^(Artists|People)$"), exact=True).click()
+    loading = app_page.get_by_role("status", name="Loading artists", exact=True)
+    expect(loading).to_be_visible()
+    expect(loading.locator(".person-row")).to_have_count(6)
+    expect(loading.locator(".people-grid")).to_have_attribute("aria-hidden", "true")
+    card = loading.locator(".person-row").first
+    identity = card.locator(".person-identity").bounding_box()
+    controls = card.locator(".person-preference").bounding_box()
+    if width == 390:
+        assert controls["y"] >= identity["y"] + identity["height"]
+    else:
+        assert controls["x"] >= identity["x"] + identity["width"]
+    assert card.locator('[data-slot="skeleton"]').first.evaluate(
+        "el => parseFloat(getComputedStyle(el).animationDuration) < 0.001"
+    )
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    held.pop().fulfill(
+        json={
+            "items": [{"person_id": 1, "name": "Both"}],
+            "total": 1,
+        }
+    )
+    expect(loading).to_have_count(0)
+    profiles = []
+    app_page.route("**/api/people/1?*", lambda route: profiles.append(route))
+    app_page.get_by_role("button", name="Both", exact=True).click()
+    expect(app_page.get_by_role("status", name="Loading artist profile")).to_be_visible()
+    expect(app_page.locator(".profile-heading .profile-hero-image")).to_be_visible()
+    expect(app_page.locator(".profile-sections .profile-section")).to_have_count(3)
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # Navigation remains available while a slow profile request is in flight.
+    app_page.get_by_role("button", name="Back", exact=True).click()
+    expect(app_page.get_by_role("button", name="Both", exact=True)).to_be_visible()
+    profiles.pop().fulfill(
+        json={
+            "person_id": 1,
+            "name": "Both",
+            "collection": {"items": [], "total": 0},
+            "recommendations": {"items": [], "total": 0},
+            "tracklists": {"items": [], "total": 0},
+        }
+    )
+    expect(app_page.locator(".person-profile")).to_have_count(0)
+    app_page.get_by_role("button", name="Both", exact=True).click()
+    expect(app_page.locator(".person-profile h1")).to_have_text("Both")
+    expect(app_page.get_by_role("status", name="Loading artist profile")).to_have_count(0)
+
+
 @pytest.mark.parametrize("width", [2136, 1440, 1024, 390])
 def test_people_directory_keeps_preferences_and_profile_navigation(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 844})

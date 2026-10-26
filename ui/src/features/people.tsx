@@ -1,5 +1,7 @@
 import { requestArtwork } from "@/features/artwork-loader";
 import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import "./people-loading.css";
 import { TrackTitle } from "@/components/track-title";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import {
@@ -39,7 +41,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Choice, ExternalLink, Failure, Loading } from "@/components/shared";
+import { Choice, ExternalLink, Failure } from "@/components/shared";
 import { Portrait } from "@/components/artwork";
 import { ReviewActions, type LibraryState } from "./library";
 import { TrackPlaybackButton } from "./playback";
@@ -174,6 +176,114 @@ const profileSections = [
   ["tracklists", "Sets"],
 ] as const;
 const profilePageSize = 20;
+function TrustSkeleton() {
+  return (
+    <div className="people-loading-trust" aria-hidden="true">
+      {[0, 1].map((row) => (
+        <div className="people-loading-trust-row" key={row}>
+          <Skeleton className="h-3 w-16" />
+          <Skeleton className="size-8" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="size-8" />
+        </div>
+      ))}
+    </div>
+  );
+}
+function PeopleSkeleton() {
+  return (
+    <div role="status" aria-label="Loading artists" className="people-loading">
+      <span className="sr-only">Loading artists…</span>
+      <div className="people-grid" aria-hidden="true">
+        {Array.from({ length: 6 }, (_, index) => (
+          <Card className="person-row person-affinity-card" key={index}>
+            <Skeleton className="person-portrait person-card-image" />
+            <div className="person-name w-full py-1">
+              <Skeleton className="h-4 w-2/3 max-w-48" />
+            </div>
+            <div className="person-identity">
+              <div className="profile-metadata person-metadata">
+                {[0, 1, 2].map((item) => (
+                  <Skeleton className="h-3 w-16" key={item} />
+                ))}
+              </div>
+              <Skeleton className="mt-2 h-3 w-40 max-w-full" />
+            </div>
+            <div className="person-preference">
+              <TrustSkeleton />
+            </div>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}
+function ProfileSkeleton({ onBack }: { onBack: () => void }) {
+  return (
+    <>
+      <header className="profile-heading profile-heading-no-bio profile-loading">
+        <div className="profile-portrait">
+          <Skeleton className="profile-hero-image" />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="profile-back"
+            aria-label="Back"
+            onClick={onBack}
+          >
+            <ArrowLeft />
+          </Button>
+          <div
+            className="profile-hero-identity w-full space-y-3"
+            aria-hidden="true"
+          >
+            <Skeleton className="h-8 w-40 max-w-full" />
+            <Skeleton className="h-8 w-20" />
+          </div>
+        </div>
+        <div className="profile-facts" aria-hidden="true">
+          <Skeleton className="my-1 h-3 w-16" />
+          <div className="space-y-3">
+            {[0, 1, 2, 3].map((row) => (
+              <Skeleton className="h-3 w-40 max-w-full" key={row} />
+            ))}
+          </div>
+        </div>
+        <div className="profile-controls" aria-hidden="true">
+          <Skeleton className="my-1 h-3 w-28" />
+          <TrustSkeleton />
+          <Skeleton className="h-3 w-48 max-w-full" />
+        </div>
+      </header>
+      <div
+        role="status"
+        aria-label="Loading artist profile"
+        className="profile-sections"
+      >
+        <span className="sr-only">Loading artist profile…</span>
+        {profileSections.map(([section]) => (
+          <div
+            key={section}
+            className={`profile-section profile-section-${section}`}
+            aria-hidden="true"
+          >
+            <div className="px-1 py-4">
+              <Skeleton className="h-6 w-40" />
+            </div>
+            <div className="profile-rows">
+              {[0, 1].map((row) => (
+                <Card key={row} className="profile-item-card profile-track">
+                  <Skeleton className="h-4 w-2/3" />
+                  <Skeleton className="h-3 w-1/3" />
+                </Card>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
 function getProfile(id: number, role: Role, offset = 0) {
   return api<PersonProfile>(
     `/api/people/${id}?${new URLSearchParams({ role, limit: String(profilePageSize), offset: String(offset) })}`,
@@ -462,14 +572,14 @@ function Profile({
   const biographyTitle = useRef<HTMLHeadingElement>(null);
   return (
     <div className="person-profile">
-      {(query.isPending || query.error) && (
+      {query.error && (
         <Button variant="ghost" aria-label="Back" onClick={onBack}>
           <ArrowLeft />
           Back
         </Button>
       )}
       {query.isPending ? (
-        <Loading />
+        <ProfileSkeleton onBack={onBack} />
       ) : query.error ? (
         <Failure error={query.error} retry={() => void query.refetch()} />
       ) : (
@@ -712,7 +822,7 @@ export function People({
         boost or penalty.
       </p>
       {query.isPending ? (
-        <Loading />
+        <PeopleSkeleton />
       ) : query.error && !query.data ? (
         <Failure error={query.error} retry={() => void query.refetch()} />
       ) : (
