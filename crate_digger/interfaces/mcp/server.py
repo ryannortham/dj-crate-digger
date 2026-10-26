@@ -203,6 +203,32 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.feeds_unfollow(source, feed)
 
     @server.tool(annotations=READ)
+    def affinities_show(person_id: int, operation_id: str | None = None) -> dict[str, Any]:
+        """Read role values, frozen collection aggregates and provenance; no judge calls."""
+        return services.affinities_show(person_id, operation_id)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def affinities_set(
+        person_id: int, role: Literal["producer", "selector"], adjustment: float
+    ) -> dict[str, Any]:
+        """Save an offset from automatic affinity in [-2,2]; zero restores automatic. No judge calls."""
+        return services.affinities_set(person_id, role, adjustment)
+
+    @server.tool(annotations=WRITE)
+    def affinities_step(
+        person_id: int,
+        role: Literal["producer", "selector"],
+        direction: Literal[-1, 1],
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Atomically step one role by ±0.1, clamped to [-1,1]. Reuse operation_id on retry.
+
+        Song mode reranks locally. Artist-only mode waits for explicit assessment refresh.
+        Reads, reviews, undo and these controls never make judge calls.
+        """
+        return services.affinities_step(person_id, role, direction, operation_id)
+
+    @server.tool(annotations=READ)
     def prefs_list(
         role: Literal["producer", "remixer", "dj"] | None = None,
     ) -> list[dict[str, Any]]:
@@ -229,7 +255,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         track_id: int,
         verdict: Literal["up", "down", "dismiss", "clear"],
     ) -> dict[str, Any]:
-        """Record the owner's review of a track. The model retrains afterwards."""
+        """Record the owner's review and update local ranking without paid API calls."""
         return services.tracks_review(track_id, verdict)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
@@ -314,7 +340,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     @server.tool(annotations=WRITE)
     def model_train() -> dict[str, Any]:
         """Apply latest review examples and retrain; uncached assessments can spend API calls.
-        Ordinary review writes retrain from the cache only."""
+        Ordinary review writes update local ranking without paid API calls."""
         return runner.submit("model-train", {})
 
     @server.tool(annotations=WRITE)

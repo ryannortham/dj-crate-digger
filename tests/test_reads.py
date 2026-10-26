@@ -77,6 +77,8 @@ def test_people_independent_roles_evidence_filters_and_detail(services: Services
     selector = next(r for r in rows if r["role"] == "dj")
     assert producer["preference"] == "less" and selector["preference"] is None
     assert producer["liked_tracks"] == 0 and selector["liked_tracks"] == 1
+    assert producer["disliked_tracks"] == selector["disliked_tracks"] == 1
+    assert producer["skipped_tracks"] == selector["skipped_tracks"] == 0
     assert producer["reviewed_tracks"] == 1 and selector["reviewed_tracks"] == 2
     blocked = services.people_list(preference="block")["items"][0]
     assert blocked["tracks"] == blocked["tracklists"] == 0
@@ -262,7 +264,7 @@ def test_person_profile_links_use_saved_provider_identity_without_lookup(service
 
 
 def test_profile_collection_dates_only_use_active_enabled_listening_history(services):
-    own(services.db, "Artist - Song")
+    own(services.db, "Artist - Song", "Artist - Zed", "Other - Unrelated")
     tid = track_id(services.db, "Artist - Song")
     with services.db.connect() as conn:
         pid = services.db.people.find(conn, "Artist")["id"]
@@ -272,14 +274,39 @@ def test_profile_collection_dates_only_use_active_enabled_listening_history(serv
             ("rekordbox", "2", "2026-10-03", 1),
             ("rekordbox", "3", "2026-10-05", 0),
             ("disabled", "4", "2026-10-07", 1),
+            ("rekordbox", "invalid", "unknown", 1),
         ]:
             conn.execute(
                 "INSERT INTO listening_entries VALUES (?, 'library', ?, 'session', 'track', ?, 1, ?, ?, 'day', '2026-10-01', '2026-10-01', ?)",
                 (collection, entry, tid, day, day, active),
             )
-    item = services.people_show(pid, "dj")["collection"]["items"][0]
+        for entry, track, day in [
+            ("latest", "Artist - Zed", "2026-10-04"),
+            ("unrelated", "Other - Unrelated", "2026-10-08"),
+        ]:
+            conn.execute(
+                "INSERT INTO listening_entries VALUES ('rekordbox', 'library', ?, 'session', 'track', ?, 1, ?, ?, 'day', '2026-10-01', '2026-10-01', 1)",
+                (entry, track_id(services.db, track), day, day),
+            )
+    profile = services.people_show(pid, "dj", limit=1, offset=1)
+    item = profile["collection"]["items"][0]
     assert item["date_added"] == "2026-09-01"
     assert item["last_played"] == "2026-10-03"
+    assert profile["last_played"] == "2026-10-04"
+    assert profile["last_played_track"] == {
+        "track_id": track_id(services.db, "Artist - Zed"),
+        "artist": "Artist",
+        "title": "Zed",
+    }
+    assert services.people_show(pid, "dj", offset=2)["last_played"] == "2026-10-04"
+    assert (
+        services.people_show(pid, "dj", offset=2)["last_played_track"]
+        == profile["last_played_track"]
+    )
+    with services.db.connect() as conn:
+        conn.execute("UPDATE listening_entries SET active=0")
+    assert services.people_show(pid, "dj")["last_played"] is None
+    assert services.people_show(pid, "dj")["last_played_track"] is None
 
 
 def test_profile_collection_orders_last_played_then_added_descending_before_paging(services):
@@ -322,3 +349,29 @@ def test_profile_collection_orders_last_played_then_added_descending_before_pagi
         for offset in range(0, len(rows), 2)
         for item in services.people_show(pid, "dj", limit=2, offset=offset)["collection"]["items"]
     ] == expected
+
+
+def test_profile_review_counts_follow_current_verdicts_across_pages(services):
+    add_set(
+        services.db,
+        "https://test/review-counts",
+        ["Selector"],
+        ["A - Like", "B - Skip", "C - Dislike", "D - Unreviewed"],
+    )
+    for track, verdict in [("A - Like", "up"), ("B - Skip", "dismiss"), ("C - Dislike", "down")]:
+        review(services.db, track, verdict)
+    with services.db.read() as conn:
+        pid = services.db.people.find(conn, "Selector")["id"]
+    profile = services.people_show(pid, "dj", limit=1, offset=2)
+    assert [profile[key] for key in ("liked_tracks", "skipped_tracks", "disliked_tracks")] == [
+        1,
+        1,
+        1,
+    ]
+    review(services.db, "B - Skip", "up")
+    profile = services.people_show(pid, "dj", limit=1)
+    assert [profile[key] for key in ("liked_tracks", "skipped_tracks", "disliked_tracks")] == [
+        2,
+        0,
+        1,
+    ]

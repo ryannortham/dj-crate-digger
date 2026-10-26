@@ -529,7 +529,9 @@ export function Dig({
   });
   const data = query.data;
   const selected =
-    data?.selectors.filter((p) => p.included && !p.removed) || [];
+    data?.selectors.filter(
+      (p) => p.included && !p.removed && p.in_batch !== false,
+    ) || [];
   const portraits = useQuery<Record<number, Person>>({
     queryKey: ["artwork-people"],
     enabled: false,
@@ -539,7 +541,7 @@ export function Dig({
     (p) =>
       p.manual ||
       p.sets.length ||
-      ["preparing", "failed", "blocked"].includes(p.status),
+      ["queued", "preparing", "failed", "blocked"].includes(p.status),
   );
   const people = displayed.map((p) =>
     portraits.data[p.person_id]
@@ -833,7 +835,11 @@ export function Dig({
       }
       onClick={() => void start("digs-start", { source: data.source })}
     >
-      {foregroundBusy || data.locked ? "Digging…" : "Start dig"}
+      {foregroundBusy || data.locked
+        ? run && !["sync", "digs-start"].includes(run.kind)
+          ? "Task in progress…"
+          : "Digging…"
+        : "Start dig"}
     </Button>
   );
   return (
@@ -884,7 +890,10 @@ export function Dig({
                 key={person.person_id}
                 data-person-id={person.person_id}
               >
-                <Portrait person={person} className="dig-hero-image" />
+                <Portrait
+                  person={person}
+                  className="dig-hero-image person-card-image"
+                />
                 {["queued", "preparing"].includes(person.status) && (
                   <span className="dig-set-spinner" aria-hidden="true">
                     <LoaderCircle className="size-5 motion-safe:animate-spin" />
@@ -979,7 +988,7 @@ export function Dig({
       {inlineControls ? (
         <footer className="dig-footer">
           {controls}
-          <RunBanner persistent openActivity={openActivity} />
+          <RunBanner persistent digOnly openActivity={openActivity} />
         </footer>
       ) : (
         controlsTarget && createPortal(controls, controlsTarget)

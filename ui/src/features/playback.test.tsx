@@ -1,4 +1,11 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Track } from "@/lib/types";
@@ -9,6 +16,56 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("cancels a pending preview when that provider is disabled", async () => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  let finish!: (response: Response) => void;
+  const fetch = vi.fn(
+    () =>
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const track: Track = {
+    track_id: 7,
+    title: "Preview",
+    artist: "Producer",
+    links: [
+      { provider: "beatport", label: "Beatport", playback_mode: "preview" },
+    ],
+  };
+  const { container, rerender } = render(
+    <PlaybackProvider track={track} autoplay={1}>
+      <div />
+    </PlaybackProvider>,
+  );
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  const signal = (fetch.mock.calls[0] as unknown as [string, RequestInit])[1]
+    .signal;
+  rerender(
+    <PlaybackProvider track={{ ...track, links: [] }} autoplay={1}>
+      <div />
+    </PlaybackProvider>,
+  );
+  expect(signal?.aborted).toBe(true);
+  await act(async () => {
+    finish(
+      new Response(
+        JSON.stringify({
+          url: "/api/tracks/7/playback?provider=beatport",
+          provider: "beatport",
+          label: "Beatport",
+          mode: "preview",
+        }),
+      ),
+    );
+  });
+  expect(container.querySelector("audio")).not.toHaveAttribute("src");
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
 });
 
 it("updates the playback clock without rendering workspace siblings or replacing audio", () => {

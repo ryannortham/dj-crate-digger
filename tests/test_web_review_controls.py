@@ -5,8 +5,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import expect
-
-from crate_digger.interfaces.api.app import STATIC
+from web_helpers import fulfil_web_asset
 
 
 def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
@@ -115,12 +114,7 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
                     }
                 )
         else:
-            filename = STATIC / ("index.html" if path == "/" else path.lstrip("/"))
-            assert filename.is_file(), path
-            mime = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}[
-                filename.suffix
-            ]
-            request.fulfill(body=filename.read_bytes(), content_type=mime)
+            fulfil_web_asset(request)
 
     context.route("**/*", route)
     page = context.new_page()

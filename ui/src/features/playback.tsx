@@ -17,19 +17,39 @@ import {
   SkipForward,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { Track } from "@/lib/types";
+import type { Link, Track } from "@/lib/types";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import { Choice } from "@/components/shared";
 import { ExternalLink } from "@/components/shared";
 import { TrackTransition } from "@/components/track-transition";
 import { ReviewActions, type LibraryState } from "./library";
 import { Cover } from "@/components/artwork";
 
+const canPlay = (link: Link) =>
+  !!link.playback_mode ||
+  (link.playback_mode === undefined && link.provider === "tidal");
+export const isPlayable = (track: Track) => !!track.links?.some(canPlay);
+
 export function usePlayback(track: Track | null, autoplay: number) {
   const audio = useRef<HTMLAudioElement>(null),
     generation = useRef(0),
-    lastAutoplay = useRef(0);
+    lastAutoplay = useRef(0),
+    failedSources = useRef<string[]>([]),
+    preparedSource = useRef<string | null>(null),
+    preparing = useRef<AbortController | null>(null);
+  const invalidate = useCallback(() => {
+    generation.current++;
+    preparing.current?.abort();
+    preparedSource.current = null;
+  }, []);
+  const [choice, setChoice] = useState("");
+  const [source, setSource] = useState<{
+    provider: string;
+    label: string;
+    mode: string;
+  } | null>(null);
   const [state, setState] = useState({
     playing: false,
     time: 0,
@@ -37,8 +57,14 @@ export function usePlayback(track: Track | null, autoplay: number) {
     loading: false,
     message: "",
   });
-  const available = !!track?.links?.some((link) => link.provider === "tidal"),
+  const available = !!track && isPlayable(track),
     id = track?.track_id;
+  const sources = useMemo(
+    () => track?.links?.filter(canPlay) || [],
+    [track?.links],
+  );
+  const sourceKey = sources.map((link) => link.provider).join(",");
+  const previousSources = useRef({ id, key: sourceKey });
   const sync = useCallback(() => {
     const element = audio.current;
     if (element)
@@ -49,50 +75,85 @@ export function usePlayback(track: Track | null, autoplay: number) {
         duration: Number.isFinite(element.duration) ? element.duration : 0,
       }));
   }, []);
-  const play = useCallback(async () => {
-    const element = audio.current;
-    if (!element || !id || !available) return;
-    if (!element.paused) {
-      element.pause();
-      return;
-    }
-    const version = generation.current;
-    try {
-      if (!element.getAttribute("src") || element.error) {
-        setState((state) => ({
-          ...state,
-          loading: true,
-          message: "",
-        }));
-        const result = await api<{ url: string }>(
-          `/api/tracks/${id}/playback`,
-          { method: "POST" },
-        );
-        if (version !== generation.current) return;
-        const expected = `/api/tracks/${id}/playback`;
-        if (result.url !== expected)
-          throw new Error("Invalid playback response.");
-        element.src = expected;
+  const play = useCallback(
+    async (automaticFallback = false) => {
+      const element = audio.current;
+      if (!element || !id || !available) return;
+      if (!automaticFallback && element.error) failedSources.current = [];
+      if (!element.paused) {
+        element.pause();
+        return;
       }
-      await element.play();
-      if (version === generation.current)
-        setState((state) => ({ ...state, message: "" }));
-    } catch (error) {
-      if (version === generation.current)
-        setState((state) => ({
-          ...state,
-          message:
-            (error as Error).name === "NotAllowedError"
-              ? "Press Play to allow audio in this browser."
-              : (error as Error).message,
-        }));
-    } finally {
-      if (version === generation.current)
-        setState((state) => ({ ...state, loading: false }));
-    }
-  }, [id, available]);
+      const version = ++generation.current;
+      try {
+        if (!element.getAttribute("src") || element.error) {
+          setState((state) => ({
+            ...state,
+            loading: true,
+            message: "",
+          }));
+          const params = new URLSearchParams();
+          preparing.current?.abort();
+          const controller = new AbortController();
+          preparing.current = controller;
+          if (choice) params.set("provider", choice);
+          if (failedSources.current.length)
+            params.set("exclude", failedSources.current.join(","));
+          const result = await api<{
+            url: string;
+            provider?: string;
+            label?: string;
+            mode?: string;
+          }>(`/api/tracks/${id}/playback${params.size ? `?${params}` : ""}`, {
+            method: "POST",
+            signal: controller.signal,
+          });
+          if (version !== generation.current) return;
+          const expected = `/api/tracks/${id}/playback`;
+          const selected =
+            sources.find((link) => link.provider === result.provider) ||
+            sources[0];
+          const pinned = `${expected}?provider=${encodeURIComponent(result.provider || "")}`;
+          if (
+            (result.url !== expected && result.url !== pinned) ||
+            (result.provider &&
+              !sources.some((link) => link.provider === result.provider)) ||
+            (choice && result.provider && result.provider !== choice) ||
+            (result.mode && !["full", "preview"].includes(result.mode))
+          )
+            throw new Error("Invalid playback response.");
+          setSource({
+            provider: result.provider || selected.provider,
+            label: result.label || selected.label || selected.provider,
+            mode: result.mode || selected.playback_mode || "full",
+          });
+          preparedSource.current = result.provider || selected.provider;
+          element.src = result.url;
+        }
+        await element.play();
+        if (version === generation.current)
+          setState((state) => ({ ...state, message: "" }));
+      } catch (error) {
+        if (version === generation.current)
+          setState((state) => ({
+            ...state,
+            message:
+              (error as Error).name === "NotAllowedError"
+                ? "Press Play to allow audio in this browser."
+                : (error as Error).message,
+          }));
+      } finally {
+        if (version === generation.current)
+          setState((state) => ({ ...state, loading: false }));
+      }
+    },
+    [id, available, choice, sources],
+  );
   useEffect(() => {
-    generation.current++;
+    invalidate();
+    failedSources.current = [];
+    setSource(null);
+    setChoice("");
     const element = audio.current;
     if (element) {
       element.pause();
@@ -107,7 +168,32 @@ export function usePlayback(track: Track | null, autoplay: number) {
       duration: 0,
       playing: false,
     }));
-  }, [id]);
+    return () => {
+      invalidate();
+      element?.pause();
+      element?.removeAttribute("src");
+      element?.load();
+    };
+  }, [id, invalidate]);
+  useEffect(() => {
+    const previous = previousSources.current;
+    previousSources.current = { id, key: sourceKey };
+    if (previous.id === id && previous.key !== sourceKey) {
+      invalidate();
+      audio.current?.pause();
+      audio.current?.removeAttribute("src");
+      audio.current?.load();
+      setSource(null);
+      setChoice("");
+      setState({
+        playing: false,
+        time: 0,
+        duration: 0,
+        loading: false,
+        message: "",
+      });
+    }
+  }, [id, sourceKey, invalidate]);
   useEffect(() => {
     if (autoplay !== lastAutoplay.current) {
       lastAutoplay.current = autoplay;
@@ -145,15 +231,63 @@ export function usePlayback(track: Track | null, autoplay: number) {
     sync();
   };
   const failed = () => {
-    if (audio.current?.getAttribute("src"))
+    if (audio.current?.getAttribute("src")) {
+      const failedProvider = preparedSource.current;
+      if (
+        failedProvider &&
+        !choice &&
+        !failedSources.current.includes(failedProvider)
+      ) {
+        failedSources.current.push(failedProvider);
+        if (
+          sources.some((link) => !failedSources.current.includes(link.provider))
+        ) {
+          invalidate();
+          audio.current.pause();
+          audio.current.removeAttribute("src");
+          audio.current.load();
+          void play(true);
+          return;
+        }
+      }
       setState((state) => ({
         ...state,
         loading: false,
         message:
-          "Playback stopped. Press Play to reconnect, or open this track in Tidal.",
+          "Playback stopped. Press Play to reconnect, choose another source, or open the provider link.",
       }));
+    }
   };
-  return { audio, state, available, trackId: id, play, seek, sync, failed };
+  const selectSource = (provider: string) => {
+    invalidate();
+    audio.current?.pause();
+    audio.current?.removeAttribute("src");
+    audio.current?.load();
+    failedSources.current = [];
+    setChoice(provider);
+    setSource(null);
+    setState({
+      playing: false,
+      time: 0,
+      duration: 0,
+      loading: false,
+      message: "",
+    });
+  };
+  return {
+    audio,
+    state,
+    available,
+    trackId: id,
+    play,
+    seek,
+    sync,
+    failed,
+    source,
+    sources,
+    choice,
+    selectSource,
+  };
 }
 export type PlaybackState = ReturnType<typeof usePlayback>;
 const PlaybackContext = createContext<PlaybackState | null>(null);
@@ -184,7 +318,7 @@ export function TrackPlaybackButton({
   const className = artwork
     ? "profile-track-select"
     : "track-number text-sm font-normal tabular-nums text-muted-foreground";
-  if (!track.links?.some((link) => link.provider === "tidal"))
+  if (!isPlayable(track))
     return artwork ? (
       <div className={className}>
         <Cover track={track} className="row-cover" />
@@ -293,14 +427,28 @@ export function PlaybackControls({
       (track) => track.track_id === library.selected?.track_id,
     ),
     state = playback.state;
+  const selectedSource =
+    playback.sources.find((link) => link.provider === playback.choice) ||
+    playback.sources[0];
+  const sourceLabel =
+    playback.source?.label ||
+    selectedSource?.label ||
+    selectedSource?.provider ||
+    "";
+  const sourceMode = playback.source?.mode || selectedSource?.playback_mode;
   return (
     <section
       className="audio-player"
       aria-label="Track playback"
       data-error={!!state.message}
     >
-      <span className="sr-only">Tidal · {library.selected?.title}</span>
-      <div className="transport flex items-center justify-center gap-2">
+      <span className="sr-only">
+        {playback.source?.label ||
+          playback.sources[0]?.label ||
+          playback.sources[0]?.provider}{" "}
+        · {library.selected?.title}
+      </span>
+      <div className="transport flex flex-wrap items-center justify-center gap-2">
         <Button
           variant="ghost"
           size="icon"
@@ -340,6 +488,30 @@ export function PlaybackControls({
         >
           <SkipForward />
         </Button>
+        {playback.sources.length === 1 && sourceMode === "preview" && (
+          <span className="text-xs text-muted-foreground">
+            {sourceLabel} preview
+          </span>
+        )}
+        {playback.sources.length > 1 && (
+          <span className="w-28 shrink-0">
+            <Choice
+              label="Playback source"
+              value={playback.choice}
+              options={[
+                [
+                  "",
+                  `Auto · ${sourceLabel}${sourceMode === "preview" ? " preview" : ""}`,
+                ],
+                ...playback.sources.map((link): [string, string] => [
+                  link.provider,
+                  `${link.label || link.provider}${link.playback_mode === "preview" ? " preview" : ""}`,
+                ]),
+              ]}
+              onChange={playback.selectSource}
+            />
+          </span>
+        )}
       </div>
       <div
         className="playback-progress flex items-center gap-3"
@@ -377,18 +549,24 @@ function ArtistLinks({ track, detail }: { track: Track; detail?: Track }) {
   const matches = (detail?.facts?.credits || track.facts?.credits || [])
     .filter((person) => person.role === "artist")
     .flatMap((person) => {
-      const id = person.artwork?.find(
-        (image) => image.provider === "tidal",
-      )?.external_id;
+      const image =
+        person.artwork?.find((image) => image.profile_url) ||
+        person.artwork?.find((image) => image.provider === "tidal");
+      const id = image?.external_id;
+      const url =
+        image?.profile_url ||
+        (image?.provider === "tidal" && id && /^\d+$/.test(String(id))
+          ? `https://tidal.com/browse/artist/${id}`
+          : undefined);
       const start = track.artist
         .toLocaleLowerCase()
         .indexOf(person.name.toLocaleLowerCase());
-      return id && /^\d+$/.test(String(id)) && start >= 0
+      return url && start >= 0
         ? [
             {
               start,
               end: start + person.name.length,
-              url: `https://tidal.com/browse/artist/${id}`,
+              url,
             },
           ]
         : [];
@@ -420,7 +598,7 @@ export function Player({
 }) {
   const track = library.selected;
   if (!track) return null;
-  const tidal = track.links?.find((link) => link.provider === "tidal");
+  const preferred = track.links?.find(canPlay) || track.links?.[0];
   return (
     <div className={`player-content ${compact ? "player-sheet" : ""}`}>
       <TrackTransition trackId={track.track_id}>
@@ -457,7 +635,7 @@ export function Player({
             </div>
           )}
           <div id="playing" className="playing">
-            <ExternalLink href={tidal?.url}>
+            <ExternalLink href={preferred?.url}>
               <strong>{track.title}</strong>
             </ExternalLink>
             <ArtistLinks track={track} detail={library.detail.data} />
@@ -465,7 +643,9 @@ export function Player({
         </div>
       </TrackTransition>
       <div className="player-centre" id="compact-playback">
-        {tidal && <PlaybackControls library={library} navigate={navigate} />}
+        {isPlayable(track) && (
+          <PlaybackControls library={library} navigate={navigate} />
+        )}
         {!track.links?.length && (
           <span
             id="player-link"

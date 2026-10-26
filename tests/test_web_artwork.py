@@ -374,7 +374,8 @@ def test_collapsed_settings_retains_icon_after_run(browser_page):
     page.get_by_role("button", name="New dig", exact=True).click()
     page.get_by_role("button", name="Start dig", exact=True).click()
     settings = page.locator('.sidebar [data-view="discovery"]')
-    expect(page.locator("#run")).to_contain_text("Dig complete")
+    expect(page.locator("#heading")).to_have_text("Recommendations")
+    expect(page.locator("#run")).to_have_count(0)
     expect(settings.locator("svg")).to_be_visible()
     expect(settings.locator(".nav-label")).to_be_hidden()
     assert settings.bounding_box()["width"] >= 40

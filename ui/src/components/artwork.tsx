@@ -12,7 +12,9 @@ export function artworkUrl(value?: string) {
   try {
     const url = new URL(value || "");
     return url.protocol === "https:" &&
-      url.hostname === "resources.tidal.com" &&
+      ["resources.tidal.com", "geo-media.beatport.com"].includes(
+        url.hostname,
+      ) &&
       !url.username &&
       !url.password &&
       !url.port
@@ -28,7 +30,9 @@ export function artworkSources(value?: string) {
     ? []
     : /\/320x320\.jpg$/.test(url)
       ? [url, url.replace(/320x320\.jpg$/, "160x160.jpg")]
-      : [url];
+      : url.includes("geo-media.beatport.com/image_size/500x500/")
+        ? [url, url.replace("/500x500/", "/250x250/")]
+        : [url];
 }
 const recovered = new Map<string, string | number>();
 export const Artwork = memo(function Artwork({
@@ -36,7 +40,9 @@ export const Artwork = memo(function Artwork({
   url,
   className,
   pending = false,
+  attribution,
 }: {
+  attribution?: string;
   pending?: boolean;
   name: string;
   url?: string;
@@ -60,6 +66,7 @@ export const Artwork = memo(function Artwork({
     <span
       className={cn("artwork", className)}
       aria-hidden="true"
+      title={attribution ? `Artwork from ${attribution}` : undefined}
       data-artwork={ready ? "ready" : loading ? "loading" : "missing"}
       style={{ "--art-hue": (hash >>> 0) % 360 } as CSSProperties}
     >
@@ -107,9 +114,12 @@ export function Cover({
   className?: string;
 }) {
   const pending = useArtworkPending(coverKey(track.track_id));
-  const url = (track.links || track.facts?.links || []).find((link) =>
-    artworkUrl(link.artwork_url),
-  )?.artwork_url;
+  const links = track.links || track.facts?.links || [];
+  const link = links.find((link) => artworkUrl(link.artwork_url));
+  const fallback = links
+    .flatMap((link) => link.fallback_artwork || [])
+    .find((image) => artworkUrl(image.url));
+  const url = link?.artwork_url || fallback?.url;
   return (
     <Artwork
       key={`${track.track_id}:${url}`}
@@ -117,6 +127,7 @@ export function Cover({
       name={track.title}
       url={url}
       className={className}
+      attribution={link?.label || fallback?.label}
     />
   );
 }
@@ -130,7 +141,8 @@ export function Portrait({
   const pending = useArtworkPending(
     person.person_id === undefined ? undefined : portraitKey(person.person_id),
   );
-  const url = person.artwork?.find((image) => artworkUrl(image.url))?.url;
+  const image = person.artwork?.find((image) => artworkUrl(image.url));
+  const url = image?.url;
   return (
     <Artwork
       key={`${person.name}:${url}`}
@@ -138,6 +150,7 @@ export function Portrait({
       name={person.name}
       url={url}
       className={cn("portrait", className)}
+      attribution={image?.provider_label || image?.provider}
     />
   );
 }

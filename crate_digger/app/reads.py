@@ -30,12 +30,33 @@ class LibraryReads:
         self.dj_order: dict[int, int] = {}
         with services.db.read() as conn:
             settings = services.db.settings.taste(conn)
+            self.artist_mode = settings.taste_model in ("activity", "artist")
+            from crate_digger.db.affinities import all_adjustments
+
+            self.artist_control_ids = {r["person_id"] for r in all_adjustments(conn)}
             self.corpus = Corpus(
                 conn,
                 settings,
                 signals=services.signals(),
                 providers={p.name: p.label for p in services.providers()},
             )
+            from crate_digger.app import affinities
+
+            self.artist_evidence = (
+                affinities.evidence(conn, self.corpus, display=True)
+                if people and self.artist_mode
+                else None
+            )
+            if self.artist_mode:
+                from crate_digger.ranking.artists import candidate
+
+                self.artist_control_ids |= {
+                    person
+                    for tid, verdict in self.corpus.review_labels.items()
+                    if verdict in ("up", "down")
+                    for people in candidate(self.corpus, tid).values()
+                    for person in people
+                }
             self.reviews = [
                 dict(row)
                 for row in conn.execute(
@@ -67,13 +88,17 @@ class LibraryReads:
                     "SELECT track_id, collection, played_on FROM listening_entries "
                     "WHERE active=1 AND track_id IS NOT NULL AND played_on IS NOT NULL"
                 ):
-                    if entry["collection"] not in enabled_collections or not parse(
-                        entry["played_on"]
-                    ):
+                    if entry["collection"] not in enabled_collections:
+                        continue
+                    try:
+                        played_at = parse(entry["played_on"])
+                    except ValueError:
+                        continue
+                    if played_at is None:
                         continue
                     track_id = self.corpus.identity.representative[entry["track_id"]]
                     previous = self.last_played.get(track_id)
-                    if previous is None or parse(entry["played_on"]) > parse(previous):
+                    if previous is None or played_at > parse(previous):
                         self.last_played[track_id] = entry["played_on"]
             self.search_waits: dict[int, list[dict]] = defaultdict(list)
             if people:
@@ -179,6 +204,8 @@ class LibraryReads:
             known = set(self.person_tracks[person_role]) | set(corpus.prefs[person_role])
             if person_role == "dj":
                 known |= self.selectors | set(self.collection_tracks)
+                if self.artist_mode:
+                    known |= self.artist_control_ids
             for person_id in known:
                 pref = corpus.prefs[person_role].get(person_id)
                 name = corpus.people[person_id]
@@ -191,6 +218,8 @@ class LibraryReads:
                     {
                         **corpus.person(person_id),
                         "name": name,
+                        "artist_mode": self.artist_mode,
+                        "affinities": self._affinities(person_id, name),
                         "role": person_role,
                         "preference": pref,
                         "preference_scope": corpus.pref_scopes.get((person_id, person_role)),
@@ -207,6 +236,8 @@ class LibraryReads:
                             for t in self.person_tracks["remixer"].get(person_id, ())
                         ),
                         "liked_tracks": sum(corpus.reviews.get(t) == "up" for t in tracks),
+                        "skipped_tracks": sum(corpus.reviews.get(t) == "dismiss" for t in tracks),
+                        "disliked_tracks": sum(corpus.reviews.get(t) == "down" for t in tracks),
                         "reviewed_tracks": sum(t in corpus.reviews for t in tracks),
                         "tracklists": len(self.person_lists[person_role].get(person_id, ())),
                     }
@@ -231,6 +262,11 @@ class LibraryReads:
                 )
             ),
         )
+
+    def _affinities(self, person_id, name):
+        from crate_digger.app.affinities import detail
+
+        return detail(self.artist_evidence, person_id, name) if self.artist_evidence else None
 
     def person(self, person_id: int, role: str, limit: int, offset: int) -> dict:
         row = next((r for r in self.directory(role, None, "") if r["person_id"] == person_id), None)
@@ -266,7 +302,18 @@ class LibraryReads:
             ),
             reverse=True,
         )
+        last_played_track = max(
+            (track for track in collection if track["last_played"]),
+            key=lambda track: (parse(track["last_played"]), -track["track_id"]),
+            default=None,
+        )
         return row | {
+            "last_played": last_played_track["last_played"] if last_played_track else None,
+            "last_played_track": (
+                {key: last_played_track[key] for key in ("track_id", "artist", "title")}
+                if last_played_track
+                else None
+            ),
             "collection": page(collection, limit, offset),
             "tracklists": page(appearances, limit, offset),
             "reviews": self.reviewed(None, limit, offset, self.person_tracks[role][person_id]),

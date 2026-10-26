@@ -17,7 +17,7 @@ def item(track_id=1):
     }
 
 
-def local_audio(page):
+def local_audio(page, source=None):
     audio_bytes = io.BytesIO()
     with wave.open(audio_bytes, "wb") as audio:
         audio.setnchannels(1)
@@ -29,7 +29,17 @@ def local_audio(page):
     def relay(route):
         calls.append(route.request.method)
         if route.request.method == "POST":
-            route.fulfill(json={"url": route.request.url.split("crate.test")[1]})
+            path = route.request.url.split("crate.test")[1].split("?")[0]
+            route.fulfill(
+                json={"url": path}
+                if source is None
+                else {
+                    "url": path + f"?provider={source}",
+                    "provider": source,
+                    "label": "Beatport" if source == "beatport" else "Tidal",
+                    "mode": "preview" if source == "beatport" else "full",
+                }
+            )
         else:
             data = audio_bytes.getvalue()
             requested = route.request.headers.get("range")
@@ -44,7 +54,7 @@ def local_audio(page):
                 headers=headers,
             )
 
-    page.route("**/api/tracks/*/playback", relay)
+    page.route("**/api/tracks/*/playback*", relay)
     return calls
 
 
@@ -214,8 +224,7 @@ def test_playback_errors_retry_and_stale_selection(browser_page):
         page.get_by_role("button", name="Play", exact=True).click()
     page.locator(".track-select").nth(1).click()
     expect(page.locator(".audio-player")).to_contain_text("Discovery 2")
-    with page.expect_response("**/api/tracks/1/playback"):
-        pending[0].fulfill(json={"url": "/api/tracks/1/playback"})
+    pending[0].fulfill(json={"url": "/api/tracks/1/playback"})
     expect(page.locator(".audio-player [role=status]")).to_be_empty()
     assert page.locator("audio").get_attribute("src") is None
     expect(page.get_by_role("button", name="Play", exact=True)).to_be_enabled()

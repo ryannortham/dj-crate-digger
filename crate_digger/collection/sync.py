@@ -17,7 +17,7 @@ class CollectionSyncError(RuntimeError):
 
 
 def _copies(db: Database, conn, tracks: list[OwnedTrack]) -> dict[int, dict[str, object]]:
-    """Copies by track id; when one collection holds a track twice, later values win."""
+    """Copies by track id; preserve the largest lifetime observation for artist aggregates."""
     copies: dict[int, dict[str, object]] = {}
     for track in tracks:
         track_id = db.tracks.upsert(
@@ -26,7 +26,11 @@ def _copies(db: Database, conn, tracks: list[OwnedTrack]) -> dict[int, dict[str,
         fields = asdict(track)
         fields["musical_key"] = fields.pop("key")
         copy = copies.setdefault(track_id, {})
+        known_plays = [
+            v for v in (copy.get("aggregate_play_count"), track.play_count) if v is not None
+        ]
         copy.update({name: value for name, value in fields.items() if value is not None})
+        copy["aggregate_play_count"] = max(known_plays) if known_plays else None
         copy.setdefault("observation_dates", []).append(track.date_added)
     return copies
 

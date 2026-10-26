@@ -4,6 +4,7 @@ import json
 import sqlite3
 from typing import Any
 
+from crate_digger.app import run_progress
 from crate_digger.app.redaction import Redactor
 from crate_digger.text.timeutil import now
 
@@ -22,6 +23,10 @@ class RunRepository:
             (kind, json.dumps(self.redactor.clean(params)), now()),
         )
         run_id = int(cursor.lastrowid or 0)
+        conn.execute(
+            "INSERT INTO run_progress VALUES (?, ?)",
+            (run_id, json.dumps(run_progress.initial(kind))),
+        )
         # Summaries are kept; only event tails of older runs expire, on this write path.
         conn.execute(
             "DELETE FROM run_events WHERE run_id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT ?)",
@@ -32,9 +37,11 @@ class RunRepository:
     def record(
         self, conn, run_id: int, event: str, elapsed: float, line: str, payload: dict
     ) -> dict:
-        sequence = conn.execute(
-            "SELECT COALESCE(MAX(sequence), 0) + 1 FROM run_events WHERE run_id = ?", (run_id,)
+        progress = self.progress(conn, run_id)
+        previous = conn.execute(
+            "SELECT COALESCE(MAX(sequence), 0) FROM run_events WHERE run_id = ?", (run_id,)
         ).fetchone()[0]
+        sequence = max(previous, (progress or {}).get("sequence", 0)) + 1
         timestamp = now()
         clean = {}
         for key, value in list(self.redactor.clean(payload).items())[:16]:
@@ -55,7 +62,7 @@ class RunRepository:
             "DELETE FROM run_events WHERE run_id = ? AND sequence <= ?",
             (run_id, sequence - KEPT_EVENTS),
         )
-        return {
+        saved = {
             "sequence": sequence,
             "recorded_at": timestamp,
             "elapsed": elapsed,
@@ -63,6 +70,16 @@ class RunRepository:
             "line": line,
             **clean,
         }
+        if progress is not None:
+            run_progress.advance(progress, saved)
+            conn.execute(
+                "UPDATE run_progress SET snapshot=? WHERE run_id=?", (json.dumps(progress), run_id)
+            )
+        return saved
+
+    def progress(self, conn, run_id: int) -> dict | None:
+        row = conn.execute("SELECT snapshot FROM run_progress WHERE run_id=?", (run_id,)).fetchone()
+        return json.loads(row[0]) if row else None
 
     def finish(
         self,
@@ -74,20 +91,31 @@ class RunRepository:
     ) -> None:
         if status not in STATUSES:
             raise ValueError(f"status must be one of {STATUSES}")
+        timestamp = now()
+        progress = self.progress(conn, run_id)
+        if progress is not None:
+            run_progress.finish(
+                progress, status, timestamp, self.redactor.text(error) if error else None
+            )
+            conn.execute(
+                "UPDATE run_progress SET snapshot=? WHERE run_id=?", (json.dumps(progress), run_id)
+            )
         conn.execute(
             "UPDATE runs SET status = ?, result = ?, error = ?, finished_at = ? WHERE id = ?",
             (
                 status,
                 json.dumps(self.redactor.clean(result if result is not None else {})),
                 self.redactor.text(error) if error else error,
-                now(),
+                timestamp,
                 run_id,
             ),
         )
 
     def fail_interrupted(self, conn: sqlite3.Connection) -> None:
         """Mark runs left 'running' by a previous process as failed."""
-        interrupted = conn.execute("SELECT id FROM runs WHERE status = 'running'").fetchall()
+        interrupted = conn.execute(
+            "SELECT id, result FROM runs WHERE status = 'running'"
+        ).fetchall()
         if not interrupted:
             return
         for row in interrupted:
@@ -103,11 +131,9 @@ class RunRepository:
                 "Interrupted before completion.",
                 {},
             )
-        conn.execute(
-            "UPDATE runs SET status = 'failed', error = 'interrupted', finished_at = ? "
-            "WHERE status = 'running'",
-            (now(),),
-        )
+            self.finish(
+                conn, row["id"], "failed", result=json.loads(row["result"]), error="interrupted"
+            )
         if interrupted:
             conn.execute(
                 "DELETE FROM run_events WHERE run_id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT ?)",
@@ -115,10 +141,13 @@ class RunRepository:
             )
 
     def get(self, conn: sqlite3.Connection, run_id: int) -> dict | None:
+        if not conn.in_transaction:
+            conn.execute("BEGIN")
         row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
         if row is None:
             return None
         result = self._decode(row)
+        result["progress"] = self.progress(conn, run_id)
         result["events"] = [
             {
                 "sequence": r["sequence"],

@@ -16,6 +16,7 @@ import httpx
 from pydantic import Field
 
 from crate_digger.judging.backend import JudgeBackend, JudgeError, JudgeUnavailable
+from crate_digger.judging.inputs import AssessmentInput, BilledTokens, StructuredInput
 from crate_digger.judging.questions import ChoiceQuestion, Question
 from crate_digger.plugins import ConfigModel, SecretRef, secret
 
@@ -32,6 +33,11 @@ class OpenAIDecisionsConfig(ConfigModel):
     max_concurrency: int = Field(default=16, ge=1, le=64)
     max_retries: int = Field(default=4, ge=0, le=10)
     usd_per_million_input_tokens: float = 0.10
+    usd_per_million_cached_tokens: float = 0.01
+    usd_per_million_cache_write_30m_tokens: float = 0.125
+    usd_per_million_cache_write_12h_tokens: float = 0.25
+    long_context_threshold: int = 272_000
+    long_context_multiplier: float = 2.0
 
 
 def question_payload(question: Question | ChoiceQuestion) -> dict[str, Any]:
@@ -61,7 +67,19 @@ def value(question: Question, answer: dict[str, Any]) -> float | None:
             return None
         return probability if math.isfinite(probability) and 0 <= probability <= 1 else None
     if answer.get("type") == "score" and question.type == "score":
-        return float(answer["score"]) / (len(question.levels) - 1)
+        score = answer.get("score")
+        if isinstance(score, bool):
+            return None
+        try:
+            score = float(score)
+        except (TypeError, ValueError):
+            return None
+        maximum = len(question.levels) - 1
+        return (
+            score / maximum
+            if maximum > 0 and math.isfinite(score) and 0 <= score <= maximum
+            else None
+        )
     return None
 
 
@@ -168,23 +186,47 @@ class OpenAIDecisions(JudgeBackend):
             raise JudgeError("The assessment service did not return a valid test answer.")
         return f"API key accepted. {self.config.model} returned a valid test assessment."
 
-    def cache_material(self, question: Question | ChoiceQuestion, text: str) -> str:
+    def cache_material(self, question: Question | ChoiceQuestion, text: AssessmentInput) -> str:
+        if isinstance(text, StructuredInput):
+            return json.dumps(
+                [
+                    "structured-v1",
+                    self.config.model,
+                    question_payload(question),
+                    text.instructions,
+                    text.data,
+                ],
+                sort_keys=True,
+                ensure_ascii=False,
+            )
         return json.dumps([self.config.model, question_payload(question), text], sort_keys=True)
 
     def cost(self, input_tokens: int) -> float:
         return input_tokens * self.config.usd_per_million_input_tokens / 1_000_000
 
-    def _request(self, text: str, questions: list[dict]) -> tuple[dict, int]:
+    def _request(self, text: AssessmentInput, questions: list[dict]) -> tuple[dict, int]:
         key = self.config.api_key.read()
         if not key:
             raise JudgeUnavailable(f"No Decisions API key: set {self.config.api_key.sources()}")
         payload = {
             "model": self.config.model,
-            "input": text,
+            "input": (
+                [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "input_text", "text": text.instructions},
+                            {"type": "input_json", "data": text.data},
+                        ],
+                    }
+                ]
+                if isinstance(text, StructuredInput)
+                else text
+            ),
             "questions": questions,
         }
         marker = "\n\nCandidate evidence:\n"
-        if marker in text:
+        if isinstance(text, str) and marker in text:
             shared, candidates = text.split(marker, 1)
             payload["input"] = [
                 {
@@ -242,13 +284,44 @@ class OpenAIDecisions(JudgeBackend):
             raise JudgeError(f"Decisions request failed: {error}") from error
         usage = body.get("usage") or {}
         details = usage.get("input_tokens_details") or {}
+        tokens = int(
+            usage.get("input_tokens")
+            or usage.get("total_tokens")
+            or len(json.dumps(payload["input"])) // 4
+        )
+        cached = int(details.get("cached_tokens") or 0)
+        writes = int(details.get("cache_write_tokens") or 0)
+        ttl = details.get("cache_write_tokens_details") or {}
+        long_writes = int(ttl.get("ttl_12h_tokens") or 0)
+        short_writes = int(ttl.get("ttl_30m_tokens", writes - long_writes) or 0)
+        if min(tokens, cached, writes, short_writes, long_writes) < 0 or (
+            short_writes + long_writes != writes or cached + writes > tokens
+        ):
+            raise JudgeError("Decisions returned inconsistent input usage")
+        portions = {
+            "ordinary_tokens": tokens - cached - writes,
+            "cached_tokens": cached,
+            "cache_write_tokens": writes,
+            "cache_write_30m_tokens": short_writes,
+            "cache_write_12h_tokens": long_writes,
+        }
+        rates = self.config
+        usd = (
+            portions["ordinary_tokens"] * rates.usd_per_million_input_tokens
+            + cached * rates.usd_per_million_cached_tokens
+            + short_writes * rates.usd_per_million_cache_write_30m_tokens
+            + long_writes * rates.usd_per_million_cache_write_12h_tokens
+        ) / 1_000_000
+        if tokens > rates.long_context_threshold:
+            usd *= rates.long_context_multiplier
         with self._session_lock:
             for field in self.usage_totals:
-                self.usage_totals[field] += int(details.get(field) or 0)
-        tokens = int(usage.get("input_tokens") or usage.get("total_tokens") or len(text) // 4)
-        return body, tokens
+                self.usage_totals[field] += portions[field]
+        return body, BilledTokens(tokens, usd, portions)
 
-    def ask(self, text: str, questions: list[Question]) -> tuple[dict[str, float | None], int]:
+    def ask(
+        self, text: AssessmentInput, questions: list[Question]
+    ) -> tuple[dict[str, float | None], int]:
         """Return values by question name and the input tokens billed."""
         body, tokens = self._request(text, [question_payload(q) for q in questions])
         by_name = {question.name: question for question in questions}
@@ -262,7 +335,9 @@ class OpenAIDecisions(JudgeBackend):
                     values[question.name] = None
         return values, tokens
 
-    def choose(self, text: str, question: ChoiceQuestion) -> tuple[dict[str, float | None], int]:
+    def choose(
+        self, text: AssessmentInput, question: ChoiceQuestion
+    ) -> tuple[dict[str, float | None], int]:
         body, tokens = self._request(text, [question_payload(question)])
         missing = {key: None for key, _ in question.choices}
         for answer in body.get("answers", []):

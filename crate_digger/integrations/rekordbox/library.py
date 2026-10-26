@@ -20,7 +20,7 @@ class RekordboxTrack:
     year: int | None = None
     bpm: float | None = None
     date_added: str | None = None
-    play_count: int = 0
+    play_count: int | None = None
     rating: int = 0
     key: str | None = None
     location: str | None = None
@@ -112,7 +112,7 @@ def _content_to_track(content: Any) -> RekordboxTrack | None:
         year=_as_int(getattr(content, "ReleaseYear", None)),
         bpm=bpm / 100 if bpm else None,
         date_added=str(stock_date)[:10] if stock_date else None,
-        play_count=_as_int(getattr(content, "DJPlayCount", None)) or 0,
+        play_count=_as_int(getattr(content, "DJPlayCount", None)),
         rating=_as_int(getattr(content, "Rating", None)) or 0,
         key=getattr(content, "KeyName", None),
         location=getattr(content, "FolderPath", None),

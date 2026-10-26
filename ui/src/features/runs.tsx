@@ -9,6 +9,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, json, queryClient } from "@/lib/api";
+import { streamRun } from "@/lib/run-stream";
+import { RunTrace } from "./run-trace";
 import {
   dateLabel,
   readableMessage,
@@ -37,6 +39,7 @@ interface RunsState {
   busy: boolean;
   hidden: boolean;
   error: string;
+  connection: "live" | "reconnecting" | "polling";
   start: (
     kind: string,
     params?: Record<string, unknown>,
@@ -61,12 +64,14 @@ export function RunsProvider({
   const [run, setRun] = useState<Run | null>(null),
     [busy, setBusy] = useState(false),
     [hidden, setHidden] = useState(true),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [connection, setConnection] = useState<RunsState["connection"]>("live");
   const lock = useRef(false),
     currentRun = useRef<Run | null>(null),
     polling = useRef(false),
     restoring = useRef(false),
     mounted = useRef(true),
+    stream = useRef<AbortController | null>(null),
     complete = useRef(onComplete);
   useEffect(() => {
     complete.current = onComplete;
@@ -75,6 +80,7 @@ export function RunsProvider({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      stream.current?.abort();
     };
   }, []);
   const resume = useCallback(async (initial: Run) => {
@@ -84,11 +90,34 @@ export function RunsProvider({
     setBusy(true);
     setHidden(false);
     setError("");
+    setConnection("live");
     let next = initial;
+    let failures = 0;
     try {
       currentRun.current = next;
       setRun(next);
       while (next.status === "running" && mounted.current) {
+        if (next.progress?.version === 1 && failures < 2) {
+          const controller = new AbortController();
+          stream.current = controller;
+          try {
+            next = await streamRun(next, controller.signal, (update) => {
+              next = update;
+              if (!mounted.current) return;
+              setConnection("live");
+              currentRun.current = update;
+              setRun(update);
+            });
+            continue;
+          } catch {
+            if (!mounted.current) return null;
+            failures += 1;
+            setConnection(failures < 2 ? "reconnecting" : "polling");
+          } finally {
+            controller.abort();
+            if (stream.current === controller) stream.current = null;
+          }
+        }
         await new Promise((resolve) => setTimeout(resolve, 1200));
         if (!mounted.current) return null;
         next = await api<Run>(`/api/runs/${next.id}`);
@@ -97,6 +126,7 @@ export function RunsProvider({
       }
       if (!mounted.current) return null;
       await queryClient.invalidateQueries({ queryKey: ["runs"] });
+      await queryClient.invalidateQueries({ queryKey: ["run", next.id] });
       await complete.current(next);
       lock.current = false;
       setBusy(false);
@@ -169,7 +199,17 @@ export function RunsProvider({
   const dismiss = useCallback(() => setHidden(true), []);
   return (
     <RunsContext.Provider
-      value={{ run, busy, hidden, error, start, resume, restore, dismiss }}
+      value={{
+        run,
+        busy,
+        hidden,
+        error,
+        connection,
+        start,
+        resume,
+        restore,
+        dismiss,
+      }}
     >
       {children}
     </RunsContext.Provider>
@@ -178,11 +218,15 @@ export function RunsProvider({
 export function RunBanner({
   openActivity,
   persistent = false,
+  digOnly = false,
+  errorsOnly = false,
 }: {
   openActivity: () => void;
   persistent?: boolean;
+  digOnly?: boolean;
+  errorsOnly?: boolean;
 }) {
-  const { run, busy, hidden, error, dismiss, resume } = useRuns();
+  const { run, busy, hidden, error, connection, dismiss, resume } = useRuns();
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (
@@ -219,6 +263,14 @@ export function RunBanner({
       : undefined;
   const message = login?.message || login?.line || "",
     url = safeUrl(message.match(/https:\/\/[^\s)]+/)?.[0]);
+  if (digOnly && run && !["sync", "digs-start"].includes(run.kind)) return null;
+  if (
+    errorsOnly &&
+    !error &&
+    !["failed", "blocked"].includes(run?.status || "")
+  )
+    return null;
+  const hasStages = !!run?.progress?.stages.length;
   return (
     <>
       <div
@@ -232,7 +284,11 @@ export function RunBanner({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p role="status" className="font-medium">
             {readableMessage(error) ||
-              (run ? runOutcome(run) : "Starting task…")}
+              (run?.progress?.state === "queued"
+                ? "Waiting for set preparation to finish…"
+                : run
+                  ? runOutcome(run)
+                  : "Starting task…")}
           </p>
           <div className="flex gap-2">
             {error && busy && run && (
@@ -268,17 +324,25 @@ export function RunBanner({
             )}
           </div>
         </div>
+        {run && hasStages && <RunTrace key={run.id} run={run} />}
+        {busy && connection !== "live" && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {connection === "reconnecting"
+              ? "Reconnecting to progress… Your dig continues."
+              : "Live updates unavailable. Checking progress regularly."}
+          </p>
+        )}
         {run?.status !== "running" && run && (
           <p className="text-sm text-muted-foreground">
             {runSummary(run, false)}
           </p>
         )}
-        {events.length > 0 && (
+        {!hasStages && events.length > 0 && (
           <p className="text-sm text-muted-foreground">
             {readableMessage(events.at(-1)?.line, true)}
           </p>
         )}
-        {events.length > 1 && (
+        {!hasStages && events.length > 1 && (
           <Accordion type="single" collapsible>
             <AccordionItem value="progress">
               <AccordionTrigger>Recent progress</AccordionTrigger>
@@ -304,19 +368,26 @@ export function RunBanner({
 }
 function RunRow({ run }: { run: Run }) {
   const [open, setOpen] = useState(false);
+  const { run: live } = useRuns();
+  const current = live?.id === run.id ? live : run;
   const detail = useQuery({
     queryKey: ["run", run.id],
     queryFn: () => api<Run>(`/api/runs/${run.id}`),
     enabled: open,
   });
+  const saved = live?.id === run.id ? live : detail.data;
   return (
     <Collapsible open={open} onOpenChange={setOpen} asChild>
-      <article className="activity-row" data-status={run.status}>
+      <article className="activity-row" data-status={current.status}>
         <div className="flex items-start justify-between gap-4">
           <div>
             <h3>{runLabel(run.kind)}</h3>
-            <p className="text-sm text-muted-foreground">{runOutcome(run)}</p>
-            <p className="text-sm text-muted-foreground">{runSummary(run)}</p>
+            <p className="text-sm text-muted-foreground">
+              {runOutcome(current)}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {runSummary(current)}
+            </p>
           </div>
           <time className="text-xs text-muted-foreground">
             {dateLabel(run.started_at)}
@@ -328,19 +399,20 @@ function RunRow({ run }: { run: Run }) {
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="saved-progress text-sm text-muted-foreground data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0">
-          {detail.isPending ? (
-            <Loading />
-          ) : detail.error ? (
+          {detail.error && !saved ? (
             <Failure error={detail.error} />
+          ) : !saved ? (
+            <Loading />
           ) : (
             <>
-              {detail.data.events_truncated && (
-                <p>Only recent progress is available.</p>
+              {saved.events_truncated && (
+                <p>Only recent event details are available.</p>
               )}
-              {!detail.data.events?.length && (
+              {!!saved.progress?.stages.length && <RunTrace run={saved} />}
+              {!saved.events?.length && !saved.progress?.stages.length && (
                 <p>No saved progress is available for this task.</p>
               )}
-              {detail.data.events?.map((event, i) => (
+              {saved.events?.map((event, i) => (
                 <p key={i}>
                   {event.recorded_at} {readableMessage(event.line, true)}
                 </p>

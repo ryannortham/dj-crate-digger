@@ -277,6 +277,7 @@ export function useLibrary(view: View) {
         queryKey: ["people"],
         refetchType: "none",
       });
+      void queryClient.invalidateQueries({ queryKey: ["affinities"] });
     },
     [uncertain, listening],
   );

@@ -117,7 +117,7 @@ def configure(config: AppConfig, kind: str, name: str, key: str, value: Any) -> 
         if owner:
             raise ValueError(owner)
         if not isinstance(value, str) or not value.strip() or "\n" in value.strip():
-            raise ValueError("Enter a non-empty API key on a single line")
+            raise ValueError("Enter a non-empty credential on a single line")
         try:
             _atomic_write(current.files[-1], value.strip() + "\n")
         except OSError:

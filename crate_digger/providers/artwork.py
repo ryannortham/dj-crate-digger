@@ -6,7 +6,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
-from crate_digger.providers import biographies, links
+from crate_digger.providers import biographies, covers, links
 from crate_digger.providers.lookups import lookups
 from crate_digger.providers.provider import ArtworkProvider, LookupBudget, LookupDeferred
 from crate_digger.ranking.corpus import Corpus
@@ -68,7 +68,7 @@ def people(
         image, error = None, None
         try:
             image = result.result()
-            outcome = "matched" if image else "missed"
+            outcome = "matched" if image and image.url else "missed"
         except LookupDeferred:
             counts["deferred"] += 1
             continue
@@ -162,7 +162,11 @@ def enrich(
     providers = providers if providers is not None else services.providers()
     results = {}
     with services.db.connect() as conn:
-        corpus = Corpus(conn, services.db.settings.taste(conn))
+        corpus = Corpus(
+            conn,
+            services.db.settings.taste(conn),
+            providers={p.name: p.label for p in services.providers()},
+        )
         if backfill:
             track_ids = backfill_ids(services, track_ids, conn)
         person_ids = list(person_ids)
@@ -178,9 +182,20 @@ def enrich(
         if not isinstance(provider, ArtworkProvider):
             continue
         ids = track_ids
+        cover_ids = []
         if provider.config.fallback_only:
             with services.db.connect() as conn:
                 matched = services.db.links.matched(conn)
+                primary_covers = {
+                    row["track_id"]
+                    for row in conn.execute(
+                        "SELECT track_id, provider, evidence FROM track_links WHERE external_id IS NOT NULL"
+                    )
+                    if row["provider"] in preferred
+                    and (json.loads(row["evidence"] or "{}").get("candidate", {})).get(
+                        "artwork_url"
+                    )
+                }
             ids = [
                 tid
                 for tid in track_ids
@@ -189,6 +204,13 @@ def enrich(
                     for member in corpus.identity.members(tid)
                 )
             ]
+            if getattr(provider.config, "artwork_fallback", False):
+                cover_ids = [
+                    tid
+                    for tid in track_ids
+                    if tid not in ids
+                    and not any(member in primary_covers for member in corpus.identity.members(tid))
+                ]
         tracks = (
             match_visible_tracks(
                 services, provider, ids, budget, force, progress, missing_only=missing_only
@@ -196,6 +218,16 @@ def enrich(
             if match_tracks
             else {}
         )
+        remaining = budget.limit - budget.used
+        cover_budget = LookupBudget(remaining - remaining // 3)
+        try:
+            supplementary = (
+                covers.enrich(services, provider, corpus, cover_ids, cover_budget, force)
+                if cover_ids
+                else {}
+            )
+        finally:
+            budget.take(cover_budget.used)
         photos = people(
             services.db,
             provider,
@@ -207,7 +239,12 @@ def enrich(
             missing_only=missing_only,
         )
         bios = biographies.enrich(services.db, provider, person_ids, budget, force)
-        results[provider.name] = {"tracks": tracks, "people": photos, "biographies": bios}
+        results[provider.name] = {
+            "tracks": tracks,
+            "people": photos,
+            "biographies": bios,
+            "covers": supplementary,
+        }
     report = {
         "providers": results,
         "budget": budget.limit,
@@ -215,17 +252,24 @@ def enrich(
         "seconds": round(monotonic() - started, 2),
     }
     report["failed"] = sum(
-        r["tracks"].get("failed", 0) + r["people"]["failed"] + r["biographies"]["failed"]
+        r["tracks"].get("failed", 0)
+        + r["people"]["failed"]
+        + r["biographies"]["failed"]
+        + r["covers"].get("failed", 0)
         for r in results.values()
     )
     report["deferred"] = sum(
-        r["tracks"].get("deferred", 0) + r["people"]["deferred"] + r["biographies"]["deferred"]
+        r["tracks"].get("deferred", 0)
+        + r["people"]["deferred"]
+        + r["biographies"]["deferred"]
+        + r["covers"].get("deferred", 0)
         for r in results.values()
     )
     report["completed"] = sum(
         r["tracks"].get("checked", 0)
         + sum(r["people"][outcome] for outcome in ("matched", "missed", "failed"))
         + sum(r["biographies"][outcome] for outcome in ("matched", "missed", "failed"))
+        + sum(r["covers"].get(outcome, 0) for outcome in ("matched", "missed", "failed"))
         for r in results.values()
     )
     if progress and match_tracks:
@@ -265,7 +309,7 @@ def person_due(old, config, *, force=False, missing_only=False):
     checked = parse(old["checked_at"])
     wait = (
         timedelta(days=30)
-        if old["outcome"] == "matched"
+        if old["outcome"] == "matched" and old["url"]
         else timedelta(hours=config.error_cooldown_hours)
         if old["outcome"] == "failed"
         else timedelta(hours=config.artwork_cooldown_hours)

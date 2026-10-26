@@ -233,6 +233,21 @@ class Runner:
                 "tracks",
                 "url",
             }
+            fields |= {
+                "stage_id",
+                "name",
+                "status",
+                "done",
+                "total",
+                "unit",
+                "scope",
+                "detail",
+                "warning",
+                "tracks",
+                "sets",
+                "withheld",
+                "error",
+            }
             redactor = db.runs.redactor
             clean = {
                 k: redactor.text(v, 512) if isinstance(v, str) else v

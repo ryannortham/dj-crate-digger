@@ -17,7 +17,7 @@ from uuid import uuid4
 from crate_digger.app import connections, digs, outcomes, prepared_digs, review_history
 from crate_digger.app.config import AppConfig
 from crate_digger.app.diagnostics import inspect as inspect_diagnostics
-from crate_digger.app.progress import Progress
+from crate_digger.app.progress import Progress, stage
 from crate_digger.app.reads import LibraryReads, page
 from crate_digger.app.redaction import Redactor
 from crate_digger.collection.source import CollectionSource
@@ -109,24 +109,26 @@ class Services:
         return [signal for plugin in REGISTRY.of_kind("source") for signal in plugin.signals]  # type: ignore[attr-defined]
 
     def ranker(self, judge: Judge | None = None) -> Ranker:
-        labels = {
-            name: REGISTRY.get("provider", name).label for name in self.config.enabled_providers()
-        }
+        labels = {provider.name: provider.label for provider in self.providers()}
         return Ranker(self.db, judge, signals=self.signals(), providers=labels)
 
     def ranker_priors(self) -> dict[str, float]:
         return priors(self.signals())
 
     def providers(self, only: str | None = None) -> list[Provider]:
-        """Enabled track providers in config order, or just the one named."""
+        """Enabled providers, primary before fallback, retaining config order within a tier."""
         enabled = self.config.enabled_providers()
         if only is not None and only not in enabled:
             names = ", ".join(enabled) or "none"
             raise ValueError(f"Provider {only!r} is not enabled; enabled: {names}")
-        return [
+        providers = [
             self._plugin("provider", name)  # type: ignore[misc]
             for name in ([only] if only is not None else enabled)
         ]
+        return sorted(
+            providers,
+            key=lambda p: (p.config.fallback_only, getattr(p, "playback_mode", "full") != "full"),
+        )
 
     def _plugin(self, kind: str, name: str) -> Plugin:
         if kind == "collection":
@@ -171,6 +173,8 @@ class Services:
                     "description": plugin.setup_description,
                     "check_description": plugin.check_description,
                     "fields": connections.fields(self.config, kind, name, plugin),
+                    "login_label": plugin.login_label,
+                    "connection": instance.connection_status(),
                 }
             )
         return rows
@@ -314,7 +318,13 @@ class Services:
     def tracks_show(self, track_id: int) -> dict:
         return self.ranker(self.judge(offline=True)).breakdown(track_id)
 
-    def tracks_playback(self, track_id: int, byte_range: str | None = None):
+    def tracks_playback(
+        self,
+        track_id: int,
+        byte_range: str | None = None,
+        provider_name: str | None = None,
+        excluded: tuple[str, ...] = (),
+    ):
         """Relay an enabled provider's saved match on explicit playback; no judging or writes."""
         from crate_digger.db.identity import TrackIdentity
         from crate_digger.providers.playback import (
@@ -334,13 +344,31 @@ class Services:
                 members,
             ):
                 matches.setdefault(row["provider"], set()).add(row["external_id"])
+        errors = []
         for provider in self.providers():
+            if provider_name is not None and provider.name != provider_name:
+                continue
+            if provider.name in excluded:
+                continue
             if isinstance(provider, PlaybackSource) and provider.name in matches:
                 if len(matches[provider.name]) != 1:
-                    raise PlaybackUnavailable(
+                    errors.append(
                         "This recording has conflicting provider links. Recheck its links before playing."
                     )
-                return provider.playback(next(iter(matches[provider.name])), byte_range)
+                    continue
+                try:
+                    stream = provider.playback(next(iter(matches[provider.name])), byte_range)
+                    if byte_range == "bytes=0-0" and stream.status == 416:
+                        stream.close()
+                        raise PlaybackUnavailable(f"{provider.label} returned empty audio.")
+                    stream.provider = provider.name
+                    stream.label = provider.label
+                    stream.mode = provider.playback_mode
+                    return stream
+                except PlaybackUnavailable as error:
+                    errors.append(str(error))
+        if errors:
+            raise PlaybackUnavailable(" ".join(errors))
         raise PlaybackUnavailable("No enabled playback provider has a saved link for this track.")
 
     def tracks_history(
@@ -466,6 +494,39 @@ class Services:
             ]
         return result
 
+    def affinities_show(
+        self, person_id: int, operation_id: str | None = None, *, display: bool = False
+    ) -> dict:
+        from crate_digger.app import affinities
+
+        with self.db.read() as conn:
+            return affinities.show(conn, person_id, operation_id, display=display)
+
+    def affinities_set(self, person_id: int, role: str, adjustment: float) -> dict:
+        from crate_digger.app import affinities
+
+        return affinities.update(self.db, person_id, role, adjustment=adjustment)
+
+    def affinities_step(
+        self,
+        person_id: int,
+        role: str,
+        direction: int,
+        operation_id: str | None = None,
+        *,
+        display: bool = False,
+    ) -> dict:
+        from crate_digger.app import affinities
+
+        return affinities.update(
+            self.db,
+            person_id,
+            role,
+            direction=direction,
+            operation_id=operation_id,
+            display=display,
+        )
+
     def prefs_list(self, role: str | None = None) -> list[dict]:
         with self.db.connect() as conn:
             return self.db.people.prefs(conn, role)
@@ -520,7 +581,10 @@ class Services:
                         "verdict": "up",
                     },
                 )
-        model = self.ranker(self.judge(offline=True)).train()
+        ranker = self.ranker(self.judge(offline=True))
+        # Song assessments and their coefficients stay frozen between explicit refreshes.
+        # Review deltas rerank locally without retraining global weights on every click.
+        model = ranker.model.as_dict() if ranker.feedback else ranker.train()
         return {
             "track_id": track_id,
             "artist": track["artist"],
@@ -587,8 +651,12 @@ class Services:
             state["source"] if state.get("locked") else prepared_digs.reserve_start(self, source)
         )
         try:
-            collection = self.collection_sync(progress=progress)
-            fetched = prepared_digs.consume(self, source)
+            with stage(progress, "collection", "Update your collection") as task:
+                collection = self.collection_sync(progress=task)
+                task.update(tracks=collection.get("owned_tracks", 0))
+            with stage(progress, "import", "Import selected sets") as task:
+                fetched = prepared_digs.consume(self, source, progress=task)
+                task.update(sets=fetched["tracklists"], tracks=fetched["tracks"])
             result = {"status": "done", "collection": collection, "tracklists": fetched}
             self._refresh_recommendations(result, fetched, progress, history=False)
             self._record_search_recommendations(fetched, result["queue"])
@@ -625,15 +693,22 @@ class Services:
             }
         notify = progress or (lambda event, payload: None)
         notify("step", {"name": "collection sync"})
-        collection = self.collection_sync(progress=progress)
+        with stage(progress, "collection", "Update your collection") as task:
+            collection = self.collection_sync(progress=task)
+            task.update(tracks=collection.get("owned_tracks", 0))
         notify("step", {"name": "tracklists fetch"})
-        fetched = self.tracklists_fetch(
-            artists=artists,
-            source=source,
-            headed=headed,
-            progress=progress,
-            prepare_only=prepare_only,
-        )
+        with stage(progress, "discovery", "Find tracklists") as task:
+            fetched = self.tracklists_fetch(
+                artists=artists,
+                source=source,
+                headed=headed,
+                progress=task,
+                prepare_only=prepare_only,
+            )
+            task.status = (
+                fetched["status"] if fetched["status"] in {"blocked", "failed"} else "done"
+            )
+            task.update(sets=fetched.get("tracklists", 0), tracks=fetched.get("tracks", 0))
         result = {"status": fetched["status"], "collection": collection, "tracklists": fetched}
         if prepare_only:
             return result | {"prepared": True}
@@ -647,6 +722,11 @@ class Services:
             for source in fetched.get("sources", {}).values()
         )
         if partial:
+            if progress:
+                progress(
+                    "stage_finished",
+                    {"stage_id": "discovery", "name": "Find tracklists", "status": "failed"},
+                )
             result["ranking_skipped"] = (
                 "Recommendations were not reassessed because some tracklist searches or feeds failed."
             )
@@ -655,14 +735,27 @@ class Services:
         return result
 
     def _refresh_recommendations(self, result, fetched, progress, *, history=True):
-        result["model"] = self.model_train(progress=progress)
-        queue = self.queue_list(progress=progress)
-        result["queue"] = queue
-        if history:
-            self._record_search_recommendations(fetched, queue)
-        result["enrichment"] = artwork.optional(
-            self, [i["track_id"] for i in queue["items"]], progress, next_dig=True
-        )
+        with stage(progress, "recommendations", "Update recommendations") as task:
+            result["model"] = self.model_train(progress=task)
+            queue = self.queue_list(progress=task)
+            result["queue"] = queue
+            if history:
+                self._record_search_recommendations(fetched, queue)
+            task.update(
+                detail="Recommendations updated",
+                tracks=queue["total"],
+                withheld=queue.get("assessment", {}).get("withheld", 0),
+            )
+        with stage(progress, "enrichment", "Find listening links and artwork") as task:
+            enrichment = artwork.optional(
+                self, [i["track_id"] for i in queue["items"]], task, next_dig=True
+            )
+            result["enrichment"] = enrichment
+            task.update(detail="Listening links and artwork checked")
+            if enrichment.get("failed") or enrichment.get("deferred"):
+                task.update(
+                    warning=f"{enrichment.get('failed', 0)} lookups failed; {enrichment.get('deferred', 0)} deferred."
+                )
 
     def _record_search_recommendations(self, fetched, queue):
         search_ids = [
@@ -734,7 +827,7 @@ class Services:
 
     def model_train(self, progress: Progress | None = None) -> dict:
         with self.db.connect() as conn:
-            self.db.reviews.refresh_taste(conn)
+            self.db.reviews.refresh_taste(conn, self.db.tracks.duos)
         judge = self.judge(progress=progress)
         model = self.ranker(judge).train()
         return model | {"spend": judge.spend()}
@@ -811,6 +904,7 @@ class Services:
             if isinstance(p, ArtworkProvider):
                 with self.db.connect() as conn:
                     ids = artwork.backfill_ids(self, ids, conn)
+            all_ids.extend(ids)
             if p.config.fallback_only:
                 with self.db.connect() as conn:
                     identity = TrackIdentity.load(conn)
@@ -823,7 +917,6 @@ class Services:
                         for member in identity.members(t)
                     )
                 ]
-            all_ids.extend(ids)
             results[p.name] = artwork.match_visible_tracks(self, p, ids, budget, force, progress)
         enrichment = artwork.enrich(
             self,

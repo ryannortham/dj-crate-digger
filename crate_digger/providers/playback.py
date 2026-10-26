@@ -26,10 +26,15 @@ class PlaybackResponse:
     headers: dict[str, str]
     chunks: Iterator[bytes] = field(repr=False)
     close: Callable[[], None] = field(repr=False)
+    provider: str = ""
+    label: str = ""
+    mode: str = "full"
 
 
 class PlaybackSource:
     """An enabled provider can relay a stored match, never an arbitrary client-supplied URL."""
+
+    playback_mode = "full"
 
     def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
         raise NotImplementedError

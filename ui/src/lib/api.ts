@@ -16,10 +16,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(
+export async function apiResponse(
   path: string,
   options: RequestInit = {},
-): Promise<T> {
+): Promise<Response> {
   const request = () =>
     fetch(path, {
       credentials: "same-origin",
@@ -42,8 +42,8 @@ export async function api<T>(
     throw new Error(
       "Could not connect to your library. Allow cookies, then try again.",
     );
-  const body = await response.json().catch(() => ({}));
   if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
     if (
       response.status === 422 &&
       Array.isArray(body.detail) &&
@@ -69,7 +69,13 @@ export async function api<T>(
       response.status,
     );
   }
-  return body as T;
+  return response;
+}
+export async function api<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  return (await apiResponse(path, options)).json();
 }
 export const json = (method: string, body: unknown): RequestInit => ({
   method,

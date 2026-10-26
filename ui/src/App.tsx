@@ -76,7 +76,7 @@ function preloadView(view: View) {
 import { People } from "@/features/people";
 import { Activity, RunBanner, RunsProvider, useRuns } from "@/features/runs";
 import { Inspector, TrackList, useLibrary } from "@/features/library";
-import { Player, PlaybackProvider } from "@/features/playback";
+import { Player, PlaybackProvider, isPlayable } from "@/features/playback";
 import { Loading } from "@/components/shared";
 
 const settingsViews: View[] = [
@@ -385,9 +385,7 @@ function Workspace({
       (track) => track.track_id === library.selected?.track_id,
     );
     if (index < 0) return;
-    const next = library.tracks
-      .slice(index + 1)
-      .find((track) => track.links?.some((link) => link.provider === "tidal"));
+    const next = library.tracks.slice(index + 1).find(isPlayable);
     if (next) {
       library.select(next.track_id);
       setAutoplay((value) => value + 1);
@@ -547,9 +545,10 @@ function Workspace({
   );
   const screen = (
     <div key={view} className="screen-content">
-      {view !== "dig" && (mobile || !hasInspector) && (
+      {view !== "dig" && (
         <RunBanner
           persistent={listening}
+          errorsOnly={listening}
           openActivity={() => navigate("activity")}
         />
       )}
@@ -925,22 +924,15 @@ function Workspace({
                                   />
                                   <RunBanner
                                     persistent
+                                    digOnly
                                     openActivity={() => navigate("activity")}
                                   />
                                 </>
                               ) : (
-                                <>
-                                  <div className="inspector-runs">
-                                    <RunBanner
-                                      persistent
-                                      openActivity={() => navigate("activity")}
-                                    />
-                                  </div>
-                                  <Inspector
-                                    library={library}
-                                    onPerson={selectPerson}
-                                  />
-                                </>
+                                <Inspector
+                                  library={library}
+                                  onPerson={selectPerson}
+                                />
                               )}
                             </div>
                           </aside>

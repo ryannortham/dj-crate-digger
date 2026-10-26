@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import Any
 
 Progress = Callable[[str, dict[str, Any]], None]
 
 LINES = {
+    "stage_started": "{name}: started",
+    "stage_progress": "{name}: {detail}",
+    "stage_finished": "{name}: {status}",
     "dig_selector_preparing": "{label}: preparing sets for {artist}",
     "dig_selector_prepared": "{artist}: {count} sets prepared",
     "connection_checking": "Testing {label} connection…",
@@ -43,6 +48,38 @@ LINES = {
     "link_matched": "{label} {done}/{total}: {outcome}, {track} {error}",
     "login": "{message}",
 }
+
+
+@dataclass
+class Stage:
+    """Scope ordinary progress events and publish factual stage summaries."""
+
+    progress: Progress | None
+    id: str
+    name: str
+    summary: dict[str, Any] = field(default_factory=dict)
+    status: str = "done"
+
+    def __call__(self, event: str, payload: dict[str, Any]) -> None:
+        if self.progress:
+            self.progress(event, payload | {"stage_id": self.id})
+
+    def update(self, **summary: Any) -> None:
+        self.summary.update(summary)
+        self("stage_progress", {"name": self.name, "detail": "", **self.summary})
+
+
+@contextmanager
+def stage(progress: Progress | None, stage_id: str, name: str):
+    current = Stage(progress, stage_id, name)
+    current("stage_started", {"name": name})
+    try:
+        yield current
+    except Exception as error:
+        current("stage_finished", {"name": name, "status": "failed", "error": str(error)})
+        raise
+    else:
+        current("stage_finished", {"name": name, "status": current.status, **current.summary})
 
 
 def describe(event: str, payload: dict[str, Any]) -> str:

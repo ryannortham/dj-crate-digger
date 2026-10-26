@@ -106,8 +106,17 @@ def show(services: Services, source: str | None = None) -> dict:
                 }
             )
     active = [r for r in items if r["included"] and not r["removed"]]
+    remaining = services.config.fetch.max_search_targets
+    for item in items:
+        item["in_batch"] = False
+    for item in active:
+        if item["manual"]:
+            item["in_batch"] = True
+        elif item["status"] not in {"empty", "deferred"} and remaining:
+            item["in_batch"] = True
+            remaining -= 1
     pending = any(r["status"] in {"queued", "preparing"} for r in active)
-    ready = [r for r in active if r["status"] == "ready" and r["sets"]]
+    ready = [r for r in active if r["in_batch"] and r["status"] == "ready" and r["sets"]]
     urls = {s["url"] for r in ready for s in r["sets"]}
     if draft and (draft["starting"] or draft["commit_result"]) and draft["start_selection"]:
         selection = json.loads(draft["start_selection"])
@@ -148,7 +157,7 @@ def reserve_start(services: Services, source: str | None = None) -> str:
                 [
                     {"person_id": r["person_id"], "urls": [s["url"] for s in r["sets"]]}
                     for r in state["selectors"]
-                    if r["included"] and not r["removed"] and r["status"] == "ready" and r["sets"]
+                    if r["in_batch"] and r["status"] == "ready" and r["sets"]
                 ]
             )
         )
@@ -520,7 +529,7 @@ def prepare(services: Services, source: str | None, progress: Progress | None = 
     }
 
 
-def consume(services: Services, source: str | None) -> dict:
+def consume(services: Services, source: str | None, progress: Progress | None = None) -> dict:
     plugin = source_for(services, source)
     with services.db.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -539,6 +548,7 @@ def consume(services: Services, source: str | None) -> dict:
         known = _known(services, conn, plugin)
         receipts, ids, tracks = [], [], 0
         imported = {}
+        total = len({url for urls in selection.values() for url in urls} - known)
         for row in state["selectors"]:
             if row["person_id"] not in selection:
                 continue
@@ -592,7 +602,19 @@ def consume(services: Services, source: str | None) -> dict:
             "UPDATE dig_drafts SET commit_result=? WHERE source=?",
             (json.dumps(fetched), plugin.name),
         )
-        return fetched
+    # Publish only after the import transaction commits; progress uses its own connection.
+    if progress:
+        progress(
+            "stage_progress",
+            {
+                "name": "Import selected sets",
+                "detail": "Selected sets imported",
+                "done": len(ids),
+                "total": total,
+                "unit": "sets",
+            },
+        )
+    return fetched
 
 
 def finish(services: Services, source: str | None):

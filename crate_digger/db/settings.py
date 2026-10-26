@@ -15,7 +15,7 @@ class TasteSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     # Explicit rollout: existing installations keep their scores until validated activation.
-    taste_model: Literal["legacy", "activity"] = "legacy"
+    taste_model: Literal["legacy", "activity", "artist"] = "legacy"
     activity_session_half_life: float = Field(default=8.0, ge=1.0, le=1000)
     activity_addition_half_life: float = Field(default=30.0, ge=1.0, le=10000)
     activity_session_prior: float = Field(default=2.0, ge=1.0, le=100.0)

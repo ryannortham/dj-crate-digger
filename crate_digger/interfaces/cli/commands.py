@@ -50,6 +50,7 @@ GROUPS = {
     "feeds": "Charts and playlists you follow, read by `tracklists fetch`.",
     "queue": "The ranked review queue.",
     "tracks": "One track: its score breakdown and your review.",
+    "affinities": "Independent producer and selector affinities and manual adjustments.",
     "prefs": "Producer and DJ preferences.",
     "people": "Known producers and selectors, with factual evidence.",
     "settings": "Taste settings stored in the database.",
@@ -690,7 +691,7 @@ def tracks_review(
     verdict: Literal["up", "down", "dismiss", "clear"],
     as_json: JsonOption = False,
 ) -> None:
-    """Review a track; learned weights retrain from cached answers, without API calls.
+    """Review a track and update local ranking without API calls.
 
     Sync or `model train` applies the latest review examples to future assessments.
 
@@ -701,6 +702,55 @@ def tracks_review(
     """
     result = attempt(lambda: services().tracks_review(track_id, verdict))
     show(result, as_json, display.tracks_review)
+
+
+@groups["affinities"].command("show")
+def affinities_show(person_id: int, as_json: JsonOption = False) -> None:
+    """Read one person's independent artist affinities.
+
+    **Reads** role reviews, frozen collection aggregates and adjustments. **Writes** nothing.
+    **Prints** values and provenance; makes no assessment requests.
+    """
+    show(attempt(lambda: services().affinities_show(person_id)), as_json, display.affinities_show)
+
+
+@groups["affinities"].command("set")
+def affinities_set(
+    person_id: int,
+    role: Literal["producer", "selector"],
+    adjustment: float,
+    as_json: JsonOption = False,
+) -> None:
+    """Save an relative artist-role affinity, including zero.
+
+    **Reads** role evidence. **Writes** one adjustment between -2 and 2; zero restores automatic.
+    **Prints** saved affinities; song mode adjusts locally without assessment requests.
+    """
+    show(
+        attempt(lambda: services().affinities_set(person_id, role, adjustment)),
+        as_json,
+        display.affinities_show,
+    )
+
+
+@groups["affinities"].command("step")
+def affinities_step(
+    person_id: int,
+    role: Literal["producer", "selector"],
+    direction: int,
+    operation_id: Annotated[str | None, typer.Option(help="Idempotency key for retries.")] = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Step an artist-role affinity by 0.1; direction is 1 or -1.
+
+    **Reads** the saved or automatic affinity. **Writes** one atomic adjustment relative to automatic evidence.
+    **Prints** saved affinities; makes no assessment requests.
+    """
+    show(
+        attempt(lambda: services().affinities_step(person_id, role, direction, operation_id)),
+        as_json,
+        display.affinities_show,
+    )
 
 
 @groups["prefs"].command("list")
@@ -863,10 +913,10 @@ def links_backfill(
 def integrations_list(as_json: JsonOption = False) -> None:
     """Every collection, source, judge backend and provider: enabled, capabilities, hints.
 
-    **Reads** config and checks each enabled integration's setup (files, folders, keys) without
-    reading its contents. **Writes** nothing.
+    **Reads** config, local setup hints and saved connection/capability metadata; no network calls.
+    **Writes** nothing.
 
-    **Prints** kind, name, label, whether it is enabled and its capabilities, then setup hints.
+    **Prints** kind, name, label, whether it is enabled, capabilities, setup hints and saved access status.
     """
     show(attempt(services().integrations_list), as_json, display.integrations_list)
 
@@ -968,8 +1018,8 @@ def assessments_retry(as_json: JsonOption = False) -> None:
 def model_train(as_json: JsonOption = False) -> None:
     """Retrain learned weights from your reviews.
 
-    Reviews retrain automatically using cached answers. This explicit run also applies the latest
-    likes and dislikes to the taste card. Sync does the same after a successful fetch.
+    Song mode updates review deltas locally. This explicit run applies the latest likes and
+    dislikes to the taste card and trains weights. Sync does the same after a successful fetch.
 
     **Reads** reviews (and the judge for reviewed tracks without a cached fit).
 

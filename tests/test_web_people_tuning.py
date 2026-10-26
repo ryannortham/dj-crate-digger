@@ -2,14 +2,11 @@
 
 import json
 import re
-from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import expect
-from web_helpers import PreparedDigDouble, choose
-
-SOURCE = Path(__file__).resolve().parents[1] / "crate_digger" / "interfaces" / "api" / "static"
+from web_helpers import PreparedDigDouble, choose, fulfil_web_asset
 
 
 @pytest.fixture
@@ -20,6 +17,7 @@ def app_page(browser_page):
 def mock_app(page):
     data = {
         "prefs": {"dj": None, "producer": "less"},
+        "artist_mode": False,
         "calls": [],
         "runs": [],
         "settings": {
@@ -52,10 +50,7 @@ def mock_app(page):
         data["calls"].append((method, path, request.request.post_data))
         body, status = {}, 200
         if not path.startswith("/api/"):
-            filename = SOURCE / ("index.html" if path == "/" else path.lstrip("/"))
-            assert filename.is_file(), path
-            kind = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
-            request.fulfill(body=filename.read_bytes(), content_type=kind[filename.suffix])
+            fulfil_web_asset(request)
             return
         if path == "/api/queue":
             body = {"items": [item], "notes": []}
@@ -70,6 +65,7 @@ def mock_app(page):
                     {
                         "person_id": 1,
                         "name": "Both",
+                        "artist_mode": data["artist_mode"],
                         "role": role,
                         "preference": data["prefs"][role],
                         "liked_tracks": 2,
@@ -1107,11 +1103,26 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
 
 
-@pytest.mark.parametrize("width", [2135, 390])
-def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page, width):
+@pytest.mark.parametrize("width", [2135, 1440, 1280, 1024, 390])
+@pytest.mark.parametrize("metadata", [True, False])
+@pytest.mark.parametrize("has_biography", [True, False])
+def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
+    app_page, width, metadata, has_biography
+):
     app_page.set_viewport_size({"width": width, "height": 1000})
     mock_app(app_page)
-    biography = "A producer and DJ. " * 40 + "\n\nA second paragraph. <script>bad()</script>"
+    biography = (
+        "A producer and DJ. " * 40 + "\n\nA second paragraph. <script>bad()</script>"
+        if has_biography
+        else None
+    )
+    app_page.route(
+        "https://resources.tidal.com/images/profile-fixture.jpg",
+        lambda route: route.fulfill(
+            content_type="image/svg+xml",
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><rect width="180" height="180" fill="white"/></svg>',
+        ),
+    )
     app_page.route(
         "**/api/people/1?*",
         lambda r: r.fulfill(
@@ -1119,17 +1130,47 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page,
                 "person_id": 1,
                 "name": "Both",
                 "role": "dj",
-                "collection": {"items": [], "total": 0},
-                "recommendations": {"items": [], "total": 0},
-                "tracklists": {"items": [], "total": 0},
+                "artist_mode": True,
+                "affinities": {
+                    "person_id": 1,
+                    "name": "Both",
+                    "roles": {
+                        role: {"value": value, "automatic": value, "adjustment": 0}
+                        for role, value in [("producer", 0.25), ("selector", -0.2)]
+                    },
+                    "collection_song_count": 6,
+                    "average_plays_per_song": 2,
+                    "applied": False,
+                },
+                "last_played": "2026-10-03" if metadata else None,
+                "last_played_track": (
+                    {"track_id": 12, "artist": "Both", "title": "Latest collected song"}
+                    if metadata
+                    else None
+                ),
+                "liked_tracks": 2,
+                "skipped_tracks": 1,
+                "disliked_tracks": 0,
+                "search_waits": (
+                    [{"source": "Catalogue", "until": "2026-10-28T12:00:00Z"}] if metadata else []
+                ),
+                "collection": {"items": [], "total": 6},
+                "recommendations": {"items": [], "total": 3},
+                "tracklists": {"items": [], "total": 4},
                 "artwork": [
                     {
-                        "provider": "catalogue",
-                        "provider_label": "Catalogue",
-                        "profile_url": "https://example.test/artist/1",
+                        "provider": "tidal",
+                        "provider_label": "Tidal",
+                        "profile_url": "https://tidal.com/artist/1",
+                        "url": "https://resources.tidal.com/images/profile-fixture.jpg",
                         "biography": biography,
                         "biography_source": "Editorial staff",
-                    }
+                    },
+                    {
+                        "provider": "beatport",
+                        "provider_label": "Beatport",
+                        "profile_url": "https://www.beatport.com/artist/both/2",
+                    },
                 ],
             }
         ),
@@ -1137,12 +1178,106 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page,
     app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="Both", exact=True).click()
     expect(app_page.locator(".profile-hero-identity h1")).to_have_text("Both")
-    expect(app_page.locator(".profile-biography")).to_contain_text("Editorial staff · Catalogue")
+    card = app_page.locator(".profile-heading")
+    expect(card.get_by_role("meter", name="Producer affinity for Both")).to_have_attribute(
+        "aria-valuetext", "+0.25"
+    )
+    expect(card.get_by_role("meter", name="Selector affinity for Both")).to_have_attribute(
+        "aria-valuetext", "-0.2"
+    )
+    expect(card.locator(".artist-affinity-track")).to_have_count(2)
+    facts = card.locator(".profile-facts")
+    expect(facts.get_by_role("heading", name="Reviews", exact=True)).to_be_visible()
+    expect(
+        card.locator(".profile-controls").get_by_role("heading", name="Trust Settings", exact=True)
+    ).to_be_visible()
+    links_parent = card.locator(".profile-details" if has_biography else ".profile-portrait")
+    expect(links_parent.get_by_role("link", name="Tidal")).to_be_visible()
+    expect(links_parent.get_by_role("link", name="Beatport")).to_be_visible()
+    expect(facts.get_by_role("link")).to_have_count(0)
+    expect(facts.locator(".profile-person-metadata dd").nth(0)).to_have_text("2")
+    expect(facts.locator(".profile-person-metadata dd").nth(1)).to_have_text("1")
+    expect(facts.locator(".profile-person-metadata dd").nth(2)).to_have_text("0")
+    expect(facts.locator(".profile-person-metadata dt")).to_have_text(
+        ["Liked:", "Skipped:", "Disliked:"]
+    )
+    expect(card).not_to_contain_text("Last Played:")
+    expect(card).not_to_contain_text("Latest collected song")
+    expect(card).not_to_contain_text("Editorial staff")
+    expect(card).not_to_contain_text("average lifetime plays")
+    expect(card).not_to_contain_text("collected recordings")
+    expect(card).not_to_contain_text("Collection:")
+    expect(
+        app_page.locator(".profile-section-collection").get_by_role("button").first
+    ).to_have_text("Collection6")
+    expect(
+        app_page.locator(".profile-section-recommendations").get_by_role("button").first
+    ).to_have_text("Recommendations3")
+    expect(
+        app_page.locator(".profile-section-tracklists").get_by_role("button").first
+    ).to_have_text("Sets4")
+    if metadata:
+        expect(card.locator("time[datetime='2026-10-28T12:00:00Z']")).to_be_visible()
+        next_search = card.locator(".profile-controls dl")
+        expect(next_search.locator("dt")).to_have_text("Next Search:")
+        bars = card.locator(".artist-affinities").bounding_box()
+        assert next_search.bounding_box()["y"] >= bars["y"] + bars["height"]
+    else:
+        expect(card.locator(".profile-controls dl")).to_have_count(0)
+    label_colour = facts.locator("dt").first.evaluate("el => getComputedStyle(el).color")
+    assert card.locator(".artist-affinity > span").evaluate_all(
+        "els => els.map(el => getComputedStyle(el).color)"
+    ) == [label_colour, label_colour]
+    identity = card.locator(".profile-portrait").bounding_box()
+    metadata_box = facts.bounding_box()
+    controls = card.locator(".profile-controls").bounding_box()
+    card_box = card.bounding_box()
+    available_width = app_page.locator(".person-profile").bounding_box()["width"]
+    assert abs(card_box["width"] - available_width) < 1
+    if available_width > 1024:
+        assert metadata_box["x"] >= identity["x"] + identity["width"]
+        assert controls["x"] >= metadata_box["x"] + metadata_box["width"]
+        assert abs(metadata_box["y"] - controls["y"]) < 1
+        if has_biography:
+            details = card.locator(".profile-details").bounding_box()
+            assert details["x"] >= identity["x"] + identity["width"]
+            assert metadata_box["x"] >= details["x"] + details["width"]
+            assert abs(details["y"] - metadata_box["y"]) < 1
+            links_box = card.locator(".profile-details .profile-links").bounding_box()
+            assert abs(links_box["y"] + links_box["height"] - details["y"] - details["height"]) < 1
+        else:
+            assert abs(metadata_box["x"] - identity["x"] - identity["width"] - 24) < 1
+    elif available_width > 832 and has_biography:
+        assert metadata_box["y"] >= identity["y"] + identity["height"]
+        assert controls["x"] >= metadata_box["x"] + metadata_box["width"]
+    elif available_width > 832:
+        assert abs(metadata_box["x"] - identity["x"] - identity["width"] - 24) < 1
+        assert controls["x"] >= metadata_box["x"] + metadata_box["width"]
+    else:
+        previous = identity
+        if has_biography:
+            previous = card.locator(".profile-details").bounding_box()
+            assert previous["y"] >= identity["y"] + identity["height"]
+        assert metadata_box["y"] >= previous["y"] + previous["height"]
+        assert controls["y"] >= metadata_box["y"] + metadata_box["height"]
+    image_box = card.locator(".profile-hero-image").bounding_box()
+    assert image_box["width"] <= card_box["width"]
+    expect(card.locator(".profile-hero-image")).not_to_have_css("mask-image", "none")
+    expect(card.get_by_role("button", name="Back", exact=True)).to_have_css(
+        "background-color", "rgba(0, 0, 0, 0.5)"
+    )
+    assert card.locator(".artist-affinity-track").first.bounding_box()["width"] >= 100
     assert app_page.locator(".profile-biography script").count() == 0
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if not has_biography:
+        expect(card.locator(".profile-details")).to_have_count(0)
+        expect(card.get_by_role("button", name="Read more", exact=True)).to_have_count(0)
+        expect(card).not_to_contain_text("No biography")
+        return
+    expect(card.get_by_role("heading", name="Bio", exact=True)).to_be_visible()
     app_page.get_by_role("button", name="Read more", exact=True).click()
     dialog = app_page.get_by_role("dialog")
-    expect(dialog.get_by_role("heading", name="About Both")).to_be_visible()
+    expect(dialog.get_by_role("heading", name="Bio of Both")).to_be_visible()
     expect(dialog).to_contain_text("A second paragraph. <script>bad()</script>")
     assert dialog.locator("script").count() == 0
     dialog.press("Escape")
@@ -1219,6 +1354,7 @@ def test_profile_card_hover_playback_reviews_and_dates(app_page, width):
     app_page.route(re.compile(r"/api/tracks/[23](?:/|$)"), track_route)
     app_page.get_by_role("button", name="Artists", exact=True).click()
     person_card = app_page.locator(".person-row").first
+    expect(person_card.get_by_role("button", name="Both", exact=True)).to_be_visible()
     person_text_inset = (
         person_card.locator(".person-name").bounding_box()["x"] - person_card.bounding_box()["x"]
     )

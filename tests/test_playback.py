@@ -140,7 +140,12 @@ def test_playback_api_authentication_ranges_and_no_writes(tmp_path, monkeypatch)
         ]:
             assert client.get(path, headers=headers).status_code == 401
         assert not calls
-        assert client.post(path, headers={"X-Crate-Digger-Web": "1"}).json() == {"url": path}
+        assert client.post(path, headers={"X-Crate-Digger-Web": "1"}).json() == {
+            "url": path + "?provider=tidal",
+            "provider": "tidal",
+            "label": "Tidal",
+            "mode": "full",
+        }
         response = client.get(path, headers=media | {"Range": "bytes=0-2"})
         assert response.content == b"abc" and response.status_code == 206
         assert response.headers["cache-control"] == "no-store"

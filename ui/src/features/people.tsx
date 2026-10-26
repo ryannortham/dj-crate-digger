@@ -1,3 +1,4 @@
+import { ArtistAffinities } from "@/components/artist-affinities";
 import { requestArtwork } from "@/features/artwork-loader";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -569,6 +570,22 @@ function Profile({
       );
   }, [person]);
   const biography = person?.artwork?.find((image) => image.biography);
+  const profileLinks =
+    person?.artwork?.filter((image) => safeUrl(image.profile_url)) ?? [];
+  const profiles = profileLinks.length ? (
+    <div className="profile-links" aria-label="Profiles">
+      {profileLinks.map((image) => (
+        <ExternalLink
+          key={image.provider}
+          href={image.profile_url}
+          className={buttonVariants({ variant: "secondary", size: "sm" })}
+        >
+          {image.provider_label || image.provider}
+          <ArrowUpRight />
+        </ExternalLink>
+      ))}
+    </div>
+  ) : null;
   const biographyTitle = useRef<HTMLHeadingElement>(null);
   return (
     <div className="person-profile">
@@ -585,25 +602,30 @@ function Profile({
       ) : (
         person && (
           <>
-            <header className="profile-heading">
-              <Portrait person={person} className="profile-hero-image" />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="profile-back"
-                aria-label="Back"
-                tooltip="Back"
-                onClick={onBack}
-              >
-                <ArrowLeft />
-              </Button>
-              <div className="profile-hero-identity">
-                <h1 id="person-heading">{person.name}</h1>
+            <header
+              className={`profile-heading${biography?.biography ? "" : " profile-heading-no-bio"}`}
+            >
+              <div className="profile-portrait">
+                <Portrait person={person} className="profile-hero-image" />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="profile-back"
+                  aria-label="Back"
+                  tooltip="Back"
+                  onClick={onBack}
+                >
+                  <ArrowLeft />
+                </Button>
+                <div className="profile-hero-identity">
+                  <h1 id="person-heading">{person.name}</h1>
+                </div>
+                {!biography?.biography && profiles}
               </div>
-              <div className="profile-details">
-                {biography?.biography && (
+              {biography?.biography && (
+                <div className="profile-details">
                   <div className="profile-biography space-y-2 max-w-prose">
-                    <h2 className="text-sm font-semibold">About</h2>
+                    <h2 className="text-sm font-semibold">Bio</h2>
                     <p className="line-clamp-3 text-sm text-muted-foreground leading-relaxed">
                       {biography.biography}
                     </p>
@@ -626,13 +648,10 @@ function Profile({
                         >
                           <DialogHeader>
                             <DialogTitle ref={biographyTitle} tabIndex={-1}>
-                              About {person.name}
+                              Bio of {person.name}
                             </DialogTitle>
-                            <DialogDescription>
-                              {biography.biography_source
-                                ? `${biography.biography_source} · `
-                                : ""}
-                              {biography.provider_label || biography.provider}
+                            <DialogDescription className="sr-only">
+                              Biography of {person.name}.
                             </DialogDescription>
                           </DialogHeader>
                           <div className="max-h-[60dvh] overflow-y-auto space-y-4 text-sm leading-relaxed">
@@ -644,39 +663,58 @@ function Profile({
                           </div>
                         </DialogContent>
                       </Dialog>
-                      <span className="text-xs text-muted-foreground">
-                        {biography.biography_source
-                          ? `${biography.biography_source} · `
-                          : ""}
-                        {biography.provider_label || biography.provider}
-                      </span>
                     </div>
                   </div>
-                )}
-                <div className="profile-links">
-                  {person.artwork?.some((image) =>
-                    safeUrl(image.profile_url),
-                  ) && (
-                    <span className="text-sm text-muted-foreground">
-                      Profiles
-                    </span>
-                  )}
-                  {person.artwork
-                    ?.filter((image) => safeUrl(image.profile_url))
-                    .map((image) => (
-                      <ExternalLink
-                        key={image.provider}
-                        href={image.profile_url}
-                        className={buttonVariants({
-                          variant: "secondary",
-                          size: "sm",
-                        })}
-                      >
-                        {image.provider_label || image.provider}
-                        <ArrowUpRight />
-                      </ExternalLink>
-                    ))}
+                  {profiles}
                 </div>
+              )}
+              <div className="profile-facts">
+                <h2 className="text-sm font-semibold">Reviews</h2>
+                <dl className="profile-metadata profile-person-metadata">
+                  {[
+                    ["Liked", person.liked_tracks ?? 0],
+                    ["Skipped", person.skipped_tracks ?? 0],
+                    ["Disliked", person.disliked_tracks ?? 0],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt>{label}:</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+              <div className="profile-controls">
+                <h2 className="text-sm font-semibold">Trust Settings</h2>
+                {person.artist_mode && (
+                  <ArtistAffinities personId={id} initial={person.affinities} />
+                )}
+                {!!person.search_waits?.length && (
+                  <dl className="profile-metadata profile-person-metadata">
+                    {person.search_waits?.map((wait) => (
+                      <div key={wait.source}>
+                        <dt>
+                          Next Search
+                          {(person.search_waits?.length ?? 0) > 1 &&
+                            ` (${wait.source})`}
+                          :
+                        </dt>
+                        <dd>
+                          <time
+                            dateTime={wait.until}
+                            title={`${wait.source}: ${new Date(wait.until).toLocaleString("en-GB")}`}
+                          >
+                            {new Date(wait.until).toLocaleString("en-GB", {
+                              day: "numeric",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </time>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
               </div>
             </header>
             <Accordion
@@ -818,8 +856,9 @@ export function People({
   return (
     <div className="people-directory flex flex-col gap-6">
       <p id="people-priority-help" className="sr-only">
-        DJ priority influences digs and recommendations. Neutral applies no
-        boost or penalty.
+        {people.some((person) => person.artist_mode)
+          ? "Producer and Selector trust summaries use collection, listening and reviews. Changes adjust only the selected role."
+          : "DJ priority influences digs and recommendations. Neutral applies no boost or penalty."}
       </p>
       {query.isPending ? (
         <PeopleSkeleton />
@@ -835,9 +874,12 @@ export function People({
               <Card
                 role="article"
                 key={person.person_id || person.name}
-                className="person-row"
+                className={`person-row ${person.artist_mode ? "person-affinity-card" : ""}`}
               >
-                <Portrait person={person} className="person-portrait" />
+                <Portrait
+                  person={person}
+                  className="person-portrait person-card-image"
+                />
                 <Button
                   variant="link"
                   className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
@@ -877,17 +919,26 @@ export function People({
                     ))}
                   </dl>
                 </div>
-                <div className="person-preference">
-                  <span className="text-xs font-medium">DJ priority</span>
-                  <PreferenceControl
-                    key={`${person.name}:${person.preference}`}
-                    name={person.name}
-                    role="dj"
-                    initial={person.preference || ""}
-                    scope={person.preference_scope}
-                    describedBy="people-priority-help"
-                  />
-                </div>
+                {person.artist_mode && person.person_id ? (
+                  <div className="person-preference">
+                    <ArtistAffinities
+                      personId={person.person_id}
+                      initial={person.affinities}
+                    />
+                  </div>
+                ) : (
+                  <div className="person-preference">
+                    <span className="text-xs font-medium">DJ priority</span>
+                    <PreferenceControl
+                      key={`${person.name}:${person.preference}`}
+                      name={person.name}
+                      role="dj"
+                      initial={person.preference || ""}
+                      scope={person.preference_scope}
+                      describedBy="people-priority-help"
+                    />
+                  </div>
+                )}
               </Card>
             ))}
           </div>

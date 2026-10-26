@@ -3,8 +3,13 @@
 Finds tracks that DJs play which are missing from your collection, then ranks them using weights
 learned from your own reviews. It reads your collection (rekordbox),
 fetches tracklists (DJ sets, charts and playlists) from sources such as 1001tracklists, and links queue tracks to track providers
-(Tidal and optional source-backed SoundCloud). Each of these is an integration:
+(Tidal, optional Beatport previews and source-backed SoundCloud). Each is an integration:
 `crate-digger integrations list` shows them with what each needs.
+
+Song-level `activity` mode retains full v2 evidence and adds [immediate local feedback](docs/local-feedback.md).
+Likes, dislikes, undo and independent Producer/Selector bar edits make no paid API calls.
+Existing exact song assessments are reused. The [artist-only experiment](docs/artist-taste.md)
+and its data remain available; new installs still default to `legacy`.
 
 ## Setup
 
@@ -53,7 +58,7 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `people search QUERY [--limit N]` | Search stored people and connected catalogues without changing the collection or taste |
 | `people history [--source NAME] [--search TEXT] [--limit N] [--offset N]` | Latest searches, exact sets, historical recommendations and current review feedback |
 | `people show ID --role producer\|remixer\|dj [--limit N] [--offset N]` | A person's collection, recent tracklists, reviewed tracks and current recommendations |
-| `tracks review ID up\|down\|dismiss\|clear` | Record a verdict change and retrain |
+| `tracks review ID up\|down\|dismiss\|clear` | Record a verdict change and update local ranking without paid calls |
 | `tracks history [--track-id ID] [--month YYYY-MM] [--verdict up\|down\|dismiss\|clear]` | Review changes with the current verdict alongside |
 | `prefs list\|set\|remove` | Producer, remixer and DJ preferences |
 | `settings list\|set` | Taste settings |
@@ -134,7 +139,7 @@ HTML. This is source-backed listening, not a catalogue search or proof of collec
 [SoundCloud's oEmbed contract](https://developers.soundcloud.com/docs/oembed) describes the
 metadata check. No SoundCloud login is required.
 
-`fallback_only` is shared provider configuration (true by default for SoundCloud): resolve only
+`fallback_only` is shared provider configuration (true by default for SoundCloud and Beatport): resolve only
 queue tracks without a link from an enabled non-fallback provider. Disabled providers' links are
 retained. Future source loads save media references automatically. For older data, use
 `links backfill --provider soundcloud --track-id ID` (repeat `--track-id` as needed), or omit IDs
@@ -142,6 +147,21 @@ for the cached current queue. This explicit operation loads only relevant stored
 stops the current attempt on a source challenge, and updates references without replacing tracklists
 or importing the rest of a fetched page. `--force` bypasses reference retry cooldowns.
 Then run `links match --provider soundcloud` to resolve the references.
+
+Beatport is optional and disabled by default. It requires an application client ID and secret
+issued by Beatport; a website or partner-documentation login is insufficient. In **Settings →
+Connections → Beatport**, save those credentials, enable the connection and choose **Connect
+Beatport previews**, then **Test connection**. The card shows catalogue, preview and artist
+access separately from capabilities this integration does not support. Credentials are write-only.
+CLI users can supply the `CRATE_DIGGER_BEATPORT_CLIENT_ID` and
+`CRATE_DIGGER_BEATPORT_CLIENT_SECRET` environment variables or the protected files described
+in [Beatport setup and capability checks](docs/beatport.md), then run
+`crate-digger integrations login beatport`.
+
+Beatport defaults to matching primary-provider misses. **Fill missing artwork** independently
+looks up release covers for primary matches without artwork, without creating listening links.
+Artist search and photo enrichment preserve verified identities even when a photo is unavailable.
+Full Beatport streaming and biographies remain unimplemented and application access unverified.
 
 HTTP uses `links-backfill` through `/api/runs`; MCP uses `links_backfill`. Both return a run to
 poll. Backfill uses cached judgements only. Ordinary link matching retains normal queue ranking,
@@ -175,9 +195,9 @@ separate from assessed tracks that are not recommended. Queue counts and track d
 this distinction. Search receipts save only the qualifying tracks at the time of the search;
 older receipts retain their historical results.
 
-Reviews train the weights immediately (thumbs down full weight, dismiss reduced), using cached
-answers only. Track details, review writes and undo never call the judge. A missing assessment
-stays unknown; these reads do not buy an answer just to display the track.
+In song mode, reviews update bounded producer/selector deltas immediately while preserving paid
+assessments and fitted weights. Other modes retrain weights from cached answers. Track details,
+review writes and undo never call the judge. A missing assessment stays unknown.
 
 Review examples in the taste card stay stable during listening. A successful `sync`, or explicit
 `model train`, applies the latest likes and dislikes and refreshes learned weights; the next
@@ -249,7 +269,10 @@ backup before manually resolving such a conflict.
 
 `runs show RUN_ID` (or `--json`) reads saved progress after restart: event sequence, UTC time,
 elapsed seconds, readable line and selected factual fields. Sync status’s **Show saved progress**
-opens the same history. Live tasks show their latest status with expandable recent progress.
+opens the same history. Digs show a Trace of collection, set import, recommendation and enrichment
+stages, with elapsed time, factual counts and expandable details. Stage summaries survive event
+pruning and reloads. Assessment counts refer to tracks checked, including cached answers, rather
+than API request groups. Optional artwork failures and withheld assessments remain visible.
 Completed tasks leave one dismissible receipt with a link to Sync status; successful receipts clear
 after eight seconds, while failures and partial artwork results stay until dismissed. Run
 completion does not also create a toast. Failed runs retain their cause; runs interrupted by process shutdown
@@ -355,11 +378,19 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 
 - `/` – Library web app. Open the address printed by `serve`; the browser connects automatically. Review the current queue or revisit reviewed tracks, inspect where tracks were
   played, and use Like, Skip, Dislike and Undo. **New dig** prepares sets and starts a dig run and shows its progress and result. The theme is remembered per device.
+  On deck shows the next automatic batch and manually added selectors immediately, then updates
+  their cards as background searches finish. Reserve candidates stay hidden until a search finds
+  no new sets and a batch slot becomes available. Starting a dig imports only the visible ready sets.
 - `/health` – unauthenticated health check
 - `/api/...` – `status`, `integrations`, `queue`, `tracks/{id}` (and `/review`), `tracklists`,
   `feeds`, `prefs`, `settings`, and `runs`: `POST /api/runs {"kind":
   "tracklists-fetch", "params": {...}}` starts a run,
-  `GET /api/runs/{id}` reports it with live progress events
+  `GET /api/runs/{id}` reports its durable `progress` stage snapshot and recent events.
+  `GET /api/runs/{id}/events?after=SEQUENCE` streams authenticated SSE: `snapshot`, `progress`
+  and `complete` frames contain `{run, reset}`. Event IDs are run-local sequences; clients may
+  reconnect with `after` or `Last-Event-ID`. When `reset` is true, replace the local event tail;
+  otherwise merge by sequence. Stage snapshots are always authoritative. Heartbeats are transient.
+  The web app reconnects automatically and falls back to polling if streaming is unavailable.
 - `/mcp` – MCP over streamable HTTP for Hermes; see [skills/crate-digger/SKILL.md](skills/crate-digger/SKILL.md)
 
 The web app automatically creates a browser session, with no token entry. Anyone who can reach
@@ -391,8 +422,8 @@ starting the server. Generated assets are included in the Python package, so `cr
 also works without Node. After editing the frontend, run `make format`, `make lint` and `make test`.
 The container builds the frontend in a separate Node stage.
 
-Tidal-linked tracks show large album covers and a scrolling appearance history beside the
-track list. A persistent bottom player provides previous/next, play/pause, seeking and volume
+Linked tracks show large release covers and a scrolling appearance history beside the
+track list. A persistent bottom player provides previous/next, play/pause and seeking
 using the existing Tidal device login; its controls move into the track sheet on phones.
 Audio continues when the phone sheet closes or the layout changes; selecting another track stops it. The desktop queue uses compact rows with DJ portraits, the latest set and
 review controls. Review buttons and the current verdict also appear in the bottom player.
@@ -404,9 +435,16 @@ Run `crate-digger integrations login tidal` if the Tidal session needs reconnect
 requests a full stream through that saved session and relays its audio through the authenticated
 Crate Digger server. Account tokens and signed provider URLs stay on the server; audio is not saved.
 The current relay supports unencrypted AAC (HIGH), not lossless or DRM streams, and reports an
-error rather than substituting a preview. This uses the unofficial `tidalapi` integration and
+error when the requested Tidal format is unavailable. This uses the unofficial `tidalapi` integration and
 depends on Tidal continuing to provide that stream format for the account. “Open in Tidal” remains
 available as a fallback. See the [playback verification notes](docs/tidal-playback.md).
+
+When a stored Beatport match is available, the player can relay its MP3 preview. It visibly
+labels previews and offers a source selector when several playback providers have saved matches.
+Automatic selection tries primary providers first, then saved fallback matches; an audio failure
+can try each remaining saved source once. Selecting a source pins playback to it. Playback never
+starts a catalogue search or creates a missing match. Range requests stay pinned to the prepared
+source, and switching source or track cancels the previous player request.
 
 The recommendations page loads missing covers and portraits in the background on first load
 and as more tracks are loaded. Images appear as each lookup completes, preserving list order,
@@ -434,7 +472,8 @@ judging or track storage. Photos require a whole-name match, including duos. Whe
 track credits can establish the provider artist ID; an ambiguous name-only result is never used.
 Missing covers retry after the provider cooldown, and saved portraits refresh after 30 days.
 Image load failures try a smaller rendition of the same verified image once; unavailable artwork
-uses stable coloured initials. Images load directly from `resources.tidal.com`; playback uses
+uses stable coloured initials. Images load directly from `resources.tidal.com` or
+`geo-media.beatport.com`; playback uses
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
 login or failure hints without failing a sync; explicit `links match` reports failures. Artists lists DJs and producers separately, with levels from Block to Favourite and a view of who
 will be searched next. Dig a selector or add a tracklist from Artists. **Settings** groups Discovery, Connections, Activity and Shortcuts in one tabbed page.

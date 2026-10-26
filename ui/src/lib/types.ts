@@ -18,7 +18,22 @@ export interface Artwork {
   external_id?: string;
   profile_url?: string;
 }
+export type AffinityRole = "producer" | "selector";
+export interface Affinities {
+  person_id: number;
+  name: string;
+  roles: Record<
+    AffinityRole,
+    { value: number; automatic: number; adjustment: number }
+  >;
+  display_roles?: Affinities["roles"];
+  collection_song_count: number;
+  average_plays_per_song: number | null;
+  applied: boolean;
+}
 export interface Person {
+  artist_mode?: boolean;
+  affinities?: Affinities;
   biography_pending?: boolean;
   name: string;
   person_id?: number;
@@ -33,6 +48,8 @@ export interface Person {
   owned_productions?: number;
   owned_remixes?: number;
   liked_tracks?: number;
+  skipped_tracks?: number;
+  disliked_tracks?: number;
   tracklists?: number;
   search_waits?: { source: string; until: string }[];
 }
@@ -42,6 +59,8 @@ export interface Link {
   url?: string;
   artwork_url?: string;
   embed_url?: string;
+  playback_mode?: "full" | "preview" | null;
+  fallback_artwork?: { provider: string; label: string; url: string }[];
 }
 export interface Appearance {
   title: string;
@@ -106,6 +125,8 @@ export interface Queue extends Page<Track> {
   spend?: { errors?: number; unavailable?: boolean };
 }
 export interface PersonProfile extends Omit<Person, "tracklists"> {
+  last_played?: string | null;
+  last_played_track?: Pick<Track, "track_id" | "artist" | "title"> | null;
   tracklists: Page<Appearance>;
   recommendations: Page<Track>;
   collection: Page<Track>;
@@ -130,6 +151,7 @@ export interface DigSelector extends Person {
   person_id: number;
   manual: boolean;
   included: boolean;
+  in_batch?: boolean;
   removed: boolean;
   status:
     | "queued"
@@ -180,10 +202,44 @@ export interface Integration {
   capabilities?: string[];
   fields?: ConnectionField[];
   hints?: string[];
+  login_label?: string;
+  connection?: {
+    connected?: boolean;
+    checked_at?: number;
+    features?: { label: string; status: string; detail?: string }[];
+  };
 }
 export interface Check {
   status: "done" | "failed";
   message: string;
+}
+export interface RunStage {
+  id: string;
+  name: string;
+  status: "pending" | "running" | "done" | "failed" | "blocked" | "skipped";
+  started_at?: string;
+  finished_at?: string;
+  started_elapsed?: number;
+  finished_elapsed?: number;
+  done?: number;
+  total?: number;
+  unit?: string;
+  scope?: string;
+  detail?: string;
+  tracks?: number;
+  sets?: number;
+  withheld?: number;
+  warning?: string;
+  error?: string;
+}
+export interface RunEvent {
+  sequence?: number;
+  elapsed?: number;
+  line?: string;
+  event?: string;
+  message?: string;
+  recorded_at?: string;
+  stage_id?: string;
 }
 export interface Run {
   id: number;
@@ -191,14 +247,16 @@ export interface Run {
   status: "running" | "done" | "failed" | "blocked";
   params?: Record<string, unknown>;
   started_at?: string;
+  finished_at?: string;
+  progress?: {
+    version: 1;
+    sequence: number;
+    state: "queued" | "running" | "done" | "failed" | "blocked";
+    stages: RunStage[];
+  } | null;
   error?: string;
   events_truncated?: boolean;
-  events?: {
-    line?: string;
-    event?: string;
-    message?: string;
-    recorded_at?: string;
-  }[];
+  events?: RunEvent[];
   result?: {
     error?: string;
     message?: string;

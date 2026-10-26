@@ -85,7 +85,7 @@ def digs_show(data: dict) -> str:
     rows = [
         [r["person_id"], r["name"], r["status"], len(r["sets"]), r.get("verdict") or ""]
         for r in data["selectors"]
-        if r["included"] and not r["removed"]
+        if r["included"] and not r["removed"] and r.get("in_batch", True)
     ]
     return table(["id", "selector", "status", "sets", "feedback"], rows) + (
         f"\n{data.get('selector_count', 0)} selectors, {data.get('set_count', 0)} prepared sets."
@@ -271,6 +271,14 @@ def integrations_list(rows: list[dict]) -> str:
     hints = [f"- {i['label']}: {hint}" for i in rows for hint in i["hints"]]
     if hints:
         lines += ["\nSetup:", *hints]
+    access = [
+        f"- {item['label']} · {feature['label']}: {feature['status']}"
+        + (f" ({feature['detail']})" if feature.get("detail") else "")
+        for item in rows
+        for feature in item.get("connection", {}).get("features", [])
+    ]
+    if access:
+        lines += ["\nAccess:", *access]
     return "\n".join(lines)
 
 
@@ -341,7 +349,7 @@ def settings_list(data: dict) -> str:
 
 
 def integrations_login(data: dict) -> str:
-    return "Logged in." if data["logged_in"] else "Login did not complete."
+    return data.get("message") or ("Logged in." if data["logged_in"] else "Login did not complete.")
 
 
 def enrichment_summary(data: dict) -> str:
@@ -630,3 +638,17 @@ def people_history(result: dict) -> str:
             for p in result["items"]
         ],
     )
+
+
+def affinities_show(result: dict) -> str:
+    lines = [f"{result['name']} (person {result['person_id']})"]
+    for role, data in result["roles"].items():
+        lines.append(
+            f"{role}: {data['value']:+.6g} (automatic {data['automatic']:+.6g}; "
+            f"adjustment {data['adjustment']:+.6g}; {data['likes']} likes, {data['dislikes']} dislikes)"
+        )
+    lines.append(
+        f"Collection: {result['collection_song_count']} recordings; "
+        f"average lifetime plays {result['average_plays_per_song']}"
+    )
+    return "\n".join(lines)

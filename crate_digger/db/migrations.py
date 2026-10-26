@@ -593,4 +593,63 @@ MIGRATIONS: list[str] = [
     UPDATE dig_selectors SET status='queued', error=NULL
     WHERE status='blocked' AND error LIKE 'Searching is paused until %';
     """,
+    # 27: supplementary covers do not create listening matches or bypass fallback-only policy.
+    """
+    CREATE TABLE track_artwork (
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        provider TEXT NOT NULL,
+        external_id TEXT,
+        url TEXT,
+        evidence TEXT,
+        outcome TEXT NOT NULL,
+        checked_at TEXT NOT NULL,
+        PRIMARY KEY(track_id, provider)
+    );
+    """,
+    # 28: absolute artist-role values are separate from legacy scoped score offsets.
+    """
+    CREATE TABLE artist_overrides (
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        role TEXT NOT NULL CHECK(role IN ('producer', 'selector')),
+        value TEXT NOT NULL CHECK(CAST(value AS REAL) BETWEEN -1 AND 1),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY(person_id, role)
+    );
+    CREATE TABLE artist_override_steps (
+        operation_id TEXT PRIMARY KEY,
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        role TEXT NOT NULL CHECK(role IN ('producer', 'selector')),
+        direction INTEGER NOT NULL CHECK(direction IN (-1, 1))
+    );
+    """,
+    # 29: duplicate source rows previously discarded larger lifetime observations.
+    # Keep the historical merged play_count behaviour; artist aggregates use this maximum.
+    """
+    ALTER TABLE owned_copies ADD COLUMN aggregate_play_count INTEGER;
+    UPDATE owned_copies SET aggregate_play_count=play_count;
+    """,
+    # 30: manual tuning shifts automatic affinity instead of pinning it.
+    # Retain retired absolute overrides and receipts as historical data only.
+    """
+    CREATE TABLE artist_adjustments (
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        role TEXT NOT NULL CHECK(role IN ('producer', 'selector')),
+        value TEXT NOT NULL CHECK(CAST(value AS REAL) BETWEEN -2 AND 2),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY(person_id, role)
+    );
+    CREATE TABLE artist_adjustment_steps (
+        operation_id TEXT PRIMARY KEY,
+        person_id INTEGER NOT NULL REFERENCES people(id),
+        role TEXT NOT NULL CHECK(role IN ('producer', 'selector')),
+        direction INTEGER NOT NULL CHECK(direction IN (-1, 1))
+    );
+    """,
+    # 31: stage summaries survive event-tail pruning and support resumable run streams.
+    """
+    CREATE TABLE run_progress (
+        run_id INTEGER PRIMARY KEY REFERENCES runs(id),
+        snapshot TEXT NOT NULL
+    );
+    """,
 ]

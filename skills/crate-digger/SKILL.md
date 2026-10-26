@@ -69,7 +69,7 @@ Share returned external links. Embedded playback is not implemented.
 
 ## Recording reviews
 
-Call `tracks_review` with `up`, `down` or `dismiss` only when the owner explicitly instructs you to save that review (`clear` undoes one). Criticism during app development or evaluation is not permission to edit live reviews. Each call appends history, so reconcile an uncertain response with `tracks_history` before retrying. Map "love it" or "add it" to `up`, "not for me" or "avoid stuff like this" to `down`, and "skip" or "not now" to `dismiss`. A review retrains local weights from cached answers without paid calls; report the new popularity direction only if asked. Review examples stay stable until a successful `sync` or explicit `model_train` applies them. Those operations can require new assessments; do not invoke them after every review.
+Call `tracks_review` with `up`, `down` or `dismiss` only when the owner explicitly instructs you to save that review (`clear` undoes one). Criticism during app development or evaluation is not permission to edit live reviews. Each call appends history, so reconcile an uncertain response with `tracks_history` before retrying. Map "love it" or "add it" to `up`, "not for me" or "avoid stuff like this" to `down`, and "skip" or "not now" to `dismiss`. Reviews update local ranking without paid calls. Activity mode applies bounded review deltas while preserving fitted weights and paid song fits; other modes retrain from cached answers. Individual review examples stay frozen until successful `sync` or explicit `model_train`. Those operations can require new assessments; do not invoke them after every review.
 
 ## Changing taste
 
@@ -78,6 +78,30 @@ Call `tracks_review` with `up`, `down` or `dismiss` only when the owner explicit
 - Producer, remixer/editor and DJ roles are independent. New producer preferences apply to original productions; remixer preferences apply to credited versions. Existing producer preferences with `all_credits` scope retain their broad effect until explicitly changed. A DJ `block` stops their sets counting as evidence and stops searching them. Confirm which role the owner means.
 - Feeds are charts and playlists a source publishes repeatedly, such as a genre's top 100. `feeds_list` shows those followed; with `available=true` it also lists what each source offers. `feeds_follow` and `feeds_unfollow` change what `tracklists_fetch` reads, so confirm the source and feed first.
 - `settings_set` accepts `notes` (track taste), replacing the whole text. Read `settings_list`, then confirm the full replacement text. Saving makes no paid calls.
+
+### Artist affinity tuning
+
+In opt-in `artist` mode, `affinities_show(person_id)` reads frozen producer/selector values,
+collection aggregates and recording provenance. `affinities_set(person_id, role, adjustment)` saves
+an offset from automatic evidence in [-2,2]; zero restores automatic. Future reviews continue
+to tune the effective rating, clamped to [-1,1]. `affinities_step(person_id, role, direction,
+operation_id)` atomically steps by ±0.1 and clamps; use producer or selector and direction -1
+or 1. Save only an explicitly requested person/role change. Reuse the same operation ID after
+an uncertain step response; `affinities_show` with that ID reports whether it applied.
+
+Activity song mode exposes the same bars using current reviews. Edits apply bounded local deltas
+without changing paid inputs or caches. Individual song evidence, notes and More of/Less of remain
+active. Read `docs/local-feedback.md` for baseline subtraction and legacy-offset compatibility.
+
+In artist-only mode, a changed shared input withholds affected
+recommendations until the owner requests an assessment refresh. Frozen votes change only on
+successful sync or explicit training. Affinities do not change local search selection.
+Legacy offsets/scopes, notes and More of/Less of remain preserved but dormant in artist fit;
+blocks still apply. The owner initially activated artist mode locally on 25 October 2026, then
+requested restoration of song judgement with immediate local feedback. Historical data remains.
+The local runtime now uses activity song mode; review and bar changes rerank locally without
+paid calls. One previously unanswered song assessment remains withheld.
+For compatibility and activation requirements, read `docs/artist-taste.md`.
 
 ## Runs
 

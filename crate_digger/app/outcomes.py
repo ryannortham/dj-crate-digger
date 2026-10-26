@@ -7,7 +7,7 @@ from crate_digger.ranking.cards import assessment_card
 
 
 def _inputs(ranker, track_ids):
-    if ranker.settings.taste_model == "activity":
+    if ranker.settings.taste_model in ("activity", "artist"):
         from crate_digger.ranking.requests import fit_requests
 
         for targets, text, questions in fit_requests(ranker, track_ids):

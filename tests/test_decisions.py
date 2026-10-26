@@ -199,3 +199,11 @@ def test_recommendation_probability_parsing_rejects_invalid_answers():
         assert value(ACTIVITY_FIT, {"type": "predicate", "probability": probability}) is None
     assert value(ACTIVITY_FIT, {"type": "score", "score": 3}) is None
     assert value(ACTIVITY_FIT, {"type": "refusal"}) is None
+
+
+def test_score_parsing_rejects_invalid_or_out_of_rubric_answers():
+    from crate_digger.integrations.openai_decisions.plugin import value
+
+    assert value(FIT, {"type": "score", "score": 2.5}) == 0.625
+    for score in (-1, 5, float("nan"), float("inf"), None, True, "invalid"):
+        assert value(FIT, {"type": "score", "score": score}) is None

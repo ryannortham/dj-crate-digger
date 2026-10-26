@@ -19,7 +19,6 @@ function Slider({
           : [min, max],
     [value, defaultValue, min, max],
   );
-
   return (
     <SliderPrimitive.Root
       data-slot="slider"
@@ -41,9 +40,7 @@ function Slider({
       >
         <SliderPrimitive.Range
           data-slot="slider-range"
-          className={cn(
-            "absolute bg-primary data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full",
-          )}
+          className="absolute bg-primary data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full"
         />
       </SliderPrimitive.Track>
       {Array.from({ length: _values.length }, (_, index) => (
@@ -51,6 +48,8 @@ function Slider({
           data-slot="slider-thumb"
           aria-label={props["aria-label"]}
           aria-labelledby={props["aria-labelledby"]}
+          aria-valuetext={props["aria-valuetext"]}
+          aria-disabled={props.disabled}
           key={index}
           className="block size-4 shrink-0 rounded-full border border-primary bg-white shadow-sm ring-ring/50 transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
         />

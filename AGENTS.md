@@ -30,7 +30,8 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 3. `Ranker` (`ranking/scorer.py`) builds a `Corpus` of facts, asks the `Judge` for fit answers
    (cached by exact input; the active `JudgeBackend` answers), and sums contributions per
    candidate into the queue.
-4. `tracks review` stores a verdict and retrains learned weights from cached answers only.
+4. `tracks review` stores a verdict and updates ranking locally without paid calls. Activity
+   mode applies bounded review deltas with frozen weights; legacy/artist retrain from cached answers.
    `taste_reviews` freezes the review examples used in assessment. Successful `sync` and explicit
    `model train` refresh that snapshot; ordinary reads/reviews never refresh it. Track details
    are cache-only too. Exclude each judged track from the snapshot even after its review is cleared.
@@ -120,6 +121,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   - `browser.py` – the shared Playwright launch helper and `BrowserConfig`
   - `openai_decisions/` – the Decisions API as the judge backend; `tidal/` – the Tidal
     provider (search, device login)
+  - `beatport/` – issued application credentials, catalogue search and labelled MP3 previews;
+    read `docs/beatport.md` for capability evidence and live acceptance requirements
 - `text/` – `normalise.py` (artist and title keys and credit parsing), `set_titles.py` ('DJ @
   Venue, Event 2026-04-09' titles, used by 1001tracklists and hand-added sets) and `timeutil.py`
   (ISO timestamps)
@@ -142,7 +145,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - **Producer** and **DJ** – independent roles of a person; preferences for one never affect the other.
 - **Judge** – the model answering fit and intent questions through one active backend
   (OpenAI Decisions by default); `judge_enabled` switches it.
-- **Taste card** / **evidence card** – the only text the judge sees.
+- **Taste card** / **evidence card** – legacy/activity assessment text. Artist mode uses the
+  structured artist map and individual producer/selector predicates.
 - **Judgement** – a cached judge answer keyed by a hash of the backend's cache material (for
   OpenAI Decisions: model, question payload and exact input).
 - **Fit** – the judge's score of a track's evidence card against the taste card, used as log-odds.
@@ -249,10 +253,14 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   bounds catalogue requests only; reads never
   look up artwork. Optional failure preserves current recommendations; explicit matching stays honest
   about failures. Backfill covers current recommendations and already-linked reviewed tracks.
-- Tidal placeholders are never stored. The UI allows only resources.tidal.com images and
-  embed.tidal.com track frames. One frame follows selection and moves between the desktop bar
-  and phone sheet. Leave Tidal's browser login flow intact; its session is independent of the
-  catalogue/device login.
+- Provider placeholders are never stored. The UI accepts images only from resources.tidal.com
+  and geo-media.beatport.com. One native audio element follows selection across desktop and phone.
+  The authenticated relay pins ranges to the prepared provider; Beatport samples use only
+  geo-samples.beatport.com. Label previews, and keep account tokens and media locations server-side.
+- Beatport is disabled by default. Its application connection uses client credentials for previews;
+  full streaming and biographies remain unverified and unimplemented. Supplementary covers live in
+  track_artwork and never create listening matches or bypass fallback_only. Verified person IDs
+  survive missing photos in person_artwork. Reads remain cache-only.
 
 ## Search selection
 
@@ -274,4 +282,19 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 `taste_model` defaults to `legacy`. For history ingestion, activity weighting, scoped remixer
 preferences, shared context or evaluation changes, read `docs/evolving-taste.md`. Validate
 migrations and sync on an isolated database and rekordbox copy directory before live activation.
-Keep track batching disabled pending owner-review evaluation; search selection uses no model batching.
+For immediate review effects, manual adjustments, frozen coefficients or assessment reuse, read
+[docs/local-feedback.md](docs/local-feedback.md). Song mode retains the working v2 full evidence
+and existing 200-question batches. It is active locally after the owner's 25 October correction.
+Search selection uses no model batching.
+
+
+## Artist taste rollout
+
+For artist-mode snapshot construction, manual adjustments, structured assessment caching,
+legacy-preference compatibility or activation work, read [docs/artist-taste.md](docs/artist-taste.md).
+The owner initially activated artist mode on 25 October 2026, then requested restoration of
+song-level judgement with immediate local feedback. Preserve historical artist data/caches.
+`affinities_*` operations never judge. Artist-only mode sends frozen values through fit;
+activity mode applies bounded local deltas as described in `docs/local-feedback.md`.
+Affinity edits store offsets from automatic evidence; future reviews continue to move the rating.
+The web UI uses minus/plus nudge buttons around a signed numeric output. No slider or rating bar.

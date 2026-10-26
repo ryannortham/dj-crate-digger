@@ -80,6 +80,11 @@ class Plugin:
     check_description: ClassVar[str] = "Test access using the saved settings."
     # Curated editable fields: local config path -> (label, help).
     setup_fields: ClassVar[dict[str, tuple[str, str]]] = {}
+    login_label: ClassVar[str] = ""
+
+    def connection_status(self) -> dict:
+        """Cache-only connection and capability evidence, when supplied by a plugin."""
+        return {}
 
     def __init__(self, config: Any):
         self.config = config

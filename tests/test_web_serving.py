@@ -1,10 +1,27 @@
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from web_helpers import web_assets
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.interfaces.api.app import STATIC, create_app
+
+
+def test_browser_asset_snapshot_keeps_lazy_chunks_across_rebuilds(tmp_path: Path) -> None:
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text('<script src="/assets/original.js"></script>')
+    chunk = tmp_path / "assets" / "original.js"
+    chunk.write_bytes(b"original bundle")
+    snapshot = web_assets(tmp_path)
+    chunk.unlink()
+    (tmp_path / "index.html").write_text('<script src="/assets/rebuilt.js"></script>')
+    (tmp_path / "assets" / "rebuilt.js").write_bytes(b"rebuilt bundle")
+
+    assert web_assets(tmp_path) is snapshot
+    assert snapshot["/assets/original.js"] == b"original bundle"
+    assert b"/assets/original.js" in snapshot["/index.html"]
+    assert "/assets/rebuilt.js" not in snapshot
 
 
 def test_public_app_assets_do_not_expose_authenticated_interfaces(tmp_path: Path) -> None:

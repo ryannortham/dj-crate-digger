@@ -237,6 +237,8 @@ def api_key(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("CRATE_DIGGER_OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("CRATE_DIGGER_TOKEN", raising=False)
+    monkeypatch.delenv("CRATE_DIGGER_BEATPORT_CLIENT_ID", raising=False)
+    monkeypatch.delenv("CRATE_DIGGER_BEATPORT_CLIENT_SECRET", raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CRATE_DIGGER_TEST_KEY", "test-key")
 

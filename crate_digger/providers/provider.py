@@ -38,6 +38,7 @@ class Candidate:
     provenance: dict[str, str] = field(default_factory=dict)
     artwork_url: str | None = None
     embed_url: str | None = None
+    playback_mode: str | None = None
 
 
 class Provider(Plugin):
@@ -81,7 +82,7 @@ class LookupBudget:
 class PersonArtwork:
     external_id: str
     name: str
-    url: str
+    url: str | None
 
 
 class ArtworkProvider:

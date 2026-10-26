@@ -5,9 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import expect
-from web_helpers import PreparedDigDouble
-
-from crate_digger.interfaces.api.app import STATIC
+from web_helpers import PreparedDigDouble, fulfil_web_asset
 
 
 def open_app(
@@ -30,7 +28,9 @@ def open_app(
         if request.request.url.startswith("https://embed.tidal.com/"):
             request.fulfill(body="<button>Play</button>", content_type="text/html")
             return
-        if request.request.url.startswith("https://resources.tidal.com/"):
+        if request.request.url.startswith(
+            ("https://resources.tidal.com/", "https://geo-media.beatport.com/")
+        ):
             request.abort()
             return
         path = request.request.url.split("crate.test", 1)[-1].split("?", 1)[0]
@@ -104,12 +104,7 @@ def open_app(
                 raise AssertionError(f"Unexpected API request: {path}")
             request.fulfill(status=status, json=body)
             return
-        filename = STATIC / ("index.html" if path == "/" else path.lstrip("/"))
-        assert filename.is_file(), path
-        content_type = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}[
-            filename.suffix
-        ]
-        request.fulfill(body=filename.read_bytes(), content_type=content_type)
+        fulfil_web_asset(request)
 
     page.route("**/*", route)
     PreparedDigDouble(page, record=lambda method, path, body: calls.append((method, path)))
@@ -138,9 +133,20 @@ def test_sync_terminal_states(browser_page, status, message):
     if status != "busy":
         expect(browser_page.locator("#run")).to_contain_text("Dig is running")
         browser_page.clock.fast_forward(1300)
-    expect(browser_page.locator("#run")).to_contain_text(message)
+    if status == "done":
+        expect(browser_page.locator("#heading")).to_have_text("Recommendations")
+        expect(browser_page.locator("#run")).to_have_count(0)
+    else:
+        expect(browser_page.locator("#run")).to_contain_text(message)
     expect(browser_page.locator("#sync")).to_be_enabled()
     assert ("POST", "/api/runs") in calls
+    browser_page.get_by_role("button", name="Recommendations", exact=True).click()
+    if status == "done":
+        expect(browser_page.locator("main #run")).to_have_count(0)
+    else:
+        expect(browser_page.locator("main #run")).to_contain_text(message)
+    expect(browser_page.locator("#inspector #detail-heading")).to_be_visible()
+    expect(browser_page.locator("#inspector #run")).to_have_count(0)
 
 
 def test_failed_reconnection_shows_cookie_help(browser_page):
@@ -163,7 +169,7 @@ def test_review_saved_before_server_error_is_reconciled(browser_page):
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_completed_sync_is_one_dismissible_receipt(browser_page, width):
+def test_completed_sync_returns_without_feedback_banner(browser_page, width):
     page = browser_page
     page.clock.install()
     page.set_viewport_size({"width": width, "height": 900})
@@ -172,15 +178,12 @@ def test_completed_sync_is_one_dismissible_receipt(browser_page, width):
     page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.locator("#run")).to_contain_text("Dig is running")
     page.clock.fast_forward(1300)
-    expect(page.locator("#run")).to_contain_text("Dig complete")
+    expect(page.locator("#heading")).to_have_text("Recommendations")
     expect(page.locator("#toast")).to_be_hidden()
-    expect(page.locator("#run")).not_to_contain_text("Old progress")
-    page.locator("#run").get_by_role("button", name="Dismiss", exact=True).click()
-    expect(page.locator("#run")).to_be_hidden()
-    expect(page.locator("#sync")).to_be_focused()
+    expect(page.locator("#run")).to_have_count(0)
 
 
-def test_success_receipt_stays_in_sidebar_and_activity_keeps_history(browser_page):
+def test_success_stays_in_activity_without_recommendation_feedback(browser_page):
     page = browser_page
     page.clock.install()
     open_app(page)
@@ -188,18 +191,20 @@ def test_success_receipt_stays_in_sidebar_and_activity_keeps_history(browser_pag
     page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.locator("#run")).to_contain_text("Dig is running")
     page.clock.fast_forward(1300)
-    expect(page.locator("#run")).to_contain_text("Dig complete")
+    expect(page.locator("#heading")).to_have_text("Recommendations")
     page.clock.fast_forward(8100)
-    expect(page.locator("#inspector #run")).to_be_visible()
+    expect(page.locator("main #run")).to_have_count(0)
+    expect(page.locator("#inspector #run")).to_have_count(0)
     page.locator("#sync").click()
     page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.locator("#run")).to_contain_text("Dig is running")
     page.clock.fast_forward(1300)
-    page.locator("#run").get_by_role("button", name="View activity").click()
+    expect(page.locator("#heading")).to_have_text("Recommendations")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Activity", exact=True).click()
     expect(page.get_by_role("tab", name="Activity", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    expect(page.locator("#run")).to_be_hidden()
     expect(page.locator("#workspace")).to_contain_text("Dig complete")
 
 
@@ -243,6 +248,10 @@ def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
     expect(summary).to_be_focused()
     expect(summary).to_have_attribute("aria-expanded", "true")
     expect(page.locator("#run").get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    expect(page.locator("main #run")).to_have_count(0)
+    expect(page.locator("#inspector #detail-heading")).to_be_visible()
+    expect(page.locator("#inspector #run")).to_have_count(0)
 
 
 def test_missing_assessments_show_actionable_empty_state(browser_page):

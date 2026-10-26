@@ -1,0 +1,158 @@
+"""Application tokens, serialised across workers and processes; never browser-session tokens."""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import math
+import os
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from time import time
+
+import httpx
+
+TOKEN_URL = "https://account.beatport.com/o/token/"
+
+
+class BeatportError(RuntimeError):
+    """Safe operational error, without response bodies, credentials or signed URLs."""
+
+
+def read_session(path: Path) -> dict:
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        return saved if isinstance(saved, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_session(path: Path, saved: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as file:
+            temporary = Path(file.name)
+            json.dump(saved, file)
+            file.flush()
+            os.fsync(file.fileno())
+        temporary.replace(path)
+    finally:
+        if temporary:
+            temporary.unlink(missing_ok=True)
+
+
+@contextmanager
+def session_lock(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with os.fdopen(os.open(str(path) + ".lock", os.O_CREAT | os.O_RDWR, 0o600), "a") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(file, fcntl.LOCK_UN)
+
+
+class ApplicationSession:
+    def __init__(self, config, transport: httpx.BaseTransport | None = None):
+        self.config = config
+        self.transport = transport
+
+    def identity(self) -> str:
+        values = [self.config.client_id.read(), self.config.client_secret.read()]
+        if not all(values):
+            raise BeatportError(
+                "Beatport must issue an application client ID and secret for catalogue previews. "
+                "Save them in Settings → Connections → Beatport. A website login is insufficient."
+            )
+        return hashlib.sha256(json.dumps(values).encode()).hexdigest()
+
+    def token(self, rejected: str | None = None, *, reconnect: bool = False) -> str:
+        identity = self.identity()
+        path = self.config.session_path
+        with session_lock(path):
+            saved = read_session(path)
+            if saved.get("application") != identity:
+                saved = {}
+            token = saved.get("access_token")
+            if (
+                not reconnect
+                and isinstance(token, str)
+                and token
+                and token != rejected
+                and isinstance(saved.get("expires_at"), (int, float))
+                and saved["expires_at"] > time() + 30
+            ):
+                return token
+            refresh = saved.get("refresh_token") if not reconnect else None
+            if reconnect or rejected:
+                saved.pop("access_token", None)
+                saved.pop("verified", None)
+                write_session(path, saved)
+            data = {
+                "client_id": self.config.client_id.read(),
+                "client_secret": self.config.client_secret.read(),
+                "grant_type": "refresh_token" if refresh else "client_credentials",
+            }
+            if refresh:
+                data["refresh_token"] = refresh
+                # A refresh token is single use. Persist its consumption before the request,
+                # including a timeout where the server may already have rotated it.
+                saved.pop("refresh_token", None)
+                saved.pop("access_token", None)
+                write_session(path, saved)
+            try:
+                with httpx.Client(
+                    transport=self.transport,
+                    timeout=self.config.timeout_seconds,
+                    follow_redirects=False,
+                    trust_env=False,
+                ) as client:
+                    response = client.post(TOKEN_URL, data=data)
+                if response.status_code != 200:
+                    raise BeatportError(
+                        "Beatport rejected the application connection. Check the issued client "
+                        "credentials and permissions, then reconnect."
+                        if response.status_code in (400, 401, 403)
+                        else "Beatport token service is unavailable or rate limited. Try again later."
+                    )
+                payload = response.json()
+                token = payload.get("access_token")
+                lifetime = min(float(payload["expires_in"]), 600)
+                if (
+                    not isinstance(token, str)
+                    or not token
+                    or lifetime <= 0
+                    or not math.isfinite(lifetime)
+                    or payload.get("token_type", "Bearer").lower() != "bearer"
+                ):
+                    raise ValueError
+            except BeatportError:
+                raise
+            except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+                raise BeatportError(
+                    "Beatport could not establish an application session. Reconnect and retry."
+                ) from None
+            saved = {
+                "application": identity,
+                "access_token": token,
+                "expires_at": time() + lifetime,
+                "scope": str(payload.get("scope") or ""),
+                "verified": saved.get("verified", {}),
+                "checked_at": saved.get("checked_at"),
+            }
+            if isinstance(payload.get("refresh_token"), str) and payload["refresh_token"]:
+                saved["refresh_token"] = payload["refresh_token"]
+            write_session(path, saved)
+            return token
+
+    def verified(self, capabilities: dict[str, str]) -> None:
+        with session_lock(self.config.session_path):
+            saved = read_session(self.config.session_path)
+            if saved.get("application") != self.identity():
+                return
+            saved["verified"] = capabilities
+            saved["checked_at"] = time()
+            write_session(self.config.session_path, saved)

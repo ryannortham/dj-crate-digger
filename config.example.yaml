@@ -53,6 +53,18 @@ providers:
     queue_tracks: 50          # top queue tracks to match for listening
     match_threshold: 85
     session_path: /config/tidal-session.json
+  beatport:
+    enabled: false           # Requires credentials issued to your application by Beatport
+    fallback_only: true      # Listening matches only for primary-provider misses
+    artwork_fallback: true   # Separate cover lookups do not create listening matches
+    queue_tracks: 50
+    session_path: /config/beatport-session.json
+    client_id:
+      env: CRATE_DIGGER_BEATPORT_CLIENT_ID
+      files: [/run/secrets/beatport_client_id]
+    client_secret:
+      env: CRATE_DIGGER_BEATPORT_CLIENT_SECRET
+      files: [/run/secrets/beatport_client_secret]
 
 api:
   host: 0.0.0.0

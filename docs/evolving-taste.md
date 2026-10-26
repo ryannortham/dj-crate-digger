@@ -1,5 +1,13 @@
 # Full collection and evolving taste
 
+The owner subsequently requested restoration of song-level activity judgement with immediate,
+API-free review deltas. [Local feedback](local-feedback.md) owns the current review, override,
+weight-freezing and cache-reuse contract; the rollout history below is retained as provenance.
+
+The opt-in `artist` mode was activated locally with owner approval on 25 October 2026.
+Its frozen vote/aggregate contract, compatibility mapping and activation evidence are in [artist-taste.md](artist-taste.md).
+The activity rollout history and existing modes below remain unchanged.
+
 ## Direct popularity preference
 
 `popularity_preference` is an explicit dial from −1 (prefer less-played tracks) through zero

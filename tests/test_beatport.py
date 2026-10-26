@@ -1,0 +1,463 @@
+"""Issued application access, catalogue identities and previews without live credentials."""
+
+import json
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+from conftest import add_set, track_id
+from fastapi.testclient import TestClient
+
+from crate_digger.app.config import AppConfig
+from crate_digger.app.services import Services
+from crate_digger.integrations.beatport.auth import BeatportError, read_session, write_session
+from crate_digger.integrations.beatport.plugin import Beatport, BeatportConfig, image_url
+from crate_digger.integrations.tidal.plugin import Tidal
+from crate_digger.interfaces.api.app import create_app
+from crate_digger.models.tracklist import TrackRef
+from crate_digger.providers import artwork, links
+from crate_digger.providers.matching import best_match
+from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable
+from crate_digger.providers.provider import LookupBudget, LookupDeferred
+from crate_digger.ranking.corpus import Corpus
+
+
+def artist(identity=42, name="Producer", photo=True):
+    return {
+        "id": identity,
+        "name": name,
+        "slug": "producer",
+        "image": {"dynamic_uri": "https://geo-media.beatport.com/image_size/{w}x{h}/photo.jpg"}
+        if photo
+        else None,
+    }
+
+
+def song(**changes):
+    return {
+        "id": 7,
+        "name": "Track",
+        "slug": "track",
+        "mix_name": "Original Mix",
+        "artists": [artist()],
+        "remixers": [],
+        "image": {"uri": "https://geo-media.beatport.com/waveform.png"},
+        "release": {"image": {"uri": "https://geo-media.beatport.com/cover.jpg"}},
+        "sample_url": "https://geo-samples.beatport.com/track/7.LOFI.mp3",
+    } | changes
+
+
+@pytest.fixture
+def config(tmp_path, monkeypatch):
+    monkeypatch.setenv("FIXTURE_BEATPORT_ID", "application-id")
+    monkeypatch.setenv("FIXTURE_BEATPORT_SECRET", "application-secret")
+    return BeatportConfig(
+        enabled=True,
+        session_path=tmp_path / "session.json",
+        client_id={"env": "FIXTURE_BEATPORT_ID"},
+        client_secret={"env": "FIXTURE_BEATPORT_SECRET"},
+    )
+
+
+class Catalogue:
+    def __init__(self):
+        self.requests = []
+        self.people = [artist()]
+        self.track = song()
+        self.status = 200
+        self.media_status = 206
+        self.grants = []
+
+    def __call__(self, request):
+        self.requests.append(request)
+        if request.url.host == "account.beatport.com":
+            self.grants.append(parse_qs(request.content.decode()))
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": f"private-token-{len(self.grants)}",
+                    "expires_in": 600,
+                    "refresh_token": f"private-refresh-{len(self.grants)}",
+                    "scope": "app:catalogue",
+                },
+            )
+        if request.url.host == "geo-samples.beatport.com":
+            assert "authorization" not in request.headers and "cookie" not in request.headers
+            return httpx.Response(
+                self.media_status,
+                headers={
+                    "Content-Type": "audio/mpeg",
+                    "Content-Range": "bytes 0-2/3",
+                    "Accept-Ranges": "bytes",
+                    "Location": "https://evil.test/secret",
+                },
+                content=b"mp3",
+            )
+        if self.status != 200:
+            return httpx.Response(self.status, json={"detail": "private-token-1 response secret"})
+        if request.url.path.endswith("/search/"):
+            kind = request.url.params["type"]
+            return httpx.Response(
+                200, json={kind: self.people if kind == "artists" else [self.track]}
+            )
+        if request.url.path.endswith("/tracks/"):
+            return httpx.Response(200, json={"results": [self.track]})
+        return httpx.Response(200, json=self.track)
+
+
+def provider(config):
+    api = Catalogue()
+    return Beatport(config, transport=httpx.MockTransport(api)), api
+
+
+def expire(config):
+    saved = read_session(config.session_path)
+    saved["expires_at"] = 0
+    write_session(config.session_path, saved)
+
+
+def test_no_issued_credentials_means_no_network_or_claimed_access(tmp_path):
+    item = Beatport(
+        BeatportConfig(session_path=tmp_path / "missing"),
+        transport=httpx.MockTransport(lambda request: pytest.fail("No credentials should be sent")),
+    )
+    assert "must issue" in item.health()[0]
+    assert not item.connection_status()["connected"]
+    with pytest.raises(BeatportError, match="website login"):
+        item.search(TrackRef("Producer", "Track"))
+    assert not (tmp_path / "missing").exists()
+
+
+def test_preview_connection_verifies_real_requests_and_keeps_tokens_private(config):
+    item, api = provider(config)
+    assert "unverified" in json.dumps(item.connection_status())
+    result = item.login(lambda message: pytest.fail("No interactive listener login needed"))
+    assert result["logged_in"]
+    features = {f["label"]: f["status"] for f in result["connection"]["features"]}
+    assert features == {
+        "Catalogue": "verified",
+        "Previews": "verified",
+        "Artist metadata": "verified",
+        "Full playback": "unsupported",
+        "Biographies": "unsupported",
+    }
+    assert "private-token" not in json.dumps(result)
+    assert config.session_path.stat().st_mode & 0o777 == 0o600
+    assert api.grants[0]["grant_type"] == ["client_credentials"]
+    assert not item.health()
+    before = len(api.requests)
+    item.connection_status()
+    item.health()
+    assert len(api.requests) == before
+
+
+def test_rotating_refresh_is_consumed_once_across_concurrent_instances(config):
+    item, api = provider(config)
+    item.auth.token()
+    expire(config)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        tokens = list(
+            pool.map(lambda _: Beatport(config, transport=item.transport).auth.token(), range(4))
+        )
+    assert tokens == ["private-token-2"] * 4
+    assert len(api.grants) == 2
+    assert api.grants[1]["refresh_token"] == ["private-refresh-1"]
+    assert read_session(config.session_path)["refresh_token"] == "private-refresh-2"
+
+
+def test_uncertain_refresh_never_reuses_single_use_token(config):
+    item, api = provider(config)
+    item.auth.token()
+    expire(config)
+    attempts = []
+
+    def timeout(request):
+        attempts.append(parse_qs(request.content.decode()))
+        raise httpx.ReadTimeout("private upstream URL", request=request)
+
+    item.auth.transport = httpx.MockTransport(timeout)
+    with pytest.raises(BeatportError, match="Reconnect"):
+        item.auth.token()
+    assert "refresh_token" not in read_session(config.session_path)
+    item.auth.transport = item.transport
+    item.auth.token()
+    assert api.grants[-1]["grant_type"] == ["client_credentials"]
+    assert len(attempts) == 1
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 429, 500])
+def test_token_errors_do_not_disclose_payload_or_retry(config, status):
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        return httpx.Response(status, json={"secret": "application-secret"})
+
+    item = Beatport(config, transport=httpx.MockTransport(respond))
+    with pytest.raises(BeatportError) as error:
+        item.auth.token()
+    assert len(calls) == 1 and "application-secret" not in str(error.value)
+
+
+def test_changed_credentials_do_not_reuse_saved_tokens_or_verification(config, monkeypatch):
+    item, api = provider(config)
+    item.login(lambda _: None)
+    monkeypatch.setenv("FIXTURE_BEATPORT_ID", "different-id")
+    assert not item.connection_status()["connected"]
+    item.auth.token()
+    assert api.grants[-1]["grant_type"] == ["client_credentials"]
+    assert read_session(config.session_path)["verified"] == {}
+
+
+def test_catalogue_401_renews_once_with_bounded_request_budget(config):
+    item, api = provider(config)
+    calls = []
+
+    def respond(request):
+        if request.url.host == "api.beatport.com":
+            calls.append(request)
+            if len(calls) == 1:
+                return httpx.Response(401)
+        return api(request)
+
+    item.transport = httpx.MockTransport(respond)
+    budget = LookupBudget(2)
+    assert item._get("/catalog/tracks/7/", budget=budget)["id"] == 7
+    assert budget.used == 2 and len(api.grants) == 2
+
+
+@pytest.mark.parametrize("status", [403, 404, 429, 503])
+def test_lookup_errors_preserve_successful_match(config, db, status):
+    item, api = provider(config)
+    add_set(db, "https://example.test/set", ["DJ"], ["Producer - Track"])
+    tid = track_id(db, "Producer - Track")
+    links.match(db, item, [tid])
+    api.status = status
+    report = links.match(db, item, [tid], force=True)
+    assert report["failed"] == 1 and report["outcomes"][0]["preserved_link"]
+    assert "private-token" not in json.dumps(report)
+    with db.connect() as conn:
+        assert db.links.for_provider(conn, "beatport")[tid].external_id == "7"
+
+
+def test_exact_remix_and_release_cover_not_waveform(config):
+    item, api = provider(config)
+    api.track = song(mix_name="Remixer Remix", remixers=[artist(43, "Remixer")])
+    budget = LookupBudget(10)
+    found = item.search_artwork(TrackRef("Producer", "Track (Remixer Remix)"), budget)
+    assert found[0].artists == ["Producer", "Remixer"]
+    assert found[0].artwork_url == "https://geo-media.beatport.com/cover.jpg"
+    assert found[0].playback_mode == "preview"
+    assert "sample_url" not in asdict(found[0])
+    assert best_match(found, "Producer", "Track (Other Remix)") is None
+    assert best_match(found, "Producer", "Track (Remixer Remix)")[1] == 100
+
+
+def test_budget_zero_makes_no_catalogue_requests(config):
+    item, api = provider(config)
+    with pytest.raises(LookupDeferred):
+        item.search_artwork(TrackRef("Producer", "Track"), LookupBudget(0))
+    assert all(request.url.host != "api.beatport.com" for request in api.requests)
+
+
+def test_namesakes_and_duos_are_not_collapsed_but_identity_survives_missing_photo(config):
+    item, api = provider(config)
+    api.people = [artist(), artist(43, photo=False)]
+    assert item.person_artwork("Producer", LookupBudget(1)) is None
+    assert item.person_artwork("Producer & Partner", LookupBudget(1)) is None
+    api.people = [artist(photo=False)]
+    identity = item.person_artwork("Producer", LookupBudget(1))
+    assert identity.external_id == "42" and identity.url is None
+    api.people = [artist(43)]
+    identity = item.person_artwork_from_tracks("Producer", ["7"], LookupBudget(2))
+    assert identity.external_id == "42"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://geo-media.beatport.com/cover.jpg",
+        "https://geo-media.beatport.com.evil.test/x",
+        "https://user@geo-media.beatport.com/x",
+        "https://geo-media.beatport.com:444/x",
+        "https://geo-media.beatport.com/default.jpg",
+        "javascript:alert(1)",
+    ],
+)
+def test_artwork_rejects_untrusted_origins_and_placeholders(url):
+    assert image_url({"uri": url}) is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://geo-samples.beatport.com/7.mp3",
+        "https://127.0.0.1/7.mp3",
+        "https://geo-samples.beatport.com.evil.test/7.mp3",
+        "https://user@geo-samples.beatport.com/7.mp3",
+        "https://geo-samples.beatport.com:444/7.mp3",
+        "https://geo-samples.beatport.com/7.html",
+    ],
+)
+def test_preview_rejects_untrusted_media_before_contacting_it(config, url):
+    item, api = provider(config)
+    api.track["sample_url"] = url
+    with pytest.raises(PlaybackUnavailable):
+        item.playback("7", "bytes=0-2")
+    assert all(
+        request.url.host in ("account.beatport.com", "api.beatport.com") for request in api.requests
+    )
+
+
+@pytest.mark.parametrize("status", [200, 206, 302, 416, 500])
+def test_preview_relay_range_headers_redirects_and_closure(config, status):
+    item, api = provider(config)
+    api.media_status = status
+    if status in (302, 500):
+        with pytest.raises(PlaybackUnavailable):
+            item.playback("7", "bytes=0-2")
+    else:
+        result = item.playback("7", "bytes=0-2")
+        assert result.status == status
+        assert "Location" not in result.headers
+        assert list(result.chunks) == ([] if status == 416 else [b"mp3"])
+        result.close()
+    media = api.requests[-1]
+    assert media.headers["range"] == "bytes=0-2"
+    assert media.headers["accept-encoding"] == "identity"
+    assert media.url.host == "geo-samples.beatport.com"
+
+
+def test_fallback_playback_is_pinned_and_labelled_without_writes(config, db, monkeypatch):
+    services = Services(AppConfig(providers={"beatport": config}, database={"path": db.path}))
+    add_set(db, "https://example.test/set", ["DJ"], ["Producer - Track"])
+    tid = track_id(db, "Producer - Track")
+    with db.connect() as conn:
+        for name in ("tidal", "beatport"):
+            db.links.set(conn, tid, name, "7", f"https://example.test/{name}", 100)
+    monkeypatch.setattr(
+        Tidal,
+        "playback",
+        lambda *args: (_ for _ in ()).throw(PlaybackUnavailable("Tidal unavailable.")),
+    )
+    calls = []
+
+    def relay(self, external_id, byte_range):
+        calls.append(byte_range)
+        return PlaybackResponse(206, {"Content-Type": "audio/mpeg"}, iter([b"mp3"]), lambda: None)
+
+    monkeypatch.setattr(Beatport, "playback", relay)
+    with TestClient(create_app(services, token="fixture")) as client:
+        path = f"/api/tracks/{tid}/playback"
+        auth = {"Authorization": "Bearer fixture"}
+        prepared = client.post(path, headers=auth).json()
+        assert prepared["mode"] == "preview" and prepared["provider"] == "beatport"
+        assert prepared["url"] == path + "?provider=beatport"
+        assert client.get(prepared["url"], headers=auth).content == b"mp3"
+        assert client.get(path + "?provider=tidal", headers=auth).status_code == 502
+        services.config.providers["beatport"].enabled = False
+        assert client.get(prepared["url"], headers=auth).status_code == 502
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0
+        assert len(db.links.for_provider(conn, "beatport")) == 1
+    assert calls == ["bytes=0-0", None]
+
+
+def test_supplementary_cover_keeps_fallback_match_contract_and_cache_only_reads(
+    config, db, monkeypatch
+):
+    item, api = provider(config)
+    services = Services(AppConfig(providers={"beatport": config}, database={"path": db.path}))
+    monkeypatch.setattr(
+        services, "providers", lambda *args: [Tidal(services.config.providers["tidal"]), item]
+    )
+    add_set(db, "https://example.test/set", ["DJ"], ["Producer - Track"])
+    tid = track_id(db, "Producer - Track")
+    with db.connect() as conn:
+        db.links.set(conn, tid, "tidal", "10", "https://tidal.com/track/10", 100)
+    report = artwork.enrich(services, [tid], providers=[item], budget=LookupBudget(10))
+    assert report["providers"]["beatport"]["tracks"]["checked"] == 0
+    assert report["providers"]["beatport"]["covers"]["matched"] == 1
+    before = len(api.requests)
+    with db.connect() as conn:
+        assert not db.links.for_provider(conn, "beatport")
+        corpus = Corpus(
+            conn, db.settings.taste(conn), providers={"tidal": "Tidal", "beatport": "Beatport"}
+        )
+        saved = corpus.links(tid)
+        assert len(saved) == 1 and saved[0]["provider"] == "tidal"
+        assert saved[0]["fallback_artwork"][0]["provider"] == "beatport"
+        assert saved[0]["fallback_artwork"][0]["url"].endswith("cover.jpg")
+    assert len(api.requests) == before
+
+
+def test_secret_settings_are_write_only_and_defaults_are_disabled(tmp_path):
+    services = Services(AppConfig(database={"path": tmp_path / "db"}))
+    assert not services.config.providers["beatport"].enabled
+    result = services.integrations_configure(
+        "provider", "beatport", "client_secret", "private-issued-secret"
+    )
+    assert "private-issued-secret" not in json.dumps(result)
+    assert next(f for f in result["fields"] if f["key"] == "client_secret")["configured"]
+    assert services.config.providers["beatport"].client_secret.read() == "private-issued-secret"
+
+
+def test_failed_recheck_clears_stale_capability_claims(config):
+    item, api = provider(config)
+    item.login(lambda _: None)
+    api.status = 403
+    with pytest.raises(BeatportError):
+        item.check()
+    features = item.connection_status()["features"]
+    assert all(feature["status"] == "unverified" for feature in features[:3])
+
+
+def test_verified_artist_identity_and_profile_survive_a_missing_photo(config, db):
+    item, api = provider(config)
+    api.people = [artist(photo=False)]
+    add_set(db, "https://example.test/set", ["DJ"], ["Producer - Track"])
+    with db.connect() as conn:
+        pid = conn.execute("SELECT id FROM people WHERE name='Producer'").fetchone()[0]
+    report = artwork.people(db, item, [pid], LookupBudget(1))
+    assert report["missed"] == 1 and not report["matched"]
+    with db.connect() as conn:
+        row = conn.execute("SELECT * FROM person_artwork WHERE person_id=?", (pid,)).fetchone()
+        assert row["external_id"] == "42" and row["url"] is None
+        corpus = Corpus(conn, db.settings.taste(conn), providers={"beatport": "Beatport"})
+        assert (
+            corpus.person(pid)["artwork"][0]["profile_url"]
+            == "https://www.beatport.com/artist/-/42"
+        )
+
+
+def test_primary_cover_prevents_supplementary_catalogue_lookup(config, db, monkeypatch):
+    item, api = provider(config)
+    services = Services(AppConfig(providers={"beatport": config}, database={"path": db.path}))
+    monkeypatch.setattr(
+        services, "providers", lambda *args: [Tidal(services.config.providers["tidal"]), item]
+    )
+    add_set(db, "https://example.test/set", [], ["Producer - Track"])
+    tid = track_id(db, "Producer - Track")
+    with db.connect() as conn:
+        db.links.set(
+            conn,
+            tid,
+            "tidal",
+            "10",
+            "https://tidal.com/track/10",
+            100,
+            {"candidate": {"artwork_url": "https://resources.tidal.com/cover.jpg"}},
+        )
+        pid = conn.execute("SELECT id FROM people WHERE name='Producer'").fetchone()[0]
+        conn.execute(
+            "INSERT INTO person_artwork VALUES (?, 'beatport', '42', 'Producer', 'https://geo-media.beatport.com/photo.jpg', 'matched', NULL, '2099-01-01')",
+            (pid,),
+        )
+    report = artwork.enrich(
+        services, [tid], providers=[item], budget=LookupBudget(10), missing_only=True
+    )
+    assert not report["providers"]["beatport"]["covers"]
+    assert not api.requests

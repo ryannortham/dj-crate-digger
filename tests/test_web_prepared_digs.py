@@ -14,6 +14,110 @@ from crate_digger.interfaces.api.app import create_app
 
 
 @pytest.mark.parametrize("width", [1440, 390])
+def test_only_next_batch_cards_show_immediately_and_fill_in_place(browser_page, width):
+    page = browser_page
+    page.clock.install()
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(page)
+    draft = PreparedDigDouble(
+        page,
+        [
+            {
+                "person_id": 1,
+                "name": "First selector",
+                "status": "preparing",
+                "sets": [],
+                "in_batch": True,
+            },
+            {
+                "person_id": 2,
+                "name": "Second selector",
+                "status": "queued",
+                "sets": [],
+                "in_batch": True,
+            },
+            {
+                "person_id": 3,
+                "name": "Third selector",
+                "status": "queued",
+                "sets": [],
+                "in_batch": False,
+            },
+            {
+                "person_id": 4,
+                "name": "Reserve selector",
+                "status": "queued",
+                "sets": [],
+                "in_batch": False,
+            },
+        ],
+    )
+    page.get_by_role("button", name="New dig", exact=True).click()
+    cards = page.locator(".dig-selector")
+    expect(cards).to_have_count(2)
+    expect(cards.locator(".dig-set-spinner")).to_have_count(2)
+    assert cards.locator(".dig-person-name").all_text_contents() == [
+        "First selector",
+        "Second selector",
+    ]
+    cards.evaluate_all(
+        "cards => cards.forEach(card => card.dataset.identity = card.dataset.personId)"
+    )
+    expect(page.get_by_role("combobox", name="Add an artist or DJ")).to_be_enabled()
+    expect(page.get_by_role("button", name="Remove Second selector", exact=True)).to_be_enabled()
+    start = page.get_by_role("button", name="Start dig", exact=True)
+    expect(start).to_be_disabled()
+
+    draft.rows[0].update(
+        status="ready",
+        sets=[
+            {
+                "title": "First selector @ Warehouse",
+                "url": "https://example.test/first",
+                "tracks": 12,
+            }
+        ],
+    )
+    draft.rows[1].update(status="preparing")
+    page.clock.fast_forward(1300)
+    expect(cards).to_have_count(2)
+    expect(page.get_by_role("link", name="First selector @ Warehouse")).to_be_visible()
+    expect(cards.locator(".dig-set-spinner")).to_have_count(1)
+    expect(start).to_be_enabled()
+
+    draft.rows[1].update(status="empty", in_batch=False)
+    draft.rows[2].update(status="preparing", in_batch=True)
+    page.clock.fast_forward(1300)
+    expect(cards).to_have_count(2)
+    expect(page.locator('.dig-selector[data-person-id="2"]')).to_have_count(0)
+    expect(page.locator('.dig-selector[data-person-id="3"] .dig-set-spinner')).to_have_count(1)
+    expect(page.locator('.dig-selector[data-person-id="1"]')).to_have_attribute(
+        "data-identity", "1"
+    )
+    draft.rows[2].update(
+        status="ready",
+        sets=[
+            {"title": "Third selector @ Club", "url": "https://example.test/third", "tracks": 15}
+        ],
+    )
+    page.clock.fast_forward(1300)
+    expect(page.get_by_role("link", name="Third selector @ Club")).to_be_visible()
+    expect(cards).to_have_count(2)
+    expect(cards.locator(".dig-set-spinner")).to_have_count(0)
+    expect(page.locator('.dig-selector[data-person-id="1"]')).to_have_attribute(
+        "data-identity", "1"
+    )
+    assert cards.locator(".dig-person-name").all_text_contents() == [
+        "First selector",
+        "Third selector",
+    ]
+    page.reload()
+    expect(cards).to_have_count(2)
+    expect(page.get_by_role("link", name="Third selector @ Club")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
 def test_manual_background_card_updates_in_place_and_survives_reload(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
@@ -360,10 +464,11 @@ def test_dig_panel_hosts_controls_progress_and_results(browser_page, width):
     expect(page.locator("main > .screen-content > #run")).to_have_count(0)
     page.clock.fast_forward(1300)
     expect(page.locator("#heading")).to_have_text("Recommendations")
-    result = page.locator("#inspector #run" if width > 850 else "#run")
-    expect(result).to_contain_text("Dig complete")
+    result = page.locator("main #run")
+    expect(page.locator("#inspector #run")).to_have_count(0)
+    expect(result).to_have_count(0)
     page.clock.fast_forward(8100)
-    expect(result).to_be_visible()
+    expect(result).to_have_count(0)
 
 
 @pytest.mark.parametrize("reduced", [False, True])
@@ -474,8 +579,9 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     state["status"] = "done"
     page.clock.fast_forward(1300)
     expect(page.locator("#heading")).to_have_text("Recommendations")
-    result = page.locator("#inspector #run" if width > 850 else "#run")
-    expect(result).to_contain_text("Dig complete")
+    result = page.locator("main #run")
+    expect(page.locator("#inspector #run")).to_have_count(0)
+    expect(result).to_have_count(0)
 
 
 def test_partial_dig_moves_artists_to_history_without_assessment_nag_after_reload(

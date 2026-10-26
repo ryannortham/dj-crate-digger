@@ -1,10 +1,11 @@
-"""The judge backend protocol: a model that answers questions about a text."""
+"""The judge backend protocol: a model that answers questions about text or structured evidence."""
 
 from __future__ import annotations
 
 from contextlib import AbstractContextManager, nullcontext
 from typing import ClassVar
 
+from crate_digger.judging.inputs import AssessmentInput
 from crate_digger.judging.questions import ChoiceQuestion, Question
 from crate_digger.plugins import Kind, Plugin
 
@@ -36,21 +37,27 @@ class JudgeBackend(Plugin):
         """Whether ask() can be called, e.g. a key is set."""
         raise NotImplementedError
 
-    def cache_material(self, question: Question | ChoiceQuestion, text: str) -> str:
+    def cache_material(self, question: Question | ChoiceQuestion, text: AssessmentInput) -> str:
         """Everything that determines an answer; cached judgements are keyed by its hash."""
         raise NotImplementedError
 
-    def ask(self, text: str, questions: list[Question]) -> tuple[dict[str, float | None], int]:
+    def ask(
+        self, text: AssessmentInput, questions: list[Question]
+    ) -> tuple[dict[str, float | None], int]:
         """Values by question name (None for a refusal) and the input tokens billed.
+
+        Backends may return BilledTokens with a request-local cost and usage portions.
 
         Raises JudgeError when the request fails.
         """
         raise NotImplementedError
 
-    def choose(self, text: str, question: ChoiceQuestion) -> tuple[dict[str, float | None], int]:
+    def choose(
+        self, text: AssessmentInput, question: ChoiceQuestion
+    ) -> tuple[dict[str, float | None], int]:
         """One distribution over the exact options; unsupported backends fail explicitly."""
         raise JudgeError(f"{self.label} does not support choice questions")
 
     def cost(self, input_tokens: int) -> float:
-        """US dollars for this many input tokens."""
+        """Fallback ordinary-input estimate; billed receipts supply cache-aware costs."""
         return 0.0

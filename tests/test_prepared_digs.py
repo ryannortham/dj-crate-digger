@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 from crate_digger.app.config import AppConfig
 from crate_digger.app.runner import Runner
 from crate_digger.app.services import Services
+from crate_digger.db import Database
 from crate_digger.db import digs as storage
+from crate_digger.db.migrations import MIGRATIONS
 from crate_digger.discovery.search_plan import search_candidates
 from crate_digger.discovery.source import SearchResult, TracklistSource
 from crate_digger.integrations import REGISTRY
@@ -175,6 +177,55 @@ def test_automatic_selection_counts_ready_rows_not_all_fresh_cached_rows(prepare
     assert source.calls == calls
 
 
+def test_next_batch_excludes_reserves_and_replaces_empty_results(prepared, monkeypatch):
+    services, source = prepared
+    services.config.fetch.max_search_targets = 2
+    own(services.db, *(f"Selector {i} - Owned" for i in range(6)))
+    initial = services.digs_prepare(enqueue_only=True)
+    ordered = [row["name"] for row in initial["selectors"]]
+    assert len(ordered) == 6
+    assert [row["name"] for row in initial["selectors"] if row["in_batch"]] == ordered[:2]
+    assert all(row["status"] == "queued" for row in initial["selectors"])
+    assert source.calls == []
+    source.results[ordered[0]] = []
+    observations = []
+    search = source.search
+
+    def observe(*args, **kwargs):
+        observations.append(services.digs_show())
+        return search(*args, **kwargs)
+
+    monkeypatch.setattr(source, "search", observe)
+    result = services.digs_prepare(queued_only=True)["dig"]
+    assert [row["name"] for row in observations[1]["selectors"] if row["in_batch"]] == ordered[1:3]
+    assert [row["name"] for row in result["selectors"] if row["in_batch"]] == ordered[1:3]
+    assert result["selector_count"] == 2
+    assert source.calls == ordered[:3]
+
+    manual = services.digs_add("Manual addition")
+    assert selector(manual, "Manual addition")["in_batch"]
+    assert len([row for row in manual["selectors"] if row["in_batch"] and not row["manual"]]) == 2
+
+
+def test_start_imports_only_the_visible_batch_when_more_ready_sets_exist(prepared):
+    services, source = prepared
+    for name in ("First", "Second", "Third", "Fourth"):
+        services.digs_add(name)
+    services.digs_prepare(queued_only=True)
+    with services.db.connect() as conn:
+        conn.execute("UPDATE dig_selectors SET manual=0")
+    services.config.fetch.max_search_targets = 2
+    state = services.digs_show()
+    names = [row["name"] for row in state["selectors"] if row["in_batch"]]
+    assert names == ["First", "Second"]
+    assert state["selector_count"] == 2
+    assert services.digs_start()["tracklists"]["tracklists"] == 2
+    assert [row["name"] for row in services.digs_show()["selectors"] if row["in_batch"]] == [
+        "Third",
+        "Fourth",
+    ]
+
+
 def test_manual_add_overrides_cooldown_and_stale_cache_is_rechecked(prepared):
     services, source = prepared
     state = services.digs_add("Manual")
@@ -325,6 +376,11 @@ def test_preparation_ignores_existing_source_backoff(prepared):
 
 def test_pause_removal_migration_releases_saved_timer_errors(prepared):
     services, _ = prepared
+    # Start from an actual old schema; changing only user_version leaves newer tables behind.
+    services.db = Database(services.db.path.with_name("schema-25.db"))
+    with services.db.connect() as conn:
+        for number, script in enumerate(MIGRATIONS[:25], 1):
+            conn.executescript(f"{script}\nPRAGMA user_version={number};")
     services.digs_add("Paused")
     services.digs_add("Challenge")
     with services.db.connect() as conn:
@@ -340,7 +396,6 @@ def test_pause_removal_migration_releases_saved_timer_errors(prepared):
             "UPDATE dig_selectors SET status='blocked', error=? WHERE person_id=?",
             ("Source challenge", selector(services.digs_show(), "Challenge")["person_id"]),
         )
-        conn.execute("PRAGMA user_version=25")
     services.db.migrate()
     state = services.digs_show()
     assert selector(state, "Paused")["status"] == "queued"

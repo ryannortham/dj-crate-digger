@@ -59,6 +59,10 @@ async function saveField(
   queryClient.setQueryData<Integration[]>(["integrations"], (rows) =>
     rows?.map((row) => (keyOf(row) === keyOf(saved) ? saved : row)),
   );
+  if (field.key === "enabled" && integration.kind === "provider") {
+    for (const key of ["library", "track", "people", "artwork-people"])
+      void queryClient.invalidateQueries({ queryKey: [key] });
+  }
   return saved.fields?.find((item) => item.key === field.key)?.value ?? value;
 }
 function ConnectionControl({
@@ -139,8 +143,8 @@ function ConnectionControl({
           placeholder={
             field.type === "password"
               ? field.configured
-                ? "Key saved · enter a replacement"
-                : "Enter your API key"
+                ? "Credential saved · enter a replacement"
+                : `Enter ${field.label.toLocaleLowerCase()}`
               : undefined
           }
           value={String(draft.value)}
@@ -189,7 +193,10 @@ function Connection({ integration }: { integration: Integration }) {
           method: "POST",
         }),
       );
-      if (version === revision.current) setResult(value);
+      if (version === revision.current) {
+        setResult(value);
+        void queryClient.invalidateQueries({ queryKey: ["integrations"] });
+      }
     } catch (error) {
       setResult({ status: "failed", message: (error as Error).message });
     } finally {
@@ -223,6 +230,51 @@ function Connection({ integration }: { integration: Integration }) {
       </AccordionTrigger>
       <AccordionContent className="px-5">
         <div className="space-y-6 pt-5">
+          {integration.connection?.features && (
+            <div
+              className="space-y-3"
+              aria-label={`${integration.label} capabilities`}
+            >
+              <p className="text-sm font-medium">
+                {integration.connection.connected
+                  ? "Application connected"
+                  : "Application not connected"}
+              </p>
+              <dl className="grid gap-2 text-sm">
+                {integration.connection.features.map((feature) => (
+                  <div
+                    key={feature.label}
+                    className="flex flex-wrap justify-between gap-x-4 gap-y-1"
+                    title={feature.detail}
+                  >
+                    <dt>{feature.label}</dt>
+                    <dd className="text-muted-foreground">
+                      {feature.status === "verified"
+                        ? "Verified"
+                        : feature.status === "unsupported"
+                          ? "Not supported"
+                          : "Access unverified"}
+                      {feature.detail && (
+                        <span className="block max-w-sm text-xs">
+                          {feature.detail}
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+          {!!integration.hints?.length && (
+            <div
+              className="space-y-2 text-sm text-muted-foreground"
+              role="status"
+            >
+              {integration.hints.map((hint) => (
+                <p key={hint}>{hint}</p>
+              ))}
+            </div>
+          )}
           {integration.fields?.map((field) => (
             <ConnectionControl
               key={field.key}
@@ -248,7 +300,11 @@ function Connection({ integration }: { integration: Integration }) {
                       }
                     }}
                   >
-                    Sign in to {integration.label}
+                    {integration.login_label
+                      ? integration.connection?.connected
+                        ? `Reconnect ${integration.label}`
+                        : integration.login_label
+                      : `Sign in to ${integration.label}`}
                   </Button>
                 )}
               <Button

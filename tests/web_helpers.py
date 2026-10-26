@@ -1,7 +1,30 @@
 """Interactions shared by the shadcn/Radix browser acceptance tests."""
 
 import copy
+from functools import cache
+from mimetypes import guess_type
+from pathlib import Path
 from urllib.parse import urlsplit
+
+from crate_digger.interfaces.api.app import STATIC
+
+
+@cache
+def web_assets(root: Path = STATIC) -> dict[str, bytes]:
+    """Freeze one built bundle for this test process, including lazy-loaded chunks."""
+    return {
+        "/" + path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+def fulfil_web_asset(route):
+    path = urlsplit(route.request.url).path
+    path = "/index.html" if path == "/" else path
+    assets = web_assets()
+    assert path in assets, path
+    route.fulfill(body=assets[path], content_type=guess_type(path)[0] or "application/octet-stream")
 
 
 class PreparedDigDouble:

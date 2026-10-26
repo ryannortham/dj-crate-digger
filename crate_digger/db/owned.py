@@ -27,10 +27,17 @@ class OwnedRepository:
         conn.execute("DELETE FROM owned_copies WHERE collection = ?", (collection,))
         timestamp = now()
         conn.executemany(
-            f"INSERT INTO owned_copies (track_id, collection, {', '.join(FIELDS)}, synced_at) "
-            f"VALUES ({', '.join('?' * (len(FIELDS) + 3))})",
+            f"INSERT INTO owned_copies (track_id, collection, {', '.join(FIELDS)}, "
+            "aggregate_play_count, synced_at) "
+            f"VALUES ({', '.join('?' * (len(FIELDS) + 4))})",
             [
-                (track_id, collection, *(fields.get(name) for name in FIELDS), timestamp)
+                (
+                    track_id,
+                    collection,
+                    *(fields.get(name) for name in FIELDS),
+                    fields.get("aggregate_play_count", fields.get("play_count")),
+                    timestamp,
+                )
                 for track_id, fields in copies.items()
             ],
         )

@@ -113,6 +113,21 @@ def inspect(services) -> dict:
                     "scope": "Stored evidence only; no live provider verification.",
                 },
             )
+            from crate_digger.db.affinities import all_adjustments
+            from crate_digger.ranking import artists
+
+            artist_evidence = artists.profile(artists.load(conn), all_adjustments(conn))
+            check(
+                "artist_taste",
+                "ok",
+                {
+                    "active": db.settings.taste(conn).taste_model == "artist",
+                    "version": artists.VERSION,
+                    "coverage": artist_evidence["coverage"],
+                    "adjustments": len(all_adjustments(conn)),
+                    "policy": "Frozen votes plus manual adjustments; exact-input answers only.",
+                },
+            )
             fits = set()
             answers = nulls = 0
             for row in conn.execute("SELECT track_id, question, value FROM judgements"):

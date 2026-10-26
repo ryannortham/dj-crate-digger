@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from crate_digger.app.runner import BusyError, Runner
 from crate_digger.app.services import Services
+from crate_digger.interfaces.api.run_stream import events as run_events
 from crate_digger.interfaces.mcp.server import create_mcp
 from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable
 
@@ -52,6 +53,17 @@ class PrefBody(BaseModel):
     name: str
     role: Literal["producer", "remixer", "dj"]
     preference: Literal["block", "less", "more", "favourite"]
+
+
+class AffinityBody(BaseModel):
+    role: Literal["producer", "selector"]
+    adjustment: float
+
+
+class AffinityStepBody(BaseModel):
+    role: Literal["producer", "selector"]
+    direction: Literal[-1, 1]
+    operation_id: str | None = None
 
 
 class FeedBody(BaseModel):
@@ -301,18 +313,27 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         return services.tracks_show(track_id)
 
     @app.post("/api/tracks/{track_id}/playback")
-    def tracks_playback_prepare(track_id: int) -> dict:
+    def tracks_playback_prepare(
+        track_id: int, provider: str | None = None, exclude: str = ""
+    ) -> dict:
         # Validate access and format before attaching a native audio element, which cannot
         # read JSON errors. Only the first byte is requested; no media is stored.
-        stream = services.tracks_playback(track_id, "bytes=0-0")
+        stream = services.tracks_playback(
+            track_id, "bytes=0-0", provider, tuple(exclude.split(","))
+        )
         stream.close()
         if stream.status == 416:
-            raise PlaybackUnavailable("Tidal returned an empty audio stream.")
-        return {"url": f"/api/tracks/{track_id}/playback"}
+            raise PlaybackUnavailable("The provider returned an empty audio stream.")
+        return {
+            "url": f"/api/tracks/{track_id}/playback?provider={stream.provider}",
+            "provider": stream.provider,
+            "label": stream.label,
+            "mode": stream.mode,
+        }
 
     @app.api_route("/api/tracks/{track_id}/playback", methods=["GET", "HEAD"])
-    def tracks_playback(track_id: int, request: Request) -> Response:
-        stream = services.tracks_playback(track_id, request.headers.get("range"))
+    def tracks_playback(track_id: int, request: Request, provider: str | None = None) -> Response:
+        stream = services.tracks_playback(track_id, request.headers.get("range"), provider)
         headers = stream.headers | {
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
@@ -341,6 +362,20 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     @app.delete("/api/feeds")
     def feeds_unfollow(source: str, feed: str) -> dict:
         return services.feeds_unfollow(source, feed)
+
+    @app.get("/api/affinities/{person_id}")
+    def affinities_show(person_id: int, operation_id: str | None = None) -> dict:
+        return services.affinities_show(person_id, operation_id, display=True)
+
+    @app.put("/api/affinities/{person_id}")
+    def affinities_set(person_id: int, body: AffinityBody) -> dict:
+        return services.affinities_set(person_id, body.role, body.adjustment)
+
+    @app.post("/api/affinities/{person_id}/step")
+    def affinities_step(person_id: int, body: AffinityStepBody) -> dict:
+        return services.affinities_step(
+            person_id, body.role, body.direction, body.operation_id, display=True
+        )
 
     @app.get("/api/prefs")
     def prefs_list(role: Literal["producer", "remixer", "dj"] | None = None) -> list[dict]:
@@ -378,6 +413,20 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     @app.get("/api/runs/{run_id}")
     def runs_show(run_id: int) -> dict:
         return runner.show(run_id)
+
+    @app.get("/api/runs/{run_id}/events")
+    def runs_events(request: Request, run_id: int, after: Annotated[int, Query(ge=0)] = 0):
+        cursor = request.headers.get("last-event-id")
+        if cursor is not None:
+            if not cursor.isdecimal():
+                raise ValueError("Last-Event-ID must be a non-negative sequence number")
+            after = max(after, int(cursor))
+        initial = runner.show(run_id)
+        return StreamingResponse(
+            run_events(runner, initial, after, request),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
 
     app.mount("/", mcp_app)
     return app
