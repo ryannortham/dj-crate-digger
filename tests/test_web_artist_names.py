@@ -30,6 +30,7 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
     page.get_by_role("tab", name="Artists", exact=True).click()
     composite = page.get_by_role("region", name="Composite names", exact=True)
     variants = page.get_by_role("region", name="Name variants", exact=True)
+    saved_variants = variants.locator(".name-variants")
     page.get_by_label("Artist name", exact=True).fill("Truth x Lies")
     page.get_by_role("tab", name="Discovery", exact=True).click()
     page.get_by_role("tab", name="Artists", exact=True).click()
@@ -56,18 +57,18 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
         variants.get_by_role("button", name="Add variant to Hyperbeam", exact=True).click()
     assert saved.value.request.post_data_json["dry_run"] is False
     expect(trigger).to_have_attribute("aria-expanded", "true")
-    expect(page.get_by_text("OMNOM pres. HYPERBEAM", exact=True)).to_be_visible()
+    expect(saved_variants.get_by_text("OMNOM pres. HYPERBEAM", exact=True)).to_be_visible()
     page.get_by_label("Add a variant", exact=True).fill("hyper")
     page.get_by_role("option", name="OMNOM (Hyperbeam)", exact=True).click()
     expect(page.get_by_label("Add a variant", exact=True)).to_have_value("")
     expect(trigger).to_have_attribute("aria-expanded", "true")
-    expect(page.get_by_text("OMNOM (Hyperbeam)", exact=True)).to_be_visible()
+    expect(saved_variants.get_by_text("OMNOM (Hyperbeam)", exact=True)).to_be_visible()
     page.get_by_label("Add a variant", exact=True).fill("Hyperbeam alternate")
     page.get_by_label("Add a variant", exact=True).press("Enter")
-    expect(page.get_by_text("Hyperbeam alternate", exact=True)).to_be_visible()
+    expect(saved_variants.get_by_text("Hyperbeam alternate", exact=True)).to_be_visible()
     page.get_by_role("button", name="Remove variant Hyperbeam alternate", exact=True).click()
     page.get_by_role("alertdialog").get_by_role("button", name="Remove", exact=True).click()
-    expect(page.get_by_text("Hyperbeam alternate", exact=True)).to_have_count(0)
+    expect(saved_variants.get_by_text("Hyperbeam alternate", exact=True)).to_have_count(0)
     assert next(rule for rule in services.names_list()["items"] if rule["name"] == "Hyperbeam")[
         "variants"
     ] == ["OMNOM pres. HYPERBEAM", "OMNOM (Hyperbeam)"]
@@ -89,7 +90,7 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
     )
     page.reload()
     expect(trigger).to_have_attribute("aria-expanded", "false")
-    expect(page.get_by_text("OMNOM (Hyperbeam)", exact=True)).not_to_be_visible()
+    expect(saved_variants.get_by_text("OMNOM (Hyperbeam)", exact=True)).not_to_be_visible()
     expect(composite).to_contain_text("Truth x Lies")
     assert [
         person["name"] for person in services.people_search("hyper", catalogue=False)["items"]

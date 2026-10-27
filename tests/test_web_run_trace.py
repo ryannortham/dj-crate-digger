@@ -178,7 +178,7 @@ def test_completed_trace_keeps_warnings_and_returns_to_recommendations(browser_p
     run["progress"]["stages"][2].update(status="done", tracks=150, withheld=2)
     run["progress"]["stages"][3].update(status="done", warning="1 lookup failed; 3 deferred.")
     page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("Recommendations")
+    expect(page.locator("#heading")).to_have_text("Current")
     expect(page.locator("main #run")).to_have_count(0)
     expect(page.locator(".track-row")).to_have_count(1)
     page.get_by_role("button", name="Settings", exact=True).click()

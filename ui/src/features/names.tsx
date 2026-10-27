@@ -1,3 +1,4 @@
+import { Skeleton } from "@/components/ui/skeleton";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
@@ -384,7 +385,40 @@ export function Names() {
       setBusy(false);
     }
   }
-  if (names.isPending) return <Loading text="Loading artists…" />;
+  if (names.isPending)
+    return (
+      <Loading text="Loading artists…" className="artist-names-loading">
+        <div className="artist-names">
+          {[
+            [
+              "Composite names",
+              "Keep these names together instead of splitting them into separate artists.",
+            ],
+            [
+              "Name variants",
+              "Variants resolve to one main artist name throughout your library.",
+            ],
+          ].map(([title, help]) => (
+            <section className="name-section" key={title}>
+              <header>
+                <h2>{title}</h2>
+                <p>{help}</p>
+              </header>
+              <div className="name-list">
+                <div className="name-row">
+                  <Skeleton className="h-4 w-40 max-w-full" />
+                  <Skeleton className="size-8" />
+                </div>
+              </div>
+              <div className="name-form">
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            </section>
+          ))}
+        </div>
+      </Loading>
+    );
   if (names.error)
     return <Failure error={names.error} retry={() => void names.refetch()} />;
   const composites = names.data.items

@@ -155,7 +155,7 @@ def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):
     )
     sidebar = page.locator(".sidebar").bounding_box()
     page.get_by_role("tab", name="Activity", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Settings")
+    expect(page.locator("#heading")).to_have_text("Activity")
     assert page.locator(".sidebar").bounding_box() == sidebar
     page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(page.locator(".track-select")).to_be_visible()
@@ -354,9 +354,9 @@ def test_collapsed_library_navigation_and_player_reopen(browser_page):
     open_app(page)
     page.locator("#toggle-nav").click()
     page.get_by_role("button", name="New Dig", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("New Dig")
+    expect(page.locator("#heading")).to_have_text("On Deck")
     page.get_by_role("button", name="Recommendations", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Recommendations")
+    expect(page.locator("#heading")).to_have_text("Current")
     page.locator("#toggle-detail").click()
     page.reload()
     expect(page.locator("#toggle-detail")).to_have_attribute("aria-expanded", "false")
@@ -374,7 +374,7 @@ def test_collapsed_settings_retains_icon_after_run(browser_page):
     page.get_by_role("button", name="New Dig", exact=True).click()
     page.get_by_role("button", name="Start dig", exact=True).click()
     settings = page.locator('.sidebar [data-view="discovery"]')
-    expect(page.locator("#heading")).to_have_text("Recommendations")
+    expect(page.locator("#heading")).to_have_text("Current")
     expect(page.locator("#run")).to_have_count(0)
     expect(settings.locator("svg")).to_be_visible()
     expect(settings.locator(".nav-label")).to_be_hidden()
@@ -485,13 +485,12 @@ def test_footer_does_not_invent_an_artist_profile_without_a_saved_match(browser_
 
 
 def assert_review_controls_fit(page):
-    gutter = page.locator("main").evaluate("element => element.offsetWidth - element.clientWidth")
     row_buttons = page.locator(".track-row").first.locator(".review-actions button")
     player_buttons = page.locator(".player .review-actions button")
     for row_button, player_button in zip(row_buttons.all(), player_buttons.all(), strict=True):
         row = row_button.bounding_box()
         player = player_button.bounding_box()
-        assert abs(player["x"] - row["x"] - gutter) < 1
+        assert abs(player["x"] - row["x"]) < 1
         assert row["width"] == player["width"]
 
 
@@ -514,7 +513,7 @@ def test_player_review_controls_keep_table_button_sizes(browser_page, width, lin
 
 
 @pytest.mark.parametrize(("width", "scrollbar_width"), [(390, 12), (1440, 17), (1900, 17)])
-def test_player_review_layout_is_independent_of_the_list_scrollbar(
+def test_player_review_layout_stays_aligned_with_the_list_scrollbar(
     browser_page,
     width,
     scrollbar_width,

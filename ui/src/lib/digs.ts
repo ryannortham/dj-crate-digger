@@ -1,5 +1,5 @@
-import { api, json } from "./api";
-import type { PreparedDig, Verdict } from "./types";
+import { api, json, queryClient } from "./api";
+import type { DigSelector, Person, PreparedDig, Verdict } from "./types";
 
 export async function removeSelector(
   source: string,
@@ -40,4 +40,29 @@ export async function saveSelectorReview(
       throw error;
     return saved;
   }
+}
+
+export const personKey = (person: Person) =>
+  person.name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+export const profileUrl = (person: Person) =>
+  person.profile_url ||
+  person.artwork?.find((image) => image.profile_url)?.profile_url;
+
+export const isOnDeck = (person: DigSelector) =>
+  person.included &&
+  !person.removed &&
+  (person.manual || person.in_batch !== false) &&
+  (person.manual ||
+    !!person.sets.length ||
+    ["queued", "preparing", "failed", "blocked"].includes(person.status));
+
+export function cacheDig(next: PreparedDig) {
+  queryClient.setQueriesData<PreparedDig>({ queryKey: ["dig"] }, (old) =>
+    old?.source === next.source ? next : old,
+  );
+  queryClient.setQueryData(["dig", next.source], next);
 }

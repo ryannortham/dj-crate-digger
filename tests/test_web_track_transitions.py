@@ -262,7 +262,9 @@ def test_recommendations_entry_crossfades_at_workspace_size(
     if width == 1440:
         page.get_by_role("separator", name="Player width").press("ArrowLeft")
     page.get_by_role("button", name=source, exact=True).click()
-    expect(page.locator("#heading")).to_have_text(source)
+    expect(page.locator("#heading")).to_have_text(
+        "Discovery" if source == "Settings" else "On Deck"
+    )
     if source == "Settings":
         expect(page.locator(".discovery-settings")).to_be_visible()
     else:
@@ -274,7 +276,7 @@ def test_recommendations_entry_crossfades_at_workspace_size(
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '1000ms')")
     before = page.locator("main" if width == 390 else "#workspace-layout").bounding_box()
     page.get_by_role("button", name="Recommendations", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Recommendations")
+    expect(page.locator("#heading")).to_have_text("Current")
     page.wait_for_function("document.getAnimations().some(a => a.animationName === 'screen-in')")
     snapshots = page.evaluate("""() => {
         for (const animation of document.getAnimations()) {

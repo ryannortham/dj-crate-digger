@@ -1,3 +1,4 @@
+import { Skeleton } from "@/components/ui/skeleton";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -381,7 +382,26 @@ export function Connections() {
   return (
     <div className="connections-list">
       {query.isPending ? (
-        <Loading />
+        <Loading text="Loading connections…">
+          {groups.map(([kind, title, help]) => (
+            <section key={kind} className="connection-group">
+              <div>
+                <h3>{title}</h3>
+                <p className="mt-2 text-sm text-muted-foreground">{help}</p>
+              </div>
+              <div className="rounded-xl border bg-card">
+                <div className="connection-editor flex items-center gap-4 px-5 py-4">
+                  <Skeleton className="size-10 shrink-0 rounded-lg" />
+                  <div className="flex-1 space-y-2 min-w-0">
+                    <Skeleton className="h-5 w-32 max-w-full" />
+                    <Skeleton className="hidden h-5 w-2/3 sm:block" />
+                  </div>
+                  <Skeleton className="size-4" />
+                </div>
+              </div>
+            </section>
+          ))}
+        </Loading>
       ) : query.error ? (
         <Failure error={query.error} retry={() => void query.refetch()} />
       ) : (

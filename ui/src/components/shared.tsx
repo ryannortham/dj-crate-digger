@@ -14,7 +14,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import { safeUrl } from "@/lib/format";
 
 export function Choice({
@@ -83,15 +82,35 @@ export function Field({
     </FieldRoot>
   );
 }
-export function Loading({ text = "Loading…" }: { text?: string }) {
+export function Loading({
+  text = "Loading…",
+  children,
+  className,
+}: {
+  text?: string;
+  children?: ReactNode;
+  className?: string;
+}) {
   return (
-    <div className="space-y-4 py-6" role="status">
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <LoaderCircle className="size-4 animate-spin" />
-        {text}
-      </p>
-      <Skeleton className="h-16 w-full" />
-      <Skeleton className="h-16 w-4/5" />
+    <div
+      className={className ?? (children ? undefined : "py-6")}
+      role="status"
+      aria-label={text}
+    >
+      {children ? (
+        <>
+          <span className="sr-only">{text}</span>
+          <div aria-hidden="true">{children}</div>
+        </>
+      ) : (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <LoaderCircle
+            className="size-4 motion-safe:animate-spin"
+            aria-hidden="true"
+          />
+          {text}
+        </p>
+      )}
     </div>
   );
 }

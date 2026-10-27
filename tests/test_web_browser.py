@@ -49,7 +49,7 @@ def open_app(
                 body = (queue or {}).get("assessment", {})
             elif path == "/api/status":
                 body = {"next_steps": []}
-            elif path == "/api/people/history":
+            elif path in {"/api/people/history", "/api/tracks/reviewed"}:
                 body = {"items": [], "total": 0}
             elif path == "/api/people/search":
                 body = {"items": [], "errors": []}
@@ -241,7 +241,7 @@ def test_sync_terminal_states(browser_page, status, message):
         expect(browser_page.locator("#run")).to_contain_text("Dig is running")
         browser_page.clock.fast_forward(1300)
     if status == "done":
-        expect(browser_page.locator("#heading")).to_have_text("Recommendations")
+        expect(browser_page.locator("#heading")).to_have_text("Current")
         expect(browser_page.locator("#run")).to_have_count(0)
     else:
         expect(browser_page.locator("#run")).to_contain_text(message)
@@ -282,7 +282,7 @@ def test_completed_sync_returns_without_feedback_banner(browser_page, width):
     page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.locator("#run")).to_contain_text("Dig is running")
     page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("Recommendations")
+    expect(page.locator("#heading")).to_have_text("Current")
     expect(page.locator("#toast")).to_be_hidden()
     expect(page.locator("#run")).to_have_count(0)
 
@@ -295,7 +295,7 @@ def test_success_stays_in_activity_without_recommendation_feedback(browser_page)
     page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.locator("#run")).to_contain_text("Dig is running")
     page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("Recommendations")
+    expect(page.locator("#heading")).to_have_text("Current")
     page.clock.fast_forward(8100)
     expect(page.locator("main #run")).to_have_count(0)
     expect(page.locator("#inspector #run")).to_have_count(0)
@@ -303,7 +303,7 @@ def test_success_stays_in_activity_without_recommendation_feedback(browser_page)
     page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.locator("#run")).to_contain_text("Dig is running")
     page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("Recommendations")
+    expect(page.locator("#heading")).to_have_text("Current")
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Activity", exact=True).click()
     expect(page.get_by_role("tab", name="Activity", exact=True)).to_have_attribute(

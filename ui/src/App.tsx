@@ -1,13 +1,11 @@
 import {
   lazy,
-  startTransition,
   Suspense,
   useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 import {
   AudioLines,
   ChevronLeft,
@@ -15,6 +13,7 @@ import {
   ListMusic,
   Moon,
   Search,
+  Pickaxe,
   Settings2,
   Sun,
   Users,
@@ -31,7 +30,11 @@ import type { Run, Track, View } from "@/lib/types";
 import { useMobile } from "@/hooks/use-mobile";
 import { usePanelMotion } from "@/hooks/use-panel-motion";
 import { Button } from "@/components/ui/button";
-import { ScreenTransition } from "@/components/screen-transition";
+import { Input } from "@/components/ui/input";
+import {
+  ScreenTransition,
+  useScreenTransition,
+} from "@/components/screen-transition";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -96,17 +99,17 @@ const settingsViews: View[] = [
 ];
 const viewTitles: Record<View, string> = {
   dig: "New Dig",
-  queue: "Recommendations",
-  reviewed: "Reviewed tracks",
+  queue: "Current",
+  reviewed: "Reviewed",
   people: "Artists",
-  discovery: "Settings",
-  connections: "Settings",
-  names: "Settings",
-  activity: "Settings",
-  shortcuts: "Settings",
+  discovery: "Discovery",
+  connections: "Connections",
+  names: "Artists",
+  activity: "Activity",
+  shortcuts: "Shortcuts",
 };
 const navigation = [
-  ["dig", "New Dig", Search],
+  ["dig", "New Dig", Pickaxe],
   ["queue", "Recommendations", ListMusic],
   ["people", "Artists", Users],
 ] as const;
@@ -125,21 +128,7 @@ function readRoute() {
 }
 function useRoute() {
   const [route, setRoute] = useState(readRoute);
-  const navigating = useRef(false);
-  useEffect(() => {
-    navigating.current = false;
-  }, [route]);
-  const commitRoute = useCallback((next: ReturnType<typeof readRoute>) => {
-    // A second navigation takes over instead of waiting for the previous animation.
-    if (navigating.current || document.activeViewTransition)
-      flushSync(() => setRoute(next));
-    else if (matchMedia("(prefers-reduced-motion: reduce)").matches)
-      setRoute(next);
-    else {
-      navigating.current = true;
-      startTransition(() => setRoute(next));
-    }
-  }, []);
+  const commitRoute = useScreenTransition(route, setRoute);
   useEffect(() => {
     let frame: number;
     const pop = () => {
@@ -317,7 +306,21 @@ function Workspace({
   const [sheet, setSheet] = useState(false),
     [autoplay, setAutoplay] = useState(0);
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
+  const [artistSearch, setArtistSearch] = useState("");
   const playerFooter = useRef<HTMLElement>(null);
+  const observeMain = useCallback((main: HTMLElement | null) => {
+    if (!main) return;
+    const update = () => {
+      playerFooter.current?.style.setProperty(
+        "--workspace-scrollbar",
+        `${main.offsetWidth - main.clientWidth}px`,
+      );
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(main);
+    update();
+    return () => observer.disconnect();
+  }, []);
   const obscuredPlayerHeight = useRef<number | undefined>(undefined);
   const [navCollapsed, setNavCollapsed] = useState(
       readStorage("crate-digger-nav-collapsed") === "true",
@@ -594,6 +597,7 @@ function Workspace({
             ) : view === "people" ? (
               <People
                 library={library}
+                searchText={artistSearch}
                 personId={person}
                 onProfile={selectPerson}
                 play={playHistory}
@@ -614,19 +618,10 @@ function Workspace({
       )}
     </div>
   );
-  const tabOptions = settings
-    ? [
-        ["discovery", "Discovery"],
-        ["connections", "Connections"],
-        ["names", "Artists"],
-        ["activity", "Activity"],
-        ["shortcuts", "Shortcuts"],
-      ]
-    : [
-        ["queue", "Current"],
-        ["reviewed", "Reviewed"],
-      ];
-  const total = library.queue?.total ?? library.tracks.length;
+  const tabViews: View[] = settings ? settingsViews : ["queue", "reviewed"];
+  const tabOptions = tabViews.map(
+    (target) => [target, viewTitles[target]] as const,
+  );
   const playerPanel = (
     <div
       className="player-slot"
@@ -650,16 +645,25 @@ function Workspace({
             (player ||
               (listening && library.listPending && !library.error && (
                 <div className="player-content" aria-hidden="true">
-                  <div className="playing">
-                    <strong>
-                      <Skeleton className="h-[1lh] w-32" />
-                    </strong>
-                    <span className="player-artist">
-                      <Skeleton className="h-[1lh] w-20" />
-                    </span>
+                  <div className="player-identity">
+                    <span className="player-provider-placeholder" />
+                    <div className="playing">
+                      <strong>
+                        <Skeleton className="h-[1lh] w-32 max-w-full" />
+                      </strong>
+                      <span className="player-artist">
+                        <Skeleton className="h-[1lh] w-20 max-w-full" />
+                      </span>
+                    </div>
                   </div>
                   <div className="player-centre" />
-                  <div className="player-tools" />
+                  <div className="player-tools">
+                    <div className="review-actions flex shrink-0 gap-1">
+                      {[0, 1, 2].map((action) => (
+                        <Skeleton key={action} className="size-8" />
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )))}
         </footer>
@@ -668,25 +672,30 @@ function Workspace({
   );
   const pageHeader = (
     <header
-      className="page-header"
+      className={`page-header ${listening || view === "people" ? "listening-header" : ""}`}
       hidden={view === "dig" || (view === "people" && !!person)}
     >
       <div className="page-heading">
         {view !== "dig" && <h1 id="heading">{viewTitles[view]}</h1>}
-        {listening && (
-          <p id="count" className="mt-1 text-sm text-muted-foreground">
-            {library.listPending
-              ? library.error
-                ? "Tracks unavailable"
-                : "Loading tracks…"
-              : `${total} ${
-                  view === "reviewed"
-                    ? `reviewed track${total === 1 ? "" : "s"}`
-                    : `track${total === 1 ? "" : "s"} to discover`
-                }`}
-          </p>
-        )}
       </div>
+      {(listening || view === "people") && (
+        <div className="dig-history-search">
+          <Search className="size-4 text-muted-foreground" aria-hidden="true" />
+          <Input
+            type="search"
+            aria-label={view === "people" ? "Search artists" : "Search tracks"}
+            placeholder={
+              view === "people" ? "Search artists…" : "Search tracks…"
+            }
+            value={view === "people" ? artistSearch : library.searchText}
+            onChange={(event) =>
+              view === "people"
+                ? setArtistSearch(event.target.value)
+                : library.setSearchText(event.target.value)
+            }
+          />
+        </div>
+      )}
       {(settings || listening) && (
         <TabsList
           id={settings ? "settings-tabs" : "listening-tabs"}
@@ -718,6 +727,7 @@ function Workspace({
   );
   const main = (
     <main
+      ref={observeMain}
       className={
         settings
           ? "settings-view"

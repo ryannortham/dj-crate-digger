@@ -250,7 +250,7 @@ def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_p
     expected = services.queue_list(offline=True)["items"]
     page.reload()
     expect(page.locator(".track-row")).to_have_count(50)
-    expect(page.locator("#count")).to_contain_text("110")
+    expect(page.locator("#count")).to_have_count(0)
     page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
     expect(page.locator(".track-row")).to_have_count(100)
     selected = expected[75]
@@ -258,7 +258,7 @@ def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_p
     page.locator("#detail-actions .review-down").click()
     expect(page.locator(f'[data-track-id="{selected["track_id"]}"]')).to_have_count(1)
     expect(page.locator(".track-row")).to_have_count(100)
-    expect(page.locator("#count")).to_contain_text("110")
+    expect(page.locator("#count")).to_have_count(0)
     page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
     expect(page.locator(".track-row")).to_have_count(110)
     assert page.locator(".track-select").evaluate_all(
@@ -266,4 +266,36 @@ def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_p
     ) == [i["track_id"] for i in expected]
     expect(page.get_by_role("button", name="Load more", exact=True)).to_have_count(0)
     page.reload()
-    expect(page.locator("#count")).to_contain_text("109")
+    expect(page.locator("#count")).to_have_count(0)
+    assert services.queue_list(offline=True)["total"] == 109
+
+
+@pytest.mark.parametrize("width", [390, 1800])
+def test_track_search_in_both_tabs_preserves_player_and_reviews(library_page, width):
+    page, services = library_page
+    page.set_viewport_size({"width": width, "height": 900})
+    expect(page.locator("#playing strong")).to_have_text("First")
+    search = page.get_by_role("searchbox", name="Search tracks")
+    expect(page.locator("#heading")).to_be_visible()
+    search.fill("SECOND")
+    expect(page.locator(".track-row")).to_have_count(1)
+    expect(page.locator(".track-row")).to_contain_text("Second")
+    expect(page.locator("#playing strong")).to_have_text("First")
+    page.locator(".track-row .review-up").click()
+    search.fill("missing song")
+    expect(page.get_by_role("heading", name="No matching tracks")).to_be_visible()
+    page.get_by_role("tab", name="Reviewed", exact=True).click()
+    expect(search).to_have_value("")
+    search.fill("OTHER")
+    expect(page.locator(".track-row")).to_have_count(1)
+    expect(page.locator(".track-row")).to_contain_text("Second")
+    page.locator(".track-row .review-up").click()
+    expect(page.locator(".track-row .review-up")).to_have_attribute("aria-pressed", "false")
+    search.fill("not found")
+    expect(page.get_by_role("heading", name="No matching tracks")).to_be_visible()
+    page.get_by_role("tab", name="Current", exact=True).click()
+    expect(search).to_have_value("missing song")
+    search.fill("")
+    expect(page.locator(".track-row")).to_have_count(2)
+    expect(page.locator("#count")).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

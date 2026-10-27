@@ -23,6 +23,7 @@ import {
 } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api, json, queryClient } from "@/lib/api";
+import { DigToggle, DigSelectionError, useDigSelection } from "./dig-toggle";
 import { dateLabel, labels, safeUrl } from "@/lib/format";
 import type {
   Page,
@@ -45,6 +46,7 @@ import { Choice, ExternalLink, Failure } from "@/components/shared";
 import { Portrait } from "@/components/artwork";
 import { ReviewActions, type LibraryState } from "./library";
 import { TrackPlaybackButton } from "./playback";
+import { useDebounced } from "@/hooks/use-debounced";
 
 export const preferenceLevels = [
   ["block", "Block"],
@@ -176,9 +178,9 @@ const profileSections = [
 const profilePageSize = 20;
 function TrustSkeleton() {
   return (
-    <div className="people-loading-trust" aria-hidden="true">
+    <div className="artist-affinities" aria-hidden="true">
       {[0, 1].map((row) => (
-        <div className="people-loading-trust-row" key={row}>
+        <div className="artist-affinity" key={row}>
           <Skeleton className="h-3 w-16" />
           <Skeleton className="size-8" />
           <Skeleton className="h-3 w-full" />
@@ -201,11 +203,13 @@ function PeopleSkeleton() {
             </div>
             <div className="person-identity">
               <div className="profile-metadata person-metadata">
-                {[0, 1, 2].map((item) => (
-                  <Skeleton className="h-3 w-16" key={item} />
+                {[0, 1, 2, 3].map((item) => (
+                  <div key={item}>
+                    <Skeleton className="h-3 w-20" />
+                    <Skeleton className="h-3 w-8" />
+                  </div>
                 ))}
               </div>
-              <Skeleton className="mt-2 h-3 w-40 max-w-full" />
             </div>
             <div className="person-preference">
               <TrustSkeleton />
@@ -219,7 +223,7 @@ function PeopleSkeleton() {
 function ProfileSkeleton({ onBack }: { onBack: () => void }) {
   return (
     <>
-      <header className="profile-heading profile-heading-no-bio profile-loading">
+      <header className="profile-heading profile-loading">
         <div className="profile-portrait">
           <Skeleton className="profile-hero-image" />
           <Button
@@ -236,21 +240,45 @@ function ProfileSkeleton({ onBack }: { onBack: () => void }) {
             aria-hidden="true"
           >
             <Skeleton className="h-8 w-40 max-w-full" />
+          </div>
+        </div>
+        <div className="profile-details" aria-hidden="true">
+          <div className="profile-biography space-y-2 max-w-prose">
+            <Skeleton className="my-1 h-3 w-8" />
+            <div className="space-y-3 py-1">
+              {[0, 1, 2, 3].map((row) => (
+                <Skeleton className="h-3 w-full" key={row} />
+              ))}
+            </div>
+            <Skeleton className="h-5 w-20" />
+          </div>
+          <div className="profile-links">
             <Skeleton className="h-8 w-20" />
+            <Skeleton className="h-8 w-24" />
           </div>
         </div>
         <div className="profile-facts" aria-hidden="true">
           <Skeleton className="my-1 h-3 w-16" />
-          <div className="space-y-3">
-            {[0, 1, 2, 3].map((row) => (
-              <Skeleton className="h-3 w-40 max-w-full" key={row} />
-            ))}
-          </div>
+          <dl className="profile-metadata profile-person-metadata">
+            {["Liked:", "Skipped:", "Disliked:", "Cooldown until:"].map(
+              (label) => (
+                <div key={label}>
+                  <dt>
+                    <Skeleton className="my-1 h-3 w-full">
+                      <span className="invisible">{label}</span>
+                    </Skeleton>
+                  </dt>
+                  <dd>
+                    <Skeleton className="my-1 h-3 w-8" />
+                  </dd>
+                </div>
+              ),
+            )}
+          </dl>
         </div>
         <div className="profile-controls" aria-hidden="true">
           <Skeleton className="my-1 h-3 w-28" />
           <TrustSkeleton />
-          <Skeleton className="h-3 w-48 max-w-full" />
         </div>
       </header>
       <div
@@ -270,9 +298,38 @@ function ProfileSkeleton({ onBack }: { onBack: () => void }) {
             </div>
             <div className="profile-rows">
               {[0, 1].map((row) => (
-                <Card key={row} className="profile-item-card profile-track">
-                  <Skeleton className="h-4 w-2/3" />
-                  <Skeleton className="h-3 w-1/3" />
+                <Card
+                  key={row}
+                  className={`profile-item-card ${section === "tracklists" ? "" : `profile-track profile-${section === "recommendations" ? "recommendation" : "collection"}`}`}
+                >
+                  {section === "tracklists" ? (
+                    <>
+                      <Skeleton className="h-4 w-2/3" />
+                      <Skeleton className="h-3 w-1/3" />
+                    </>
+                  ) : (
+                    <>
+                      <div className="profile-track-select">
+                        <Skeleton className="size-16" />
+                        <div className="space-y-2">
+                          <Skeleton className="h-4 w-2/3" />
+                          <Skeleton className="h-3 w-1/3" />
+                        </div>
+                      </div>
+                      {section === "recommendations" && (
+                        <>
+                          <div className="review-actions flex shrink-0 gap-1">
+                            {[0, 1, 2].map((action) => (
+                              <Skeleton className="size-8" key={action} />
+                            ))}
+                          </div>
+                          <div className="profile-dates profile-recommendation-dates">
+                            <Skeleton className="h-3 w-32" />
+                          </div>
+                        </>
+                      )}
+                    </>
+                  )}
                 </Card>
               ))}
             </div>
@@ -537,11 +594,13 @@ function Profile({
   onBack,
   play,
   library,
+  digSelection,
 }: {
   id: number;
   onBack: () => void;
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
+  digSelection: ReturnType<typeof useDigSelection>;
 }) {
   const query = useQuery({
     queryKey: ["people", id],
@@ -605,6 +664,16 @@ function Profile({
             <header
               className={`profile-heading${biography?.biography ? "" : " profile-heading-no-bio"}`}
             >
+              <DigToggle
+                person={{
+                  name: person.name,
+                  person_id: person.person_id,
+                  artwork: person.artwork,
+                  profile_url: person.profile_url,
+                }}
+                selection={digSelection}
+                className="profile-dig-toggle"
+              />
               <div className="profile-portrait">
                 <Portrait person={person} className="profile-hero-image" />
                 <Button
@@ -618,7 +687,9 @@ function Profile({
                   <ArrowLeft />
                 </Button>
                 <div className="profile-hero-identity">
-                  <h1 id="person-heading">{person.name}</h1>
+                  <h1 id="person-heading" className="min-w-0 break-words">
+                    {person.name}
+                  </h1>
                 </div>
                 {!biography?.biography && profiles}
               </div>
@@ -681,6 +752,27 @@ function Profile({
                       <dd>{value}</dd>
                     </div>
                   ))}
+                  {person.search_waits?.map((wait) => (
+                    <div key={wait.source}>
+                      <dt>
+                        Cooldown until
+                        {(person.search_waits?.length ?? 0) > 1 &&
+                          ` (${wait.source})`}
+                        :
+                      </dt>
+                      <dd>
+                        <time
+                          dateTime={wait.until}
+                          title={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
+                        >
+                          {new Date(wait.until).toLocaleDateString("en-GB", {
+                            day: "numeric",
+                            month: "short",
+                          })}
+                        </time>
+                      </dd>
+                    </div>
+                  ))}
                 </dl>
               </div>
               <div className="profile-controls">
@@ -688,35 +780,9 @@ function Profile({
                 {person.artist_mode && (
                   <ArtistAffinities personId={id} initial={person.affinities} />
                 )}
-                {!!person.search_waits?.length && (
-                  <dl className="profile-metadata profile-person-metadata">
-                    {person.search_waits?.map((wait) => (
-                      <div key={wait.source}>
-                        <dt>
-                          Next Search
-                          {(person.search_waits?.length ?? 0) > 1 &&
-                            ` (${wait.source})`}
-                          :
-                        </dt>
-                        <dd>
-                          <time
-                            dateTime={wait.until}
-                            title={`${wait.source}: ${new Date(wait.until).toLocaleString("en-GB")}`}
-                          >
-                            {new Date(wait.until).toLocaleString("en-GB", {
-                              day: "numeric",
-                              month: "short",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </time>
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
               </div>
             </header>
+            <DigSelectionError selection={digSelection} />
             <Accordion
               className="profile-sections"
               style={
@@ -770,17 +836,26 @@ function Profile({
 }
 export function People({
   personId,
+  searchText,
   onProfile,
   play,
   library,
 }: {
   personId?: number;
+  searchText: string;
   onProfile: (id?: number) => void;
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
 }) {
+  const digSelection = useDigSelection();
+  const search = useDebounced(searchText.trim());
   const listScroll = useRef(0);
   const more = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    listScroll.current = 0;
+    const main = document.querySelector("main");
+    if (main) main.scrollTop = 0;
+  }, [search]);
   useLayoutEffect(() => {
     const main = document.querySelector("main");
     if (!main) return;
@@ -793,11 +868,11 @@ export function People({
     return () => main.removeEventListener("scroll", remember);
   }, [personId]);
   const query = useInfiniteQuery({
-    queryKey: ["people", "dj"],
+    queryKey: ["people", "dj", search],
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
       api<Page<Person>>(
-        `/api/people?${new URLSearchParams({ role: "dj", offset: String(pageParam), limit: "30" })}`,
+        `/api/people?${new URLSearchParams({ role: "dj", search, offset: String(pageParam), limit: "30" })}`,
       ),
     getNextPageParam: (last, _pages, offset) =>
       last.items.length && offset + last.items.length < last.total
@@ -850,6 +925,7 @@ export function People({
         onBack={() => onProfile()}
         play={play}
         library={library}
+        digSelection={digSelection}
       />
     );
   return (
@@ -859,6 +935,7 @@ export function People({
           ? "Producer and Selector trust summaries use collection, listening and reviews. Changes adjust only the selected role."
           : "DJ priority influences digs and recommendations. Neutral applies no boost or penalty."}
       </p>
+      <DigSelectionError selection={digSelection} />
       {query.isPending ? (
         <PeopleSkeleton />
       ) : query.error && !query.data ? (
@@ -866,7 +943,11 @@ export function People({
       ) : (
         <>
           {!people.length && (
-            <p>No artists yet. Sync your collection to get started.</p>
+            <p>
+              {search
+                ? "No artists match your search."
+                : "No artists yet. Sync your collection to get started."}
+            </p>
           )}
           <div className="people-grid" aria-label="Artists">
             {people.map((person) => (
@@ -886,6 +967,11 @@ export function People({
                 >
                   {person.name}
                 </Button>
+                <DigToggle
+                  person={person}
+                  selection={digSelection}
+                  className="person-add"
+                />
                 <div className="person-identity">
                   <dl className="profile-metadata person-metadata">
                     {[
@@ -900,17 +986,15 @@ export function People({
                     ))}
                     {person.search_waits?.map((wait) => (
                       <div className="person-search" key={wait.source}>
-                        <dt>Next search:</dt>
+                        <dt>Cooldown until:</dt>
                         <dd>
                           <time
                             dateTime={wait.until}
-                            title={`${wait.source}: ${new Date(wait.until).toLocaleString("en-GB")}`}
+                            title={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
                           >
-                            {new Date(wait.until).toLocaleString("en-GB", {
+                            {new Date(wait.until).toLocaleDateString("en-GB", {
                               day: "numeric",
                               month: "short",
-                              hour: "2-digit",
-                              minute: "2-digit",
                             })}
                           </time>
                         </dd>

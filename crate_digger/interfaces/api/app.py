@@ -216,12 +216,12 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         return services.assessments_show()
 
     @app.get("/api/queue")
-    def queue_list(request: Request, limit: int = 50, offset: int = 0) -> dict:
+    def queue_list(request: Request, limit: int = 50, offset: int = 0, search: str = "") -> dict:
         if "intent" in request.query_params:
             raise ValueError("The current recommendations do not accept intent filters")
         if not 1 <= limit <= 200 or offset < 0:
             raise ValueError("limit must be between 1 and 200 and offset must be non-negative")
-        result = services.queue_list(limit, offline=True, offset=offset)
+        result = services.queue_list(limit, offline=True, offset=offset, search=search)
         session = request.headers.get("x-presentation-session")
         return services.delivered(result, "web", session=session) if session else result
 
@@ -237,8 +237,10 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         return services.artwork_show(track_ids, person_ids)
 
     @app.get("/api/tracks/reviewed")
-    def tracks_reviewed(verdict: str | None = None, limit: int = 50, offset: int = 0) -> dict:
-        return services.tracks_reviewed(verdict, limit, offset)
+    def tracks_reviewed(
+        verdict: str | None = None, limit: int = 50, offset: int = 0, search: str = ""
+    ) -> dict:
+        return services.tracks_reviewed(verdict, limit, offset, search=search)
 
     @app.get("/api/tracks/history")
     def tracks_history(

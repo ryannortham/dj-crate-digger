@@ -325,10 +325,11 @@ class Services:
         *,
         offline: bool = False,
         offset: int = 0,
+        search: str = "",
     ) -> dict:
         judge = self.judge(progress=progress, offline=offline)
         ranker = self.ranker(judge)
-        result = ranker.queue(limit, intent, offset=offset)
+        result = ranker.queue(limit, intent, offset=offset, search=search)
         if not offline:
             outcomes.assessments(ranker)
         return result
@@ -442,8 +443,10 @@ class Services:
     ) -> dict:
         return review_history.history(self, track_id, month, verdict, limit, offset)
 
-    def tracks_reviewed(self, verdict: str | None = None, limit: int = 50, offset: int = 0) -> dict:
-        return LibraryReads(self).reviewed(verdict, limit, offset)
+    def tracks_reviewed(
+        self, verdict: str | None = None, limit: int = 50, offset: int = 0, *, search: str = ""
+    ) -> dict:
+        return LibraryReads(self).reviewed(verdict, limit, offset, search=search)
 
     def people_search(self, query: str, limit: int = 10, catalogue: bool = True) -> dict:
         """Search by selector trust, optionally including connected catalogue suggestions."""

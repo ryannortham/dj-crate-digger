@@ -1,6 +1,13 @@
 import { TrackTitle } from "@/components/track-title";
 import { SetLink } from "@/components/set-link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQuery, type InfiniteData } from "@tanstack/react-query";
 import { isPlayable, TrackPlaybackButton } from "./playback";
 import { FeedbackActions } from "@/components/feedback-actions";
@@ -23,6 +30,7 @@ import { Cover, Portrait } from "@/components/artwork";
 import { TrackTransition } from "@/components/track-transition";
 import { Failure } from "@/components/shared";
 import { requestArtwork } from "./artwork-loader";
+import { useDebounced } from "@/hooks/use-debounced";
 
 export async function saveReview(id: number, verdict: Verdict | "clear") {
   const expected = verdict === "clear" ? null : verdict;
@@ -63,12 +71,12 @@ function sessionId() {
 }
 const presentationSession = sessionId();
 type LibraryPage = Queue & { scanned: number; exhausted: boolean };
-function libraryQuery(view: View) {
-  const queryKey = ["library", view] as const;
+function libraryQuery(view: View, search = "") {
+  const queryKey = search ? ["library", view, search] : ["library", view];
   return {
     queryKey,
     queryFn: async (): Promise<LibraryPage> => {
-      const data = await readLibraryPage(view, 0);
+      const data = await readLibraryPage(view, 0, search);
       return {
         ...data,
         scanned: data.items.length,
@@ -77,11 +85,12 @@ function libraryQuery(view: View) {
     },
   };
 }
-function readLibraryPage(view: View, offset: number) {
+function readLibraryPage(view: View, offset: number, search = "") {
+  const filter = search ? `&search=${encodeURIComponent(search)}` : "";
   return api<Queue>(
     view === "reviewed"
-      ? `/api/tracks/reviewed?limit=50&offset=${offset}`
-      : `/api/queue?limit=50&offset=${offset}`,
+      ? `/api/tracks/reviewed?limit=50&offset=${offset}${filter}`
+      : `/api/queue?limit=50&offset=${offset}${filter}`,
     view === "queue"
       ? { headers: { "X-Presentation-Session": presentationSession } }
       : {},
@@ -108,9 +117,12 @@ export function useLibrary(view: View) {
   const lastView = useRef<View>("queue");
   if (listening) lastView.current = view;
   const listView = lastView.current;
-  const scope = listView;
+  const [searches, setSearches] = useState<Record<string, string>>({});
+  const searchText = searches[listView] || "";
+  const search = useDebounced(searchText.trim());
+  const scope = `${listView}:${search}`;
   const query = useQuery({
-    ...libraryQuery(listView),
+    ...libraryQuery(listView, search),
     enabled: listening,
   });
   const tracks =
@@ -162,7 +174,7 @@ export function useLibrary(view: View) {
   const load = useCallback(
     async (more = false) => {
       if (!listening) return;
-      const { queryKey } = libraryQuery(listView);
+      const { queryKey } = libraryQuery(listView, search);
       if (!more) {
         setUncertain(new Set());
         await queryClient.resetQueries({ queryKey, exact: true });
@@ -175,7 +187,7 @@ export function useLibrary(view: View) {
       setAppend({ scope, loading: true, error: "" });
       try {
         const offset = listView === "reviewed" ? current.items.length : 0;
-        const data = await readLibraryPage(listView, offset);
+        const data = await readLibraryPage(listView, offset, search);
         const existing = new Set(current.items.map((track) => track.track_id));
         let scanned = offset + data.items.length;
         let exhausted = !data.items.length;
@@ -185,7 +197,7 @@ export function useLibrary(view: View) {
               50 &&
             scanned < (data.total || scanned)
           ) {
-            const next = await readLibraryPage(listView, scanned);
+            const next = await readLibraryPage(listView, scanned, search);
             if (!next.items.length) {
               exhausted = true;
               break;
@@ -210,7 +222,7 @@ export function useLibrary(view: View) {
         fetching.current.delete(scope);
       }
     },
-    [listening, listView, scope],
+    [listening, listView, scope, search],
   );
   const review = useCallback(
     async (track: Track, choice: Verdict | "clear") => {
@@ -310,6 +322,10 @@ export function useLibrary(view: View) {
   const appending =
     append.scope === scope && (append.loading || !!append.error);
   return {
+    searchText,
+    search,
+    setSearchText: (value: string) =>
+      setSearches((current) => ({ ...current, [listView]: value })),
     tracks,
     selected,
     detail,
@@ -453,6 +469,20 @@ export function TrackList({
 }) {
   const root = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const tracks = root.current;
+    const header = tracks?.closest("main")?.querySelector(".listening-header");
+    if (!tracks || !header) return;
+    const measure = () =>
+      tracks.style.setProperty(
+        "--list-heading-top",
+        `${header.getBoundingClientRect().height}px`,
+      );
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    measure();
+    return () => observer.disconnect();
+  }, []);
   const { hasMore, loading, error, load } = library;
   useEffect(() => {
     const sentinel = more.current;
@@ -497,20 +527,60 @@ export function TrackList({
               className="track-skeleton"
             >
               <span className="sr-only">Preparing your tracks…</span>
+              <div className="list-heading" aria-hidden="true">
+                <span className="column-track">Track</span>
+                <span className="column-djs">Played by</span>
+                <span className="column-set">Latest sets</span>
+                <span id="date-heading">
+                  {reviewed ? "Reviewed" : "Last played"}
+                </span>
+                <span>Review</span>
+              </div>
               {Array.from({ length: 6 }, (_, index) => (
                 <div
-                  className="flex items-center gap-4 border-b py-3"
+                  className="track-row-skeleton pointer-events-none"
+                  aria-hidden="true"
                   key={index}
                 >
-                  <Skeleton className="size-12 shrink-0 rounded-md" />
-                  <div className="flex-1 space-y-2">
-                    <Skeleton className="h-4 w-2/3" />
-                    <Skeleton className="h-3 w-1/3" />
+                  <div className="track-entry">
+                    <Skeleton className="track-number mx-auto size-4" />
+                    <div className="track-select-skeleton items-center">
+                      <Skeleton className="row-cover rounded-md" />
+                      <div className="space-y-2 min-w-0">
+                        <Skeleton className="h-4 w-2/3" />
+                        <Skeleton className="h-3 w-1/3" />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="track-facts">
+                    {[0, 1, 2].map((person) => (
+                      <Skeleton
+                        key={person}
+                        className="portrait size-9 rounded-full"
+                      />
+                    ))}
+                  </div>
+                  <div className="latest-set space-y-2">
+                    <Skeleton className="h-3 w-full" />
+                    <Skeleton className="h-3 w-2/3" />
+                  </div>
+                  <div className="last-seen">
+                    <Skeleton className="h-3 w-16 max-w-full" />
+                  </div>
+                  <div className="review-actions flex shrink-0 gap-1">
+                    {[0, 1, 2].map((action) => (
+                      <Skeleton key={action} className="size-8" />
+                    ))}
                   </div>
                 </div>
               ))}
             </div>
           )
+        ) : !library.tracks.length && library.search ? (
+          <div className="empty-state">
+            <h2>No matching tracks</h2>
+            <p>Try another track title or artist.</p>
+          </div>
         ) : !library.tracks.length ? (
           <div className="empty-state">
             <h2>

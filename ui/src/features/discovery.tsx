@@ -1,3 +1,4 @@
+import { Skeleton } from "@/components/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { api, json } from "@/lib/api";
 import { flushDrafts } from "@/lib/autosave";
@@ -152,7 +153,39 @@ export function Discovery() {
     queryKey: ["status"],
     queryFn: () => api<Status>("/api/status"),
   });
-  if (settings.isPending) return <Loading text="Loading settings…" />;
+  if (settings.isPending)
+    return (
+      <Loading text="Loading settings…">
+        <section className="discovery-settings">
+          {settingFields.map((spec) => (
+            <div className="discovery-group" key={spec.key}>
+              <h3>{spec.label}</h3>
+              <div className="setting-choices mt-4 grid grid-cols-5 gap-2">
+                {spec.options.map(([value]) => (
+                  <Skeleton key={value} className="h-16 w-full" />
+                ))}
+              </div>
+              <div className="setting-effects mt-3 text-sm">
+                <Skeleton className="h-[1lh] w-4/5" />
+              </div>
+            </div>
+          ))}
+        </section>
+        <section className="discovery-group grid gap-3">
+          <h3>Taste</h3>
+          <div className="mt-5 grid gap-5 sm:grid-cols-2">
+            {["More of", "Less of"].map((label) => (
+              <div className="preference-field grid gap-2" key={label}>
+                <span className="text-sm font-medium">{label}</span>
+                <Skeleton className="min-h-28 w-full" />
+                <div className="save-status" />
+              </div>
+            ))}
+          </div>
+          <Skeleton className="h-5 w-4/5" />
+        </section>
+      </Loading>
+    );
   if (settings.error)
     return (
       <Failure error={settings.error} retry={() => void settings.refetch()} />

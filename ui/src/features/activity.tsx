@@ -1,3 +1,4 @@
+import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, CircleAlert, Image, LoaderCircle } from "lucide-react";
@@ -241,7 +242,29 @@ export function Activity() {
     <section className="activity-history space-y-5">
       <h2>Recent activity</h2>
       {runs.isPending ? (
-        <Loading />
+        <Loading text="Loading activity…">
+          <section className="activity-day">
+            <h3>
+              <Skeleton className="h-4 w-24" />
+            </h3>
+            <Trace>
+              {[0, 1, 2].map((row) => (
+                <TraceLine key={row} className="min-h-11">
+                  <TraceIcon>
+                    <Skeleton className="size-4 rounded-full" />
+                  </TraceIcon>
+                  <TraceTitle>
+                    <Skeleton className="h-4 w-32 max-w-full" />
+                  </TraceTitle>
+                  <TraceDescription>
+                    <Skeleton className="h-3 w-12 max-w-full" />
+                  </TraceDescription>
+                  <Skeleton className="h-3 w-10" />
+                </TraceLine>
+              ))}
+            </Trace>
+          </section>
+        </Loading>
       ) : runs.error ? (
         <Failure error={runs.error} retry={() => void runs.refetch()} />
       ) : days.size ? (

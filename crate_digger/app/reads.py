@@ -161,7 +161,13 @@ class LibraryReads:
                     self.person_tracks["dj"][person_id].update(corpus.list_tracks[list_id])
 
     def reviewed(
-        self, verdict: str | None, limit: int, offset: int, tracks: set[int] | None = None
+        self,
+        verdict: str | None,
+        limit: int,
+        offset: int,
+        tracks: set[int] | None = None,
+        *,
+        search: str = "",
     ) -> dict:
         if verdict not in (None, "up", "down", "dismiss"):
             raise ValueError("verdict must be up, down or dismiss")
@@ -178,6 +184,16 @@ class LibraryReads:
             if representative not in seen or representative in conflicts:
                 unique.append(row)
                 seen.add(representative)
+        if query := search.strip().casefold():
+            unique = [
+                row
+                for row in unique
+                if query
+                in (
+                    f"{self.corpus.tracks[row['track_id']]['artist']} "
+                    f"{self.corpus.tracks[row['track_id']]['title']}"
+                ).casefold()
+            ]
         result = page(unique, limit, offset)
         result["items"] = [
             r

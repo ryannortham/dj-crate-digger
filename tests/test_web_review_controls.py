@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import expect
-from web_helpers import fulfil_web_asset
+from web_helpers import PreparedDigDouble, fulfil_web_asset
 
 
 def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
@@ -119,6 +119,7 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
 
     context.route("**/*", route)
     page = context.new_page()
+    PreparedDigDouble(page)
     page.set_default_timeout(5000)
     page.emulate_media(reduced_motion="reduce")
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -305,6 +306,7 @@ def test_failed_reconnection_keeps_phone_inspector_usable(web_browser):
 @pytest.mark.parametrize("width", [1200, 1440, 1800])
 def test_review_controls_leave_date_visible_and_use_same_order(web_browser, width):
     page, _, _, _, errors = open_review_page(web_browser)
+    page.add_style_tag(content="main::-webkit-scrollbar { width: 19px; }")
     page.set_viewport_size({"width": width, "height": 1000})
     # Let ResizeObserver apply the viewport change before measuring hover movement.
     page.evaluate(
@@ -317,6 +319,8 @@ def test_review_controls_leave_date_visible_and_use_same_order(web_browser, widt
     row.hover()
     assert date.bounding_box() == before
     buttons = row.locator(".review-actions")
+    player_buttons = page.locator(".player .review-actions")
+    assert abs(buttons.bounding_box()["x"] - player_buttons.bounding_box()["x"]) < 1
     assert before["x"] + before["width"] <= buttons.bounding_box()["x"]
     expect(page.locator(".column-model-fit, .track-row .model-fit")).to_have_count(0)
     assert row.evaluate("node => node.scrollWidth <= node.clientWidth")

@@ -1,5 +1,6 @@
 """Prepared dig interactions use durable server-shaped doubles, never live sources."""
 
+import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -11,6 +12,58 @@ from test_web_browser import open_app
 from web_helpers import PreparedDigDouble
 
 from crate_digger.interfaces.api.app import create_app
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_history_pickaxe_toggles_next_dig_and_can_retry_failure(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(page)
+    draft = PreparedDigDouble(page)
+    row = {"person_id": 12, "name": "History DJ", "checked_at": "2026-10-26"}
+    page.route(
+        "**/api/people/history?*",
+        lambda r: r.fulfill(json={"items": [row], "total": 1}),
+    )
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    page.get_by_role("tab", name="History", exact=True).click()
+    card = page.locator(".dig-history-person")
+    toggle = card.locator(".dig-history-add")
+    expect(toggle).to_be_enabled()
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    expect(toggle.locator("svg")).to_have_class(re.compile("lucide-pickaxe"))
+    button_bounds, card_bounds = toggle.bounding_box(), card.bounding_box()
+    assert button_bounds["x"] > card_bounds["x"] + card_bounds["width"] / 2
+    assert button_bounds["y"] < card_bounds["y"] + 25
+
+    page.route(
+        "**/api/digs/selectors",
+        lambda r: r.fulfill(status=503, json={"detail": "Try again"}),
+    )
+    toggle.click()
+    expect(page.get_by_role("alert")).to_contain_text("Couldn’t add History DJ")
+    expect(toggle).to_be_enabled()
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    page.unroute("**/api/digs/selectors")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("tab", name="History", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    assert len([p for p in draft.rows if p["name"] == "History DJ"]) == 1
+    page.reload()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("tab", name="On Deck", exact=True).click()
+    expect(page.locator(".dig-selector").filter(has_text="History DJ")).to_be_visible()
+    page.get_by_role("button", name="Remove History DJ", exact=True).click()
+    expect(page.locator(".dig-selector").filter(has_text="History DJ")).to_have_count(0)
+    page.get_by_role("tab", name="History", exact=True).click()
+    expect(toggle).to_have_attribute("aria-pressed", "false")
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -299,7 +352,11 @@ def test_manual_background_card_updates_in_place_and_survives_reload(browser_pag
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     button = page.get_by_role("button", name="Start dig", exact=True).bounding_box()
     footer = page.locator(".dig-panel-controls" if width > 850 else ".dig-footer").bounding_box()
-    assert button["x"] + button["width"] >= footer["x"] + footer["width"] - 1
+    if width > 850:
+        assert abs(button["x"] - footer["x"] - footer["width"] / 4) < 1
+        assert abs(button["width"] - footer["width"] / 2) < 1
+    else:
+        assert button["x"] + button["width"] >= footer["x"] + footer["width"] - 1
 
 
 def test_remove_uses_negative_feedback_and_reconciles_lost_response(browser_page):
@@ -393,7 +450,7 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
     expect(page.locator(".dig-history-person")).to_have_count(3)
     expect(
         page.locator(".dig-history").get_by_role("button", name="Add", exact=False)
-    ).to_have_count(0)
+    ).to_have_count(3)
     expect(page.get_by_role("link", name="Open VNSSA profile")).to_have_count(0)
     expect(page.locator(".dig-history-metadata dt")).to_have_text(
         ["Last dig:", "Sets checked:", "Recommended:", "Cooldown until:"] * 3
@@ -414,7 +471,7 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
             <= 80
         )
     summary = page.locator(".dig-history-summary").first
-    trigger = summary.get_by_role("button")
+    trigger = summary.get_by_role("button", name="View last dig for VNSSA", exact=True)
     original_height = summary.bounding_box()["height"]
     summary.click(position={"x": 12, "y": 12})
     panel = page.locator(".dig-history-sheet" if width < 850 else "#inspector")
@@ -651,7 +708,7 @@ def test_real_api_removal_lowers_selector_preference(browser_page, prepared):
         expect(page.get_by_role("link", name="Manual @ Test Venue 2026-10-01")).to_be_visible()
         expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
         page.get_by_role("button", name="Start dig", exact=True).click()
-        expect(page.locator("#heading")).to_have_text("Recommendations")
+        expect(page.locator("#heading")).to_have_text("Current")
         assert source.calls == ["Known", "Manual"]
         with services.db.read() as conn:
             assert [r[0] for r in conn.execute("SELECT title FROM tracklists")] == [
@@ -677,7 +734,11 @@ def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page, w
     expect(cards).to_have_count(3)
     first = cards.first.bounding_box()
     next_y = cards.nth(1).bounding_box()["y"]
-    page.get_by_role("button", name="Remove Selector 1", exact=True).evaluate("e => e.click()")
+    toggle = page.get_by_role("button", name="Remove Selector 1", exact=True)
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(toggle).to_have_class(re.compile("dig-membership-toggle"))
+    expect(toggle.locator("svg")).to_have_class(re.compile("lucide-pickaxe"))
+    toggle.evaluate("e => e.click()")
     if not reduced:
         page.wait_for_function("document.getAnimations().some(a => a.id === 'dig-card-remove')")
         state = page.evaluate("""() => {
@@ -692,6 +753,7 @@ def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page, w
                 nextY: cards[1].getBoundingClientRect().y,
             };
         }""")
+        expect(toggle).to_have_attribute("aria-pressed", "false")
         assert state["duration"] == 600
         assert 0 < state["height"] < first["height"]
         assert 0 < state["opacity"] < 1
@@ -748,14 +810,25 @@ def test_dig_panel_hosts_controls_progress_and_results(browser_page, width):
     expect(start).to_be_visible()
     expect(start).to_have_attribute("data-variant", "outline")
     controls = page.locator(".dig-panel-controls" if width > 850 else ".dig-footer")
-    assert abs(start.bounding_box()["width"] - controls.bounding_box()["width"]) < 1
     if width > 850:
+        button, bounds = start.bounding_box(), controls.bounding_box()
+        assert abs(button["width"] - bounds["width"] / 2) < 1
+        assert abs(button["x"] - bounds["x"] - bounds["width"] / 4) < 1
+        expect(panel.get_by_role("heading", name="New Dig", exact=True)).to_be_visible()
+        expect(panel.locator(".dig-run-counts dt")).to_have_text(["Artists", "Sets"])
+        counts = panel.locator(".dig-run-counts > div")
+        assert abs(counts.nth(0).bounding_box()["y"] - counts.nth(1).bounding_box()["y"]) < 1
+        assert (
+            abs(counts.nth(0).bounding_box()["width"] - counts.nth(1).bounding_box()["width"]) < 1
+        )
         expect(page.locator("main .dig-footer")).to_have_count(0)
+    else:
+        assert start.bounding_box()["width"] < controls.bounding_box()["width"] / 2
     panel.get_by_role("button", name="Start dig", exact=True).click()
     expect(panel.locator("#run")).to_contain_text("Dig is running")
     expect(page.locator("main > .screen-content > #run")).to_have_count(0)
     page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("Recommendations")
+    expect(page.locator("#heading")).to_have_text("Current")
     result = page.locator("main #run")
     expect(page.locator("#inspector #run")).to_have_count(0)
     expect(result).to_have_count(0)
@@ -870,7 +943,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     assert state["submissions"] == 1
     state["status"] = "done"
     page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("Recommendations")
+    expect(page.locator("#heading")).to_have_text("Current")
     result = page.locator("main #run")
     expect(page.locator("#inspector #run")).to_have_count(0)
     expect(result).to_have_count(0)
@@ -923,7 +996,7 @@ def test_completed_dig_moves_artists_to_history_without_assessment_nag_after_rel
         page.route("**/*", route)
         page.goto("http://crate.test/?view=dig")
         page.get_by_role("button", name="Start dig", exact=True).click()
-        expect(page.locator("#heading")).to_have_text("Recommendations")
+        expect(page.locator("#heading")).to_have_text("Current")
         expect(page.get_by_role("button", name="Retry missing assessments")).to_have_count(0)
         page.get_by_role("button", name="New Dig", exact=True).click()
         expect(page.locator(".dig-selector")).to_have_count(0)

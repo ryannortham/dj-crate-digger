@@ -175,6 +175,11 @@ def test_owned_player_uses_detail_date_and_ignores_review_shortcuts(browser_page
     left_inset = provider["x"] - footer["x"]
     right_inset = footer["x"] + footer["width"] - status["x"] - status["width"]
     assert abs(left_inset - right_inset) < 1
+    page.add_style_tag(content="main::-webkit-scrollbar { width: 19px; }")
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    assert indicator.bounding_box() == status
     indicator.focus()
     expect(page.locator('[role="tooltip"]:not([data-state="closed"])')).to_contain_text(
         "Added to rekordbox: 1 Sept 2026"

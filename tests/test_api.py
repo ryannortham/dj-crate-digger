@@ -292,6 +292,48 @@ def test_web_queue_uses_cache_only(client, monkeypatch):
     assert seen == [True]
 
 
+def test_track_search_filters_before_pagination_without_assessment_calls(tmp_path, monkeypatch):
+    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    add_set(
+        services.db,
+        "https://test/search",
+        ["Selector"],
+        [f"Producer {i} - Find {i}" for i in range(60)],
+    )
+    cache_assessments(services)
+    ranked = services.queue_list(offline=True)["items"]
+    target = ranked[-1]
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Searching tracks must not make assessment calls")
+
+    monkeypatch.setattr("conftest.FakeApi.__call__", forbidden)
+    with TestClient(create_app(services, token="secret")) as client:
+        for query in [target["title"].upper(), target["artist"].upper()]:
+            result = client.get(
+                "/api/queue",
+                params={"search": f" {query} ", "limit": 1},
+                headers=AUTH,
+            ).json()
+            assert result["total"] == 1
+            assert result["items"][0]["track_id"] == target["track_id"]
+        services.tracks_review(target["track_id"], "up")
+        services.tracks_review(ranked[0]["track_id"], "down")
+        result = client.get(
+            "/api/tracks/reviewed",
+            params={"search": target["title"].upper(), "limit": 1},
+            headers=AUTH,
+        ).json()
+        assert result["total"] == 1
+        assert result["items"][0]["track_id"] == target["track_id"]
+        empty = client.get(
+            "/api/queue",
+            params={"search": "nonexistent"},
+            headers=AUTH,
+        ).json()
+        assert empty["total"] == 0 and empty["items"] == []
+
+
 def test_current_ranking_pages_cover_all_candidates_without_read_writes(tmp_path):
     services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
     add_set(

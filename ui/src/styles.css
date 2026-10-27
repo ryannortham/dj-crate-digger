@@ -346,11 +346,15 @@ main {
   scrollbar-gutter: stable;
 }
 main {
+  --page-top-inset: 28px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   background: var(--background);
-  padding: 28px var(--workspace-gutter) 48px;
+  padding: var(--page-top-inset) var(--workspace-gutter) 48px;
+}
+main:has(.listening-header:not([hidden]), .dig-page-header) {
+  padding-top: 0;
 }
 .page-header {
   display: flex;
@@ -366,6 +370,9 @@ main {
   align-items: flex-start;
   gap: 12px;
 }
+.page-tabs > .listening-header {
+  --header-bottom-space: 8px;
+}
 .page-tabs .page-heading {
   flex-shrink: 0;
   min-width: 0;
@@ -376,6 +383,37 @@ main {
   text-overflow: ellipsis;
   white-space: nowrap;
   line-height: --spacing(9);
+}
+.page-header.listening-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 32rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+}
+.listening-header > [data-slot="tabs-list"] {
+  justify-self: end;
+}
+.listening-header .page-heading {
+  max-width: none;
+}
+.main-panel {
+  container-type: inline-size;
+  container-name: library-layout;
+}
+@container library-layout (max-width: 48rem) {
+  .page-header.listening-header {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 16px;
+  }
+  .listening-header > [data-slot="tabs-list"] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .listening-header > .dig-history-search {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    max-width: none;
+  }
 }
 #workspace {
   margin-top: 24px;
@@ -531,33 +569,42 @@ main {
 }
 .people-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 40rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
   gap: --spacing(3);
 }
+@container people-layout (min-width: 56rem) {
+  .people-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .person-row {
-  --hero-fade-start: 0px;
-  --hero-fade-end: 128px;
+  --hero-fade-start: 48px;
+  --hero-fade-end: min(320px, 75%);
   display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
-  grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(64px, 0.7fr) minmax(0, 1.2fr) minmax(
+      11rem,
+      1.6fr
+    );
+  grid-template-rows: 1fr;
+  min-height: 160px;
   position: relative;
   isolation: isolate;
   overflow: hidden;
   transition: background-color var(--motion-content) var(--ease-standard);
 }
 .people-grid .person-row {
-  gap: --spacing(2) --spacing(4);
+  gap: --spacing(2) --spacing(3);
 }
 .person-row:hover,
 .person-row:focus-within {
   background-color: color-mix(in srgb, var(--card), var(--accent) 50%);
 }
 .person-name {
-  grid-column: 2;
-  grid-row: 1;
+  grid-column: 1;
+  grid-row: 1 / -1;
   justify-self: start;
-  align-self: start;
+  align-self: end;
   overflow-wrap: anywhere;
 }
 .person-name::after {
@@ -575,12 +622,24 @@ main {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
+.person-add {
+  position: absolute;
+  z-index: 3;
+  top: --spacing(4);
+  right: --spacing(4);
+}
+.dig-membership-toggle[aria-pressed="true"] {
+  color: var(--primary);
+  background-color: color-mix(in srgb, var(--primary) 16%, transparent);
+}
 .person-preference {
   position: relative;
   z-index: 2;
-  grid-column: 2;
-  grid-row: 3;
-  justify-self: start;
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: stretch;
+  align-self: center;
+  padding-top: --spacing(6);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -591,40 +650,32 @@ main {
 }
 .person-identity {
   grid-column: 2;
-  grid-row: 2;
-  align-self: start;
+  grid-row: 1;
+  align-self: center;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.person-affinity-card {
-  grid-template-columns: 80px minmax(0, 1fr) 18rem;
-}
-.person-affinity-card .person-preference {
-  grid-column: 3;
-  grid-row: 1 / 4;
-  align-self: center;
-  justify-self: stretch;
-}
-@container people-layout (max-width: 40rem) {
-  .person-affinity-card {
-    grid-template-columns: 80px minmax(0, 1fr);
+@container people-layout (max-width: 36rem) {
+  .person-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 84px auto auto;
   }
-  .person-affinity-card .person-preference {
+  .person-name {
+    grid-row: 1;
+  }
+  .person-add {
     grid-column: 2;
-    grid-row: 3;
   }
-}
-@container people-layout (max-width: 28rem) {
-  .person-row,
-  .person-affinity-card {
-    --hero-fade-end: 112px;
-    grid-template-columns: 64px minmax(0, 1fr);
-  }
-  .person-preference,
-  .person-affinity-card .person-preference {
+  .person-identity,
+  .person-preference {
     grid-column: 1 / -1;
-    justify-self: stretch;
-    justify-content: space-between;
+  }
+  .person-identity {
+    grid-row: 2;
+  }
+  .person-preference {
+    grid-row: 3;
+    padding-top: 0;
   }
 }
 .artwork {
@@ -688,7 +739,8 @@ main {
   font-size: clamp(28px, 5vw, 72px);
 }
 .list-heading,
-.track-row {
+.track-row,
+.track-row-skeleton {
   cursor: pointer;
   display: grid;
   grid-template-columns:
@@ -698,6 +750,10 @@ main {
   align-items: center;
 }
 .list-heading {
+  position: sticky;
+  top: var(--list-heading-top, 0px);
+  z-index: 20;
+  background: var(--background);
   cursor: default;
   margin-bottom: 8px;
   padding: 12px var(--track-row-inset);
@@ -709,7 +765,8 @@ main {
 .column-track {
   padding-left: 100px;
 }
-.track-row {
+.track-row,
+.track-row-skeleton {
   border-radius: var(--radius-lg);
   padding: 7px var(--track-row-inset);
 }
@@ -732,7 +789,8 @@ main {
   align-items: center;
   min-width: 0;
 }
-.track-select {
+.track-select,
+.track-select-skeleton {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr);
   gap: 10px;
@@ -1039,11 +1097,24 @@ main:has(#workspace[data-view="dig"]) {
   gap: 12px;
 }
 .dig-page-header {
+  --header-bottom-space: 12px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 32rem) minmax(0, 1fr);
   align-items: center;
   gap: 20px;
   margin-bottom: 12px;
+}
+.page-header.listening-header,
+.dig-page-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  margin-top: 0;
+  margin-inline: calc(-1 * var(--workspace-gutter));
+  margin-bottom: 0;
+  padding: var(--page-top-inset) var(--workspace-gutter)
+    var(--header-bottom-space, 24px);
+  background: var(--background);
 }
 .dig-page-header > [data-slot="tabs-list"] {
   justify-self: end;
@@ -1288,11 +1359,47 @@ main:has(#workspace[data-view="dig"]) {
 .dig-run-panel {
   display: flex;
   flex-direction: column;
-  gap: --spacing(6);
+  gap: --spacing(4);
   padding: --spacing(14) --spacing(5) --spacing(6);
 }
+.dig-run-heading {
+  display: grid;
+  gap: --spacing(1);
+}
+.dig-run-heading p {
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.dig-run-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  text-align: center;
+  padding-block: --spacing(2);
+}
+.dig-run-counts > div {
+  display: flex;
+  flex-direction: column;
+  gap: --spacing(1);
+}
+.dig-run-counts dt {
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+.dig-run-counts dd {
+  order: -1;
+  font-size: var(--text-3xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
 .dig-panel-controls {
+  display: flex;
+  justify-content: center;
   min-height: --spacing(9);
+}
+.dig-panel-controls > button {
+  width: 50%;
 }
 .dig-run-panel .run-progress {
   margin: 0;
@@ -1372,7 +1479,8 @@ main:has(#workspace[data-view="dig"]) {
 .dig-history-person[data-selected="true"] {
   background-color: color-mix(in srgb, var(--card), var(--accent) 50%);
 }
-.dig-history-person.dig-person-card {
+.dig-history-person.dig-person-card,
+.dig-history-person-skeleton.dig-person-card {
   padding: 0;
   gap: 0;
 }
@@ -1382,6 +1490,14 @@ main:has(#workspace[data-view="dig"]) {
 }
 .dig-history-heading {
   min-width: 0;
+}
+.dig-history-add,
+.dig-history-add-skeleton {
+  grid-column: -2;
+  grid-row: 1;
+  align-self: start;
+  position: relative;
+  z-index: 1;
 }
 .dig-history-results {
   display: grid;
@@ -1515,6 +1631,9 @@ main:has(#workspace[data-view="dig"]) {
 .player-tools > #detail-actions {
   width: var(--review-actions-width);
   min-height: --spacing(9);
+}
+.player .player-tools .review-actions {
+  transform: translateX(calc(-1 * var(--workspace-scrollbar, 0px)));
 }
 .player-brand-mark {
   display: block;
@@ -1707,7 +1826,8 @@ main:has(#workspace[data-view="dig"]) {
 }
 @media (max-width: 1400px) {
   .list-heading,
-  .track-row {
+  .track-row,
+  .track-row-skeleton {
     grid-template-columns: minmax(150px, 1fr) minmax(80px, 0.6fr) 80px var(
         --review-actions-width
       );
@@ -1723,7 +1843,8 @@ main:has(#workspace[data-view="dig"]) {
 }
 @media (max-width: 1150px) {
   .list-heading,
-  .track-row {
+  .track-row,
+  .track-row-skeleton {
     grid-template-columns: minmax(100px, 1fr) var(--review-actions-width);
   }
   .track-facts,
@@ -1768,7 +1889,8 @@ main:has(#workspace[data-view="dig"]) {
     height: auto;
   }
   main {
-    padding: 22px var(--workspace-gutter) 36px;
+    --page-top-inset: 22px;
+    padding: var(--page-top-inset) var(--workspace-gutter) 36px;
   }
   .page-header {
     margin-bottom: 20px;
@@ -1803,7 +1925,8 @@ main:has(#workspace[data-view="dig"]) {
   .list-heading {
     display: none;
   }
-  .track-row {
+  .track-row,
+  .track-row-skeleton {
     padding: 10px var(--track-row-inset);
     grid-template-columns: minmax(0, 1fr) var(--review-actions-width);
     gap: 4px;
@@ -1811,7 +1934,8 @@ main:has(#workspace[data-view="dig"]) {
   .track-entry {
     grid-template-columns: minmax(0, 1fr);
   }
-  .track-select {
+  .track-select,
+  .track-select-skeleton {
     grid-template-columns: 44px minmax(0, 1fr);
     gap: 9px;
   }
@@ -2010,6 +2134,12 @@ main:has(#workspace[data-view="dig"]) {
   font-weight: 700;
   letter-spacing: var(--tracking-tight);
 }
+.profile-dig-toggle {
+  position: absolute;
+  top: --spacing(4);
+  right: --spacing(4);
+  z-index: 2;
+}
 .profile-back {
   position: absolute;
   top: --spacing(6);
@@ -2066,8 +2196,17 @@ main:has(#workspace[data-view="dig"]) {
 .profile-facts .profile-person-metadata > div,
 .profile-controls .profile-person-metadata > div {
   display: grid;
-  grid-template-columns: --spacing(24) minmax(0, 1fr);
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: baseline;
+}
+.profile-facts .profile-person-metadata {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: --spacing(4);
+}
+.profile-facts .profile-person-metadata :is(dt, dd) {
+  white-space: nowrap;
 }
 .profile-sections {
   flex: 1;
@@ -2523,14 +2662,16 @@ button.profile-track-select::after {
   white-space: nowrap;
 }
 .person-metadata {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
   margin-top: 0;
   gap: --spacing(1) --spacing(3);
 }
-.person-metadata .person-search {
-  flex-basis: 100%;
-}
 .person-metadata > div {
-  flex-wrap: wrap;
+  display: contents;
+}
+.person-metadata dt {
+  white-space: nowrap;
 }
 .profile-date time,
 .profile-dates dd {

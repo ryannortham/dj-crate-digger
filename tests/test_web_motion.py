@@ -524,6 +524,109 @@ def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_p
                 assert all(frame["transform"] in (None, "none") for frame in animation["frames"])
 
 
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("reduced", [False, True])
+@pytest.mark.parametrize(
+    ("navigation", "group", "destination", "origin"),
+    [
+        ("Recommendations", "Listening", "Reviewed", "Current"),
+        ("Settings", "Settings", "Shortcuts", "Discovery"),
+        ("New Dig", "Dig views", "History", "On Deck"),
+    ],
+)
+def test_every_tab_group_uses_shared_motion_and_handles_interrupted_switches(
+    browser_page, width, reduced, navigation, group, destination, origin
+):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    track = {
+        "track_id": 1,
+        "artist": "Producer",
+        "title": "Discovery",
+        "facts": {},
+        "links": [{"provider": "tidal", "url": "https://tidal.com/track/1"}],
+    }
+    open_app(page, queue={"items": [track], "total": 1})
+    page.route("**/api/tracks/reviewed**", lambda r: r.fulfill(json={"items": [], "total": 0}))
+    page.route(
+        "**/api/people/history?*",
+        lambda r: r.fulfill(
+            json={
+                "items": [
+                    {
+                        "person_id": 1,
+                        "name": "Selector",
+                        "sets": [],
+                        "recommendations": [],
+                        "completed_at": "2026-10-27",
+                    }
+                ],
+                "total": 1,
+            }
+        ),
+    )
+    page.get_by_role("button", name=navigation, exact=True).click()
+    tabs = page.get_by_role("tablist", name=group, exact=True)
+    expect(tabs.get_by_role("tab", name=origin, exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    page.wait_for_function("!document.activeViewTransition")
+    page.evaluate("""() => {
+        window.originalAudio = document.querySelector('audio');
+        document.documentElement.style.setProperty('--motion-content', '240ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    assert page.evaluate("window.originalAudio !== null")
+    for label in [destination, origin]:
+        frames = tabs.get_by_role("tab", name=label, exact=True).evaluate("""async tab => {
+            tab.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+            const frames = [];
+            for (let frame = 0; frame < 26; frame++) {
+                await new Promise(requestAnimationFrame);
+                frames.push({
+                    width: document.querySelector('main').getBoundingClientRect().width,
+                    footer: document.querySelector('.player').getBoundingClientRect().height,
+                    animations: document.getAnimations().filter(a =>
+                        ['screen-in', 'screen-out'].includes(a.animationName)
+                    ).map(a => ({
+                        name: a.animationName,
+                        duration: a.effect.getTiming().duration,
+                        easing: a.effect.getTiming().easing,
+                    })),
+                });
+            }
+            return frames;
+        }""")
+        expect(tabs.get_by_role("tab", name=label, exact=True)).to_have_attribute(
+            "aria-selected", "true"
+        )
+        assert max(f["width"] for f in frames) - min(f["width"] for f in frames) < 1
+        assert max(f["footer"] for f in frames) - min(f["footer"] for f in frames) < 1
+        animations = [a for frame in frames for a in frame["animations"]]
+        if reduced:
+            assert not animations
+        else:
+            assert {a["name"] for a in animations} == {"screen-in", "screen-out"}
+            assert all(a["duration"] == 240 and a["easing"] == "linear" for a in animations)
+        page.wait_for_function("!document.activeViewTransition")
+
+    page.evaluate("document.documentElement.style.setProperty('--motion-content', '700ms')")
+    tabs.get_by_role("tab", name=destination, exact=True).dispatch_event("mousedown", {"button": 0})
+    expect(tabs.get_by_role("tab", name=destination, exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    if not reduced:
+        page.wait_for_function("!!document.activeViewTransition")
+    tabs.get_by_role("tab", name=origin, exact=True).dispatch_event("mousedown", {"button": 0})
+    expect(tabs.get_by_role("tab", name=origin, exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    page.wait_for_function("!document.activeViewTransition")
+    assert page.evaluate("document.querySelector('audio') === window.originalAudio")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def test_inspector_contents_do_not_rewrap_during_toggle(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
@@ -648,7 +751,7 @@ def test_first_recommendations_load_reserves_player_height(browser_page, width):
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
     page.goto("http://crate.test/?view=dig")
-    expect(page.locator("#heading")).to_have_text("New Dig")
+    expect(page.locator("#heading")).to_have_text("On Deck")
     requests = []
     page.route("**/api/queue?*", lambda route: requests.append(route))
     page.get_by_role("button", name="Recommendations", exact=True).click()
@@ -698,7 +801,7 @@ def test_browser_history_uses_shared_navigation_motion(
         "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
     )
     page.wait_for_function("!document.activeViewTransition")
-    for navigate, heading in [(page.go_back, "Recommendations"), (page.go_forward, "Settings")]:
+    for navigate, heading in [(page.go_back, "Current"), (page.go_forward, "Discovery")]:
         navigate()
         expect(page.locator("#heading")).to_have_text(heading)
         if reduced:

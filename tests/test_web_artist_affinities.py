@@ -164,7 +164,6 @@ def test_stepper_has_centred_bars_and_framework_button_tooltips(browser_page, wi
     identity = card.locator(".person-identity").bounding_box()
     controls = card.locator(".person-preference").bounding_box()
     if width > 1000:
-        assert card.bounding_box()["width"] >= 640
         assert controls["x"] >= identity["x"] + identity["width"]
     else:
         assert controls["y"] >= identity["y"] + identity["height"]

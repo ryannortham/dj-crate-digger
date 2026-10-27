@@ -500,7 +500,12 @@ class Ranker:
         )
 
     def queue(
-        self, limit: int | None = None, intent: str | None = None, *, offset: int = 0
+        self,
+        limit: int | None = None,
+        intent: str | None = None,
+        *,
+        offset: int = 0,
+        search: str = "",
     ) -> dict:
         """One current ranking; limits only page it, never change its membership or order."""
         if (limit is not None and limit < 1) or offset < 0:
@@ -589,6 +594,8 @@ class Ranker:
                 for item in eligible
             )
         ranked = sorted(recommended, key=lambda s: (-s.score, s.track_id))
+        if query := search.strip().casefold():
+            ranked = [item for item in ranked if query in f"{item.artist} {item.title}".casefold()]
         items = []
         end = offset + limit if limit is not None else None
         for rank, item in enumerate(ranked[offset:end], start=offset + 1):
