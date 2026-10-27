@@ -29,6 +29,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Command,
@@ -334,50 +335,61 @@ function HistoryEntry({
                   ) : !person.recommendations.length ? (
                     <p>No recommendations from this search.</p>
                   ) : (
-                    person.recommendations.map((track) => {
-                      const Icon = track.verdict
-                        ? {
-                            up: ThumbsUp,
-                            down: ThumbsDown,
-                            dismiss: SkipForward,
-                          }[track.verdict]
-                        : null;
-                      return (
-                        <div
-                          key={track.track_id}
-                          className="dig-track flex items-center gap-2"
-                        >
-                          <Button
-                            variant="ghost"
-                            className="dig-track-play h-auto min-w-0 flex-1 justify-start px-0"
-                            aria-label={`Play ${track.title} by ${track.artist}`}
-                            onClick={() => play(track, person.recommendations!)}
+                    <div className="dig-recommendations">
+                      {person.recommendations.map((track) => {
+                        const Icon = track.verdict
+                          ? {
+                              up: ThumbsUp,
+                              down: ThumbsDown,
+                              dismiss: SkipForward,
+                            }[track.verdict]
+                          : null;
+                        return (
+                          <div
+                            key={track.track_id}
+                            className="dig-track relative overflow-hidden flex items-center gap-2"
                           >
-                            <Cover track={track} />
-                            <span className="min-w-0 text-left">
-                              <strong className="block whitespace-normal">
-                                {track.title}
-                              </strong>
-                              <small className="block text-muted-foreground">
-                                {track.artist}
-                              </small>
-                            </span>
-                          </Button>
-                          {Icon && (
-                            <Hint content={labels[track.verdict!]}>
-                              <span
-                                className="dig-review"
-                                tabIndex={0}
-                                role="img"
-                                aria-label={labels[track.verdict!]}
-                              >
-                                <Icon className="size-4" />
+                            <Button
+                              variant="ghost"
+                              className="dig-track-play h-auto min-w-0 flex-1 justify-start px-0"
+                              aria-label={`Play ${track.title} by ${track.artist}`}
+                              onClick={() =>
+                                play(track, person.recommendations!)
+                              }
+                            >
+                              <Cover track={track} />
+                              <span className="min-w-0 text-left">
+                                <strong className="block whitespace-normal">
+                                  {track.title}
+                                </strong>
+                                <small className="block text-muted-foreground">
+                                  {track.artist}
+                                </small>
                               </span>
-                            </Hint>
-                          )}
-                        </div>
-                      );
-                    })
+                            </Button>
+                            {track.model_fit != null && (
+                              <Progress
+                                className="dig-model-fit"
+                                value={track.model_fit * 100}
+                                aria-label={`Assessment for ${track.title}`}
+                              />
+                            )}
+                            {Icon && (
+                              <Hint content={labels[track.verdict!]}>
+                                <span
+                                  className="dig-review"
+                                  tabIndex={0}
+                                  role="img"
+                                  aria-label={labels[track.verdict!]}
+                                >
+                                  <Icon className="size-4" />
+                                </span>
+                              </Hint>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
                 </section>
               )}

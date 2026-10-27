@@ -867,9 +867,15 @@ def test_dig_explains_old_server_instead_of_showing_path_validation(app_page):
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_dig_history_one_disclosure_and_icon_feedback(app_page, width):
+@pytest.mark.parametrize("reduced", [False, True])
+def test_dig_history_one_disclosure_and_icon_feedback(app_page, width, reduced):
     app_page.set_viewport_size({"width": width, "height": 1000})
+    app_page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     data = mock_app(app_page)
+    app_page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-progress', '1000ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
     history = {
         "total": 1,
         "items": [
@@ -892,6 +898,7 @@ def test_dig_history_one_disclosure_and_icon_feedback(app_page, width):
                         "artist": "Producer",
                         "verdict": verdict,
                         "links": [],
+                        "model_fit": {1: 1.0, 2: 0.876, 3: 0.0}.get(i),
                     }
                     for i, title, verdict in [
                         (1, "Liked track", "up"),
@@ -912,6 +919,49 @@ def test_dig_history_one_disclosure_and_icon_feedback(app_page, width):
     expect(app_page.get_by_role("link", name="Harbour Sessions")).to_be_visible()
     expect(app_page.locator(".dig-track")).to_have_count(4)
     expect(app_page.locator(".dig-review")).to_have_count(3)
+    app_page.locator('[data-slot="accordion-content"]').evaluate_all(
+        "elements => Promise.all(elements.flatMap(e => e.getAnimations().map(a => a.finished)))"
+    )
+    bars = app_page.get_by_role("progressbar")
+    expect(bars).to_have_count(3)
+    for bar, value in zip(bars.all(), [100, 87.6, 0], strict=True):
+        expect(bar).to_have_attribute("aria-valuenow", str(value))
+        expect(bar).to_have_accessible_name(re.compile("Assessment for"))
+        indicator = bar.locator('[data-slot="progress-indicator"]')
+        timing = indicator.evaluate("""e => {
+            const animation = e.getAnimations().find(a => a.animationName === 'dig-fit-fill');
+            if (!animation) return null;
+            animation.pause();
+            animation.currentTime = 500;
+            return animation.effect.getTiming();
+        }""")
+        if reduced:
+            assert timing is None
+        else:
+            assert timing["duration"] == 1000
+            assert timing["easing"] == "linear"
+            offset = indicator.evaluate("e => new DOMMatrix(getComputedStyle(e).transform).m41")
+            assert offset == pytest.approx(-bar.bounding_box()["width"] * (1 - value / 200), abs=1)
+            indicator.evaluate("e => e.getAnimations().forEach(a => a.finish())")
+        offset = indicator.evaluate("e => new DOMMatrix(getComputedStyle(e).transform).m41")
+        assert offset == pytest.approx(-bar.bounding_box()["width"] * (1 - value / 100), abs=1)
+    expect(app_page.locator(".dig-recommendations")).not_to_contain_text("%")
+    expect(app_page.locator(".dig-track").last.locator(".dig-model-fit")).to_have_count(0)
+    for row in app_page.locator(".dig-track").all():
+        assert row.evaluate("e => e.scrollWidth <= e.clientWidth")
+        bar = row.locator(".dig-model-fit")
+        if bar.count():
+            assert bar.evaluate(
+                "e => getComputedStyle(e).backgroundColor === "
+                "getComputedStyle(e.parentElement).backgroundColor"
+            )
+            bounds, track_bounds = bar.bounding_box(), row.bounding_box()
+            assert bounds["height"] == 2
+            assert bounds["width"] == track_bounds["width"]
+            assert bounds["y"] + bounds["height"] == pytest.approx(
+                track_bounds["y"] + track_bounds["height"], abs=1
+            )
+    expect(app_page.locator(".dig-recommendations")).to_have_css("gap", "6px")
     expect(app_page.get_by_role("img", name="Liked", exact=True)).to_be_visible()
     expect(app_page.get_by_role("img", name="Disliked", exact=True)).to_be_visible()
     expect(app_page.get_by_role("img", name="Skipped", exact=True)).to_be_visible()
@@ -919,6 +969,7 @@ def test_dig_history_one_disclosure_and_icon_feedback(app_page, width):
     expect(app_page.locator(".dig-history")).not_to_contain_text("Added")
     expect(app_page.locator(".dig-history-person [data-slot=accordion-trigger] a")).to_have_count(0)
     app_page.get_by_role("tab", name="On deck", exact=True).click()
+    expect(app_page.get_by_role("progressbar")).to_have_count(0)
     app_page.get_by_role("button", name="Remove Both").click()
     app_page.get_by_role("tab", name="History", exact=True).click()
     app_page.locator(".dig-history-person [data-slot=accordion-trigger]").click()

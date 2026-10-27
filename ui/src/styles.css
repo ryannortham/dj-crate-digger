@@ -38,6 +38,7 @@
   --motion-fast: 120ms;
   --motion-content: 160ms;
   --motion-panel: 200ms;
+  --motion-progress: 600ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   view-transition-name: none;
   --workspace-gutter: --spacing(7);
@@ -1408,6 +1409,32 @@ main:has(#workspace[data-view="dig"]) {
   color: var(--muted-foreground);
   font-size: 0.75rem;
   font-weight: 500;
+}
+.dig-recommendations {
+  display: grid;
+  gap: --spacing(1.5);
+}
+.dig-model-fit {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  border-radius: 0;
+  background: inherit;
+  pointer-events: none;
+}
+.dig-model-fit [data-slot="progress-indicator"] {
+  background: color-mix(in srgb, var(--primary) 40%, transparent);
+  animation: dig-fit-fill var(--motion-progress) var(--ease-standard);
+}
+@keyframes dig-fit-fill {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dig-model-fit [data-slot="progress-indicator"] {
+    animation: none;
+  }
 }
 .player {
   overflow: hidden;

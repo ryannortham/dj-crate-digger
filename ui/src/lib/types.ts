@@ -87,6 +87,7 @@ export interface Facts {
   charts?: string[];
 }
 export interface Track {
+  model_fit?: number | null;
   date_added?: string | null;
   last_played?: string | null;
   bpm?: number | null;
