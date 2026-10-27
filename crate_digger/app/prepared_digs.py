@@ -13,7 +13,6 @@ from crate_digger.db import digs as storage
 from crate_digger.db import searches
 from crate_digger.discovery.search_plan import cooldown_hours, plan_searches
 from crate_digger.discovery.source import SourceBlocked
-from crate_digger.ranking.corpus import Corpus
 from crate_digger.text.timeutil import now, parse
 
 if TYPE_CHECKING:
@@ -79,8 +78,8 @@ def show(services: Services, source: str | None = None) -> dict:
                 (plugin.name,),
             )
         }
-        corpus = Corpus(conn, services.db.settings.taste(conn))
         providers = {p.name: p for p in services.providers()}
+        corpus = digs._corpus(services, conn, providers)
         items = []
         for row in storage.selectors(conn, plugin.name):
             cache = storage.search(conn, plugin.name, row["person_id"])

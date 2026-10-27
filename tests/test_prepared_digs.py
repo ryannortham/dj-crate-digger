@@ -81,6 +81,36 @@ def selector(state, name):
     return next(row for row in state["selectors"] if row["name"] == name)
 
 
+@pytest.mark.parametrize("manual", [False, True])
+def test_dig_shows_stored_profile_photo_without_catalogue_lookup(prepared, monkeypatch, manual):
+    from crate_digger.integrations.tidal.plugin import Tidal, TidalConfig
+
+    services, source = prepared
+    own(services.db, "Selector - Owned")
+    tidal = Tidal(TidalConfig())
+    monkeypatch.setattr(tidal, "session", lambda: pytest.fail("Stored photos need no lookup"))
+    monkeypatch.setattr(services, "providers", lambda *args: [tidal])
+    photo = "https://resources.tidal.com/images/selector/320x320.jpg"
+    with services.db.connect() as conn:
+        pid = services.db.people.find(conn, "Selector")["id"]
+        conn.execute(
+            "INSERT INTO person_artwork VALUES "
+            "(?, 'tidal', '7', 'Selector', ?, 'matched', NULL, '2026-10-18')",
+            (pid, photo),
+        )
+    if manual:
+        services.digs_add("Selector")
+    else:
+        services.digs_prepare(enqueue_only=True)
+    before = services.db.path.read_bytes()
+    person = selector(services.digs_show(), "Selector")
+    assert person["artwork"] == services.people_show(pid, "dj")["artwork"]
+    assert person["artwork"][0]["url"] == photo
+    assert person["artwork"][0]["profile_url"] == "https://tidal.com/browse/artist/7"
+    assert services.db.path.read_bytes() == before
+    assert source.calls == []
+
+
 def test_preparation_is_isolated_and_start_imports_exactly_once(prepared):
     services, source = prepared
     own(services.db, "Selector - Owned")
