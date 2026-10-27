@@ -237,8 +237,8 @@ function Connection({ integration }: { integration: Integration }) {
             >
               <p className="text-sm font-medium">
                 {integration.connection.connected
-                  ? "Application connected"
-                  : "Application not connected"}
+                  ? "Connected"
+                  : "Not connected"}
               </p>
               <dl className="grid gap-2 text-sm">
                 {integration.connection.features.map((feature) => (

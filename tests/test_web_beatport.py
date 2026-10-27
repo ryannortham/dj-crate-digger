@@ -64,7 +64,11 @@ def test_beatport_only_preview_artwork_profile_and_native_audio(browser_page, wi
     page.reload()
     expect(page.locator(".row-cover img")).to_be_visible()
     audio_calls = local_audio(page, "beatport")
-    expect(page.locator(".audio-player")).to_contain_text("Beatport preview")
+    expect(page.locator(".audio-player")).not_to_contain_text("Beatport preview")
+    expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_be_visible()
+    expect(
+        page.locator("#player-link").get_by_role("link", name="Open in Tidal", exact=True)
+    ).to_have_count(0)
     expect(page.get_by_role("link", name="Open in Beatport", exact=True)).to_be_visible()
     expect(
         page.locator("#playing").get_by_role("link", name="Producer", exact=True)
@@ -83,7 +87,7 @@ def test_beatport_only_preview_artwork_profile_and_native_audio(browser_page, wi
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_prepared_fallback_is_labelled_and_source_switch_stops_old_audio(browser_page, width):
+def test_prepared_fallback_updates_brand_and_source_switch_stops_old_audio(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     track = preview()
@@ -100,7 +104,11 @@ def test_prepared_fallback_is_labelled_and_source_switch_stops_old_audio(browser
     local_audio(page, "beatport")
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
-    expect(page.locator(".audio-player")).to_contain_text("Beatport preview")
+    expect(page.locator(".audio-player")).not_to_contain_text("Beatport preview")
+    expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_be_visible()
+    expect(
+        page.locator("#player-link").get_by_role("link", name="Open in Tidal", exact=True)
+    ).to_have_count(0)
     page.get_by_role("combobox", name="Playback source", exact=True).click()
     page.get_by_role("option", name="Tidal", exact=True).click()
     assert page.locator("audio").evaluate("node => node.paused && !node.getAttribute('src')")
@@ -108,6 +116,11 @@ def test_prepared_fallback_is_labelled_and_source_switch_stops_old_audio(browser
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
     expect(page.locator("audio")).to_have_attribute("src", "/api/tracks/1/playback?provider=tidal")
+    expect(
+        page.locator("#player-link").get_by_role("link", name="Open in Tidal", exact=True)
+    ).to_have_attribute("href", "https://tidal.com/track/10")
+    expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_have_count(0)
+    expect(page.locator("#playing > a")).to_have_attribute("href", "https://tidal.com/track/10")
     expect(page.locator(".audio-player").get_by_text("Beatport preview", exact=True)).to_have_count(
         0
     )
@@ -185,7 +198,11 @@ def test_track_end_advances_from_full_source_to_a_preview_source(browser_page):
     page.wait_for_function("!document.querySelector('audio').paused")
     page.locator("audio").evaluate("node => node.currentTime = node.duration - 0.1")
     expect(page.locator("#playing strong")).to_have_text("Preview 2")
-    expect(page.locator(".audio-player")).to_contain_text("Beatport preview")
+    expect(page.locator(".audio-player")).not_to_contain_text("Beatport preview")
+    expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_be_visible()
+    expect(
+        page.locator("#player-link").get_by_role("link", name="Open in Tidal", exact=True)
+    ).to_have_count(0)
     page.wait_for_function("!document.querySelector('audio').paused")
 
 
@@ -219,7 +236,7 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
     card = page.locator(".connection-editor").filter(
         has=page.get_by_label("Configure Beatport", exact=True)
     )
-    expect(card.get_by_text("Application not connected", exact=True)).to_be_visible()
+    expect(card.get_by_text("Not connected", exact=True)).to_be_visible()
     expect(card.get_by_text("Access unverified", exact=True)).to_have_count(3)
     expect(card.get_by_text("Not supported", exact=False)).to_have_count(2)
     expect(card.get_by_label("Use as a fallback", exact=True)).to_be_checked()

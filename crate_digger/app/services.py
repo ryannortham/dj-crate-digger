@@ -994,7 +994,10 @@ class Services:
         providers = {p.name: p for p in self.providers()}
         return {
             "items": items,
-            "people": [digs.person(corpus, providers, pid) for pid in sorted(people)],
+            "people": [
+                biographies.decorate(self.db, digs.person(corpus, providers, pid))
+                for pid in sorted(people)
+            ],
             "pending": artwork.pending_images(self, corpus, track_ids, people),
         }
 

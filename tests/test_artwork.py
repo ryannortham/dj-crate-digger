@@ -786,6 +786,9 @@ def test_biographies_budget_cache_failure_and_identity(svc, monkeypatch):
         raise RuntimeError("Catalogue unavailable")
 
     monkeypatch.setattr(provider, "person_biography", fail)
+    # Refresh snapshots replace the profile's artwork, so they must carry saved text too.
+    snapshot = svc.artwork_show(person_ids=[pid])
+    assert snapshot["people"][0]["artwork"] == person["artwork"]
     assert biographies.enrich(svc.db, provider, [pid], LookupBudget(1))["failed"] == 0
     assert biographies.enrich(svc.db, provider, [pid], LookupBudget(1), force=True)["failed"] == 1
     assert svc.people_show(pid, "dj")["artwork"][0]["biography"] == "A saved biography."
@@ -795,6 +798,7 @@ def test_biographies_budget_cache_failure_and_identity(svc, monkeypatch):
             "UPDATE person_artwork SET external_id='replacement' WHERE person_id=?", (pid,)
         )
     assert "biography" not in svc.people_show(pid, "dj")["artwork"][0]
+    assert "biography" not in svc.artwork_show(person_ids=[pid])["people"][0]["artwork"][0]
     assert svc.people_show(pid, "dj")["biography_pending"]
     monkeypatch.setattr(provider, "person_biography", lambda *_: None)
     assert biographies.enrich(svc.db, provider, [pid], LookupBudget(1))["missed"] == 1

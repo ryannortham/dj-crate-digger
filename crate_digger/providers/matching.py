@@ -66,6 +66,14 @@ def best_match(
     credits agree."""
     target = _matching_title(title)
     artist_key = normalise_artist(artist, duos=duos)
+    primary_credit = re.split(
+        r"\s+(?:feat\.?|ft\.?|featuring|aka|a\.k\.a\.)\s+", artist, maxsplit=1, flags=re.I
+    )[0]
+    primary_names = [
+        normalise_artist(name, duos=duos)
+        for name in safe_split_artists(primary_credit, duos=duos)
+        if name.strip()
+    ]
     best: tuple[Candidate, int] | None = None
     for candidate in candidates:
         full_title = f"{candidate.title} - {candidate.version}".strip(" -")
@@ -94,6 +102,19 @@ def best_match(
                     artist_key, normalise_artist(", ".join(original_artists), duos=duos)
                 ),
             )
+        # Token sets can turn a shared first name or a featured singer into an artist
+        # match. Require comparable complete primary names as well as aggregate credits.
+        name_score = max(
+            (
+                fuzz.ratio(target_name, normalise_artist(name, duos=duos))
+                for target_name in primary_names
+                for credit in original_artists or candidate.artists
+                for name in safe_split_artists(credit, duos=duos)
+                if name.strip()
+            ),
+            default=0,
+        )
+        artist_score = min(artist_score, name_score)
         title_score = fuzz.ratio(target, key)
         score = int(min(artist_score, title_score))
         if best is None or score > best[1]:

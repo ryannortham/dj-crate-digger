@@ -163,15 +163,18 @@ stops the current attempt on a source challenge, and updates references without 
 or importing the rest of a fetched page. `--force` bypasses reference retry cooldowns.
 Then run `links match --provider soundcloud` to resolve the references.
 
-Beatport is optional and disabled by default. It requires an application client ID and secret
-issued by Beatport; a website or partner-documentation login is insufficient. In **Settings →
-Connections → Beatport**, save those credentials, enable the connection and choose **Connect
-Beatport previews**, then **Test connection**. The card shows catalogue, preview and artist
-access separately from capabilities this integration does not support. Credentials are write-only.
-CLI users can supply the `CRATE_DIGGER_BEATPORT_CLIENT_ID` and
-`CRATE_DIGGER_BEATPORT_CLIENT_SECRET` environment variables or the protected files described
-in [Beatport setup and capability checks](docs/beatport.md), then run
+Beatport is optional and disabled by default. In **Settings →
+Connections → Beatport**, choose a login mode, save its credentials, enable the connection
+and choose **Connect Beatport previews**, then **Test connection**. Account mode uses your
+existing Beatport username and password through the public developer-portal OAuth flow,
+as used by beets-beatport4. This unofficial flow may change upstream. Application mode
+uses a client ID and secret issued by Beatport. Credentials are write-only.
+
+For account mode, CLI users supply `CRATE_DIGGER_BEATPORT_USERNAME` and
+`CRATE_DIGGER_BEATPORT_PASSWORD`, or private secret files, and set
+`providers.beatport.auth_mode: account`. Then run
 `crate-digger integrations login beatport`.
+See [Beatport setup and capability checks](docs/beatport.md) for both modes.
 
 Beatport defaults to matching primary-provider misses. **Fill missing artwork** independently
 looks up release covers for primary matches without artwork, without creating listening links.

@@ -262,6 +262,42 @@ def test_budget_zero_makes_no_catalogue_requests(config):
     assert all(request.url.host != "api.beatport.com" for request in api.requests)
 
 
+def test_dj_edit_metadata_uses_explicit_original_credit_and_bsrc_remixer(config):
+    item, api = provider(config)
+    api.track = song(
+        name="Tyla - Water",
+        artists=[],
+        remixers=None,
+        is_ugc_remix=True,
+        bsrc_remixer=[artist(43, "James Hype")],
+        mix_name="James Hype Edit",
+    )
+    [found] = item.search(TrackRef("Tyla", "Water (James Hype Edit)"))
+    assert found.title == "Water"
+    assert found.artists == ["Tyla", "James Hype"]
+    assert best_match([found], "Tyla", "Water (James Hype Edit)")[1] == 100
+    assert best_match([found], "Tyla", "Water (James Hype Remix)") is None
+
+
+def test_incomplete_unrelated_row_does_not_discard_valid_search_results(config):
+    api = Catalogue()
+
+    def transport(request):
+        if request.url.path.endswith("/search/"):
+            return httpx.Response(200, json={"tracks": [song(artists=None), song(id=8)]})
+        return api(request)
+
+    item = Beatport(config, transport=httpx.MockTransport(transport))
+    assert [c.external_id for c in item.search(TrackRef("Producer", "Track"))] == ["8"]
+
+
+def test_only_incomplete_results_remain_an_error_not_a_confirmed_miss(config):
+    item, api = provider(config)
+    api.track = song(name="Producer - Track", artists=[None, {}])
+    with pytest.raises(BeatportError, match="no usable track metadata"):
+        item.search(TrackRef("Producer", "Track"))
+
+
 def test_namesakes_and_duos_are_not_collapsed_but_identity_survives_missing_photo(config):
     item, api = provider(config)
     api.people = [artist(), artist(43, photo=False)]
@@ -461,3 +497,141 @@ def test_primary_cover_prevents_supplementary_catalogue_lookup(config, db, monke
     )
     assert not report["providers"]["beatport"]["covers"]
     assert not api.requests
+
+
+@pytest.fixture
+def account_config(config, monkeypatch):
+    monkeypatch.setenv("FIXTURE_BP_USER", "fixture-user")
+    monkeypatch.setenv("FIXTURE_BP_PASSWORD", "fixture-password")
+    return config.model_copy(
+        update={
+            "auth_mode": "account",
+            "username": BeatportConfig.model_fields["username"].annotation(env="FIXTURE_BP_USER"),
+            "password": BeatportConfig.model_fields["password"].annotation(
+                env="FIXTURE_BP_PASSWORD"
+            ),
+            "client_id": BeatportConfig.model_fields["client_id"].annotation(env="UNSET_BP_CLIENT"),
+        }
+    )
+
+
+def account_api(catalogue, *, redirect=None, login_status=200):
+    def respond(request):
+        path = request.url.path
+        if path == "/v4/docs/":
+            return httpx.Response(
+                200,
+                text='<script src="https://evil.test/x.js"></script>'
+                '<script src="/static/docs.js"></script>',
+            )
+        if path == "/static/docs.js":
+            return httpx.Response(200, text="API_CLIENT_ID: 'public-docs-id'")
+        if path == "/v4/auth/login/":
+            assert json.loads(request.content) == {
+                "username": "fixture-user",
+                "password": "fixture-password",
+            }
+            return httpx.Response(
+                login_status,
+                json={"username": "fixture-user"},
+                headers={"set-cookie": "sessionid=private-cookie; Path=/"},
+            )
+        if path == "/v4/auth/o/authorize/":
+            assert "sessionid=private-cookie" in request.headers.get("cookie", "")
+            assert request.url.params["client_id"] == "public-docs-id"
+            return httpx.Response(
+                302,
+                headers={
+                    "location": redirect
+                    or "https://api.beatport.com/v4/auth/o/post-message/?code=private-code"
+                },
+            )
+        if path == "/v4/auth/o/token/":
+            assert "client_secret" not in parse_qs(request.content.decode())
+            catalogue.grants.append(parse_qs(request.content.decode()))
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": "account-token",
+                    "refresh_token": "account-refresh",
+                    "expires_in": 36000,
+                    "scope": "app:docs user:dj",
+                },
+            )
+        assert request.url.host != "evil.test"
+        return catalogue(request)
+
+    return respond
+
+
+def test_account_login_discovery_refresh_and_no_secret_disclosure(account_config):
+    api = Catalogue()
+    requests = []
+    handler = account_api(api)
+
+    def respond(request):
+        requests.append(request)
+        return handler(request)
+
+    item = Beatport(account_config, transport=httpx.MockTransport(respond))
+    result = item.login(lambda _: None)
+    assert result["logged_in"]
+    assert api.grants[0]["grant_type"] == ["authorization_code"]
+    saved = read_session(account_config.session_path)
+    assert saved["oauth_client_id"] == "public-docs-id"
+    assert "fixture-password" not in account_config.session_path.read_text()
+    assert "private-cookie" not in account_config.session_path.read_text()
+    before = len(requests)
+    item.health()
+    item.connection_status()
+    assert len(requests) == before
+    expire(account_config)
+    item.auth.token()
+    assert len(requests) == before + 1
+    assert api.grants[-1]["grant_type"] == ["refresh_token"]
+    assert api.grants[-1]["client_id"] == ["public-docs-id"]
+    assert account_config.session_path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(
+    "redirect",
+    [
+        "https://evil.test/?code=secret",
+        "http://api.beatport.com/v4/auth/o/post-message/?code=secret",
+        "https://api.beatport.com/other/?code=secret",
+        "https://api.beatport.com/v4/auth/o/post-message/?error=access_denied",
+    ],
+)
+def test_account_login_rejects_bad_redirects(account_config, redirect):
+    api = Catalogue()
+    item = Beatport(
+        account_config, transport=httpx.MockTransport(account_api(api, redirect=redirect))
+    )
+    with pytest.raises(BeatportError):
+        item.auth.token()
+    assert not api.grants
+
+
+def test_account_invalid_login_does_not_exchange_tokens(account_config):
+    api = Catalogue()
+    item = Beatport(
+        account_config, transport=httpx.MockTransport(account_api(api, login_status=401))
+    )
+    with pytest.raises(BeatportError, match="account login failed"):
+        item.auth.token()
+    assert not api.grants
+
+
+def test_account_credentials_invalidate_session(account_config, monkeypatch):
+    item = Beatport(account_config, transport=httpx.MockTransport(account_api(Catalogue())))
+    item.login(lambda _: None)
+    monkeypatch.setenv("FIXTURE_BP_PASSWORD", "changed-password")
+    assert not item.connection_status()["connected"]
+
+
+def test_account_settings_are_write_only(tmp_path):
+    services = Services(AppConfig(database={"path": tmp_path / "db"}))
+    for key in ("username", "password"):
+        result = services.integrations_configure("provider", "beatport", key, "private-value")
+        assert "private-value" not in json.dumps(result)
+        assert next(f for f in result["fields"] if f["key"] == key)["configured"]

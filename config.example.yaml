@@ -53,11 +53,18 @@ providers:
     match_threshold: 85
     session_path: /config/tidal-session.json
   beatport:
-    enabled: false           # Requires credentials issued to your application by Beatport
+    enabled: false           # Choose account login or issued application credentials
     fallback_only: true      # Listening matches only for primary-provider misses
     artwork_fallback: true   # Separate cover lookups do not create listening matches
     queue_tracks: 50
     session_path: /config/beatport-session.json
+    auth_mode: application   # account uses your existing Beatport login (public docs OAuth flow)
+    username:
+      env: CRATE_DIGGER_BEATPORT_USERNAME
+      files: [/run/secrets/beatport_username]
+    password:
+      env: CRATE_DIGGER_BEATPORT_PASSWORD
+      files: [/run/secrets/beatport_password]
     client_id:
       env: CRATE_DIGGER_BEATPORT_CLIENT_ID
       files: [/run/secrets/beatport_client_id]

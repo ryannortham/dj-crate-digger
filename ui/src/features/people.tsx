@@ -626,7 +626,7 @@ function Profile({
                 <div className="profile-details">
                   <div className="profile-biography space-y-2 max-w-prose">
                     <h2 className="text-sm font-semibold">Bio</h2>
-                    <p className="line-clamp-3 text-sm text-muted-foreground leading-relaxed">
+                    <p className="line-clamp-3 min-[851px]:line-clamp-4 text-sm text-muted-foreground leading-relaxed">
                       {biography.biography}
                     </p>
                     <div className="flex flex-wrap items-center gap-3">

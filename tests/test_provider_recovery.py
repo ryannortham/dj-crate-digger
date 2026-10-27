@@ -436,6 +436,29 @@ def test_non_credit_title_labels_and_wrong_artists_still_reduce_match():
 
 
 @pytest.mark.parametrize(
+    "artists", [["Nathan G"], ["Nathan Nicholson"], ["Unrelated", "Nathan Nicholson"]]
+)
+def test_shared_first_name_or_featured_singer_cannot_supply_primary_credit(artists):
+    candidate = Candidate("1", "https://store.test/1", "Multiply", artists)
+    assert (
+        best_match(
+            [candidate], "Walker & Royce ft. Nathan Nicholson", "Multiply", ["Walker & Royce"]
+        )[1]
+        < 85
+    )
+
+
+def test_complete_primary_credit_preserves_featured_artist_match():
+    candidate = Candidate("1", "https://store.test/1", "Multiply", ["Walker & Royce"])
+    assert (
+        best_match(
+            [candidate], "Walker & Royce ft. Nathan Nicholson", "Multiply", ["Walker & Royce"]
+        )[1]
+        == 100
+    )
+
+
+@pytest.mark.parametrize(
     "artist,title,artists",
     [
         ("Chris Lake & Abel Balder", "Ease My Mind (Odd Mob Remix)", ["Chris Lake", "Odd Mob"]),

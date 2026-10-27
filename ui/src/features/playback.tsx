@@ -448,7 +448,6 @@ export function PlaybackControls({
     selectedSource?.label ||
     selectedSource?.provider ||
     "";
-  const sourceMode = playback.source?.mode || selectedSource?.playback_mode;
   return (
     <section
       className="audio-player"
@@ -513,24 +512,16 @@ export function PlaybackControls({
         >
           <SkipForward />
         </Button>
-        {playback.sources.length === 1 && sourceMode === "preview" && (
-          <span className="text-xs text-muted-foreground">
-            {sourceLabel} preview
-          </span>
-        )}
         {playback.sources.length > 1 && (
           <span className="w-28 shrink-0">
             <Choice
               label="Playback source"
               value={playback.choice}
               options={[
-                [
-                  "",
-                  `Auto · ${sourceLabel}${sourceMode === "preview" ? " preview" : ""}`,
-                ],
+                ["", `Auto · ${sourceLabel}`],
                 ...playback.sources.map((link): [string, string] => [
                   link.provider,
-                  `${link.label || link.provider}${link.playback_mode === "preview" ? " preview" : ""}`,
+                  link.label || link.provider,
                 ]),
               ]}
               onChange={playback.selectSource}
@@ -621,16 +612,21 @@ export function Player({
   navigate: (direction: -1 | 1) => void;
   compact?: boolean;
 }) {
+  const playback = useContext(PlaybackContext);
   const track = library.selected;
   if (!track) return null;
-  const preferred = track.links?.find(canPlay) || track.links?.[0];
+  const activeProvider = playback?.source?.provider || playback?.choice;
+  const preferred =
+    track.links?.find((link) => link.provider === activeProvider) ||
+    track.links?.find(canPlay) ||
+    track.links?.[0];
   return (
     <div className={`player-content ${compact ? "player-sheet" : ""}`}>
       <TrackTransition trackId={track.track_id}>
         <div className="player-identity">
-          {!!track.links?.length && (
+          {preferred && (
             <div id="player-link" className="flex shrink-0 items-center gap-2">
-              {track.links?.map((link) => (
+              {[preferred].map((link) => (
                 <Button
                   key={link.provider}
                   variant="ghost"
@@ -650,6 +646,16 @@ export function Player({
                         aria-hidden="true"
                       >
                         <path d="M2.6667 2.40002L0 5.06646L2.6667 7.7329L5.33341 5.06646L2.6667 2.40002Z M5.33354 5.06849L8.00024 2.40206L10.6668 5.06832L13.3333 2.40206L16 5.06849L13.3333 7.73493L10.6668 5.06832L8.00036 7.73482L10.6661 10.4003L7.99939 13.0667L5.33268 10.4003L7.99928 7.73396L5.33354 5.06849Z" />
+                      </svg>
+                    ) : link.provider === "beatport" ? (
+                      <svg
+                        className="size-6"
+                        viewBox="0 0 1036 1200"
+                        fill="currentColor"
+                        aria-hidden="true"
+                        data-provider-logo="beatport"
+                      >
+                        <path d="M817.7,763.3c0,120-95.8,217-217,217c-120,0-215.8-94.6-215.8-217c0-57.6,21.8-108.5,56.4-146.7L294.6,763.3l-77-77 l165.5-163.7c22.4-22.4,33.9-51.5,33.9-83.6V233.6h108.5V439c0,63-22.4,116.4-66.1,160l-4.9,4.8c38.2-35.2,90.3-56.4,146.1-56.4 C723.8,547.5,817.7,645.1,817.7,763.3z M719.5,763.3c0-64.3-53.3-116.4-118.8-116.4c-66.1,0-117.6,54.6-117.6,116.4 c0,63.6,52.1,117.6,117.6,117.6C668.6,880.9,719.5,825.8,719.5,763.3z" />
                       </svg>
                     ) : (
                       <ExternalIcon className="size-4" />

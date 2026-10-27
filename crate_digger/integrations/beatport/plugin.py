@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -38,6 +39,13 @@ class BeatportConfig(ProviderConfig):
     enabled: bool = False
     fallback_only: bool = True
     artwork_fallback: bool = True
+    auth_mode: Literal["application", "account"] = "application"
+    username: SecretRef = Field(
+        default_factory=lambda: secret("CRATE_DIGGER_BEATPORT_USERNAME", "beatport_username")
+    )
+    password: SecretRef = Field(
+        default_factory=lambda: secret("CRATE_DIGGER_BEATPORT_PASSWORD", "beatport_password")
+    )
     client_id: SecretRef = Field(
         default_factory=lambda: secret("CRATE_DIGGER_BEATPORT_CLIENT_ID", "beatport_client_id")
     )
@@ -88,12 +96,34 @@ def item_url(kind: str, item: dict) -> str:
     return f"https://www.beatport.com/{kind}/{slug}/{identity}"
 
 
+class IncompleteTrack(BeatportError):
+    """A catalogue row has no usable recording identity."""
+
+
+def artist_names(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [
+        a["name"].strip()
+        for a in value
+        if isinstance(a, dict) and isinstance(a.get("name"), str) and a["name"].strip()
+    ]
+
+
 def candidate(item: dict) -> Candidate:
-    artists = [a["name"] for a in item.get("artists", []) if isinstance(a.get("name"), str)]
-    remixers = [a["name"] for a in item.get("remixers", []) if isinstance(a.get("name"), str)]
+    artists = artist_names(item.get("artists"))
+    remixers = artist_names(item.get("remixers"))
     title = item.get("name")
+    # DJ Edits encode the original artist in the name and use a separate remixer field.
+    # Only interpret that format when Beatport explicitly identifies the row as UGC.
+    if item.get("is_ugc_remix") is True:
+        remixers.extend(artist_names(item.get("bsrc_remixer")))
+        if not artists and isinstance(title, str):
+            credit, separator, name = title.partition(" - ")
+            if separator and credit.strip() and name.strip():
+                artists, title = [credit.strip()], name.strip()
     if not isinstance(title, str) or not title.strip() or not artists:
-        raise BeatportError("Beatport returned an incomplete track. Retry its lookup later.")
+        raise IncompleteTrack("Beatport returned an incomplete track. Retry its lookup later.")
     return Candidate(
         valid_id(item.get("id")),
         item_url("track", item),
@@ -124,14 +154,20 @@ class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource):
     playback_mode = "preview"
     setup_description = "Tidal-first matching, purchase links, artist photos and labelled previews."
     check_description = (
-        "Tests issued application access with a bounded catalogue lookup and preview request. "
-        "A website login does not grant application access or full playback."
+        "Tests catalogue, artist search and preview delivery with the selected login mode. "
+        "Full playback is not implemented."
     )
     login_label = "Connect Beatport previews"
     setup_fields = {
+        "auth_mode": (
+            "Login mode",
+            "Account uses the developer portal login flow; application uses issued credentials.",
+        ),
+        "username": ("Beatport username", "Account mode only; stored privately."),
+        "password": ("Beatport password", "Account mode only; never returned to the browser."),
         "client_id": (
             "Application client ID",
-            "Issued by Beatport for this application; stored privately.",
+            "Application mode: issued ID. Account mode: optional override of the public docs client.",
         ),
         "client_secret": (
             "Application client secret",
@@ -252,13 +288,20 @@ class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource):
 
     def _search(self, track: TrackRef, budget: LookupBudget | None = None) -> list[Candidate]:
         found = {}
+        incomplete = False
         for query in search_queries(track.artist, track.title):
             payload = self._get(
                 "/catalog/search/", {"q": query, "type": "tracks", "per_page": 10}, budget
             )
             for row in results(payload, "tracks"):
-                value = candidate(row)
+                try:
+                    value = candidate(row)
+                except IncompleteTrack:
+                    incomplete = True
+                    continue
                 found.setdefault(value.external_id, value)
+        if incomplete and not found:
+            raise IncompleteTrack("Beatport returned no usable track metadata. Retry later.")
         return list(found.values())
 
     def track(self, external_id: str, budget: LookupBudget | None = None) -> dict:
