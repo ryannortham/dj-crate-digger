@@ -229,16 +229,12 @@ def enqueue(services: Services, source: str | None = None, refresh: bool = False
             for row in rows:
                 if not row["included"] or row["removed"]:
                     continue
-                if (
-                    refresh
-                    or row["status"] == "blocked"
-                    or (
-                        row["status"] in {"ready", "empty"}
-                        and not fresh(
-                            services, plugin, storage.search(conn, plugin.name, row["person_id"])
-                        )
-                        and (row["manual"] or _due(services, conn, plugin.name, row["person_id"]))
+                if refresh or (
+                    row["status"] in {"ready", "empty"}
+                    and not fresh(
+                        services, plugin, storage.search(conn, plugin.name, row["person_id"])
                     )
+                    and (row["manual"] or _due(services, conn, plugin.name, row["person_id"]))
                 ):
                     conn.execute(
                         "UPDATE dig_selectors SET status='queued', error=NULL, refresh=? "

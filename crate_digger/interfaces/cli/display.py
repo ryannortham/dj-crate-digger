@@ -654,11 +654,11 @@ def people_search(result: dict) -> str:
 
 def people_history(result: dict) -> str:
     return table(
-        ["Person", "Last searched", "Sets", "Recommendations", "Next search"],
+        ["Person", "Last dig", "Sets", "Recommendations", "Next search"],
         [
             [
                 p["name"],
-                p["checked_at"],
+                p["completed_at"],
                 len(p["sets"]) if p["sets"] is not None else None,
                 len(p["recommendations"]) if p["recommendations"] is not None else None,
                 p["waiting_until"],

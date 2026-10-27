@@ -5,17 +5,34 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Track } from "@/lib/types";
 import { Inspector, type LibraryState } from "./library";
+import { PlaybackProvider } from "./playback";
 
-afterEach(cleanup);
+beforeEach(() => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const track: Track = {
   track_id: 1,
   title: "Tune (Maker Remix)",
   artist: "Artist ft. Guest",
+  related_tracks: [
+    {
+      track_id: 2,
+      artist: "AC - DC, Friend",
+      title: "Record - Extended Mix",
+      owned: true,
+      links: [{ provider: "tidal", url: "https://tidal.com/track/2" }],
+    },
+  ],
   facts: {
     credits: [
       { person_id: 7, name: "Artist", role: "artist" },
@@ -54,16 +71,19 @@ const track: Track = {
 
 function showInspector() {
   const onPerson = vi.fn();
+  const play = vi.fn();
   const library = {
     selected: track,
     detail: { data: track, isPending: false },
   } as LibraryState;
   const result = render(
     <TooltipProvider>
-      <Inspector library={library} onPerson={onPerson} />
+      <PlaybackProvider track={null} autoplay={0}>
+        <Inspector library={library} onPerson={onPerson} play={play} />
+      </PlaybackProvider>
     </TooltipProvider>,
   );
-  return { ...result, onPerson };
+  return { ...result, onPerson, play };
 }
 
 it("keeps source titles and related tracks intact and groups people by ID", () => {
@@ -78,10 +98,15 @@ it("keeps source titles and related tracks intact and groups people by ID", () =
   expect(
     screen.queryByText(track.appearances![0].event!),
   ).not.toBeInTheDocument();
-  expect(screen.getByText("1001tracklists plays: 49")).toBeVisible();
+  expect(container.querySelector(".profile-metadata")).toHaveTextContent(
+    "1001tracklists plays:49",
+  );
   expect(
-    screen.getByText(track.facts!.co_played_owned![0]).closest("a"),
+    screen.getByText(track.related_tracks![0].title).closest("a"),
   ).toBeNull();
+  const card = container.querySelector(".related-track")! as HTMLElement;
+  expect(within(card).getByText("AC - DC, Friend")).toBeVisible();
+  expect(within(card).getByText("Record - Extended Mix")).toBeVisible();
   expect(screen.queryByText("Chart curator")).not.toBeInTheDocument();
   const credits = container.querySelector(".track-credits")! as HTMLElement;
   expect(within(credits).getAllByRole("link")).toHaveLength(3);
@@ -92,6 +117,17 @@ it("keeps source titles and related tracks intact and groups people by ID", () =
   expect(within(artist).getByText("artist")).toBeVisible();
   expect(within(artist).getByText("selector")).toBeVisible();
   expect(within(credits).getByText("remix")).toBeVisible();
+});
+
+it("plays related recordings through the shared player", () => {
+  const { play } = showInspector();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Play Record - Extended Mix" }),
+  );
+  expect(play).toHaveBeenCalledWith(
+    track.related_tracks![0],
+    track.related_tracks,
+  );
 });
 
 it("opens each person record without a preference dialog", () => {
@@ -117,7 +153,7 @@ it("collapses sections independently while keeping track identity and the relate
   expect(
     screen.queryByRole("link", { name: track.appearances![0].title }),
   ).toBeNull();
-  expect(screen.queryByText("1001tracklists plays: 49")).toBeNull();
+  expect(screen.queryByText("1001tracklists plays:")).toBeNull();
   expect(screen.getByRole("link", { name: "Artist" })).toBeVisible();
 
   for (const title of [
@@ -142,5 +178,5 @@ it("collapses sections independently while keeping track identity and the relate
   expect(screen.getByRole("heading", { name: track.title })).toBeVisible();
   expect(screen.getByText(track.artist)).toBeVisible();
   fireEvent.click(sets);
-  expect(screen.getByText("1001tracklists plays: 49")).toBeVisible();
+  expect(screen.getByText("1001tracklists plays:")).toBeVisible();
 });

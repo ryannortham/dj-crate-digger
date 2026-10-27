@@ -118,6 +118,111 @@ def open_app(
     return calls
 
 
+@pytest.mark.parametrize("width", [1440, 390])
+def test_related_tracks_use_song_cards_and_the_shared_player(browser_page, width):
+    from test_web_playback import local_audio
+
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    open_app(page)
+    related = {
+        "track_id": 2,
+        "artist": "AC - DC, Friend",
+        "title": "Record - Extended Mix",
+        "owned": True,
+        "links": [
+            {
+                "provider": "tidal",
+                "url": "https://tidal.com/track/2",
+                "artwork_url": "https://resources.tidal.com/images/related/320x320.jpg",
+            }
+        ],
+    }
+    following = {**related, "track_id": 3, "title": "Another comparison"}
+    page.route(
+        "**/api/tracks/1",
+        lambda route: route.fulfill(
+            json={
+                "track_id": 1,
+                "artist": "Producer",
+                "title": "Discovery",
+                "related_tracks": [related, following],
+                "facts": {},
+                "appearances": [],
+            }
+        ),
+    )
+    page.route(
+        "**/api/tracks/2",
+        lambda route: route.fulfill(
+            json={
+                **{key: value for key, value in related.items() if key != "links"},
+                "facts": {"links": related["links"]},
+            }
+        ),
+    )
+    page.route(
+        "**/api/tracks/3",
+        lambda route: route.fulfill(
+            json={
+                **{key: value for key, value in following.items() if key != "links"},
+                "facts": {"links": following["links"]},
+            }
+        ),
+    )
+    audio_calls = local_audio(page)
+    page.route(
+        "https://resources.tidal.com/**",
+        lambda route: route.fulfill(
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="purple"/></svg>',
+            content_type="image/svg+xml",
+        ),
+    )
+    page.reload()
+    if width <= 850:
+        page.locator(".track-select").click()
+    card = page.locator(".related-track").first
+    expect(card.locator(".track-title strong")).to_have_text(related["title"])
+    expect(card.locator(".track-title > span")).to_have_text(related["artist"])
+    expect(card.locator("img")).to_have_attribute("src", related["links"][0]["artwork_url"])
+    expect(card.locator(".review-actions")).to_have_count(0)
+    assert card.evaluate("node => node.scrollWidth <= node.clientWidth")
+    assert card.bounding_box()["height"] <= 60
+    card.evaluate("node => window.relatedCard = node")
+    page.screenshot(path=f"/tmp/crate-related-song-cards-{width}.png", full_page=True)
+    card.get_by_role("button", name=f"Play {related['title']}", exact=True).click()
+    expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
+    expect(page.locator("#playing strong")).to_have_text(related["title"])
+    page.wait_for_function("""() => {
+        const audio = document.querySelector('audio');
+        return audio.getAttribute('src') === '/api/tracks/2/playback'
+            && !audio.paused && audio.currentTime > 0.2;
+    }""")
+    expect(page.locator(".player-centre")).not_to_contain_text("No listening link yet")
+    card.get_by_role("button", name=f"Pause {related['title']}", exact=True).click()
+    page.wait_for_function("document.querySelector('audio').paused")
+    card.get_by_role("button", name=f"Play {related['title']}", exact=True).click()
+    page.wait_for_function("!document.querySelector('audio').paused")
+    expect(page.locator('.track-row.selected [data-track-id="1"]')).to_have_count(1)
+    assert page.evaluate("window.relatedCard === document.querySelector('.related-track')")
+    page.locator("#compact-playback").get_by_role("button", name="Next track", exact=True).click()
+    expect(page.locator("#playing strong")).to_have_text(following["title"])
+    page.wait_for_function("""() => {
+        const audio = document.querySelector('audio');
+        return audio.getAttribute('src') === '/api/tracks/3/playback'
+            && !audio.paused && audio.currentTime > 0.2;
+    }""")
+    expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
+    expect(page.locator('.track-row.selected [data-track-id="1"]')).to_have_count(1)
+    expect(page.locator("audio")).to_have_count(1)
+    assert audio_calls.count("POST") == 2
+    if width <= 850:
+        page.locator("#close-detail").click()
+    page.locator('[data-track-id="1"]').click()
+    expect(page.locator("#playing strong")).to_have_text(following["title"])
+    expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
+
+
 @pytest.mark.parametrize(
     "status,message",
     [
@@ -143,10 +248,7 @@ def test_sync_terminal_states(browser_page, status, message):
     expect(browser_page.locator("#sync")).to_be_enabled()
     assert ("POST", "/api/runs") in calls
     browser_page.get_by_role("button", name="Recommendations", exact=True).click()
-    if status == "done":
-        expect(browser_page.locator("main #run")).to_have_count(0)
-    else:
-        expect(browser_page.locator("main #run")).to_contain_text(message)
+    expect(browser_page.locator("main #run")).to_have_count(0)
     expect(browser_page.locator("#inspector #detail-heading")).to_be_visible()
     expect(browser_page.locator("#inspector #run")).to_have_count(0)
 
@@ -212,7 +314,7 @@ def test_success_stays_in_activity_without_recommendation_feedback(browser_page)
     )
 
 
-def test_failed_sync_can_be_dismissed_without_hiding_the_error_early(browser_page):
+def test_failed_sync_stays_in_dig_panel_without_dismissible_notification(browser_page):
     page = browser_page
     page.clock.install()
     open_app(page, run_status="failed", run_error="RuntimeError: Library folder missing")
@@ -223,8 +325,11 @@ def test_failed_sync_can_be_dismissed_without_hiding_the_error_early(browser_pag
     expect(page.locator("#run")).to_contain_text("Library folder missing")
     page.clock.fast_forward(15000)
     expect(page.locator("#run")).to_be_visible()
-    page.locator("#run").get_by_role("button", name="Dismiss", exact=True).click()
-    expect(page.locator("#run")).to_be_hidden()
+    expect(page.get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    expect(page.locator("#run")).to_have_count(0)
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    expect(page.locator("#run")).to_contain_text("Library folder missing")
 
 
 def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
@@ -357,6 +462,46 @@ def test_latest_sets_handles_existing_and_updated_api_responses(
         expect(cell.locator(".set-count")).to_have_count(0)
     if not names:
         expect(cell).to_have_text("—")
+
+
+@pytest.mark.parametrize("role", ["producer", "remixer", "dj"])
+def test_direct_artist_profile_resolves_role_before_pagination(browser_page, role):
+    page = browser_page
+    open_app(page)
+    requests = []
+
+    def profile(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        requests.append(query)
+        offset = int(query.get("offset", ["0"])[0])
+        if query.get("role", [role])[0] != role:
+            route.fulfill(status=404, json={"detail": "No person in this role"})
+            return
+        route.fulfill(
+            json={
+                "person_id": 7,
+                "name": "Example artist",
+                "role": role,
+                "collection": {"items": [], "total": 0},
+                "recommendations": {"items": [], "total": 0},
+                "tracklists": {
+                    "items": [
+                        {"kind": "set", "title": f"Set {i}", "url": f"https://test/{i}"}
+                        for i in range(offset, min(offset + 20, 21))
+                    ],
+                    "total": 21,
+                },
+            }
+        )
+
+    page.route("**/api/people/7?*", profile)
+    page.goto("http://crate.test/?view=people&person=7")
+    expect(page.locator(".person-profile h1")).to_have_text("Example artist")
+    assert "role" not in requests[0]
+    rows = page.locator(".profile-section-tracklists .profile-rows")
+    rows.evaluate("e => e.scrollTop = e.scrollHeight")
+    expect(rows.get_by_role("link", name="Set 20", exact=True)).to_be_visible()
+    assert any(query.get("role") == [role] and query.get("offset") == ["20"] for query in requests)
 
 
 def test_played_by_portraits_are_readable_named_profile_links(browser_page):

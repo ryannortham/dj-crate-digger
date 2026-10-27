@@ -20,7 +20,7 @@ from crate_digger.models.tracklist import TrackRef
 from crate_digger.providers import artwork, links
 from crate_digger.providers.matching import best_match
 from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable
-from crate_digger.providers.provider import LookupBudget, LookupDeferred
+from crate_digger.providers.provider import LookupBudget, LookupDeferred, PersonBiography
 from crate_digger.ranking.corpus import Corpus
 
 
@@ -65,6 +65,7 @@ class Catalogue:
     def __init__(self):
         self.requests = []
         self.people = [artist()]
+        self.artist = artist() | {"bio": "An artist biography."}
         self.track = song()
         self.status = 200
         self.media_status = 206
@@ -104,6 +105,8 @@ class Catalogue:
             )
         if request.url.path.endswith("/tracks/"):
             return httpx.Response(200, json={"results": [self.track]})
+        if request.url.path.startswith("/v4/catalog/artists/"):
+            return httpx.Response(200, json=self.artist)
         return httpx.Response(200, json=self.track)
 
 
@@ -141,7 +144,7 @@ def test_preview_connection_verifies_real_requests_and_keeps_tokens_private(conf
         "Previews": "verified",
         "Artist metadata": "verified",
         "Full playback": "unsupported",
-        "Biographies": "unsupported",
+        "Biographies": "verified",
     }
     assert "private-token" not in json.dumps(result)
     assert config.session_path.stat().st_mode & 0o777 == 0o600
@@ -151,6 +154,47 @@ def test_preview_connection_verifies_real_requests_and_keeps_tokens_private(conf
     item.connection_status()
     item.health()
     assert len(api.requests) == before
+
+
+def test_biography_uses_verified_identity_plain_text_and_request_budget(config):
+    item, api = provider(config)
+    api.artist["bio"] = (
+        "<p>Producer &amp; friends.</p><p><b>More</b><br>Music</p>"
+        "<script>bad()</script><style>bad{}</style>"
+    )
+    budget = LookupBudget(1)
+    assert item.person_biography("42", budget) == PersonBiography(
+        "Producer & friends.\n\nMore\n\nMusic", "Beatport"
+    )
+    assert budget.used == 1
+    assert api.requests[-1].url.path == "/v4/catalog/artists/42/"
+    before = len(api.requests)
+    with pytest.raises(LookupDeferred):
+        item.person_biography("42", budget)
+    assert len(api.requests) == before
+    with pytest.raises(BeatportError, match="invalid catalogue identity"):
+        item.person_biography("../42", LookupBudget(1))
+    assert len(api.requests) == before
+    api.artist["id"] = 43
+    with pytest.raises(BeatportError, match="different artist identity"):
+        item.person_biography("42", LookupBudget(1))
+
+
+@pytest.mark.parametrize("bio", [None, "", "  ", "<p> </p><script>bad()</script>"])
+def test_biography_empty_text_is_a_confirmed_miss(config, bio):
+    item, api = provider(config)
+    api.artist["bio"] = bio
+    assert item.person_biography("42", LookupBudget(1)) is None
+
+
+def test_biography_invalid_payload_and_provider_errors_are_failures(config):
+    item, api = provider(config)
+    api.artist["bio"] = {"text": "Unsupported"}
+    with pytest.raises(BeatportError, match="invalid artist biography"):
+        item.person_biography("42", LookupBudget(1))
+    api.status = 403
+    with pytest.raises(BeatportError, match="not granted"):
+        item.person_biography("42", LookupBudget(1))
 
 
 def test_rotating_refresh_is_consumed_once_across_concurrent_instances(config):
@@ -448,7 +492,7 @@ def test_failed_recheck_clears_stale_capability_claims(config):
     with pytest.raises(BeatportError):
         item.check()
     features = item.connection_status()["features"]
-    assert all(feature["status"] == "unverified" for feature in features[:3])
+    assert all(feature["status"] == "unverified" for feature in features[:-1])
 
 
 def test_verified_artist_identity_and_profile_survive_a_missing_photo(config, db):
@@ -469,7 +513,7 @@ def test_verified_artist_identity_and_profile_survive_a_missing_photo(config, db
         )
 
 
-def test_primary_cover_prevents_supplementary_catalogue_lookup(config, db, monkeypatch):
+def test_primary_cover_prevents_cover_lookup_but_not_missing_biography(config, db, monkeypatch):
     item, api = provider(config)
     services = Services(AppConfig(providers={"beatport": config}, database={"path": db.path}))
     monkeypatch.setattr(
@@ -496,7 +540,10 @@ def test_primary_cover_prevents_supplementary_catalogue_lookup(config, db, monke
         services, [tid], providers=[item], budget=LookupBudget(10), missing_only=True
     )
     assert not report["providers"]["beatport"]["covers"]
-    assert not api.requests
+    assert report["providers"]["beatport"]["biographies"]["matched"] == 1
+    assert [r.url.path for r in api.requests if r.url.host == "api.beatport.com"] == [
+        "/v4/catalog/artists/42/"
+    ]
 
 
 @pytest.fixture

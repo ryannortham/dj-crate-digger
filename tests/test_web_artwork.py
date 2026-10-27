@@ -52,7 +52,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     tidal = page.get_by_role("link", name="Open in Tidal", exact=True)
     expect(tidal).to_be_visible()
     expect(tidal).to_have_attribute("href", "https://tidal.com/track/7")
-    expect(tidal.locator("svg")).to_have_attribute("viewBox", "0 0 16 16")
+    expect(tidal.locator("svg")).to_have_attribute("viewBox", "0 2.4 16 10.667")
     title = page.locator("#playing").bounding_box()
     icon = tidal.bounding_box()
     assert icon["x"] + icon["width"] <= title["x"]
@@ -144,7 +144,7 @@ def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):
     page.set_viewport_size({"width": width, "height": 900})
     calls = open_app(page)
     expect(page.locator(".sidebar nav button")).to_have_text(
-        ["New dig", "Recommendations", "Artists"]
+        ["New Dig", "Recommendations", "Artists"]
     )
     nav_width = page.locator(".sidebar").bounding_box()["width"]
     page.get_by_role("button", name="Settings", exact=True).click()
@@ -182,7 +182,7 @@ def test_settings_selection_matches_library_navigation(browser_page, theme):
         expect(page.locator(".sidebar [aria-current=page]")).to_have_count(1)
         expect(settings).to_have_css("background-color", expected[0])
         assert settings.evaluate(selected_style)[1:] == expected[1:]
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     page.mouse.move(0, 0)
     expect(page.locator('.sidebar [data-view="dig"]')).to_have_attribute("aria-current", "page")
     expect(page.locator('.sidebar [data-view="dig"]')).to_have_css("background-color", expected[0])
@@ -353,8 +353,8 @@ def test_collapsed_library_navigation_and_player_reopen(browser_page):
     page = browser_page
     open_app(page)
     page.locator("#toggle-nav").click()
-    page.get_by_role("button", name="New dig", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("New dig")
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("New Dig")
     page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(page.locator("#heading")).to_have_text("Recommendations")
     page.locator("#toggle-detail").click()
@@ -371,7 +371,7 @@ def test_collapsed_settings_retains_icon_after_run(browser_page):
     page = browser_page
     open_app(page)
     page.locator("#toggle-nav").click()
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     page.get_by_role("button", name="Start dig", exact=True).click()
     settings = page.locator('.sidebar [data-view="discovery"]')
     expect(page.locator("#heading")).to_have_text("Recommendations")
@@ -485,18 +485,19 @@ def test_footer_does_not_invent_an_artist_profile_without_a_saved_match(browser_
 
 
 def assert_review_controls_fit(page):
+    gutter = page.locator("main").evaluate("element => element.offsetWidth - element.clientWidth")
     row_buttons = page.locator(".track-row").first.locator(".review-actions button")
     player_buttons = page.locator(".player .review-actions button")
     for row_button, player_button in zip(row_buttons.all(), player_buttons.all(), strict=True):
         row = row_button.bounding_box()
         player = player_button.bounding_box()
-        assert abs(row["x"] - player["x"]) < 1
+        assert abs(player["x"] - row["x"] - gutter) < 1
         assert row["width"] == player["width"]
 
 
 @pytest.mark.parametrize("width", [390, 1136])
 @pytest.mark.parametrize("linked", [False, True])
-def test_table_and_player_share_review_columns(browser_page, width, linked):
+def test_player_review_controls_keep_table_button_sizes(browser_page, width, linked):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     item = {
@@ -513,7 +514,7 @@ def test_table_and_player_share_review_columns(browser_page, width, linked):
 
 
 @pytest.mark.parametrize(("width", "scrollbar_width"), [(390, 12), (1440, 17), (1900, 17)])
-def test_review_alignment_with_scrolling_list_and_reserved_gutter(
+def test_player_review_layout_is_independent_of_the_list_scrollbar(
     browser_page,
     width,
     scrollbar_width,
@@ -543,11 +544,11 @@ def test_review_alignment_with_scrolling_list_and_reserved_gutter(
     page.wait_for_function("document.querySelector('main').scrollTop > 0")
     expect(page.locator(".track-row").first).to_have_css("border-radius", "10px")
     expect(page.locator(".track-row").first).to_have_css("border-bottom-width", "0px")
-    for surface in (main, page.locator(".player")):
-        assert (
-            surface.evaluate("element => element.offsetWidth - element.clientWidth")
-            == scrollbar_width
-        )
+    assert main.evaluate("element => element.offsetWidth - element.clientWidth") == scrollbar_width
+    assert (
+        page.locator(".player").evaluate("element => element.offsetWidth - element.clientWidth")
+        == 0
+    )
     assert_review_controls_fit(page)
     main.evaluate("element => element.scrollTop = 600")
     assert_review_controls_fit(page)

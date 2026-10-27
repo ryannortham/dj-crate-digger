@@ -60,6 +60,39 @@ def test_reviewed_filter_paging_and_api_validation(services: Services) -> None:
             assert client.get(f"/api/tracks/reviewed?{query}", headers=AUTH).status_code == 422
 
 
+@pytest.mark.parametrize(
+    ("name", "role", "titles"),
+    [
+        ("Selector", "dj", {"Production", "Song (Version Maker Remix)"}),
+        ("Producer", "producer", {"Production"}),
+        ("Version Maker", "remixer", {"Song (Version Maker Remix)"}),
+    ],
+)
+def test_person_profile_resolves_an_available_role(services, name, role, titles):
+    db = services.db
+    add_set(
+        db,
+        "https://test/roles",
+        ["Selector"],
+        ["Producer - Production", "Original - Song (Version Maker Remix)"],
+    )
+    review(db, "Producer - Production", "up")
+    review(db, "Original - Song (Version Maker Remix)", "up")
+    with db.read() as conn:
+        person_id = db.people.find(conn, name)["id"]
+
+    profile = services.people_show(person_id)
+    assert profile["role"] == role
+    assert profile == services.people_show(person_id, role)
+    assert {track["title"] for track in profile["reviews"]["items"]} == titles
+    with TestClient(create_app(services, token="secret")) as client:
+        response = client.get(f"/api/people/{person_id}", headers=AUTH)
+        assert response.status_code == 200
+        assert response.json()["role"] == role
+        assert client.get("/api/people/999999", headers=AUTH).status_code == 404
+        assert client.get(f"/api/people/{person_id}?role=other", headers=AUTH).status_code == 422
+
+
 def test_people_independent_roles_evidence_filters_and_detail(services: Services) -> None:
     db = services.db
     add_set(db, "https://test/1", ["Both"], ["Other - Discovery", "Both - Production"])
@@ -90,9 +123,12 @@ def test_people_independent_roles_evidence_filters_and_detail(services: Services
             (track_id(db, "Both - Production"),),
         )
     detail = services.people_show(selector["person_id"], "dj", limit=1)
+    assert services.people_show(selector["person_id"], limit=1) == detail
     assert detail["reviews"]["total"] == 2 and len(detail["reviews"]["items"]) == 1
     assert detail["tracklists"]["total"] == 1
     assert detail["collection"]["total"] == 1
+    assert detail["collection"]["items"][0]["owned"] is True
+    assert detail["collection"]["items"][0]["date_added"] == "2026-09-01"
     assert {
         key: detail["collection"]["items"][0][key]
         for key in ("bpm", "musical_key", "genre", "rating", "play_count")

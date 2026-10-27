@@ -249,6 +249,7 @@ def test_player_height_is_stable_for_unlinked_tracks_and_errors(browser_page, wi
         ),
     )
     height = page.locator(".player").bounding_box()["height"]
+    title_x = page.locator(".player #playing").bounding_box()["x"]
     assert height < (100 if width == 1440 else 125)
     page.get_by_role("button", name="Play", exact=True).click()
     expect(page.locator(".playback-status")).to_contain_text("temporarily unavailable")
@@ -256,17 +257,113 @@ def test_player_height_is_stable_for_unlinked_tracks_and_errors(browser_page, wi
     # Keyboard selection keeps the phone sheet closed.
     page.locator(".track-select").first.focus()
     page.keyboard.press("ArrowDown")
-    expect(page.locator("#playing strong")).to_have_text("Unlinked")
-    expect(page.get_by_role("button", name="Play", exact=True)).to_have_count(0)
+    expect(page.locator(".track-row.selected .track-title strong")).to_have_text("Unlinked")
+    expect(page.locator("#playing strong")).to_have_text("Linked")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_have_count(1)
     assert page.locator(".player").bounding_box()["height"] == height
+    assert page.locator(".player #playing").bounding_box()["x"] == title_x
     if width == 390:
         before = page.locator("main").bounding_box()
         page.locator(".track-select").last.click()
+        expect(page.locator("#detail-heading h2")).to_have_text("Unlinked")
         expect(page.locator("#sheet-embed .player-content")).to_be_visible()
         assert page.locator("main").bounding_box() == before
         page.locator("#close-detail").click()
         expect(page.locator(".player")).to_be_visible()
         assert page.locator("main").bounding_box() == before
+
+
+@pytest.mark.parametrize("width", [390, 820, 1440])
+@pytest.mark.parametrize("reduced", [False, True])
+def test_player_geometry_survives_collection_and_recommendation_switches(
+    browser_page, width, reduced
+):
+    from test_web_playback import item, local_audio
+
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    tracks = [
+        item(),
+        {
+            **item(2),
+            "title": "Collected song",
+            "links": [{"provider": "beatport", "playback_mode": "preview"}],
+        },
+        {
+            **item(3),
+            "title": "A recommendation with an unusually long remix title " * 3,
+            "artist": "Producer, Remixer and Featured Vocalist " * 3,
+        },
+    ]
+    open_app(page, queue={"items": tracks})
+    pending = []
+    page.route("**/api/tracks/2", lambda route: pending.append(route))
+    page.route("**/api/tracks/3", lambda route: route.fulfill(json=tracks[2]))
+    local_audio(page)
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function("!document.querySelector('audio').paused")
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-content', '240ms');
+        window.originalPlayerAudio = document.querySelector('audio');
+        window.playerLayout = () => [
+            '.player', '.player-content', '.player .track-transition',
+            '.player #playing', '.player-centre', '.player .playback-progress',
+            '.player-tools', '.player #detail-actions',
+        ].map(selector => {
+            const {x,y,width,height} = document.querySelector(selector).getBoundingClientRect();
+            return [x,y,width,height];
+        });
+        window.samplePlayerLayout = async () => {
+            const frames = [];
+            for (let frame = 0; frame < 18; frame++) {
+                await new Promise(requestAnimationFrame);
+                frames.push(window.playerLayout());
+            }
+            return frames;
+        };
+    }""")
+    baseline = page.evaluate("window.playerLayout()")
+
+    def assert_stable(frames):
+        for frame in frames:
+            for index, (before, after) in enumerate(zip(baseline, frame, strict=True)):
+                assert all(abs(a - b) < 1 for a, b in zip(before, after, strict=True)), (
+                    index,
+                    before,
+                    after,
+                )
+
+    def switch(name):
+        frames = page.get_by_role("button", name=name, exact=True).evaluate(
+            "async button => { button.click(); return window.samplePlayerLayout(); }"
+        )
+        assert_stable(frames)
+
+    switch("Next track")
+    expect(page.locator("#playing strong")).to_have_text("Collected song")
+    assert len(pending) == 1
+    pending[0].fulfill(json={**tracks[1], "owned": True, "date_added": "2026-09-01"})
+    assert_stable(page.evaluate("window.samplePlayerLayout()"))
+    expect(page.locator(".player .collection-status")).to_be_visible()
+    expect(page.locator(".player .review-actions")).to_have_count(0)
+    switch("Next track")
+    expect(page.locator(".player .review-actions button")).to_have_count(3)
+    switch("Previous track")
+    expect(page.locator(".player .collection-status")).to_be_visible()
+    switch("Previous track")
+    expect(page.locator(".player .review-actions button")).to_have_count(3)
+    interrupted = page.get_by_role("button", name="Next track", exact=True).evaluate("""async button => {
+        button.click();
+        await new Promise(requestAnimationFrame);
+        const first = window.playerLayout();
+        document.querySelector('.player button[aria-label="Previous track"]').click();
+        return [first, ...await window.samplePlayerLayout()];
+    }""")
+    assert_stable(interrupted)
+    expect(page.locator("#playing strong")).to_have_text(tracks[0]["title"])
+    assert page.evaluate("document.querySelector('audio') === window.originalPlayerAudio")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def test_navigation_transitions_keep_audio_and_latest_tab(browser_page):
@@ -488,7 +585,7 @@ def test_navigation_preserves_resized_sidebars(browser_page, collapsed):
     nav_width = page.locator("#nav").bounding_box()["width"]
     detail_width = page.locator("#inspector-panel").bounding_box()["width"]
     page.evaluate("window.originalAudio = document.querySelector('audio')")
-    for target in ["New dig", "Settings"]:
+    for target in ["New Dig", "Settings"]:
         # Sample every rendered frame, not just the final layout.
         widths = page.get_by_role("button", name=target, exact=True).evaluate(
             """async button => {
@@ -551,7 +648,7 @@ def test_first_recommendations_load_reserves_player_height(browser_page, width):
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
     page.goto("http://crate.test/?view=dig")
-    expect(page.locator("#heading")).to_have_text("New dig")
+    expect(page.locator("#heading")).to_have_text("New Dig")
     requests = []
     page.route("**/api/queue?*", lambda route: requests.append(route))
     page.get_by_role("button", name="Recommendations", exact=True).click()

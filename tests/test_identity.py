@@ -151,12 +151,16 @@ def test_owned_version_spellings_leave_queue_preserving_recording_identity(
     tid = track_id(db, f"{source_artist} - {source_title}")
     owned_id = duplicate(db, artist, owned_title)
     with db.connect() as conn:
-        conn.execute("UPDATE tracks SET owned = 1 WHERE id = ?", (owned_id,))
+        conn.execute(
+            "UPDATE tracks SET owned = 1, date_added = '2026-09-01' WHERE id = ?", (owned_id,)
+        )
     add_set(db, "v", ["DJ"], [f"{source_artist} - {different_title}"])
     different = track_id(db, f"{source_artist} - {different_title}")
     ranker = Ranker(db, judge(db, FakeApi()))
     assert tid != owned_id
     assert ranker.corpus.owned(tid)
+    assert ranker.corpus.date_added(tid) == "2026-09-01"
+    assert ranker.breakdown(tid)["date_added"] == "2026-09-01"
     assert [item["track_id"] for item in ranker.queue()["items"]] == [different]
 
 

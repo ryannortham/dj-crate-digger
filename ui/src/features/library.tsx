@@ -1,12 +1,9 @@
 import { TrackTitle } from "@/components/track-title";
 import { SetLink } from "@/components/set-link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { useQuery, type InfiniteData } from "@tanstack/react-query";
-import { Info } from "lucide-react";
-import { TrackPlaybackButton } from "./playback";
+import { isPlayable, TrackPlaybackButton } from "./playback";
 import { FeedbackActions } from "@/components/feedback-actions";
-import { toast } from "sonner";
 import { api, json, queryClient } from "@/lib/api";
 import { dateLabel, queueNotice } from "@/lib/format";
 import type {
@@ -20,12 +17,8 @@ import type {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Hint } from "@/components/ui/tooltip";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
+import { Accordion } from "@/components/ui/accordion";
+import { InspectorSection } from "@/components/inspector-section";
 import { Cover, Portrait } from "@/components/artwork";
 import { TrackTransition } from "@/components/track-transition";
 import { Failure } from "@/components/shared";
@@ -97,6 +90,11 @@ function readLibraryPage(view: View, offset: number) {
 export function useLibrary(view: View) {
   const [selection, setSelection] = useState<Track | null>(null);
   const [history, setHistory] = useState<Track[]>([]);
+  const [playbackSelection, setPlaybackSelection] = useState<{
+    track: Track;
+    tracks: Track[];
+    related: boolean;
+  } | null>(null);
   const [pending, setPending] = useState(new Set<number>());
   const [uncertain, setUncertain] = useState(new Set<number>());
   const [append, setAppend] = useState({
@@ -126,18 +124,36 @@ export function useLibrary(view: View) {
     tracks.find((track) => track.track_id === selection?.track_id) ?? selection;
   const selectedId = selected?.track_id ?? null;
   useEffect(() => {
-    // Browsing another list must not replace the song in the player.
-    if (!selection && query.data?.items.length)
-      setSelection(query.data.items[0]);
-  }, [selection, query.data]);
+    const first = query.data?.items[0];
+    if (!first) return;
+    if (!selection) setSelection(first);
+    if (!playbackSelection)
+      setPlaybackSelection({
+        track: first,
+        tracks: query.data!.items,
+        related: false,
+      });
+  }, [selection, playbackSelection, query.data]);
   const select = (id: number | null) => {
     setSelection(tracks.find((track) => track.track_id === id) ?? null);
     if (listening) setHistory([]);
+  };
+  const playTrack = (id: number) => {
+    const track = tracks.find((track) => track.track_id === id);
+    if (!track) return;
+    select(id);
+    setPlaybackSelection({ track, tracks, related: false });
   };
   const detail = useQuery({
     queryKey: ["track", selectedId],
     queryFn: () => api<Track>(`/api/tracks/${selectedId}`),
     enabled: selectedId != null,
+  });
+  const playbackDetail = useQuery({
+    queryKey: ["track", playbackSelection?.track.track_id ?? null],
+    queryFn: () =>
+      api<Track>(`/api/tracks/${playbackSelection!.track.track_id}`),
+    enabled: playbackSelection != null,
   });
   const prefetch = useCallback((target: View) => {
     if (target === "queue" || target === "reviewed")
@@ -203,6 +219,12 @@ export function useLibrary(view: View) {
       const actual = listening
         ? records.current.find((item) => item.track_id === id) || track
         : track;
+      if (
+        track.owned ||
+        actual.owned ||
+        queryClient.getQueryData<Track>(["track", id])?.owned
+      )
+        return;
       const previous = actual.verdict;
       const verdict = choice === previous ? "clear" : choice;
       const stamp = new Date().toISOString();
@@ -238,6 +260,15 @@ export function useLibrary(view: View) {
                 : profile(data),
         );
         setSelection((item) => (item ? change(item) : item));
+        setPlaybackSelection((item) =>
+          item
+            ? {
+                ...item,
+                track: change(item.track),
+                tracks: item.tracks.map(change),
+              }
+            : item,
+        );
         setHistory((items) => items.map(change));
       };
       locks.current.add(id);
@@ -254,9 +285,6 @@ export function useLibrary(view: View) {
       if (result.unknown) {
         update(previous, actual.reviewed_at);
         setUncertain((ids) => new Set([...ids, id]));
-        toast.error(
-          "Could not confirm the review. Refresh the browser to check before trying again.",
-        );
       } else {
         update(
           result.verdict,
@@ -265,8 +293,6 @@ export function useLibrary(view: View) {
         queryClient.setQueryData<Track>(["track", id], (detail) =>
           detail ? { ...detail, review: result.verdict } : detail,
         );
-        if (!result.saved)
-          toast.error("Review was not saved. Please try again.");
       }
       // Refresh membership on the next visit without removing the row being reviewed.
       void queryClient.invalidateQueries({
@@ -287,6 +313,25 @@ export function useLibrary(view: View) {
     tracks,
     selected,
     detail,
+    playbackTrack: playbackSelection?.related
+      ? {
+          ...playbackSelection.track,
+          ...playbackDetail.data,
+          links:
+            playbackDetail.data?.links ??
+            playbackDetail.data?.facts?.links ??
+            playbackSelection.track.links,
+        }
+      : (tracks.find(
+          (track) => track.track_id === playbackSelection?.track.track_id,
+        ) ??
+        playbackSelection?.track ??
+        null),
+    playbackTracks: playbackSelection?.related
+      ? playbackSelection.tracks
+      : tracks,
+    playbackDetail,
+    playingRelated: playbackSelection?.related ?? false,
     queue: query.data ?? null,
     loading: query.isFetching || (append.scope === scope && append.loading),
     listPending: !query.data,
@@ -300,12 +345,17 @@ export function useLibrary(view: View) {
     load,
     prefetch,
     select,
+    playTrack,
     review,
     pending,
     uncertain,
     playHistory: (track: Track, items: Track[]) => {
       setHistory(items);
       setSelection(track);
+      setPlaybackSelection({ track, tracks: items, related: false });
+    },
+    playRelated: (track: Track, items: Track[]) => {
+      setPlaybackSelection({ track, tracks: items, related: true });
     },
   };
 }
@@ -421,37 +471,13 @@ export function TrackList({
   }, [hasMore, loading, error, load]);
   useVisibleOutcomes(root, library.tracks, library.queue?.presentation_id);
   const notice = queueNotice(library.queue?.assessment);
-  const [dismissed, setDismissed] = useState(() => {
-    try {
-      return sessionStorage.getItem("crate-digger-dismissed-notice") || "";
-    } catch {
-      return "";
-    }
-  });
   return (
     <>
-      <div
-        id="notice"
-        hidden={!notice || notice === dismissed}
-        className="mb-5 rounded-lg border bg-muted p-4"
-      >
-        <p role="status">{notice}</p>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Dismiss recommendation notice"
-          onClick={() => {
-            setDismissed(notice);
-            try {
-              sessionStorage.setItem("crate-digger-dismissed-notice", notice);
-            } catch {
-              /* Optional storage. */
-            }
-          }}
-        >
-          Dismiss
-        </Button>
-      </div>
+      {notice && (
+        <p id="notice" className="mb-5 text-sm text-muted-foreground">
+          {notice}
+        </p>
+      )}
       <div id="error" hidden={!library.error || library.appending}>
         {library.error && !library.appending && (
           <Failure error={library.error} retry={() => void library.load()} />
@@ -530,6 +556,19 @@ export function TrackList({
                   key={track.track_id}
                   className={`track-row ${library.selected?.track_id === track.track_id ? "selected" : ""}`}
                   data-outcome-track-id={track.track_id}
+                  onDoubleClick={(event) => {
+                    const target = event.target;
+                    if (
+                      event.defaultPrevented ||
+                      !(target instanceof Element) ||
+                      !event.currentTarget.contains(target) ||
+                      target.closest(
+                        "a,button:not(.track-select),input,select,textarea,[role=button],[role=link],[role=checkbox],[role=combobox],[role=menuitem],[contenteditable]",
+                      )
+                    )
+                      return;
+                    if (isPlayable(track)) onPlay(track.track_id);
+                  }}
                   onClick={(event) => {
                     const target = event.target;
                     if (
@@ -657,48 +696,14 @@ export function TrackList({
     </>
   );
 }
-function InspectorSection({
-  title,
-  help,
-  className = "",
-  children,
-}: {
-  title: string;
-  help?: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <AccordionItem value={title} className={`border-0 ${className}`}>
-      <div className="-mx-2 grid grid-cols-[auto_1fr] items-center [&>h3]:col-span-2 [&>h3]:col-start-1 [&>h3]:row-start-1 [&>h3]:grid [&>h3]:grid-cols-subgrid">
-        <AccordionTrigger className="col-span-2 grid grid-cols-subgrid items-center gap-0 px-2 py-3 [&>svg]:justify-self-end [&>svg]:translate-y-0">
-          <span>{title}</span>
-        </AccordionTrigger>
-        {help && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="z-10 col-start-2 row-start-1 ml-2 justify-self-start text-muted-foreground"
-            aria-label={`About ${title.toLowerCase()}`}
-            tooltip={help}
-          >
-            <Info className="size-4" />
-          </Button>
-        )}
-      </div>
-      <AccordionContent>
-        <div className="space-y-3">{children}</div>
-      </AccordionContent>
-    </AccordionItem>
-  );
-}
-
 export function Inspector({
   library,
   onPerson,
+  play,
 }: {
   library: LibraryState;
   onPerson: (id: number) => void;
+  play: (track: Track, tracks: Track[]) => void;
 }) {
   const incoming = useMemo(
     () => ({
@@ -792,22 +797,26 @@ export function Inspector({
                       No set details available yet.
                     </p>
                   )}
-                  {appearances.map((item, index) => (
-                    <SetLink item={item} key={index} />
-                  ))}
+                  {!!appearances.length && (
+                    <ul className="list-disc space-y-3 pl-5">
+                      {appearances.map((item, index) => (
+                        <li key={index}>
+                          <SetLink item={item} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {facts.signals?.some((signal) => signal.value != null) && (
-                    <div className="pt-2">
+                    <dl className="profile-metadata">
                       {facts.signals
                         .filter((signal) => signal.value != null)
                         .map((signal) => (
-                          <p
-                            key={signal.label}
-                            className="text-sm text-muted-foreground"
-                          >
-                            {signal.label}: {signal.value}
-                          </p>
+                          <div key={signal.label}>
+                            <dt>{signal.label}:</dt>
+                            <dd>{signal.value}</dd>
+                          </div>
                         ))}
-                    </div>
+                    </dl>
                   )}
                 </InspectorSection>
                 {!!credits.size && (
@@ -843,17 +852,29 @@ export function Inspector({
                     ))}
                   </InspectorSection>
                 )}
-                {!!facts.co_played_owned?.length && (
+                {!!detail.related_tracks?.length && (
                   <InspectorSection
                     title="Related tracks"
                     className="related-tracks"
                     help="Tracks in your collection that also appear in these sets."
                   >
-                    {facts.co_played_owned.map((name) => (
-                      <p className="text-sm text-muted-foreground" key={name}>
-                        {name}
-                      </p>
-                    ))}
+                    <ul className="related-track-cards">
+                      {detail.related_tracks.map((related) => (
+                        <li
+                          className="related-track song-card profile-recommendation"
+                          key={related.track_id}
+                        >
+                          <TrackPlaybackButton
+                            track={related}
+                            position={0}
+                            artwork
+                            onPlay={() => play(related, detail.related_tracks!)}
+                          >
+                            <TrackTitle track={related} />
+                          </TrackPlaybackButton>
+                        </li>
+                      ))}
+                    </ul>
                   </InspectorSection>
                 )}
                 {!!facts.genres?.length && (

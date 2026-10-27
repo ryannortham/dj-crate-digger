@@ -41,6 +41,10 @@ introduce learned selector affinity or claim improved discovery quality.
 `digs prepare` uses this same local ordering, then searches and downloads sets into a separate
 pending cache. It does not import tracks or call the judge. Automatic empty results are omitted
 from the screen; manually added selectors keep an empty/error row. `digs show` is cache-only.
+Opening New dig creates a draft only when none exists. Returning to a saved draft, navigating
+away and back, or reloading the page does not search again, even if its results have expired.
+Queued work continues through the Runner. Failed and blocked rows stay unchanged until an
+explicit Retry or `digs prepare --refresh`; ordinary preparation does not requeue them.
 
 The draft and full set contents persist in SQLite. Search results are fresh for 24 hours by
 default; prepared contents remain until used and are reused on discovery refresh. Known imported
@@ -49,6 +53,11 @@ challenge stops the current attempt without a timed pause; Retry and Refresh can
 immediately. Searches and source-browser work run through the single Runner.
 Successful searches record the ordinary per-source check; failures do not record an empty check.
 Skip has its own per-source deadline and does not overwrite the search outcome.
+
+1001tracklists search results must credit the requested person as a DJ; a name mentioned only
+in a venue or event does not count. Browser read timeouts get one retry with a short delay.
+Incomplete search pages and set pages whose tracks fail to load remain failures, rather than
+becoming cached empty searches. Verification challenges stop immediately and remain retryable.
 
 Selector up/down writes one explicit DJ preference adjustment; skip applies its separate cooldown.
 Down/skip excludes that selector's pending sets. Clear restores the previous state without undoing

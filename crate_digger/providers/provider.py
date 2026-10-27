@@ -128,5 +128,7 @@ class PersonBiography:
 class BiographyProvider:
     """Optional biographies for an already verified catalogue identity."""
 
+    biography_fallback: ClassVar[bool] = False
+
     def person_biography(self, external_id: str, budget: LookupBudget) -> PersonBiography | None:
         raise NotImplementedError

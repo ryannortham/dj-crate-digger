@@ -185,6 +185,7 @@ class LibraryReads:
                 "artist": self.corpus.tracks[r["track_id"]]["artist"],
                 "title": self.corpus.tracks[r["track_id"]]["title"],
                 "owned": self.corpus.owned(r["track_id"]),
+                "date_added": self.corpus.date_added(r["track_id"]),
                 "facts": self.corpus.facts(r["track_id"]),
                 "links": self.corpus.links(r["track_id"]),
             }
@@ -268,15 +269,19 @@ class LibraryReads:
 
         return detail(self.artist_evidence, person_id, name) if self.artist_evidence else None
 
-    def person(self, person_id: int, role: str, limit: int, offset: int) -> dict:
+    def person(self, person_id: int, role: str | None, limit: int, offset: int) -> dict:
         row = next((r for r in self.directory(role, None, "") if r["person_id"] == person_id), None)
         if row is None:
-            raise KeyError(f"No {role} person {person_id}")
+            raise KeyError(f"No {role + ' ' if role else ''}person {person_id}")
+        role = row["role"]
         appearances = [self.corpus.appearance(t) for t in self.person_lists[role][person_id]]
         appearances.sort(key=lambda a: (a["recorded_at"] or "", a["tracklist_id"]), reverse=True)
         collection = [
             {
                 "track_id": track_id,
+                "owned": True,
+                "date_added": self.corpus.date_added(track_id),
+                "links": self.corpus.links(track_id),
                 "last_played": self.last_played.get(track_id),
                 **{
                     field: self.corpus.tracks[track_id][field]
@@ -288,7 +293,6 @@ class LibraryReads:
                         "genre",
                         "rating",
                         "play_count",
-                        "date_added",
                     )
                 },
             }

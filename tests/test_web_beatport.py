@@ -87,7 +87,7 @@ def test_beatport_only_preview_artwork_profile_and_native_audio(browser_page, wi
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_prepared_fallback_updates_brand_and_source_switch_stops_old_audio(browser_page, width):
+def test_prepared_fallback_updates_brand_without_a_source_selector(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     track = preview()
@@ -101,7 +101,7 @@ def test_prepared_fallback_updates_brand_and_source_switch_stops_old_audio(brows
         },
     )
     open_app(page, queue={"items": [track]})
-    local_audio(page, "beatport")
+    calls = local_audio(page, "beatport")
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
     expect(page.locator(".audio-player")).not_to_contain_text("Beatport preview")
@@ -109,22 +109,24 @@ def test_prepared_fallback_updates_brand_and_source_switch_stops_old_audio(brows
     expect(
         page.locator("#player-link").get_by_role("link", name="Open in Tidal", exact=True)
     ).to_have_count(0)
-    page.get_by_role("combobox", name="Playback source", exact=True).click()
-    page.get_by_role("option", name="Tidal", exact=True).click()
-    assert page.locator("audio").evaluate("node => node.paused && !node.getAttribute('src')")
-    local_audio(page, "tidal")
+    expect(page.get_by_role("combobox", name="Playback source", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Pause", exact=True).click()
+    assert page.locator("audio").evaluate("node => node.paused")
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
-    expect(page.locator("audio")).to_have_attribute("src", "/api/tracks/1/playback?provider=tidal")
+    expect(page.locator("audio")).to_have_attribute(
+        "src", "/api/tracks/1/playback?provider=beatport"
+    )
     expect(
         page.locator("#player-link").get_by_role("link", name="Open in Tidal", exact=True)
-    ).to_have_attribute("href", "https://tidal.com/track/10")
-    expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_have_count(0)
-    expect(page.locator("#playing > a")).to_have_attribute("href", "https://tidal.com/track/10")
+    ).to_have_count(0)
+    expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_be_visible()
+    expect(page.locator("#playing > a")).to_have_attribute("href", track["links"][1]["url"])
     expect(page.locator(".audio-player").get_by_text("Beatport preview", exact=True)).to_have_count(
         0
     )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert calls.count("POST") == 1
 
 
 def test_media_failure_tries_remaining_source_once_and_cancels_on_navigation(browser_page):
@@ -167,8 +169,13 @@ def test_media_failure_tries_remaining_source_once_and_cancels_on_navigation(bro
     expect(page.get_by_role("button", name="Loading…", exact=True)).to_be_visible()
     assert len(attempts) == 2 and len(pending) == 1
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=preview(2)))
-    page.locator(".track-select").nth(1).click()
+    page.get_by_role("button", name="Play Preview 2", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Preview 2")
+    page.wait_for_function("""() => {
+        const audio = document.querySelector('audio');
+        return audio.getAttribute('src') === '/api/tracks/2/playback?provider=beatport'
+            && !audio.paused;
+    }""")
     pending[0].fulfill(
         json={
             "url": "/api/tracks/1/playback?provider=beatport",
@@ -177,7 +184,8 @@ def test_media_failure_tries_remaining_source_once_and_cancels_on_navigation(bro
             "mode": "preview",
         }
     )
-    assert page.locator("audio").get_attribute("src") is None
+    assert page.locator("audio").get_attribute("src") == "/api/tracks/2/playback?provider=beatport"
+    assert page.locator("audio").evaluate("node => !node.paused")
 
 
 def test_track_end_advances_from_full_source_to_a_preview_source(browser_page):
@@ -237,8 +245,8 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
         has=page.get_by_label("Configure Beatport", exact=True)
     )
     expect(card.get_by_text("Not connected", exact=True)).to_be_visible()
-    expect(card.get_by_text("Access unverified", exact=True)).to_have_count(3)
-    expect(card.get_by_text("Not supported", exact=False)).to_have_count(2)
+    expect(card.get_by_text("Access unverified", exact=True)).to_have_count(4)
+    expect(card.get_by_text("Not supported", exact=False)).to_have_count(1)
     expect(card.get_by_label("Use as a fallback", exact=True)).to_be_checked()
     expect(card.get_by_label("Fill missing artwork", exact=True)).to_be_checked()
     expect(card.get_by_role("button", name="Connect Beatport previews", exact=True)).to_have_count(

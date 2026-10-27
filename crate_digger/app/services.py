@@ -452,7 +452,7 @@ class Services:
     def people_history(
         self, source: str | None = None, search: str = "", limit: int = 50, offset: int = 0
     ) -> dict:
-        """Latest search per person and source, with exact sets and frozen recommendations."""
+        """Latest completed dig per person and source, with exact sets and frozen recommendations."""
         return digs.history(self, source, search, limit, offset)
 
     def digs_show(self, source: str | None = None) -> dict:
@@ -489,14 +489,16 @@ class Services:
         reads = LibraryReads(self, people=True)
         return page(reads.directory(role, preference, search), limit, offset)
 
-    def people_show(self, person_id: int, role: str, limit: int = 50, offset: int = 0) -> dict:
+    def people_show(
+        self, person_id: int, role: str | None = None, limit: int = 50, offset: int = 0
+    ) -> dict:
         from crate_digger.db.names import person_id as canonical_person_id
 
         with self.db.read() as conn:
             person_id = canonical_person_id(conn, person_id)
         reads = LibraryReads(self, people=True)
         result = reads.person(person_id, role, limit, offset)
-        tracks = reads.person_tracks[role][person_id]
+        tracks = reads.person_tracks[result["role"]][person_id]
         ranker = self.ranker(self.judge(offline=True))
         recommendations = [item for item in ranker.queue()["items"] if item["track_id"] in tracks]
         reviewed = sorted(tracks & ranker.corpus.reviewed_ids)
@@ -508,6 +510,8 @@ class Services:
                 | {
                     "score": scored.score if scored.recommendation_score is not None else None,
                     "verdict": ranker.corpus.reviews.get(track_id),
+                    "owned": ranker.corpus.owned(track_id),
+                    "date_added": ranker.corpus.date_added(track_id),
                     "facts": ranker.corpus.facts(track_id),
                     "links": ranker.corpus.links(track_id),
                 }
@@ -532,10 +536,16 @@ class Services:
         providers = {p.name: p for p in self.providers()}
         return (
             result
-            | biographies.decorate(self.db, digs.person(reads.corpus, providers, person_id))
+            | biographies.decorate(
+                self.db,
+                digs.person(reads.corpus, providers, person_id),
+                providers=providers.values(),
+            )
             | {
                 "biography_pending": any(
-                    biographies.pending(self.db, provider, [person_id])
+                    biographies.pending(
+                        self.db, provider, [person_id], providers=providers.values()
+                    )
                     for provider in providers.values()
                 )
             }
@@ -995,7 +1005,9 @@ class Services:
         return {
             "items": items,
             "people": [
-                biographies.decorate(self.db, digs.person(corpus, providers, pid))
+                biographies.decorate(
+                    self.db, digs.person(corpus, providers, pid), providers=providers.values()
+                )
                 for pid in sorted(people)
             ],
             "pending": artwork.pending_images(self, corpus, track_ids, people),

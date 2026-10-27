@@ -22,7 +22,6 @@ import {
   type ReactNode,
 } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { api, json, queryClient } from "@/lib/api";
 import { dateLabel, labels, safeUrl } from "@/lib/format";
 import type {
@@ -106,9 +105,8 @@ function PreferenceControl({
       setLegacy(false);
       await queryClient.invalidateQueries({ queryKey: ["prefs"] });
       void queryClient.invalidateQueries({ queryKey: ["people"] });
-      toast.success(`${name}: ${role === "dj" ? "DJ" : role} priority saved.`);
       onSaved?.();
-    } catch (error) {
+    } catch {
       try {
         const rows = await api<Preference[]>("/api/prefs");
         setValue(
@@ -119,7 +117,6 @@ function PreferenceControl({
       } catch {
         setUncertain(true);
       }
-      toast.error((error as Error).message);
     } finally {
       setBusy(false);
     }
@@ -285,9 +282,9 @@ function ProfileSkeleton({ onBack }: { onBack: () => void }) {
     </>
   );
 }
-function getProfile(id: number, role: Role, offset = 0) {
+function getProfile(id: number, role?: Role, offset = 0) {
   return api<PersonProfile>(
-    `/api/people/${id}?${new URLSearchParams({ role, limit: String(profilePageSize), offset: String(offset) })}`,
+    `/api/people/${id}?${new URLSearchParams({ ...(role ? { role } : {}), limit: String(profilePageSize), offset: String(offset) })}`,
   );
 }
 function ProfileRows({
@@ -319,6 +316,16 @@ function ProfileRows({
   });
   const scroll = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
+  const tracks = useMemo(
+    () =>
+      section === "tracklists"
+        ? []
+        : query.data.pages.flatMap((page) => page[section].items),
+    [query.data, section],
+  );
+  useEffect(() => {
+    if (tracks.length) void requestArtwork(tracks);
+  }, [tracks]);
   useLayoutEffect(() => {
     if (!scroll.current || !onRowHeight) return;
     const cards = Array.from(
@@ -381,112 +388,107 @@ function ProfileRows({
         </Card>
       ));
   } else {
-    rows = query.data.pages
-      .flatMap((page) => page[section].items)
-      .map((item) => (
-        <Card
-          key={item.track_id}
-          className={`profile-item-card profile-track ${section === "recommendations" ? "profile-recommendation" : ""}`}
-        >
-          {section === "recommendations" ? (
-            <TrackPlaybackButton
-              track={item}
-              position={0}
-              artwork
-              onPlay={() =>
-                play(
-                  item,
-                  query.data.pages.flatMap(
-                    (page) => page.recommendations.items,
-                  ),
-                )
-              }
-            >
-              <TrackTitle track={item} />
-            </TrackPlaybackButton>
-          ) : (
-            <div className="profile-collection-track">
-              <div className="profile-collection-details">
+    rows = tracks.map((item) => (
+      <Card
+        key={item.track_id}
+        className={`profile-item-card profile-track ${section === "recommendations" ? "profile-recommendation" : "profile-collection"}`}
+      >
+        {section === "recommendations" ? (
+          <TrackPlaybackButton
+            track={item}
+            position={0}
+            artwork
+            onPlay={() => play(item, tracks)}
+          >
+            <TrackTitle track={item} />
+          </TrackPlaybackButton>
+        ) : (
+          <div className="profile-collection-track">
+            <div className="profile-collection-details">
+              <TrackPlaybackButton
+                track={item}
+                position={0}
+                artwork
+                onPlay={() => play(item, tracks)}
+              >
                 <TrackTitle track={item} />
-                <dl className="profile-dates profile-collection-activity">
-                  {item.play_count != null && (
-                    <div>
-                      <dt>Plays:</dt>
-                      <dd>{item.play_count}</dd>
-                    </div>
-                  )}
-                  {item.last_played && (
-                    <div>
-                      <dt>Last played:</dt>
-                      <dd>{dateLabel(item.last_played)}</dd>
-                    </div>
-                  )}
-                  {item.date_added && (
-                    <div>
-                      <dt>Added:</dt>
-                      <dd>{dateLabel(item.date_added)}</dd>
-                    </div>
-                  )}
-                </dl>
-              </div>
-              <dl className="profile-metadata profile-collection-metadata">
-                {(
-                  [
-                    ["Genre", item.genre],
-                    ["BPM", item.bpm || null],
-                    ["Key", item.musical_key],
-                    ["Rating", item.rating ? `${item.rating}/5` : null],
-                  ] as const
-                )
-                  .filter(
-                    ([, value]) =>
-                      value !== null && value !== undefined && value !== "",
-                  )
-                  .map(([label, value]) => (
-                    <div key={label}>
-                      <dt>{label}:</dt>
-                      <dd>{value}</dd>
-                    </div>
-                  ))}
+              </TrackPlaybackButton>
+              <dl className="profile-dates profile-collection-activity">
+                {item.play_count != null && (
+                  <div>
+                    <dt>Plays:</dt>
+                    <dd>{item.play_count}</dd>
+                  </div>
+                )}
+                {item.last_played && (
+                  <div>
+                    <dt>Last played:</dt>
+                    <dd>{dateLabel(item.last_played)}</dd>
+                  </div>
+                )}
+                {item.date_added && (
+                  <div>
+                    <dt>Added:</dt>
+                    <dd>{dateLabel(item.date_added)}</dd>
+                  </div>
+                )}
               </dl>
             </div>
-          )}
-          {section === "recommendations" && (
-            <>
-              <dl className="profile-dates profile-recommendation-dates">
-                {[
-                  ["Recommended", item.recommended_at],
-                  ["Reviewed", item.reviewed_at],
-                ]
-                  .filter(([, value]) => value)
-                  .map(([label, value]) => (
-                    <div
-                      key={label}
-                      className={
-                        label === "Reviewed"
-                          ? "profile-reviewed-date"
-                          : undefined
-                      }
-                    >
-                      <dt>{label}:</dt>
-                      <dd>
-                        {value ? (
-                          <time dateTime={value}>{dateLabel(value)}</time>
-                        ) : (
-                          "—"
-                        )}
-                      </dd>
-                    </div>
-                  ))}
-              </dl>
-              <ReviewActions track={item} library={library} />
-              {item.verdict && (
-                <span className="sr-only">{labels[item.verdict]}</span>
-              )}
-            </>
-          )}
-        </Card>
-      ));
+            <dl className="profile-metadata profile-collection-metadata">
+              {(
+                [
+                  ["Genre", item.genre],
+                  ["BPM", item.bpm || null],
+                  ["Key", item.musical_key],
+                ] as const
+              )
+                .filter(
+                  ([, value]) =>
+                    value !== null && value !== undefined && value !== "",
+                )
+                .map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}:</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+            </dl>
+          </div>
+        )}
+        {section === "recommendations" && (
+          <>
+            <dl className="profile-dates profile-recommendation-dates">
+              {[
+                ["Recommended", item.recommended_at],
+                ["Reviewed", item.reviewed_at],
+              ]
+                .filter(([, value]) => value)
+                .map(([label, value]) => (
+                  <div
+                    key={label}
+                    className={
+                      label === "Reviewed" ? "profile-reviewed-date" : undefined
+                    }
+                  >
+                    <dt>{label}:</dt>
+                    <dd>
+                      {value ? (
+                        <time dateTime={value}>{dateLabel(value)}</time>
+                      ) : (
+                        "—"
+                      )}
+                    </dd>
+                  </div>
+                ))}
+            </dl>
+            <ReviewActions track={item} library={library} />
+            {item.verdict && (
+              <span className="sr-only">{labels[item.verdict]}</span>
+            )}
+          </>
+        )}
+      </Card>
+    ));
   }
   return (
     <div
@@ -532,20 +534,18 @@ function ProfileRows({
 }
 function Profile({
   id,
-  role,
   onBack,
   play,
   library,
 }: {
   id: number;
-  role: Role;
   onBack: () => void;
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
 }) {
   const query = useQuery({
-    queryKey: ["people", id, role],
-    queryFn: () => getProfile(id, role),
+    queryKey: ["people", id],
+    queryFn: () => getProfile(id),
   });
   const [expanded, setExpanded] = useState([
     "recommendations",
@@ -745,7 +745,7 @@ function Profile({
                   <AccordionContent className="pb-0">
                     <ProfileRows
                       id={id}
-                      role={role}
+                      role={person.role}
                       section={section}
                       initial={person}
                       play={play}
@@ -847,7 +847,6 @@ export function People({
       <Profile
         key={personId}
         id={personId}
-        role="dj"
         onBack={() => onProfile()}
         play={play}
         library={library}

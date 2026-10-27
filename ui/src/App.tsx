@@ -45,7 +45,6 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
-import { Toaster } from "@/components/ui/sonner";
 import {
   Tooltip,
   TooltipContent,
@@ -78,7 +77,7 @@ function preloadView(view: View) {
   if (load) void load().catch(() => {});
 }
 import { People } from "@/features/people";
-import { RunBanner, RunsProvider, useRuns } from "@/features/runs";
+import { RunsProvider, useRuns } from "@/features/runs";
 import { Activity } from "@/features/activity";
 import { Inspector, TrackList, useLibrary } from "@/features/library";
 import {
@@ -96,7 +95,7 @@ const settingsViews: View[] = [
   "shortcuts",
 ];
 const viewTitles: Record<View, string> = {
-  dig: "New dig",
+  dig: "New Dig",
   queue: "Recommendations",
   reviewed: "Reviewed tracks",
   people: "Artists",
@@ -107,7 +106,7 @@ const viewTitles: Record<View, string> = {
   shortcuts: "Settings",
 };
 const navigation = [
-  ["dig", "New dig", Search],
+  ["dig", "New Dig", Search],
   ["queue", "Recommendations", ListMusic],
   ["people", "Artists", Users],
 ] as const;
@@ -217,7 +216,7 @@ function NavigationButton({
       data-view={view}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      variant={active ? "secondary" : "ghost"}
+      variant={active ? "outline" : "ghost"}
       className={`nav-button ${active ? "active" : ""}`}
       onClick={onClick}
       onPointerEnter={() => preloadView(view)}
@@ -301,6 +300,12 @@ function Workspace({
   const mobile = useMobile(),
     library = useLibrary(view),
     runs = useRuns();
+  const playbackLibrary = {
+    ...library,
+    selected: library.playbackTrack,
+    tracks: library.playbackTracks,
+    detail: library.playbackDetail,
+  };
   const { prefetch } = library;
   const navigate = useCallback(
     (target: View, person?: number) => {
@@ -311,7 +316,7 @@ function Workspace({
   );
   const [sheet, setSheet] = useState(false),
     [autoplay, setAutoplay] = useState(0);
-  const [digControls, setDigControls] = useState<HTMLDivElement | null>(null);
+  const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
   const playerFooter = useRef<HTMLElement>(null);
   const obscuredPlayerHeight = useRef<number | undefined>(undefined);
   const [navCollapsed, setNavCollapsed] = useState(
@@ -379,17 +384,23 @@ function Workspace({
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const navigatePlayback = (direction: -1 | 1) => {
     const track = adjacentPlayableTrack(
-      library.tracks,
-      library.selected?.track_id,
+      library.playbackTracks,
+      library.playbackTrack?.track_id,
       direction,
     );
     if (track) {
-      library.select(track.track_id);
+      if (library.playingRelated)
+        library.playRelated(track, library.playbackTracks);
+      else library.playTrack(track.track_id);
       setAutoplay((value) => value + 1);
     }
   };
   const playHistory = (track: Track, items: Track[]) => {
     library.playHistory(track, items);
+    setAutoplay((value) => value + 1);
+  };
+  const playRelated = (track: Track, items: Track[]) => {
+    library.playRelated(track, items);
     setAutoplay((value) => value + 1);
   };
   const openDig = (names?: string[]) => {
@@ -541,24 +552,17 @@ function Workspace({
       </div>
     </aside>
   );
-  const player = library.selected && (
-    <Player library={library} navigate={navigatePlayback} />
+  const player = playbackLibrary.selected && (
+    <Player library={playbackLibrary} navigate={navigatePlayback} />
   );
   const screen = (
     <div key={view} className="screen-content">
-      {view !== "dig" && (
-        <RunBanner
-          persistent={listening}
-          errorsOnly={listening}
-          openActivity={() => navigate("activity")}
-        />
-      )}
       {listening ? (
         <TrackList
           library={library}
           reviewed={view === "reviewed"}
           onPlay={(id) => {
-            library.select(id);
+            library.playTrack(id);
             setAutoplay((value) => value + 1);
           }}
           onOpen={() => {
@@ -575,11 +579,16 @@ function Workspace({
           <Suspense fallback={<Loading />}>
             {view === "dig" ? (
               <Dig
-                controlsTarget={digControls}
+                sidebarTarget={digSidebar}
                 inlineControls={mobile}
                 openActivity={() => navigate("activity")}
                 preset={preset}
                 play={playHistory}
+                onPerson={selectPerson}
+                onHistorySelect={() => {
+                  if (detailRef.current?.isCollapsed())
+                    inspectorPanels.toggle(detailRef.current);
+                }}
                 onPresetConsumed={() => setPreset(undefined)}
               />
             ) : view === "people" ? (
@@ -622,7 +631,7 @@ function Workspace({
     <div
       className="player-slot"
       data-open={
-        !!library.selected ||
+        !!playbackLibrary.selected ||
         (listening && library.listPending && !library.error)
       }
     >
@@ -635,7 +644,7 @@ function Workspace({
               : undefined
           }
           className={`player ${mobile && sheet ? "player-obscured" : ""}`}
-          inert={!library.selected || (mobile && sheet)}
+          inert={!playbackLibrary.selected || (mobile && sheet)}
         >
           {!(mobile && sheet) &&
             (player ||
@@ -657,6 +666,56 @@ function Workspace({
       </div>
     </div>
   );
+  const pageHeader = (
+    <header
+      className="page-header"
+      hidden={view === "dig" || (view === "people" && !!person)}
+    >
+      <div className="page-heading">
+        {view !== "dig" && <h1 id="heading">{viewTitles[view]}</h1>}
+        {listening && (
+          <p id="count" className="mt-1 text-sm text-muted-foreground">
+            {library.listPending
+              ? library.error
+                ? "Tracks unavailable"
+                : "Loading tracks…"
+              : `${total} ${
+                  view === "reviewed"
+                    ? `reviewed track${total === 1 ? "" : "s"}`
+                    : `track${total === 1 ? "" : "s"} to discover`
+                }`}
+          </p>
+        )}
+      </div>
+      {(settings || listening) && (
+        <TabsList
+          id={settings ? "settings-tabs" : "listening-tabs"}
+          aria-label={settings ? "Settings" : "Listening"}
+        >
+          {tabOptions.map(([target, label]) => (
+            <TabsTrigger
+              key={target}
+              value={target}
+              onPointerEnter={() => {
+                preloadView(target as View);
+                prefetch(target as View);
+              }}
+              onFocus={(event) => {
+                preloadView(target as View);
+                prefetch(target as View);
+                event.currentTarget.scrollIntoView({
+                  block: "nearest",
+                  inline: "nearest",
+                });
+              }}
+            >
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      )}
+    </header>
+  );
   const main = (
     <main
       className={
@@ -667,48 +726,13 @@ function Workspace({
             : ""
       }
     >
-      <header className="page-header" hidden={view === "people" && !!person}>
-        <div>
-          <h1 id="heading">{viewTitles[view]}</h1>
-          {listening && (
-            <p id="count" className="mt-1 text-sm text-muted-foreground">
-              {library.listPending
-                ? library.error
-                  ? "Tracks unavailable"
-                  : "Loading tracks…"
-                : `${total} ${
-                    view === "reviewed"
-                      ? `reviewed track${total === 1 ? "" : "s"}`
-                      : `track${total === 1 ? "" : "s"} to discover`
-                  }`}
-            </p>
-          )}
-        </div>
-      </header>
       {settings || listening ? (
-        <Tabs value={view} onValueChange={(value) => navigate(value as View)}>
-          <TabsList
-            id={settings ? "settings-tabs" : "listening-tabs"}
-            variant="line"
-            aria-label={settings ? "Settings" : "Listening"}
-          >
-            {tabOptions.map(([target, label]) => (
-              <TabsTrigger
-                key={target}
-                value={target}
-                onPointerEnter={() => {
-                  preloadView(target as View);
-                  prefetch(target as View);
-                }}
-                onFocus={() => {
-                  preloadView(target as View);
-                  prefetch(target as View);
-                }}
-              >
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+        <Tabs
+          value={view}
+          onValueChange={(value) => navigate(value as View)}
+          className="page-tabs"
+        >
+          {pageHeader}
           <TabsContent value={view}>{screen}</TabsContent>
           {tabOptions
             .filter(([target]) => target !== view)
@@ -717,7 +741,10 @@ function Workspace({
             ))}
         </Tabs>
       ) : (
-        screen
+        <>
+          {pageHeader}
+          {screen}
+        </>
       )}
     </main>
   );
@@ -731,7 +758,7 @@ function Workspace({
   );
   return (
     <PlaybackProvider
-      track={library.selected}
+      track={library.playbackTrack}
       autoplay={autoplay}
       onEnded={() => navigatePlayback(1)}
     >
@@ -915,27 +942,20 @@ function Workspace({
                               </Button>
                             </div>
                             <div
-                              className={`inspector-body ${view === "dig" ? "dig-run-panel" : ""}`}
+                              className="inspector-body"
                               inert={detailCollapsed}
                               aria-hidden={detailCollapsed}
                             >
                               {view === "dig" ? (
-                                <>
-                                  <h2>Your dig</h2>
-                                  <div
-                                    ref={setDigControls}
-                                    className="dig-panel-controls"
-                                  />
-                                  <RunBanner
-                                    persistent
-                                    digOnly
-                                    openActivity={() => navigate("activity")}
-                                  />
-                                </>
+                                <div
+                                  ref={setDigSidebar}
+                                  className="dig-panel-slot"
+                                />
                               ) : (
                                 <Inspector
                                   library={library}
                                   onPerson={selectPerson}
+                                  play={playRelated}
                                 />
                               )}
                             </div>
@@ -1005,13 +1025,17 @@ function Workspace({
                 }}
                 className="min-h-0 flex-1 overflow-y-auto px-5"
               >
-                <Inspector library={library} onPerson={selectPerson} />
+                <Inspector
+                  library={library}
+                  onPerson={selectPerson}
+                  play={playRelated}
+                />
               </div>
               <div id="sheet-embed" className="border-t p-4">
-                {mobile && sheet && library.selected && (
+                {mobile && sheet && playbackLibrary.selected && (
                   <Player
                     compact
-                    library={library}
+                    library={playbackLibrary}
                     navigate={navigatePlayback}
                   />
                 )}
@@ -1059,7 +1083,6 @@ function Application() {
         preset={preset}
         setPreset={setPreset}
       />
-      <Toaster closeButton position="bottom-right" />
     </RunsProvider>
   );
 }

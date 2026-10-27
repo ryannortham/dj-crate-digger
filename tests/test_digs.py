@@ -7,6 +7,7 @@ from conftest import FakeApi, add_set, enable, judge, own, review, tracklist
 from fastapi.testclient import TestClient
 
 from crate_digger.app.config import AppConfig
+from crate_digger.app.runner import Runner
 from crate_digger.app.services import Services
 from crate_digger.db import searches
 from crate_digger.db.identity import TrackIdentity
@@ -194,7 +195,8 @@ def test_local_search_uses_current_selector_trust_without_network_or_writes(serv
     assert services.db.path.read_bytes() == before
 
 
-def test_history_freezes_membership_and_reads_current_feedback(services, monkeypatch):
+@pytest.mark.parametrize("model_fit", [None, 0.0, 0.873, 1.0])
+def test_history_freezes_membership_and_reads_current_feedback(services, monkeypatch, model_fit):
     db = services.db
     tidal = Tidal(TidalConfig())
     monkeypatch.setattr(tidal, "session", lambda: pytest.fail("History must not contact catalogue"))
@@ -219,31 +221,117 @@ def test_history_freezes_membership_and_reads_current_feedback(services, monkeyp
         searches.recommendations(
             conn, [receipt], [{"track_id": one}, {"track_id": one}], TrackIdentity.load(conn)
         )
+        run = db.runs.start(conn, "sync", {})
+        db.runs.finish(
+            conn,
+            run,
+            "done",
+            {
+                "tracklists": {
+                    "sources": {
+                        "1001tracklists": {
+                            "searched": [
+                                {
+                                    "search_id": receipt,
+                                    "outcome": "productive",
+                                }
+                            ]
+                        }
+                    }
+                },
+                "queue": {
+                    "items": [
+                        {"track_id": one}
+                        | ({"model_fit": model_fit} if model_fit is not None else {})
+                    ]
+                },
+            },
+        )
         db.links.set(conn, one, "tidal", "1", "https://tidal.com/browse/track/1", 100, {})
+        newer = db.runs.start(conn, "sync", {})
+        db.runs.finish(
+            conn,
+            newer,
+            "done",
+            {"queue": {"items": [{"track_id": one, "model_fit": 0.42}]}},
+        )
     review(db, "A - One", "down")
     before = db.path.read_bytes()
     row = services.people_history()["items"][0]
     assert row["sets"][0]["tracklist_id"] == sid
     assert len(row["sets"]) == 2
     assert [(t["title"], t["verdict"]) for t in row["recommendations"]] == [("One", "down")]
+    assert row["recommendations"][0]["model_fit"] == model_fit
     assert row["waiting_until"] == "2026-10-25T00:00:00+00:00"
     with TestClient(create_app(services, token="fixture")) as client:
         response = client.get("/api/people/history", headers={"Authorization": "Bearer fixture"})
         assert response.status_code == 200
         assert response.json()["items"][0]["recommendations"][0]["links"][0]["label"] == "Tidal"
+        assert response.json()["items"][0]["recommendations"][0]["model_fit"] == model_fit
     assert db.path.read_bytes() == before
     with db.connect() as conn:
         db.reviews.clear(conn, one)
     assert services.people_history()["items"][0]["recommendations"][0]["verdict"] is None
+    assert services.people_history()["items"][0]["recommendations"][0]["model_fit"] == model_fit
     assert services.people_history(search="missing")["total"] == 0
 
 
-def test_history_legacy_and_unfinished_are_unknown_not_zero(services):
+def test_history_orders_by_saved_raw_model_fit_with_missing_values_last(services):
+    db = services.db
+    titles = ["Lower", "First tie", "Highest", "Second tie", "Missing", "Zero"]
+    add_set(db, "https://test/order", ["Mara"], [f"Producer - {title}" for title in titles])
+    with db.connect() as conn:
+        tracks = {row["title"]: row["id"] for row in conn.execute("SELECT id, title FROM tracks")}
+        items = [
+            {"track_id": tracks[title], "model_fit": fit, "score": index}
+            for index, (title, fit) in enumerate(
+                zip(titles, [0.6, 0.8, 0.95, 0.8, None, 0.0], strict=True)
+            )
+        ]
+        run = db.runs.start(conn, "sync", {})
+        db.runs.finish(
+            conn,
+            run,
+            "done",
+            {
+                "tracklists": {
+                    "sources": {
+                        "1001tracklists": {
+                            "searched": [
+                                {
+                                    "artist": "Mara",
+                                    "outcome": "productive",
+                                    "sets": [{"url": "https://test/order"}],
+                                }
+                            ]
+                        }
+                    }
+                },
+                "queue": {"items": items},
+            },
+        )
+    before = db.path.read_bytes()
+    with TestClient(create_app(services, token="fixture")) as client:
+        response = client.get("/api/people/history", headers={"Authorization": "Bearer fixture"})
+    assert response.status_code == 200
+    recommendations = response.json()["items"][0]["recommendations"]
+    assert [t["title"] for t in recommendations] == [
+        "Highest",
+        "First tie",
+        "Second tie",
+        "Lower",
+        "Zero",
+        "Missing",
+    ]
+    assert [t["model_fit"] for t in recommendations] == [0.95, 0.8, 0.8, 0.6, 0.0, None]
+    assert db.path.read_bytes() == before
+
+
+def test_history_omits_searches_without_a_completed_dig(services):
     with services.db.connect() as conn:
         pid = services.db.people.get_or_create(conn, "Legacy")
         services.db.people.record_search_target_check(conn, pid, "1001tracklists", "empty")
-    row = services.people_history()["items"][0]
-    assert row["sets"] is row["recommendations"] is None
+    assert services.people_history()["items"] == []
     assert services.people_history(offset=1)["items"] == []
     with TestClient(create_app(services, token="fixture")) as client:
         assert client.get("/api/people/history").status_code == 401
@@ -258,7 +346,7 @@ def test_history_legacy_and_unfinished_are_unknown_not_zero(services):
             client.get("/api/people/history", headers={"Authorization": "Bearer fixture"}).json()[
                 "total"
             ]
-            == 1
+            == 0
         )
 
 
@@ -292,7 +380,7 @@ def test_sync_records_only_exact_searched_sets_and_recommendations(services, mon
     monkeypatch.setattr(decisions.backend, "ask", ask)
     monkeypatch.setattr(services, "judge", lambda **kwargs: decisions)
     monkeypatch.setattr("crate_digger.app.services.artwork.optional", lambda *args, **kwargs: {})
-    services.sync(artists=["Mara", "Other"])
+    assert Runner(services).run("sync", {"artists": ["Mara", "Other"]})["status"] == "done"
     rows = {p["name"]: p for p in services.people_history()["items"]}
     assert [t["title"] for t in rows["Mara"]["recommendations"]] == ["One"]
     assert rows["Other"]["recommendations"] == []
@@ -324,9 +412,11 @@ def test_blocked_search_preserves_loaded_sets_without_fabricating_recommendation
         services, "model_train", lambda **kwargs: pytest.fail("Blocked sync must not train")
     )
     assert services.sync(artists=["Mara"])["status"] == "blocked"
-    row = services.people_history()["items"][0]
-    assert row["sets"][0]["url"] == loaded.url
-    assert row["recommendations"] is None
+    assert services.people_history()["items"] == []
+    with services.db.read() as conn:
+        row = conn.execute("SELECT sets, recommendations FROM person_searches").fetchone()
+        assert loaded.url in row["sets"]
+        assert row["recommendations"] is None
 
 
 def test_source_receipts_keep_search_target_separate_from_set_curators(monkeypatch):
@@ -445,6 +535,10 @@ def test_legacy_history_recovers_only_complete_exact_search_evidence(
         db.runs.record(conn, run, "artist_done", 3, "", {"artist": "Search target", "loaded": 1})
     review(db, "A - One", "down")
     before = db.path.read_bytes()
+    if blocked:
+        assert services.people_history()["items"] == []
+        assert db.path.read_bytes() == before
+        return
     row = services.people_history()["items"][0]
     assert row["set_count"] == 1
     if not labelled and (pruned or multiple_sources):
@@ -458,11 +552,12 @@ def test_legacy_history_recovers_only_complete_exact_search_evidence(
                 (one, "down")
             ]
     assert db.path.read_bytes() == before
-    # A search outside the run's dates must not inherit its results.
+    # A later search must not replace the last completed dig.
     with db.connect() as conn:
         conn.execute("UPDATE search_target_checks SET checked_at = '2026-10-19T01:00:00+00:00'")
-    row = services.people_history()["items"][0]
-    assert row["sets"] is row["recommendations"] is row["set_count"] is None
+    assert services.people_history()["items"][0] == row | {
+        "waiting_until": "2026-10-26T01:00:00+00:00"
+    }
 
 
 def test_legacy_empty_search_uses_saved_zero_even_without_events(services):

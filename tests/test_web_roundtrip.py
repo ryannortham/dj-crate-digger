@@ -90,11 +90,13 @@ def test_people_preferences_round_trip_and_reorder_search_plan(library_page):
     preference = page.locator("#workspace").get_by_label("Beta: DJ priority", exact=True)
     choose(preference, "favourite")
     expect(preference).to_have_text("Favourite")
-    expect(page.locator("[data-sonner-toast]").last).to_contain_text("saved")
+    expect(preference).to_be_enabled()
+    expect(page.locator("[data-sonner-toaster]")).to_have_count(0)
     assert plan()[0]["name"] == "Beta"
     choose(preference, "")
     expect(preference).to_have_text("Neutral")
-    expect(page.locator("[data-sonner-toast]").last).to_contain_text("saved")
+    expect(preference).to_be_enabled()
+    expect(page.locator("[data-sonner-toaster]")).to_have_count(0)
     # Wait for the server-backed refresh, not merely the select's immediate value.
     expect(preference).to_be_enabled()
     assert plan()[0]["name"] == "Alpha"
@@ -141,7 +143,7 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Discovery", exact=True).click()
     expect(page.locator("#settings-tabs [role=tab]")).to_have_text(
-        ["Discovery", "Connections", "Activity", "Shortcuts"]
+        ["Discovery", "Connections", "Artists", "Activity", "Shortcuts"]
     )
     expect(page.get_by_role("tab", name="Taste", exact=True)).to_have_count(0)
     expect(

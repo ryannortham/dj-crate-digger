@@ -56,7 +56,7 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `tracks reviewed [--verdict up\|down\|dismiss] [--limit N] [--offset N]` | Current reviewed tracks, newest first |
 | `people list [--role producer\|remixer\|dj] [--preference LEVEL] [--search TEXT] [--limit N] [--offset N]` | Artists ordered by evidence, with separate producer, remixer and DJ preferences |
 | `people search QUERY [--limit N] [--no-catalogue]` | Search stored people by selector trust, then connected catalogues, without changing the collection or taste |
-| `people history [--source NAME] [--search TEXT] [--limit N] [--offset N]` | Latest searches, exact sets, historical recommendations and current review feedback |
+| `people history [--source NAME] [--search TEXT] [--limit N] [--offset N]` | Latest completed digs, exact sets, historical recommendations and current review feedback |
 | `people show ID --role producer\|remixer\|dj [--limit N] [--offset N]` | A person's collection, recent tracklists, reviewed tracks and current recommendations |
 | `tracks review ID up\|down\|dismiss\|clear` | Record a verdict change and update local ranking without paid calls |
 | `tracks history [--track-id ID] [--month YYYY-MM] [--verdict up\|down\|dismiss\|clear]` | Review changes with the current verdict alongside |
@@ -179,7 +179,8 @@ See [Beatport setup and capability checks](docs/beatport.md) for both modes.
 Beatport defaults to matching primary-provider misses. **Fill missing artwork** independently
 looks up release covers for primary matches without artwork, without creating listening links.
 Artist search and photo enrichment preserve verified identities even when a photo is unavailable.
-Full Beatport streaming and biographies remain unimplemented and application access unverified.
+Beatport supplies fallback biographies when Tidal has none. Full Beatport streaming remains
+unimplemented and application access unverified.
 
 HTTP uses `links-backfill` through `/api/runs`; MCP uses `links_backfill`. Both return a run to
 poll. Backfill uses cached judgements only. Ordinary link matching retains normal queue ranking,
@@ -408,8 +409,8 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 `crate-digger serve` exposes, on one port:
 
 - `/` – Library web app. Open the address printed by `serve`; the browser connects automatically. Review the current queue or revisit reviewed tracks, inspect where tracks were
-  played, and use Like, Skip, Dislike and Undo. **New dig** prepares sets and starts a dig run and shows its progress and result. The theme is remembered per device.
-  On deck shows the next automatic batch and manually added selectors immediately, then updates
+  played, and use Like, Skip, Dislike and Undo. **New Dig** prepares sets and starts a dig run and shows its progress and result. The theme is remembered per device.
+  On Deck shows the next automatic batch and manually added selectors immediately, then updates
   their cards as background searches finish. Reserve candidates stay hidden until a search finds
   no new sets and a batch slot becomes available. Starting a dig imports only the visible ready sets.
 - `/health` – unauthenticated health check
@@ -491,7 +492,9 @@ links for selected people. Cards update as results arrive without changing your 
 Artists profiles also cache biographies from supported providers for verified artist identities.
 Opening a profile uses the same bounded enrichment runner; the profile API itself remains cache-only.
 Bios retain their supplied source credit, refresh after 30 days and preserve saved text on errors.
-Tidal currently supplies biographies but no artist genre tags through this integration.
+Tidal biographies take precedence; Beatport fills missing biographies using verified artist IDs.
+Saved primary biographies suppress fallback lookups, independently of listening links and photos.
+Neither integration supplies artist genre tags.
 Tidal catalogue lookups run up to four at a time, with separate HTTP sessions and a shared
 request budget. Results are saved as they arrive; image downloads also run concurrently in the browser.
 
@@ -513,7 +516,7 @@ one field at a time, and preserve custom values. More of / Less of are optional 
 the app’s recommendation instructions are hidden. Legacy notes remain available through the CLI for compatibility; migrate their personal preferences into More of / Less of and clear the old notes explicitly.
 Blank new fields preserve existing assessment inputs. Discovery has five choices each for unfamiliar-DJ searches, track popularity and recent-set priority. Popularity can favour less or more widely played tracks, with a neutral middle choice. The fade period stays out of the web UI. Existing custom values remain intact until a choice is selected, with the nearest option highlighted; changing one field leaves every other setting intact. Explicit person preferences still use
 the existing role-scoped adjustments; experimental model-led weighting is not enabled.
-**New dig** is the landing page and first sidebar item. It prepares sets in the background
+**New Dig** is the landing page and first sidebar item. It prepares sets in the background
 from the collection-backed selector plan, without importing tracks or calling the judge.
 Only selectors with usable new sets appear as automatic suggestions. Each row lists the actual
 prepared set links. Artist search shows database matches first, ordered by selector trust,
@@ -524,11 +527,11 @@ immediately and fills in as its background search finishes. Manual empty results
 failed searches offer Retry and never count as empty results. Pending digs survive navigation,
 reloads and server restarts.
 Artists already on deck remain selectable; adding one again refreshes their search in place.
-The picker closes only after the artist is saved, then opens On deck and brings their card into
+The picker closes only after the artist is saved, then opens On Deck and brings their card into
 view while sets are checked. Failed additions keep the search open for retry.
 
 Remove excludes the selector's sets from this dig and lowers their DJ preference,
-independently of producer/remixer taste. Undo restores the prior selection and feedback.
+independently of producer/remixer taste.
 **Start dig**, at the bottom right, freezes the ready sets shown when
 clicked, updates ownership, imports those cached sets, assesses their tracks and refreshes
 Recommendations. Unfinished selectors stay in the draft for later; they do not block the button.
@@ -536,27 +539,31 @@ The current source request finishes before import starts. Starting does not repe
 or set-page downloads. A failed assessment can retry the imported dig.
 Skipped sets remain prepared for later rather than being marked processed.
 
-Search results are cached for `fetch.search_cache_hours` (default 24). Refresh sets explicitly
-rechecks discovery, reusing already prepared page contents. Automatic checks retain the existing
+Search results are cached for `fetch.search_cache_hours` (default 24). `digs prepare --refresh`
+explicitly rechecks discovery, reusing already prepared page contents. Automatic checks retain the existing
 per-outcome search cooldowns. `fetch.selector_skip_cooldown_hours` defaults to 168. Manual addition
 overrides a selector's automatic cooldown and clears their skip cooldown while reusing fresh search results. A source
-challenge stops the current preparation attempt; Retry and Refresh can search again immediately.
-Successful preparation records factual
-search history; ordinary reads stay cache-only.
+challenge stops the current preparation attempt; Retry and an explicit refresh can search again
+immediately. Successful preparation records source checks and pending sets; only completed digs
+appear in History. Ordinary reads stay cache-only.
 
-Recommendations contains the current ranked list and Reviewed. Saved history retains earlier
-selections. The current list includes every eligible recording, with 50 rows loaded at a time.
+Recommendations contains the current ranked list and Reviewed. The current list includes every eligible recording, with 50 rows loaded at a time.
 Pagination is not a recommendation cap. Reviewed tracks stay visible until a browser refresh.
 Click an active review icon again to clear the verdict. Freshness uses the latest dated tracklist appearance, not a guessed release date.
 
-Recently searched opens a factual history. Each person's disclosure contains both the sets
-checked in their latest search and the distinct tracks recommended from those sets during that
-successful dig. Review icons show today's feedback; unreviewed tracks have no icon. The set
-count covers newly loaded set pages, not skipped known pages or search results. Recommendation
-membership is saved at dig completion and survives subsequent reviews. Older searches and
-incomplete digs omit unavailable recommendation details. **Back on deck** gives the
-automatic repeat date; **+ Add** includes someone earlier and disappears if already selected.
-History is read-only and does not replay assessments or provider lookups.
+The History tab shows each artist's latest successfully completed dig, with the first card selected
+by default. Select a card to see
+its exact sets and distinct recommended tracks in the sidebar. Both sidebar sections collapse
+independently. Artist names link to their profile; Back restores the originating New Dig tab,
+selected card, history filter and scroll position. Switching tabs retains each tab's scroll position
+and search text, plus History's selected card and collapsed sections.
+Review icons show today's feedback; unreviewed tracks have no icon. The set count covers newly
+loaded set pages, not skipped known pages or search results. Recommendation membership comes
+from that completed dig's saved results and survives subsequent reviews. Preparation searches
+and failed, blocked or running digs do not replace completed history. Artists without a completed
+dig are omitted. Older completed digs retain unavailable details as unknown. Next search reflects
+the current cooldown, including subsequent preparation checks and skips. History is read-only
+and does not replay assessments or provider lookups.
 
 Use `digs prepare [--source NAME] [--refresh]`, `digs show`, `digs add NAME`,
 `digs review PERSON_ID up|down|dismiss|clear`, `digs remove PERSON_ID` and `digs start`
@@ -615,7 +622,7 @@ exploration and productive-search limits remain enforced. Remix ownership suppor
 remixer rather than endorsing the original artist's selections. Indirect collection credits
 can enter exploration; source-only people need a positive DJ preference or manual addition.
 
-New dig, dry-runs and Artists use this same local plan. Selection makes no model requests and
+New Dig, dry-runs and Artists use this same local plan. Selection makes no model requests and
 has no assessment cache or search guidance. Named `--artist` requests preserve supplied order
 and skip feeds. Runs retain selected people separately from actual searches and factual finds.
 Decisions remains responsible for song fit and requested intent, independently of

@@ -19,6 +19,7 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
             "track_id": index,
             "artist": f"Producer {index}",
             "title": f"Track {index}",
+            "model_fit": {1: 0.876, 2: 0.0, 3: 1.0}.get(index),
             "facts": {"sets": 1, "djs": ["Selector"], "last_seen": "2026-10-15"},
             "links": (
                 [
@@ -147,6 +148,12 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
     )
     assert len(reviews) == 3
     expect(page.locator("#undo, #refresh, #refresh-activity")).to_have_count(0)
+    page.get_by_role("tab", name="Reviewed", exact=True).click()
+    expect(page.locator(".track-row")).to_have_count(3)
+    page.get_by_role("tab", name="Current", exact=True).click()
+    expect(page.locator(".track-row")).to_have_count(9)
+    expect(page.locator("#playing strong")).to_have_text("Track 1")
+    expect(page.locator(".player .review-up")).to_have_attribute("aria-pressed", "true")
     page.reload()
     expect(page.locator(".track-row")).to_have_count(9)
     assert provider_requests == []
@@ -184,7 +191,10 @@ def test_phone_swipes_review_and_scroll_does_not(web_browser):
     assert verdicts[2] == "dismiss"
     expect(page.locator("#detail-actions .review-dismiss")).to_be_enabled()
     page.keyboard.press("s")
-    expect(page.locator("#detail-actions button[aria-pressed=true]")).to_have_count(0)
+    expect(page.locator("#detail-actions .review-up")).to_have_attribute("aria-pressed", "true")
+    expect(
+        page.locator('.track-row:has([data-track-id="2"]) button[aria-pressed=true]')
+    ).to_have_count(0)
     assert verdicts[2] is None
     page.locator("#close-detail").click()
     expect(page.locator("#inspector")).to_be_hidden()
@@ -206,8 +216,11 @@ def test_external_tidal_fallback_opens_link_only_when_requested(web_browser):
     assert provider_requests == ["https://tidal.com/browse/track/123"]
     popup.close()
     page.locator(".track-select").nth(1).click()
-    expect(page.locator("#player-link")).to_have_text("No listening link yet")
-    expect(page.get_by_role("link", name="Open in Tidal", exact=True)).to_have_count(0)
+    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
+    expect(page.locator("#playing strong")).to_have_text("Track 1")
+    expect(page.get_by_role("link", name="Open in Tidal", exact=True)).to_have_attribute(
+        "href", "https://tidal.com/browse/track/123"
+    )
     assert errors == []
 
 
@@ -305,6 +318,8 @@ def test_review_controls_leave_date_visible_and_use_same_order(web_browser, widt
     assert date.bounding_box() == before
     buttons = row.locator(".review-actions")
     assert before["x"] + before["width"] <= buttons.bounding_box()["x"]
+    expect(page.locator(".column-model-fit, .track-row .model-fit")).to_have_count(0)
+    assert row.evaluate("node => node.scrollWidth <= node.clientWidth")
     assert date.evaluate("node => node.scrollWidth <= node.clientWidth")
     for group in [buttons, page.locator("#detail-actions .review-actions")]:
         for button, label in zip(
@@ -324,6 +339,7 @@ def test_changing_and_clearing_review_keeps_selected_track(web_browser):
     expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     expect(page.locator('[data-track-id="1"]')).to_have_count(1)
     page.get_by_role("tab", name="Reviewed", exact=True).click()
+    expect(page.locator(".column-model-fit, .track-row .model-fit")).to_have_count(0)
     page.locator('[data-track-id="1"]').click()
     controls = page.locator("#detail-actions")
     expect(controls.get_by_role("button", name="Like Track 1", exact=True)).to_have_attribute(

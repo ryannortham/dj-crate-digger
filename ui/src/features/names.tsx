@@ -1,7 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
-import { toast } from "sonner";
 import { api, json, queryClient, readStorage, writeStorage } from "@/lib/api";
 import {
   Accordion,
@@ -376,7 +375,6 @@ export function Names() {
         await api("/api/names", json("PUT", { ...rule, dry_run: false }));
       }
       await queryClient.invalidateQueries();
-      toast.success("Saved");
       return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure : new Error(String(failure)));

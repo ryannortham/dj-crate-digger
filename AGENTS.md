@@ -259,7 +259,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   The authenticated relay pins ranges to the prepared provider; Beatport samples use only
   geo-samples.beatport.com. Label previews, and keep account tokens and media locations server-side.
 - Beatport is disabled by default. Its application connection uses client credentials for previews;
-  full streaming and biographies remain unverified and unimplemented. Supplementary covers live in
+  full streaming remains unverified and unimplemented. Biographies fill primary-provider gaps
+  for verified artist IDs and share the enrichment budget and cache. Supplementary covers live in
   track_artwork and never create listening matches or bypass fallback_only. Verified person IDs
   survive missing photos in person_artwork. Reads remain cache-only.
 

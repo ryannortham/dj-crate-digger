@@ -620,10 +620,10 @@ def people_history(
     offset: Annotated[int, typer.Option()] = 0,
     as_json: JsonOption = False,
 ) -> None:
-    """Latest search for each person, with sets and recommended tracks.
+    """Latest completed dig for each person, with sets and recommended tracks.
 
-    **Reads** stored search receipts, current reviews and artwork. **Writes** nothing.
-    **Prints** search dates, exact sets and recommendations when recorded; no network calls.
+    **Reads** completed dig receipts, current reviews and artwork. **Writes** nothing.
+    **Prints** completion dates, exact sets and recommendations when recorded; no network calls.
     """
     show(
         attempt(lambda: services().people_history(source, search, limit, offset)),

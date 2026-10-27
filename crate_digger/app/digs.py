@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from crate_digger.app import affinities
 from crate_digger.app.reads import page
+from crate_digger.db import searches
 from crate_digger.db.names import aliases, rules
-from crate_digger.db.searches import legacy_details
 from crate_digger.db.tracks import parse_credits
 from crate_digger.discovery.search_plan import cooldown_hours
 from crate_digger.providers.provider import PersonSearch, Provider
@@ -168,31 +167,29 @@ def history(services: Services, source: str | None, search: str, limit: int, off
     with services.db.read() as conn:
         corpus = _corpus(services, conn, providers)
         checks = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT c.*, h.id AS search_id, h.sets, h.recommendations FROM search_target_checks c "
-                "LEFT JOIN person_searches h ON h.id = (SELECT id FROM person_searches "
-                "WHERE person_id = c.person_id AND source = c.source AND checked_at = c.checked_at "
-                "ORDER BY id DESC LIMIT 1) ORDER BY c.checked_at DESC, c.person_id"
-            )
-            if r["source"] in sources
-            and search.casefold() in corpus.people[r["person_id"]].casefold()
+            row
+            for row in searches.completed(conn, corpus.people)
+            if row["source"] in sources
+            and search.casefold() in corpus.people[row["person_id"]].casefold()
         ]
         result = page(checks, limit, offset)
-        legacy = legacy_details(conn, result["items"], corpus.people, corpus.identity)
+        completed = searches.completed_details(
+            conn, result["items"], corpus.people, corpus.identity
+        )
+        current = {
+            (row["person_id"], row["source"]): dict(row)
+            for row in conn.execute("SELECT * FROM search_target_checks")
+        }
         skipped = {
             (row["source"], row["person_id"]): parse(row["until"])
             for row in conn.execute("SELECT * FROM selector_cooldowns")
         }
         items = []
-        for row in result["items"]:
-            sets = json.loads(row["sets"]) if row["sets"] is not None else None
-            ids = json.loads(row["recommendations"]) if row["recommendations"] is not None else None
-            recovered = legacy.get((row["person_id"], row["source"]), {})
-            if row["search_id"] is None:
-                sets, ids = recovered.get("sets"), recovered.get("recommendations")
-            checked = parse(row["checked_at"])
-            due = checked + timedelta(hours=cooldown_hours(services.config.fetch, row["outcome"]))
+        for row in completed:
+            latest = current.get((row["person_id"], row["source"]), row)
+            due = parse(latest["checked_at"]) + timedelta(
+                hours=cooldown_hours(services.config.fetch, latest["outcome"])
+            )
             skip_until = skipped.get((row["source"], row["person_id"]))
             if skip_until and skip_until > due:
                 due = skip_until
@@ -201,17 +198,22 @@ def history(services: Services, source: str | None, search: str, limit: int, off
                 | {
                     "source": row["source"],
                     "checked_at": row["checked_at"],
+                    "completed_at": row["completed_at"],
                     "waiting_until": due.isoformat(),
                     "outcome": row["outcome"],
-                    "sets": sets,
-                    "set_count": len(sets) if sets is not None else recovered.get("set_count"),
-                    "recommendations": _history_tracks(corpus, ids),
+                    "sets": row["sets"],
+                    "set_count": row["set_count"],
+                    "recommendations": _history_tracks(
+                        corpus, row["recommendations"], row["model_fits"]
+                    ),
                 }
             )
         return result | {"items": items}
 
 
-def _history_tracks(corpus: Corpus, ids: list[int] | None) -> list[dict] | None:
+def _history_tracks(
+    corpus: Corpus, ids: list[int] | None, model_fits: dict[int, float | None]
+) -> list[dict] | None:
     if ids is None:
         return None
     unique = dict.fromkeys(corpus.identity.representative[t] for t in ids)
@@ -220,8 +222,11 @@ def _history_tracks(corpus: Corpus, ids: list[int] | None) -> list[dict] | None:
             "track_id": track_id,
             "title": corpus.tracks[track_id]["title"],
             "artist": corpus.tracks[track_id]["artist"],
+            "model_fit": model_fits.get(track_id),
             "verdict": corpus.reviews.get(track_id),
             "links": corpus.links(track_id),
         }
-        for track_id in unique
+        for track_id in sorted(
+            unique, key=lambda tid: (model_fits.get(tid) is None, -(model_fits.get(tid) or 0.0))
+        )
     ]

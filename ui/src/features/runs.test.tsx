@@ -7,20 +7,20 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { RunBanner, RunsProvider, useRuns } from "./runs";
+import { RunProgress, RunsProvider, useRuns } from "./runs";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-function Harness({ errorsOnly = false }: { errorsOnly?: boolean }) {
+function Harness() {
   const runs = useRuns();
   return (
     <>
       <button onClick={() => void runs.start("sync")}>Dig</button>
       <output>{runs.busy ? "Busy" : "Idle"}</output>
-      <RunBanner errorsOnly={errorsOnly} openActivity={() => {}} />
+      <RunProgress openActivity={() => {}} />
     </>
   );
 }
@@ -150,7 +150,7 @@ it("keeps unrelated artwork tasks out of the dig panel", async () => {
         <button onClick={() => void runs.start("artwork-enrich")}>
           Artwork
         </button>
-        <RunBanner digOnly openActivity={() => {}} />
+        <RunProgress digOnly openActivity={() => {}} />
       </>
     );
   }
@@ -171,38 +171,31 @@ it("keeps unrelated artwork tasks out of the dig panel", async () => {
   expect(screen.queryByText("Load artwork complete.")).not.toBeInTheDocument();
 });
 
-it.each(["running", "done", "failed", "blocked"])(
-  "recommendations only show errors for a %s task",
-  async (status) => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(JSON.stringify({ id: 1, kind: "sync", status })),
-        ),
-    );
-    render(
-      <RunsProvider onComplete={vi.fn()}>
-        <Harness errorsOnly />
-      </RunsProvider>,
-    );
-    await act(async () => fireEvent.click(screen.getByText("Dig")));
-    if (["failed", "blocked"].includes(status))
-      expect(
-        screen.getByRole("region", { name: "Library task" }),
-      ).toBeVisible();
-    else expect(screen.queryByRole("region")).not.toBeInTheDocument();
-  },
-);
-
-it("recommendations show task request errors", async () => {
+it("shows task request errors in the task panel", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(Error("Connection lost")));
-  render(
-    <RunsProvider onComplete={vi.fn()}>
-      <Harness errorsOnly />
-    </RunsProvider>,
-  );
+  mount();
   await act(async () => fireEvent.click(screen.getByText("Dig")));
   expect(screen.getByText("Connection lost")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Dismiss" }),
+  ).not.toBeInTheDocument();
+});
+
+it("keeps task completion in the panel without a dismissal timer", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValue(
+        new Response('{"id":1,"kind":"sync","status":"done"}'),
+      ),
+  );
+  mount();
+  await act(async () => fireEvent.click(screen.getByText("Dig")));
+  await act(async () => vi.advanceTimersByTimeAsync(15000));
+  expect(screen.getByRole("region", { name: "Library task" })).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Dismiss" }),
+  ).not.toBeInTheDocument();
 });

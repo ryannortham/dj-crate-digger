@@ -40,7 +40,7 @@ def test_tabs_and_activity_disclosure_keep_their_accessible_relationships(browse
 def test_search_dismissal_and_reopening_preserve_combobox_keyboard_behaviour(browser_page):
     page = browser_page
     mock_app(page)
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     field = page.get_by_role("combobox", name="Add an artist or DJ")
     expect(field).to_have_attribute("aria-expanded", "false")
     field.fill("New Person")

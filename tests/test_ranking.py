@@ -288,6 +288,15 @@ def test_breakdown_contributions_sum_to_the_score(db: Database) -> None:
     other = ranker.breakdown(track_id(db, "Other - Track"))
     assert other["contributions"]["producer_preferences"] == 1.0
     assert "Owned - Tune" in other["facts"]["co_played_owned"]
+    assert other["related_tracks"] == [
+        {
+            "track_id": track_id(db, "Owned - Tune"),
+            "artist": "Owned",
+            "title": "Tune",
+            "owned": True,
+            "links": [],
+        }
+    ]
 
 
 def test_intent_rescoring_saves_nothing(db: Database) -> None:
@@ -671,10 +680,12 @@ def test_queue_accepts_only_positive_taste_predictions_after_assessing_every_tra
     assert result["excluded"] == 0
     assert ranker.breakdown(ids[0])["score"] > 0  # Freshness cannot rescue a poor match.
     assert ranker.breakdown(ids[0])["recommended"] is False
-    assert ranker.breakdown(ids[0])["probability"] == pytest.approx(0.2, abs=1e-4)
+    assert ranker.breakdown(ids[0])["model_fit"] == 0.2
+    assert "probability" not in result["items"][0]
+    assert "probability" not in ranker.breakdown(ids[0])
     assert ranker.breakdown(ids[1])["recommendation_score"] == 0
     assert ranker.breakdown(ids[4])["recommended"] is None
-    assert ranker.breakdown(ids[4])["probability"] is None
+    assert ranker.breakdown(ids[4])["model_fit"] is None
 
 
 @pytest.mark.parametrize("fit, expected", [(1.0, 0), (2.0, 0), (3.0, 1)])

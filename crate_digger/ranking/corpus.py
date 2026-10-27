@@ -193,6 +193,11 @@ class Corpus:
     def owned(self, track_id: int) -> bool:
         return track_id in self.identity.owned
 
+    def date_added(self, track_id: int) -> str | None:
+        """Read the collection date from the owned copy of this recording."""
+        owned_id = self.identity.owned.get(track_id)
+        return self.tracks[owned_id]["date_added"] if owned_id is not None else None
+
     def candidates(self) -> list[int]:
         """Unowned, unreviewed tracks seen in at least one counted tracklist, in id order."""
         return sorted(
@@ -334,6 +339,21 @@ class Corpus:
 
     def signal(self, track_id: int, signal: Signal) -> float | None:
         return self.signal_values.get(track_id, {}).get((signal.source, signal.name))
+
+    def related_tracks(self, track_id: int, limit: int = 10) -> list[dict]:
+        """Cached song-card metadata for owned recordings played in the same sets."""
+        return [
+            {
+                "track_id": other,
+                "artist": self.tracks[other]["artist"],
+                "title": self.tracks[other]["title"],
+                "owned": True,
+                "links": self.links(other),
+            }
+            for other, _ in sorted(
+                self.co_played(track_id).items(), key=lambda item: (-item[1], item[0])
+            )[:limit]
+        ]
 
     def links(self, track_id: int) -> list[dict]:
         """Matched links to enabled providers; disabled providers' links stay stored, unshown."""

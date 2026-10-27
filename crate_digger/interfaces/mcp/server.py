@@ -134,7 +134,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     def people_history(
         source: str | None = None, search: str = "", limit: int = 50, offset: int = 0
     ) -> dict[str, Any]:
-        """Latest search per person: sets, frozen recommendations and current reviews. Cache-only."""
+        """Latest completed dig per person: sets, frozen recommendations and current reviews. Cache-only."""
         return services.people_history(source, search, limit, offset)
 
     @server.tool(annotations=READ)

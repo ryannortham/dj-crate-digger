@@ -9,6 +9,122 @@ from web_helpers import PreparedDigDouble, choose
 
 
 @pytest.mark.parametrize("width", [1440, 390])
+def test_history_looks_up_only_selected_songs_and_updates_rows_as_results_arrive(
+    browser_page, width
+):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    open_app(page, queue={"items": []})
+    photo = "https://resources.tidal.com/images/prepared/320x320.jpg"
+    PreparedDigDouble(
+        page,
+        [{"person_id": 95, "name": "Prepared", "artwork": [{"provider": "tidal", "url": photo}]}],
+    )
+    rows = [
+        {
+            "name": name,
+            "sets": [],
+            "recommendations": [
+                {
+                    "track_id": tid,
+                    "title": f"Song {tid}",
+                    "artist": "Producer",
+                    "links": [],
+                    "verdict": "up",
+                }
+                for tid in ids
+            ],
+        }
+        for name, ids in [("First DJ", [501, 502]), ("Other DJ", [503])]
+    ]
+    page.route("**/api/people/history?*", lambda r: r.fulfill(json={"items": rows, "total": 2}))
+    ready, batches = set(), []
+
+    def run(route):
+        if route.request.method != "POST":
+            return route.fallback()
+        body = route.request.post_data_json
+        assert body["kind"] == "artwork-enrich"
+        batches.append(body["params"]["track_ids"])
+        route.fulfill(json={"id": 10, "kind": "artwork-enrich", "status": "running"})
+
+    def snapshot(route):
+        ids = [int(tid) for tid in parse_qs(urlsplit(route.request.url).query)["track_ids"]]
+        route.fulfill(
+            json={
+                "items": [
+                    {
+                        "track_id": tid,
+                        "links": [
+                            {
+                                "provider": "tidal",
+                                "label": "Tidal",
+                                "url": f"https://tidal.com/browse/track/{tid}",
+                                "artwork_url": f"https://resources.tidal.com/images/{tid}/320x320.jpg",
+                            }
+                        ]
+                        if tid in ready
+                        else [],
+                    }
+                    for tid in ids
+                ],
+                "people": [],
+                "pending": {"tracks": [tid for tid in ids if tid not in ready], "people": []},
+            }
+        )
+
+    page.route("**/api/runs", run)
+    page.route("**/api/artwork?*", snapshot)
+    page.route(
+        "**/api/runs/10",
+        lambda r: r.fulfill(
+            json={
+                "id": 10,
+                "kind": "artwork-enrich",
+                "status": "done" if {501, 502} <= ready else "running",
+            }
+        ),
+    )
+    page.route(
+        "https://resources.tidal.com/**",
+        lambda r: r.fulfill(
+            content_type="image/svg+xml",
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="purple"/></svg>',
+        ),
+    )
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    page.get_by_role("tab", name="History", exact=True).click()
+    cards = page.locator(".dig-history-person")
+    expect(cards).to_have_count(2)
+    if width < 850:
+        assert batches == []
+    first = cards.first
+    toggle = first.locator(".dig-history-select")
+    toggle.click()
+    details = page.locator(".dig-history-detail")
+    covers = details.locator(".dig-track .row-cover")
+    expect(details.locator(".dig-track .artwork-spinner")).to_have_count(2)
+    assert batches == [[501, 502]]
+    expect(details.get_by_role("button", name="Play Song 501", exact=True)).to_have_count(0)
+    ready.add(501)
+    expect(covers.nth(0)).to_have_attribute("data-artwork", "ready")
+    expect(covers.nth(1)).to_have_attribute("data-artwork", "loading")
+    expect(details.get_by_role("button", name="Play Song 501", exact=True)).to_be_visible()
+    expect(details.locator(".dig-track .artwork-spinner")).to_have_count(1)
+    ready.add(502)
+    expect(covers.nth(1)).to_have_attribute("data-artwork", "ready")
+    expect(details.get_by_role("button", name="Play Song 502", exact=True)).to_be_visible()
+    expect(details.locator(".dig-track .track-title strong")).to_have_text(["Song 501", "Song 502"])
+    expect(details.get_by_role("img", name="Liked", exact=True)).to_have_count(2)
+    if width < 850:
+        page.get_by_role("button", name="Back to history").click()
+    toggle.click()
+    expect(details.locator(".dig-track")).to_have_count(2)
+    assert batches == [[501, 502]]
+    expect(cards.nth(1).locator(".dig-track")).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("first_ready", ["photo", "sets"])
 def test_new_dig_loads_photos_and_sets_independently(browser_page, width, first_ready):
     page = browser_page
@@ -61,7 +177,7 @@ def test_new_dig_loads_photos_and_sets_independently(browser_page, width, first_
             body='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="purple"/></svg>',
         ),
     )
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     card = page.locator(".dig-selector")
     photo_spinner = card.locator(".dig-hero-image .artwork-spinner")
     sets_spinner = card.locator(".dig-selector-sets .dig-set-spinner")

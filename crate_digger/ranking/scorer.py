@@ -23,7 +23,6 @@ from crate_digger.ranking import artists, feedback, policy
 from crate_digger.ranking import taste as activity_taste
 from crate_digger.ranking.cards import ASSESSMENT_VERSION, assessment_card, taste_card
 from crate_digger.ranking.corpus import CODE_FEATURES, Corpus
-from crate_digger.ranking.learn import sigmoid
 from crate_digger.text.timeutil import now
 
 
@@ -154,9 +153,6 @@ class Scored:
             "score": self.score,
             "recommendation_score": self.recommendation_score,
             "recommended": self.recommended,
-            "probability": round(sigmoid(self.recommendation_score), 4)
-            if self.recommendation_score is not None
-            else None,
             "contributions": self.contributions,
             "excluded": self.excluded,
             "exploration": self.exploration,
@@ -692,9 +688,11 @@ class Ranker:
             if self.settings.taste_model == "artist"
             else None,
             "facts": self.corpus.facts(track_id),
+            "related_tracks": self.corpus.related_tracks(track_id),
             "appearances": self.corpus.appearances(track_id),
             "review": self.corpus.reviews.get(track_id),
             "owned": self.corpus.owned(track_id),
+            "date_added": self.corpus.date_added(track_id),
             "stored_owned": bool(self.corpus.tracks[track_id]["owned"]),
             "identity": self.corpus.identity.describe(track_id),
             "review_conflicts": self.corpus.review_conflicts,

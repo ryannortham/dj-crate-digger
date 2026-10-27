@@ -64,7 +64,7 @@ def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduc
         sample();
     }""")
     page.keyboard.press("ArrowDown")
-    expect(page.locator("#playing strong")).to_have_text("Song 2")
+    expect(page.locator("#playing strong")).to_have_text("Song 1")
     expect(page.locator("#detail-heading h2")).to_have_text("Song 1")
     expect(page.locator("#detail")).to_have_attribute("aria-busy", "true")
     expect(page.locator(".detail-ready")).to_be_visible()
@@ -86,12 +86,12 @@ def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduc
             return window.samples.splice(0);
         }"""
     )
-    for frames in [selection_frames, loaded_frames]:
+    for index, frames in enumerate([selection_frames, loaded_frames]):
         animations = [a for frame in frames for a in frame["animations"]]
         assert all(frame["complete"] and not frame["skeleton"] for frame in frames)
         assert all(not frame["globalTransition"] for frame in frames)
         assert max(f["height"] for f in frames) - min(f["height"] for f in frames) < 1
-        if reduced:
+        if reduced or index == 0:
             assert not animations
         else:
             assert animations
@@ -100,13 +100,13 @@ def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduc
             assert any(0 < a["progress"] < 1 for a in animations)
     if not reduced:
         targets = {a["target"] for frame in selection_frames for a in frame["animations"]}
-        assert "player-identity" in targets
+        assert not targets
         targets = {a["target"] for frame in loaded_frames for a in frame["animations"]}
         assert "detail-display" in targets
     # Switch away before the third song's details arrive; its late response must
     # never appear under the cached second song's title.
     page.keyboard.press("ArrowDown")
-    expect(page.locator("#playing strong")).to_have_text("Song 3")
+    expect(page.locator("#playing strong")).to_have_text("Song 1")
     expect(page.locator("#detail")).to_have_attribute("aria-busy", "true")
     expect(page.locator("#detail-heading h2")).to_have_text("Song 2")
     page.keyboard.press("ArrowUp")
@@ -114,7 +114,7 @@ def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduc
     requests[3].fulfill(json={**tracks[2], "facts": {"genres": ["Third song genre"]}})
     expect(page.locator("#detail-content")).to_contain_text("Second song genre")
     expect(page.locator("#detail-content")).not_to_contain_text("Third song genre")
-    expect(page.locator("#playing strong")).to_have_text("Song 2")
+    expect(page.locator("#playing strong")).to_have_text("Song 1")
     assert page.evaluate("document.querySelector('audio') === window.originalAudio")
     assert page.evaluate("document.querySelector('.audio-player') === window.originalControls")
     page.evaluate("cancelAnimationFrame(window.sampling)")
@@ -248,7 +248,7 @@ def test_list_tab_transition_never_paints_over_player(browser_page, width, tmp_p
         page.wait_for_function("!document.activeViewTransition")
 
 
-@pytest.mark.parametrize("source", ["Settings", "New dig"])
+@pytest.mark.parametrize("source", ["Settings", "New Dig"])
 @pytest.mark.parametrize("width", [1440, 390])
 def test_recommendations_entry_crossfades_at_workspace_size(
     browser_page,

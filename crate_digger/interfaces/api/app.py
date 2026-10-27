@@ -279,7 +279,9 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         return services.people_history(source, search, limit, offset)
 
     @app.get("/api/people/{person_id}")
-    def people_show(person_id: int, role: str, limit: int = 50, offset: int = 0) -> dict:
+    def people_show(
+        person_id: int, role: str | None = None, limit: int = 50, offset: int = 0
+    ) -> dict:
         return services.people_show(person_id, role, limit, offset)
 
     @app.get("/api/digs")

@@ -22,9 +22,11 @@ from crate_digger.providers.matching import search_queries
 from crate_digger.providers.playback import PlaybackResponse, PlaybackSource
 from crate_digger.providers.provider import (
     ArtworkProvider,
+    BiographyProvider,
     Candidate,
     LookupBudget,
     PersonArtwork,
+    PersonBiography,
     PersonCandidate,
     PersonSearch,
     Provider,
@@ -145,16 +147,17 @@ def results(payload: dict, kind: str) -> list[dict]:
     return value
 
 
-class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource):
+class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource, BiographyProvider):
     name = "beatport"
     label = "Beatport"
     config_model = BeatportConfig
     config: BeatportConfig
     capabilities = ("links", "login", "artwork", "people", "playback")
     playback_mode = "preview"
+    biography_fallback = True
     setup_description = "Tidal-first matching, purchase links, artist photos and labelled previews."
     check_description = (
-        "Tests catalogue, artist search and preview delivery with the selected login mode. "
+        "Tests catalogue, artist search, biographies and preview delivery with the selected login mode. "
         "Full playback is not implemented."
     )
     login_label = "Connect Beatport previews"
@@ -221,6 +224,7 @@ class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource):
                     ("catalogue", "Catalogue"),
                     ("previews", "Previews"),
                     ("artists", "Artist metadata"),
+                    ("biographies", "Biographies"),
                 )
             ]
             + [
@@ -228,11 +232,6 @@ class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource):
                     "label": "Full playback",
                     "status": "unsupported",
                     "detail": "Not implemented; application entitlement unverified.",
-                },
-                {
-                    "label": "Biographies",
-                    "status": "unsupported",
-                    "detail": "No verified biography access.",
                 },
             ],
         }
@@ -317,6 +316,32 @@ class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource):
         except BeatportError:
             return None
 
+    def person_biography(self, external_id: str, budget: LookupBudget) -> PersonBiography | None:
+        from bs4 import BeautifulSoup
+
+        identity = valid_id(external_id)
+        payload = self._get(f"/catalog/artists/{identity}/", budget=budget)
+        if valid_id(payload.get("id")) != identity:
+            raise BeatportError("Beatport returned a different artist identity.")
+        raw = payload.get("bio")
+        if raw is None:
+            return None
+        if not isinstance(raw, str):
+            raise BeatportError("Beatport returned an invalid artist biography.")
+        soup = BeautifulSoup(raw, "html.parser")
+        for tag in soup(["script", "style"]):
+            tag.decompose()
+        for tag in soup.find_all("br"):
+            tag.replace_with("\n\n")
+        for tag in soup.find_all("p"):
+            tag.insert_after("\n\n")
+        text = "\n\n".join(
+            " ".join(paragraph.split())
+            for paragraph in soup.get_text().split("\n\n")
+            if paragraph.strip()
+        )
+        return PersonBiography(text, self.label) if text else None
+
     def _people(self, query: str, limit: int, budget: LookupBudget | None = None) -> list[dict]:
         payload = self._get(
             "/catalog/search/", {"q": query, "type": "artists", "per_page": min(limit, 20)}, budget
@@ -391,8 +416,11 @@ class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource):
             payload = self._get("/catalog/tracks/", {"per_page": 1})
             rows = results(payload, "tracks")
             verified["catalogue"] = "verified"
-            self._people("Carl Cox", 1)
+            artists = self._people("Carl Cox", 1)
             verified["artists"] = "verified"
+            if artists:
+                self.person_biography(valid_id(artists[0].get("id")), LookupBudget(2))
+                verified["biographies"] = "verified"
             if rows:
                 stream = self.playback(valid_id(rows[0].get("id")), "bytes=0-0")
                 try:
@@ -413,7 +441,7 @@ class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource):
                 if verified.get("previews") == "verified"
                 else "Preview delivery remains unverified."
             )
-            + " Full playback and biographies are not implemented or verified."
+            + " Full playback is not implemented or verified."
         )
 
     def login(self, notify: Callable[[str], None]) -> dict:

@@ -255,15 +255,38 @@ def enrich(
             track_ids,
             missing_only=missing_only,
         )
-        if isinstance(provider, BiographyProvider):
-            phase("Checking saved artist biographies and refreshing eligible profiles")
-        bios = biographies.enrich(services.db, provider, person_ids, budget, force)
+        if isinstance(provider, BiographyProvider) and provider.biography_fallback:
+            # Wait for every primary biography without changing listening-provider order.
+            bios = dict(matched=0, missed=0, failed=0, deferred=0)
+        else:
+            if isinstance(provider, BiographyProvider):
+                phase("Checking saved artist biographies and refreshing eligible profiles")
+            bios = biographies.enrich(
+                services.db, provider, person_ids, budget, force, providers=services.providers()
+            )
         results[provider.name] = {
             "tracks": tracks,
             "people": photos,
             "biographies": bios,
             "covers": supplementary,
         }
+    for provider in providers:
+        if (
+            provider.name in results
+            and isinstance(provider, BiographyProvider)
+            and provider.biography_fallback
+        ):
+            if progress:
+                progress(
+                    "artwork_phase",
+                    {
+                        "label": provider.label,
+                        "detail": "Checking saved artist biographies and refreshing eligible profiles",
+                    },
+                )
+            results[provider.name]["biographies"] = biographies.enrich(
+                services.db, provider, person_ids, budget, force, providers=services.providers()
+            )
     report = {
         "providers": results,
         "budget": budget.limit,

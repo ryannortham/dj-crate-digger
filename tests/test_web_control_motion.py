@@ -118,7 +118,9 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
 
 
 @pytest.mark.parametrize("reduced", [False, True])
-def test_notifications_and_phone_sheet_follow_shared_motion(browser_page, reduced):
+def test_review_errors_show_no_notifications_and_phone_sheet_follows_shared_motion(
+    browser_page, reduced
+):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
@@ -132,21 +134,10 @@ def test_notifications_and_phone_sheet_follow_shared_motion(browser_page, reduce
     page.route("**/api/tracks/1/review", lambda route: route.fulfill(status=503, json={}))
     page.route("**/api/tracks/1", lambda route: route.fulfill(status=503, json={}))
     page.locator(".track-row .review-up").click()
-    toast = page.locator("[data-sonner-toast]")
-    expect(toast).to_contain_text("Could not confirm the review")
-    for locator in [
-        page.locator("[data-sonner-toaster]"),
-        toast,
-        toast.locator("[data-close-button]"),
-    ]:
-        timing = locator.evaluate("""node => {
-            const style = getComputedStyle(node);
-            return [style.transitionDuration, style.transitionTimingFunction];
-        }""")
-        assert timing[0] == ("0s" if reduced else "0.24s")
-        if not reduced:
-            assert timing[1] == "linear"
-    toast.locator("[data-close-button]").click()
+    expect(page.locator(".track-row .review-up")).to_have_attribute("aria-disabled", "true")
+    expect(page.locator(".track-row [role=alert]")).to_have_count(0)
+    expect(page.locator("[data-sonner-toaster]")).to_have_count(0)
+    expect(page.get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
     page.set_viewport_size({"width": 390, "height": 900})
     page.locator(".track-select").click()
     sheet = page.locator('[data-slot="sheet-content"]')

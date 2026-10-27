@@ -1,8 +1,8 @@
 # Beatport access and listening
 
 Beatport is an optional provider for catalogue matching, purchase links, release covers,
-artist search/photos and labelled previews. It is disabled by default. Full-track Beatport
-streaming and biographies are not implemented.
+artist search/photos, fallback biographies and labelled previews. It is disabled by default.
+Full-track Beatport streaming is not implemented.
 
 ## Login modes
 
@@ -25,14 +25,14 @@ Beatport's [preview guide](https://partnerportal.beatport.com/hc/en-us/articles/
 describes this anonymous preview flow.
 
 Neither mode implements full streaming or establishes streaming entitlement.
-Biographies remain unimplemented.
+Biographies use the catalogue artist endpoint for an already verified artist ID.
 
 ## Setup
 
 In **Settings → Connections → Beatport**, choose the login mode, save its credentials,
 enable the provider and connect previews. **Test connection** checks one catalogue page,
-one artist search, one track lookup and a byte-range sample request. Capability status
-is saved only after the relevant requests succeed.
+one artist search, one artist biography lookup, one track lookup and a byte-range sample request.
+Capability status is saved only after the relevant requests succeed.
 
 Credentials use environment variables first, then the first existing secret file:
 
@@ -99,12 +99,23 @@ Automated tests cover both login modes, refresh, credential changes, redirect va
 and write-only secret settings. Acceptance files live in git-ignored
 `.local/beatport-acceptance/`; credentials stay in Vaultwarden and private local secret files.
 
+Also on 27 October 2026, account access to Eli Brown's verified artist ID `503102` returned
+a 2,106-character biography while Tidal returned no biography. An isolated database backfill
+passed before the live profile was backfilled with one catalogue request. The running profile
+API returned the cached Beatport biography; no collection sync or judge calls were needed.
+
 ## Matching and presentation
 
 Matching reuses shared query variants, exact version/credit checks, recording identity and
 thresholds. Release artwork is used instead of track waveform images. Ambiguous artist names
 and incomplete duos are not substituted; corroborated artist IDs survive absent portraits.
 Useful primary-provider images take precedence.
+
+Artist biographies use `/v4/catalog/artists/{id}/` and its `bio` field. Tidal biographies
+take precedence: a saved biography for a verified, enabled primary identity suppresses
+Beatport biography lookups. This is independent of listening fallback and portrait availability.
+Text is stripped of markup, cached for 30 days and preserved on lookup errors; reads make no
+catalogue requests. A later Tidal biography takes precedence over an already cached Beatport bio.
 
 `fallback_only` controls listening matches. `artwork_fallback` separately fills missing covers
 for primary matches using `track_artwork` (migration 27), without inserting a Beatport listening
@@ -128,6 +139,6 @@ the API and saved link evidence retain the preview mode. Beatport's icon comes f
 The live account audit above covers desktop previews and token renewal. Physical-phone playback
 and a larger sample of Tidal misses remain to be checked. Use an isolated database and rekordbox
 copy directory to measure match precision, incremental preview/photo coverage, request counts
-and latency. Application-credential access, full streaming and biographies require separate
+and latency. Application-credential access and full streaming require separate
 verification before extending capability claims. Do not enable background lookups or migrate
 the live database merely to run this audit.

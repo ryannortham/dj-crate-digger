@@ -33,7 +33,7 @@ import {
 } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { Choice, Failure, Loading, SaveFeedback } from "@/components/shared";
-import { useRuns } from "./runs";
+import { RunProgress, useRuns } from "./runs";
 
 const keyOf = (item: Integration) => `${item.kind}/${item.name}`;
 async function saveField(
@@ -176,7 +176,12 @@ function Connection({ integration }: { integration: Integration }) {
   const [result, setResult] = useState<Check | null>(null),
     [testing, setTesting] = useState(false);
   const revision = useRef(0);
-  const { start, busy } = useRuns();
+  const { start, busy, run, error } = useRuns();
+  const [connecting, setConnecting] = useState(false);
+  const loginHere =
+    run?.kind === "integrations-login" &&
+    (run.params?.name === integration.name ||
+      (connecting && !run.params?.name));
   const invalidate = () => {
     revision.current++;
     setResult(null);
@@ -288,12 +293,14 @@ function Connection({ integration }: { integration: Integration }) {
               {integration.capabilities?.includes("login") &&
                 integration.enabled && (
                   <Button
+                    variant="outline"
                     disabled={busy || testing}
                     onClick={async () => {
                       if (
                         await flushDrafts(`connection/${keyOf(integration)}/`)
                       ) {
                         invalidate();
+                        setConnecting(true);
                         void start("integrations-login", {
                           name: integration.name,
                         });
@@ -320,6 +327,7 @@ function Connection({ integration }: { integration: Integration }) {
               {integration.check_description ||
                 "Checks access using your saved settings."}
             </p>
+            {loginHere && busy && !error && <RunProgress />}
             {result && (
               <div
                 className={`connection-result flex gap-3 rounded-md border p-3 ${result.status === "failed" ? "border-destructive/40" : "border-emerald-600/30"}`}

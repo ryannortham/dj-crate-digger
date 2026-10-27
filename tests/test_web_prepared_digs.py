@@ -14,6 +14,131 @@ from crate_digger.interfaces.api.app import create_app
 
 
 @pytest.mark.parametrize("width", [1440, 390])
+def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(page, queue={"items": []})
+    PreparedDigDouble(page)
+    rows = [
+        {
+            "person_id": i,
+            "name": f"DJ {i:03}",
+            "checked_at": "2026-10-26",
+            "sets": [{"title": f"Set {i}", "url": f"https://example.test/set/{i}"}],
+            "recommendations": [],
+        }
+        for i in range(1, 71)
+    ]
+    reads = []
+    failure = {"pending": True}
+
+    def history(route):
+        params = parse_qs(urlsplit(route.request.url).query)
+        search = params.get("search", [""])[0]
+        offset, limit = int(params["offset"][0]), int(params["limit"][0])
+        reads.append((search, offset))
+        if not search and offset == 30 and failure["pending"]:
+            failure["pending"] = False
+            return route.fulfill(status=503, json={"detail": "History temporarily unavailable"})
+        matches = [row for row in rows if search.casefold() in row["name"].casefold()]
+        route.fulfill(json={"items": matches[offset : offset + limit], "total": len(matches)})
+
+    page.route("**/api/people/history?*", history)
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    page.get_by_role("tab", name="History", exact=True).click()
+    cards = page.locator(".dig-history-person")
+    expect(cards).to_have_count(30)
+    expect(page.get_by_role("button", name="Show more", exact=True)).to_have_count(0)
+    toggle = cards.first.locator(".dig-history-select")
+    toggle.click()
+    expect(page.get_by_role("link", name="Set 1", exact=True)).to_be_visible()
+    assert reads == [("", 0)]
+    if width < 850:
+        page.get_by_role("button", name="Back to history").click()
+        expect(toggle).to_be_focused()
+    cards.last.scroll_into_view_if_needed()
+    expect(page.get_by_role("alert")).to_contain_text("The request could not be completed.")
+    expect(cards).to_have_count(30)
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name="Try again", exact=True).click()
+    expect(cards).to_have_count(60)
+    cards.last.scroll_into_view_if_needed()
+    expect(cards).to_have_count(70)
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(page.get_by_role("status", name="Loading more history")).to_have_count(0)
+    assert reads == [("", 0), ("", 30), ("", 30), ("", 60)]
+    page.get_by_role("searchbox", name="Search history").fill("DJ 06")
+    expect(cards).to_have_count(10)
+    assert all("DJ 06" in name for name in cards.locator("strong").all_text_contents())
+    assert reads[-1] == ("DJ 06", 0)
+    expect(page.get_by_role("status", name="Loading more history")).to_have_count(0)
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_history_sidebar_selection_uses_shared_motion_and_reopens_collapsed_panel(
+    browser_page, reduced
+):
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    open_app(page, queue={"items": []})
+    PreparedDigDouble(page)
+    photo = "https://resources.tidal.com/images/history/320x320.jpg"
+    page.route(
+        "https://resources.tidal.com/**",
+        lambda r: r.fulfill(
+            content_type="image/svg+xml",
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="purple"/></svg>',
+        ),
+    )
+    rows = [
+        {
+            "person_id": i,
+            "name": name,
+            "checked_at": "2026-10-26",
+            "artwork": [{"provider": "tidal", "url": photo}],
+            "sets": [{"title": f"{name} set", "url": f"https://example.test/{i}"}],
+            "recommendations": [],
+        }
+        for i, name in [(1, "First DJ"), (2, "Second DJ")]
+    ]
+    page.route("**/api/people/history?*", lambda r: r.fulfill(json={"items": rows, "total": 2}))
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    page.get_by_role("tab", name="History", exact=True).click()
+    page.get_by_role("button", name="Collapse dig sidebar").click()
+    expect(page.locator("#inspector")).to_have_class("collapsed")
+    buttons = page.locator(".dig-history-select")
+    buttons.first.click()
+    expect(page.locator("#inspector")).not_to_have_class("collapsed")
+    expect(page.locator("#inspector .hero-cover img")).to_have_attribute("src", photo)
+    expect(page.locator("#inspector h2")).to_have_text("First DJ")
+    height = page.locator(".dig-history-person").first.bounding_box()["height"]
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-content', '600ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    buttons.nth(1).evaluate("e => e.click()")
+    if reduced:
+        assert not page.evaluate("document.getAnimations().some(a => a.id === 'track-crossfade')")
+    else:
+        page.wait_for_function("document.getAnimations().some(a => a.id === 'track-crossfade')")
+        duration = page.evaluate("""() => {
+            const a = document.getAnimations().find(a => a.id === 'track-crossfade');
+            a.pause(); a.currentTime = 300;
+            return a.effect.getTiming().duration;
+        }""")
+        assert duration == 600
+        expect(page.locator(".track-transition-snapshot")).to_have_attribute("inert", "")
+    buttons.first.evaluate("e => e.click()")
+    expect(page.locator(".dig-history-select[aria-pressed=true]")).to_contain_text("First DJ")
+    assert page.locator(".dig-history-person").first.bounding_box()["height"] == height
+    page.get_by_role("tab", name="On Deck", exact=True).click()
+    expect(page.locator(".track-transition-snapshot")).to_have_count(0)
+    expect(page.locator("#inspector .dig-run-panel")).to_be_visible()
+    expect(page.locator("#inspector .dig-history-detail")).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [1440, 390])
 def test_only_next_batch_cards_show_immediately_and_fill_in_place(browser_page, width):
     page = browser_page
     page.clock.install()
@@ -52,7 +177,7 @@ def test_only_next_batch_cards_show_immediately_and_fill_in_place(browser_page, 
             },
         ],
     )
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     cards = page.locator(".dig-selector")
     expect(cards).to_have_count(2)
     expect(cards.locator(".dig-set-spinner")).to_have_count(2)
@@ -128,7 +253,7 @@ def test_manual_background_card_updates_in_place_and_survives_reload(browser_pag
         record=lambda method, path, body: calls.append((method, path)),
     )
     draft.pending_names.add("New Selector")
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.get_by_role("link", name="Odd Mob @ Test Venue")).to_be_visible()
     assert page.get_by_role("checkbox").count() == 0
     field = page.get_by_role("combobox", name="Add an artist or DJ")
@@ -158,8 +283,16 @@ def test_manual_background_card_updates_in_place_and_survives_reload(browser_pag
     expect(page.locator(".dig-footer > [role=status]")).to_have_count(0)
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     page.get_by_role("tab", name="History", exact=True).click()
-    expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_visible()
+    if width > 850:
+        expect(page.locator("#inspector")).to_contain_text("Select an artist")
+        expect(page.get_by_role("button", name="Start dig", exact=True)).to_have_count(0)
+    else:
+        expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_visible()
     page.reload()
+    expect(page.get_by_role("tab", name="History", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    page.get_by_role("tab", name="On Deck", exact=True).click()
     expect(page.locator(".dig-selector")).to_have_count(2)
     expect(card.get_by_role("link", name="New Selector @ Warehouse")).to_be_visible()
     assert calls.count(("POST", "/api/digs/selectors")) == 1
@@ -174,7 +307,7 @@ def test_remove_uses_negative_feedback_and_reconciles_lost_response(browser_page
     open_app(page)
     draft = PreparedDigDouble(page, [{"person_id": 1, "name": "Odd Mob"}])
     draft.fail_feedback = True
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     actions = page.locator(".dig-selector .review-actions")
     expect(actions.get_by_role("button")).to_have_count(1)
     assert actions.get_by_role("button").evaluate_all(
@@ -184,13 +317,8 @@ def test_remove_uses_negative_feedback_and_reconciles_lost_response(browser_page
     page.get_by_role("button", name="Remove Odd Mob", exact=True).click()
     expect(page.locator(".dig-selector")).to_have_count(0)
     assert draft.rows[0]["verdict"] == "down"
-    expect(page.get_by_text("Selector removed", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Undo", exact=True).click()
-    expect(page.locator(".dig-selector")).to_have_count(1)
-    assert draft.rows[0]["verdict"] is None
+    expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
     expect(page.get_by_role("button", name="Like Odd Mob", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Remove Odd Mob", exact=True).click()
-    expect(page.locator(".dig-selector")).to_have_count(0)
 
 
 @pytest.mark.parametrize("width", [1262, 390])
@@ -199,7 +327,7 @@ def test_long_dig_keeps_footer_at_viewport_edge_without_hiding_the_last_set(brow
     page.set_viewport_size({"width": width, "height": 745})
     open_app(page)
     PreparedDigDouble(page, [{"person_id": i + 1, "name": f"Selector {i + 1}"} for i in range(12)])
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     controls = page.locator(".dig-panel-controls" if width > 850 else ".dig-footer")
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_in_viewport()
     if width <= 850:
@@ -244,6 +372,7 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
         )
     ]
     rows[0]["profile_url"] = "https://example.test/vnssa"
+    rows[0]["recommendations"] = []
 
     def history(route):
         search = parse_qs(urlsplit(route.request.url).query).get("search", [""])[0]
@@ -251,7 +380,7 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
         route.fulfill(json={"items": matches, "total": len(matches)})
 
     page.route("**/api/people/history?*", history)
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     start = page.get_by_role("button", name="Start dig", exact=True)
     expect(start).to_be_in_viewport()
     link = page.get_by_role("link", name="Odd Mob @ Test Venue")
@@ -267,7 +396,7 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
     ).to_have_count(0)
     expect(page.get_by_role("link", name="Open VNSSA profile")).to_have_count(0)
     expect(page.locator(".dig-history-metadata dt")).to_have_text(
-        ["Last search:", "Next search:"] * 3
+        ["Last dig:", "Sets checked:", "Recommended:", "Cooldown until:"] * 3
     )
     for key in page.locator(".dig-history-metadata dt").all():
         assert key.evaluate(
@@ -286,30 +415,41 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
         )
     summary = page.locator(".dig-history-summary").first
     trigger = summary.get_by_role("button")
-    summary.hover(position={"x": 12, "y": 12})
-    assert trigger.evaluate("e => getComputedStyle(e).backgroundColor") == "rgba(0, 0, 0, 0)"
+    original_height = summary.bounding_box()["height"]
     summary.click(position={"x": 12, "y": 12})
-    expect(page.get_by_role("link", name="VNSSA @ Warehouse")).to_be_visible()
-    expect(trigger).to_be_focused()
+    panel = page.locator(".dig-history-sheet" if width < 850 else "#inspector")
+    expect(panel.get_by_role("heading", name="VNSSA", exact=True)).to_be_visible()
+    expect(panel.get_by_role("link", name="VNSSA @ Warehouse")).to_be_visible()
+    expect(panel.get_by_text("No recommendations from this dig.")).to_be_visible()
+    expect(page.locator(".dig-history-person .dig-history-content")).to_have_count(0)
+    assert summary.bounding_box()["height"] == original_height
+    if width < 850:
+        page.get_by_role("button", name="Back to history").click()
+    expect(trigger).to_have_attribute("aria-pressed", "true")
+    trigger.focus()
     trigger.press("Enter")
-    expect(trigger).to_have_attribute("aria-expanded", "false")
-    page.keyboard.press("Tab")
-    page.keyboard.press("Shift+Tab")
-    expect(trigger).to_be_focused()
-    assert trigger.evaluate("e => getComputedStyle(e, '::after').outlineStyle") == "solid"
-    page.get_by_role("button", name="A.M.C 1 set checked").click()
-    expect(page.get_by_role("link", name="A.M.C @ Let It Roll")).to_be_visible()
-    expect(page.get_by_text("Recommended tracks", exact=True)).to_have_count(0)
+    if width < 850:
+        page.get_by_role("button", name="Back to history").click()
+    page.get_by_role("button", name="View last dig for A.M.C", exact=True).click()
+    expect(panel.get_by_role("link", name="A.M.C @ Let It Roll")).to_be_visible()
+    expect(
+        panel.get_by_text("Recommendations weren't recorded for this older dig.")
+    ).to_be_visible()
+    expect(page.get_by_role("link", name="VNSSA @ Warehouse")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    expect(start).to_be_in_viewport()
-    page.locator("main").evaluate("e => e.scrollTop = 0")
     page.screenshot(path=f"/tmp/crate-dig-history-{width}.png", full_page=True)
+    if width < 850:
+        page.get_by_role("button", name="Back to history").click()
     field = page.get_by_role("searchbox", name="Search history")
     field.fill("anti")
     expect(page.locator(".dig-history-person")).to_have_count(1)
     expect(page.locator(".dig-history-person strong")).to_have_text("Anti Up")
+    if width > 850:
+        expect(page.locator("#inspector h2")).to_have_text("Anti Up")
+    else:
+        expect(page.locator(".dig-history-detail")).to_have_count(0)
     field.fill("missing")
-    expect(page.get_by_text("No recent searches found.")).to_be_visible()
+    expect(page.get_by_text("No completed digs found.")).to_be_visible()
     field.clear()
     expect(page.locator(".dig-history-person")).to_have_count(3)
 
@@ -332,28 +472,24 @@ def test_empty_automatic_results_are_hidden_and_manual_errors_remain_actionable(
             "sets": [],
         }
     )
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator(".dig-selector-heading strong")).to_have_text(
         ["Manual empty", "Manual failed"]
     )
     remove = page.get_by_role("button", name="Remove Manual empty", exact=True)
     expect(remove).to_be_visible()
     expect(page.get_by_role("button", name="Retry", exact=True)).to_be_visible()
+    expect(page.get_by_text("Couldn’t check sets. Please try again.")).to_be_visible()
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_disabled()
     remove.click()
     expect(page.locator(".dig-selector-heading strong")).to_have_text(["Manual failed"])
     assert draft.rows[1]["removed"]
     assert draft.rows[1]["verdict"] is None
-    page.get_by_role("button", name="Undo", exact=True).click()
-    expect(page.locator(".dig-selector-heading strong")).to_have_text(
-        ["Manual empty", "Manual failed"]
-    )
-    assert not draft.rows[1]["removed"]
-    assert draft.rows[1]["verdict"] is None
+    expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
 
 
 @pytest.mark.parametrize("preference", [None, "favourite"])
-def test_real_api_empty_removal_preserves_preference_and_undo_after_lost_response(
+def test_real_api_empty_removal_preserves_preference_after_lost_response(
     browser_page, prepared, preference
 ):
     services, source = prepared
@@ -385,21 +521,63 @@ def test_real_api_empty_removal_preserves_preference_and_undo_after_lost_respons
         expect(page.get_by_text("No new sets", exact=True)).to_be_visible()
         page.get_by_role("button", name="Remove Manual empty", exact=True).click()
         expect(page.locator(".dig-selector")).to_have_count(0)
-        expect(page.get_by_text("Selector removed", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
         assert services.prefs_list("dj") == before
         state = services.digs_show()["selectors"][0]
         assert state["removed"] and not state["included"] and state["verdict"] is None
         with services.db.read() as conn:
             assert not conn.execute("SELECT 1 FROM selector_cooldowns").fetchone()
-        page.get_by_role("button", name="Undo", exact=True).click()
-        expect(page.get_by_text("No new sets", exact=True)).to_be_visible()
-        assert services.prefs_list("dj") == before
         assert source.calls == ["Manual empty"]
-        page.get_by_role("button", name="Remove Manual empty", exact=True).click()
-        expect(page.locator(".dig-selector")).to_have_count(0)
         page.reload()
         expect(page.locator(".dig-selector")).to_have_count(0)
         assert services.prefs_list("dj") == before
+
+
+@pytest.mark.parametrize("status", ["blocked", "failed", "ready", "empty"])
+def test_reopening_saved_dig_never_automatically_prepares_again(browser_page, status):
+    page = browser_page
+    calls = open_app(page)
+    draft = PreparedDigDouble(
+        page,
+        [{"person_id": 1, "name": "Saved selector", "manual": True}],
+        record=lambda method, path, body: calls.append((method, path)),
+    )
+    draft.rows[0].update(status=status, checked_at="2000-01-01", error="Previous error")
+    if status != "ready":
+        draft.rows[0]["sets"] = []
+    for _ in range(2):
+        page.get_by_role("button", name="New Dig", exact=True).click()
+        expect(page.locator(".dig-person-name")).to_have_text("Saved selector")
+        page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    page.reload()
+    expect(page.locator(".dig-person-name")).to_have_text("Saved selector")
+    assert ("POST", "/api/digs/prepare") not in calls
+    assert ("POST", "/api/digs/selectors") not in calls
+
+
+def test_opening_new_dig_still_prepares_a_draft_once(browser_page):
+    page = browser_page
+    calls = open_app(page)
+    draft = PreparedDigDouble(
+        page,
+        record=lambda method, path, body: calls.append((method, path)),
+    )
+    draft.exists = False
+
+    def prepare(route):
+        calls.append((route.request.method, "/api/digs/prepare"))
+        draft.exists = True
+        route.fulfill(status=202, json=draft.snapshot())
+
+    page.route("**/api/digs/prepare", prepare)
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    expect(page.locator(".dig-person-name")).to_have_text("Selector")
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    page.reload()
+    expect(page.locator(".dig-person-name")).to_have_text("Selector")
+    assert calls.count(("POST", "/api/digs/prepare")) == 1
 
 
 def test_blocked_search_can_retry_without_a_timed_pause(browser_page):
@@ -420,17 +598,20 @@ def test_blocked_search_can_retry_without_a_timed_pause(browser_page):
     )
     snapshot = draft.snapshot
     draft.snapshot = lambda: snapshot() | {"blocked_until": "2099-10-23T00:00:00+00:00"}
-    page.get_by_role("button", name="New dig", exact=True).click()
-    expect(page.get_by_text("Source challenge", exact=False)).to_be_visible()
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    status = page.locator(".dig-selector-error [role=status]")
+    expect(status).to_have_text("Couldn’t check sets. Please try again.")
+    expect(page.get_by_text("Complete it on the server", exact=False)).to_have_count(0)
+    expect(status).to_have_attribute("title", "Source challenge")
     expect(page.get_by_text("Searching is paused", exact=False)).to_have_count(0)
     retry = page.get_by_role("button", name="Retry", exact=True)
     expect(retry).to_be_enabled()
     retry.click()
     assert ("POST", "/api/digs/selectors") in calls
-    expect(page.get_by_role("button", name="Refresh sets", exact=True)).to_be_enabled()
+    expect(page.get_by_role("button", name="Refresh sets", exact=True)).to_have_count(0)
 
 
-def test_real_api_removal_lowers_selector_preference_and_undo_restores_it(browser_page, prepared):
+def test_real_api_removal_lowers_selector_preference(browser_page, prepared):
     services, source = prepared
     own(services.db, "Known - Owned")
     page = browser_page
@@ -465,12 +646,7 @@ def test_real_api_removal_lowers_selector_preference_and_undo_restores_it(browse
         assert [(p["name"], p["preference"]) for p in services.prefs_list("dj")] == [
             ("Known", "less")
         ]
-        page.get_by_role("button", name="Undo", exact=True).click()
-        expect(page.get_by_role("button", name="Remove Known", exact=True)).to_be_visible()
-        assert services.prefs_list("dj") == []
-        page.get_by_role("button", name="Remove Known", exact=True).click()
-        expect(page.get_by_role("button", name="Remove Known", exact=True)).to_have_count(0)
-        assert services.prefs_list("dj")[0]["preference"] == "less"
+        expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
         source.release.set()
         expect(page.get_by_role("link", name="Manual @ Test Venue 2026-10-01")).to_be_visible()
         expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
@@ -486,15 +662,13 @@ def test_real_api_removal_lowers_selector_preference_and_undo_restores_it(browse
 
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("reduced", [False, True])
-def test_removing_cards_collapses_the_gap_and_preserves_feedback_and_undo(
-    browser_page, width, reduced
-):
+def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page, width, reduced):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     open_app(page)
     draft = PreparedDigDouble(page, [{"person_id": i, "name": f"Selector {i}"} for i in (1, 2, 3)])
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     page.evaluate("""() => {
         document.documentElement.style.setProperty('--motion-panel', '600ms');
         document.documentElement.style.setProperty('--ease-standard', 'linear');
@@ -530,10 +704,9 @@ def test_removing_cards_collapses_the_gap_and_preserves_feedback_and_undo(
     assert abs(cards.first.bounding_box()["y"] - first["y"]) < 1
     assert draft.rows[0]["verdict"] == "down"
     assert not draft.rows[0]["removed"]
-    page.get_by_role("button", name="Undo", exact=True).click()
-    expect(cards).to_have_count(3)
+    expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Remove Selector 2", exact=True).click()
-    expect(cards).to_have_count(2)
+    expect(cards).to_have_count(1)
     assert draft.rows[1]["verdict"] == "down"
 
 
@@ -542,13 +715,13 @@ def test_navigating_during_card_exit_still_saves_the_removal(browser_page):
     page.emulate_media(reduced_motion="no-preference")
     open_app(page)
     draft = PreparedDigDouble(page, [{"person_id": 1, "name": "Odd Mob"}])
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     page.evaluate("document.documentElement.style.setProperty('--motion-panel', '5s')")
     page.get_by_role("button", name="Remove Odd Mob", exact=True).evaluate("e => e.click()")
     page.wait_for_function("document.getAnimations().some(a => a.id === 'dig-card-remove')")
     page.get_by_role("button", name="Recommendations", exact=True).click()
     page.wait_for_function("!document.querySelector('.dig-editor')")
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator(".dig-selector")).to_have_count(0)
     assert draft.rows[0]["verdict"] == "down"
     assert not page.evaluate("document.getAnimations().some(a => a.id === 'dig-card-remove')")
@@ -561,7 +734,7 @@ def test_dig_panel_hosts_controls_progress_and_results(browser_page, width):
     page.clock.install()
     open_app(page)
     PreparedDigDouble(page, [{"person_id": i, "name": f"Selector {i}"} for i in range(1, 7)])
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     cards = page.locator(".dig-selector")
     expect(cards).to_have_count(6)
     first, second = cards.nth(0).bounding_box(), cards.nth(1).bounding_box()
@@ -571,7 +744,11 @@ def test_dig_panel_hosts_controls_progress_and_results(browser_page, width):
     else:
         assert second["y"] > first["y"]
     panel = page.locator("#inspector .dig-run-panel" if width > 850 else ".dig-footer")
-    expect(panel.get_by_role("button", name="Start dig", exact=True)).to_be_visible()
+    start = panel.get_by_role("button", name="Start dig", exact=True)
+    expect(start).to_be_visible()
+    expect(start).to_have_attribute("data-variant", "outline")
+    controls = page.locator(".dig-panel-controls" if width > 850 else ".dig-footer")
+    assert abs(start.bounding_box()["width"] - controls.bounding_box()["width"]) < 1
     if width > 850:
         expect(page.locator("main .dig-footer")).to_have_count(0)
     panel.get_by_role("button", name="Start dig", exact=True).click()
@@ -593,7 +770,7 @@ def test_two_column_removal_moves_cards_across_columns(browser_page, reduced):
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     open_app(page)
     PreparedDigDouble(page, [{"person_id": i, "name": f"Selector {i}"} for i in range(1, 5)])
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     page.wait_for_function("!document.activeViewTransition")
     page.evaluate("document.documentElement.style.setProperty('--motion-panel', '600ms')")
     cards = page.locator(".dig-selector")
@@ -665,7 +842,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
 
     page.route("**/api/runs", runs)
     page.route("**/api/runs/1", progress)
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     preparations = calls.count(("POST", "/api/digs/prepare"))
     page.get_by_role("button", name="Start dig", exact=True).click()
@@ -674,13 +851,13 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     expect(page.locator("#run")).to_contain_text("Assessing new tracks")
     for _ in range(2):
         page.get_by_role("button", name="Recommendations", exact=True).click()
-        page.get_by_role("button", name="New dig", exact=True).click()
+        page.get_by_role("button", name="New Dig", exact=True).click()
         expect(page.locator("#run")).to_be_visible()
         expect(page.locator("#run")).to_contain_text("Assessing new tracks")
         expect(page.get_by_text("Another task is running.", exact=False)).to_have_count(0)
         expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
     page.locator("#run").get_by_role("button", name="View activity", exact=True).click()
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator("#run")).to_be_visible()
     expect(page.locator("#run")).to_contain_text("Assessing new tracks")
     assert calls.count(("POST", "/api/digs/prepare")) == preparations
@@ -699,7 +876,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     expect(result).to_have_count(0)
 
 
-def test_partial_dig_moves_artists_to_history_without_assessment_nag_after_reload(
+def test_completed_dig_moves_artists_to_history_without_assessment_nag_after_reload(
     browser_page, prepared, monkeypatch
 ):
     services, source = prepared
@@ -748,7 +925,7 @@ def test_partial_dig_moves_artists_to_history_without_assessment_nag_after_reloa
         page.get_by_role("button", name="Start dig", exact=True).click()
         expect(page.locator("#heading")).to_have_text("Recommendations")
         expect(page.get_by_role("button", name="Retry missing assessments")).to_have_count(0)
-        page.get_by_role("button", name="New dig", exact=True).click()
+        page.get_by_role("button", name="New Dig", exact=True).click()
         expect(page.locator(".dig-selector")).to_have_count(0)
         page.get_by_role("tab", name="History", exact=True).click()
         expect(page.locator(".dig-history").get_by_text("Manual", exact=True)).to_be_visible()
@@ -757,7 +934,7 @@ def test_partial_dig_moves_artists_to_history_without_assessment_nag_after_reloa
         expect(retry).to_have_count(0)
         page.get_by_role("button", name="Artists", exact=True).click()
         expect(retry).to_have_count(0)
-        page.get_by_role("button", name="New dig", exact=True).click()
+        page.get_by_role("button", name="New Dig", exact=True).click()
         expect(retry).to_have_count(0)
         assert len(online_calls) == 0  # The final queue read is cache-only.
         assert len(model_calls) == 0  # Ordinary digs reuse fitted coefficients.
@@ -771,7 +948,7 @@ def test_automatic_selector_being_prepared_is_visible_with_set_spinner(browser_p
     PreparedDigDouble(
         page, [{"person_id": 1, "name": "Next selector", "status": "preparing", "sets": []}]
     )
-    page.get_by_role("button", name="New dig", exact=True).click()
+    page.get_by_role("button", name="New Dig", exact=True).click()
     card = page.locator(".dig-selector")
     expect(card).to_have_count(1)
     expect(card.locator("strong")).to_have_text("Next selector")

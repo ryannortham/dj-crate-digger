@@ -21,11 +21,11 @@ import type { Link, Track } from "@/lib/types";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
-import { Choice } from "@/components/shared";
 import { ExternalLink } from "@/components/shared";
 import { TrackTransition } from "@/components/track-transition";
 import { ReviewActions, type LibraryState } from "./library";
 import { Cover } from "@/components/artwork";
+import { dateLabel } from "@/lib/format";
 
 const canPlay = (link: Link) =>
   !!link.playback_mode ||
@@ -60,7 +60,6 @@ export function usePlayback(track: Track | null, autoplay: number) {
     preparing.current?.abort();
     preparedSource.current = null;
   }, []);
-  const [choice, setChoice] = useState("");
   const [source, setSource] = useState<{
     provider: string;
     label: string;
@@ -112,7 +111,6 @@ export function usePlayback(track: Track | null, autoplay: number) {
           preparing.current?.abort();
           const controller = new AbortController();
           preparing.current = controller;
-          if (choice) params.set("provider", choice);
           if (failedSources.current.length)
             params.set("exclude", failedSources.current.join(","));
           const result = await api<{
@@ -134,7 +132,6 @@ export function usePlayback(track: Track | null, autoplay: number) {
             (result.url !== expected && result.url !== pinned) ||
             (result.provider &&
               !sources.some((link) => link.provider === result.provider)) ||
-            (choice && result.provider && result.provider !== choice) ||
             (result.mode && !["full", "preview"].includes(result.mode))
           )
             throw new Error("Invalid playback response.");
@@ -163,13 +160,12 @@ export function usePlayback(track: Track | null, autoplay: number) {
           setState((state) => ({ ...state, loading: false }));
       }
     },
-    [id, available, choice, sources],
+    [id, available, sources],
   );
   useEffect(() => {
     invalidate();
     failedSources.current = [];
     setSource(null);
-    setChoice("");
     const element = audio.current;
     if (element) {
       element.pause();
@@ -200,7 +196,6 @@ export function usePlayback(track: Track | null, autoplay: number) {
       audio.current?.removeAttribute("src");
       audio.current?.load();
       setSource(null);
-      setChoice("");
       setState({
         playing: false,
         time: 0,
@@ -249,11 +244,7 @@ export function usePlayback(track: Track | null, autoplay: number) {
   const failed = () => {
     if (audio.current?.getAttribute("src")) {
       const failedProvider = preparedSource.current;
-      if (
-        failedProvider &&
-        !choice &&
-        !failedSources.current.includes(failedProvider)
-      ) {
+      if (failedProvider && !failedSources.current.includes(failedProvider)) {
         failedSources.current.push(failedProvider);
         if (
           sources.some((link) => !failedSources.current.includes(link.provider))
@@ -270,25 +261,9 @@ export function usePlayback(track: Track | null, autoplay: number) {
         ...state,
         loading: false,
         message:
-          "Playback stopped. Press Play to reconnect, choose another source, or open the provider link.",
+          "Playback stopped. Press Play to reconnect or open the provider link.",
       }));
     }
-  };
-  const selectSource = (provider: string) => {
-    invalidate();
-    audio.current?.pause();
-    audio.current?.removeAttribute("src");
-    audio.current?.load();
-    failedSources.current = [];
-    setChoice(provider);
-    setSource(null);
-    setState({
-      playing: false,
-      time: 0,
-      duration: 0,
-      loading: false,
-      message: "",
-    });
   };
   return {
     audio,
@@ -301,8 +276,6 @@ export function usePlayback(track: Track | null, autoplay: number) {
     failed,
     source,
     sources,
-    choice,
-    selectSource,
   };
 }
 export type PlaybackState = ReturnType<typeof usePlayback>;
@@ -334,12 +307,15 @@ export function TrackPlaybackButton({
   const className = artwork
     ? "profile-track-select"
     : "track-number text-sm font-normal tabular-nums text-muted-foreground";
+  const tooltip = artwork ? `${track.title} — ${track.artist}` : undefined;
   if (!isPlayable(track))
     return artwork ? (
-      <div className={className}>
-        <Cover track={track} className="row-cover" />
-        {children}
-      </div>
+      <Hint content={tooltip}>
+        <div className={className} tabIndex={0}>
+          <Cover track={track} className="row-cover" />
+          {children}
+        </div>
+      </Hint>
     ) : (
       <span className={`${className} size-8`}>{position}</span>
     );
@@ -353,11 +329,12 @@ export function TrackPlaybackButton({
       variant="ghost"
       size={artwork ? "default" : "icon-sm"}
       className={className}
+      tooltip={tooltip}
       aria-label={`${playing ? "Pause" : "Play"} ${track.title}`}
       disabled={current && playback.loading}
       data-playing={playing}
       onClick={() => {
-        if (current) void playback.play();
+        if (playing) void playback.play();
         else onPlay(track.track_id);
       }}
     >
@@ -440,14 +417,6 @@ export function PlaybackControls({
   const playback = useContext(PlaybackContext);
   if (!playback) throw new Error("Playback controls require PlaybackProvider");
   const state = playback.state;
-  const selectedSource =
-    playback.sources.find((link) => link.provider === playback.choice) ||
-    playback.sources[0];
-  const sourceLabel =
-    playback.source?.label ||
-    selectedSource?.label ||
-    selectedSource?.provider ||
-    "";
   return (
     <section
       className="audio-player"
@@ -477,7 +446,7 @@ export function PlaybackControls({
           <SkipBack />
         </Button>
         <Button
-          variant="secondary"
+          variant="outline"
           size="icon"
           className="rounded-full"
           data-playback-toggle
@@ -512,22 +481,6 @@ export function PlaybackControls({
         >
           <SkipForward />
         </Button>
-        {playback.sources.length > 1 && (
-          <span className="w-28 shrink-0">
-            <Choice
-              label="Playback source"
-              value={playback.choice}
-              options={[
-                ["", `Auto · ${sourceLabel}`],
-                ...playback.sources.map((link): [string, string] => [
-                  link.provider,
-                  link.label || link.provider,
-                ]),
-              ]}
-              onChange={playback.selectSource}
-            />
-          </span>
-        )}
       </div>
       <div
         className="playback-progress flex items-center gap-3"
@@ -615,22 +568,29 @@ export function Player({
   const playback = useContext(PlaybackContext);
   const track = library.selected;
   if (!track) return null;
-  const activeProvider = playback?.source?.provider || playback?.choice;
+  const activeProvider = playback?.source?.provider;
   const preferred =
     track.links?.find((link) => link.provider === activeProvider) ||
     track.links?.find(canPlay) ||
     track.links?.[0];
+  const detail =
+    library.detail.data?.track_id === track.track_id
+      ? library.detail.data
+      : undefined;
+  const owned = track.owned || detail?.owned;
+  const collectionLabel = `Added to rekordbox: ${dateLabel(track.date_added ?? detail?.date_added)}`;
   return (
     <div className={`player-content ${compact ? "player-sheet" : ""}`}>
       <TrackTransition trackId={track.track_id}>
         <div className="player-identity">
-          {preferred && (
+          {preferred ? (
             <div id="player-link" className="flex shrink-0 items-center gap-2">
               {[preferred].map((link) => (
                 <Button
                   key={link.provider}
                   variant="ghost"
                   size="icon"
+                  className="player-provider-link"
                   aria-label={`Open in ${link.label || (link.provider === "tidal" ? "Tidal" : link.provider)}`}
                   asChild
                 >
@@ -640,17 +600,18 @@ export function Player({
                   >
                     {link.provider === "tidal" ? (
                       <svg
-                        className="size-6"
-                        viewBox="0 0 16 16"
+                        className="player-brand-mark size-6"
+                        viewBox="0 2.4 16 10.667"
                         fill="currentColor"
                         aria-hidden="true"
+                        data-provider-logo="tidal"
                       >
                         <path d="M2.6667 2.40002L0 5.06646L2.6667 7.7329L5.33341 5.06646L2.6667 2.40002Z M5.33354 5.06849L8.00024 2.40206L10.6668 5.06832L13.3333 2.40206L16 5.06849L13.3333 7.73493L10.6668 5.06832L8.00036 7.73482L10.6661 10.4003L7.99939 13.0667L5.33268 10.4003L7.99928 7.73396L5.33354 5.06849Z" />
                       </svg>
                     ) : link.provider === "beatport" ? (
                       <svg
-                        className="size-6"
-                        viewBox="0 0 1036 1200"
+                        className="player-brand-mark size-6"
+                        viewBox="217.6 233.6 600.1 746.7"
                         fill="currentColor"
                         aria-hidden="true"
                         data-provider-logo="beatport"
@@ -664,6 +625,8 @@ export function Player({
                 </Button>
               ))}
             </div>
+          ) : (
+            <span className="player-provider-placeholder" aria-hidden="true" />
           )}
           <div id="playing" className="playing">
             <ExternalLink href={preferred?.url}>
@@ -688,7 +651,30 @@ export function Player({
       </div>
       <div className="player-tools">
         <div id="detail-actions">
-          <ReviewActions library={library} track={track} />
+          {owned ? (
+            <div className="collection-indicator flex w-[var(--review-actions-width)] justify-end">
+              <Hint content={collectionLabel}>
+                <span
+                  className="collection-status flex size-9 items-center justify-center rounded-md text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  tabIndex={0}
+                  role="img"
+                  aria-label={collectionLabel}
+                >
+                  <svg
+                    className="player-brand-mark size-6"
+                    viewBox="0 1 22.525 24.905"
+                    fill="currentColor"
+                    aria-hidden="true"
+                    data-provider-logo="rekordbox"
+                  >
+                    <path d="M18.115 11.405c.249.729.385 1.506.385 2.316 0 3.51-2.5 6.437-5.811 7.094v5.09l8.913-5.146c.57-.329.922-.938.922-1.603v-10.3l-4.409 2.549ZM5.843 8.943a7.217 7.217 0 0 1 5.419-2.452c2.156 0 4.096.954 5.418 2.452l4.41-2.548-8.906-5.147a1.862 1.862 0 0 0-1.852 0L1.42 6.395l4.408 2.548h.016Zm-1.819 4.778c0-.81.136-1.587.385-2.316L0 8.855v10.293c0 .657.353 1.274.922 1.603l8.913 5.146v-5.09a7.227 7.227 0 0 1-5.811-7.094v.008Zm10.861-.001a3.62 3.62 0 0 1-3.623 3.624 3.62 3.62 0 0 1-3.623-3.623 3.62 3.62 0 0 1 3.623-3.623 3.62 3.62 0 0 1 3.623 3.623Z" />
+                  </svg>
+                </span>
+              </Hint>
+            </div>
+          ) : (
+            <ReviewActions library={library} track={track} />
+          )}
         </div>
       </div>
     </div>

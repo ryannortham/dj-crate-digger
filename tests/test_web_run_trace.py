@@ -183,10 +183,12 @@ def test_completed_trace_keeps_warnings_and_returns_to_recommendations(browser_p
     expect(page.locator(".track-row")).to_have_count(1)
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Activity", exact=True).click()
-    expect(page.locator("main #run")).to_contain_text("Dig complete")
-    expect(page.locator("main #run")).to_contain_text("150 current recommendations")
-    expect(page.locator("main #run")).to_contain_text("2 tracks await complete assessments.")
-    expect(page.locator("main #run")).to_contain_text("1 lookup failed; 3 deferred.")
+    expect(page.locator("main #run")).to_have_count(0)
+    page.get_by_role("button", name="Details for Dig", exact=True).click()
+    saved = page.locator(".saved-progress")
+    expect(saved).to_contain_text("150 current recommendations")
+    expect(saved).to_contain_text("2 tracks await complete assessments.")
+    expect(saved).to_contain_text("1 lookup failed; 3 deferred.")
 
 
 @pytest.mark.parametrize(("width", "motion"), [(1440, "reduce"), (390, "no-preference")])

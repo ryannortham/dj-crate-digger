@@ -37,6 +37,7 @@ LINES = {
     "feed_read": "{label} feed {feed}: {outcome}, {tracks} tracks",
     "artist_start": "{artist}: searching",
     "search_results": "{artist}: {found} tracklists found",
+    "source_retry": "Retrying {target} once: {reason}",
     "set_skipped": "  skipped, {reason}: {url}",
     "set_loading": "  loading {url}",
     "set_loaded": "  stored {tracks} tracks: {title}",

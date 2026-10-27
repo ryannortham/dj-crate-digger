@@ -1,5 +1,15 @@
 import { api, ApiError, json, queryClient } from "@/lib/api";
-import type { Link, Person, Queue, Run, Track } from "@/lib/types";
+import type { InfiniteData } from "@tanstack/react-query";
+import type {
+  HistoryPerson,
+  Link,
+  Page,
+  Person,
+  PersonProfile,
+  Queue,
+  Run,
+  Track,
+} from "@/lib/types";
 import {
   beginArtwork,
   coverKey,
@@ -33,7 +43,9 @@ export function applyArtwork(snapshot: ArtworkSnapshot) {
   const people = new Map(
     snapshot.people.map((person) => [person.person_id, person.artwork]),
   );
-  const person = <T extends Person>(value: T): T =>
+  const person = <T extends Pick<Person, "person_id" | "artwork">>(
+    value: T,
+  ): T =>
     people.has(value.person_id)
       ? { ...value, artwork: people.get(value.person_id) }
       : value;
@@ -57,6 +69,7 @@ export function applyArtwork(snapshot: ArtworkSnapshot) {
       ...appearance,
       curator_people: appearance.curator_people?.map(person),
     })),
+    related_tracks: value.related_tracks?.map(track),
   });
   // Only image/link fields change: reviews, ordering, pagination and presentation receipts survive.
   queryClient.setQueriesData<Queue>({ queryKey: ["library"] }, (data) =>
@@ -64,6 +77,46 @@ export function applyArtwork(snapshot: ArtworkSnapshot) {
   );
   queryClient.setQueriesData<Track>({ queryKey: ["track"] }, (data) =>
     data ? track(data) : data,
+  );
+  const profile = (value: PersonProfile): PersonProfile => ({
+    ...person(value),
+    recommendations: {
+      ...value.recommendations,
+      items: value.recommendations.items.map(track),
+    },
+    collection: {
+      ...value.collection,
+      items: value.collection.items.map(track),
+    },
+  });
+  queryClient.setQueriesData<PersonProfile | InfiniteData<PersonProfile>>(
+    {
+      queryKey: ["people"],
+      predicate: (query) => typeof query.queryKey[1] === "number",
+    },
+    (data) =>
+      !data
+        ? data
+        : "pages" in data
+          ? { ...data, pages: data.pages.map(profile) }
+          : profile(data),
+  );
+  queryClient.setQueriesData<InfiniteData<Page<HistoryPerson>>>(
+    { queryKey: ["search-history"] },
+    (data) =>
+      data
+        ? {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              items: page.items.map((value) => ({
+                ...person(value),
+                recommendations:
+                  value.recommendations?.map(track) ?? value.recommendations,
+              })),
+            })),
+          }
+        : data,
   );
 }
 

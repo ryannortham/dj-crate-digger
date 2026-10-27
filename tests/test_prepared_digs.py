@@ -1,5 +1,6 @@
 """Prepared searches never import tracks or repeat discovery when a dig starts."""
 
+import json
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -11,8 +12,9 @@ from fastapi.testclient import TestClient
 from crate_digger.app.config import AppConfig
 from crate_digger.app.runner import Runner
 from crate_digger.app.services import Services
-from crate_digger.db import Database
+from crate_digger.db import Database, searches
 from crate_digger.db import digs as storage
+from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.migrations import MIGRATIONS
 from crate_digger.discovery.search_plan import search_candidates
 from crate_digger.discovery.source import SearchResult, TracklistSource
@@ -145,6 +147,94 @@ def test_preparation_is_isolated_and_start_imports_exactly_once(prepared):
         assert conn.execute("SELECT recommendations FROM person_searches").fetchone()[0] == "[]"
     with pytest.raises(ValueError):
         services.digs_start()
+
+
+@pytest.mark.parametrize(
+    "kind,status,prepare_only",
+    [
+        ("digs-start", "running", False),
+        ("digs-start", "failed", False),
+        ("digs-start", "blocked", False),
+        ("digs-prepare", "done", False),
+        ("sync", "done", True),
+    ],
+)
+def test_history_keeps_last_completed_dig_until_a_later_dig_completes(
+    prepared, kind, status, prepare_only
+):
+    services, source = prepared
+    for name in ("First artist", "Second artist"):
+        services.digs_add(name)
+    services.digs_prepare(queued_only=True)
+    assert services.people_history()["total"] == 0
+    finished = Runner(services).run("digs-start", {})
+    assert finished["status"] == "done"
+    original = {row["name"]: row for row in services.people_history()["items"]}
+    assert set(original) == {"First artist", "Second artist"}
+    assert original["First artist"]["completed_at"] == finished["finished_at"]
+
+    newer = tracklist(
+        "https://test/newer", ["First artist"], ["New producer - New song"], source="test"
+    )
+    source.results["First artist"] = [newer]
+    services.digs_add("First artist", refresh=True)
+    services.digs_add("Preparation only")
+    services.digs_prepare(queued_only=True)
+    with services.db.connect() as conn:
+        pid = services.db.people.find(conn, "First artist")["id"]
+        receipt = conn.execute(
+            "SELECT id FROM person_searches WHERE person_id=? ORDER BY id DESC LIMIT 1", (pid,)
+        ).fetchone()[0]
+        sid = services.db.tracklists.save(conn, newer)
+        track_id = services.db.tracks.find(conn, "New producer", "New song")["id"]
+        searches.recommendations(
+            conn, [receipt], [{"track_id": track_id}], TrackIdentity.load(conn)
+        )
+        run_id = services.db.runs.start(conn, kind, {})
+        result = {
+            "tracklists": {
+                "sources": {
+                    "test": {
+                        "searched": [
+                            {
+                                "search_id": receipt,
+                                "artist": "First artist",
+                                "outcome": "productive",
+                                "sets": [{"url": newer.url, "tracklist_id": sid}],
+                            }
+                        ]
+                    }
+                }
+            },
+            "queue": {"items": [{"track_id": track_id}]},
+        }
+        if prepare_only:
+            result["prepared"] = True
+        if status == "running":
+            conn.execute("UPDATE runs SET result=? WHERE id=?", (json.dumps(result), run_id))
+        else:
+            services.db.runs.finish(conn, run_id, status, result)
+    before = services.db.path.read_bytes()
+    rows = {row["name"]: row for row in services.people_history()["items"]}
+    for name, previous in original.items():
+        assert rows[name]["sets"] == previous["sets"]
+        assert rows[name]["recommendations"] == previous["recommendations"]
+        assert rows[name]["completed_at"] == previous["completed_at"]
+    assert set(rows) == set(original)
+    assert services.people_history(limit=1)["total"] == 2
+    assert len(services.people_history(limit=1, offset=1)["items"]) == 1
+    assert services.people_history(search="FIRST")["total"] == 1
+    assert services.people_history(search="Preparation only")["items"] == []
+    assert services.db.path.read_bytes() == before
+
+    with services.db.connect() as conn:
+        result.pop("prepared", None)
+        conn.execute("UPDATE runs SET kind='digs-start' WHERE id=?", (run_id,))
+        services.db.runs.finish(conn, run_id, "done", result)
+    latest = services.people_history(search="First artist")["items"][0]
+    assert latest["sets"][0]["url"] == newer.url
+    assert [track["track_id"] for track in latest["recommendations"]] == [track_id]
+    assert services.people_history()["total"] == 2
 
 
 def test_start_while_loading_freezes_ready_subset_and_keeps_unfinished_selectors(prepared):
@@ -383,6 +473,8 @@ def test_history_reports_the_skip_deadline_instead_of_an_earlier_search_deadline
     services, _ = prepared
     services.digs_add("Selector")
     services.digs_prepare(queued_only=True)
+    assert Runner(services).run("digs-start", {})["status"] == "done"
+    services.digs_add("Selector", refresh=True)
     pid = selector(services.digs_show(), "Selector")["person_id"]
     with services.db.connect() as conn:
         conn.execute(
@@ -414,6 +506,31 @@ def test_source_challenge_stops_attempt_but_retry_can_search_immediately(prepare
     assert source.calls == ["Blocked", "Later", "Blocked", "Later"]
 
 
+@pytest.mark.parametrize("status", ["blocked", "failed"])
+def test_ordinary_preparation_preserves_failed_drafts_until_explicit_retry(prepared, status):
+    services, source = prepared
+    source.results["Retry later"] = (
+        SearchResult(blocked=True, reason="Challenge")
+        if status == "blocked"
+        else RuntimeError("Search timed out")
+    )
+    services.digs_add("Retry later")
+    services.digs_prepare(queued_only=True)
+    before = selector(services.digs_show(), "Retry later")
+    assert before["status"] == status
+    Runner(services)
+    for _ in range(3):
+        state = services.digs_prepare()["dig"]
+        assert selector(state, "Retry later") == before
+    assert source.calls == ["Retry later"]
+
+    source.results.pop("Retry later")
+    services.digs_add("Retry later", refresh=True)
+    result = services.digs_prepare(queued_only=True)
+    assert selector(result["dig"], "Retry later")["status"] == "ready"
+    assert source.calls == ["Retry later", "Retry later"]
+
+
 def test_preparation_ignores_existing_source_backoff(prepared):
     services, source = prepared
     own(services.db, "Automatic - Owned")
@@ -427,7 +544,7 @@ def test_preparation_ignores_existing_source_backoff(prepared):
             "UPDATE dig_selectors SET status='blocked', error=?",
             ("Searching is paused until 2099-10-23T00:00:00+00:00",),
         )
-    result = services.digs_prepare()
+    result = services.digs_prepare(refresh=True)
     assert result["status"] == "done"
     assert selector(result["dig"], "Manual")["error"] is None
     with services.db.connect() as conn:
@@ -574,7 +691,7 @@ def test_missing_assessments_finish_import_and_release_selectors_for_next_dig(
     assert services.digs_show()["selectors"] == []
     with services.db.read() as conn:
         assert conn.execute("SELECT recommendations FROM person_searches").fetchone()[0] == "[]"
-    assert services.people_history()["items"][0]["name"] == "Manual"
+    assert services.people_history()["items"] == []
     services.digs_add("Next selector")
     pid = selector(services.digs_show(), "Next selector")["person_id"]
     services.digs_review(pid, "dismiss")

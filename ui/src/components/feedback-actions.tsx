@@ -38,7 +38,7 @@ export function FeedbackActions({
         .map(([value, label, Icon]) => (
           <Button
             key={value}
-            variant={verdict === value ? "secondary" : "ghost"}
+            variant={verdict === value ? "outline" : "ghost"}
             size="icon"
             className={`review-${value} size-9 data-[selected=true]:text-primary`}
             data-selected={verdict === value}

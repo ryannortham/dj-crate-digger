@@ -1,13 +1,16 @@
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from bs4 import BeautifulSoup
 
 from crate_digger.integrations.tracklists_1001 import extractor as tracklists_1001
 from crate_digger.integrations.tracklists_1001.extractor import (
     OneThousandOneTracklistsExtractor,
     TracklistsAbortedError,
+    TracklistsBlockedError,
     TracklistSearchResult,
+    TracklistsTimeoutError,
 )
 from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001, Tracklists1001Config
 
@@ -109,6 +112,169 @@ def test_tracklist_links_parse_dates_from_urls() -> None:
         "2026-05-31",
         "2024-08-03",
     ]
+
+
+def test_search_matches_credited_djs_not_event_names_or_partial_names():
+    html = """
+    <a href="/tracklist/event/set.html">Bruno Furlan @ Northern Lights Music Festival</a>
+    <a href="/tracklist/other/set.html">Lights Out @ Warehouse</a>
+    <a href="/tracklist/solo/set.html">LIGHTS @ Warehouse</a>
+    <a href="/tracklist/b2b/set.html">Other DJ b2b Lights @ Warehouse</a>
+    <a href="/tracklist/radio/set.html">Lights - Radio Show 001</a>
+    <a href="/tracklist/duo/set.html">Lights &amp; Other DJ @ Warehouse</a>
+    """
+    results = extractor()._tracklist_links(BeautifulSoup(html, "lxml"), "Lights")
+    assert [result.url.split("/")[-2] for result in results] == ["solo", "b2b", "radio", "duo"]
+    duo = extractor()._tracklist_links(BeautifulSoup(html, "lxml"), "Lights & Other DJ")
+    assert [result.url.split("/")[-2] for result in duo] == ["duo"]
+
+
+def test_search_submits_the_name_and_filters_the_actual_results(browser_page):
+    page = browser_page
+    submitted = []
+
+    def route(request):
+        if "/search?" in request.request.url:
+            submitted.append(request.request.url)
+            return request.fulfill(
+                body="""
+                <div id="csMiddle">
+                <a href="/tracklist/wrong/set.html">Bruno Furlan @ Northern Lights Festival</a>
+                <a href="/tracklist/right/set.html">Lights @ Warehouse</a>
+                </div>
+            """,
+                content_type="text/html",
+            )
+        request.fulfill(
+            body="""
+            <form action="/search">
+                <select id="sBoxSel" name="search_selection"><option value="9">Sets</option></select>
+                <input id="sBoxInput" name="main_search" value="previous search">
+            </form>
+        """,
+            content_type="text/html",
+        )
+
+    page.route("**/*", route)
+    results = extractor()._search_artist(page, "Lights")
+    assert len(submitted) == 1
+    assert "main_search=Lights" in submitted[0]
+    assert [r.url for r in results] == ["https://www.1001tracklists.com/tracklist/right/set.html"]
+
+
+def test_browser_read_retries_a_timeout_once_and_reports_it(monkeypatch):
+    attempts, events, delays = [], [], []
+
+    def read():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise TracklistsTimeoutError("temporary timeout")
+        return "loaded"
+
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_jittered_sleep", delays.append)
+    result = extractor()._read_with_retry(read, lambda e, p: events.append((e, p)), "Layton")
+    assert result == "loaded"
+    assert len(attempts) == 2 and delays == [2.0]
+    assert events == [("source_retry", {"target": "Layton", "reason": "temporary timeout"})]
+
+
+@pytest.mark.parametrize(
+    "error,expected_attempts",
+    [
+        (TracklistsTimeoutError("timeout"), 2),
+        (TracklistsBlockedError("verification"), 1),
+        (TracklistsAbortedError("browser page was closed"), 1),
+    ],
+)
+def test_browser_retry_is_bounded_and_never_retries_challenges(
+    monkeypatch, error, expected_attempts
+):
+    attempts = []
+
+    def read():
+        attempts.append(1)
+        raise error
+
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_jittered_sleep", lambda _: None)
+    with pytest.raises(type(error)):
+        extractor()._read_with_retry(read, None, "selector")
+    assert len(attempts) == expected_attempts
+
+
+@pytest.mark.parametrize("challenge", [False, True])
+def test_navigation_timeout_checks_for_a_challenge_before_retrying(challenge):
+    class Page:
+        url = "https://www.1001tracklists.com/"
+
+        def goto(self, *args, **kwargs):
+            raise tracklists_1001.TimeoutError("navigation timed out")
+
+        def is_closed(self):
+            return False
+
+        def content(self):
+            return '<div class="cf-turnstile"></div>' if challenge else '<input id="sBoxInput">'
+
+        def title(self):
+            return "1001tracklists"
+
+    error = TracklistsBlockedError if challenge else TracklistsTimeoutError
+    with pytest.raises(error):
+        extractor(save_debug_artifacts=False)._search_artist(Page(), "Layton Giordani")
+
+
+def test_search_without_a_results_container_is_not_cached_as_empty(browser_page):
+    page = browser_page
+    page.route(
+        "**/*",
+        lambda r: r.fulfill(
+            body="""
+        <form action="/search">
+            <select id="sBoxSel"><option value="9">Sets</option></select>
+            <input id="sBoxInput" name="main_search">
+        </form>
+    """,
+            content_type="text/html",
+        ),
+    )
+    with pytest.raises(TracklistsTimeoutError, match="results did not load"):
+        extractor(save_debug_artifacts=False)._search_artist(page, "Layton Giordani")
+
+
+def test_set_rows_timing_out_are_not_an_empty_success():
+    class Page:
+        url = "https://www.1001tracklists.com/tracklist/test/set.html"
+
+        def goto(self, *args, **kwargs): ...
+
+        def wait_for_selector(self, *args, **kwargs):
+            raise tracklists_1001.TimeoutError("rows did not load")
+
+        def is_closed(self):
+            return False
+
+        def content(self):
+            return '<input id="sBoxInput">'
+
+        def title(self):
+            return "Layton Giordani @ Warehouse"
+
+    with pytest.raises(TracklistsTimeoutError, match="set page timed out"):
+        extractor(save_debug_artifacts=False)._load_tracklist(Page(), Page.url)
+
+
+def test_incomplete_page_is_retryable_without_claiming_a_verification_challenge():
+    class Page:
+        url = "https://www.1001tracklists.com/"
+
+        def content(self):
+            return "<html><title>Temporarily unavailable</title><body></body></html>"
+
+        def title(self):
+            return "Temporarily unavailable"
+
+    with pytest.raises(TracklistsTimeoutError, match="incomplete page"):
+        extractor(save_debug_artifacts=False)._detect_block(Page(), "search")
 
 
 def test_old_tracklist_result_is_skipped_before_loading() -> None:

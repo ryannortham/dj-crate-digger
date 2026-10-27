@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { toast } from "sonner";
 import { api, json, queryClient } from "@/lib/api";
 import { streamRun } from "@/lib/run-stream";
 import { RunTrace } from "./run-trace";
@@ -24,7 +23,6 @@ import { ExternalLink } from "@/components/shared";
 interface RunsState {
   run: Run | null;
   busy: boolean;
-  hidden: boolean;
   error: string;
   connection: "live" | "reconnecting" | "polling";
   start: (
@@ -33,7 +31,6 @@ interface RunsState {
   ) => Promise<Run | null>;
   resume: (run: Run) => Promise<Run | null>;
   restore: () => Promise<void>;
-  dismiss: () => void;
 }
 const RunsContext = createContext<RunsState | null>(null);
 export function useRuns() {
@@ -50,7 +47,6 @@ export function RunsProvider({
 }) {
   const [run, setRun] = useState<Run | null>(null),
     [busy, setBusy] = useState(false),
-    [hidden, setHidden] = useState(true),
     [error, setError] = useState(""),
     [connection, setConnection] = useState<RunsState["connection"]>("live");
   const lock = useRef(false),
@@ -75,7 +71,6 @@ export function RunsProvider({
     polling.current = true;
     lock.current = true;
     setBusy(true);
-    setHidden(false);
     setError("");
     setConnection("live");
     let next = initial;
@@ -135,7 +130,6 @@ export function RunsProvider({
   }, []);
   const restore = useCallback(async () => {
     if (lock.current) {
-      setHidden(false);
       if (!polling.current && currentRun.current?.status === "running") {
         void resume(currentRun.current);
       }
@@ -153,22 +147,15 @@ export function RunsProvider({
     } catch {
       if (mounted.current && !lock.current) {
         setError("Could not restore task progress. Check Settings → Activity.");
-        setHidden(false);
       }
     } finally {
       restoring.current = false;
     }
   }, [resume]);
   async function start(kind: string, params: Record<string, unknown> = {}) {
-    if (lock.current) {
-      toast.error(
-        "Another task is running. Wait for it to finish, then try again.",
-      );
-      return null;
-    }
+    if (lock.current) return null;
     lock.current = true;
     setBusy(true);
-    setHidden(false);
     setError("");
     setRun(null);
     currentRun.current = null;
@@ -183,59 +170,30 @@ export function RunsProvider({
       return null;
     }
   }
-  const dismiss = useCallback(() => setHidden(true), []);
   return (
     <RunsContext.Provider
       value={{
         run,
         busy,
-        hidden,
         error,
         connection,
         start,
         resume,
         restore,
-        dismiss,
       }}
     >
       {children}
     </RunsContext.Provider>
   );
 }
-export function RunBanner({
+export function RunProgress({
   openActivity,
-  persistent = false,
   digOnly = false,
-  errorsOnly = false,
 }: {
-  openActivity: () => void;
-  persistent?: boolean;
+  openActivity?: () => void;
   digOnly?: boolean;
-  errorsOnly?: boolean;
 }) {
-  const { run, busy, hidden, error, connection, dismiss, resume } = useRuns();
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (
-      persistent ||
-      hidden ||
-      run?.status !== "done" ||
-      run.result?.ranking_skipped ||
-      run.result?.crate_skipped
-    )
-      return;
-    let timer: ReturnType<typeof setTimeout>;
-    const expire = () => {
-      if (
-        root.current?.contains(document.activeElement) ||
-        root.current?.matches(":hover")
-      )
-        timer = setTimeout(expire, 8000);
-      else dismiss();
-    };
-    timer = setTimeout(expire, 8000);
-    return () => clearTimeout(timer);
-  }, [run, hidden, dismiss, persistent]);
+  const { run, busy, error, connection, resume } = useRuns();
   const events =
     run?.status === "running"
       ? (run.events || []).filter(
@@ -251,22 +209,15 @@ export function RunBanner({
   const message = login?.message || login?.line || "",
     url = safeUrl(message.match(/https:\/\/[^\s)]+/)?.[0]);
   if (digOnly && run && !["sync", "digs-start"].includes(run.kind)) return null;
-  if (
-    errorsOnly &&
-    !error &&
-    !["failed", "blocked"].includes(run?.status || "")
-  )
-    return null;
+  if (!run && !busy && !error) return null;
   const hasStages = !!run?.progress?.stages.length;
   return (
     <>
       <div
         id="run"
-        ref={root}
         role="region"
         aria-label="Library task"
-        hidden={hidden}
-        className="run-banner"
+        className="run-progress"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p role="status" className="font-medium">
@@ -287,26 +238,9 @@ export function RunBanner({
                 Check again
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                dismiss();
-                openActivity();
-              }}
-            >
-              View activity
-            </Button>
-            {!busy && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  dismiss();
-                  document.getElementById("sync")?.focus();
-                }}
-              >
-                Dismiss
+            {openActivity && (
+              <Button size="sm" variant="ghost" onClick={openActivity}>
+                View activity
               </Button>
             )}
           </div>

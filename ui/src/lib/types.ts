@@ -88,6 +88,7 @@ export interface Facts {
 }
 export interface Track {
   model_fit?: number | null;
+  owned?: boolean;
   date_added?: string | null;
   last_played?: string | null;
   bpm?: number | null;
@@ -105,6 +106,7 @@ export interface Track {
   facts?: Facts;
   links?: Link[];
   appearances?: Appearance[];
+  related_tracks?: Track[];
 }
 export interface Assessment {
   ready: number;
@@ -138,6 +140,7 @@ export interface Queue extends Page<Track> {
   spend?: { errors?: number; unavailable?: boolean };
 }
 export interface PersonProfile extends Omit<Person, "tracklists"> {
+  role: Role;
   last_played?: string | null;
   last_played_track?: Pick<Track, "track_id" | "artist" | "title"> | null;
   tracklists: Page<Appearance>;
@@ -146,6 +149,7 @@ export interface PersonProfile extends Omit<Person, "tracklists"> {
 }
 export interface HistoryPerson extends Person {
   checked_at?: string;
+  completed_at?: string;
   waiting_until?: string;
   sets?: Appearance[] | null;
   set_count?: number;

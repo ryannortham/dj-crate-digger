@@ -52,8 +52,8 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(
         page.route("**/*", route)
         page.goto("http://crate.test/?view=queue#token=fixture")
         expect(page.locator(".track-row")).to_have_count(6)
-        page.locator(f'[data-track-id="{tid}"]').click()
-        up = page.locator("#detail-actions .review-up")
+        row = page.locator(f'.track-row:has([data-track-id="{tid}"])')
+        up = row.locator(".review-up")
         up.click()
         expect(up).to_have_attribute("aria-pressed", "true")
         expect(up).to_be_enabled()
@@ -62,13 +62,11 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(
         expect(up).to_have_attribute("aria-pressed", "false")
         expect(up).to_be_enabled()
         assert app.tracks_show(sibling)["score"] == baseline
-        down = page.locator("#detail-actions .review-down")
+        down = row.locator(".review-down")
         down.click()
         expect(down).to_have_attribute("aria-pressed", "true")
         expect(down).to_be_enabled()
         assert app.tracks_show(sibling)["score"] < baseline
-        if width == 390:
-            page.locator("#close-detail").click()
         page.get_by_role("button", name="Artists", exact=True).click()
         producer = page.get_by_role("meter", name="Producer affinity for Maker")
         expect(producer).to_have_attribute("aria-valuetext", "-0.33")
@@ -86,16 +84,14 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(
         before_like = app.tracks_show(sibling)["score"]
         page.get_by_role("button", name="Recommendations", exact=True).click()
         page.get_by_role("tab", name="Reviewed", exact=True).click()
-        page.locator(f'[data-track-id="{tid}"]').click()
-        page.locator("#detail-actions .review-up").click()
-        expect(page.locator("#detail-actions .review-up")).to_have_attribute("aria-pressed", "true")
-        expect(page.locator("#detail-actions .review-up")).to_be_enabled()
+        up = page.locator(f'.track-row:has([data-track-id="{tid}"]) .review-up')
+        up.click()
+        expect(up).to_have_attribute("aria-pressed", "true")
+        expect(up).to_be_enabled()
         changed = app.affinities_show(maker)["roles"]["producer"]
         assert changed["value"] == pytest.approx(1 / 3 + adjustment)
         assert changed["adjustment"] == adjustment
         assert app.tracks_show(sibling)["score"] > before_like
-        if width == 390:
-            page.locator("#close-detail").click()
         page.get_by_role("button", name="Artists", exact=True).click()
         expect(producer).to_have_attribute("aria-valuetext", f"{changed['value']:+.2f}")
         assert not errors

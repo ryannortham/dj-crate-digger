@@ -6,7 +6,14 @@ import {
   portraitKey,
 } from "@/lib/artwork-pending";
 import { api, ApiError, queryClient } from "@/lib/api";
-import type { Queue, Track } from "@/lib/types";
+import type { InfiniteData } from "@tanstack/react-query";
+import type {
+  HistoryPerson,
+  Page,
+  PersonProfile,
+  Queue,
+  Track,
+} from "@/lib/types";
 import { applyArtwork, enrichArtwork, requestArtwork } from "./artwork-loader";
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -55,7 +62,33 @@ it("patches images and shared portraits while retaining reviews, ordering and pa
     presentation_id: "receipt",
   };
   queryClient.setQueryData(["library", "queue", ""], page);
-  queryClient.setQueryData(["track", 1], { ...items[1], review: "down" });
+  queryClient.setQueryData(["track", 1], {
+    ...items[1],
+    review: "down",
+    related_tracks: [items[0]],
+  });
+  const history: InfiniteData<Page<HistoryPerson>> = {
+    pages: [
+      {
+        items: [
+          {
+            name: "DJ",
+            checked_at: "2026-10-26",
+            sets: [],
+            recommendations: items,
+          },
+        ],
+        total: 2,
+      },
+      {
+        items: [{ name: "Older DJ", recommendations: null }],
+        total: 2,
+        offset: 1,
+      },
+    ],
+    pageParams: [0, 1],
+  };
+  queryClient.setQueryData(["search-history", "test", ""], history);
   applyArtwork(snapshot(1));
   const result = queryClient.getQueryData<Queue>(["library", "queue", ""])!;
   expect(result).toMatchObject({
@@ -74,6 +107,79 @@ it("patches images and shared portraits while retaining reviews, ordering and pa
     review: "down",
     appearances: [{ curator_people: [{ artwork: [{ url: photo }] }] }],
   });
+  const saved = queryClient.getQueryData<InfiniteData<Page<HistoryPerson>>>([
+    "search-history",
+    "test",
+    "",
+  ])!;
+  expect(saved.pageParams).toEqual([0, 1]);
+  expect(saved.pages[1]).toEqual(history.pages[1]);
+  expect(saved.pages[0]).toMatchObject({
+    total: 2,
+    items: [{ checked_at: "2026-10-26", sets: [] }],
+  });
+  expect(
+    saved.pages[0].items[0].recommendations?.map((item) => item.track_id),
+  ).toEqual([2, 1]);
+  expect(saved.pages[0].items[0].recommendations?.[1]).toMatchObject({
+    verdict: "up",
+    links: [{ artwork_url: cover }],
+  });
+  applyArtwork(snapshot(2));
+  expect(
+    queryClient.getQueryData<Track>(["track", 1])?.related_tracks,
+  ).toMatchObject([
+    { track_id: 2, verdict: "up", links: [{ artwork_url: cover }] },
+  ]);
+});
+
+it("updates artist collection and recommendation pages without losing metadata or pagination", () => {
+  const profile: PersonProfile = {
+    person_id: 7,
+    name: "DJ",
+    role: "dj",
+    collection: {
+      items: [{ ...track(1), play_count: 4, genre: "House" }],
+      total: 25,
+      offset: 0,
+    },
+    recommendations: { items: [track(2)], total: 1 },
+    tracklists: { items: [], total: 0 },
+  };
+  const next = {
+    ...profile,
+    collection: { items: [track(3)], total: 25, offset: 20 },
+  };
+  queryClient.setQueryData(["people", 7, "dj"], profile);
+  queryClient.setQueryData(["people", 7, "dj", "collection"], {
+    pages: [profile, next],
+    pageParams: [0, 20],
+  });
+  applyArtwork(snapshot(1));
+  expect(queryClient.getQueryData(["people", 7, "dj"])).toMatchObject({
+    artwork: [{ url: photo }],
+    collection: {
+      total: 25,
+      offset: 0,
+      items: [
+        { play_count: 4, genre: "House", links: [{ artwork_url: cover }] },
+      ],
+    },
+  });
+  const pages = queryClient.getQueryData<InfiniteData<PersonProfile>>([
+    "people",
+    7,
+    "dj",
+    "collection",
+  ])!;
+  expect(pages.pageParams).toEqual([0, 20]);
+  expect(pages.pages[0].collection.items[0].links?.[0].artwork_url).toBe(cover);
+  expect(pages.pages[1].collection).toMatchObject(next.collection);
+  applyArtwork(snapshot(2));
+  expect(
+    queryClient.getQueryData<PersonProfile>(["people", 7, "dj"])!
+      .recommendations.items[0],
+  ).toMatchObject({ verdict: "up", links: [{ artwork_url: cover }] });
 });
 
 it("waits quietly for another run and displays partial arrivals before completion", async () => {

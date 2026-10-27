@@ -19,7 +19,13 @@ def due(old, external_id, config, force=False):
     return not checked or checked + wait <= datetime.now(UTC)
 
 
-def pending(db, provider, person_ids, force=False):
+def primary_providers(providers):
+    return {
+        p.name for p in providers if isinstance(p, BiographyProvider) and not p.biography_fallback
+    }
+
+
+def pending(db, provider, person_ids, force=False, *, providers=()):
     if not isinstance(provider, BiographyProvider):
         return {}
     with db.read() as conn:
@@ -37,16 +43,32 @@ def pending(db, provider, person_ids, force=False):
                 (provider.name,),
             )
         }
+        primary = primary_providers(providers)
+        covered = (
+            {
+                row["person_id"]
+                for row in conn.execute(
+                    "SELECT b.person_id, b.provider FROM person_biographies b "
+                    "JOIN person_artwork a ON a.person_id=b.person_id AND a.provider=b.provider "
+                    "AND a.external_id=b.external_id WHERE b.text IS NOT NULL AND b.text != ''"
+                )
+                if row["provider"] in primary
+            }
+            if provider.biography_fallback
+            else set()
+        )
     return {
         pid: identities[pid]
         for pid in dict.fromkeys(person_ids)
-        if pid in identities and due(stored.get(pid), identities[pid], provider.config, force)
+        if pid in identities
+        and pid not in covered
+        and due(stored.get(pid), identities[pid], provider.config, force)
     }
 
 
-def enrich(db, provider, person_ids, budget, force=False):
+def enrich(db, provider, person_ids, budget, force=False, *, providers=()):
     counts = dict(matched=0, missed=0, failed=0, deferred=0)
-    identities = pending(db, provider, person_ids, force)
+    identities = pending(db, provider, person_ids, force, providers=providers)
     for pid, result in lookups(
         provider, identities, lambda pid: provider.person_biography(identities[pid], budget)
     ):
@@ -88,7 +110,7 @@ def enrich(db, provider, person_ids, budget, force=False):
     return counts
 
 
-def decorate(db, person):
+def decorate(db, person, *, providers=()):
     """Attach saved text only to this profile's currently verified provider identities."""
     with db.read() as conn:
         stored = {
@@ -98,7 +120,19 @@ def decorate(db, person):
                 (person["person_id"],),
             )
         }
+    primary = primary_providers(providers)
+    has_primary = any(
+        image["provider"] in primary
+        and (image["provider"], image["external_id"]) in stored
+        and stored[image["provider"], image["external_id"]]["text"]
+        for image in person["artwork"]
+    )
+    fallback = {
+        p.name for p in providers if isinstance(p, BiographyProvider) and p.biography_fallback
+    }
     for image in person["artwork"]:
+        if has_primary and image["provider"] in fallback:
+            continue
         if row := stored.get((image["provider"], image["external_id"])):
             image.update(biography=row["text"], biography_source=row["source"])
     return person

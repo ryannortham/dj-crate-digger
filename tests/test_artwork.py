@@ -3,7 +3,7 @@ from threading import Barrier, Event, get_ident
 from types import SimpleNamespace
 
 import pytest
-from conftest import add_set, cache_assessments, track_id
+from conftest import add_set, cache_assessments, own, track_id
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.runner import Runner
@@ -90,6 +90,27 @@ def test_budget_defers_without_recording_misses_or_capping_queue(svc):
     with svc.db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM track_links").fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM person_artwork").fetchone()[0] == 0
+
+
+def test_artist_collection_enrichment_matches_owned_tracks_and_reads_saved_links(svc):
+    own(svc.db, "Artist - Owned Song")
+    tid = track_id(svc.db, "Artist - Owned Song")
+    person = svc.people_list(role="dj", search="Artist")["items"][0]
+    profile = svc.people_show(person["person_id"], "dj")
+    assert profile["collection"]["items"][0]["links"] == []
+    assert Store.calls == []
+
+    result = svc.artwork_enrich([tid])
+    assert result["status"] == "done"
+    assert result["enrichment"]["providers"]["art"]["tracks"]["matched"] == 1
+    calls = Store.calls.copy()
+    item = svc.people_show(person["person_id"], "dj")["collection"]["items"][0]
+    assert item["track_id"] == tid
+    assert item["links"][0]["artwork_url"] == COVER
+    assert item["links"][0]["url"] == "https://example.test/track"
+    assert svc.artwork_show([tid])["items"][0]["links"] == item["links"]
+    svc.artwork_enrich([tid])
+    assert Store.calls == calls
 
 
 def test_parallel_covers_and_photos_keep_persistence_on_caller(svc, monkeypatch):
@@ -762,6 +783,87 @@ class BiographyStore(Store, BiographyProvider):
     def person_biography(self, external_id, budget):
         budget.take()
         return PersonBiography("A saved biography.", "Catalogue editor")
+
+
+@pytest.mark.parametrize("primary_fails", [False, True])
+def test_biography_fallback_cache_primary_precedence_and_disabled_providers(
+    svc, monkeypatch, primary_fails
+):
+    class FallbackBiographyStore(BiographyStore):
+        name = "fallback"
+        biography_fallback = True
+
+    primary = BiographyStore(ProviderConfig())
+    fallback = FallbackBiographyStore(ProviderConfig(fallback_only=False))
+    # Biography priority is independent of configuration order and listening fallback.
+    providers = [fallback, primary]
+    monkeypatch.setattr(svc, "providers", lambda: providers)
+    with svc.db.connect() as conn:
+        pid = svc.db.people.find(conn, "DJ")["id"]
+    monkeypatch.setattr(
+        fallback, "person_artwork", lambda name, budget: PersonArtwork("fallback-id", name, None)
+    )
+    for provider in providers:
+        artwork.people(svc.db, provider, [pid], LookupBudget(1))
+    calls = []
+
+    def primary_bio(external_id, budget):
+        budget.take()
+        calls.append("primary")
+        if primary_fails:
+            raise RuntimeError("Catalogue unavailable")
+        return None
+
+    def fallback_bio(external_id, budget):
+        budget.take()
+        calls.append("fallback")
+        assert external_id == "fallback-id"
+        return PersonBiography("Fallback biography.", "Fallback editor")
+
+    monkeypatch.setattr(primary, "person_biography", primary_bio)
+    monkeypatch.setattr(fallback, "person_biography", fallback_bio)
+    assert svc.people_show(pid, "dj")["biography_pending"]
+    report = svc.artwork_enrich(person_ids=[pid])["enrichment"]
+    assert calls == ["primary", "fallback"]
+    assert report["providers"]["fallback"]["biographies"]["matched"] == 1
+    person = svc.people_show(pid, "dj")
+    bio = next(image for image in person["artwork"] if image.get("biography"))
+    assert bio["provider"] == "fallback"
+    assert bio["url"] is None
+    assert bio["biography"] == "Fallback biography."
+    assert not person["biography_pending"]
+    assert svc.artwork_show(person_ids=[pid])["people"][0]["artwork"] == person["artwork"]
+    svc.artwork_enrich(person_ids=[pid])
+    assert calls == ["primary", "fallback"]
+
+    def available(external_id, budget):
+        budget.take()
+        calls.append("primary")
+        return PersonBiography("Primary biography.", "Primary editor")
+
+    monkeypatch.setattr(primary, "person_biography", available)
+    artwork.enrich(svc, [], person_ids=[pid], match_tracks=False, force=True)
+    assert calls == ["primary", "fallback", "primary"]
+    person = svc.people_show(pid, "dj")
+    assert [image["biography"] for image in person["artwork"] if image.get("biography")] == [
+        "Primary biography."
+    ]
+    assert not person["biography_pending"]
+    assert svc.artwork_show(person_ids=[pid])["people"][0]["artwork"] == person["artwork"]
+    # A saved fallback remains available when the primary is disabled or changes identity.
+    providers[:] = [fallback]
+    assert svc.people_show(pid, "dj")["artwork"][0]["biography"] == "Fallback biography."
+    providers.append(primary)
+    with svc.db.connect() as conn:
+        conn.execute(
+            "UPDATE person_artwork SET external_id='replacement' WHERE person_id=? AND provider=?",
+            (pid, primary.name),
+        )
+    person = svc.people_show(pid, "dj")
+    assert [image["biography"] for image in person["artwork"] if image.get("biography")] == [
+        "Fallback biography."
+    ]
+    assert person["biography_pending"]
 
 
 def test_biographies_budget_cache_failure_and_identity(svc, monkeypatch):

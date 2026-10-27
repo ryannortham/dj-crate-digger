@@ -4,6 +4,7 @@ import random
 import re
 import sys
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -25,6 +26,8 @@ from playwright_stealth import Stealth
 from crate_digger.app.progress import Progress
 from crate_digger.integrations.browser import BrowserConfig, launch
 from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001Config
+from crate_digger.text.normalise import clean_token
+from crate_digger.text.set_titles import djs_from_title, selector_from_title
 
 PLAYS_BADGE = '[title="total tracklist plays"]'
 PLAYS_FILLED_JS = f"""() => [...document.querySelectorAll('div.tlpItem {PLAYS_BADGE}')]
@@ -67,6 +70,10 @@ class TracklistsBlockedError(RuntimeError):
 
 class TracklistsAbortedError(RuntimeError):
     """Raised when extraction should stop but keep collected discoveries."""
+
+
+class TracklistsTimeoutError(TracklistsAbortedError):
+    """A browser read did not finish, without evidence of a challenge or a closed browser."""
 
 
 class OneThousandOneTracklistsExtractor:
@@ -112,7 +119,9 @@ class OneThousandOneTracklistsExtractor:
 
                     self._raise_if_closed(page)
                     self._progress(progress, "artist_start", artist=artist)
-                    results = self._search_artist(page, artist)
+                    results = self._read_with_retry(
+                        lambda artist=artist: self._search_artist(page, artist), progress, artist
+                    )
                     self._progress(progress, "search_results", artist=artist, found=len(results))
                     loaded = 0
                     known = 0
@@ -154,7 +163,13 @@ class OneThousandOneTracklistsExtractor:
                             self._normalise_tracklist_url(result.url)
                         )
                         html = (
-                            None if cached is not None else self._load_tracklist(page, result.url)
+                            None
+                            if cached is not None
+                            else self._read_with_retry(
+                                lambda url=result.url: self._load_tracklist(page, url),
+                                progress,
+                                result.url,
+                            )
                         )
                         if not html and cached is None:
                             self._progress(
@@ -255,6 +270,17 @@ class OneThousandOneTracklistsExtractor:
         return ExtractionResult(discoveries=discoveries, stats=stats)
 
     @staticmethod
+    def _read_with_retry[T](read: Callable[[], T], progress: Progress | None, target: str) -> T:
+        try:
+            return read()
+        except TracklistsTimeoutError as error:
+            OneThousandOneTracklistsExtractor._progress(
+                progress, "source_retry", target=target, reason=str(error)
+            )
+            OneThousandOneTracklistsExtractor._jittered_sleep(2.0)
+            return read()
+
+    @staticmethod
     def _jittered_sleep(base_seconds: float) -> None:
         """Sleep for the base amount of time, plus or minus up to 25%."""
         if base_seconds <= 0:
@@ -320,14 +346,14 @@ class OneThousandOneTracklistsExtractor:
                 browser.close()
 
     def load(self, url: str) -> str | None:
-        """Load one tracklist page in its own browser; None when the page shows no tracks."""
+        """Load one tracklist page in its own browser, retrying an incomplete read once."""
         with sync_playwright() as playwright:
             browser = self._launch_browser(playwright)
             try:
                 page = browser.new_page()
                 Stealth().apply_stealth_sync(page)
                 page.set_default_timeout(int(self.config.page_timeout_seconds * 1000))
-                return self._load_tracklist(page, url)
+                return self._read_with_retry(lambda: self._load_tracklist(page, url), None, url)
             finally:
                 browser.close()
 
@@ -345,13 +371,12 @@ class OneThousandOneTracklistsExtractor:
                 # If detect_block didn't raise, the page changed or loaded late. Try again.
                 page.locator("#sBoxSel").select_option("9", timeout=5000)
 
-            page.locator("#sBoxInput").press_sequentially(artist, delay=random.randint(30, 80))
+            search = page.locator("#sBoxInput")
+            search.fill("")
+            search.press_sequentially(artist, delay=random.randint(30, 80))
             timeout_ms = int(self.config.page_timeout_seconds * 1000)
-            with (
-                suppress(TimeoutError),
-                page.expect_navigation(wait_until="domcontentloaded", timeout=timeout_ms),
-            ):
-                page.keyboard.press("Enter")
+            with page.expect_navigation(wait_until="domcontentloaded", timeout=timeout_ms):
+                search.press("Enter")
             self._detect_block(page, f"search-results-{artist}")
             content = page.content()
             if "returns nothing!" in content.lower():
@@ -359,21 +384,25 @@ class OneThousandOneTracklistsExtractor:
 
             soup = BeautifulSoup(content, "lxml")
             main_content = soup.find(id="csMiddle")
-            results = (
-                self._tracklist_links(BeautifulSoup(str(main_content), "lxml"))
-                if main_content
-                else []
-            )
+            if main_content is None:
+                self._save_debug(page, f"incomplete-search-{artist}")
+                raise TracklistsTimeoutError("1001tracklists search results did not load")
+            results = self._tracklist_links(BeautifulSoup(str(main_content), "lxml"), artist)
             if not results:
                 self._save_debug(page, f"empty-search-{artist}")
             return results
         except TracklistsBlockedError:
             raise
-        except (TimeoutError, Error) as error:
+        except TimeoutError as error:
+            self._raise_if_closed(page)
+            content, title, url = self._page_state(page)
+            if self._looks_blocked(content, title, url):
+                self._detect_block(page, f"failed-search-{artist}")
             self._save_debug(page, f"failed-search-{artist}")
-            raise TracklistsAbortedError(
-                "Browser timed out or was blocked by bot detection"
-            ) from error
+            raise TracklistsTimeoutError(f"1001tracklists search timed out for {artist}") from error
+        except Error as error:
+            self._save_debug(page, f"failed-search-{artist}")
+            raise TracklistsAbortedError("1001tracklists search browser is unavailable") from error
 
     def _load_tracklist(self, page: Page, url: str) -> str | None:
         try:
@@ -382,19 +411,25 @@ class OneThousandOneTracklistsExtractor:
             try:
                 page.wait_for_selector("div.tlpItem", timeout=10_000)
             except TimeoutError:
+                self._detect_block(page, self._safe_name(url))
                 self._save_debug(page, f"no-tracks-{self._safe_name(url)}")
-                return None
+                raise
             # The page script fills play counts after the rows render; keep whatever filled.
             with suppress(TimeoutError):
                 page.wait_for_function(PLAYS_FILLED_JS, timeout=5_000)
             return page.content()
         except TracklistsBlockedError:
             raise
-        except (TimeoutError, Error) as error:
+        except TimeoutError as error:
+            self._raise_if_closed(page)
+            content, title, current_url = self._page_state(page)
+            if self._looks_blocked(content, title, current_url):
+                self._detect_block(page, self._safe_name(url))
+            self._save_debug(page, f"timeout-tracklist-{self._safe_name(url)}")
+            raise TracklistsTimeoutError(f"1001tracklists set page timed out: {url}") from error
+        except Error as error:
             self._save_debug(page, f"blocked-tracklist-{self._safe_name(url)}")
-            raise TracklistsAbortedError(
-                "Browser timed out or was blocked by bot detection"
-            ) from error
+            raise TracklistsAbortedError("1001tracklists set browser is unavailable") from error
 
     def _detect_block(self, page: Page, name: str) -> None:
         content, title, url = self._page_state(page)
@@ -402,8 +437,11 @@ class OneThousandOneTracklistsExtractor:
         is_blocked = self._looks_blocked(content, title, url)
         is_usable = self._looks_usable(content)
 
-        if not is_blocked and is_usable:
-            return
+        if not is_blocked:
+            if is_usable:
+                return
+            self._save_debug(page, f"incomplete-{name}")
+            raise TracklistsTimeoutError("1001tracklists returned an incomplete page")
 
         self._save_debug(page, f"blocked-{name}")
         if self.config.pause_for_captcha:
@@ -492,7 +530,9 @@ class OneThousandOneTracklistsExtractor:
     def _safe_name(value: str) -> str:
         return re.sub(r"[^a-zA-Z0-9_.-]+", "-", value).strip("-")[:120] or "page"
 
-    def _tracklist_links(self, soup: BeautifulSoup) -> list[TracklistSearchResult]:
+    def _tracklist_links(
+        self, soup: BeautifulSoup, artist: str | None = None
+    ) -> list[TracklistSearchResult]:
         results: list[TracklistSearchResult] = []
         seen_urls: set[str] = set()
         for anchor in soup.find_all("a", href=True):
@@ -503,6 +543,11 @@ class OneThousandOneTracklistsExtractor:
                 href = f"https://www.1001tracklists.com{href}"
             if not href.startswith("https://www.1001tracklists.com") or href in seen_urls:
                 continue
+            if artist:
+                title = anchor.get_text(" ", strip=True) or str(anchor.get("title", ""))
+                selectors = [selector_from_title(title) or "", *djs_from_title(title)]
+                if clean_token(artist) not in {clean_token(name) for name in selectors}:
+                    continue
             seen_urls.add(href)
             context_text = " ".join(
                 part
