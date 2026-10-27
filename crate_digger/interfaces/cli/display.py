@@ -48,6 +48,26 @@ def fields(pairs: dict[str, Any]) -> str:
     return "\n".join(f"{key.ljust(width)}  {_cell(value, 200)}" for key, value in pairs.items())
 
 
+def names_list(data: dict) -> str:
+    return table(
+        ["Artist", "Merged variants"],
+        [[r["name"], ", ".join(r["variants"])] for r in data["items"]],
+    )
+
+
+def names_change(data: dict) -> str:
+    return fields(
+        {
+            "Artist": data["name"],
+            **({"Removed variant": data["variant"]} if data.get("variant") else {}),
+            "Applied": data["applied"],
+            "Changed tracks": len(data["credit_changes"]),
+            "Conflicts": data["conflicts"],
+            "Backup": data.get("backup"),
+        }
+    )
+
+
 def _popularity(directions: dict[str, str]) -> str:
     return ", ".join(f"{name} {direction}" for name, direction in directions.items()) or (
         "no popularity signals"

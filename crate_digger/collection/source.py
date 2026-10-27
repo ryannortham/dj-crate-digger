@@ -14,7 +14,6 @@ from crate_digger.plugins import ConfigModel, Kind, Plugin
 class LibraryConfig(ConfigModel):
     ignored_artists: list[str] = Field(default_factory=list)
     ignored_genres: list[str] = Field(default_factory=list)
-    preserved_duos: list[str] = Field(default_factory=list)
 
 
 @dataclass

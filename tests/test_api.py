@@ -196,6 +196,7 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "tracks_reviewed",
         "tracks_history",
         "people_list",
+        "names_list",
         "people_search",
         "people_history",
         "people_show",
@@ -206,6 +207,8 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "runs_show",
     }
     assert {tool["name"] for tool in tools} - read_only == {
+        "names_set",
+        "names_remove",
         "affinities_set",
         "affinities_step",
         "digs_prepare",

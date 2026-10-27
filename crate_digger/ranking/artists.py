@@ -35,8 +35,11 @@ def candidate(corpus, track_id):
     return {"producer": sorted(makers), "selector": sorted(selectors)}
 
 
-def capture(conn, corpus, duos=()):
+def capture(conn, corpus):
     """Store IDs and source facts, never merged play counts or model predictions."""
+    from crate_digger.db.names import protected_names, resolve
+
+    duos = protected_names(conn)
     reviews, conflicts = corpus.identity.reviews(list(conn.execute("SELECT * FROM taste_reviews")))
     review_dates = {
         corpus.identity.representative[r["track_id"]]: r["reviewed_at"]
@@ -74,9 +77,9 @@ def capture(conn, corpus, duos=()):
         makers = set()
         for obs in observations:
             credits = [
-                (people[PeopleRepository.canonical(name)], role)
+                (people[PeopleRepository.canonical(resolve(conn, name))], role)
                 for name, role in parse_credits(obs["artist"], obs["title"], duos)
-                if PeopleRepository.canonical(name) in people
+                if PeopleRepository.canonical(resolve(conn, name)) in people
             ]
             makers |= relevant_makers([*credits, *structured], obs["title"])
         raw["observations"] = [dict(r) for r in observations]
@@ -105,8 +108,8 @@ def capture(conn, corpus, duos=()):
     }
 
 
-def refresh(conn, corpus, duos=()):
-    SettingsRepository().put(conn, SNAPSHOT_KEY, capture(conn, corpus, duos))
+def refresh(conn, corpus):
+    SettingsRepository().put(conn, SNAPSHOT_KEY, capture(conn, corpus))
 
 
 def load(conn):

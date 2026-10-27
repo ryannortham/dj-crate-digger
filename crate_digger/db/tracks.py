@@ -5,7 +5,11 @@ import sqlite3
 from collections.abc import Sequence
 
 from crate_digger.db.people import PeopleRepository
-from crate_digger.text.normalise import extract_title_credits, safe_split_artists
+from crate_digger.text.normalise import (
+    artist_name_pattern,
+    extract_title_credits,
+    safe_split_artists,
+)
 from crate_digger.text.recordings import recording_key
 from crate_digger.text.timeutil import now
 
@@ -50,7 +54,21 @@ def parse_credits(artist: str, title: str, duos: Sequence[str] = ()) -> list[tup
             return ""
         return ", " + value if len(value) > 3 else match.group(0)
 
+    # Protect complete names before interpreting bracket qualifiers as extra credits.
+    protected = {}
+    for name in sorted(set(duos), key=len, reverse=True):
+        if not name.strip():
+            continue
+
+        def protect(match):
+            token = f"__NAME{len(protected)}__"
+            protected[token] = match.group()
+            return token
+
+        artist = re.sub(artist_name_pattern(name), protect, artist, flags=re.I)
     artist = re.sub(r"[\[(]([^\])]+)[\])]", qualifier, artist)
+    for token, name in protected.items():
+        artist = artist.replace(token, name)
     credits = [(name.strip(), "artist") for name in split(artist) if name.strip()]
     for name, kind in extract_title_credits(title):
         credits.extend((part.strip(), kind) for part in split(name) if part.strip())
@@ -58,15 +76,29 @@ def parse_credits(artist: str, title: str, duos: Sequence[str] = ()) -> list[tup
 
 
 class TrackRepository:
-    def __init__(self, people: PeopleRepository, duos: Sequence[str] = ()):
+    def __init__(self, people: PeopleRepository):
         self.people = people
-        self.duos = tuple(duos)
 
-    def key(self, artist: str, title: str) -> str:
-        return recording_key(artist, title, self.duos)
+    def preserved(self, conn) -> tuple[str, ...]:
+        from crate_digger.db.names import protected_names
+
+        return protected_names(conn)
+
+    def parse(self, conn, artist, title):
+        from crate_digger.db.names import resolve
+
+        return list(
+            dict.fromkeys(
+                (resolve(conn, name), role)
+                for name, role in parse_credits(artist, title, self.preserved(conn))
+            )
+        )
+
+    def key(self, conn: sqlite3.Connection, artist: str, title: str) -> str:
+        return recording_key(artist, title, self.preserved(conn))
 
     def find(self, conn: sqlite3.Connection, artist: str, title: str) -> sqlite3.Row | None:
-        key = self.key(artist, title)
+        key = self.key(conn, artist, title)
         row = conn.execute("SELECT * FROM tracks WHERE canonical_key = ?", (key,)).fetchone()
         if row:
             return row
@@ -76,9 +108,11 @@ class TrackRepository:
             (
                 r
                 for r in conn.execute(
-                    "SELECT * FROM tracks WHERE canonical_key NOT LIKE '[%' ORDER BY id"
+                    "SELECT * FROM tracks WHERE canonical_key NOT LIKE '[%' "
+                    "OR artist = ? COLLATE NOCASE ORDER BY id",
+                    (artist,),
                 )
-                if self.key(r["artist"], r["title"]) == key
+                if self.key(conn, r["artist"], r["title"]) == key
             ),
             None,
         )
@@ -107,7 +141,7 @@ class TrackRepository:
         existing = self.find(conn, artist, title)
         if existing:
             self.observe(conn, existing["id"], observation_source, artist, title)
-            for name, role in parse_credits(artist, title, self.duos):
+            for name, role in self.parse(conn, artist, title):
                 person_id = self.people.get_or_create(conn, name)
                 if person_id is not None:
                     conn.execute(
@@ -124,11 +158,11 @@ class TrackRepository:
         columns = ["artist", "title", "canonical_key", "created_at", "updated_at", *values]
         cursor = conn.execute(
             f"INSERT INTO tracks ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
-            (artist, title, self.key(artist, title), timestamp, timestamp, *values.values()),
+            (artist, title, self.key(conn, artist, title), timestamp, timestamp, *values.values()),
         )
         track_id = int(cursor.lastrowid or 0)
         self.observe(conn, track_id, observation_source, artist, title)
-        for name, role in parse_credits(artist, title, self.duos):
+        for name, role in self.parse(conn, artist, title):
             person_id = self.people.get_or_create(conn, name)
             if person_id is not None:
                 conn.execute(

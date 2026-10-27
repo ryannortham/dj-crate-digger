@@ -7,6 +7,7 @@ export type View =
   | "people"
   | "discovery"
   | "connections"
+  | "names"
   | "activity"
   | "shortcuts";
 export interface Artwork {

@@ -173,6 +173,7 @@ def inspect(services) -> dict:
 
 
 def _links(conn, identity, services):
+    duos = services.db.tracks.preserved(conn)
     findings = []
     counts = dict(matched=0, misses=0, unverified=0)
     linked = defaultdict(set)
@@ -210,7 +211,7 @@ def _links(conn, identity, services):
                     [candidate],
                     track["artist"],
                     track["title"],
-                    services.config.library.preserved_duos,
+                    duos,
                 )
                 if candidate.external_id != row["external_id"] or candidate.url != row["url"]:
                     issue = "candidate_link_mismatch"

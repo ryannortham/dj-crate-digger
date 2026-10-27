@@ -71,6 +71,12 @@ class FeedBody(BaseModel):
     feed: str
 
 
+class NameBody(BaseModel):
+    name: str
+    variants: list[str] = []
+    dry_run: bool = True
+
+
 class RunBody(BaseModel):
     kind: str
     params: dict[str, Any] = {}
@@ -388,6 +394,18 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     @app.delete("/api/prefs")
     def prefs_remove(name: str, role: Literal["producer", "remixer", "dj"]) -> list[dict]:
         return services.prefs_remove(name, role)
+
+    @app.get("/api/names")
+    def names_list() -> dict:
+        return services.names_list()
+
+    @app.put("/api/names")
+    def names_set(body: NameBody) -> dict:
+        return services.names_set(body.name, body.variants, body.dry_run)
+
+    @app.delete("/api/names")
+    def names_remove(name: str, dry_run: bool = True, variant: str | None = None) -> dict:
+        return services.names_remove(name, dry_run, variant)
 
     @app.get("/api/settings")
     def settings_list() -> dict:

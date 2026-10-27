@@ -13,6 +13,7 @@ from crate_digger.text.timeutil import now, parse
 def enrich(services, provider, corpus, track_ids, budget, force=False):
     counts = dict(matched=0, missed=0, failed=0, deferred=0)
     with services.db.connect() as conn:
+        duos = services.db.tracks.preserved(conn)
         stored = {
             row["track_id"]: dict(row)
             for row in conn.execute(
@@ -39,9 +40,7 @@ def enrich(services, provider, corpus, track_ids, budget, force=False):
         found = None
         try:
             matches = provider.search_artwork(TrackRef(track["artist"], track["title"]), budget)
-            match = best_match(
-                matches, track["artist"], track["title"], services.config.library.preserved_duos
-            )
+            match = best_match(matches, track["artist"], track["title"], duos)
             found = match[0] if match and match[1] >= provider.config.match_threshold else None
             outcome = "matched" if found and found.artwork_url else "missed"
         except LookupDeferred:

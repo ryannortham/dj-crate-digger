@@ -6,6 +6,7 @@ import sqlite3
 from collections import defaultdict
 
 from crate_digger.db.identity import TrackIdentity
+from crate_digger.db.names import resolve
 from crate_digger.db.source_identity import TracklistIdentity
 from crate_digger.db.tracks import parse_credits
 from crate_digger.text.normalise import clean_token
@@ -37,7 +38,8 @@ def repair(conn: sqlite3.Connection, db, apply: bool = False) -> dict:
         desired[t] = {
             credit
             for artist, title in inputs
-            for credit in parse_credits(artist, title, db.tracks.duos)
+            for name, role in parse_credits(artist, title, db.tracks.preserved(conn))
+            for credit in [(resolve(conn, name), role)]
         }
         desired[t] = {(known_names.get(clean_token(name), name), role) for name, role in desired[t]}
         if desired[t] != existing[t]:
@@ -50,7 +52,7 @@ def repair(conn: sqlite3.Connection, db, apply: bool = False) -> dict:
                 }
                 if old not in {name for name, _ in desired[t]}:
                     targets[old].update(replacements)
-        key = db.tracks.key(row["artist"], row["title"])
+        key = db.tracks.key(conn, row["artist"], row["title"])
         if key in used_keys:
             key += f"#record:{t}"
         used_keys.add(key)
@@ -92,7 +94,7 @@ def repair(conn: sqlite3.Connection, db, apply: bool = False) -> dict:
     sources = TracklistIdentity(list(conn.execute("SELECT * FROM tracklists")))
     collisions = []
     for t, inputs in observations.items():
-        if len({db.tracks.key(a, title) for a, title in inputs}) > 1:
+        if len({db.tracks.key(conn, a, title) for a, title in inputs}) > 1:
             # Different artist credits can be compatible; a version/title collision cannot.
             from crate_digger.text.recordings import recording_title
 

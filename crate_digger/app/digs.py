@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING
 
 from crate_digger.app import affinities
 from crate_digger.app.reads import page
+from crate_digger.db.names import aliases, rules
 from crate_digger.db.searches import legacy_details
+from crate_digger.db.tracks import parse_credits
 from crate_digger.discovery.search_plan import cooldown_hours
 from crate_digger.providers.provider import PersonSearch, Provider
 from crate_digger.ranking.corpus import Corpus
@@ -60,10 +62,29 @@ def search(services: Services, query: str, limit: int, catalogue: bool = True) -
     providers = {p.name: p for p in services.providers()}
     with services.db.read() as conn:
         corpus = _corpus(services, conn, providers)
+        name_aliases = aliases(conn)
+        matching = {clean_token(v) for k, v in name_aliases.items() if query_key in k}
+        split_parts = {
+            clean_token(part)
+            for rule in rules(conn)
+            for name in [rule["name"], *rule["variants"]]
+            for part, _ in parse_credits(name, "")
+            if clean_token(part) != clean_token(name)
+        }
+        active_people = {
+            r[0]
+            for r in conn.execute(
+                "SELECT person_id FROM track_credits UNION SELECT person_id FROM tracklist_curators "
+                "UNION SELECT person_id FROM collection_credits UNION SELECT person_id FROM person_prefs "
+                "UNION SELECT person_id FROM artist_adjustments UNION SELECT person_id FROM dig_selectors"
+            )
+        }
         rows = [
             person(corpus, providers, pid)
             for pid, name in corpus.people.items()
-            if query_key in clean_token(name)
+            if (pid in active_people or clean_token(name) not in split_parts)
+            and clean_token(name) not in name_aliases
+            and (query_key in clean_token(name) or clean_token(name) in matching)
         ]
         if rows:
             values = affinities.evidence(conn, corpus, display=True)
@@ -104,6 +125,8 @@ def search(services: Services, query: str, limit: int, catalogue: bool = True) -
         for candidate in candidates:
             # Catalogue search can include related artists, not just name matches.
             candidate_key = clean_token(candidate.name)
+            if candidate_key in name_aliases:
+                continue
             if query_key not in candidate_key:
                 continue
             identity = (provider.name, candidate.external_id)

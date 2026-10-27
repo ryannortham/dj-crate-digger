@@ -130,13 +130,15 @@ def match_visible_tracks(
     remaining = budget.limit - budget.used
     reserve = remaining // 3 if isinstance(provider, ArtworkProvider) else 0
     track_budget = LookupBudget(remaining - reserve)
+    with services.db.read() as conn:
+        duos = services.db.tracks.preserved(conn)
     try:
         return links.match(
             services.db,
             provider,
             track_ids,
             force,
-            services.config.library.preserved_duos,
+            duos,
             progress,
             budget=track_budget,
             artwork=True,
@@ -340,6 +342,7 @@ def pending_images(services, corpus, track_ids, person_ids):
     preferred = {p.name for p in providers if not p.config.fallback_only}
     tracks, people_ids = set(), set()
     with services.db.read() as conn:
+        duos = services.db.tracks.preserved(conn)
         matched = services.db.links.matched(conn)
         photos = {
             (r["person_id"], r["provider"]): dict(r)
@@ -357,9 +360,7 @@ def pending_images(services, corpus, track_ids, person_ids):
                 for member in corpus.identity.members(tid)
             )
         ]
-        due = links.pending_artwork_ids(
-            services.db, provider, ids, services.config.library.preserved_duos
-        )
+        due = links.pending_artwork_ids(services.db, provider, ids, duos)
         members = {member for tid in due for member in corpus.identity.members(tid)}
         tracks.update(tid for tid in ids if tid in members)
         people_ids.update(

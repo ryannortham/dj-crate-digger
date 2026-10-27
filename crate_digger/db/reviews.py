@@ -8,7 +8,7 @@ VERDICTS = ("up", "down", "dismiss")
 
 
 class ReviewRepository:
-    def refresh_taste(self, conn: sqlite3.Connection, duos=()) -> None:
+    def refresh_taste(self, conn: sqlite3.Connection) -> None:
         """Apply current likes/dislikes to assessment only at an explicit refresh."""
         conn.execute("DELETE FROM taste_reviews")
         conn.execute(
@@ -24,7 +24,7 @@ class ReviewRepository:
         refresh(conn, corpus)
         from crate_digger.ranking import artists
 
-        artists.refresh(conn, corpus, duos)
+        artists.refresh(conn, corpus)
 
     def set(
         self,

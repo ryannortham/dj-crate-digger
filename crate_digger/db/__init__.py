@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,10 +22,10 @@ from crate_digger.db.tracks import TrackRepository
 
 
 class Database:
-    def __init__(self, path: Path, preserved_duos: Sequence[str] = ()):
+    def __init__(self, path: Path):
         self.path = Path(path)
         self.people = PeopleRepository()
-        self.tracks = TrackRepository(self.people, preserved_duos)
+        self.tracks = TrackRepository(self.people)
         self.owned = OwnedRepository()
         self.links = LinkRepository()
         self.feeds = FeedRepository()

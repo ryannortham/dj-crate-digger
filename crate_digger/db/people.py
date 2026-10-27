@@ -15,6 +15,9 @@ class PeopleRepository:
         return clean_token(name)
 
     def get_or_create(self, conn: sqlite3.Connection, name: str) -> int | None:
+        from crate_digger.db.names import resolve
+
+        name = resolve(conn, name)
         canonical = self.canonical(name)
         if not canonical:
             return None
@@ -29,6 +32,9 @@ class PeopleRepository:
         return int(cursor.lastrowid or 0)
 
     def find(self, conn: sqlite3.Connection, name: str) -> sqlite3.Row | None:
+        from crate_digger.db.names import resolve
+
+        name = resolve(conn, name)
         return conn.execute(
             "SELECT * FROM people WHERE canonical_name = ?", (self.canonical(name),)
         ).fetchone()

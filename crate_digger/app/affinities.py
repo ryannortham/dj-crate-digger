@@ -1,6 +1,7 @@
 """Artist controls and bulk person values, without constructing a judge."""
 
 from crate_digger.db import affinities as storage
+from crate_digger.db.names import person_id as canonical_person_id
 from crate_digger.db.settings import SettingsRepository
 from crate_digger.ranking import artists, feedback
 from crate_digger.ranking.corpus import Corpus
@@ -51,6 +52,7 @@ def detail(result, person_id, name):
 
 
 def show(conn, person_id, operation_id=None, *, display=False):
+    person_id = canonical_person_id(conn, person_id)
     person = conn.execute("SELECT name FROM people WHERE id=?", (person_id,)).fetchone()
     if person is None:
         raise KeyError(f"No person {person_id}")
@@ -70,6 +72,7 @@ def update(
 ):
     with db.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        person_id = canonical_person_id(conn, person_id)
         current = show(conn, person_id, display=display)
         storage.validate_role(role)
         if direction is not None:

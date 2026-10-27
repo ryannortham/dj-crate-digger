@@ -6,7 +6,6 @@
 library:
   ignored_artists: []
   ignored_genres: []
-  preserved_duos: []          # e.g. [Chase & Status], kept whole when splitting artists
 
 # Precedence order: for each field, the first collection with a value wins.
 collections:

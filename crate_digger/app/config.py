@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 from pathlib import Path
-from typing import Any
+from shutil import copy2
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import yaml
-from pydantic import Field, PrivateAttr, field_validator, model_validator
+from pydantic import Field, PrivateAttr, TypeAdapter, field_validator, model_validator
 
 from crate_digger.collection.source import LibraryConfig
 from crate_digger.discovery.source import FetchConfig
 from crate_digger.integrations import REGISTRY
 from crate_digger.plugins import LOCAL, ConfigModel, PluginConfig, SecretRef, secret
+
+if TYPE_CHECKING:
+    from crate_digger.db import Database
 
 __all__ = ["LOCAL", "AppConfig", "LibraryConfig", "SecretRef", "load_config"]
 
@@ -70,6 +76,7 @@ class ApiConfig(ConfigModel):
 
 # Shared keys that moved; each plugin declares its own in `moved_keys`.
 MOVED_KEYS = {
+    "library.preserved_duos": "the database; manage composite names in Settings → Artists",
     "fetch.max_anchor_artists": "fetch.max_search_targets",
     "fetch.anchor_cooldown_productive_hours": "fetch.search_target_cooldown_productive_hours",
     "fetch.anchor_cooldown_empty_hours": "fetch.search_target_cooldown_empty_hours",
@@ -78,6 +85,7 @@ MOVED_KEYS = {
 
 
 class AppConfig(ConfigModel):
+    _legacy_composites: list[str] | None = PrivateAttr(default=None)
     _path: Path = PrivateAttr(
         default_factory=lambda: Path(os.environ.get("CRATE_DIGGER_CONFIG", "config.yaml")).resolve()
     )
@@ -137,6 +145,48 @@ def load_config(path: Path | None = None) -> AppConfig:
     raw = {}
     if config_path.exists():
         raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    library = raw.get("library") or {}
+    legacy = (
+        TypeAdapter(list[str]).validate_python(library.pop("preserved_duos"))
+        if "preserved_duos" in library
+        else None
+    )
     config = AppConfig.model_validate(raw)
     config._path = config_path.resolve()
+    config._legacy_composites = legacy
     return config
+
+
+def migrate_composites(config: AppConfig, db: Database) -> None:
+    """Import the retired config key once, then remove it from the backed-up YAML file."""
+    from crate_digger.app.connections import _atomic_write
+    from crate_digger.db.names import aliases, change, rules
+    from crate_digger.text.normalise import clean_token
+
+    if config._legacy_composites is None:
+        return
+    path = config._path
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    library = raw.get("library") or {}
+    if library.get("preserved_duos") != config._legacy_composites:
+        raise ValueError("Configuration changed while importing composite names; reload it")
+    backup_dir = db.path.parent / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    suffix = f"before-artists-{uuid4().hex[:8]}"
+    copy2(path, backup_dir / f"{path.name}.{suffix}")
+    # Commit first: an interrupted or failed file update can be retried without losing names.
+    with db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        with (
+            sqlite3.connect(db.path) as source,
+            sqlite3.connect(backup_dir / f"{db.path.name}.{suffix}") as backup,
+        ):
+            source.backup(backup)
+        keys = {clean_token(r["name"]) for r in rules(conn)} | aliases(conn).keys()
+        for name in config._legacy_composites:
+            if clean_token(name) not in keys:
+                change(conn, db, name, [])
+                keys.add(clean_token(name))
+    del library["preserved_duos"]
+    _atomic_write(path, yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
+    config._legacy_composites = None

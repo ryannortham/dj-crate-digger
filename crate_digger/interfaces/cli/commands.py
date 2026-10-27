@@ -53,6 +53,7 @@ GROUPS = {
     "affinities": "Independent producer and selector affinities and manual adjustments.",
     "prefs": "Producer and DJ preferences.",
     "people": "Known producers and selectors, with factual evidence.",
+    "names": "Keep artist names together and merge explicitly chosen variants.",
     "settings": "Taste settings stored in the database.",
     "links": "Links from queue tracks to track providers.",
     "artwork": "Stored covers and portraits for selected tracks.",
@@ -515,6 +516,57 @@ def tracks_history(
         attempt(lambda: services().tracks_history(track_id, month, verdict, limit, offset)),
         as_json,
         display.tracks_history,
+    )
+
+
+@groups["names"].command("list")
+def names_list(as_json: JsonOption = False) -> None:
+    """List whole artist names and merged variants.
+
+    **Reads** stored composite names and name variants. **Writes** nothing.
+    **Prints** kept names and variants.
+    """
+    show(attempt(services().names_list), as_json, display.names_list)
+
+
+@groups["names"].command("set")
+def names_set(
+    name: str,
+    variant: Annotated[
+        list[str] | None, typer.Option("--variant", help="Full name to merge; repeatable.")
+    ] = None,
+    dry_run: DryRunOption = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Keep a complete name together, optionally merging explicit name variants.
+
+    **Reads** stored raw credits, name rules and person settings; no network requests.
+    **Writes** name rules and corrected credits/relations atomically, with a database backup.
+    --dry-run previews on an in-memory copy without writing the database or a backup.
+    **Prints** affected credits, setting conflicts and the backup path when applied.
+    """
+    show(
+        attempt(lambda: services().names_set(name, variant, dry_run)), as_json, display.names_change
+    )
+
+
+@groups["names"].command("remove")
+def names_remove(
+    name: str,
+    variant: Annotated[str | None, typer.Option(help="Remove only this merged variant.")] = None,
+    dry_run: DryRunOption = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Remove a name rule or one variant. Combined settings/history stay with the main name.
+
+    **Reads** stored raw credits and name rules. **Writes** corrected credits and removes the
+    rule or variant, with a database backup; --dry-run writes nothing.
+    **Prints** affected credits and the backup path when applied.
+    """
+    show(
+        attempt(lambda: services().names_remove(name, dry_run, variant)),
+        as_json,
+        display.names_change,
     )
 
 

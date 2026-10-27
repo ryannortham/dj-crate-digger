@@ -108,6 +108,21 @@ conflicting raw observations. DJ preferences stay separate. Run the preview agai
 there are no pending changes. Raw artist/title observations and source-page snapshots preserve
 future inputs; names discarded by older imports cannot be reconstructed.
 
+Settings → Artists corrects names in existing credits and future imports. Add `Truth x Lies`
+under **Composite names** to keep its credits together; unrelated `Truth` and `Lies` artists
+retain their tracks and preferences. **Name variants** lists each main name with its aliases
+collapsed. Expand a name to view or add variants, or enter a **Main name** to start a group.
+Use Enter or the + controls to add names; a new group saves when its first variant is added.
+Lists sort alphabetically. X asks for confirmation before removing a composite name, a variant
+or a whole group. Conflicting person
+settings block the merge. Each save creates a recovery backup; undoing a merge requires restoring it.
+Credits are rebuilt from raw names; combined settings and search history remain with the main artist.
+Raw source names, reviews and frozen assessments remain stored, with no network requests.
+The CLI equivalents are `names list`, `names set "Truth x Lies" [--dry-run]`,
+`names set Hyperbeam --variant "OMNOM pres. HYPERBEAM" [--dry-run]` and
+`names remove "Truth x Lies" [--dry-run]`; add `--variant "OMNOM pres. HYPERBEAM"`
+when removing one alias from `Hyperbeam`. Each command supports `--json`.
+
 1001tracklists URL identity ignores fragments and known tracking parameters. Unknown query
 parameters and other sources' URLs are preserved. Feed editions require distinct source URLs;
 an attempted overwrite with a different feed date fails explicitly.
@@ -347,8 +362,10 @@ section. Defaults live in `crate_digger/app/config.py` and, for each integration
 `crate_digger/integrations/<name>/plugin.py`. A key from an older layout fails with a message
 naming where it moved.
 
-- `library` holds what every collection shares: `ignored_artists`, `ignored_genres` and
-  `preserved_duos` (names such as `Chase & Status` kept whole when splitting artists).
+- `library` holds what every collection shares: `ignored_artists` and `ignored_genres`.
+  Composite names and name variants live in the database. Normal startup imports the old
+  `library.preserved_duos` entries once and removes the key, keeping a config backup in the
+  database directory's `backups/` folder. Read-only commands leave both files untouched.
 - `collections.rekordbox` configures the rekordbox database connection: `enabled`, `db_dir`,
   `copy_dir` (the newest healthy `master.db` or `master.backup*.db` is copied there before
   opening, along with `masterPlaylists6.xml`) and `skip_sampler` (rekordbox's bundled

@@ -33,6 +33,13 @@ THROWAWAY_TITLE_TERMS = {
 SIGNAL_TERMS = {"remix", "vip", "bootleg", "edit", "dub", "rework", "mashup"}
 
 
+def artist_name_pattern(name: str) -> str:
+    """Match a complete name across punctuation variants of the same person key."""
+    words = re.findall(r"\w+", name)
+    body = r"\W+".join(re.escape(word) for word in words) if words else re.escape(name)
+    return r"(?<!\w)" + body + r"(?!\w)"
+
+
 def safe_split_artists(
     text: str, regex: re.Pattern | None = None, duos: Sequence[str] = ()
 ) -> list[str]:
@@ -43,21 +50,18 @@ def safe_split_artists(
     if not duos:
         return regex.split(text)
 
-    text_lower = text.lower()
     placeholders: dict[str, str] = {}
     current_text = text
-    for duo in duos:
-        duo_lower = duo.lower()
-        idx = 0
-        while True:
-            idx = text_lower.find(duo_lower, idx)
-            if idx == -1:
-                break
+    for duo in sorted(set(duos), key=len, reverse=True):
+        if not duo.strip():
+            continue
+
+        def protect(match):
             placeholder = f"__DUO_{len(placeholders)}__"
-            placeholders[placeholder] = current_text[idx : idx + len(duo)]
-            current_text = current_text[:idx] + placeholder + current_text[idx + len(duo) :]
-            text_lower = text_lower[:idx] + placeholder.lower() + text_lower[idx + len(duo) :]
-            idx += len(placeholder)
+            placeholders[placeholder] = match.group()
+            return placeholder
+
+        current_text = re.sub(artist_name_pattern(duo), protect, current_text, flags=re.I)
 
     restored_parts = []
     for part in regex.split(current_text):

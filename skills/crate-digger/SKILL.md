@@ -36,6 +36,19 @@ sets, sync collections or retrain. Report any remaining withheld tracks.
 
 ## Identity and data quality
 
+For split composite names or duplicate artist names, use `names_list`, then preview
+`names_set(name="Truth x Lies", dry_run=true)` to keep the full name together. For variants,
+pass explicit complete names in `variants`, for example `name="Hyperbeam"` with
+`variants=["OMNOM pres. HYPERBEAM", "OMNOM (Hyperbeam)"]`. Individual members are separate
+people: keeping Truth x Lies together does not merge all Truth or Lies credits or preferences.
+Apply the requested correction with `dry_run=false` after inspecting `credit_changes` and
+`conflicts`. Saving backs up the database, reparses affected credits and retains raw inputs,
+reviews and frozen assessments without network calls. Conflicting settings block the save.
+`names_remove(name, dry_run=true)` previews removing a whole-name or merge rule; pass
+`variant="..."` to remove one alias. Apply with false after reviewing the credit changes.
+Removal reparses raw credits; combined settings and search history stay with the main name.
+Restoring the recovery backup is required to undo those historical settings/history moves.
+
 Use `diagnostics_show` for read-only schema/integrity, ownership, identity/credit, source URL,
 stored link-evidence and cache-coverage checks. It never migrates, prunes, judges or contacts
 providers. An incompatible/unavailable database is reported explicitly. Equivalent IDs are

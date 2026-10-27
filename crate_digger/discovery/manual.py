@@ -57,10 +57,11 @@ def add(
         raise ValueError("Provide a pasted tracklist, or a URL for a supported source")
     if title:
         tracklist.title = title
-        tracklist.curators = djs_from_title(title, db.tracks.duos)
         tracklist.event = event_from_title(title)
         tracklist.recorded_at = first_date(title) or tracklist.recorded_at
     with db.connect() as conn:
+        if title:
+            tracklist.curators = djs_from_title(title, db.tracks.preserved(conn))
         tracklist_id = db.tracklists.save(conn, tracklist)
         stored = db.tracklists.tracks_in(conn, tracklist_id)
     return {

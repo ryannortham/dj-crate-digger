@@ -5,6 +5,11 @@ import { Command as CommandPrimitive } from "cmdk";
 import { cn } from "@/lib/utils";
 import { SearchIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 
 import {
   Dialog,
@@ -65,10 +70,29 @@ function CommandInput({
   className,
   variant = "default",
   children,
+  addon,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input> & {
   variant?: "default" | "search";
+  addon?: React.ReactNode;
 }) {
+  if (variant === "search" && addon) {
+    return (
+      <InputGroup>
+        <CommandPrimitive.Input {...props} asChild>
+          <InputGroupInput
+            aria-labelledby={props["aria-labelledby"]}
+            aria-expanded={props["aria-expanded"]}
+            className={className}
+          />
+        </CommandPrimitive.Input>
+        <InputGroupAddon>
+          <SearchIcon />
+        </InputGroupAddon>
+        {addon}
+      </InputGroup>
+    );
+  }
   if (variant === "search") {
     return (
       <div data-slot="command-input-wrapper" className="relative">

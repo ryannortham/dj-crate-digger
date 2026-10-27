@@ -15,7 +15,7 @@ from typing import Any
 from uuid import uuid4
 
 from crate_digger.app import connections, digs, outcomes, prepared_digs, review_history
-from crate_digger.app.config import AppConfig
+from crate_digger.app.config import AppConfig, migrate_composites
 from crate_digger.app.diagnostics import inspect as inspect_diagnostics
 from crate_digger.app.progress import Progress, stage
 from crate_digger.app.reads import LibraryReads, page
@@ -49,10 +49,11 @@ class Services:
     def __init__(self, config: AppConfig, *, migrate: bool = True):
         self.config = config
         self.operation_lock = threading.Lock()
-        self.db = Database(config.database.path, config.library.preserved_duos)
+        self.db = Database(config.database.path)
         self.db.runs.redactor = Redactor(config)
         if migrate:
             self.db.migrate()
+            migrate_composites(config, self.db)
 
     def identity_repair(self, dry_run: bool = True, progress: Progress | None = None) -> dict:
         """Preview without writes; apply atomically after saving a recoverable SQLite backup."""
@@ -74,6 +75,64 @@ class Services:
         if progress:
             progress("identity_repaired", {"backup": str(backup)})
         return result | {"backup": str(backup)}
+
+    def names_list(self) -> dict:
+        from crate_digger.db.names import aliases, rules
+
+        with self.db.read() as conn:
+            saved = rules(conn)
+            mapping = aliases(conn)
+            return {
+                "items": saved,
+                "people": [
+                    {"name": name}
+                    for name in sorted(
+                        {
+                            r[0]
+                            for r in conn.execute(
+                                "SELECT name FROM people UNION SELECT artist FROM track_observations"
+                            )
+                        },
+                        key=str.casefold,
+                    )
+                    if self.db.people.canonical(name) not in mapping and len(name) <= 200
+                ],
+            }
+
+    def names_set(self, name: str, variants: list[str] | None = None, dry_run: bool = True) -> dict:
+        return self._names_change(name, variants or [], dry_run)
+
+    def names_remove(self, name: str, dry_run: bool = True, variant: str | None = None) -> dict:
+        return self._names_change(name, [], dry_run, remove=True, variant=variant)
+
+    def _names_change(self, name, variants, dry_run, *, remove=False, variant=None):
+        from crate_digger.app.connections import BusyError
+        from crate_digger.db.names import change
+
+        if dry_run:
+            with self.db.read() as source, sqlite3.connect(":memory:") as preview:
+                source.backup(preview)
+                preview.row_factory = sqlite3.Row
+                return change(preview, self.db, name, variants, remove=remove, variant=variant)
+        if not self.operation_lock.acquire(blocking=False):
+            raise BusyError("Wait for the current operation to finish before changing artist names")
+        try:
+            with self.db.connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                backup = self.db.path.with_name(
+                    self.db.path.name + f".before-names-{uuid4().hex[:8]}"
+                )
+                with (
+                    sqlite3.connect(self.db.path) as source,
+                    sqlite3.connect(backup) as destination,
+                ):
+                    source.backup(destination)
+                result = change(conn, self.db, name, variants, remove=remove, variant=variant)
+                if result["conflicts"]:
+                    raise ValueError(" ".join(result["conflicts"]))
+            return result | {"applied": True, "backup": str(backup)}
+        finally:
+            self.operation_lock.release()
 
     # Plugins
 
@@ -102,7 +161,9 @@ class Services:
     def _source(self, name: str, headed: bool = False) -> TracklistSource:
         plugin = REGISTRY.get("source", name)
         config = self.config.sources[name]
-        return plugin(config, headed, self.config.library.preserved_duos)  # type: ignore[call-arg]
+        with self.db.read() as conn:
+            duos = self.db.tracks.preserved(conn)
+        return plugin(config, headed, duos)  # type: ignore[call-arg]
 
     def signals(self) -> list[Signal]:
         """Signals of every registered source, so learned features stay stable."""
@@ -429,6 +490,10 @@ class Services:
         return page(reads.directory(role, preference, search), limit, offset)
 
     def people_show(self, person_id: int, role: str, limit: int = 50, offset: int = 0) -> dict:
+        from crate_digger.db.names import person_id as canonical_person_id
+
+        with self.db.read() as conn:
+            person_id = canonical_person_id(conn, person_id)
         reads = LibraryReads(self, people=True)
         result = reads.person(person_id, role, limit, offset)
         tracks = reads.person_tracks[role][person_id]
@@ -748,7 +813,7 @@ class Services:
         previous = previous or refresh.begin(self)
         with stage(progress, "recommendations", "Update recommendations") as task:
             with self.db.connect() as conn:
-                self.db.reviews.refresh_taste(conn, self.db.tracks.duos)
+                self.db.reviews.refresh_taste(conn)
             ranker = self.ranker(self.judge(progress=task))
             selected, selection = refresh.select(ranker, previous)
             task.update(
@@ -898,7 +963,7 @@ class Services:
 
     def model_train(self, progress: Progress | None = None) -> dict:
         with self.db.connect() as conn:
-            self.db.reviews.refresh_taste(conn, self.db.tracks.duos)
+            self.db.reviews.refresh_taste(conn)
         judge = self.judge(progress=progress)
         model = self.ranker(judge).train()
         return model | {"spend": judge.spend()}

@@ -65,12 +65,16 @@ const loadDig = () =>
 const Connections = lazy(loadConnections);
 const Discovery = lazy(loadDiscovery);
 const Dig = lazy(loadDig);
+const loadNames = () =>
+  import("@/features/names").then((module) => ({ default: module.Names }));
+const Names = lazy(loadNames);
 function preloadView(view: View) {
   const load = {
     dig: loadDig,
     discovery: loadDiscovery,
     connections: loadConnections,
-  }[view as "dig" | "discovery" | "connections"];
+    names: loadNames,
+  }[view as "dig" | "discovery" | "connections" | "names"];
   if (load) void load().catch(() => {});
 }
 import { People } from "@/features/people";
@@ -87,6 +91,7 @@ import { Loading } from "@/components/shared";
 const settingsViews: View[] = [
   "discovery",
   "connections",
+  "names",
   "activity",
   "shortcuts",
 ];
@@ -97,6 +102,7 @@ const viewTitles: Record<View, string> = {
   people: "Artists",
   discovery: "Settings",
   connections: "Settings",
+  names: "Settings",
   activity: "Settings",
   shortcuts: "Settings",
 };
@@ -587,6 +593,8 @@ function Workspace({
               <Discovery />
             ) : view === "connections" ? (
               <Connections />
+            ) : view === "names" ? (
+              <Names />
             ) : view === "activity" ? (
               <Activity />
             ) : (
@@ -601,6 +609,7 @@ function Workspace({
     ? [
         ["discovery", "Discovery"],
         ["connections", "Connections"],
+        ["names", "Artists"],
         ["activity", "Activity"],
         ["shortcuts", "Shortcuts"],
       ]

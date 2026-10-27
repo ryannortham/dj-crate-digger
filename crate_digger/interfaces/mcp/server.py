@@ -93,6 +93,28 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.tracks_reviewed(verdict, limit, offset)
 
     @server.tool(annotations=READ)
+    def names_list() -> dict[str, Any]:
+        """List protected complete artist names and explicit merged variants. No network calls."""
+        return services.names_list()
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def names_set(
+        name: str, variants: list[str] | None = None, dry_run: bool = True
+    ) -> dict[str, Any]:
+        """Preview corrected artist credits and conflicts; dry_run=False saves atomically with
+        a database backup. Variants are explicit full-name aliases, never component artists.
+        Keeps raw names, reviews and frozen assessments; never judges or fetches.
+        """
+        return services.names_set(name, variants, dry_run)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def names_remove(name: str, dry_run: bool = True, variant: str | None = None) -> dict[str, Any]:
+        """Preview/remove a name rule, or one variant, with a backup. Rebuilds raw credits;
+        combined settings and history stay with the main name. Never judges or fetches.
+        """
+        return services.names_remove(name, dry_run, variant)
+
+    @server.tool(annotations=READ)
     def people_list(
         role: Literal["producer", "remixer", "dj"] | None = None,
         preference: str | None = None,
