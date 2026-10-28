@@ -341,19 +341,12 @@ def enrich(
     return report
 
 
-def optional(services, track_ids, progress=None, *, next_dig=False):
-    """Current recommendations survive even an unexpected optional enrichment failure."""
+def optional(services, track_ids, progress=None):
+    """Enrich this dig's recommendations only; historical backfill is an explicit action."""
+    if not track_ids:
+        return dict(providers={}, budget=0, used=0, seconds=0, failed=0, deferred=0, completed=0)
     try:
-        person_ids = []
-        if next_dig:
-            plan = services.tracklists_fetch(dry_run=True)
-            person_ids = [
-                p["person_id"]
-                for source in plan.get("sources", {}).values()
-                for p in source.get("plan", [])[: source.get("stop_after", 10)]
-                if p.get("person_id") is not None
-            ]
-        return enrich(services, track_ids, progress, backfill=True, person_ids=person_ids)
+        return enrich(services, track_ids, progress, missing_only=True)
     except Exception as error:
         report = {
             "failed": 1,

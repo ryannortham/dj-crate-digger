@@ -451,7 +451,7 @@ def test_source_receipts_keep_search_target_separate_from_set_curators(monkeypat
     assert result.checks[1]["sets"] == []
 
 
-def test_next_dig_photos_share_the_existing_enrichment_budget(services, monkeypatch):
+def test_empty_dig_does_not_spend_on_next_plan_photos(services, monkeypatch):
     from crate_digger.providers import artwork
     from crate_digger.providers.provider import (
         ArtworkProvider,
@@ -475,10 +475,10 @@ def test_next_dig_photos_share_the_existing_enrichment_budget(services, monkeypa
     photo = Photos(ProviderConfig())
     monkeypatch.setattr(services, "providers", lambda *args: [photo])
     services.config.enrichment.lookup_budget = 1
-    report = artwork.optional(services, [], next_dig=True)
-    assert photo.seen == ["Next person"]
-    assert report["used"] == report["budget"] == 1
-    assert report["providers"]["photos"]["people"]["matched"] == 1
+    report = artwork.optional(services, [])
+    assert photo.seen == []
+    assert report["used"] == report["budget"] == 0
+    assert report["providers"] == {}
 
 
 @pytest.mark.parametrize(

@@ -254,11 +254,13 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   and `embed_url` in existing link evidence; `person_artwork` stores provider-specific photos,
   misses and errors. Providers return metadata and never write the database.
 - `providers/artwork.py` enriches explicit ordered track IDs inside sync and
-  links match. Providers run concurrently with independent `enrichment.lookup_budget` allowances
+  links match. Automatic post-dig enrichment covers only recommendations from that run
+  (all finds, not just the sidebar ten); an empty selection makes no provider calls. Historical
+  queue/reviewed-track backfill belongs to explicit links match. Providers run concurrently with independent `enrichment.lookup_budget` allowances
   (default 200 each, overridable with `providers.<name>.lookup_budget`); listening links use the
   allowance before missing covers, portraits and biographies. Budgets bound provider requests only; reads never
   look up artwork. Optional failure preserves current recommendations; explicit matching stays honest
-  about failures. Backfill covers current recommendations and already-linked reviewed tracks.
+  about failures. Next-batch portrait preparation remains separate from post-dig track lookups.
 - Provider placeholders are never stored. The UI accepts images only from resources.tidal.com
   and geo-media.beatport.com. One native audio element follows selection across desktop and phone.
   The authenticated relay pins ranges to the prepared provider; Beatport samples use only

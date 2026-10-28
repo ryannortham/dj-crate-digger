@@ -275,7 +275,16 @@ def test_photo_misses_errors_and_cooldowns(svc):
 def test_optional_failure_keeps_queue_but_explicit_match_fails(svc, monkeypatch):
     Store.broken.update(["One", "Two", "Artist", "DJ"])
     monkeypatch.setattr(svc, "collection_sync", lambda **kw: {})
-    monkeypatch.setattr(svc, "tracklists_fetch", lambda **kw: {"status": "done"})
+    with svc.db.connect() as conn:
+        set_ids = [row[0] for row in conn.execute("SELECT id FROM tracklists")]
+    monkeypatch.setattr(
+        svc,
+        "tracklists_fetch",
+        lambda **kw: {
+            "status": "done",
+            "sources": {"test": {"measurement": {"tracklist_ids": set_ids}}},
+        },
+    )
     result = Runner(svc).run("sync", {})
     assert result["status"] == "done" and result["result"]["enrichment"]["failed"] == 4
     assert len(result["result"]["queue"]["items"]) == 2
@@ -286,7 +295,16 @@ def test_optional_failure_keeps_queue_but_explicit_match_fails(svc, monkeypatch)
 
 def test_sync_enriches_saved_ids_in_same_run(svc, monkeypatch):
     monkeypatch.setattr(svc, "collection_sync", lambda **kwargs: {})
-    monkeypatch.setattr(svc, "tracklists_fetch", lambda **kwargs: {"status": "done"})
+    with svc.db.connect() as conn:
+        set_ids = [row[0] for row in conn.execute("SELECT id FROM tracklists")]
+    monkeypatch.setattr(
+        svc,
+        "tracklists_fetch",
+        lambda **kw: {
+            "status": "done",
+            "sources": {"test": {"measurement": {"tracklist_ids": set_ids}}},
+        },
+    )
     result = Runner(svc).run("sync", {})
     assert result["status"] == "done"
     assert svc.queue_list(offline=True)["items"][0]["links"][0]["artwork_url"] == COVER
@@ -1048,3 +1066,30 @@ def test_provider_trace_counts_successes_and_survives_event_pruning(svc, monkeyp
     assert stage["warning"] == ""
     assert run["events_truncated"]
     assert Runner(svc).show(run["id"])["progress"] == run["progress"]
+
+
+def test_automatic_enrichment_excludes_reviewed_backlog_and_unrelated_preferences(svc):
+    one, two = [track_id(svc.db, f"Artist - {title}") for title in ("One", "Two")]
+    with svc.db.connect() as conn:
+        svc.db.links.set(conn, two, "art", "Two", "https://example.test/two", 100)
+    svc.tracks_review(two, "up")
+    svc.prefs_set("Unrelated DJ", "dj", "more")
+    report = artwork.optional(svc, [one])
+    assert report["providers"]["art"]["tracks"]["matched"] == 1
+    assert "One" in Store.calls
+    assert "Two" not in Store.calls and "Unrelated DJ" not in Store.calls
+
+    # The explicit manual action retains historical reviewed-track backfill.
+    Store.calls.clear()
+    svc.links_match()
+    assert "Two" in Store.calls
+
+
+def test_empty_automatic_enrichment_never_constructs_providers(svc, monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("An empty dig must not perform provider work")
+
+    monkeypatch.setattr(svc, "providers", unexpected)
+    result = artwork.optional(svc, [])
+    assert result["used"] == result["failed"] == result["completed"] == 0
+    assert result["providers"] == {}

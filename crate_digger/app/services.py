@@ -907,26 +907,32 @@ class Services:
                 task.update(
                     warning="Some assessments could not be refreshed; earlier usable results were kept."
                 )
-        result["enrichment"] = artwork.optional(
-            self, [i["track_id"] for i in queue["items"]], progress, next_dig=True
-        )
         sets = [
             entry
             for source in fetched.get("sources", {}).values()
             for check in source.get("searched", [])
             for entry in (check.get("sets") or [])
         ]
+        sets.extend(
+            {"tracklist_id": sid}
+            for source in fetched.get("sources", {}).values()
+            for sid in source.get("measurement", {}).get("tracklist_ids", [])
+        )
+        with self.db.read() as conn:
+            identity = TrackIdentity.load(conn)
+            dig_ids = searches.recommendation_ids(conn, sets, queue["items"], identity)
+        result["enrichment"] = artwork.optional(self, dig_ids, progress)
         with self.db.read() as conn:
             corpus = Corpus(
                 conn,
                 self.db.settings.taste(conn),
                 providers={p.name: p.label for p in self.providers()},
             )
-            ids = set(searches.recommendation_ids(conn, sets, queue["items"], corpus.identity)[:10])
+            top_ids = set(dig_ids[:10])
             result["recommendations"] = [
                 item | {"links": corpus.links(item["track_id"])}
                 for item in queue["items"]
-                if item["track_id"] in ids
+                if item["track_id"] in top_ids
             ]
 
     def _record_search_recommendations(self, fetched, queue):

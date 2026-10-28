@@ -511,8 +511,11 @@ may already include a cover, at no extra request cost.
 Tidal catalogue lookups run up to four at a time, with separate HTTP sessions sharing that provider's
 request budget. Results are saved as they arrive; image downloads also run concurrently in the browser.
 
-Sync enriches current recommendations and their people automatically.
-`links match` also refreshes artwork for current recommendations and already-linked reviewed tracks.
+Digs and sync enrich only recommendations from tracklists imported in that run, plus their
+associated people. No recommended finds means zero post-dig link/artwork requests. The sidebar
+shows the top ten, but enrichment covers all recommended finds from the run. Historical backfill
+is manual: `links match` covers the current queue and already-linked reviewed tracks.
+Next-batch artist portraits are warmed separately during background set preparation.
 `enrichment.lookup_budget` defaults to 200 requests **per provider per run**, with an optional
 `providers.<name>.lookup_budget` override (0–500). A provider cannot consume another provider's
 allowance. Listening checks can use the whole allowance; no requests are reserved for photos.

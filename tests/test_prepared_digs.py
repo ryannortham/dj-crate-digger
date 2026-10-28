@@ -803,11 +803,19 @@ def test_completion_recommendations_are_top_ten_from_imported_sets_only(prepared
         return {"items": rows, "total": len(rows)}
 
     monkeypatch.setattr(services, "queue_list", queue)
+    lookups = []
+    monkeypatch.setattr(
+        "crate_digger.app.services.artwork.optional",
+        lambda service, ids, *args, **kwargs: lookups.append(list(ids)) or {},
+    )
     result = services.digs_start()
     assert len(result["recommendations"]) == 10
     assert [row["title"] for row in result["recommendations"]] == [f"New {i}" for i in range(10)]
     assert all("links" in row for row in result["recommendations"])
     assert result["queue"]["items"][0]["title"] == "Older track"
+
+    assert len(lookups) == 1 and len(lookups[0]) == 12
+    assert result["queue"]["items"][0]["track_id"] not in lookups[0]
 
 
 def test_successful_dig_prepares_next_sets_and_portrait_after_completion(prepared, monkeypatch):
