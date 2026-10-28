@@ -56,7 +56,9 @@ class Provider(Plugin):
 
 
 class ReferenceResolver:
-    """Resolve source-provided references, rather than search a catalogue by name."""
+    """Resolve source references, optionally falling back to a provider's upload search."""
+
+    search_without_references: ClassVar[bool] = False
 
     def resolve(
         self, track: TrackRef, references: list[dict], budget: LookupBudget | None = None

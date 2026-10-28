@@ -143,16 +143,23 @@ recording versions must agree, even when a provider lists the remixer among its 
 
 A transient failure preserves the old link. A completed search with no valid match explicitly
 invalidates it; replacements save atomically. Missing source references preserve existing links
-and are reported as unavailable, with an explicit backfill next step. Results list matched, missed, replaced, invalidated
+and are reported as unavailable, with an explicit backfill next step, for providers without search fallback. Results list matched, missed, replaced, invalidated
 and failed tracks. Other lookups continue after an individual failure, and a partial run is marked
 failed with its results retained.
 
-SoundCloud is optional: set `providers.soundcloud.enabled: true`. It resolves media references
-provided by 1001tracklists, checks deletion flags and SoundCloud's oEmbed response, and returns a
-safe external SoundCloud player link or supplied permalink. It never renders returned iframe
-HTML. This is source-backed listening, not a catalogue search or proof of collection ownership.
+SoundCloud is optional: set `providers.soundcloud.enabled: true`. It first resolves media references
+provided by 1001tracklists, checking deletion flags, SoundCloud's oEmbed response and the recording
+version. When references are absent, fail or have no matching version, it searches public uploads
+using at most two queries with ten results each. Public search uses SoundCloud's unofficial web
+interface; changes or rate limits can temporarily prevent matching. Every discovery, search and
+reference request consumes the provider's lookup budget. Artist credits can come from an upload's
+title, publisher metadata, uploader or linked artist profile in its description. Known promotional
+labels are ignored; remix/edit credits must still agree, and long mixes are excluded. Matches retain
+their original upload title and provenance. It never renders returned iframe HTML or infers collection ownership.
 [SoundCloud's oEmbed contract](https://developers.soundcloud.com/docs/oembed) describes the
-metadata check. No SoundCloud login is required.
+metadata check. External links and public searches need no SoundCloud credentials. Run
+`links match --provider soundcloud --force` to refresh older recommendations within the configured
+queue scope; profile reads remain cache-only.
 
 `fallback_only` is retained as a playback preference (true by default for SoundCloud and Beatport):
 automatic playback tries other saved sources first. Every enabled provider looks up tracks independently,

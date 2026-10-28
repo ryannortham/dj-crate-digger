@@ -49,7 +49,11 @@ def match(
 
     def lookup(row):
         found, score, evidence = None, None, None
-        if isinstance(provider, ReferenceResolver) and not references[row["id"]]:
+        if (
+            isinstance(provider, ReferenceResolver)
+            and not provider.search_without_references
+            and not references[row["id"]]
+        ):
             return found, score, evidence
 
         track = TrackRef(row["artist"], row["title"])
@@ -57,7 +61,12 @@ def match(
             found = provider.resolve(track, references[row["id"]], budget=budget)
             if found and not version_credits_match(track.title, found.title):
                 found = None
-            method = "reference"
+            method = (found.provenance.get("method") if found else None) or "reference"
+            if found and method == "search":
+                result = best_match([found], track.artist, track.title, duos)
+                score = result[1] if result else None
+                if score is None or score < provider.config.match_threshold:
+                    found = None
         else:
             if budget is not None and not isinstance(provider, ArtworkProvider):
                 budget.take()
@@ -91,7 +100,11 @@ def match(
     for index, (row, result) in enumerate(lookups(provider, due, lookup), start=1):
         old = current(row["id"])
         found, score, evidence = None, None, None
-        if isinstance(provider, ReferenceResolver) and not references[row["id"]]:
+        if (
+            isinstance(provider, ReferenceResolver)
+            and not provider.search_without_references
+            and not references[row["id"]]
+        ):
             with db.connect() as conn:
                 db.links.attempt(conn, row["id"], provider.name, "unavailable")
             counts["unavailable"] += 1
@@ -221,7 +234,12 @@ def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
                 hours=provider.config.error_cooldown_hours
             ) > datetime.now(UTC):
                 return False
-        if attempt and attempt["outcome"] == "unavailable" and not references.get(row["id"]):
+        if (
+            attempt
+            and attempt["outcome"] == "unavailable"
+            and not getattr(provider, "search_without_references", False)
+            and not references.get(row["id"])
+        ):
             attempted = parse(attempt["attempted_at"])
             if attempted and attempted + cooldown > datetime.now(UTC):
                 return False

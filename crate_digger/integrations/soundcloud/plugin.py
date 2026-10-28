@@ -1,4 +1,4 @@
-"""Source-backed SoundCloud links. Returned embed HTML is never read or executed."""
+"""Source references and public SoundCloud upload search; embed HTML is never executed."""
 
 from __future__ import annotations
 
@@ -6,7 +6,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from crate_digger.integrations.soundcloud.matching import artwork_url, upload_title
+from crate_digger.integrations.soundcloud.search import UploadSearch
 from crate_digger.models.tracklist import TrackRef
+from crate_digger.providers.matching import version_credits_match
 from crate_digger.providers.provider import (
     Candidate,
     LookupBudget,
@@ -28,7 +31,8 @@ class SoundCloudConfig(ProviderConfig):
 class SoundCloud(Provider, ReferenceResolver):
     name = "soundcloud"
     label = "SoundCloud"
-    setup_description = "Find listening links from references in fetched tracklists."
+    setup_description = "Find listening links from source references and public SoundCloud uploads."
+    search_without_references = True
     check_description = "Checks that SoundCloud is reachable. No account is needed."
     setup_fields = {
         "fallback_only": (
@@ -44,10 +48,11 @@ class SoundCloud(Provider, ReferenceResolver):
     def __init__(self, config: SoundCloudConfig, transport=None):
         super().__init__(config)
         self.transport = transport
+        self.uploads = UploadSearch(config, transport)
 
     def health(self) -> list[str]:
         return [
-            "SoundCloud uses media references from stored tracklists; run `links backfill --provider soundcloud` for queue tracks missing references."
+            "SoundCloud checks source references first, then searches public uploads; run `links match --provider soundcloud` to fill missing links."
         ]
 
     def check(self) -> str:
@@ -56,6 +61,25 @@ class SoundCloud(Provider, ReferenceResolver):
         return "SoundCloud is reachable. Individual track links are checked when matching."
 
     def resolve(
+        self, track: TrackRef, references: list[dict], budget: LookupBudget | None = None
+    ) -> Candidate | None:
+        error = None
+        try:
+            found = self._resolve_references(track, references, budget)
+            if found:
+                return found
+        except LookupDeferred:
+            raise
+        except Exception as failure:
+            error = failure
+        found = self.uploads.search(track, budget)
+        if found:
+            return found
+        if error:
+            raise error
+        return None
+
+    def _resolve_references(
         self, track: TrackRef, references: list[dict], budget: LookupBudget | None = None
     ) -> Candidate | None:
         errors = []
@@ -132,15 +156,20 @@ class SoundCloud(Provider, ReferenceResolver):
                                 and len(parsed.path.strip("/").split("/")) == 2
                             ):
                                 url = permalink
+                        title = upload_title(meta["title"].rsplit(" by ", 1)[0])
+                        if not version_credits_match(track.title, title):
+                            continue
                         return Candidate(
                             external_id,
                             url,
-                            meta["title"],
+                            title,
+                            artwork_url=artwork_url(meta.get("thumbnail_url")),
                             provenance={
                                 "source": reference["source"],
                                 "source_url": reference["source_url"],
                                 "reference": reference["reference"],
                                 "tracklist_id": str(reference["tracklist_id"]),
+                                "upload_title": meta["title"],
                             },
                         )
                 except LookupDeferred:

@@ -148,7 +148,10 @@ def test_migration_keeps_legacy_matches_and_misses_unverified(tmp_path):
 
 
 def soundcloud(transport):
-    return SoundCloud(SoundCloudConfig(enabled=True), httpx.MockTransport(transport))
+    provider = SoundCloud(SoundCloudConfig(enabled=True), httpx.MockTransport(transport))
+    # These tests isolate source-reference recovery; public search has its own coverage.
+    provider.uploads.search = lambda track, budget=None: None
+    return provider
 
 
 def refs():
@@ -379,14 +382,19 @@ def test_quoted_media_control_and_refresh_replace_current_reference(db):
         )
 
 
-def test_missing_references_do_not_invalidate_a_working_link(db):
+def test_search_failure_without_references_does_not_invalidate_a_working_link(db):
     add_set(db, "u", ["DJ"], ["Artist - Song"])
     tid = track_id(db, "Artist - Song")
     with db.connect() as conn:
         db.links.set(conn, tid, "soundcloud", "old", "https://soundcloud.com/artist/song", None)
     provider = soundcloud(lambda r: pytest.fail("No reference must not make a request"))
+
+    def failed(*args):
+        raise TimeoutError("Search unavailable")
+
+    provider.uploads.search = failed
     report = links.match(db, provider, [tid], force=True)
-    assert report["unavailable"] == 1 and report["invalidated"] == 0
+    assert report["failed"] == 1 and report["invalidated"] == 0
     with db.connect() as conn:
         assert db.links.for_provider(conn, "soundcloud")[tid].external_id == "old"
 
