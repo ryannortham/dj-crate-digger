@@ -37,6 +37,7 @@ class PreparedDigDouble:
         self.pending_names = set()
         self.fail_feedback = False
         self.exists = True
+        self.target_count = 1
         for person in self.people() if callable(self.people) else self.people:
             self.add(person)
         page.route("**/api/digs**", self.route)
@@ -89,6 +90,7 @@ class PreparedDigDouble:
                     {s["url"] for r in active if r["status"] == "ready" for s in r["sets"]}
                 ),
                 "selector_count": sum(r["status"] == "ready" and bool(r["sets"]) for r in active),
+                "target_count": self.target_count,
             }
         )
 

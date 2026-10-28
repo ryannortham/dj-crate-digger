@@ -5,7 +5,19 @@ import {
   readableMessage,
   runOutcome,
   safeUrl,
+  sourceCheckMessage,
 } from "./format";
+it("distinguishes hard source limits from retryable failures", () => {
+  expect(sourceCheckMessage("blocked", "IP limited due to overuse")).toContain(
+    "Restore access before retrying",
+  );
+  expect(sourceCheckMessage("blocked", "verification challenge")).toContain(
+    "requires verification",
+  );
+  expect(sourceCheckMessage("failed", "timeout")).toBe(
+    "Couldn’t check sets. Please try again.",
+  );
+});
 it.each(["javascript:alert(1)", "http://example.test", "/api/private"])(
   "rejects unsafe external URL %s",
   (url) => expect(safeUrl(url)).toBeNull(),

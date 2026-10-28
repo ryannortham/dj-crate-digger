@@ -29,6 +29,8 @@ class PlaybackResponse:
     provider: str = ""
     label: str = ""
     mode: str = "full"
+    format: str = "audio"
+    attribution: dict[str, str] = field(default_factory=dict)
 
 
 class PlaybackSource:
@@ -37,4 +39,13 @@ class PlaybackSource:
     playback_mode = "full"
 
     def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
+        raise NotImplementedError
+
+
+class HLSPlaybackSource(PlaybackSource):
+    """Relays opaque resources discovered in a provider's prepared HLS playlists."""
+
+    def playback_resource(
+        self, external_id: str, resource: str, byte_range: str | None = None
+    ) -> PlaybackResponse:
         raise NotImplementedError

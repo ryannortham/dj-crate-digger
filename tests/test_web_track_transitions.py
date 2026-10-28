@@ -270,7 +270,7 @@ def test_list_tab_transition_never_paints_over_player(browser_page, width, tmp_p
             "document.getAnimations().some(a => a.animationName === 'screen-in')"
         )
         bounds = page.evaluate("""() => {
-            const workspace = document.querySelector('#workspace-layout') ?? document.querySelector('main');
+            const workspace = document.querySelector('#workspace-layout') ?? document.querySelector('.main-panel');
             const group = getComputedStyle(document.documentElement, '::view-transition-group(workspace)');
             for (const animation of document.getAnimations()) {
                 if (!['screen-in', 'screen-out'].includes(animation.animationName)) continue;
@@ -362,7 +362,8 @@ def test_recommendations_entry_crossfades_at_workspace_size(
     )
     page.wait_for_function("!document.activeViewTransition")
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '1000ms')")
-    before = page.locator("main" if width == 390 else "#workspace-layout").bounding_box()
+    workspace = page.locator(".main-panel" if width == 390 else "#workspace-layout")
+    before = workspace.bounding_box()
     page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(page.locator("#heading")).to_have_text("Current")
     page.wait_for_function("document.getAnimations().some(a => a.animationName === 'screen-in')")
@@ -384,5 +385,5 @@ def test_recommendations_entry_crossfades_at_workspace_size(
         assert snapshot["transform"] == "none"
     page.evaluate("document.activeViewTransition.skipTransition()")
     page.wait_for_function("!document.activeViewTransition")
-    after = page.locator("main" if width == 390 else "#workspace-layout").bounding_box()
+    after = workspace.bounding_box()
     assert after == before

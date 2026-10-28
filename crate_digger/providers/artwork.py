@@ -15,6 +15,7 @@ from crate_digger.providers.provider import (
     BiographyProvider,
     LookupBudget,
     LookupDeferred,
+    TrackArtworkProvider,
 )
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.text.normalise import clean_token
@@ -162,7 +163,11 @@ def enrich(
     """Run independent providers, each spending its own budget on listening links first."""
     started = monotonic()
     providers = providers if providers is not None else services.providers()
-    providers = [p for p in providers if match_tracks or isinstance(p, ArtworkProvider)]
+    providers = [
+        p
+        for p in providers
+        if match_tracks or isinstance(p, (ArtworkProvider, TrackArtworkProvider))
+    ]
     with services.db.connect() as conn:
         corpus = Corpus(
             conn,
@@ -238,7 +243,7 @@ def enrich(
                         missing_only=missing_only,
                     )
                     links_done = True
-                if isinstance(provider, ArtworkProvider):
+                if isinstance(provider, (ArtworkProvider, TrackArtworkProvider)):
                     # Successful catalogue matches often already include a cover. Only remaining
                     # image work competes with portraits and biographies for leftover requests.
                     with services.db.read() as conn:
@@ -262,6 +267,7 @@ def enrich(
                         artwork=True,
                         missing_only=True,
                     )
+                if isinstance(provider, ArtworkProvider):
                     if progress:
                         notify(
                             "artwork_phase",
@@ -387,14 +393,15 @@ def pending_images(services, corpus, track_ids, person_ids):
             for r in conn.execute("SELECT * FROM person_artwork")
         }
     for provider in providers:
-        if not isinstance(provider, ArtworkProvider):
+        if not isinstance(provider, (ArtworkProvider, TrackArtworkProvider)):
             continue
         due = links.pending_artwork_ids(services.db, provider, track_ids, duos)
         members = {member for tid in due for member in corpus.identity.members(tid)}
         tracks.update(tid for tid in track_ids if tid in members)
-        people_ids.update(
-            pid
-            for pid in person_ids
-            if person_due(photos.get((pid, provider.name)), provider.config, missing_only=True)
-        )
+        if isinstance(provider, ArtworkProvider):
+            people_ids.update(
+                pid
+                for pid in person_ids
+                if person_due(photos.get((pid, provider.name)), provider.config, missing_only=True)
+            )
     return {"tracks": sorted(tracks), "people": sorted(people_ids)}

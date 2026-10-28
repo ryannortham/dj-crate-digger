@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
+from pydantic import Field
 
+from crate_digger.integrations.soundcloud.account import AccountSession
+from crate_digger.integrations.soundcloud.auth import ApplicationSession
 from crate_digger.integrations.soundcloud.matching import artwork_url, upload_title
+from crate_digger.integrations.soundcloud.playback import api_json, playback
 from crate_digger.integrations.soundcloud.search import UploadSearch
 from crate_digger.models.tracklist import TrackRef
+from crate_digger.plugins import LOCAL, SecretRef, secret
 from crate_digger.providers.matching import version_credits_match
+from crate_digger.providers.playback import HLSPlaybackSource, PlaybackResponse, PlaybackUnavailable
 from crate_digger.providers.provider import (
     Candidate,
     LookupBudget,
@@ -17,6 +26,7 @@ from crate_digger.providers.provider import (
     Provider,
     ProviderConfig,
     ReferenceResolver,
+    TrackArtworkProvider,
 )
 
 MEDIA_ENDPOINT = "https://www.1001tracklists.com/ajax/get_medialink.php"
@@ -25,23 +35,55 @@ MEDIA_ENDPOINT = "https://www.1001tracklists.com/ajax/get_medialink.php"
 class SoundCloudConfig(ProviderConfig):
     enabled: bool = False
     fallback_only: bool = True
-    timeout_seconds: float = 20
+    timeout_seconds: float = Field(default=20, gt=0, le=60)
+    client_id: SecretRef = Field(
+        default_factory=lambda: secret("CRATE_DIGGER_SOUNDCLOUD_CLIENT_ID", "soundcloud_client_id")
+    )
+    client_secret: SecretRef = Field(
+        default_factory=lambda: secret(
+            "CRATE_DIGGER_SOUNDCLOUD_CLIENT_SECRET", "soundcloud_client_secret"
+        )
+    )
+    session_path: Path = LOCAL / "soundcloud-session.json"
+    auth_mode: Literal["application", "account"] = "application"
+    account_token: SecretRef = Field(
+        default_factory=lambda: secret(
+            "CRATE_DIGGER_SOUNDCLOUD_ACCOUNT_TOKEN", "soundcloud_account_token"
+        )
+    )
 
 
-class SoundCloud(Provider, ReferenceResolver):
+class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkProvider):
     name = "soundcloud"
     label = "SoundCloud"
-    setup_description = "Find listening links from source references and public SoundCloud uploads."
+    setup_description = "Find SoundCloud uploads and play tracks using an account session or application credentials."
     search_without_references = True
-    check_description = "Checks that SoundCloud is reachable. No account is needed."
+    check_description = (
+        "Verifies the selected account session or application credentials with SoundCloud. "
+        "Full playback availability is checked per track."
+    )
     setup_fields = {
+        "auth_mode": (
+            "Login mode",
+            "Account uses your browser session without Artist Pro (unofficial). "
+            "Application uses registered API credentials.",
+        ),
+        "client_id": (
+            "Application client ID",
+            "From a registered SoundCloud application. Required for in-app playback only.",
+        ),
+        "client_secret": (
+            "Application client secret",
+            "From the same SoundCloud application. Stored privately on the server.",
+        ),
         "fallback_only": (
             "Prefer other playback sources",
             "Try other saved sources before this provider during automatic playback.",
         ),
         "queue_tracks": ("Tracks to match", "Number of current recommendations to look up."),
     }
-    capabilities = ("links", "references")
+    capabilities = ("links", "references", "playback", "login", "artwork")
+    login_label = "Sign in to SoundCloud"
     config_model = SoundCloudConfig
     config: SoundCloudConfig
 
@@ -49,16 +91,79 @@ class SoundCloud(Provider, ReferenceResolver):
         super().__init__(config)
         self.transport = transport
         self.uploads = UploadSearch(config, transport)
+        self.auth = (
+            AccountSession(config, transport)
+            if config.auth_mode == "account"
+            else ApplicationSession(config, transport)
+        )
 
     def health(self) -> list[str]:
+        if self.config.auth_mode == "account":
+            return (
+                []
+                if self.auth.session.status()["connected"]
+                else [
+                    "Choose Sign in to SoundCloud in Settings → Connections and approve the browser link. "
+                    "No Artist Pro or app key is needed."
+                ]
+            )
         return [
-            "SoundCloud checks source references first, then searches public uploads; run `links match --provider soundcloud` to fill missing links."
+            "SoundCloud checks source references first, then searches public uploads; run `links match --provider soundcloud` to fill missing links.",
+            *(
+                [
+                    "Save a registered SoundCloud application's client ID and secret in Settings for in-app playback. External links need no credentials."
+                ]
+                if not (self.config.client_id.read() and self.config.client_secret.read())
+                else []
+            ),
         ]
 
     def check(self) -> str:
-        with httpx.Client(timeout=15.0, transport=self.transport, follow_redirects=True) as client:
-            client.get("https://soundcloud.com/").raise_for_status()
-        return "SoundCloud is reachable. Individual track links are checked when matching."
+        if isinstance(self.auth, AccountSession):
+            return self.auth.check()
+        # An authenticated read also validates cached tokens against SoundCloud rather than
+        # mistaking a reachable website or an unexpired local token for a working connection.
+        result = api_json(self, "/tracks?q=music&limit=1&linked_partitioning=true")
+        if not isinstance(result.get("collection"), list):
+            raise PlaybackUnavailable("SoundCloud returned an invalid API connection response.")
+        return "SoundCloud application API access verified. Full playback depends on each track's off-platform availability."
+
+    def connection_status(self) -> dict:
+        return self.auth.session.status() if isinstance(self.auth, AccountSession) else {}
+
+    def login(self, notify: Callable[[str], None]) -> dict:
+        if isinstance(self.auth, AccountSession):
+            return self.auth.login(notify)
+        return {"logged_in": True, "message": self.check()}
+
+    def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
+        return playback(self, external_id, byte_range)
+
+    def playback_resource(
+        self, external_id: str, resource: str, byte_range: str | None = None
+    ) -> PlaybackResponse:
+        return playback(self, external_id, byte_range, resource)
+
+    def track_artwork(self, external_id: str, budget: LookupBudget | None = None) -> str | None:
+        if not external_id.isascii() or not external_id.isdigit() or int(external_id) <= 0:
+            raise ValueError("Invalid SoundCloud track identity")
+        if budget is not None:
+            budget.take()
+        with httpx.Client(timeout=self.config.timeout_seconds, transport=self.transport) as client:
+            response = client.get(
+                "https://soundcloud.com/oembed",
+                params={
+                    "format": "json",
+                    "url": f"https://api.soundcloud.com/tracks/{external_id}",
+                },
+            )
+        if response.status_code in (404, 410):
+            return None
+        response.raise_for_status()
+        meta = response.json()
+        if not isinstance(meta, dict) or meta.get("provider_name") != "SoundCloud":
+            raise ValueError("Malformed SoundCloud artwork response")
+        return artwork_url(meta.get("thumbnail_url"))
 
     def resolve(
         self, track: TrackRef, references: list[dict], budget: LookupBudget | None = None

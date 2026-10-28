@@ -391,6 +391,83 @@ def test_next_batch_excludes_reserves_and_replaces_empty_results(prepared, monke
     assert len([row for row in manual["selectors"] if row["in_batch"] and not row["manual"]]) == 2
 
 
+def test_reopening_partial_batch_reuses_next_reserves_without_rechecking_saved_sets(prepared):
+    services, source = prepared
+    services.config.fetch.max_search_targets = 14
+    own(services.db, *(f"Selector {i:02} - Owned" for i in range(18)))
+    initial = services.digs_prepare()["dig"]
+    ready = [r for r in initial["selectors"] if r["in_batch"]]
+    assert len(ready) == 14
+    original_calls = source.calls.copy()
+    for row in ready[:2]:
+        services.digs_remove(row["person_id"])
+    queued = services.digs_prepare(enqueue_only=True)
+    assert queued["target_count"] == 14
+    assert len([r for r in queued["selectors"] if r["in_batch"]]) == 14
+    assert source.calls == original_calls
+    result = services.digs_prepare(queued_only=True)["dig"]
+    assert result["selector_count"] == 14
+    assert source.calls[:14] == original_calls
+    assert len(source.calls) == len(set(source.calls)) == 16
+    assert all(selector(result, r["name"])["removed"] for r in ready[:2])
+    services.digs_prepare()
+    assert len(source.calls) == 16
+    with services.db.read() as conn:
+        assert not conn.execute("SELECT 1 FROM tracklists").fetchone()
+        assert not conn.execute("SELECT 1 FROM judgements").fetchone()
+
+
+def test_reopening_exhausted_partial_batch_appends_next_eligible_people(prepared):
+    services, source = prepared
+    services.config.fetch.max_search_targets = 2
+    own(services.db, *(f"Selector {i:02} - Owned" for i in range(10)))
+    first = services.digs_prepare(enqueue_only=True)
+    original = [r["name"] for r in first["selectors"]]
+    assert len(original) == 6
+    source.results.update({name: [] for name in original})
+    assert services.digs_prepare(queued_only=True)["dig"]["selector_count"] == 0
+    services.digs_prepare(enqueue_only=True)
+    result = services.digs_prepare(queued_only=True)["dig"]
+    assert result["selector_count"] == 2
+    assert source.calls[:6] == original
+    assert len(source.calls) == len(set(source.calls)) == 8
+
+
+def test_automatic_top_up_does_not_recheck_expired_ready_or_manual_empty_rows(prepared):
+    services, source = prepared
+    services.config.fetch.max_search_targets = 2
+    own(services.db, "Saved - Owned")
+    source.results["Manual empty"] = []
+    services.digs_add("Manual empty")
+    services.digs_prepare()
+    with services.db.connect() as conn:
+        conn.execute("UPDATE dig_search_cache SET checked_at='2000-01-01'")
+        conn.execute("UPDATE search_target_checks SET checked_at='2000-01-01'")
+    before = source.calls.copy()
+    own(services.db, "Next - Owned")
+    state = services.digs_prepare(fill_only=True)["dig"]
+    assert selector(state, "Saved")["status"] == "ready"
+    assert selector(state, "Manual empty")["status"] == "empty"
+    assert selector(state, "Next")["status"] == "ready"
+    assert source.calls == before + ["Next"]
+
+
+def test_topping_up_preserves_blocked_lookups_and_removed_people(prepared):
+    services, source = prepared
+    services.config.fetch.max_search_targets = 2
+    services.digs_add("Blocked")
+    source.results["Blocked"] = SearchResult(blocked=True, reason="Verification required")
+    services.digs_prepare(queued_only=True)
+    own(services.db, "Next - Owned", "Removed - Owned")
+    removed = services.digs_add("Removed")
+    services.digs_remove(selector(removed, "Removed")["person_id"])
+    state = services.digs_prepare()["dig"]
+    assert selector(state, "Blocked")["status"] == "blocked"
+    assert selector(state, "Removed")["removed"]
+    assert selector(state, "Next")["status"] == "ready"
+    assert source.calls == ["Blocked", "Next"]
+
+
 def test_start_imports_only_the_visible_batch_when_more_ready_sets_exist(prepared):
     services, source = prepared
     for name in ("First", "Second", "Third", "Fourth"):

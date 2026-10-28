@@ -37,6 +37,7 @@ from crate_digger.providers.provider import (
     ArtworkProvider,
     Provider,
     ReferenceResolver,
+    TrackArtworkProvider,
 )
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.evaluation import evaluate
@@ -384,16 +385,21 @@ class Services:
         byte_range: str | None = None,
         provider_name: str | None = None,
         excluded: tuple[str, ...] = (),
+        *,
+        resource: str | None = None,
     ):
         """Relay an enabled provider's saved match on explicit playback; no judging or writes."""
         from crate_digger.db.identity import TrackIdentity
         from crate_digger.providers.playback import (
+            HLSPlaybackSource,
             PlaybackSource,
             PlaybackUnavailable,
             validate_range,
         )
 
         validate_range(byte_range)
+        if resource is not None and provider_name is None:
+            raise ValueError("HLS resources require a pinned provider")
         with self.db.connect() as conn:
             if not conn.execute("SELECT 1 FROM tracks WHERE id=?", (track_id,)).fetchone():
                 raise KeyError("Track not found")
@@ -417,7 +423,15 @@ class Services:
                     )
                     continue
                 try:
-                    stream = provider.playback(next(iter(matches[provider.name])), byte_range)
+                    external_id = next(iter(matches[provider.name]))
+                    if resource is not None:
+                        if not isinstance(provider, HLSPlaybackSource):
+                            raise PlaybackUnavailable(
+                                "This provider does not support HLS resources."
+                            )
+                        stream = provider.playback_resource(external_id, resource, byte_range)
+                    else:
+                        stream = provider.playback(external_id, byte_range)
                     if byte_range == "bytes=0-0" and stream.status == 416:
                         stream.close()
                         raise PlaybackUnavailable(f"{provider.label} returned empty audio.")
@@ -712,10 +726,11 @@ class Services:
         *,
         enqueue_only: bool = False,
         queued_only: bool = False,
+        fill_only: bool = False,
     ) -> dict:
         """Cache pending sets and artist images without importing or judging tracks."""
         if not queued_only:
-            result = prepared_digs.enqueue(self, source, refresh)
+            result = prepared_digs.enqueue(self, source, refresh, fill_only=fill_only)
             if enqueue_only:
                 return result
         result = prepared_digs.prepare(self, source, progress)
@@ -1099,7 +1114,7 @@ class Services:
         selected = {}
         for p in providers:
             ids = queues[p.config.queue_tracks]
-            if isinstance(p, ArtworkProvider):
+            if isinstance(p, (ArtworkProvider, TrackArtworkProvider)):
                 with self.db.connect() as conn:
                     ids = artwork.backfill_ids(self, ids, conn)
             selected[p.name] = ids

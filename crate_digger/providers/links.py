@@ -20,8 +20,20 @@ from crate_digger.providers.provider import (
     LookupDeferred,
     Provider,
     ReferenceResolver,
+    TrackArtworkProvider,
 )
 from crate_digger.text.timeutil import parse
+
+
+def _cover_evidence(link, image, title):
+    evidence = dict(link.evidence or {})
+    candidate = dict(
+        evidence.get("candidate") or asdict(Candidate(link.external_id, link.url, title))
+    )
+    evidence["candidate"] = candidate | {"artwork_url": image}
+    evidence["artwork_checked"] = True
+    evidence.setdefault("method", "stored")
+    return evidence
 
 
 def match(
@@ -49,6 +61,20 @@ def match(
 
     def lookup(row):
         found, score, evidence = None, None, None
+        if artwork and isinstance(provider, TrackArtworkProvider):
+            old = current(row["id"])
+            if not old or not old.external_id:
+                return found, score, evidence
+            image = provider.track_artwork(old.external_id, budget)
+            # Cover refresh cannot replace or invalidate the known listening match.
+            evidence = _cover_evidence(old, image, row["title"])
+            found = Candidate(
+                old.external_id,
+                old.url,
+                evidence["candidate"].get("title") or row["title"],
+                artwork_url=image,
+            )
+            return found, old.score, evidence
         if (
             isinstance(provider, ReferenceResolver)
             and not provider.search_without_references
@@ -90,7 +116,7 @@ def match(
             ):
                 raise ValueError("Provider returned an invalid link")
             evidence = {
-                "artwork_checked": isinstance(provider, ArtworkProvider),
+                "artwork_checked": isinstance(provider, (ArtworkProvider, TrackArtworkProvider)),
                 "method": method,
                 "candidate": asdict(found),
                 "target": {"artist": row["artist"], "title": row["title"]},
@@ -103,7 +129,8 @@ def match(
         if (
             isinstance(provider, ReferenceResolver)
             and not provider.search_without_references
-            and not references[row["id"]]
+            and not references.get(row["id"])
+            and not (artwork and isinstance(provider, TrackArtworkProvider))
         ):
             with db.connect() as conn:
                 db.links.attempt(conn, row["id"], provider.name, "unavailable")
@@ -124,6 +151,19 @@ def match(
                 for member in set(
                     [row["id"], *(t for t in identity.members(row["id"]) if t in stored)]
                 ):
+                    if artwork and isinstance(provider, TrackArtworkProvider):
+                        previous = stored.get(member)
+                        if previous and previous.external_id:
+                            db.links.set(
+                                conn,
+                                member,
+                                provider.name,
+                                previous.external_id,
+                                previous.url,
+                                previous.score,
+                                _cover_evidence(previous, found.artwork_url, row["title"]),
+                            )
+                        continue
                     db.links.set(
                         conn,
                         member,
@@ -192,7 +232,7 @@ def pending_artwork_ids(db, provider, track_ids, duos=()):
 def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
     cooldown = (
         timedelta(hours=provider.config.artwork_cooldown_hours)
-        if artwork and isinstance(provider, ArtworkProvider)
+        if artwork and isinstance(provider, (ArtworkProvider, TrackArtworkProvider))
         else timedelta(days=provider.config.search_cooldown_days)
     )
     with db.connect() as conn:
@@ -210,6 +250,7 @@ def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
                 if r
             }
             if isinstance(provider, ReferenceResolver)
+            and not (artwork and isinstance(provider, TrackArtworkProvider))
             else {}
         )
 
@@ -223,6 +264,10 @@ def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
 
     def is_due(row) -> bool:
         link = current(row["id"])
+        if artwork and isinstance(provider, TrackArtworkProvider):
+            known_ids = {item.external_id for item in group_links(row["id"]) if item.external_id}
+            if len(known_ids) != 1:
+                return False
         if missing_only and link and (link.evidence or {}).get("candidate", {}).get("artwork_url"):
             return False
         if force:
@@ -239,6 +284,7 @@ def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
             and attempt["outcome"] == "unavailable"
             and not getattr(provider, "search_without_references", False)
             and not references.get(row["id"])
+            and not (artwork and isinstance(provider, TrackArtworkProvider))
         ):
             attempted = parse(attempt["attempted_at"])
             if attempted and attempted + cooldown > datetime.now(UTC):
@@ -250,7 +296,7 @@ def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
         if link and link.external_id:
             if (
                 artwork
-                and isinstance(provider, ArtworkProvider)
+                and isinstance(provider, (ArtworkProvider, TrackArtworkProvider))
                 and (
                     not (link.evidence or {}).get("artwork_checked")
                     or (

@@ -1,3 +1,4 @@
+import { WorkspaceHeader } from "@/components/workspace-panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   useCallback,
@@ -25,7 +26,7 @@ import {
   removeSelector,
   saveSelectorReview,
 } from "@/lib/digs";
-import { dateLabel, labels } from "@/lib/format";
+import { dateLabel, labels, sourceCheckMessage } from "@/lib/format";
 import type {
   HistoryPerson,
   Page,
@@ -884,6 +885,11 @@ export function Dig({
   );
   const commitTab = useScreenTransition(tab, setActiveTab);
   const requestedTab = useRef(tab);
+  useLayoutEffect(() => {
+    // The outgoing tab can render again while React prepares an animated transition.
+    // Only reset restoration once History has actually committed.
+    if (tab !== "next") deckRestored.current = false;
+  }, [tab]);
   function setTab(value: string) {
     if (value === requestedTab.current) return;
     requestedTab.current = value;
@@ -901,7 +907,6 @@ export function Dig({
       };
     } else if (tab === "next") {
       deckScroll.current = main?.scrollTop ?? 0;
-      deckRestored.current = false;
     }
     if (tab === "next" && finished) void nextDig();
     commitTab(value);
@@ -1055,25 +1060,40 @@ export function Dig({
     }
   }
   useEffect(() => {
+    if (tab !== "next") {
+      initialised.current.clear();
+      return;
+    }
     if (
       !!activeDraft ||
       preparing ||
       resetting ||
       !data?.source ||
       initialised.current.has(data.source) ||
-      data.exists ||
       data.imported ||
       data.locked ||
       data.busy ||
+      query.isFetching ||
+      !query.isFetchedAfterMount ||
       foregroundBusy
     )
       return;
     initialised.current.add(data.source);
-    // Create a new draft once. Reopening a saved draft must never start another source search.
+    const slots = data.selectors.filter(
+      (person) =>
+        person.included &&
+        !person.removed &&
+        !person.manual &&
+        person.in_batch !== false &&
+        !["empty", "deferred"].includes(person.status),
+    ).length;
+    if (data.exists && !data.pending && slots >= (data.target_count ?? 14))
+      return;
+    // Top up once per visit; polling must not retry blocked lookups or exhausted plans.
     void prepare();
-    // Existing work arrives through polling; retries require an explicit action.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    tab,
     activeDraft,
     preparing,
     resetting,
@@ -1082,6 +1102,8 @@ export function Dig({
     data?.imported,
     data?.locked,
     data?.busy,
+    query.isFetching,
+    query.isFetchedAfterMount,
     foregroundBusy,
   ]);
   useEffect(() => {
@@ -1317,16 +1339,18 @@ export function Dig({
     return (
       <Loading text="Loading your next dig…">
         <div className="dig-editor dig-tabs">
-          <header className="dig-page-header">
-            <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
-            <div className="dig-add">
-              <Skeleton className="h-9 w-full" />
-            </div>
-            <div data-slot="tabs-list" className="flex gap-2">
-              <Skeleton className="h-9 w-20" />
-              <Skeleton className="h-9 w-20" />
-            </div>
-          </header>
+          <WorkspaceHeader>
+            <header className="dig-page-header">
+              <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
+              <div className="dig-add">
+                <Skeleton className="h-9 w-full" />
+              </div>
+              <div data-slot="tabs-list" className="flex gap-2">
+                <Skeleton className="h-9 w-20" />
+                <Skeleton className="h-9 w-20" />
+              </div>
+            </header>
+          </WorkspaceHeader>
           <DigCardsSkeleton history={tab === "history"} />
         </div>
       </Loading>
@@ -1411,36 +1435,38 @@ export function Dig({
   );
   return (
     <Tabs value={tab} onValueChange={setTab} className="dig-editor dig-tabs">
-      <header className="dig-page-header">
-        <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
-        {tab === "history" ? (
-          <div className="dig-history-search">
-            <Search
-              className="size-4 text-muted-foreground"
-              aria-hidden="true"
+      <WorkspaceHeader>
+        <header className="dig-page-header">
+          <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
+          {tab === "history" ? (
+            <div className="dig-history-search">
+              <Search
+                className="size-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                type="search"
+                aria-label="Search history"
+                placeholder="Search history…"
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+              />
+            </div>
+          ) : (
+            <SearchPeople
+              selected={selected}
+              add={add}
+              disabled={frozen}
+              text={artistQuery}
+              onTextChange={setArtistQuery}
             />
-            <Input
-              type="search"
-              aria-label="Search history"
-              placeholder="Search history…"
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-            />
-          </div>
-        ) : (
-          <SearchPeople
-            selected={selected}
-            add={add}
-            disabled={frozen}
-            text={artistQuery}
-            onTextChange={setArtistQuery}
-          />
-        )}
-        <TabsList aria-label="Dig views">
-          <TabsTrigger value="next">On Deck</TabsTrigger>
-          <TabsTrigger value="history">History</TabsTrigger>
-        </TabsList>
-      </header>
+          )}
+          <TabsList aria-label="Dig views">
+            <TabsTrigger value="next">On Deck</TabsTrigger>
+            <TabsTrigger value="history">History</TabsTrigger>
+          </TabsList>
+        </header>
+      </WorkspaceHeader>
       {data.sources.length > 1 && (
         <Choice
           label="Search source"
@@ -1543,8 +1569,14 @@ export function Dig({
                   {["failed", "blocked"].includes(person.status) && (
                     <div className="dig-selector-error">
                       <p role="status" title={person.error || undefined}>
-                        Couldn’t check sets. Please try again.
+                        {sourceCheckMessage(person.status, person.error)}
                       </p>
+                      {person.status === "blocked" &&
+                        data?.verification_url && (
+                          <ExternalLink href={data.verification_url}>
+                            Restore access
+                          </ExternalLink>
+                        )}
                       <Button
                         variant="ghost"
                         size="sm"

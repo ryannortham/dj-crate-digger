@@ -39,6 +39,8 @@ LINES = {
     "artist_start": "{artist}: searching",
     "search_results": "{artist}: {found} tracklists found",
     "source_retry": "Retrying {target} once: {reason}",
+    "source_challenge_wait": "Waiting up to {seconds}s for automatic source verification: {url}",
+    "source_challenge_cleared": "Source verification completed: {url}",
     "set_skipped": "  skipped, {reason}: {url}",
     "set_loading": "  loading {url}",
     "set_loaded": "  stored {tracks} tracks: {title}",

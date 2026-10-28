@@ -186,6 +186,7 @@ export interface DigSelector extends Person {
 export interface PreparedDig {
   source: string;
   created_at?: string | null;
+  verification_url?: string | null;
   sources: { name: string; label: string }[];
   exists: boolean;
   imported?: boolean;
@@ -195,6 +196,7 @@ export interface PreparedDig {
   selectors: DigSelector[];
   set_count?: number;
   selector_count?: number;
+  target_count?: number;
   can_start?: boolean;
 }
 export type SettingValue = string | number | boolean;

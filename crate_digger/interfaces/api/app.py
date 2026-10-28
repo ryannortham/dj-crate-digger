@@ -133,7 +133,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
                     or (
                         request.method in {"GET", "HEAD"}
                         and re.fullmatch(r"/api/tracks/\d+/playback", request.url.path)
-                        and request.headers.get("sec-fetch-dest") == "audio"
+                        and request.headers.get("sec-fetch-dest") in {"audio", "empty"}
                         and request.headers.get("sec-fetch-site") == "same-origin"
                     )
                 )
@@ -292,7 +292,9 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
 
     @app.post("/api/digs/prepare", status_code=202)
     def digs_prepare(body: DigPrepareBody) -> dict:
-        result = services.digs_prepare(body.source, body.refresh, enqueue_only=True)
+        result = services.digs_prepare(
+            body.source, body.refresh, enqueue_only=True, fill_only=not body.refresh
+        )
         runner.wake_digs()
         return result
 
@@ -339,11 +341,17 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
             "provider": stream.provider,
             "label": stream.label,
             "mode": stream.mode,
+            **({"format": stream.format} if stream.format != "audio" else {}),
+            **({"attribution": stream.attribution} if stream.attribution else {}),
         }
 
     @app.api_route("/api/tracks/{track_id}/playback", methods=["GET", "HEAD"])
-    def tracks_playback(track_id: int, request: Request, provider: str | None = None) -> Response:
-        stream = services.tracks_playback(track_id, request.headers.get("range"), provider)
+    def tracks_playback(
+        track_id: int, request: Request, provider: str | None = None, resource: str | None = None
+    ) -> Response:
+        stream = services.tracks_playback(
+            track_id, request.headers.get("range"), provider, resource=resource
+        )
         headers = stream.headers | {
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",

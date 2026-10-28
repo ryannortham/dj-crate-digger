@@ -12,7 +12,7 @@ from crate_digger.app.connections import BusyError
 from crate_digger.collection.genres import artist_genre_tags
 from crate_digger.db import digs as storage
 from crate_digger.db import searches
-from crate_digger.discovery.search_plan import cooldown_hours, plan_searches
+from crate_digger.discovery.search_plan import choose_searches, cooldown_hours, search_candidates
 from crate_digger.discovery.source import SourceBlocked
 from crate_digger.text.timeutil import now, parse
 
@@ -131,6 +131,7 @@ def show(services: Services, source: str | None = None) -> dict:
         "sources": choices,
         "source": plugin.name,
         "label": plugin.label,
+        "verification_url": plugin.verification_url,
         "exists": draft is not None,
         "created_at": draft["created_at"] if draft else None,
         "imported": bool(draft and draft["commit_result"]),
@@ -140,6 +141,7 @@ def show(services: Services, source: str | None = None) -> dict:
         "busy": services.operation_lock.locked(),
         "set_count": len(urls),
         "selector_count": len(ready),
+        "target_count": services.config.fetch.max_search_targets,
         "can_start": bool(urls) or bool(draft and draft["commit_result"]),
     }
 
@@ -211,7 +213,13 @@ def _due(services, conn, source, person_id):
     return all(deadline <= datetime.now(UTC) for deadline in deadlines)
 
 
-def enqueue(services: Services, source: str | None = None, refresh: bool = False) -> dict:
+def enqueue(
+    services: Services,
+    source: str | None = None,
+    refresh: bool = False,
+    *,
+    fill_only: bool = False,
+) -> dict:
     plugin = source_for(services, source)
     with services.db.connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -221,33 +229,72 @@ def enqueue(services: Services, source: str | None = None, refresh: bool = False
             (plugin.name, now()),
         )
         rows = storage.selectors(conn, plugin.name)
-        if not rows:
-            plan = plan_searches(
-                conn,
-                services.config.fetch,
-                services.db.settings.taste(conn),
-                services.config.fetch.max_search_targets * 3,
-                plugin.name,
-            )
-            for person in plan:
-                _insert(services, conn, plugin, person["person_id"])
-        else:
-            for row in rows:
-                if not row["included"] or row["removed"]:
-                    continue
-                if refresh or (
-                    row["status"] in {"ready", "empty"}
-                    and not fresh(
-                        services, plugin, storage.search(conn, plugin.name, row["person_id"])
-                    )
-                    and (row["manual"] or _due(services, conn, plugin.name, row["person_id"]))
-                ):
-                    conn.execute(
-                        "UPDATE dig_selectors SET status='queued', error=NULL, refresh=? "
-                        "WHERE source=? AND person_id=? AND status!='preparing'",
-                        (refresh, plugin.name, row["person_id"]),
-                    )
+        for row in rows:
+            if fill_only or not row["included"] or row["removed"]:
+                continue
+            if refresh or (
+                row["status"] in {"ready", "empty"}
+                and not fresh(services, plugin, storage.search(conn, plugin.name, row["person_id"]))
+                and (row["manual"] or _due(services, conn, plugin.name, row["person_id"]))
+            ):
+                conn.execute(
+                    "UPDATE dig_selectors SET status='queued', error=NULL, refresh=? "
+                    "WHERE source=? AND person_id=? AND status!='preparing'",
+                    (refresh, plugin.name, row["person_id"]),
+                )
+        _fill_queue(services, conn, plugin)
     return show(services, plugin.name)
+
+
+def _fill_queue(services, conn, plugin) -> None:
+    """Append eligible reserves for vacant automatic slots, keeping the saved draft intact."""
+    rows = storage.selectors(conn, plugin.name)
+    known = _known(services, conn, plugin)
+    cached_urls = {
+        r["url"]
+        for r in conn.execute("SELECT url FROM dig_set_cache WHERE source=?", (plugin.name,))
+    }
+    slots = 0
+    for row in rows:
+        if row["manual"] or not row["included"] or row["removed"]:
+            continue
+        if row["status"] in {"empty", "deferred"}:
+            continue
+        if row["status"] == "ready":
+            cache = storage.search(conn, plugin.name, row["person_id"])
+            if not cache or not (set(json.loads(cache["urls"])) & (cached_urls - known)):
+                continue
+        slots += 1
+    missing = services.config.fetch.max_search_targets - slots
+    if missing <= 0:
+        return
+    # Match a new batch's bounded reserve allowance; preparation still stops at the target.
+    allowance = missing * 3
+    candidates = search_candidates(
+        conn, services.config.fetch, services.db.settings.taste(conn), plugin.name
+    )
+    eligible = {p["person_id"] for p in candidates}
+    for row in rows:
+        if (
+            allowance
+            and row["status"] == "deferred"
+            and not row["removed"]
+            and row["person_id"] in eligible
+        ):
+            conn.execute(
+                "UPDATE dig_selectors SET status='queued', included=1, error=NULL "
+                "WHERE source=? AND person_id=?",
+                (plugin.name, row["person_id"]),
+            )
+            allowance -= 1
+    existing = {row["person_id"] for row in rows}
+    plan = choose_searches(
+        [p for p in candidates if p["person_id"] not in existing],
+        services.db.settings.taste(conn),
+        allowance,
+    )
+    for person in plan:
+        _insert(services, conn, plugin, person["person_id"])
 
 
 def add(
@@ -408,6 +455,11 @@ def review(services: Services, person_id: int, verdict: str, source: str | None 
 
 def prepare(services: Services, source: str | None, progress: Progress | None = None) -> dict:
     plugin = source_for(services, source)
+    with plugin.prepare_session():
+        return _prepare(services, plugin, progress)
+
+
+def _prepare(services: Services, plugin, progress: Progress | None) -> dict:
     failed, blocked = False, False
     while True:
         state = show(services, plugin.name)

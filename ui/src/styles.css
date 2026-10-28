@@ -51,6 +51,7 @@
   --background: #fafbfe;
   --foreground: #242733;
   --card: #ffffff;
+  --bar-background: var(--card);
   --popover: #ffffff;
   --primary: #6c4dc7;
   --primary-foreground: #ffffff;
@@ -153,7 +154,7 @@
   flex-shrink: 0;
   padding: 8px 18px;
   border-bottom: 1px solid var(--border);
-  background: var(--sidebar);
+  background: var(--bar-background);
 }
 .brand {
   display: inline-flex;
@@ -321,7 +322,11 @@
   min-width: 0;
 }
 .main-panel {
+  --page-top-inset: 28px;
+  --workspace-search-width: min(24rem, max(0px, calc(100vw - 40rem)));
   display: flex;
+  flex-direction: column;
+  background: var(--bar-background);
   flex: 1;
   min-height: 0;
   min-width: 0;
@@ -346,15 +351,11 @@ main {
   scrollbar-gutter: stable;
 }
 main {
-  --page-top-inset: 28px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   background: var(--background);
   padding: var(--page-top-inset) var(--workspace-gutter) 48px;
-}
-main:has(.listening-header:not([hidden]), .dig-page-header) {
-  padding-top: 0;
 }
 .page-header {
   display: flex;
@@ -366,57 +367,12 @@ main:has(.listening-header:not([hidden]), .dig-page-header) {
 .page-tabs {
   gap: 0;
 }
-.page-tabs > .page-header {
-  align-items: flex-start;
-  gap: 12px;
-}
-.page-tabs > .listening-header {
-  --header-bottom-space: 8px;
-}
-.page-tabs .page-heading {
-  flex-shrink: 0;
-  min-width: 0;
-  max-width: calc(100% - 6rem - 12px);
-}
-.page-tabs > .page-header h1 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: --spacing(9);
-}
-.page-header.listening-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 32rem) minmax(0, 1fr);
-  align-items: center;
-  gap: 20px;
-}
-.listening-header > [data-slot="tabs-list"] {
-  justify-self: end;
-}
-.listening-header .page-heading {
-  max-width: none;
-}
 .main-panel {
   container-type: inline-size;
-  container-name: library-layout;
-}
-@container library-layout (max-width: 48rem) {
-  .page-header.listening-header {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 16px;
-  }
-  .listening-header > [data-slot="tabs-list"] {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .listening-header > .dig-history-search {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    max-width: none;
-  }
+  container-name: library-layout dig-layout;
 }
 #workspace {
-  margin-top: 24px;
+  margin-top: 0;
 }
 #workspace[data-view="discovery"],
 #workspace[data-view="shortcuts"] {
@@ -765,7 +721,7 @@ main:has(.listening-header:not([hidden]), .dig-page-header) {
 }
 .list-heading {
   position: sticky;
-  top: var(--list-heading-top, 0px);
+  top: calc(-1 * var(--page-top-inset));
   z-index: 20;
   background: var(--background);
   cursor: default;
@@ -1111,43 +1067,82 @@ main:has(#workspace[data-view="dig"]) {
   flex-direction: column;
   gap: 12px;
 }
-.dig-page-header {
-  --header-bottom-space: 12px;
+.workspace-header {
+  position: relative;
+  z-index: 30;
+  flex-shrink: 0;
+  min-width: 0;
+  background: var(--bar-background);
+}
+.workspace-header:empty {
+  display: none;
+}
+.workspace-header + main {
+  border-radius: 8px 8px 0 0;
+  clip-path: inset(0 round 8px 8px 0 0);
+}
+.workspace-header > header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 32rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) var(--workspace-search-width) minmax(
+      0,
+      1fr
+    );
+  grid-template-rows: 36px;
   align-items: center;
   gap: 20px;
-  margin-bottom: 12px;
+  margin: 0;
+  padding: 20px var(--workspace-gutter);
+  background: var(--bar-background);
 }
-.page-header.listening-header,
-.dig-page-header {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  margin-top: 0;
-  margin-inline: calc(-1 * var(--workspace-gutter));
-  margin-bottom: 0;
-  padding: var(--page-top-inset) var(--workspace-gutter)
-    var(--header-bottom-space, 24px);
-  background: var(--background);
+.workspace-header .page-heading {
+  min-width: 0;
 }
-.dig-page-header > [data-slot="tabs-list"] {
+.workspace-header .dig-add,
+.workspace-header .dig-history-search {
+  justify-self: center;
+  width: min(100%, var(--workspace-search-width));
+}
+.workspace-header h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 36px;
+}
+.workspace-header [data-slot="tabs-list"] {
+  min-width: 0;
+  max-width: 100%;
   justify-self: end;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
-@container dig-layout (max-width: 48rem) {
-  .dig-page-header {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 16px;
+.settings-header > [data-slot="tabs-list"] {
+  grid-column: 2 / -1;
+  margin-left: 0;
+}
+@media (max-width: 1400px) {
+  .workspace-header > header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: repeat(2, 36px);
+    gap: 12px 16px;
+    padding-block: 16px;
   }
-  .dig-page-header > [data-slot="tabs-list"] {
+  .workspace-header [data-slot="tabs-list"] {
     grid-column: 2;
     grid-row: 1;
   }
-  .dig-page-header > .dig-add,
-  .dig-page-header > .dig-history-search {
+  .workspace-header .dig-add,
+  .workspace-header .dig-history-search,
+  .settings-header > [data-slot="tabs-list"] {
     grid-column: 1 / -1;
     grid-row: 2;
     max-width: none;
+  }
+  .settings-header > [data-slot="tabs-list"] {
+    justify-self: stretch;
+    width: 100%;
+  }
+  .settings-header .page-heading {
+    grid-column: 1 / -1;
   }
 }
 .dig-add {
@@ -1613,7 +1608,7 @@ main:has(#workspace[data-view="dig"]) {
   scrollbar-gutter: auto;
   flex-shrink: 0;
   border-top: 1px solid var(--border);
-  background: var(--card);
+  background: var(--bar-background);
   padding: 12px calc(var(--workspace-gutter) + var(--track-row-inset));
 }
 .player-content {
@@ -1830,6 +1825,9 @@ main:has(#workspace[data-view="dig"]) {
   grid-row: 2;
 }
 @media (min-width: 851px) {
+  :root {
+    --bar-background: var(--shell-background);
+  }
   .app-shell,
   .topbar,
   .player,
@@ -1924,8 +1922,14 @@ main:has(#workspace[data-view="dig"]) {
     min-height: 0;
     height: auto;
   }
-  main {
+  .main-panel {
     --page-top-inset: 22px;
+    --workspace-search-width: min(
+      24rem,
+      calc(100vw - 2 * var(--workspace-gutter))
+    );
+  }
+  main {
     padding: var(--page-top-inset) var(--workspace-gutter) 36px;
   }
   .page-header {
@@ -2569,7 +2573,10 @@ button.profile-track-select::after {
   list-style: none;
 }
 .song-card {
-  background-color: var(--background);
+  background-color: var(--card);
+}
+.song-card .row-cover {
+  mask-image: linear-gradient(to right, black 25%, transparent 100%);
 }
 .song-card.profile-recommendation {
   --profile-artwork-column: --spacing(8);

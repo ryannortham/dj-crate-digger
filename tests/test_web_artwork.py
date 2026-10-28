@@ -89,7 +89,12 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         expect(page.locator("main")).to_have_css("overflow-y", "auto")
         for selector in [".sidebar", ".main-panel", "aside#inspector"]:
             expect(page.locator(selector)).to_have_css("border-radius", "8px")
-        assert page.locator(".sidebar").bounding_box()["y"] == main["y"]
+        assert (
+            page.locator(".sidebar").bounding_box()["y"]
+            == page.locator(".main-panel").bounding_box()["y"]
+        )
+        header = page.locator(".workspace-header").bounding_box()
+        assert main["y"] == header["y"] + header["height"]
         assert inspector["y"] + inspector["height"] == player["y"] + player["height"]
         controls = page.locator("#compact-playback").bounding_box()
         assert controls["x"] >= player["x"]

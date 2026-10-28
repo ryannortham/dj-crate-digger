@@ -630,7 +630,7 @@ def test_real_api_empty_removal_preserves_preference_after_lost_response(
 
 
 @pytest.mark.parametrize("status", ["blocked", "failed", "ready", "empty"])
-def test_reopening_saved_dig_never_automatically_prepares_again(browser_page, status):
+def test_reopening_partial_dig_tops_up_without_retrying_saved_selector(browser_page, status):
     page = browser_page
     calls = open_app(page)
     draft = PreparedDigDouble(
@@ -641,15 +641,59 @@ def test_reopening_saved_dig_never_automatically_prepares_again(browser_page, st
     draft.rows[0].update(status=status, checked_at="2000-01-01", error="Previous error")
     if status != "ready":
         draft.rows[0]["sets"] = []
+    original = draft.rows[0].copy()
+
+    def prepare(route):
+        calls.append((route.request.method, "/api/digs/prepare"))
+        assert route.request.post_data_json == {"source": "test", "refresh": False}
+        draft.add({"person_id": 2, "name": "Next selector"})
+        route.fulfill(status=202, json=draft.snapshot())
+
+    page.route("**/api/digs/prepare", prepare)
     for _ in range(2):
         page.get_by_role("button", name="New Dig", exact=True).click()
-        expect(page.locator(".dig-person-name")).to_have_text("Saved selector")
+        expect(page.locator(".dig-person-name")).to_have_text(["Saved selector", "Next selector"])
         page.get_by_role("button", name="Recommendations", exact=True).click()
     page.get_by_role("button", name="New Dig", exact=True).click()
     page.reload()
-    expect(page.locator(".dig-person-name")).to_have_text("Saved selector")
-    assert ("POST", "/api/digs/prepare") not in calls
+    expect(page.locator(".dig-person-name")).to_have_text(["Saved selector", "Next selector"])
+    assert draft.rows[0] == original
+    assert calls.count(("POST", "/api/digs/prepare")) == 1
     assert ("POST", "/api/digs/selectors") not in calls
+
+
+def test_on_deck_landing_and_reload_fill_only_vacant_automatic_slots(browser_page):
+    page = browser_page
+    open_app(page)
+    draft = PreparedDigDouble(
+        page, [{"person_id": i, "name": f"Selector {i}"} for i in range(1, 14)]
+    )
+    draft.target_count = 14
+    calls = []
+
+    def prepare(route):
+        calls.append(route.request.post_data_json)
+        active = sum(r["included"] and not r["removed"] for r in draft.rows)
+        for _ in range(draft.target_count - active):
+            pid = len(draft.rows) + 1
+            draft.add({"person_id": pid, "name": f"Selector {pid}"})
+        route.fulfill(status=202, json=draft.snapshot())
+
+    page.route("**/api/digs/prepare", prepare)
+    page.goto("http://crate.test/?view=dig&tab=history")
+    expect(page.get_by_role("searchbox", name="Search history")).to_be_visible()
+    assert calls == []
+    page.get_by_role("tab", name="On Deck", exact=True).click()
+    expect(page.locator(".dig-selector")).to_have_count(14)
+    assert len(calls) == 1
+    draft.rows[0].update(included=False, removed=True)
+    draft.rows[1].update(included=False, removed=True)
+    page.reload()
+    expect(page.locator(".dig-person-name")).to_have_text([f"Selector {i}" for i in range(3, 17)])
+    assert len(calls) == 2
+    page.reload()
+    expect(page.locator(".dig-selector")).to_have_count(14)
+    assert len(calls) == 2
 
 
 def test_opening_new_dig_still_prepares_a_draft_once(browser_page):
@@ -676,7 +720,17 @@ def test_opening_new_dig_still_prepares_a_draft_once(browser_page):
     assert calls.count(("POST", "/api/digs/prepare")) == 1
 
 
-def test_blocked_search_can_retry_without_a_timed_pause(browser_page):
+@pytest.mark.parametrize(
+    "error,message",
+    [
+        ("Source challenge", "The source requires verification. Restore access, then retry."),
+        (
+            "Source limited due to overuse",
+            "The source has limited this connection due to overuse. Restore access before retrying.",
+        ),
+    ],
+)
+def test_blocked_search_can_retry_without_a_timed_pause(browser_page, error, message):
     page = browser_page
     calls = open_app(page)
     draft = PreparedDigDouble(
@@ -687,18 +741,27 @@ def test_blocked_search_can_retry_without_a_timed_pause(browser_page):
                 "name": "Blocked selector",
                 "status": "blocked",
                 "sets": [],
-                "error": "Source challenge",
+                "error": error,
             }
         ],
         record=lambda method, path, body: calls.append((method, path)),
     )
     snapshot = draft.snapshot
-    draft.snapshot = lambda: snapshot() | {"blocked_until": "2099-10-23T00:00:00+00:00"}
+    draft.snapshot = lambda: (
+        snapshot()
+        | {
+            "blocked_until": "2099-10-23T00:00:00+00:00",
+            "verification_url": "https://example.test/unblock",
+        }
+    )
     page.get_by_role("button", name="New Dig", exact=True).click()
     status = page.locator(".dig-selector-error [role=status]")
-    expect(status).to_have_text("Couldn’t check sets. Please try again.")
+    expect(status).to_have_text(message)
+    expect(page.get_by_role("link", name="Restore access")).to_have_attribute(
+        "href", "https://example.test/unblock"
+    )
     expect(page.get_by_text("Complete it on the server", exact=False)).to_have_count(0)
-    expect(status).to_have_attribute("title", "Source challenge")
+    expect(status).to_have_attribute("title", error)
     expect(page.get_by_text("Searching is paused", exact=False)).to_have_count(0)
     retry = page.get_by_role("button", name="Retry", exact=True)
     expect(retry).to_be_enabled()

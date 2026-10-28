@@ -610,7 +610,7 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, 
     )
     name = card.locator(".person-name").bounding_box()
     image = card.locator(".person-portrait").bounding_box()
-    toggle = card.locator(".person-add")
+    toggle = card.locator("button.person-add")
     expect(toggle).to_have_attribute("aria-pressed", "true")
     expect(toggle.locator("svg")).to_have_class(re.compile("lucide-pickaxe"))
     add_box = toggle.bounding_box()
@@ -661,7 +661,7 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, 
     assert data["dig"].rows[0]["removed"]
     toggle.click()
     expect(toggle).to_have_attribute("aria-pressed", "true")
-    fisher = cards.nth(1).locator(".person-add")
+    fisher = cards.nth(1).locator("button.person-add")
     expect(fisher).to_have_attribute("aria-pressed", "false")
     fisher.click()
     expect(fisher).to_have_attribute("aria-pressed", "true")
@@ -671,11 +671,11 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, 
     app_page.get_by_role("button", name="Remove Fisher", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
     app_page.get_by_role("button", name="Artists", exact=True).click()
-    expect(cards.first.locator(".person-add")).to_have_attribute("aria-pressed", "true")
-    expect(cards.nth(1).locator(".person-add")).to_have_attribute("aria-pressed", "false")
+    expect(cards.first.locator("button.person-add")).to_have_attribute("aria-pressed", "true")
+    expect(cards.nth(1).locator("button.person-add")).to_have_attribute("aria-pressed", "false")
     app_page.reload()
-    expect(cards.first.locator(".person-add")).to_have_attribute("aria-pressed", "true")
-    expect(cards.nth(1).locator(".person-add")).to_have_attribute("aria-pressed", "false")
+    expect(cards.first.locator("button.person-add")).to_have_attribute("aria-pressed", "true")
+    expect(cards.nth(1).locator("button.person-add")).to_have_attribute("aria-pressed", "false")
     assert any(
         method == "POST" and path == "/api/digs/selectors" and json.loads(body)["name"] == "Both"
         for method, path, body in data["calls"]
@@ -687,7 +687,7 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, 
 def test_artist_dig_toggle_reconciles_failed_responses(app_page, saved):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Artists", exact=True).click()
-    toggle = app_page.locator(".person-add")
+    toggle = app_page.locator("button.person-add")
     expect(toggle).to_have_attribute("aria-pressed", "true")
 
     def fail_remove(route):
@@ -721,8 +721,21 @@ def test_artist_dig_toggle_reconciles_failed_responses(app_page, saved):
     expect(app_page.locator("#heading")).to_have_text("Artists")
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("screen", ["Recommendations", "Reviewed", "Artists", "New Dig"])
+@pytest.mark.parametrize("width", [390, 1000, 1200, 1440])
+@pytest.mark.parametrize(
+    "screen",
+    [
+        "Recommendations",
+        "Reviewed",
+        "Artists",
+        "New Dig",
+        "Discovery",
+        "Connections",
+        "Artist settings",
+        "Activity",
+        "Shortcuts",
+    ],
+)
 def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
     app_page.set_viewport_size({"width": width, "height": 900})
     mock_app(app_page)
@@ -732,15 +745,36 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
     )
     if screen == "Reviewed":
         app_page.get_by_role("tab", name="Reviewed", exact=True).click()
+    elif screen in {"Discovery", "Connections", "Artist settings", "Activity", "Shortcuts"}:
+        app_page.get_by_role("button", name="Settings", exact=True).click()
+        app_page.get_by_role(
+            "tab", name="Artists" if screen == "Artist settings" else screen, exact=True
+        ).click()
     else:
         app_page.get_by_role("button", name=screen, exact=True).click()
     header = app_page.locator(".dig-page-header" if screen == "New Dig" else ".page-header")
     expect(header).to_be_visible()
+    assert header.evaluate("""el => {
+        const narrow = window.innerWidth <= 1400;
+        const box = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        const title = el.querySelector('h1').getBoundingClientRect();
+        return box.height === (narrow ? 116 : 76)
+            && parseFloat(style.paddingTop) === (narrow ? 16 : 20)
+            && style.paddingTop === style.paddingBottom
+            && title.left - box.left === parseFloat(style.paddingLeft)
+            && title.height === 36
+            && [...el.querySelectorAll('input, [data-slot="tabs-list"]')]
+                .every(control => control.getBoundingClientRect().height === 36);
+    }""")
+    assert app_page.locator("main").evaluate(
+        "el => parseFloat(getComputedStyle(el).paddingTop)"
+    ) == (22 if width == 390 else 28)
     # Give every screen enough content to exercise the same scrolling workspace.
     header.evaluate("""el => {
         const content = document.createElement('div');
         content.style.minHeight = '2000px';
-        el.parentElement.appendChild(content);
+        document.querySelector('main').appendChild(content);
     }""")
     before = header.bounding_box()
     app_page.locator("main").evaluate("el => el.scrollTop = 450")
@@ -749,12 +783,28 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
     main_box = app_page.locator("main").bounding_box()
     assert before and after and main_box
     assert abs(after["y"] - before["y"]) < 1
-    assert abs(after["y"] - main_box["y"]) < 1
-    assert header.evaluate("""el => {
-        const main = el.closest('main').getBoundingClientRect();
-        return el.contains(document.elementFromPoint(main.x + main.width / 2, main.y + 1));
+    assert abs(after["y"] + after["height"] - main_box["y"]) < 1
+    expect(app_page.locator("main")).to_have_css("overflow-y", "auto")
+    expect(app_page.locator("main")).to_have_css("border-top-left-radius", "8px")
+    expect(app_page.locator("main")).to_have_css("border-top-right-radius", "8px")
+    assert app_page.locator("main").evaluate("""el => {
+        const box = el.getBoundingClientRect();
+        return [box.left + 0.5, box.right - 0.5].every(x =>
+            !el.contains(document.elementFromPoint(x, box.top + 0.5)));
     }""")
-    expect(header.locator("input")).to_be_visible()
+    assert header.evaluate("""el => {
+        const box = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + 1));
+    }""")
+    if screen in {"Recommendations", "Reviewed", "Artists", "New Dig"}:
+        expect(header.locator("input")).to_be_visible()
+        assert header.locator(".dig-add, .dig-history-search").evaluate("""el => {
+            const gutter = parseFloat(getComputedStyle(document.querySelector('main')).paddingLeft);
+            const available = innerWidth - (innerWidth <= 850 ? 2 * gutter : 640);
+            return Math.abs(el.getBoundingClientRect().width - Math.min(384, available)) < 1;
+        }""")
+    else:
+        expect(header.locator("#settings-tabs")).to_be_visible()
 
 
 @pytest.mark.parametrize("reviewed", [False, True])
@@ -881,7 +931,7 @@ def test_pickaxe_membership_stays_in_sync_across_all_views(app_page, width, alte
         ),
     )
     page.get_by_role("button", name="Artists", exact=True).click()
-    artist = page.locator(".person-add")
+    artist = page.locator("button.person-add")
     expect(artist).to_have_attribute("aria-pressed", "false" if alternate else "true")
     if alternate:
         artist.click()
@@ -1003,7 +1053,7 @@ def test_rejected_on_deck_removal_restores_all_pickaxe_views(app_page):
     page.get_by_role("tab", name="History", exact=True).click()
     expect(page.locator(".dig-history-add")).to_have_attribute("aria-pressed", "true")
     page.get_by_role("button", name="Artists", exact=True).click()
-    expect(page.locator(".person-add")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("button.person-add")).to_have_attribute("aria-pressed", "true")
     page.get_by_role("button", name="Both", exact=True).click()
     expect(page.locator(".profile-dig-toggle")).to_have_attribute("aria-pressed", "true")
 
@@ -2741,7 +2791,7 @@ def test_profile_pickaxe_stays_in_sync_with_artists_and_on_deck(app_page, width)
     expect(toggle).to_have_attribute("aria-pressed", "false")
     expect(page.locator(".person-profile h1")).to_have_text("Both")
     page.get_by_role("button", name="Back", exact=True).click()
-    expect(page.locator(".person-add")).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("button.person-add")).to_have_attribute("aria-pressed", "false")
     page.get_by_role("button", name="Both", exact=True).click()
     expect(toggle).to_have_attribute("aria-pressed", "false")
     toggle.click()
@@ -2752,9 +2802,12 @@ def test_profile_pickaxe_stays_in_sync_with_artists_and_on_deck(app_page, width)
     page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
     assert all(
-        method == "GET" or path.startswith("/api/digs/selectors")
+        method == "GET" or path.startswith("/api/digs/selectors") or path == "/api/digs/prepare"
         for method, path, _ in data["calls"]
     )
+    assert [
+        json.loads(body) for method, path, body in data["calls"] if path == "/api/digs/prepare"
+    ] == [{"source": "test", "refresh": False}]
 
 
 def test_direct_profile_back_falls_back_to_people(app_page):

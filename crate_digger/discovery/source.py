@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -79,6 +80,7 @@ class TracklistSource(Plugin):
     signals: ClassVar[tuple[Signal, ...]] = ()
     # Regular expressions for URLs `tracklists add` routes to this source.
     url_patterns: ClassVar[tuple[str, ...]] = ()
+    verification_url: ClassVar[str | None] = None
 
     def __init__(self, config: PluginConfig, headed: bool = False, duos: Sequence[str] = ()):
         """headed: a visible browser may wait for the owner (CLI only). duos: names kept whole
@@ -121,6 +123,10 @@ class TracklistSource(Plugin):
     ) -> SearchResult:
         """Discover complete sets without importing them. Sources may reuse cached pages."""
         return self.search([person], known_urls, 1, progress)
+
+    def prepare_session(self):
+        """Scope resources shared by the pending selectors in one preparation pass."""
+        return nullcontext()
 
     def feeds(self) -> list[Feed]:
         """Every feed this source offers (capability "feeds")."""

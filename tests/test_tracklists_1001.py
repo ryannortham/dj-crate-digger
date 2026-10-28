@@ -96,6 +96,32 @@ def test_turnstile_widget_still_blocks_a_page_with_tracks() -> None:
     assert OneThousandOneTracklistsExtractor._looks_blocked(html, "DJ Example @ Warehouse")
 
 
+def test_normal_page_verification_scripts_do_not_trigger_challenge_wait() -> None:
+    html = (
+        HTML
+        + """
+    <script>const captcha = 'https://challenges.cloudflare.com/turnstile/v0/api.js';</script>
+    <!-- cloudflare security check -->
+    <template><div>Verify you are human</div></template>
+    """
+    )
+    assert not OneThousandOneTracklistsExtractor._looks_blocked(html, "DJ Example @ Warehouse")
+    assert not OneThousandOneTracklistsExtractor._looks_blocked(
+        '<input id="sBoxInput">' + html[html.index("<script>") :], "Search"
+    )
+
+
+def test_challenge_script_references_are_not_usable_page_content() -> None:
+    assert not OneThousandOneTracklistsExtractor._looks_usable(
+        '<script>const selectors = ["tlpItem", "/tracklist/"];</script>'
+    )
+
+
+@pytest.mark.parametrize("message", ["Access denied", "Checking your browser", "Just a moment"])
+def test_verification_interstitial_text_is_blocked(message: str) -> None:
+    assert OneThousandOneTracklistsExtractor._looks_blocked(f"<h1>{message}</h1>", message)
+
+
 def test_search_or_tracklist_content_is_usable_after_manual_redirect() -> None:
     assert OneThousandOneTracklistsExtractor._looks_usable('<input id="sBoxInput">')
     assert OneThousandOneTracklistsExtractor._looks_usable('<div class="tlpItem"></div>')
@@ -171,7 +197,7 @@ def test_browser_read_retries_a_timeout_once_and_reports_it(monkeypatch):
             raise TracklistsTimeoutError("temporary timeout")
         return "loaded"
 
-    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_jittered_sleep", delays.append)
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_pause", delays.append)
     result = extractor()._read_with_retry(read, lambda e, p: events.append((e, p)), "Layton")
     assert result == "loaded"
     assert len(attempts) == 2 and delays == [2.0]
@@ -195,7 +221,7 @@ def test_browser_retry_is_bounded_and_never_retries_challenges(
         attempts.append(1)
         raise error
 
-    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_jittered_sleep", lambda _: None)
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_pause", lambda _: None)
     with pytest.raises(type(error)):
         extractor()._read_with_retry(read, None, "selector")
     assert len(attempts) == expected_attempts
@@ -220,7 +246,9 @@ def test_navigation_timeout_checks_for_a_challenge_before_retrying(challenge):
 
     error = TracklistsBlockedError if challenge else TracklistsTimeoutError
     with pytest.raises(error):
-        extractor(save_debug_artifacts=False)._search_artist(Page(), "Layton Giordani")
+        extractor(save_debug_artifacts=False, challenge_wait_timeout_seconds=0)._search_artist(
+            Page(), "Layton Giordani"
+        )
 
 
 def test_search_without_a_results_container_is_not_cached_as_empty(browser_page):
@@ -350,7 +378,7 @@ def test_empty_artist_list_returns_without_browser() -> None:
     assert result.discoveries == [] and result.stats.artist_checks == []
 
 
-def test_challenge_page_ends_search_as_blocked_without_waiting(monkeypatch) -> None:
+def test_challenge_page_ends_search_as_blocked_without_input(monkeypatch) -> None:
     class Page:
         url = "https://www.1001tracklists.com/"
 
@@ -380,17 +408,312 @@ def test_challenge_page_ends_search_as_blocked_without_waiting(monkeypatch) -> N
         raise AssertionError("must not wait for input")
 
     monkeypatch.setattr(tracklists_1001, "sync_playwright", fake_playwright)
-    monkeypatch.setattr(tracklists_1001.Stealth, "apply_stealth_sync", lambda self, page: None)
     monkeypatch.setattr(
         OneThousandOneTracklistsExtractor, "_launch_browser", lambda self, pw: Browser()
     )
     monkeypatch.setattr("builtins.input", no_input)
-    config = Tracklists1001Config(save_debug_artifacts=False, delay_between_artists_seconds=0)
+    config = Tracklists1001Config(
+        save_debug_artifacts=False,
+        delay_between_artists_seconds=0,
+        challenge_wait_timeout_seconds=0,
+    )
 
     result = OneThousandOneTracklistsExtractor(config, ["Search target"]).search()
 
     assert result.stats.blocked
     assert [check["outcome"] for check in result.stats.artist_checks] == ["blocked"]
+
+
+@pytest.mark.parametrize("final_html,clears", [(HTML, True), ("<html></html>", False)])
+def test_automatic_challenge_wait_requires_usable_content(monkeypatch, final_html, clears):
+    clock, events = [0.0], []
+
+    class Page:
+        url = "https://www.1001tracklists.com/tracklist/test/set.html"
+
+        def is_closed(self):
+            return False
+
+        def content(self):
+            return '<div class="cf-turnstile"></div>' if clock[0] < 0.5 else final_html
+
+        def title(self):
+            return "1001tracklists"
+
+        def wait_for_timeout(self, milliseconds):
+            clock[0] += milliseconds / 1000
+
+    monkeypatch.setattr(tracklists_1001.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("Headless must never prompt"))
+    loader = extractor(save_debug_artifacts=False, challenge_wait_timeout_seconds=0.75)
+    loader.progress = lambda event, payload: events.append(event)
+    if clears:
+        assert loader._detect_block(Page(), "set") is True
+        assert clock[0] == 0.5
+        assert events == ["source_challenge_wait", "source_challenge_cleared"]
+    else:
+        with pytest.raises(TracklistsBlockedError):
+            loader._detect_block(Page(), "set")
+        assert clock[0] == 0.75
+        assert events == ["source_challenge_wait"]
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_challenge_wait_handles_navigation_races_and_aborts_closed_pages(monkeypatch, closed):
+    clock = [0.0]
+
+    class Page:
+        url = "https://www.1001tracklists.com/tracklist/test/set.html"
+
+        def is_closed(self):
+            return closed and clock[0] >= 0.25
+
+        def content(self):
+            if clock[0] == 0:
+                return '<div class="cf-turnstile"></div>'
+            if clock[0] < 0.5:
+                raise tracklists_1001.Error("Execution context was destroyed during navigation")
+            return HTML
+
+        def title(self):
+            return "1001tracklists"
+
+        def wait_for_timeout(self, milliseconds):
+            clock[0] += milliseconds / 1000
+
+    monkeypatch.setattr(tracklists_1001.time, "monotonic", lambda: clock[0])
+    loader = extractor(save_debug_artifacts=False, challenge_wait_timeout_seconds=1)
+    if closed:
+        with pytest.raises(TracklistsAbortedError, match="closed"):
+            loader._detect_block(Page(), "set")
+    else:
+        assert loader._detect_block(Page(), "set") is True
+    assert clock[0] < 1
+
+
+def test_persistent_challenge_wait_has_a_fixed_deadline_before_manual_fallback(monkeypatch):
+    clock, manual = [0.0], []
+
+    class Page:
+        url = "https://www.1001tracklists.com/"
+
+        def is_closed(self):
+            return False
+
+        def content(self):
+            return HTML if manual else '<div class="cf-turnstile"></div>'
+
+        def title(self):
+            return "1001tracklists"
+
+        def wait_for_timeout(self, milliseconds):
+            clock[0] += milliseconds / 1000
+
+    monkeypatch.setattr(tracklists_1001.time, "monotonic", lambda: clock[0])
+    loader = extractor(
+        save_debug_artifacts=False, challenge_wait_timeout_seconds=0.6, pause_for_captcha=True
+    )
+    monkeypatch.setattr(loader, "_wait_for_manual_captcha", lambda *_: manual.append(clock[0]))
+    assert loader._detect_block(Page(), "home") is True
+    assert manual == [0.6]
+
+
+@pytest.mark.parametrize("operation", ["load", "check"])
+def test_challenge_redirect_can_complete_after_an_initial_http_403(
+    browser_page, monkeypatch, operation
+):
+    page = browser_page
+
+    def route(request):
+        if request.request.url.endswith("/ready"):
+            request.fulfill(body=HTML + '<input id="sBoxInput">', content_type="text/html")
+        else:
+            request.fulfill(
+                status=403,
+                content_type="text/html",
+                body="""<div class="cf-turnstile"></div>
+                <script>setTimeout(() => location.href='/ready', 300)</script>""",
+            )
+
+    page.route("**/*", route)
+    loader = extractor(save_debug_artifacts=False, challenge_wait_timeout_seconds=2)
+    if operation == "load":
+        html = loader._load_tracklist(page, "https://www.1001tracklists.com/test")
+        assert len(loader.parse_tracklist(html, page.url)) == 1
+    else:
+        from types import SimpleNamespace
+
+        @contextmanager
+        def playwright():
+            yield None
+
+        monkeypatch.setattr(tracklists_1001, "sync_playwright", playwright)
+        monkeypatch.setattr(
+            loader,
+            "_launch_browser",
+            lambda _: SimpleNamespace(new_page=lambda: page, close=lambda: None),
+        )
+        loader.check_connection()
+    assert page.url == "https://www.1001tracklists.com/ready"
+
+
+@pytest.mark.parametrize("seconds", [-1, 61, float("inf"), float("nan")])
+def test_challenge_wait_configuration_is_bounded(seconds):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Tracklists1001Config(challenge_wait_timeout_seconds=seconds)
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_camoufox_launch_uses_native_identity_and_a_separate_profile(
+    tmp_path, monkeypatch, persistent
+):
+    from types import SimpleNamespace
+
+    from crate_digger.integrations.browser import BrowserConfig, launch
+
+    calls = []
+    monkeypatch.setattr("camoufox.pkgman.installed_verstr", lambda: "156.0.1-test")
+    browser = object()
+    monkeypatch.setattr(
+        "camoufox.fingerprints.get_random_preset",
+        lambda **_: {"navigator": {"userAgent": "Firefox test identity"}},
+    )
+    monkeypatch.setattr("camoufox.NewBrowser", lambda pw, **kwargs: calls.append(kwargs) or browser)
+    profile = tmp_path / "profile" if persistent else None
+    if profile:
+        profile.mkdir()
+        (profile / "chromium-marker").write_text("keep")
+    assert launch(SimpleNamespace(), BrowserConfig(), profile) is browser
+    assert calls[0]["headless"] is True
+    assert calls[0]["os"] in {"macos", "linux", "windows"}
+    assert "user_agent" not in calls[0]
+    assert "fingerprint" not in calls[0]
+    assert "i_know_what_im_doing" not in calls[0]
+    assert calls[0]["enable_cache"] is True
+    if persistent:
+        assert calls[0]["persistent_context"] is True
+        assert calls[0]["user_data_dir"] == str(profile / "camoufox")
+        assert (profile / "chromium-marker").read_text() == "keep"
+    else:
+        assert "persistent_context" not in calls[0]
+        assert "user_data_dir" not in calls[0]
+
+
+def test_saved_profile_keeps_one_builtin_preset_across_restarts(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from crate_digger.integrations.browser import BrowserConfig, launch
+
+    generated, launches = [], []
+    monkeypatch.setattr("camoufox.pkgman.installed_verstr", lambda: "156.0.1-test")
+
+    def generate(**kwargs):
+        generated.append(kwargs)
+        return {"navigator": {"userAgent": "Firefox test identity"}, "screen": {"width": 1920}}
+
+    monkeypatch.setenv("CRATE_DIGGER_OPENAI_API_KEY", "must-not-enter-browser-identity")
+    monkeypatch.setattr("camoufox.fingerprints.get_random_preset", generate)
+    monkeypatch.setattr("camoufox.NewBrowser", lambda _, **kwargs: launches.append(kwargs))
+    for _ in range(2):
+        launch(SimpleNamespace(), BrowserConfig(), tmp_path)
+    assert len(generated) == 1
+    assert launches[0]["fingerprint_preset"] == launches[1]["fingerprint_preset"]
+    saved = (tmp_path / "camoufox" / "identity.json").read_text()
+    assert json.loads(saved)["preset"] == launches[0]["fingerprint_preset"]
+    assert "must-not-enter-browser-identity" not in saved
+
+
+def test_overuse_limit_stops_immediately_without_automatic_wait_or_input(monkeypatch):
+    class Page:
+        url = "https://www.1001tracklists.com/info/unblock_ip.html"
+
+        def content(self):
+            return "<p>Your IP or guest/user account has been limited due to overuse.</p>"
+
+        def title(self):
+            return "1001tracklists"
+
+        def wait_for_timeout(self, _):
+            pytest.fail("A hard overuse limit cannot clear automatically")
+
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("Headless must not prompt"))
+    with pytest.raises(TracklistsBlockedError, match="due to overuse.*unblock verification"):
+        extractor(save_debug_artifacts=False)._detect_block(Page(), "search")
+
+
+def test_preparation_session_reuses_browser_and_searches_from_the_current_page(
+    browser_page, monkeypatch
+):
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs, urlsplit
+
+    page = browser_page
+    calls = {"launch": 0, "home": 0, "close": 0}
+    pauses = []
+    form = """<form action="/search"><select id="sBoxSel"><option value="9">Sets</option>
+    </select><input id="sBoxInput" name="person"></form>"""
+
+    def route(request):
+        url = urlsplit(request.request.url)
+        if url.path == "/":
+            calls["home"] += 1
+            body = form
+        elif url.path == "/search":
+            name = parse_qs(url.query)["person"][0]
+            body = (
+                form
+                + '<div id="csMiddle">'
+                + "".join(
+                    f'<a href="/tracklist/{name}/set-{index}.html">{name} @ Venue</a>'
+                    for index in (1, 2)
+                )
+                + "</div>"
+            )
+        else:
+            body = form + HTML
+        request.fulfill(body=body, content_type="text/html")
+
+    def close():
+        calls["close"] += 1
+
+    def launch(*_):
+        calls["launch"] += 1
+        return SimpleNamespace(new_page=lambda: page, close=close)
+
+    @contextmanager
+    def playwright():
+        yield None
+
+    page.route("**/*", route)
+    monkeypatch.setattr(tracklists_1001, "sync_playwright", playwright)
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_launch_browser", launch)
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_pause", pauses.append)
+    source = Tracklists1001(
+        Tracklists1001Config(
+            delay_between_artists_seconds=3,
+            delay_between_tracklists_seconds=5,
+        )
+    )
+    with source.prepare_session():
+        assert len(source.prepare("First", set(), {}).tracklists) == 2
+        assert len(source.prepare("Second", set(), {}).tracklists) == 2
+        assert calls["close"] == 0
+    assert calls == {"launch": 1, "home": 1, "close": 1}
+    assert pauses == [5, 3, 5]
+
+
+def test_empty_preparation_session_does_not_launch_a_browser(monkeypatch):
+    monkeypatch.setattr(
+        OneThousandOneTracklistsExtractor,
+        "_launch_browser",
+        lambda *_: pytest.fail("Cached preparation does not need a browser"),
+    )
+    source = Tracklists1001(Tracklists1001Config())
+    with source.prepare_session():
+        pass
 
 
 def test_the_source_reads_curators_event_date_and_plays_from_the_page() -> None:
@@ -437,7 +760,6 @@ def test_preparation_reuses_downloaded_set_contents_during_search_refresh(monkey
         yield None
 
     monkeypatch.setattr(tracklists_1001, "sync_playwright", playwright)
-    monkeypatch.setattr(tracklists_1001.Stealth, "apply_stealth_sync", lambda self, page: None)
     monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_launch_browser", lambda *args: browser)
     monkeypatch.setattr(
         OneThousandOneTracklistsExtractor,

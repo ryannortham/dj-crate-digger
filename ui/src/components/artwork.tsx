@@ -12,9 +12,12 @@ export function artworkUrl(value?: string) {
   try {
     const url = new URL(value || "");
     return url.protocol === "https:" &&
-      ["resources.tidal.com", "geo-media.beatport.com"].includes(
-        url.hostname,
-      ) &&
+      [
+        "resources.tidal.com",
+        "geo-media.beatport.com",
+        "i1.sndcdn.com",
+        "i2.sndcdn.com",
+      ].includes(url.hostname) &&
       !url.username &&
       !url.password &&
       !url.port
@@ -32,7 +35,11 @@ export function artworkSources(value?: string) {
       ? [url, url.replace(/320x320\.jpg$/, "160x160.jpg")]
       : url.includes("geo-media.beatport.com/image_size/500x500/")
         ? [url, url.replace("/500x500/", "/250x250/")]
-        : [url];
+        : /^https:\/\/i[12]\.sndcdn\.com\/.*-t500x500\.(jpg|jpeg|png|webp)$/.test(
+              url,
+            )
+          ? [url, url.replace(/-t500x500\./, "-large.")]
+          : [url];
 }
 const recovered = new Map<string, string | number>();
 export const Artwork = memo(function Artwork({

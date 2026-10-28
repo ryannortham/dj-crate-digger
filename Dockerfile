@@ -5,20 +5,28 @@ RUN npm --prefix ui ci
 COPY ui ./ui
 RUN npm --prefix ui run build
 
-FROM mcr.microsoft.com/playwright/python:v1.63.0-noble
+FROM mcr.microsoft.com/playwright/python:v1.62.0-noble
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.13 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
-    UV_PROJECT_ENVIRONMENT=/app/.venv
+    UV_PROJECT_ENVIRONMENT=/app/.venv \
+    XDG_CACHE_HOME=/opt/browser-cache
 
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
+RUN uv run --no-sync camoufox fetch \
+    && chmod -R a+rX /opt/browser-cache \
+    && mkdir -p /opt/browser-cache/camoufox/fontconfig \
+    && chmod 1777 /opt/browser-cache/camoufox/fontconfig
 COPY crate_digger ./crate_digger
 COPY --from=web /build/crate_digger/interfaces/api/static/ ./crate_digger/interfaces/api/static/
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev \
+    && chmod -R a+rX /app \
+    && mkdir -p /opt/browser-cache/fontconfig /opt/browser-cache/dconf \
+    && chmod 1777 /opt/browser-cache/fontconfig /opt/browser-cache/dconf
 
 # Browser profile, Tidal session and database live under /data; config and secrets under /config.
 ENV PATH=/app/.venv/bin:$PATH \

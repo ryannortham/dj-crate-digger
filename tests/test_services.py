@@ -25,7 +25,7 @@ def test_clean_install_status_lists_next_steps(tmp_path: Path) -> None:
     steps = " ".join(fresh.status()["next_steps"])
 
     for expected in (
-        "crate-digger sync --headed",
+        "crate-digger tracklists fetch",
         "CRATE_DIGGER_OPENAI_API_KEY",
         "integrations login tidal",
     ):

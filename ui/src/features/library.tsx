@@ -1,13 +1,6 @@
 import { TrackTitle } from "@/components/track-title";
 import { SetLink } from "@/components/set-link";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, type InfiniteData } from "@tanstack/react-query";
 import { isPlayable, TrackPlaybackButton } from "./playback";
 import { FeedbackActions } from "@/components/feedback-actions";
@@ -469,20 +462,6 @@ export function TrackList({
 }) {
   const root = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const tracks = root.current;
-    const header = tracks?.closest("main")?.querySelector(".listening-header");
-    if (!tracks || !header) return;
-    const measure = () =>
-      tracks.style.setProperty(
-        "--list-heading-top",
-        `${header.getBoundingClientRect().height}px`,
-      );
-    const observer = new ResizeObserver(measure);
-    observer.observe(header);
-    measure();
-    return () => observer.disconnect();
-  }, []);
   const { hasMore, loading, error, load } = library;
   useEffect(() => {
     const sentinel = more.current;

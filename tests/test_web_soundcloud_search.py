@@ -1,5 +1,9 @@
-"""Browser → real API/runner/database → public upload match → artist profile."""
+"""Browser → real API/runner/database → upload matching → native HLS playback.
 
+Only SoundCloud's upstream HTTP and account stream discovery are replaced locally.
+"""
+
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -9,15 +13,19 @@ from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from test_api import AUTH, finished_run
 from test_soundcloud_search import upload
+from test_web_soundcloud import force_hlsjs
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
+from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.plugin import SoundCloud
 from crate_digger.interfaces.api.app import create_app
 
+FIXTURES = Path(__file__).parent / "fixtures" / "hls"
+
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_search_match_is_saved_and_displayed_on_profile_end_to_end(
+def test_search_match_is_saved_displayed_and_played_end_to_end(
     browser_page, tmp_path, monkeypatch, width
 ):
     upstream = []
@@ -30,7 +38,17 @@ def test_search_match_is_saved_and_displayed_on_profile_end_to_end(
             return httpx.Response(200, text='client_id:"' + "a" * 32 + '"')
         if request.url.host == "api-v2.soundcloud.com":
             return httpx.Response(200, json={"collection": [upload()]})
-        pytest.fail(f"Unexpected upstream request: {request.url.host}")
+        assert request.url.host == "playback.media-streaming.soundcloud.cloud"
+        name = request.url.path.rsplit("/", 1)[-1]
+        return httpx.Response(
+            200,
+            content=(FIXTURES / name).read_bytes(),
+            headers={
+                "Content-Type": "application/vnd.apple.mpegurl"
+                if name.endswith("m3u8")
+                else "audio/mp4"
+            },
+        )
 
     original = SoundCloud.__init__
     monkeypatch.setattr(
@@ -38,13 +56,22 @@ def test_search_match_is_saved_and_displayed_on_profile_end_to_end(
         "__init__",
         lambda self, config: original(self, config, httpx.MockTransport(respond)),
     )
+    monkeypatch.setattr(AccountSession, "identity", lambda self: "test-account")
+    monkeypatch.setattr(
+        AccountSession,
+        "stream",
+        lambda self, external_id: (
+            "https://playback.media-streaming.soundcloud.cloud/playlist.m3u8",
+            {"uploader": "Maccabi House"},
+        ),
+    )
     svc = Services(
         AppConfig.model_validate(
             {
                 "database": {"path": str(tmp_path / "db")},
                 "providers": {
                     "tidal": {"enabled": False},
-                    "soundcloud": {"enabled": True},
+                    "soundcloud": {"enabled": True, "auth_mode": "account"},
                 },
             }
         )
@@ -56,6 +83,7 @@ def test_search_match_is_saved_and_displayed_on_profile_end_to_end(
         svc.db.links.attempt(conn, tid, "soundcloud", "unavailable")
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
+    force_hlsjs(page)
     with TestClient(create_app(svc, token="secret")) as client:
         before = client.get("/api/queue", headers=AUTH).json()
         assert before["items"][0]["links"] == []
@@ -91,11 +119,17 @@ def test_search_match_is_saved_and_displayed_on_profile_end_to_end(
         page.goto("http://crate.test/")
         page.get_by_role("button", name="Recommendations", exact=True).click()
         expect(page.locator(".track-row")).to_contain_text("That's Just Jazz!")
+        page.get_by_role("button", name="Play", exact=True).click()
+        page.wait_for_function("document.querySelector('audio').currentTime > 0.1")
+        expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+        expect(page.locator('svg[data-provider-logo="soundcloud"]')).to_be_visible()
+        assert any("segment" in request.url.path for request in upstream)
         page.get_by_role("button", name="Artists", exact=True).click()
         page.get_by_role("button", name="Odd Mob", exact=True).click()
         expect(
             page.locator(".profile-recommendation").filter(has_text="That's Just Jazz!")
         ).to_be_visible()
+        expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
         search_count = sum(request.url.host == "api-v2.soundcloud.com" for request in upstream)
         page.reload()
         expect(

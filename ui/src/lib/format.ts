@@ -39,6 +39,12 @@ const names: Record<string, string> = {
   "model-eval": "Check recommendations",
 };
 export const runLabel = (kind: string) => names[kind] || "Library task";
+export function sourceCheckMessage(status: string, error?: string | null) {
+  if (status !== "blocked") return "Couldn’t check sets. Please try again.";
+  if (/due to overuse/i.test(error || ""))
+    return "The source has limited this connection due to overuse. Restore access before retrying.";
+  return "The source requires verification. Restore access, then retry.";
+}
 export function readableMessage(value?: string | null, progress = false) {
   const message = (value || "").replace(
     /^[A-Za-z]+(?:Error|Unavailable):\s*/,

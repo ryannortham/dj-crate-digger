@@ -194,6 +194,7 @@ def test_soundcloud_validates_reference_without_reading_iframe():
             json={
                 "provider_name": "SoundCloud",
                 "title": "Song by Artist",
+                "thumbnail_url": "https://i1.sndcdn.com/artworks-example-t500x500.jpg",
                 "html": "<script>danger</script>",
             },
         )
@@ -201,6 +202,7 @@ def test_soundcloud_validates_reference_without_reading_iframe():
     result = soundcloud(transport).resolve(TrackRef("Artist", "Song"), refs())
     assert result.external_id == "3" and result.url.startswith("https://w.soundcloud.com/player/")
     assert result.provenance["reference"] == "123" and len(calls) == 2
+    assert result.artwork_url == "https://i1.sndcdn.com/artworks-example-t500x500.jpg"
     assert "danger" not in str(asdict(result))
 
 

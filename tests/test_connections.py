@@ -103,21 +103,43 @@ def test_tidal_check_verifies_saved_session_with_service(monkeypatch, valid):
             provider.check()
 
 
-@pytest.mark.parametrize("status", [200, 403])
-def test_soundcloud_check_contacts_service_and_rejects_errors(status):
-    requests = []
+@pytest.mark.parametrize("missing", ["both", "client_id", "client_secret"])
+def test_soundcloud_check_requires_both_application_credentials(monkeypatch, missing):
+    from crate_digger.plugins import SecretRef
+    from crate_digger.providers.playback import PlaybackUnavailable
 
-    def respond(request):
-        requests.append(request)
-        return httpx.Response(status)
+    for name in ("client_id", "client_secret"):
+        variable = f"TEST_SOUNDCLOUD_{name.upper()}"
+        if missing in ("both", name):
+            monkeypatch.delenv(variable, raising=False)
+        else:
+            monkeypatch.setenv(variable, "configured")
+    config = SoundCloudConfig(
+        client_id=SecretRef(env="TEST_SOUNDCLOUD_CLIENT_ID"),
+        client_secret=SecretRef(env="TEST_SOUNDCLOUD_CLIENT_SECRET"),
+    )
+    provider = SoundCloud(
+        config, httpx.MockTransport(lambda request: pytest.fail("Network called"))
+    )
+    with pytest.raises(PlaybackUnavailable, match="client ID and secret"):
+        provider.check()
 
-    provider = SoundCloud(SoundCloudConfig(), transport=httpx.MockTransport(respond))
-    if status == 200:
-        assert "Individual track links" in provider.check()
-    else:
-        with pytest.raises(httpx.HTTPStatusError):
-            provider.check()
-    assert str(requests[0].url) == "https://soundcloud.com/"
+
+def test_soundcloud_settings_check_cannot_pass_without_registration(configured, monkeypatch):
+    from crate_digger.plugins import SecretRef
+
+    services, _ = configured
+    monkeypatch.delenv("TEST_SOUNDCLOUD_CLIENT_ID", raising=False)
+    monkeypatch.delenv("TEST_SOUNDCLOUD_CLIENT_SECRET", raising=False)
+    services.config.providers["soundcloud"] = SoundCloudConfig(
+        enabled=True,
+        client_id=SecretRef(env="TEST_SOUNDCLOUD_CLIENT_ID"),
+        client_secret=SecretRef(env="TEST_SOUNDCLOUD_CLIENT_SECRET"),
+    )
+    with TestClient(create_app(services, token="fixture")) as client:
+        response = client.post("/api/integrations/provider/soundcloud/check", headers=AUTH)
+    assert response.json()["status"] == "failed"
+    assert "client ID and secret" in response.json()["message"]
 
 
 def test_source_check_uses_headless_browser_without_searching(monkeypatch):

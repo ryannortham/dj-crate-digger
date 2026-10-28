@@ -91,6 +91,13 @@ class PersonArtwork:
     url: str | None
 
 
+class TrackArtworkProvider:
+    """Optional cover lookup by an already matched identity, without catalogue or person search."""
+
+    def track_artwork(self, external_id: str, budget: LookupBudget | None = None) -> str | None:
+        raise NotImplementedError
+
+
 class ArtworkProvider:
     """Optional artwork lookup; implementations account for each catalogue request."""
 

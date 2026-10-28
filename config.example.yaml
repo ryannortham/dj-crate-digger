@@ -32,7 +32,7 @@ sources:
     user_data_dir: /data/browser/1001tracklists
     debug_dir: /data/debug/1001tracklists
     browser:
-      browser: chromium
+      browser: camoufox
       headless: true
 
 judge:
@@ -52,6 +52,17 @@ providers:
     queue_tracks: 50          # top queue tracks to match for listening
     match_threshold: 85
     session_path: /config/tidal-session.json
+  soundcloud:
+    enabled: false           # Source-backed links; account or application mode adds native playback
+    fallback_only: true
+    auth_mode: account       # Approve the browser sign-in link; no Artist Pro is needed
+    session_path: /data/soundcloud-session.json  # Keep this on the persistent writable data mount
+    client_id:
+      env: CRATE_DIGGER_SOUNDCLOUD_CLIENT_ID
+      files: [/run/secrets/soundcloud_client_id]
+    client_secret:
+      env: CRATE_DIGGER_SOUNDCLOUD_CLIENT_SECRET
+      files: [/run/secrets/soundcloud_client_secret]
   beatport:
     enabled: false           # Choose account login or issued application credentials
     fallback_only: true      # Prefer other saved sources during automatic playback

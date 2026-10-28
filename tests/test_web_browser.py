@@ -29,7 +29,12 @@ def open_app(
             request.fulfill(body="<button>Play</button>", content_type="text/html")
             return
         if request.request.url.startswith(
-            ("https://resources.tidal.com/", "https://geo-media.beatport.com/")
+            (
+                "https://resources.tidal.com/",
+                "https://geo-media.beatport.com/",
+                "https://i1.sndcdn.com/",
+                "https://i2.sndcdn.com/",
+            )
         ):
             request.abort()
             return

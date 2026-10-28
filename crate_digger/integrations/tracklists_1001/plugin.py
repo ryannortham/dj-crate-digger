@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,19 +29,16 @@ class Tracklists1001Config(PluginConfig):
     max_tracklist_age_days: int = Field(default=92, ge=0)
     skip_undated_tracklists: bool = False
     skip_known_tracklists: bool = True
-    delay_between_artists_seconds: float = 6.0
+    delay_between_artists_seconds: float = 3.0
     delay_between_tracklists_seconds: float = 3.0
     page_timeout_seconds: float = 45.0
+    challenge_wait_timeout_seconds: float = Field(default=20.0, ge=0, le=60)
     # Manual CAPTCHA solving in a headed browser; set by --headed, never by the API.
     pause_for_captcha: bool = False
     captcha_wait_timeout_seconds: float = 300.0
     user_data_dir: Path | None = LOCAL / "browser" / "1001tracklists"
     save_debug_artifacts: bool = True
     debug_dir: Path = LOCAL / "debug" / "1001tracklists"
-    user_agent: str = (
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
-    )
     browser: BrowserConfig = Field(default_factory=BrowserConfig)
 
 
@@ -64,6 +62,7 @@ class Tracklists1001(TracklistSource):
     capabilities = ("people", "url")
     config_model = Tracklists1001Config
     url_patterns = (r"https?://(www\.)?1001tracklists\.com/",)
+    verification_url = "https://www.1001tracklists.com/info/unblock_ip.html"
     signals = (
         Signal(
             source=NAME,
@@ -88,15 +87,34 @@ class Tracklists1001(TracklistSource):
         )
         update = {"pause_for_captcha": headed, "browser": browser}
         super().__init__(config.model_copy(update=update), headed, duos)
+        self._preparing = None
+        self._prepare_stack = None
+
+    @contextmanager
+    def prepare_session(self):
+        from crate_digger.integrations.tracklists_1001.extractor import (
+            OneThousandOneTracklistsExtractor,
+        )
+
+        extractor = OneThousandOneTracklistsExtractor(self.config, [])
+        # Opening remains lazy: a pass satisfied entirely by cache needs no browser.
+        with ExitStack() as stack:
+            self._preparing = extractor
+            self._prepare_stack = stack
+            try:
+                yield
+            finally:
+                self._preparing = None
+                self._prepare_stack = None
 
     def health(self) -> list[str]:
         profile = self.config.user_data_dir
         if profile and profile.is_dir() and any(profile.iterdir()):
             return []
         return [
-            "Run `crate-digger sync --headed` once: it searches 1001tracklists in a visible "
-            "browser where you can solve any challenge, and the saved profile lets later runs go "
-            "headless."
+            "Run `crate-digger tracklists fetch` to create the saved browser session. "
+            "Headless imports wait briefly for automatic verification; if it remains blocked, "
+            "the CLI also supports --headed for manual verification."
         ]
 
     def check(self) -> str:
@@ -173,9 +191,21 @@ class Tracklists1001(TracklistSource):
                 ]
                 for url, tracklist in cached.items()
             }
-        extractor = OneThousandOneTracklistsExtractor(
-            self.config, people, known_source_urls=known_urls, stop_after=stop_after, **kwargs
-        )
+        extractor = self._preparing
+        if extractor is None:
+            extractor = OneThousandOneTracklistsExtractor(
+                self.config, people, known_source_urls=known_urls, stop_after=stop_after, **kwargs
+            )
+        else:
+            if extractor._page is None:
+                assert self._prepare_stack is not None
+                self._prepare_stack.enter_context(extractor.browser_session())
+            extractor.artists = people
+            extractor.stop_after = stop_after
+            extractor.known_source_urls = {
+                extractor._normalise_tracklist_url(url) for url in known_urls
+            }
+            extractor.cached_discoveries = kwargs.get("cached_discoveries", {})
         result = extractor.search(labelled)
         return SearchResult(
             tracklists=self._tracklists(result.discoveries),

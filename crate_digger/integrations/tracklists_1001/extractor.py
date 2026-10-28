@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import random
 import re
 import sys
 import time
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -21,7 +20,6 @@ from playwright.sync_api import (
     TimeoutError,
     sync_playwright,
 )
-from playwright_stealth import Stealth
 
 from crate_digger.app.progress import Progress
 from crate_digger.integrations.browser import BrowserConfig, launch
@@ -30,6 +28,10 @@ from crate_digger.text.normalise import clean_token
 from crate_digger.text.set_titles import djs_from_title, selector_from_title
 
 PLAYS_BADGE = '[title="total tracklist plays"]'
+OVERUSE_MESSAGE = (
+    "1001tracklists has limited this IP or account due to overuse. "
+    "Complete the site's unblock verification before retrying imports."
+)
 PLAYS_FILLED_JS = f"""() => [...document.querySelectorAll('div.tlpItem {PLAYS_BADGE}')]
     .every(badge => /\\d/.test(badge.textContent))"""
 
@@ -88,6 +90,7 @@ class OneThousandOneTracklistsExtractor:
     ):
         self.config = config
         self.playwright_config = playwright_config or config.browser
+        self.progress: Progress | None = None
         self.stop_after = stop_after
         self.cached_discoveries = cached_discoveries or {}
         self.artists = artists
@@ -95,19 +98,38 @@ class OneThousandOneTracklistsExtractor:
             self._normalise_tracklist_url(url) for url in known_source_urls or set()
         }
         self.config.debug_dir.mkdir(parents=True, exist_ok=True)
+        self._page: Page | None = None
+        self._search_started = False
+
+    @contextmanager
+    def browser_session(self):
+        """Reuse one browser and identity throughout a preparation pass."""
+        if self._page is not None:
+            yield self._page
+            return
+        with sync_playwright() as playwright:
+            browser = self._launch_browser(playwright)
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(int(self.config.page_timeout_seconds * 1000))
+                self._page = page
+                self._search_started = False
+                yield page
+            finally:
+                self._page = None
+                self._search_started = False
+                with suppress(Error):
+                    browser.close()
 
     def search(self, progress: Progress | None = None) -> ExtractionResult:
         """Search each artist in order and load their new sets, stopping at enough productive."""
+        self.progress = progress
         discoveries: list[Discovery] = []
         stats = ExtractionStats()
         if not self.artists:
             return ExtractionResult(discoveries=discoveries, stats=stats)
 
-        with sync_playwright() as playwright:
-            browser_or_context = self._launch_browser(playwright)
-            page = browser_or_context.new_page()
-            Stealth().apply_stealth_sync(page)
-            page.set_default_timeout(int(self.config.page_timeout_seconds * 1000))
+        with self.browser_session() as page:
             current_artist = ""
             try:
                 for artist in self.artists:
@@ -124,6 +146,7 @@ class OneThousandOneTracklistsExtractor:
                     )
                     self._progress(progress, "search_results", artist=artist, found=len(results))
                     loaded = 0
+                    network_sets = 0
                     known = 0
                     old = 0
                     undated = 0
@@ -162,6 +185,8 @@ class OneThousandOneTracklistsExtractor:
                         cached = self.cached_discoveries.get(
                             self._normalise_tracklist_url(result.url)
                         )
+                        if cached is None and network_sets:
+                            self._pause(self.config.delay_between_tracklists_seconds)
                         html = (
                             None
                             if cached is not None
@@ -171,6 +196,8 @@ class OneThousandOneTracklistsExtractor:
                                 result.url,
                             )
                         )
+                        if cached is None:
+                            network_sets += 1
                         if not html and cached is None:
                             self._progress(
                                 progress,
@@ -221,7 +248,6 @@ class OneThousandOneTracklistsExtractor:
                             tracks=len(parsed),
                             title=tracklist_title,
                         )
-                        self._jittered_sleep(self.config.delay_between_tracklists_seconds)
                     if loaded > 0:
                         stats.productive_artists += 1
                     stats.artist_checks.append(
@@ -244,7 +270,6 @@ class OneThousandOneTracklistsExtractor:
                         undated=undated,
                     )
                     current_artist = ""
-                    self._jittered_sleep(self.config.delay_between_artists_seconds)
             except KeyboardInterrupt:
                 stats.abort_reason = "interrupted by user"
                 self._record_interrupted_artist(
@@ -264,9 +289,6 @@ class OneThousandOneTracklistsExtractor:
                     stats, current_artist, "aborted", stats.abort_reason
                 )
                 self._progress(progress, "aborted", reason=stats.abort_reason)
-            finally:
-                with suppress(Error):
-                    browser_or_context.close()
         return ExtractionResult(discoveries=discoveries, stats=stats)
 
     @staticmethod
@@ -277,17 +299,14 @@ class OneThousandOneTracklistsExtractor:
             OneThousandOneTracklistsExtractor._progress(
                 progress, "source_retry", target=target, reason=str(error)
             )
-            OneThousandOneTracklistsExtractor._jittered_sleep(2.0)
+            OneThousandOneTracklistsExtractor._pause(2.0)
             return read()
 
     @staticmethod
-    def _jittered_sleep(base_seconds: float) -> None:
-        """Sleep for the base amount of time, plus or minus up to 25%."""
-        if base_seconds <= 0:
-            return
-        jitter = base_seconds * 0.25
-        sleep_time = base_seconds + random.uniform(-jitter, jitter)
-        time.sleep(sleep_time)
+    def _pause(seconds: float) -> None:
+        """Respect request pacing; browser interaction is handled by Camoufox."""
+        if seconds > 0:
+            time.sleep(seconds)
 
     @staticmethod
     def _record_interrupted_artist(
@@ -324,42 +343,28 @@ class OneThousandOneTracklistsExtractor:
             raise TracklistsAbortedError("browser page was closed")
 
     def _launch_browser(self, playwright: Playwright) -> Browser | BrowserContext:
-        return launch(
-            playwright, self.playwright_config, self.config.user_data_dir, self.config.user_agent
-        )
+        return launch(playwright, self.playwright_config, self.config.user_data_dir)
 
     def check_connection(self) -> None:
         """Check the home page with the same browser and challenge detection as discovery."""
-        with sync_playwright() as playwright:
-            browser = self._launch_browser(playwright)
-            try:
-                page = browser.new_page()
-                Stealth().apply_stealth_sync(page)
-                page.set_default_timeout(int(self.config.page_timeout_seconds * 1000))
-                response = page.goto(
-                    "https://www.1001tracklists.com/", wait_until="domcontentloaded"
-                )
-                self._detect_block(page, "connection-check")
-                if response is None or not response.ok:
-                    raise TracklistsAbortedError("1001tracklists did not return a successful page")
-            finally:
-                browser.close()
+        with self.browser_session() as page:
+            response = page.goto("https://www.1001tracklists.com/", wait_until="domcontentloaded")
+            cleared = self._detect_block(page, "connection-check")
+            if response is None or (not response.ok and not cleared):
+                raise TracklistsAbortedError("1001tracklists did not return a successful page")
 
     def load(self, url: str) -> str | None:
         """Load one tracklist page in its own browser, retrying an incomplete read once."""
-        with sync_playwright() as playwright:
-            browser = self._launch_browser(playwright)
-            try:
-                page = browser.new_page()
-                Stealth().apply_stealth_sync(page)
-                page.set_default_timeout(int(self.config.page_timeout_seconds * 1000))
-                return self._read_with_retry(lambda: self._load_tracklist(page, url), None, url)
-            finally:
-                browser.close()
+        with self.browser_session() as page:
+            return self._read_with_retry(lambda: self._load_tracklist(page, url), None, url)
 
     def _search_artist(self, page: Page, artist: str) -> list[TracklistSearchResult]:
         try:
-            page.goto("https://www.1001tracklists.com/", wait_until="domcontentloaded")
+            if self._search_started:
+                self._pause(self.config.delay_between_artists_seconds)
+            if not self._search_started or not page.locator("#sBoxInput").count():
+                page.goto("https://www.1001tracklists.com/", wait_until="domcontentloaded")
+                self._search_started = True
             self._detect_block(page, f"search-start-{artist}")
 
             # Fail fast if the search box is still not present (e.g. undetected block)
@@ -372,8 +377,7 @@ class OneThousandOneTracklistsExtractor:
                 page.locator("#sBoxSel").select_option("9", timeout=5000)
 
             search = page.locator("#sBoxInput")
-            search.fill("")
-            search.press_sequentially(artist, delay=random.randint(30, 80))
+            search.fill(artist)
             timeout_ms = int(self.config.page_timeout_seconds * 1000)
             with page.expect_navigation(wait_until="domcontentloaded", timeout=timeout_ms):
                 search.press("Enter")
@@ -431,26 +435,66 @@ class OneThousandOneTracklistsExtractor:
             self._save_debug(page, f"blocked-tracklist-{self._safe_name(url)}")
             raise TracklistsAbortedError("1001tracklists set browser is unavailable") from error
 
-    def _detect_block(self, page: Page, name: str) -> None:
+    def _detect_block(self, page: Page, name: str) -> bool:
+        """Allow automatic verification to finish, then report any persistent challenge."""
         content, title, url = self._page_state(page)
 
         is_blocked = self._looks_blocked(content, title, url)
         is_usable = self._looks_usable(content)
 
+        if self._is_overuse_limit(content):
+            self._save_debug(page, f"limited-{name}")
+            raise TracklistsBlockedError(OVERUSE_MESSAGE)
+
         if not is_blocked:
             if is_usable:
-                return
+                return False
             self._save_debug(page, f"incomplete-{name}")
             raise TracklistsTimeoutError("1001tracklists returned an incomplete page")
 
         self._save_debug(page, f"blocked-{name}")
+        if self.config.challenge_wait_timeout_seconds:
+            self._progress(
+                self.progress,
+                "source_challenge_wait",
+                seconds=self.config.challenge_wait_timeout_seconds,
+                url=url,
+            )
+            if self._wait_for_challenge(page):
+                self._progress(self.progress, "source_challenge_cleared", url=page.url)
+                return True
+            self._save_debug(page, f"still-blocked-{name}")
         if self.config.pause_for_captcha:
             self._wait_for_manual_captcha(page, name)
             content, title, url = self._page_state(page)
             if not self._looks_blocked(content, title, url) and self._looks_usable(content):
-                return
+                return True
             self._save_debug(page, f"still-blocked-{name}")
         raise TracklistsBlockedError(f"1001tracklists blocked browser page: {page.url}")
+
+    def _wait_for_challenge(self, page: Page) -> bool:
+        """Pump browser events until a usable page arrives or the fixed deadline expires."""
+        deadline = time.monotonic() + self.config.challenge_wait_timeout_seconds
+        while (remaining := deadline - time.monotonic()) > 0:
+            self._raise_if_closed(page)
+            try:
+                content, title, url = self._page_state(page)
+            except TracklistsBlockedError:
+                # Reading the DOM can race the challenge's automatic navigation.
+                pass
+            else:
+                if self._is_overuse_limit(content):
+                    self._save_debug(page, "limited-verification")
+                    raise TracklistsBlockedError(OVERUSE_MESSAGE)
+                if not self._looks_blocked(content, title, url) and self._looks_usable(content):
+                    return True
+            page.wait_for_timeout(min(250, remaining * 1000))
+        return False
+
+    @staticmethod
+    def _is_overuse_limit(content: str) -> bool:
+        text = BeautifulSoup(content, "lxml").get_text(" ", strip=True).lower()
+        return "your ip or guest/user account has been limited due to overuse" in text
 
     def _wait_for_manual_captcha(self, page: Page, name: str) -> None:
         if not sys.stdin.isatty():
@@ -485,35 +529,35 @@ class OneThousandOneTracklistsExtractor:
 
     @staticmethod
     def _looks_usable(content: str) -> bool:
-        content = content.lower()
-        usable_terms = (
-            'id="sboxinput"',
-            "id='sboxinput'",
-            "tlpitem",
-            "/tracklist/",
-        )
-        return any(term in content for term in usable_terms)
+        soup = BeautifulSoup(content, "lxml")
+        return soup.select_one('#sBoxInput, .tlpItem, a[href*="/tracklist/"]') is not None
 
     @staticmethod
     def _looks_blocked(content: str, title: str, url: str = "") -> bool:
-        content = content.lower()
-        title = title.lower()
-        url = url.lower()
+        soup = BeautifulSoup(content, "lxml")
+        if soup.select_one(
+            '.cf-turnstile, #turnstile-container, iframe[src*="challenges.cloudflare.com"], '
+            'iframe[src*="recaptcha"], .g-recaptcha, input[name="captcha"]'
+        ):
+            return True
+        for node in soup.select("script, style, template, noscript"):
+            node.decompose()
+        text = soup.get_text(" ", strip=True).lower()
         blocked_terms = (
-            "captcha",
             "error 403",
             "access denied",
             "checking your browser",
-            "challenges.cloudflare.com",
-            "cf-turnstile",
-            "captcha=1",
             "just a moment",
             "verify you are human",
             "attention required",
-            "cloudflare",
             "security check",
         )
-        return any(term in content or term in title or term in url for term in blocked_terms)
+        if "captcha=1" in url.lower():
+            return True
+        # Set titles and scripts can mention verification without being an interstitial.
+        if soup.select_one(".tlpItem"):
+            return False
+        return any(term in text or term in title.lower() for term in blocked_terms)
 
     def _save_debug(self, page: Page, name: str) -> None:
         if not self.config.save_debug_artifacts:

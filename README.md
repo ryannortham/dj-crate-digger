@@ -24,11 +24,14 @@ First run, in order:
 
 ```sh
 uv run crate-digger status            # creates the database and lists what is missing
-uv run crate-digger sync --headed     # collection, then tracklists; solve any challenge once
+uv run crate-digger sync              # collection, then headless tracklist imports
 uv run crate-digger queue list        # or `serve` for the review page
 ```
 
-The browser profile saved by `--headed` lets later runs go headless; they never wait for input.
+1001tracklists uses headless Camoufox with a saved browser profile. Automatic verification
+may take up to 20 seconds per challenge; a persistent challenge ends the search as blocked.
+Headless runs never wait for input. The CLI's `--headed` option remains available for manual
+verification when needed.
 Then, every few days: `sync`, `queue list`, and `tracks review ID up|down|dismiss` (or the review
 page). Recommendations require usable taste assessments. Missing or unanswered fit
 assessments withhold that track; earlier valid fits stay usable with their original context and date. Existing
@@ -160,6 +163,52 @@ their original upload title and provenance. It never renders returned iframe HTM
 metadata check. External links and public searches need no SoundCloud credentials. Run
 `links match --provider soundcloud --force` to refresh older recommendations within the configured
 queue scope; profile reads remain cache-only.
+
+SoundCloud links also retain verified track covers from the oEmbed response. Older saved links
+can fill missing covers through the existing bounded artwork job using their saved SoundCloud IDs,
+without reloading source tracklists, searching by title, changing matches or judging. Unavailable
+images keep the listening link; artwork failures preserve existing data and respect retry cooldowns.
+
+For in-app SoundCloud playback, choose a login mode in **Settings → Connections → SoundCloud**:
+
+- **Account** uses SoundCloud's browser device-pairing flow and yt-dlp's web integration.
+  Enable the connection, choose **account**, then **Sign in to SoundCloud**. Open the displayed
+  SoundCloud link on your phone or computer, sign in there and approve Crate Digger. The backend
+  receives and verifies the account session; no cookies or passwords need copying. No Artist Pro
+  or registered app is needed for this route. CLI/container users can run
+  `crate-digger integrations login soundcloud` and open its link on another device.
+  The connection test validates the saved account session with SoundCloud; rejected sessions fail
+  rather than silently playing as a guest. This unofficial web interface can change upstream.
+- **Application** uses a registered application's **client ID** and **client secret**. CLI/server installs can use
+`CRATE_DIGGER_SOUNDCLOUD_CLIENT_ID` and `CRATE_DIGGER_SOUNDCLOUD_CLIENT_SECRET`, or private
+`soundcloud_client_id` and `soundcloud_client_secret` files in the usual secret locations.
+Application registration requires **SoundCloud Artist Pro**. In [Your Apps](https://soundcloud.com/you/apps),
+create an application with accurate name, description and website details, accept the terms, then
+copy its Client ID and Client Secret into the connection settings. See
+[SoundCloud's registration guide](https://developers.soundcloud.com/docs/api/register-app).
+In application mode, **Test connection** requires both credentials and makes an authenticated API read, including when
+a cached session exists. Website reachability alone cannot pass it. This verifies application API
+access; each track's off-platform playback availability is checked when you press Play.
+Existing saved SoundCloud matches become playable without another link lookup.
+
+SoundCloud uses the same native player, transport controls and authenticated relay as Tidal and
+Beatport, with AAC HLS support loaded only when needed. Browsers use native HLS when available,
+or hls.js with the same audio element. Credentials and signed media URLs stay
+server-side; relayed playlists contain opaque resource references. Those references expire after
+two hours or a server restart: press Play to reconnect. Session tokens are privately stored at
+`providers.soundcloud.session_path`. Application tokens refresh automatically. Account mode keeps
+the complete device session across backend restarts, including renewal material when supplied.
+It renews before a known expiry or once after a rejected token, using SoundCloud's web refresh
+endpoint. Rotations are serialised and saved atomically; tokens are verified before reuse.
+If SoundCloud supplies no renewal material, the session is reused until SoundCloud requires a new
+sign-in. Settings reports renewal availability honestly and marks renewal verified only after it
+succeeds. A revoked account session or failed renewal requires browser approval again.
+Legacy `account_token` config/environment/file overrides remain readable, but normal setup uses
+browser pairing. Only full supported
+streams available to the selected connection are played; preview-only, restricted and encrypted
+streams remain external links. Playback errors try other saved sources. The player uses the same
+compact provider icon and artist/title layout for SoundCloud, Tidal and Beatport, with a link back
+to the provider. No SoundCloud iframe is loaded.
 
 `fallback_only` is retained as a playback preference (true by default for SoundCloud and Beatport):
 automatic playback tries other saved sources first. Every enabled provider looks up tracks independently,
@@ -397,6 +446,23 @@ naming where it moved.
   in config order. `1001tracklists` takes the extractor's settings (`max_tracklists_per_search`,
   `max_tracklist_age_days`, delays, `user_data_dir` for the browser profile, `debug_dir`) and
   `browser` (`browser`, `headless`, `slow_mo_ms`).
+  Imports use Camoufox with native browser caching. Its profile lives in a `camoufox/`
+  subfolder of `user_data_dir`, preserving any older Chromium profile. A built-in device
+  preset is saved with the profile and reused across launches. The former `user_agent`
+  override and legacy browser/stealth paths have been removed.
+  One browser is shared by a preparation pass, using the current page's search box for
+  subsequent artists. Names are filled once without simulated keystrokes. The default
+  artist gap is three seconds, with three seconds between uncached set pages; cached
+  content and the end of a batch add no trailing waits. Custom delays remain configurable.
+  `challenge_wait_timeout_seconds`
+  defaults to 20 (0 disables the wait; maximum 60). It allows automatic verification only,
+  without clicking challenge controls. `make init` downloads the browser locally; the
+  container image includes it for headless use by the deployment's non-root user.
+  An explicit IP/account overuse restriction stops immediately and provides a Restore
+  access link on deck; retrying individual artists cannot clear that restriction.
+  Camoufox currently requires Python Playwright below 1.63. `make test` and
+  `make test-browser` retain Playwright 1.63 in an isolated test overlay so the web
+  tests keep their existing Chromium version; `make init` installs the runtime and test browsers.
 - `providers.<name>` configures each track provider, with `enabled`, `match_threshold` (0–100),
   `search_cooldown_days` (before searching a miss again) and `queue_tracks` (how many top queue
   tracks `links match` covers). `tidal` adds `session_path`. Shared `error_cooldown_hours`
@@ -425,7 +491,9 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
   played, and use Like, Skip, Dislike and Undo. **New Dig** prepares sets and starts a dig run and shows its progress and result. The theme is remembered per device.
   On Deck shows the next automatic batch and manually added selectors immediately, then updates
   their cards as background searches finish. Reserve candidates stay hidden until a search finds
-  no new sets and a batch slot becomes available. Starting a dig imports only the visible ready sets.
+  no new sets and a batch slot becomes available. Opening or refreshing On Deck tops up vacant
+  automatic slots from the next eligible artists, preserving existing cards and removed artists.
+  A full batch starts no additional searches. Starting a dig imports only the visible ready sets.
 - `/health` – unauthenticated health check
 - `/api/...` – `status`, `integrations`, `queue`, `tracks/{id}` (and `/review`), `tracklists`,
   `feeds`, `prefs`, `settings`, and `runs`: `POST /api/runs {"kind":
@@ -532,8 +600,8 @@ judging or track storage. Photos require a whole-name match, including duos. Whe
 track credits can establish the provider artist ID; an ambiguous name-only result is never used.
 Missing covers retry after the provider cooldown, and saved portraits refresh after 30 days.
 Image load failures try a smaller rendition of the same verified image once; unavailable artwork
-uses stable coloured initials. Images load directly from `resources.tidal.com` or
-`geo-media.beatport.com`; playback uses
+uses stable coloured initials. Images load directly from `resources.tidal.com`,
+`geo-media.beatport.com`, `i1.sndcdn.com` or `i2.sndcdn.com`; playback uses
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
 login or failure hints without failing a sync; explicit `links match` reports failures. Artists lists DJs and producers separately, with levels from Block to Favourite and a view of who
 will be searched next. Dig a selector or add a tracklist from Artists. **Settings** groups Discovery, Connections, Activity and Shortcuts in one tabbed page.
@@ -622,6 +690,21 @@ migration. The current verdict still controls learning and queue eligibility.
 
 [compose.yaml](compose.yaml) runs the image as UID/GID 568 with `/config`, `/data`, read-only
 music and rekordbox mounts, and the two secrets. Put `config.yaml` in `/config`.
+
+For SoundCloud account sign-in on a NAS, set `providers.soundcloud.auth_mode: account` and
+`providers.soundcloud.session_path: /data/soundcloud-session.json`. Keep `/data` on a persistent
+writable NAS mount owned by the container's UID/GID (568 in the example). Approve the sign-in link
+from any browser; the container only makes outbound HTTPS requests, so it needs no GUI, additional
+port, public callback URL or access to your computer's browser profile. The mode-0600 session file
+survives container replacement on that mount. Keep it in private backups; no tokens or pairing
+codes are saved in run history, and the approval link is shown only while sign-in is active.
+
+Live SoundCloud acceptance on 28 October 2026 verified browser approval without registered app
+credentials, private session persistence, token renewal through the web endpoint (including both
+rotated auth cookies), account validation after renewal and after constructing a fresh backend
+session, and an authenticated HTTP 206 AAC/fMP4 playback sample. The source manifest contained
+only opaque relay references. Device pairing returns HTTP 201 on successful sign-in; this is
+covered by regression tests. A live NAS/container run remains unverified locally.
 
 ## Collection outcomes and evaluation
 

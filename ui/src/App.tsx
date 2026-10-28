@@ -89,6 +89,7 @@ import {
   adjacentPlayableTrack,
 } from "@/features/playback";
 import { Loading } from "@/components/shared";
+import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
 
 const settingsViews: View[] = [
   "discovery",
@@ -672,7 +673,7 @@ function Workspace({
   );
   const pageHeader = (
     <header
-      className={`page-header ${listening || view === "people" ? "listening-header" : ""}`}
+      className={`page-header ${settings ? "settings-header" : listening || view === "people" ? "listening-header" : ""}`}
       hidden={view === "dig" || (view === "people" && !!person)}
     >
       <div className="page-heading">
@@ -742,7 +743,7 @@ function Workspace({
           onValueChange={(value) => navigate(value as View)}
           className="page-tabs"
         >
-          {pageHeader}
+          <WorkspaceHeader>{pageHeader}</WorkspaceHeader>
           <TabsContent value={view}>{screen}</TabsContent>
           {tabOptions
             .filter(([target]) => target !== view)
@@ -752,17 +753,20 @@ function Workspace({
         </Tabs>
       ) : (
         <>
-          {pageHeader}
+          {view === "people" && !person ? (
+            <WorkspaceHeader>{pageHeader}</WorkspaceHeader>
+          ) : (
+            pageHeader
+          )}
           {screen}
         </>
       )}
     </main>
   );
+  const workspace = <WorkspacePanel>{main}</WorkspacePanel>;
   const content = (
     <div className="content-column">
-      <div className="main-panel">
-        {mobile ? <ScreenTransition>{main}</ScreenTransition> : main}
-      </div>
+      {mobile ? <ScreenTransition>{workspace}</ScreenTransition> : workspace}
       {playerPanel}
     </div>
   );

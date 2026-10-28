@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
+from platform import system
+from tempfile import NamedTemporaryFile
+from typing import TYPE_CHECKING, Literal
 
 from crate_digger.plugins import ConfigModel
 
@@ -12,28 +16,56 @@ if TYPE_CHECKING:
 
 
 class BrowserConfig(ConfigModel):
-    browser: Literal["chromium", "firefox", "webkit"] = "chromium"
+    browser: Literal["camoufox"] = "camoufox"
     headless: bool = True
     slow_mo_ms: int = 0
 
 
 def launch(
-    playwright: Playwright, config: BrowserConfig, user_data_dir: Path | None, user_agent: str
+    playwright: Playwright, config: BrowserConfig, user_data_dir: Path | None
 ) -> Browser | BrowserContext:
     """A persistent context when there is a profile directory, else a fresh browser."""
-    browser_type = getattr(playwright, config.browser)
+    from camoufox import NewBrowser
+
+    options = {
+        "headless": config.headless,
+        "slow_mo": config.slow_mo_ms,
+        "enable_cache": True,
+        "os": {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}[system()],
+    }
     if user_data_dir:
-        user_data_dir.mkdir(parents=True, exist_ok=True)
-        return cast(
-            "Browser | BrowserContext",
-            browser_type.launch_persistent_context(
-                str(user_data_dir),
-                headless=config.headless,
-                slow_mo=config.slow_mo_ms,
-                user_agent=user_agent,
-            ),
+        # Keep the former Chromium profile intact when upgrading an installation.
+        profile = user_data_dir / "camoufox"
+        profile.mkdir(parents=True, exist_ok=True)
+        options.update(
+            persistent_context=True,
+            user_data_dir=str(profile),
+            fingerprint_preset=_profile_preset(profile, options["os"]),
         )
-    return cast(
-        "Browser | BrowserContext",
-        browser_type.launch(headless=config.headless, slow_mo=config.slow_mo_ms),
-    )
+    return NewBrowser(playwright, **options)
+
+
+def _profile_preset(profile: Path, native_os: str) -> dict:
+    """Keep a saved session's device identity stable without persisting environment secrets."""
+    from camoufox.fingerprints import get_random_preset
+    from camoufox.pkgman import installed_verstr
+
+    path = profile / "identity.json"
+    if path.exists():
+        saved = json.loads(path.read_text())
+        if saved.get("os") != native_os or not isinstance(saved.get("preset"), dict):
+            raise ValueError(f"Browser identity in {path} does not match this host")
+        return saved["preset"]
+    preset = get_random_preset(os=native_os, ff_version=installed_verstr())
+    if not preset:
+        raise ValueError(f"Camoufox has no device preset for {native_os}")
+    temporary = None
+    try:
+        with NamedTemporaryFile(mode="w", dir=profile, encoding="utf-8", delete=False) as file:
+            temporary = Path(file.name)
+            json.dump({"os": native_os, "preset": preset}, file)
+        os.replace(temporary, path)
+    finally:
+        if temporary:
+            temporary.unlink(missing_ok=True)
+    return preset
