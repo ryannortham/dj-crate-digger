@@ -83,6 +83,32 @@ def selector(state, name):
     return next(row for row in state["selectors"] if row["name"] == name)
 
 
+def test_on_deck_genres_match_artist_profiles_and_refresh_from_current_copies(prepared):
+    services, source = prepared
+    own(services.db, "Selector - Owned", "Original - Song (Selector Remix)")
+    with services.db.connect() as conn:
+        first = services.db.tracks.find(conn, "Selector", "Owned")["id"]
+        remix = services.db.tracks.find(conn, "Original", "Song (Selector Remix)")["id"]
+        services.db.owned.replace(
+            conn, "rekordbox", {first: {"genre": "House"}, remix: {"genre": "Garage"}}
+        )
+        services.db.owned.apply(conn, ["rekordbox"])
+    services.digs_add("Selector")
+    services.digs_add("No collection")
+    before = services.db.path.read_bytes()
+    state = services.digs_show()
+    person = selector(state, "Selector")
+    assert person["genre_tags"] == ["Garage", "House"]
+    assert person["genre_tags"] == services.people_show(person["person_id"])["genre_tags"]
+    assert selector(state, "No collection")["genre_tags"] == []
+    assert services.db.path.read_bytes() == before
+    assert source.calls == []
+    with services.db.connect() as conn:
+        services.db.owned.replace(conn, "rekordbox", {first: {"genre": "Techno"}})
+        services.db.owned.apply(conn, ["rekordbox"])
+    assert selector(services.digs_show(), "Selector")["genre_tags"] == ["Techno"]
+
+
 def test_dig_creation_stamp_survives_edits_and_advances_with_the_next_batch(prepared):
     from crate_digger.app import prepared_digs
 

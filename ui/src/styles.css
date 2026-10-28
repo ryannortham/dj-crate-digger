@@ -573,7 +573,7 @@ main:has(.listening-header:not([hidden]), .dig-page-header) {
   align-items: stretch;
   gap: --spacing(3);
 }
-@container people-layout (min-width: 56rem) {
+@container people-layout (min-width: 72rem) {
   .people-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -595,6 +595,7 @@ main:has(.listening-header:not([hidden]), .dig-page-header) {
 }
 .people-grid .person-row {
   gap: --spacing(2) --spacing(3);
+  padding-right: --spacing(16);
 }
 .person-row:hover,
 .person-row:focus-within {
@@ -638,8 +639,8 @@ main:has(.listening-header:not([hidden]), .dig-page-header) {
   grid-column: 3;
   grid-row: 1;
   justify-self: stretch;
-  align-self: center;
-  padding-top: --spacing(6);
+  align-self: start;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -648,14 +649,29 @@ main:has(.listening-header:not([hidden]), .dig-page-header) {
 .person-preference > [role="combobox"] {
   width: 120px;
 }
+.person-preference > .profile-genre-tags {
+  flex-basis: 100%;
+  margin-top: --spacing(4);
+}
 .person-identity {
   grid-column: 2;
   grid-row: 1;
-  align-self: center;
+  align-self: start;
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.person-identity .person-metadata {
+  grid-auto-rows: minmax(2rem, auto);
+  align-items: center;
+  row-gap: 0;
+}
+.person-preference .artist-affinities {
+  gap: --spacing(3);
+}
 @container people-layout (max-width: 36rem) {
+  .people-grid .person-row {
+    padding-right: --spacing(4);
+  }
   .person-row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: 84px auto auto;
@@ -663,15 +679,13 @@ main:has(.listening-header:not([hidden]), .dig-page-header) {
   .person-name {
     grid-row: 1;
   }
-  .person-add {
-    grid-column: 2;
-  }
   .person-identity,
   .person-preference {
     grid-column: 1 / -1;
   }
   .person-identity {
     grid-row: 2;
+    padding-top: 0;
   }
   .person-preference {
     grid-row: 3;
@@ -1281,6 +1295,11 @@ main:has(#workspace[data-view="dig"]) {
   min-width: 0;
   margin-left: 0;
 }
+.dig-selector-sets {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+}
 @container dig-layout (max-width: 36rem) {
   .dig-hero-image > .artwork-spinner {
     height: 100px;
@@ -1301,6 +1320,10 @@ main:has(#workspace[data-view="dig"]) {
 }
 .dig-prepared-set {
   padding: 3px 0;
+}
+.dig-selector-genres {
+  margin-top: auto;
+  padding-top: --spacing(3);
 }
 .dig-sets-label {
   color: var(--muted-foreground);
@@ -2201,6 +2224,25 @@ main:has(#workspace[data-view="dig"]) {
   flex-direction: column;
   gap: --spacing(4);
 }
+.profile-genres {
+  display: flex;
+  flex-direction: column;
+  gap: --spacing(2);
+}
+.profile-genre-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: --spacing(2);
+}
+.profile-genre-tags li {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-md);
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  padding: --spacing(1) --spacing(2);
+  font-size: var(--text-xs);
+}
 .profile-facts .profile-person-metadata,
 .profile-controls .profile-person-metadata {
   flex-direction: column;
@@ -2668,8 +2710,27 @@ button.profile-track-select::after {
 .profile-collection-metadata > div {
   display: grid;
   grid-template-columns: --spacing(12) minmax(0, 1fr);
-  align-items: baseline;
+  min-height: --spacing(7);
+  align-items: center;
   gap: --spacing(2);
+}
+.profile-collection-metadata dd {
+  min-width: 0;
+}
+@container (max-width: 28rem) {
+  .profile-collection-track {
+    grid-template-columns: minmax(0, 1fr);
+    gap: --spacing(3);
+  }
+  .profile-collection-metadata {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-left: calc(var(--profile-artwork-column) + --spacing(4));
+    gap: --spacing(2) --spacing(4);
+  }
+  .profile-collection-metadata > div:has(.profile-genre-tags) {
+    grid-column: 1 / -1;
+  }
 }
 .profile-collection-metadata dt {
   white-space: nowrap;

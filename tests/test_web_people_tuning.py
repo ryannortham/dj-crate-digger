@@ -191,6 +191,55 @@ def test_activity_displays_device_login(app_page):
     expect(app_page.get_by_role("link", name="Open account connection")).to_have_count(0)
 
 
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("genres", [[], ["Bass House", "Garage", "House"]])
+def test_profile_collection_genre_tags_sit_under_reviews(app_page, width, genres):
+    app_page.set_viewport_size({"width": width, "height": 900})
+    mock_app(app_page)
+    app_page.route(
+        "**/api/people/1?*",
+        lambda route: route.fulfill(
+            json={
+                "person_id": 1,
+                "name": "Both",
+                "role": "dj",
+                "genre_tags": genres,
+                "artist_mode": True,
+                "affinities": {
+                    "person_id": 1,
+                    "name": "Both",
+                    "roles": {
+                        role: {"value": 0, "automatic": 0, "adjustment": 0}
+                        for role in ("producer", "selector")
+                    },
+                    "collection_song_count": 3,
+                    "average_plays_per_song": 0,
+                    "applied": False,
+                },
+                "collection": {"items": [], "total": 0},
+                "tracklists": {"items": [], "total": 0},
+                "recommendations": {"items": [], "total": 0},
+            }
+        ),
+    )
+    app_page.get_by_role("button", name="Artists", exact=True).click()
+    app_page.get_by_role("button", name="Both", exact=True).click()
+    expect(app_page.locator(".person-profile h1")).to_have_text("Both")
+    section = app_page.get_by_role("region", name="Genres", exact=True)
+    if not genres:
+        expect(section).to_have_count(0)
+        return
+    expect(section.get_by_role("listitem")).to_have_text(genres)
+    expect(section.get_by_role("heading", name="Genres", exact=True)).to_be_visible()
+    reviews = app_page.locator(".profile-facts dl")
+    assert (
+        section.bounding_box()["y"]
+        >= reviews.bounding_box()["y"] + reviews.bounding_box()["height"]
+    )
+    assert section.evaluate("el => Boolean(el.closest('.profile-facts'))")
+    assert app_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
 def test_people_priorities_are_independent_and_neutral_preserves_saved_dig(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Artists", exact=True).click()
@@ -328,10 +377,18 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page, width):
     card = loading.locator(".person-row").first
     identity = card.locator(".person-identity").bounding_box()
     controls = card.locator(".person-preference").bounding_box()
+    tags = card.locator(".profile-genre-tags")
+    expect(tags.locator("li")).to_have_count(4)
+    assert tags.bounding_box()["y"] >= (
+        card.locator(".artist-affinities").bounding_box()["y"]
+        + card.locator(".artist-affinities").bounding_box()["height"]
+    )
+    assert abs(tags.bounding_box()["x"] - controls["x"]) < 1
     if width == 390:
         assert controls["y"] >= identity["y"] + identity["height"]
     else:
         assert controls["x"] >= identity["x"] + identity["width"]
+        assert abs(controls["y"] - identity["y"]) < 1
     assert card.locator('[data-slot="skeleton"]').first.evaluate(
         "el => parseFloat(getComputedStyle(el).animationDuration) < 0.001"
     )
@@ -486,7 +543,7 @@ def test_people_directory_keeps_preferences_and_profile_navigation(app_page, wid
     assert all(method == "GET" or path == "/api/prefs" for method, path, _ in data["calls"])
 
 
-@pytest.mark.parametrize("width", [2136, 1440, 390])
+@pytest.mark.parametrize("width", [2700, 2136, 1600, 1440, 1024, 390])
 @pytest.mark.parametrize("artist_mode", [False, True])
 def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, artist_mode):
     app_page.set_viewport_size({"width": width, "height": 1000})
@@ -502,6 +559,9 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, 
                         "collection_tracks": 3,
                         "search_waits": [{"source": "test", "until": "2026-11-02T15:09:00Z"}],
                         "artist_mode": artist_mode,
+                        "genre_tags": ["Dance", "Bass House", "Drum & Bass", "Garage", "Techno"]
+                        if index == 1
+                        else [],
                         "affinities": {
                             "person_id": index,
                             "name": name,
@@ -521,13 +581,33 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, 
     cards = app_page.locator(".person-row")
     expect(cards).to_have_count(3)
     first, second, third = [cards.nth(index).bounding_box() for index in range(3)]
-    if width >= 1440:
+    if width >= 1600:
         assert abs(first["y"] - second["y"]) < 1
         assert second["x"] > first["x"] + first["width"]
         assert third["y"] >= first["y"] + first["height"]
     else:
         assert second["y"] >= first["y"] + first["height"]
     card = cards.first
+    tags = card.get_by_role("list", name="Genres", exact=True)
+    expect(tags.get_by_role("listitem")).to_have_text(
+        ["Dance", "Bass House", "Drum & Bass", "Garage", "Techno"]
+    )
+    assert (
+        abs(
+            tags.bounding_box()["width"]
+            - card.locator(".person-preference").bounding_box()["width"]
+        )
+        < 1
+    )
+    if width == 2700:
+        tops = [tag.bounding_box()["y"] for tag in tags.get_by_role("listitem").all()]
+        assert max(tops) - min(tops) < 1
+    expect(card.get_by_role("heading", name="Genres", exact=True)).to_have_count(0)
+    expect(cards.nth(1).get_by_role("list", name="Genres", exact=True)).to_have_count(0)
+    controls = card.locator(".artist-affinities" if artist_mode else '[role="combobox"]')
+    assert (
+        tags.bounding_box()["y"] >= controls.bounding_box()["y"] + controls.bounding_box()["height"]
+    )
     name = card.locator(".person-name").bounding_box()
     image = card.locator(".person-portrait").bounding_box()
     toggle = card.locator(".person-add")
@@ -538,9 +618,19 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, 
     assert abs(image["x"] - first["x"]) < 1
     assert abs(image["height"] - first["height"]) < 1
     assert abs(add_box["y"] - first["y"] - 16) < 1
+    assert abs(first["x"] + first["width"] - add_box["x"] - add_box["width"] - 16) < 1
+    control_box = controls.bounding_box()
+    assert (
+        control_box["x"] + control_box["width"] <= add_box["x"] - 8
+        or control_box["y"] >= add_box["y"] + add_box["height"] + 8
+    )
     assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
     keys = card.locator(".person-metadata dt").all()
     values = card.locator(".person-metadata dd").all()
+    for cells in (keys, values):
+        centres = [cell.bounding_box()["y"] + cell.bounding_box()["height"] / 2 for cell in cells]
+        gaps = [right - left for left, right in zip(centres, centres[1:], strict=False)]
+        assert max(gaps) - min(gaps) < 1
     assert (
         max(key.bounding_box()["x"] for key in keys) - min(key.bounding_box()["x"] for key in keys)
         < 1
@@ -555,11 +645,17 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, 
             identity = card.locator(".person-identity").bounding_box()
             controls = card.locator(".person-preference").bounding_box()
             assert controls["x"] >= identity["x"] + identity["width"]
+            assert abs(controls["y"] - identity["y"]) < 1
+            assert abs(controls["y"] - first["y"] - 16) < 1
         expect(card.get_by_role("meter")).to_have_count(2)
         expect(
             card.get_by_role("button", name="Increase Producer affinity for Both")
         ).to_be_visible()
         assert card.locator(".artist-affinity-track").first.bounding_box()["width"] >= 50
+        assert (
+            abs(tags.bounding_box()["x"] - card.locator(".artist-affinities").bounding_box()["x"])
+            < 1
+        )
     toggle.click()
     expect(toggle).to_have_attribute("aria-pressed", "false")
     assert data["dig"].rows[0]["removed"]
@@ -2170,6 +2266,70 @@ def test_artist_collection_lookup_updates_covers_and_plays_in_shared_player(app_
 
 
 @pytest.mark.parametrize("width", [2135, 1440, 390])
+@pytest.mark.parametrize("genre", ["Tech House", "Progressive House / Melodic House & Techno"])
+def test_collection_song_genre_tags_keep_card_metadata_balanced(app_page, width, genre):
+    app_page.set_viewport_size({"width": width, "height": 900})
+    mock_app(app_page)
+    app_page.route(
+        "**/api/people/1?*",
+        lambda route: route.fulfill(
+            json={
+                "person_id": 1,
+                "name": "Both",
+                "role": "dj",
+                "collection": {
+                    "items": [
+                        {
+                            "track_id": 1,
+                            "artist": "Both",
+                            "title": "Collected song",
+                            "genre": genre,
+                            "bpm": 128,
+                            "musical_key": "4A",
+                            "play_count": 12,
+                            "date_added": "2026-09-01",
+                            "links": [],
+                        }
+                    ],
+                    "total": 1,
+                },
+                "recommendations": {"items": [], "total": 0},
+                "tracklists": {"items": [], "total": 0},
+            }
+        ),
+    )
+    app_page.get_by_role("button", name="Artists", exact=True).click()
+    app_page.get_by_role("button", name="Both", exact=True).click()
+    card = app_page.locator(".profile-collection")
+    tag = card.get_by_role("list", name="Genre", exact=True).get_by_role("listitem")
+    expect(tag).to_have_text(genre)
+    metadata = card.locator(".profile-collection-metadata")
+    for row in metadata.locator(":scope > div").all():
+        key, value = row.locator("dt").bounding_box(), row.locator("dd").bounding_box()
+        assert abs(key["y"] + key["height"] / 2 - value["y"] - value["height"] / 2) < 1
+    meta_box, track_box = (
+        metadata.bounding_box(),
+        card.locator(".profile-collection-track").bounding_box(),
+    )
+    if width == 390:
+        details = card.locator(".profile-collection-details").bounding_box()
+        assert meta_box["y"] >= details["y"] + details["height"]
+        if len(genre) > 20:
+            assert tag.bounding_box()["width"] >= 120
+    else:
+        assert (
+            abs(meta_box["y"] + meta_box["height"] / 2 - track_box["y"] - track_box["height"] / 2)
+            < 1
+        )
+    assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert (
+        tag.bounding_box()["x"] + tag.bounding_box()["width"]
+        <= card.bounding_box()["x"] + card.bounding_box()["width"] - 15
+    )
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("width", [2135, 1440, 390])
 def test_profile_sections_page_independently_and_use_shared_set_links(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 900})
     mock_app(app_page)
@@ -2300,29 +2460,38 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
     expect(activity.locator("dd")).to_have_text(["0", "3 Oct 2026", "1 Sept 2026"])
     metadata = first.locator(".profile-collection-metadata")
     expect(metadata.locator("dt")).to_have_text(["Genre:", "BPM:", "Key:"])
+    expect(metadata.get_by_role("list", name="Genre").get_by_role("listitem")).to_have_text(
+        "Tech House"
+    )
     details_box = first.locator(".profile-collection-details").bounding_box()
     metadata_box = metadata.bounding_box()
-    assert metadata_box["x"] > details_box["x"] + details_box["width"]
+    if width == 390:
+        assert metadata_box["y"] > details_box["y"] + details_box["height"]
+    else:
+        assert metadata_box["x"] > details_box["x"] + details_box["width"]
     track_box = first.locator(".profile-collection-track").bounding_box()
-    assert (
-        abs(
-            metadata_box["y"]
-            + metadata_box["height"] / 2
-            - (track_box["y"] + track_box["height"] / 2)
+    if width != 390:
+        assert (
+            abs(
+                metadata_box["y"]
+                + metadata_box["height"] / 2
+                - (track_box["y"] + track_box["height"] / 2)
+            )
+            < 1
         )
-        < 1
-    )
     label_boxes = [label.bounding_box() for label in metadata.locator("dt").all()]
-    assert max(box["x"] for box in label_boxes) - min(box["x"] for box in label_boxes) < 1
+    if width != 390:
+        assert max(box["x"] for box in label_boxes) - min(box["x"] for box in label_boxes) < 1
     value_boxes = [value.bounding_box() for value in metadata.locator("dd").all()]
-    assert max(box["x"] for box in value_boxes) - min(box["x"] for box in value_boxes) < 1
+    if width != 390:
+        assert max(box["x"] for box in value_boxes) - min(box["x"] for box in value_boxes) < 1
     second_metadata = (
         collection.locator(".profile-item-card").nth(1).locator(".profile-collection-metadata")
     )
     assert abs(second_metadata.locator("dt").first.bounding_box()["x"] - label_boxes[0]["x"]) < 1
     assert abs(second_metadata.locator("dd").first.bounding_box()["x"] - value_boxes[0]["x"]) < 1
     metadata_rows = [row.bounding_box() for row in metadata.locator("div").all()]
-    assert all(a["y"] < b["y"] for a, b in zip(metadata_rows, metadata_rows[1:], strict=False))
+    assert all(a["y"] <= b["y"] for a, b in zip(metadata_rows, metadata_rows[1:], strict=False))
     assert first.evaluate("el => el.scrollWidth <= el.clientWidth")
     collection.locator(".profile-item-card").nth(19).scroll_into_view_if_needed()
     expect(collection.get_by_text("Track 24", exact=True)).to_be_attached()

@@ -190,6 +190,17 @@ function TrustSkeleton() {
     </div>
   );
 }
+function GenreTagsSkeleton() {
+  return (
+    <ul className="profile-genre-tags" aria-hidden="true">
+      {["w-10", "w-16", "w-8", "w-16"].map((width, index) => (
+        <li key={index}>
+          <Skeleton className={`h-4 ${width}`} />
+        </li>
+      ))}
+    </ul>
+  );
+}
 function PeopleSkeleton() {
   return (
     <div role="status" aria-label="Loading artists" className="people-loading">
@@ -201,18 +212,20 @@ function PeopleSkeleton() {
             <div className="person-name w-full py-1">
               <Skeleton className="h-4 w-2/3 max-w-48" />
             </div>
+            <Skeleton className="person-add size-8" />
             <div className="person-identity">
               <div className="profile-metadata person-metadata">
                 {[0, 1, 2, 3].map((item) => (
                   <div key={item}>
-                    <Skeleton className="h-3 w-20" />
-                    <Skeleton className="h-3 w-8" />
+                    <Skeleton className="my-1 h-3 w-20" />
+                    <Skeleton className="my-1 h-3 w-8" />
                   </div>
                 ))}
               </div>
             </div>
             <div className="person-preference">
               <TrustSkeleton />
+              <GenreTagsSkeleton />
             </div>
           </Card>
         ))}
@@ -275,6 +288,10 @@ function ProfileSkeleton({ onBack }: { onBack: () => void }) {
               ),
             )}
           </dl>
+          <div className="profile-genres">
+            <Skeleton className="my-1 h-3 w-16" />
+            <GenreTagsSkeleton />
+          </div>
         </div>
         <div className="profile-controls" aria-hidden="true">
           <Skeleton className="my-1 h-3 w-28" />
@@ -506,7 +523,15 @@ function ProfileRows({
                 .map(([label, value]) => (
                   <div key={label}>
                     <dt>{label}:</dt>
-                    <dd>{value}</dd>
+                    <dd>
+                      {label === "Genre" ? (
+                        <ul className="profile-genre-tags" aria-label="Genre">
+                          <li>{value}</li>
+                        </ul>
+                      ) : (
+                        value
+                      )}
+                    </dd>
                   </div>
                 ))}
             </dl>
@@ -774,6 +799,16 @@ function Profile({
                     </div>
                   ))}
                 </dl>
+                {!!person.genre_tags?.length && (
+                  <section className="profile-genres" aria-label="Genres">
+                    <h2 className="text-sm font-semibold">Genres</h2>
+                    <ul className="profile-genre-tags">
+                      {person.genre_tags.map((genre) => (
+                        <li key={genre}>{genre}</li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
               </div>
               <div className="profile-controls">
                 <h2 className="text-sm font-semibold">Trust Settings</h2>
@@ -1002,26 +1037,33 @@ export function People({
                     ))}
                   </dl>
                 </div>
-                {person.artist_mode && person.person_id ? (
-                  <div className="person-preference">
+                <div className="person-preference">
+                  {person.artist_mode && person.person_id ? (
                     <ArtistAffinities
                       personId={person.person_id}
                       initial={person.affinities}
                     />
-                  </div>
-                ) : (
-                  <div className="person-preference">
-                    <span className="text-xs font-medium">DJ priority</span>
-                    <PreferenceControl
-                      key={`${person.name}:${person.preference}`}
-                      name={person.name}
-                      role="dj"
-                      initial={person.preference || ""}
-                      scope={person.preference_scope}
-                      describedBy="people-priority-help"
-                    />
-                  </div>
-                )}
+                  ) : (
+                    <>
+                      <span className="text-xs font-medium">DJ priority</span>
+                      <PreferenceControl
+                        key={`${person.name}:${person.preference}`}
+                        name={person.name}
+                        role="dj"
+                        initial={person.preference || ""}
+                        scope={person.preference_scope}
+                        describedBy="people-priority-help"
+                      />
+                    </>
+                  )}
+                  {!!person.genre_tags?.length && (
+                    <ul className="profile-genre-tags" aria-label="Genres">
+                      {person.genre_tags.map((genre) => (
+                        <li key={genre}>{genre}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </Card>
             ))}
           </div>

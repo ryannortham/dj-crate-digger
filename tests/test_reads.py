@@ -1,4 +1,6 @@
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from conftest import add_set, cache_assessments, own, review, track_id, tracklist
@@ -6,7 +8,10 @@ from fastapi.testclient import TestClient
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
+from crate_digger.collection.source import CollectionRead
+from crate_digger.collection.sync import sync
 from crate_digger.interfaces.api.app import create_app
+from crate_digger.models.owned import OwnedTrack
 
 AUTH = {"Authorization": "Bearer secret"}
 
@@ -145,6 +150,94 @@ def test_people_independent_roles_evidence_filters_and_detail(services: Services
         assert client.get("/api/people/999?role=dj", headers=AUTH).status_code == 404
         result = client.get(f"/api/people/{selector['person_id']}?role=dj", headers=AUTH)
         assert result.status_code == 200 and result.json()["reviews"]["total"] == 2
+
+
+def test_profile_genre_tags_follow_current_collection_without_judging(services, monkeypatch):
+    songs = [
+        OwnedTrack(artist="Artist", title="One", genre=" House ", collection="rekordbox"),
+        OwnedTrack(artist="Artist", title="Two", genre="house", collection="rekordbox"),
+        OwnedTrack(
+            artist="Original", title="Three (Artist Remix)", genre="Garage", collection="rekordbox"
+        ),
+        OwnedTrack(artist="Artist", title="Four", genre="Tech House", collection="rekordbox"),
+        OwnedTrack(artist="Artist", title="Five", genre="  ", collection="rekordbox"),
+    ]
+    source = SimpleNamespace(
+        name="rekordbox", label="Collection", read=lambda: CollectionRead(songs, "test")
+    )
+
+    def refresh():
+        sync(services.db, services.config.library, [source], ["rekordbox"])
+
+    original_judge = services.judge
+
+    def offline_judge(**kwargs):
+        assert kwargs.get("offline") is True
+        cached = original_judge(**kwargs)
+        monkeypatch.setattr(
+            type(cached.backend), "ask", lambda *a, **kw: pytest.fail("Profile must stay local")
+        )
+        return cached
+
+    monkeypatch.setattr(services, "judge", offline_judge)
+    refresh()
+    add_set(services.db, "https://test/genres", ["Selector"], ["Artist - Unowned"])
+    with services.db.connect() as conn:
+        person_id = services.db.people.find(conn, "Artist")["id"]
+        selector_id = services.db.people.find(conn, "Selector")["id"]
+        services.db.tracks.upsert(conn, "Artist", "Unowned", genre="Disco")
+    for role in ("dj", "producer", "remixer"):
+        profile = services.people_show(person_id, role, limit=1, offset=1)
+        assert profile["genre_tags"] == ["House", "Garage", "Tech House"]
+        listed = services.people_list(role=role, search="Artist")["items"]
+        assert (
+            next(p for p in listed if p["person_id"] == person_id)["genre_tags"]
+            == profile["genre_tags"]
+        )
+    assert services.people_show(selector_id)["genre_tags"] == []
+
+    # A sync clears source genres even though tracks retain their last non-null metadata.
+    songs[:] = [replace(song, genre=None) for song in songs]
+    refresh()
+    assert services.people_show(person_id)["genre_tags"] == []
+    songs[0] = replace(songs[0], genre="Breaks")
+    refresh()
+    assert services.people_show(person_id)["genre_tags"] == ["Breaks"]
+    songs.clear()
+    refresh()
+    assert services.people_show(person_id, "producer")["genre_tags"] == []
+
+
+def test_profile_genres_deduplicate_recordings_and_respect_collection_precedence(services):
+    db = services.db
+    with db.connect() as conn:
+        one = db.tracks.upsert(conn, "Artist", "One")
+        two = db.tracks.upsert(conn, "Artist", "Two")
+        three = db.tracks.upsert(conn, "Artist", "Three")
+        # An older source spelling may retain a separate raw ID for the same recording.
+        alias = conn.execute(
+            "INSERT INTO tracks (artist, title, canonical_key, created_at, updated_at) "
+            "SELECT artist, title, 'old-source-key', created_at, updated_at FROM tracks WHERE id=?",
+            (three,),
+        ).lastrowid
+        db.owned.replace(
+            conn,
+            "rekordbox",
+            {
+                one: {"genre": "Garage"},
+                two: {"genre": "Garage"},
+                three: {"genre": "House"},
+                alias: {"genre": "House"},
+            },
+        )
+        db.owned.replace(conn, "legacy", {three: {"genre": "Disco"}})
+        db.owned.apply(conn, ["rekordbox", "legacy"])
+        person_id = db.people.find(conn, "Artist")["id"]
+    assert services.people_show(person_id)["genre_tags"] == ["Garage", "House"]
+    with db.connect() as conn:
+        db.owned.replace(conn, "rekordbox", {one: {"genre": "Garage"}})
+        db.owned.apply(conn, ["rekordbox", "legacy"])
+    assert services.people_show(person_id)["genre_tags"] == ["Disco", "Garage"]
 
 
 def test_api_search_dry_run_has_reasons_and_no_run_or_browser(

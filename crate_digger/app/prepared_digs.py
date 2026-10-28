@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from crate_digger.app import digs
 from crate_digger.app.connections import BusyError
+from crate_digger.collection.genres import artist_genre_tags
 from crate_digger.db import digs as storage
 from crate_digger.db import searches
 from crate_digger.discovery.search_plan import cooldown_hours, plan_searches
@@ -80,6 +81,9 @@ def show(services: Services, source: str | None = None) -> dict:
         }
         providers = {p.name: p for p in services.providers()}
         corpus = digs._corpus(services, conn, providers)
+        genre_tags = artist_genre_tags(
+            conn, corpus.identity, corpus.credits, services.config.enabled_collections()
+        )
         items = []
         for row in storage.selectors(conn, plugin.name):
             cache = storage.search(conn, plugin.name, row["person_id"])
@@ -89,6 +93,7 @@ def show(services: Services, source: str | None = None) -> dict:
                 digs.person(corpus, providers, row["person_id"])
                 | {
                     "manual": bool(row["manual"]),
+                    "genre_tags": genre_tags.get(row["person_id"], []),
                     "included": bool(row["included"]),
                     "removed": bool(row["removed"]),
                     "status": "empty"

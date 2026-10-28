@@ -33,6 +33,7 @@ export interface Affinities {
   applied: boolean;
 }
 export interface Person {
+  genre_tags?: string[];
   artist_mode?: boolean;
   affinities?: Affinities;
   biography_pending?: boolean;

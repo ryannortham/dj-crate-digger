@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from crate_digger.collection.genres import artist_genre_tags
 from crate_digger.discovery.search_plan import cooldown_hours, rank_candidates, search_candidates
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.text.timeutil import parse
@@ -39,6 +40,16 @@ class LibraryReads:
                 settings,
                 signals=services.signals(),
                 providers={p.name: p.label for p in services.providers()},
+            )
+            self.genre_tags = (
+                artist_genre_tags(
+                    conn,
+                    self.corpus.identity,
+                    self.corpus.credits,
+                    services.config.enabled_collections(),
+                )
+                if people
+                else {}
             )
             from crate_digger.app import affinities
 
@@ -237,6 +248,7 @@ class LibraryReads:
                         "name": name,
                         "artist_mode": self.artist_mode,
                         "affinities": self._affinities(person_id, name),
+                        "genre_tags": self.genre_tags.get(person_id, []),
                         "role": person_role,
                         "preference": pref,
                         "preference_scope": corpus.pref_scopes.get((person_id, person_role)),

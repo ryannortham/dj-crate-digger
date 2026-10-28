@@ -15,6 +15,45 @@ from crate_digger.interfaces.api.app import create_app
 
 
 @pytest.mark.parametrize("width", [1440, 390])
+def test_on_deck_artist_genres_appear_under_sets_found_without_a_heading(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(page)
+    PreparedDigDouble(
+        page,
+        [
+            {"person_id": 1, "name": "Selector", "genre_tags": ["Dance", "Bass House", "Garage"]},
+            {"person_id": 2, "name": "Untagged"},
+        ],
+    )
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    card = page.locator('.dig-selector[data-person-id="1"]')
+    tags = card.get_by_role("list", name="Genres", exact=True)
+    expect(tags.get_by_role("listitem")).to_have_text(["Dance", "Bass House", "Garage"])
+    expect(card.get_by_role("heading", name="Genres", exact=True)).to_have_count(0)
+    sets = card.locator(".dig-found-sets").bounding_box()
+    assert tags.bounding_box()["y"] >= sets["y"] + sets["height"]
+    assert abs(tags.bounding_box()["x"] - card.locator(".dig-sets-label").bounding_box()["x"]) < 1
+    assert tags.evaluate("el => Boolean(el.closest('.dig-selector-sets'))")
+    label = card.locator(".dig-sets-label").bounding_box()
+    assert abs(label["y"] - card.locator(".dig-selector-sets").bounding_box()["y"]) < 1
+    if width == 1440:
+        assert abs(label["y"] - card.bounding_box()["y"] - 16) < 1
+    assert (
+        abs(
+            tags.bounding_box()["y"]
+            + tags.bounding_box()["height"]
+            - card.bounding_box()["y"]
+            - card.bounding_box()["height"]
+            + 16
+        )
+        < 1
+    )
+    expect(page.locator('.dig-selector[data-person-id="2"] .dig-selector-genres')).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
 def test_history_pickaxe_toggles_next_dig_and_can_retry_failure(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})

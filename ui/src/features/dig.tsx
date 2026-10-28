@@ -474,6 +474,16 @@ function DigCardsSkeleton({ history = false }: { history?: boolean }) {
                 {[0, 1, 2].map((row) => (
                   <Skeleton key={row} className="h-4 w-4/5" />
                 ))}
+                <ul
+                  className="profile-genre-tags dig-selector-genres"
+                  aria-hidden="true"
+                >
+                  {["w-12", "w-16", "w-10"].map((width, tag) => (
+                    <li key={tag}>
+                      <Skeleton className={`h-4 ${width}`} />
+                    </li>
+                  ))}
+                </ul>
               </div>
             </>
           )}
@@ -1549,6 +1559,16 @@ export function Dig({
                     <div className="dig-selector-empty">
                       <p>No new sets</p>
                     </div>
+                  )}
+                  {!!person.genre_tags?.length && (
+                    <ul
+                      className="profile-genre-tags dig-selector-genres"
+                      aria-label="Genres"
+                    >
+                      {person.genre_tags.map((genre) => (
+                        <li key={genre}>{genre}</li>
+                      ))}
+                    </ul>
                   )}
                 </div>
               </Card>
