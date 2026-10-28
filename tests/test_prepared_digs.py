@@ -83,6 +83,23 @@ def selector(state, name):
     return next(row for row in state["selectors"] if row["name"] == name)
 
 
+def test_dig_creation_stamp_survives_edits_and_advances_with_the_next_batch(prepared):
+    from crate_digger.app import prepared_digs
+
+    services, _ = prepared
+    services.digs_add("First")
+    services.digs_prepare(queued_only=True)
+    first = services.digs_show()["created_at"]
+    services.digs_add("Next")
+    assert services.digs_show()["created_at"] == first
+    prepared_digs.reserve_start(services, "test")
+    prepared_digs.finish(services, "test")
+    next_dig = services.digs_show()
+    assert next_dig["created_at"] != first
+    assert [person["name"] for person in next_dig["selectors"]] == ["Next"]
+    assert services.digs_show()["created_at"] == next_dig["created_at"]
+
+
 @pytest.mark.parametrize("manual", [False, True])
 def test_dig_shows_stored_profile_photo_without_catalogue_lookup(prepared, monkeypatch, manual):
     from crate_digger.integrations.tidal.plugin import Tidal, TidalConfig

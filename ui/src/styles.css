@@ -1361,16 +1361,28 @@ main:has(#workspace[data-view="dig"]) {
   display: flex;
   flex-direction: column;
   gap: --spacing(4);
-  padding: --spacing(14) --spacing(5) --spacing(6);
+  padding-bottom: --spacing(6);
 }
-.dig-run-heading {
-  display: grid;
-  gap: --spacing(1);
+.dig-run-panel > :not(.dig-run-heading) {
+  margin-inline: var(--sidebar-inset);
 }
-.dig-run-heading p {
-  color: var(--muted-foreground);
-  font-size: var(--text-sm);
-  line-height: 1.5;
+.dig-mural {
+  position: relative;
+  overflow: hidden;
+  background: var(--muted);
+}
+.dig-mural-grid {
+  position: absolute;
+  inset: 0;
+}
+.dig-mural-portrait {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+.dig-mural-portrait img {
+  object-position: 50% 35%;
 }
 .dig-run-counts {
   display: grid;

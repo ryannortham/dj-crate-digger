@@ -127,6 +127,7 @@ def show(services: Services, source: str | None = None) -> dict:
         "source": plugin.name,
         "label": plugin.label,
         "exists": draft is not None,
+        "created_at": draft["created_at"] if draft else None,
         "imported": bool(draft and draft["commit_result"]),
         "locked": bool(draft and draft["starting"]),
         "selectors": items,
@@ -657,9 +658,10 @@ def finish(services: Services, source: str | None):
         )
         if conn.execute("SELECT 1 FROM dig_selectors WHERE source=?", (plugin.name,)).fetchone():
             conn.execute(
-                "UPDATE dig_drafts SET commit_result=NULL, start_selection=NULL, starting=0 "
+                "UPDATE dig_drafts SET commit_result=NULL, start_selection=NULL, starting=0, "
+                "created_at=? "
                 "WHERE source=?",
-                (plugin.name,),
+                (datetime.now(UTC).isoformat(), plugin.name),
             )
         else:
             conn.execute("DELETE FROM dig_drafts WHERE source=?", (plugin.name,))

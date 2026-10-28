@@ -184,6 +184,7 @@ export interface DigSelector extends Person {
 }
 export interface PreparedDig {
   source: string;
+  created_at?: string | null;
   sources: { name: string; label: string }[];
   exists: boolean;
   imported?: boolean;

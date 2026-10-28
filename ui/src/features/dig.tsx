@@ -36,6 +36,7 @@ import type {
 } from "@/lib/types";
 import { useDebounced } from "@/hooks/use-debounced";
 import { Portrait } from "@/components/artwork";
+import { DigMural } from "@/components/dig-mural";
 import { Accordion } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
 import { TrackTitle } from "@/components/track-title";
@@ -1601,13 +1602,19 @@ export function Dig({
         sidebarTarget &&
         createPortal(
           <div className="dig-run-panel">
-            <header className="dig-run-heading">
-              <h2>New Dig</h2>
-              <p>
-                {finished
-                  ? "Explore the tracks found in this dig."
-                  : "Ready to explore your next tracks."}
-              </p>
+            <header className="detail-heading dig-run-heading">
+              <DigMural
+                people={people}
+                seed={`${data?.source}:${data?.created_at ?? ""}`}
+              />
+              <div className="detail-identity">
+                <h2>New Dig</h2>
+                <p className="text-sm text-muted-foreground">
+                  {finished
+                    ? "Explore the tracks found in this dig."
+                    : "Ready to explore your next tracks."}
+                </p>
+              </div>
             </header>
             <dl className="dig-run-counts">
               <div>
