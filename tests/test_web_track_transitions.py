@@ -9,6 +9,93 @@ from test_web_browser import open_app
 
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("reduced", [False, True])
+def test_initial_details_reserve_geometry_and_crossfade(browser_page, width, reduced):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 1400})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    open_app(page)
+    requests = []
+    page.route("**/api/tracks/1", lambda route: requests.append(route))
+    page.reload()
+    expect(page.locator("#playing strong")).to_have_text("Discovery")
+    if width == 390:
+        page.locator(".track-select").first.click()
+        page.locator("#inspector").evaluate(
+            "async node => await Promise.allSettled(node.getAnimations().map(a => a.finished))"
+        )
+    expect(page.locator(".detail-skeleton")).to_be_visible()
+    expect(page.locator("#detail")).to_have_attribute("aria-busy", "true")
+    if width == 1440:
+        assert page.locator(".inspector-body").evaluate(
+            "node => node.scrollHeight <= node.clientHeight"
+        )
+    assert len(requests) == 1
+    # Force the loaded body to overflow, so scrollbars cannot resize the cover
+    # and title when the skeleton is replaced. Read layout on every frame.
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-content', '240ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+        window.originalAudio = document.querySelector('audio');
+        window.detailFrames = [];
+        function sample() {
+            const heading = document.querySelector('#detail-heading').getBoundingClientRect();
+            const section = document.querySelector('#detail-content [data-slot="accordion-trigger"]').getBoundingClientRect();
+            window.detailFrames.push({
+                heading: [heading.x, heading.y, heading.width, heading.height],
+                section: [section.y, section.width],
+                loadedHeight: document.querySelector('#detail-content .detail-ready [data-slot="accordion-content"]')?.getBoundingClientRect().height,
+                animations: document.getAnimations().filter(a => a.id === 'track-crossfade').map(a => ({
+                    duration: a.effect.getTiming().duration,
+                    easing: a.effect.getTiming().easing,
+                    progress: a.effect.getComputedTiming().progress,
+                })),
+            });
+            window.detailSampling = requestAnimationFrame(sample);
+        }
+        sample();
+    }""")
+    requests[0].fulfill(
+        json={
+            "track_id": 1,
+            "title": "Discovery",
+            "artist": "Producer",
+            "facts": {},
+            "appearances": [
+                {"title": f"Selector at Venue {index}", "kind": "set"} for index in range(40)
+            ],
+        }
+    )
+    expect(page.locator(".detail-ready")).to_be_visible()
+    expect(page.locator("#detail")).to_have_attribute("aria-busy", "false")
+    if width == 1440:
+        assert page.locator(".inspector-body").evaluate(
+            "node => node.scrollHeight > node.clientHeight"
+        )
+    frames = page.evaluate("""async () => {
+        for (let frame = 0; frame < 20; frame++) await new Promise(requestAnimationFrame);
+        cancelAnimationFrame(window.detailSampling);
+        return window.detailFrames;
+    }""")
+    for key in ["heading", "section"]:
+        assert all(frame[key] == frames[0][key] for frame in frames), frames
+    loaded_heights = [
+        frame["loadedHeight"] for frame in frames if frame.get("loadedHeight") is not None
+    ]
+    assert loaded_heights and max(loaded_heights) - min(loaded_heights) < 1
+    animations = [a for frame in frames for a in frame["animations"]]
+    if reduced:
+        assert not animations
+    else:
+        assert animations
+        assert all(a["duration"] == 240 and a["easing"] == "linear" for a in animations)
+        assert any(0 < a["progress"] < 1 for a in animations)
+    expect(page.locator(".detail-skeleton")).to_have_count(0)
+    expect(page.locator(".track-transition-snapshot")).to_have_count(0)
+    assert page.evaluate("document.querySelector('audio') === window.originalAudio")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("reduced", [False, True])
 def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduced):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
@@ -37,6 +124,7 @@ def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduc
             "async node => await Promise.allSettled(node.getAnimations().map(a => a.finished))"
         )
     expect(page.locator(".detail-ready")).to_be_visible()
+    expect(page.locator(".track-transition-snapshot")).to_have_count(0)
     page.wait_for_function("!document.activeViewTransition")
     page.evaluate("""() => {
         window.originalAudio = document.querySelector('audio');

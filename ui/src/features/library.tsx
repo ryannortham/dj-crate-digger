@@ -766,6 +766,48 @@ export function TrackList({
     </>
   );
 }
+function DetailSkeleton() {
+  return (
+    <Accordion
+      type="multiple"
+      defaultValue={["Related sets", "Credits", "Related tracks"]}
+      className="detail-skeleton pointer-events-none"
+      aria-hidden="true"
+      inert
+    >
+      <InspectorSection title="Related sets" className="fact-section">
+        <ul className="list-disc space-y-3 pl-5">
+          {[0, 1, 2].map((row) => (
+            <li key={row}>
+              <Skeleton className="h-5 w-full" />
+            </li>
+          ))}
+        </ul>
+      </InspectorSection>
+      <InspectorSection title="Credits" className="track-credits">
+        {[0, 1, 2].map((row) => (
+          <div className="credit-line" key={row}>
+            <Skeleton className="portrait size-7" />
+            <Skeleton className="h-4 w-24" />
+          </div>
+        ))}
+      </InspectorSection>
+      <InspectorSection title="Related tracks" className="related-tracks">
+        <ul className="related-track-cards">
+          {[0, 1, 2].map((row) => (
+            <li
+              className="related-track song-card profile-recommendation"
+              key={row}
+            >
+              <Skeleton className="h-14 w-full" />
+            </li>
+          ))}
+        </ul>
+      </InspectorSection>
+    </Accordion>
+  );
+}
+
 export function Inspector({
   library,
   onPerson,
@@ -829,7 +871,9 @@ export function Inspector({
           ? `Loading details for ${library.selected?.title}…`
           : ""}
       </p>
-      <TrackTransition trackId={track.track_id}>
+      <TrackTransition
+        trackId={`${track.track_id}:${detail ? "ready" : shown.error ? "error" : "pending"}`}
+      >
         <div className="detail-display" inert={library.detail.isPending}>
           <div id="detail-heading" className="detail-heading">
             <Cover track={track} className="hero-cover" />
@@ -962,7 +1006,9 @@ export function Inspector({
                   </InspectorSection>
                 )}
               </Accordion>
-            ) : null}
+            ) : (
+              <DetailSkeleton />
+            )}
           </div>
         </div>
       </TrackTransition>

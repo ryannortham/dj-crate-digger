@@ -65,7 +65,10 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         inspector = page.locator("#inspector").bounding_box()
         assert artwork["x"] == inspector["x"]
         assert artwork["y"] == inspector["y"]
-        assert artwork["width"] == inspector["width"]
+        # The inspector reserves its scrollbar gutter even for short details.
+        assert artwork["width"] == page.locator(".inspector-body").evaluate(
+            "node => node.clientWidth"
+        )
         for selector in ["#detail-heading h2", "#detail-heading p"]:
             label = page.locator(selector).bounding_box()
             assert artwork["y"] < label["y"]

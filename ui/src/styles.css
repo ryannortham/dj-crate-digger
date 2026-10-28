@@ -942,6 +942,7 @@ aside#inspector {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .workspace-panels[data-panel-motion] .inspector-body {

@@ -5,13 +5,14 @@ export function TrackTransition({
   trackId,
 }: {
   children: ReactElement;
-  trackId: number;
+  trackId: number | string;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const previous = useRef<{ trackId: number; node: HTMLDivElement } | null>(
-    null,
-  );
+  const previous = useRef<{
+    trackId: number | string;
+    node: HTMLDivElement;
+  } | null>(null);
   const active = useRef<{ animation: Animation; node: HTMLDivElement } | null>(
     null,
   );
