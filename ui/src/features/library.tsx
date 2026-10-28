@@ -1,8 +1,13 @@
+import { ProviderIcon } from "@/components/provider-icon";
 import { TrackTitle } from "@/components/track-title";
 import { SetLink } from "@/components/set-link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, type InfiniteData } from "@tanstack/react-query";
-import { isPlayable, TrackPlaybackButton } from "./playback";
+import {
+  isPlayable,
+  primaryProviderLink,
+  TrackPlaybackButton,
+} from "./playback";
 import { FeedbackActions } from "@/components/feedback-actions";
 import { api, json, queryClient } from "@/lib/api";
 import { dateLabel, queueNotice } from "@/lib/format";
@@ -21,7 +26,7 @@ import { Accordion } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
 import { Cover, Portrait } from "@/components/artwork";
 import { TrackTransition } from "@/components/track-transition";
-import { Failure } from "@/components/shared";
+import { ExternalLink, Failure } from "@/components/shared";
 import { requestArtwork } from "./artwork-loader";
 import { useDebounced } from "@/hooks/use-debounced";
 
@@ -523,6 +528,9 @@ export function TrackList({
                 >
                   <div className="track-entry">
                     <Skeleton className="track-number mx-auto size-4" />
+                    <div className="track-providers">
+                      <Skeleton className="size-9" />
+                    </div>
                     <div className="track-select-skeleton items-center">
                       <Skeleton className="row-cover rounded-md" />
                       <div className="space-y-2 min-w-0">
@@ -592,6 +600,15 @@ export function TrackList({
             </div>
             {library.tracks.map((track, index) => {
               const people = track.facts?.dj_people || [];
+              const provider = primaryProviderLink(track);
+              const providerLabel =
+                provider?.label ||
+                ({
+                  tidal: "Tidal",
+                  beatport: "Beatport",
+                  soundcloud: "SoundCloud",
+                }[provider?.provider ?? ""] ??
+                  provider?.provider);
               const latestSets = (
                 track.facts?.latest_sets ??
                 (track.facts?.latest_set ? [track.facts.latest_set] : [])
@@ -639,6 +656,25 @@ export function TrackList({
                       position={index + 1}
                       onPlay={onPlay}
                     />
+                    <div className="track-providers">
+                      {provider?.url && (
+                        <Hint content={`Open in ${providerLabel}`}>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-9"
+                            asChild
+                          >
+                            <ExternalLink
+                              href={provider.url}
+                              aria-label={`Open ${track.title} in ${providerLabel}`}
+                            >
+                              <ProviderIcon provider={provider.provider} />
+                            </ExternalLink>
+                          </Button>
+                        </Hint>
+                      )}
+                    </div>
                     <Button
                       variant="ghost"
                       className="track-select"
@@ -787,6 +823,27 @@ function DetailSkeleton() {
   );
 }
 
+function DetailHeadingSkeleton() {
+  return (
+    <div id="detail-heading" className="detail-heading" aria-hidden="true">
+      <Skeleton className="hero-cover" />
+      <div className="detail-identity">
+        <div className="detail-providers mb-2 flex min-h-9 items-center gap-1">
+          {[0, 1, 2].map((provider) => (
+            <Skeleton key={provider} className="size-9" />
+          ))}
+        </div>
+        <h2>
+          <Skeleton className="h-[1.15em] w-3/4" />
+        </h2>
+        <p>
+          <Skeleton className="h-[1lh] w-1/2" />
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function Inspector({
   library,
   onPerson,
@@ -811,16 +868,35 @@ export function Inspector({
   const shown = library.detail.isPending && settled.data ? settled : incoming;
   const track = shown.track;
   if (!track)
-    return (
-      <p className="p-5 text-sm text-muted-foreground">
-        Select a track to see who played it, where and when.
-      </p>
-    );
+    return (library.listPending || library.tracks?.length) && !library.error ? (
+      <div id="detail" aria-busy="true">
+        <TrackTransition trackId="pending" resetScroll>
+          <div className="detail-display" inert>
+            <DetailHeadingSkeleton />
+            <div
+              id="detail-content"
+              className="detail-content mt-7 space-y-7"
+              aria-busy="true"
+            >
+              <DetailSkeleton />
+            </div>
+          </div>
+        </TrackTransition>
+      </div>
+    ) : null;
   const detail = shown.data,
     facts = detail?.facts || {},
     appearances = (detail?.appearances ?? []).filter(
       (item) => item.kind === "set",
     );
+  const providerLinks = ["tidal", "beatport", "soundcloud"].flatMap(
+    (provider) => {
+      const link = (detail?.links ?? facts.links ?? track.links ?? []).find(
+        (link) => link.provider === provider && link.url,
+      );
+      return link ? [link] : [];
+    },
+  );
   type CreditPerson = Pick<Person, "person_id" | "name" | "artwork">;
   const credits = new Map<
     number,
@@ -841,29 +917,76 @@ export function Inspector({
       addCredit(person, "selector");
   return (
     <div id="detail" aria-busy={library.detail.isPending}>
-      <p
-        className="detail-loading"
-        role="status"
-        data-loading={library.detail.isPending}
-      >
-        {library.detail.isPending
-          ? `Loading details for ${library.selected?.title}…`
-          : ""}
-      </p>
       <TrackTransition
-        trackId={`${track.track_id}:${detail ? "ready" : shown.error ? "error" : "pending"}`}
+        trackId={
+          detail
+            ? `${track.track_id}:ready`
+            : shown.error
+              ? `${track.track_id}:error`
+              : "pending"
+        }
+        resetScroll
       >
         <div className="detail-display" inert={library.detail.isPending}>
-          <div id="detail-heading" className="detail-heading">
-            <Cover track={track} className="hero-cover" />
-            <div className="detail-identity">
-              <h2>{track.title}</h2>
-              <p className="text-muted-foreground">{track.artist}</p>
+          {!detail && !shown.error ? (
+            <DetailHeadingSkeleton />
+          ) : (
+            <div id="detail-heading" className="detail-heading">
+              <Cover track={track} className="hero-cover" />
+              <div className="detail-identity">
+                <div className="detail-providers mb-2 flex min-h-9 items-center">
+                  {!detail && !shown.error ? (
+                    <div className="flex gap-1" aria-hidden="true">
+                      {[0, 1, 2].map((provider) => (
+                        <Skeleton key={provider} className="size-9" />
+                      ))}
+                    </div>
+                  ) : providerLinks.length ? (
+                    <nav
+                      aria-label="Listen on providers"
+                      className="flex items-center gap-1"
+                    >
+                      {providerLinks.map((link) => {
+                        const label =
+                          link.label ||
+                          ({
+                            tidal: "Tidal",
+                            beatport: "Beatport",
+                            soundcloud: "SoundCloud",
+                          }[link.provider] ??
+                            link.provider);
+                        return (
+                          <Hint
+                            key={link.provider}
+                            content={`Open in ${label}`}
+                          >
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-9"
+                              asChild
+                            >
+                              <ExternalLink
+                                href={link.url}
+                                aria-label={`Open ${track.title} in ${label}`}
+                              >
+                                <ProviderIcon provider={link.provider} />
+                              </ExternalLink>
+                            </Button>
+                          </Hint>
+                        );
+                      })}
+                    </nav>
+                  ) : null}
+                </div>
+                <h2>{track.title}</h2>
+                <p className="text-muted-foreground">{track.artist}</p>
+              </div>
             </div>
-          </div>
+          )}
           <div
             id="detail-content"
-            className="mt-7 space-y-7"
+            className="detail-content mt-7 space-y-7"
             aria-busy={library.detail.isPending}
           >
             {shown.error ? (

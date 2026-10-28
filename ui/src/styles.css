@@ -732,8 +732,21 @@ main {
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
+.track-row-skeleton .track-facts {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.track-providers {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+}
+.track-providers a:hover {
+  color: var(--foreground);
+}
 .column-track {
-  padding-left: 100px;
+  padding-left: 146px;
 }
 .track-row,
 .track-row-skeleton {
@@ -754,7 +767,7 @@ main {
 }
 .track-entry {
   display: grid;
-  grid-template-columns: --spacing(8) minmax(0, 1fr);
+  grid-template-columns: --spacing(8) 36px minmax(0, 1fr);
   gap: 10px;
   align-items: center;
   min-width: 0;
@@ -908,11 +921,15 @@ aside#inspector {
 #inspector.collapsed .inspector-heading {
   position: static;
 }
+/* Keep Radix's content wrapper from widening the viewport for unbroken text. */
+[data-slot="scroll-area-viewport"] > div {
+  display: block !important;
+  width: 100%;
+}
 .inspector-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
+  overflow-anchor: none;
   transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .workspace-panels[data-panel-motion] .inspector-body {
@@ -927,19 +944,24 @@ aside#inspector {
   opacity: 0;
   visibility: hidden;
 }
-.inspector-body > #detail {
+.inspector-body #detail {
   min-height: 0;
-  overflow: auto;
-  padding-bottom: var(--sidebar-inset);
 }
-.inspector-body #detail-content {
+.inspector-scroll .detail-content {
   margin-top: var(--sidebar-gap);
   padding-inline: var(--sidebar-inset);
+  padding-bottom: var(--sidebar-inset);
 }
 .detail-heading {
   position: relative;
   isolation: isolate;
   display: grid;
+  aspect-ratio: 1;
+  grid-template-rows: minmax(0, 1fr);
+}
+.detail-heading > .hero-cover {
+  height: 100%;
+  min-height: 0;
 }
 .detail-heading > .hero-cover,
 .detail-identity {
@@ -961,7 +983,7 @@ aside#inspector {
   z-index: 1;
   align-self: end;
   min-width: 0;
-  padding: 48% var(--sidebar-inset) 4px;
+  padding: 0 var(--sidebar-inset) 4px;
 }
 .detail-identity p {
   margin-top: 4px;
@@ -971,30 +993,6 @@ aside#inspector {
   font-weight: 700;
   line-height: 1.15;
   overflow-wrap: anywhere;
-}
-#detail {
-  position: relative;
-}
-.detail-loading {
-  position: absolute;
-  z-index: 1;
-  top: 28px;
-  left: 28px;
-  right: 28px;
-  width: fit-content;
-  max-width: calc(100% - 56px);
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  background: var(--card);
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity var(--motion-content) var(--ease-standard);
-}
-.detail-loading[data-loading="true"] {
-  opacity: 1;
-  transition-delay: var(--motion-content);
 }
 .detail-heading p {
   overflow-wrap: anywhere;
@@ -1858,11 +1856,11 @@ main:has(#workspace[data-view="dig"]) {
     background: transparent;
   }
 }
-@media (max-width: 1400px) {
+@media (max-width: 1600px) {
   .list-heading,
   .track-row,
   .track-row-skeleton {
-    grid-template-columns: minmax(150px, 1fr) minmax(80px, 0.6fr) 80px var(
+    grid-template-columns: minmax(100px, 1fr) minmax(60px, 0.4fr) 80px var(
         --review-actions-width
       );
   }
@@ -1885,6 +1883,19 @@ main:has(#workspace[data-view="dig"]) {
   .last-seen,
   .column-djs,
   #date-heading {
+    display: none;
+  }
+}
+@media (min-width: 851px) and (max-width: 1000px) {
+  .list-heading,
+  .track-row,
+  .track-row-skeleton {
+    grid-template-columns: minmax(100px, 1fr) var(--review-actions-width);
+  }
+  .track-entry {
+    grid-template-columns: --spacing(8) minmax(0, 1fr);
+  }
+  .track-providers {
     display: none;
   }
 }
@@ -1972,7 +1983,7 @@ main:has(#workspace[data-view="dig"]) {
     gap: 4px;
   }
   .track-entry {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 32px minmax(0, 1fr);
   }
   .track-select,
   .track-select-skeleton {
@@ -1990,7 +2001,7 @@ main:has(#workspace[data-view="dig"]) {
     position: absolute;
     z-index: 1;
     top: 50%;
-    left: 0;
+    left: 42px;
     transform: translateY(-50%);
     width: 44px;
     height: 44px;
@@ -2008,9 +2019,12 @@ main:has(#workspace[data-view="dig"]) {
     width: 44px;
     height: 44px;
   }
+  .track-providers,
   .review-actions {
     gap: 0;
   }
+  .track-providers a,
+  .track-providers [data-slot="skeleton"],
   .review-actions button {
     width: 32px;
   }
@@ -2042,6 +2056,10 @@ main:has(#workspace[data-view="dig"]) {
   .transport > button {
     width: 30px;
     height: 30px;
+  }
+  #sheet-detail .detail-heading {
+    max-width: 360px;
+    margin-inline: auto;
   }
   #sheet-detail .hero-cover {
     max-width: 360px;

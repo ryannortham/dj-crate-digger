@@ -36,6 +36,7 @@ import {
   useScreenTransition,
 } from "@/components/screen-transition";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Sheet,
@@ -955,8 +956,9 @@ function Workspace({
                                 )}
                               </Button>
                             </div>
-                            <div
-                              className="inspector-body"
+                            <ScrollArea
+                              className="inspector-scroll min-h-0 flex-1"
+                              viewportClassName="inspector-body"
                               inert={detailCollapsed}
                               aria-hidden={detailCollapsed}
                             >
@@ -972,7 +974,7 @@ function Workspace({
                                   play={playRelated}
                                 />
                               )}
-                            </div>
+                            </ScrollArea>
                           </aside>
                         </ResizablePanel>
                       </>
@@ -1018,7 +1020,7 @@ function Workspace({
               <SheetDescription className="sr-only">
                 Track details and playback controls
               </SheetDescription>
-              <div
+              <ScrollArea
                 id="sheet-detail"
                 onTouchStart={(event) => {
                   const p = event.changedTouches[0];
@@ -1037,14 +1039,15 @@ function Workspace({
                       x > 0 ? "up" : "dismiss",
                     );
                 }}
-                className="min-h-0 flex-1 overflow-y-auto px-5"
+                className="min-h-0 flex-1"
+                viewportClassName="px-5"
               >
                 <Inspector
                   library={library}
                   onPerson={selectPerson}
                   play={playRelated}
                 />
-              </div>
+              </ScrollArea>
               <div id="sheet-embed" className="border-t p-4">
                 {mobile && sheet && playbackLibrary.selected && (
                   <Player

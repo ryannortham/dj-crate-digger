@@ -16,17 +16,24 @@ from crate_digger.text.set_titles import event_from_title, first_date
 
 
 @pytest.fixture(scope="session")
-def chromium():
-    """Share the browser process; each test still gets fresh contexts and storage."""
-    from playwright.sync_api import Error, sync_playwright
+def web_playwright():
+    from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch()
-        except Error as error:
-            pytest.skip(f"Chromium is unavailable: {error}")
-        yield browser
-        browser.close()
+        yield playwright
+
+
+@pytest.fixture(scope="session")
+def chromium(web_playwright):
+    """Share the browser process; each test still gets fresh contexts and storage."""
+    from playwright.sync_api import Error
+
+    try:
+        browser = web_playwright.chromium.launch()
+    except Error as error:
+        pytest.skip(f"Chromium is unavailable: {error}")
+    yield browser
+    browser.close()
 
 
 @pytest.fixture

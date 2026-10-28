@@ -65,7 +65,8 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         inspector = page.locator("#inspector").bounding_box()
         assert artwork["x"] == inspector["x"]
         assert artwork["y"] == inspector["y"]
-        # The inspector reserves its scrollbar gutter even for short details.
+        # Overlay scrollbars never narrow or crop the artwork.
+        assert artwork["width"] == inspector["width"]
         assert artwork["width"] == page.locator(".inspector-body").evaluate(
             "node => node.clientWidth"
         )
@@ -282,7 +283,7 @@ def test_cover_recovers_using_same_image_smaller_rendition(browser_page):
 
     page.route("https://resources.tidal.com/**", image_route)
     page.reload()
-    expect(page.locator(".row-cover")).to_have_attribute("data-artwork", "ready")
+    expect(page.locator(".track-row .row-cover")).to_have_attribute("data-artwork", "ready")
     expect(page.locator(".row-cover img")).to_have_attribute(
         "src", url.replace("320x320", "160x160")
     )
@@ -564,3 +565,37 @@ def test_player_review_layout_stays_aligned_with_the_list_scrollbar(
         page.locator("#toggle-detail").click()
         assert_review_controls_fit(page)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("width", [1440, 1136, 390])
+def test_related_set_titles_truncate_within_the_scroll_viewport(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    title = "Selector @ a very long venue and event name " * 12
+    open_app(page)
+    page.route(
+        "**/api/tracks/1",
+        lambda route: route.fulfill(
+            json={
+                "track_id": 1,
+                "artist": "Producer",
+                "title": "Discovery",
+                "facts": {},
+                "appearances": [{"title": title, "kind": "set", "url": "https://example.com/set"}],
+            }
+        ),
+    )
+    page.reload()
+    if width == 390:
+        page.locator(".track-select").first.click()
+    link = page.locator("#detail-content .appearance-event")
+    expect(link).to_be_visible()
+    expect(link).to_have_attribute("title", title)
+    assert link.evaluate("""el => {
+        const viewport = el.closest('[data-slot="scroll-area-viewport"]');
+        const style = getComputedStyle(el);
+        return style.textOverflow === 'ellipsis' && style.overflowX === 'hidden'
+            && el.scrollWidth > el.clientWidth
+            && viewport.scrollWidth <= viewport.clientWidth
+            && el.getBoundingClientRect().right <= viewport.getBoundingClientRect().right;
+    }""")

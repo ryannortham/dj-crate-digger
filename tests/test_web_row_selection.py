@@ -6,6 +6,7 @@ from test_web_review_controls import open_review_page
 
 def test_noninteractive_row_areas_select_the_track(web_browser):
     page, _, reviews, _, errors = open_review_page(web_browser)
+    page.set_viewport_size({"width": 1800, "height": 1000})
     for target in [".track-facts", ".latest-set", ".last-seen", None]:
         page.locator('[data-track-id="1"]').click()
         expect(page.locator("#playing strong")).to_have_text("Track 1")

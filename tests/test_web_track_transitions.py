@@ -7,6 +7,170 @@ from playwright.sync_api import expect
 from test_web_browser import open_app
 
 
+def test_refresh_keeps_one_sidebar_skeleton_until_details_arrive(browser_page):
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 1400})
+    page.emulate_media(reduced_motion="no-preference")
+    open_app(page)
+    queue, details = [], []
+    page.route("**/api/queue?*", lambda route: queue.append(route))
+    page.route("**/api/tracks/1", lambda route: details.append(route))
+    page.reload()
+    expect(page.locator("#detail .detail-skeleton")).to_be_visible()
+    expect(page.locator("#detail .hero-cover[data-slot=skeleton]")).to_be_visible()
+    expect(page.locator("#detail")).to_have_attribute("aria-busy", "true")
+    expect(page.get_by_text("Select a track", exact=False)).to_have_count(0)
+    page.evaluate("window.initialSidebarSkeleton = document.querySelector('.detail-skeleton')")
+    track = {"track_id": 1, "title": "Discovery", "artist": "Producer", "facts": {}}
+    queue[0].fulfill(json={"items": [track]})
+    expect(page.locator(".track-select")).to_be_visible()
+    expect(page.locator("#detail .detail-skeleton")).to_be_visible()
+    assert page.evaluate(
+        "window.initialSidebarSkeleton === document.querySelector('.detail-skeleton')"
+    )
+    assert not page.evaluate(
+        "document.querySelector('#detail').getAnimations({subtree:true}).some(a => a.id === 'track-crossfade')"
+    )
+    page.wait_for_function("!document.activeViewTransition")
+    assert len(details) == 1
+    details[0].fulfill(json={**track, "appearances": []})
+    expect(page.locator("#detail .detail-ready")).to_be_visible()
+    expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
+
+
+def test_interrupted_sidebar_fade_preserves_blend_and_fixed_artwork(browser_page):
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.emulate_media(reduced_motion="no-preference")
+    tracks = [
+        {"track_id": index, "title": f"Song {index}", "artist": "Producer", "facts": {}}
+        for index in range(1, 4)
+    ]
+    tracks[1]["title"] = "Song 2 — a much longer extended remix title " * 3
+    open_app(page, queue={"items": tracks})
+    expect(page.locator(".detail-ready")).to_be_visible()
+    artwork = page.locator("#detail-heading .hero-cover").bounding_box()
+    panel_height = page.locator("#inspector").bounding_box()["height"]
+    page.locator("#detail").evaluate(
+        "async el => await Promise.allSettled(el.getAnimations({subtree:true}).map(a=>a.finished))"
+    )
+    pending = {}
+    for index in [2, 3]:
+        page.route(
+            f"**/api/tracks/{index}",
+            lambda route: pending.__setitem__(int(route.request.url.rsplit("/", 1)[-1]), route),
+        )
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-content', '600ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    page.locator('[data-track-id="2"]').click()
+    pending[2].fulfill(
+        json={
+            **tracks[1],
+            "appearances": [{"title": f"Long set {i}", "kind": "set"} for i in range(20)],
+        }
+    )
+    expect(page.locator("#detail-heading h2")).to_have_text(tracks[1]["title"])
+    before = page.locator("#detail").evaluate("""el => {
+        const animations = el.getAnimations({subtree:true});
+        for (const animation of animations) {
+            if (animation.id === 'track-crossfade') {
+                animation.pause();
+                animation.currentTime = 120;
+            }
+        }
+        const content = el.querySelector(':scope > .track-transition > .track-transition-content');
+        return {
+            opacity: getComputedStyle(content).opacity,
+            height: el.querySelector('.track-transition').getBoundingClientRect().height,
+            artworkHeight: el.querySelector('#detail-heading .hero-cover').getBoundingClientRect().height,
+        };
+    }""")
+    assert 0 < float(before["opacity"]) < 1
+    page.locator('[data-track-id="3"]').click()
+    pending[3].fulfill(json={**tracks[2], "appearances": []})
+    expect(page.locator("#detail-heading h2")).to_have_text("Song 3")
+    after = page.locator("#detail").evaluate("""el => {
+        const snapshot = el.closest('[data-slot=scroll-area]').querySelector(':scope > .track-transition-snapshot');
+        const animations = el.getAnimations({subtree:true});
+        return {
+            opacity: snapshot.lastElementChild.style.opacity,
+            retained: !!snapshot.querySelector('.track-transition-snapshot'),
+            changesHeight: animations.some(a => a.effect.getKeyframes().some(frame => 'height' in frame)),
+            artworkHeight: el.querySelector('#detail-heading .hero-cover').getBoundingClientRect().height,
+        };
+    }""")
+    assert after["opacity"] == before["opacity"]
+    assert after["retained"]
+    assert not after["changesHeight"]
+    assert abs(after["artworkHeight"] - before["artworkHeight"]) < 1
+    assert abs(after["artworkHeight"] - artwork["height"]) < 1
+    assert page.locator("#inspector").bounding_box()["height"] == panel_height
+    page.locator("#detail").evaluate(
+        "async el => await Promise.allSettled(el.getAnimations({subtree:true}).map(a=>a.finished))"
+    )
+    expect(page.locator(".inspector-scroll > .track-transition-snapshot")).to_have_count(0)
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_scrolled_long_track_fades_to_short_track_without_vertical_movement(browser_page, reduced):
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    tracks = [
+        {"track_id": i, "title": f"Song {i}", "artist": "Producer", "facts": {}} for i in [1, 2]
+    ]
+    open_app(page, queue={"items": tracks})
+    page.route(
+        "**/api/tracks/1",
+        lambda route: route.fulfill(
+            json={
+                **tracks[0],
+                "appearances": [{"title": f"Set {i}", "kind": "set"} for i in range(30)],
+            }
+        ),
+    )
+    requests = []
+    page.route("**/api/tracks/2", lambda route: requests.append(route))
+    page.reload()
+    expect(page.locator(".detail-ready")).to_be_visible()
+    page.locator("#detail").evaluate(
+        "async el => await Promise.allSettled(el.getAnimations({subtree:true}).map(a=>a.finished))"
+    )
+    page.evaluate("document.documentElement.style.setProperty('--motion-content', '240ms')")
+    viewport = page.locator(".inspector-body")
+    viewport.evaluate("el => el.scrollTop = 500")
+    page.evaluate("() => new Promise(requestAnimationFrame)")
+    page.locator('[data-track-id="2"]').click()
+    expect(viewport).to_have_js_property("scrollTop", 500)
+    requests[0].fulfill(json={**tracks[1], "appearances": []})
+    expect(page.locator("#detail-heading h2")).to_have_text("Song 2")
+    frames = page.evaluate("""async () => {
+        const frames = [];
+        for (let i=0; i<20; i++) {
+            await new Promise(requestAnimationFrame);
+            const viewport = document.querySelector('.inspector-body');
+            const snapshot = document.querySelector('.inspector-scroll > .track-transition-snapshot');
+            frames.push({
+                scroll: viewport.scrollTop,
+                top: document.querySelector('#detail-heading').getBoundingClientRect().top,
+                viewportTop: viewport.getBoundingClientRect().top,
+                outgoing: snapshot ? parseFloat(snapshot.lastElementChild.style.top) : null,
+                heightAnimation: document.getAnimations().some(a => a.id === 'track-resize'),
+            });
+        }
+        return frames;
+    }""")
+    assert all(f["scroll"] == 0 and f["top"] == f["viewportTop"] for f in frames), frames
+    assert not any(f["heightAnimation"] for f in frames)
+    if not reduced:
+        snapshots = [f["outgoing"] for f in frames if f["outgoing"] is not None]
+        assert snapshots and all(top == -500 for top in snapshots), frames
+    expect(page.locator('.inspector-scroll [data-slot="scroll-area-scrollbar"]')).to_have_count(0)
+    expect(page.locator(".inspector-scroll > .track-transition-snapshot")).to_have_count(0)
+
+
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("reduced", [False, True])
 def test_initial_details_reserve_geometry_and_crossfade(browser_page, width, reduced):
@@ -24,10 +188,19 @@ def test_initial_details_reserve_geometry_and_crossfade(browser_page, width, red
             "async node => await Promise.allSettled(node.getAnimations().map(a => a.finished))"
         )
     expect(page.locator(".detail-skeleton")).to_be_visible()
+    expect(page.locator(".detail-loading")).to_have_count(0)
+    expect(page.locator(".detail-providers [data-slot=skeleton]")).to_have_count(3)
     expect(page.locator("#detail")).to_have_attribute("aria-busy", "true")
     if width == 1440:
         assert page.locator(".inspector-body").evaluate(
             "node => node.scrollHeight <= node.clientHeight"
+        )
+        expect(page.locator('.inspector-scroll [data-slot="scroll-area-scrollbar"]')).to_have_count(
+            0
+        )
+        assert (
+            page.locator("#detail-heading").bounding_box()["width"]
+            == page.locator("#inspector").bounding_box()["width"]
         )
     assert len(requests) == 1
     # Force the loaded body to overflow, so scrollbars cannot resize the cover
@@ -42,6 +215,8 @@ def test_initial_details_reserve_geometry_and_crossfade(browser_page, width, red
             const section = document.querySelector('#detail-content [data-slot="accordion-trigger"]').getBoundingClientRect();
             window.detailFrames.push({
                 heading: [heading.x, heading.y, heading.width, heading.height],
+                title: document.querySelector('#detail-heading h2').getBoundingClientRect().y,
+                providers: document.querySelector('.detail-providers').getBoundingClientRect().height,
                 section: [section.y, section.width],
                 loadedHeight: document.querySelector('#detail-content .detail-ready [data-slot="accordion-content"]')?.getBoundingClientRect().height,
                 animations: document.getAnimations().filter(a => a.id === 'track-crossfade').map(a => ({
@@ -60,6 +235,10 @@ def test_initial_details_reserve_geometry_and_crossfade(browser_page, width, red
             "title": "Discovery",
             "artist": "Producer",
             "facts": {},
+            "links": [
+                {"provider": provider, "url": f"https://example.com/{provider}"}
+                for provider in ["soundcloud", "beatport", "tidal"]
+            ],
             "appearances": [
                 {"title": f"Selector at Venue {index}", "kind": "set"} for index in range(40)
             ],
@@ -67,16 +246,19 @@ def test_initial_details_reserve_geometry_and_crossfade(browser_page, width, red
     )
     expect(page.locator(".detail-ready")).to_be_visible()
     expect(page.locator("#detail")).to_have_attribute("aria-busy", "false")
-    if width == 1440:
-        assert page.locator(".inspector-body").evaluate(
-            "node => node.scrollHeight > node.clientHeight"
-        )
     frames = page.evaluate("""async () => {
         for (let frame = 0; frame < 20; frame++) await new Promise(requestAnimationFrame);
         cancelAnimationFrame(window.detailSampling);
         return window.detailFrames;
     }""")
-    for key in ["heading", "section"]:
+    if width == 1440:
+        assert page.locator(".inspector-body").evaluate(
+            "node => node.scrollHeight > node.clientHeight"
+        )
+        expect(page.locator('.inspector-scroll [data-slot="scroll-area-scrollbar"]')).to_have_count(
+            1
+        )
+    for key in ["heading", "title", "providers", "section"]:
         assert all(frame[key] == frames[0][key] for frame in frames), frames
     loaded_heights = [
         frame["loadedHeight"] for frame in frames if frame.get("loadedHeight") is not None
@@ -90,6 +272,8 @@ def test_initial_details_reserve_geometry_and_crossfade(browser_page, width, red
         assert all(a["duration"] == 240 and a["easing"] == "linear" for a in animations)
         assert any(0 < a["progress"] < 1 for a in animations)
     expect(page.locator(".detail-skeleton")).to_have_count(0)
+    expect(page.locator(".detail-providers [data-slot=skeleton]")).to_have_count(0)
+    expect(page.locator(".detail-providers a")).to_have_count(3)
     expect(page.locator(".track-transition-snapshot")).to_have_count(0)
     assert page.evaluate("document.querySelector('audio') === window.originalAudio")
 
@@ -143,8 +327,8 @@ def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduc
                     target: a.effect.target.firstElementChild.className,
                     duration: a.effect.getTiming().duration,
                     progress: a.effect.getComputedTiming().progress,
-                    backdrop: getComputedStyle(a.effect.target.previousElementSibling).opacity,
-                    hidden: a.effect.target.previousElementSibling.inert,
+                    backdrop: getComputedStyle(a.effect.target.closest('[data-slot=scroll-area]')?.querySelector(':scope > .track-transition-snapshot') || a.effect.target.previousElementSibling).opacity,
+                    hidden: (a.effect.target.closest('[data-slot=scroll-area]')?.querySelector(':scope > .track-transition-snapshot') || a.effect.target.previousElementSibling).inert,
                 })),
             });
             window.sampling = requestAnimationFrame(sample);
@@ -387,3 +571,64 @@ def test_recommendations_entry_crossfades_at_workspace_size(
     page.wait_for_function("!document.activeViewTransition")
     after = workspace.bounding_box()
     assert after == before
+
+
+@pytest.mark.parametrize("engine", ["chromium", "firefox"])
+@pytest.mark.parametrize("width", [1440, 2560])
+def test_sidebar_fade_snapshot_keeps_the_outgoing_layout(web_playwright, engine, width):
+    browser = getattr(web_playwright, engine).launch()
+    page = browser.new_page(viewport={"width": width, "height": 1200})
+    page.emulate_media(reduced_motion="no-preference")
+    tracks = [
+        {"track_id": i, "title": f"Song {i}", "artist": "Producer", "facts": {}} for i in [1, 2]
+    ]
+    open_app(page, queue={"items": tracks})
+
+    def detail(route):
+        i = int(route.request.url.rsplit("/", 1)[-1])
+        route.fulfill(
+            json={
+                **tracks[i - 1],
+                "appearances": [
+                    {
+                        "title": f"Related set {j}",
+                        "kind": "set",
+                        "url": "https://example.com/set",
+                    }
+                    for j in range(i)
+                ],
+                "facts": {
+                    "credits": [
+                        {"person_id": j, "name": f"Producer {j}", "role": "artist"}
+                        for j in range(1, i + 2)
+                    ]
+                },
+            }
+        )
+
+    page.route("**/api/tracks/1", detail)
+    page.route("**/api/tracks/2", detail)
+    page.reload()
+    expect(page.locator("#detail .track-credits")).to_be_visible()
+    page.locator("#detail").evaluate(
+        "async el => await Promise.allSettled(el.getAnimations({subtree:true}).map(a=>a.finished))"
+    )
+    geometry = """root => Object.fromEntries([
+        '.detail-heading', '.detail-identity', '.fact-section', '.appearance-event',
+        '.track-credits', '.credit-line'
+    ].map(selector => {
+        const r = root.querySelector(selector).getBoundingClientRect();
+        return [selector, [r.x, r.y, r.width, r.height]];
+    }))"""
+    before = page.locator("#detail").evaluate(geometry)
+    page.evaluate("document.documentElement.style.setProperty('--motion-content', '1000ms')")
+    page.locator('[data-track-id="2"]').click()
+    expect(page.locator("#detail-heading h2")).to_have_text("Song 2")
+    snapshot = page.locator(".inspector-scroll > .track-transition-snapshot")
+    expect(snapshot).to_have_count(1)
+    during = snapshot.evaluate(geometry)
+    for selector in before:
+        assert all(
+            abs(a - b) < 0.1 for a, b in zip(before[selector], during[selector], strict=True)
+        ), (selector, before[selector], during[selector])
+    browser.close()

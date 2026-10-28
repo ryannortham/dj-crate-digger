@@ -7,7 +7,7 @@ init:
 	npm --prefix ui ci
 	uv sync
 	uv run camoufox fetch
-	uv run --with $(WEB_PLAYWRIGHT) playwright install chromium --no-remove
+	uv run --with $(WEB_PLAYWRIGHT) playwright install chromium firefox --no-remove
 	npm --prefix ui run build
 
 test: web
