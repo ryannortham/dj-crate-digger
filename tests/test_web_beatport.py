@@ -247,8 +247,8 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
     expect(card.get_by_text("Not connected", exact=True)).to_be_visible()
     expect(card.get_by_text("Access unverified", exact=True)).to_have_count(4)
     expect(card.get_by_text("Not supported", exact=False)).to_have_count(1)
-    expect(card.get_by_label("Use as a fallback", exact=True)).to_be_checked()
-    expect(card.get_by_label("Fill missing artwork", exact=True)).to_be_checked()
+    expect(card.get_by_label("Prefer other playback sources", exact=True)).to_be_checked()
+    expect(card.get_by_label("Fill missing artwork", exact=True)).to_have_count(0)
     expect(card.get_by_role("button", name="Connect Beatport previews", exact=True)).to_have_count(
         0
     )
@@ -268,10 +268,10 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
     ):
         card.get_by_label("Application client secret", exact=True).press("Tab")
     expect(card.get_by_label("Application client secret", exact=True)).to_have_value("")
-    card.get_by_label("Use as a fallback", exact=True).click()
+    card.get_by_label("Prefer other playback sources", exact=True).click()
     page.get_by_role("tab", name="Activity", exact=True).click()
     page.get_by_role("tab", name="Connections", exact=True).click()
-    expect(card.get_by_label("Use as a fallback", exact=True)).not_to_be_checked()
+    expect(card.get_by_label("Prefer other playback sources", exact=True)).not_to_be_checked()
     expect(card.get_by_label("Tracks to match", exact=True)).to_have_value("17")
     card.get_by_label("Use this connection", exact=True).click()
     expect(card.get_by_role("button", name="Connect Beatport previews", exact=True)).to_have_count(

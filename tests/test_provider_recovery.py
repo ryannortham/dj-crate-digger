@@ -295,7 +295,7 @@ def test_reference_backfill_is_scoped_idempotent_and_respects_challenges(db):
     assert source.calls == ["a"]
 
 
-def test_fallback_policy_and_partial_failures_are_visible(tmp_path, monkeypatch):
+def test_providers_match_independently_and_partial_failures_are_visible(tmp_path, monkeypatch):
     from crate_digger.app.config import AppConfig
     from crate_digger.app.services import Services
     from crate_digger.integrations import REGISTRY
@@ -308,7 +308,7 @@ def test_fallback_policy_and_partial_failures_are_visible(tmp_path, monkeypatch)
     monkeypatch.setitem(REGISTRY.plugins, ("provider", "store"), EnabledStore)
     calls = []
 
-    def resolve(self, track, references):
+    def resolve(self, track, references, budget=None):
         calls.append(track.title)
         return Candidate(
             "sc", "https://soundcloud.com/artist/song", track.title, provenance={"source": "sample"}
@@ -332,10 +332,10 @@ def test_fallback_policy_and_partial_failures_are_visible(tmp_path, monkeypatch)
         conn.execute("INSERT INTO media_references VALUES (1, ?, 'soundcloud', '123')", (sid,))
     result = svc.links_match()
     assert result["providers"]["store"]["matched"] == 1
-    assert result["providers"]["soundcloud"]["checked"] == 0 and calls == []
+    assert result["providers"]["soundcloud"]["matched"] == 1 and calls == ["Song"]
     config.providers["store"].enabled = False
     result = svc.links_match()
-    assert result["providers"]["soundcloud"]["matched"] == 1 and calls == ["Song"]
+    assert result["providers"]["soundcloud"]["skipped"] == 1 and calls == ["Song"]
 
     def failed(*args):
         raise RuntimeError("network unavailable")
@@ -489,3 +489,34 @@ def test_remixer_artist_list_still_requires_exact_version_and_original():
     assert best_match([candidate], "Unrelated", "Song (Remixer Remix)")[1] < 85
     self_remix = Candidate("2", "https://store.test/2", "Song (Artist Remix)", ["Artist"])
     assert best_match([self_remix], "Artist", self_remix.title)[1] == 100
+
+
+@pytest.mark.parametrize("limit", [0, 1, 2])
+def test_soundcloud_accounts_for_every_reference_and_oembed_request(limit):
+    from crate_digger.providers.provider import LookupBudget, LookupDeferred
+
+    requests = []
+
+    def transport(request):
+        requests.append(request)
+        if "get_medialink" in request.url.path:
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "data": [{"source": "10", "playerId": "3", "isDeleted": False}],
+                },
+            )
+        return httpx.Response(200, json={"provider_name": "SoundCloud", "title": "Song by Artist"})
+
+    allowance = LookupBudget(limit)
+    provider = soundcloud(transport)
+    if limit < 2:
+        with pytest.raises(LookupDeferred):
+            provider.resolve(TrackRef("Artist", "Song"), refs(), budget=allowance)
+    else:
+        assert (
+            provider.resolve(TrackRef("Artist", "Song"), refs(), budget=allowance).external_id
+            == "3"
+        )
+    assert len(requests) == allowance.used == limit

@@ -7,7 +7,14 @@ from urllib.parse import urlsplit
 import httpx
 
 from crate_digger.models.tracklist import TrackRef
-from crate_digger.providers.provider import Candidate, Provider, ProviderConfig, ReferenceResolver
+from crate_digger.providers.provider import (
+    Candidate,
+    LookupBudget,
+    LookupDeferred,
+    Provider,
+    ProviderConfig,
+    ReferenceResolver,
+)
 
 MEDIA_ENDPOINT = "https://www.1001tracklists.com/ajax/get_medialink.php"
 
@@ -25,8 +32,8 @@ class SoundCloud(Provider, ReferenceResolver):
     check_description = "Checks that SoundCloud is reachable. No account is needed."
     setup_fields = {
         "fallback_only": (
-            "Use as a fallback",
-            "Only look up tracks without another listening link.",
+            "Prefer other playback sources",
+            "Try other saved sources before this provider during automatic playback.",
         ),
         "queue_tracks": ("Tracks to match", "Number of current recommendations to look up."),
     }
@@ -48,7 +55,9 @@ class SoundCloud(Provider, ReferenceResolver):
             client.get("https://soundcloud.com/").raise_for_status()
         return "SoundCloud is reachable. Individual track links are checked when matching."
 
-    def resolve(self, track: TrackRef, references: list[dict]) -> Candidate | None:
+    def resolve(
+        self, track: TrackRef, references: list[dict], budget: LookupBudget | None = None
+    ) -> Candidate | None:
         errors = []
         with httpx.Client(timeout=self.config.timeout_seconds, transport=self.transport) as client:
             for reference in references:
@@ -59,6 +68,8 @@ class SoundCloud(Provider, ReferenceResolver):
                 ):
                     continue
                 try:
+                    if budget is not None:
+                        budget.take()
                     response = client.get(
                         MEDIA_ENDPOINT,
                         params={
@@ -92,6 +103,8 @@ class SoundCloud(Provider, ReferenceResolver):
                         # A fixed-host external page works without trusting returned iframe HTML.
                         media_url = f"https://api.soundcloud.com/tracks/{external_id}"
                         url = f"https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F{external_id}"
+                        if budget is not None:
+                            budget.take()
                         check = client.get(
                             "https://soundcloud.com/oembed",
                             params={"format": "json", "url": media_url},
@@ -130,6 +143,8 @@ class SoundCloud(Provider, ReferenceResolver):
                                 "tracklist_id": str(reference["tracklist_id"]),
                             },
                         )
+                except LookupDeferred:
+                    raise
                 except Exception as error:
                     errors.append(error)
         if errors:

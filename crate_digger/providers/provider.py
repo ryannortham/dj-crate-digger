@@ -22,8 +22,10 @@ class ProviderConfig(PluginConfig):
     # How many tracks from the top of the queue `links match` covers.
     queue_tracks: int = Field(default=50, ge=0)
     error_cooldown_hours: float = 1
-    # Resolve only tracks lacking a link from another enabled, non-fallback provider.
+    # Legacy name retained for saved config: prefer other providers for automatic playback.
     fallback_only: bool = False
+    # None uses enrichment.lookup_budget, independently for each provider.
+    lookup_budget: int | None = Field(default=None, ge=0, le=500)
 
 
 @dataclass(frozen=True)
@@ -56,7 +58,9 @@ class Provider(Plugin):
 class ReferenceResolver:
     """Resolve source-provided references, rather than search a catalogue by name."""
 
-    def resolve(self, track: TrackRef, references: list[dict]) -> Candidate | None:
+    def resolve(
+        self, track: TrackRef, references: list[dict], budget: LookupBudget | None = None
+    ) -> Candidate | None:
         """Return a source-backed link, None for a confirmed miss, or raise on failure."""
         raise NotImplementedError
 

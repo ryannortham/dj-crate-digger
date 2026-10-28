@@ -317,10 +317,10 @@ def digs_show(source: str | None = None, as_json: JsonOption = False) -> None:
 def digs_prepare(
     source: str | None = None, refresh: bool = False, as_json: JsonOption = False
 ) -> None:
-    """Prepare complete sets without importing or assessing tracks.
+    """Prepare complete sets and artist images without importing or assessing tracks.
 
-    **Reads** collection-backed plans, preferences, source pages and cached sets.
-    **Writes** a persistent pending dig, search caches, cooldowns and a run; no judging.
+    **Reads** collection-backed plans, preferences, source pages, cached sets and image providers.
+    **Writes** a persistent pending dig, search/image caches, cooldowns and a run; no judging.
     **Prints** preparation progress and the resulting selectors and sets.
     """
     start("digs-prepare", {"source": source, "refresh": refresh}, as_json)
@@ -333,7 +333,8 @@ def digs_add(
     """Add a manual selector and prepare their sets, overriding their automatic cooldown.
 
     **Reads** the search cache and source pages when stale or explicitly refreshed.
-    **Writes** the pending selector and prepared sets, without importing or judging tracks.
+    **Writes** the pending selectors, prepared sets and cached artist images, without importing
+    or judging tracks.
     **Prints** the preparation run and its result.
     """
     attempt(lambda: services().digs_add(name, source, refresh))

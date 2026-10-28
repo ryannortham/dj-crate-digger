@@ -1,5 +1,11 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
@@ -25,6 +31,7 @@ import type {
   Page,
   Person,
   PreparedDig,
+  Run,
   Track,
 } from "@/lib/types";
 import { useDebounced } from "@/hooks/use-debounced";
@@ -885,6 +892,7 @@ export function Dig({
       deckScroll.current = main?.scrollTop ?? 0;
       deckRestored.current = false;
     }
+    if (tab === "next" && finished) void nextDig();
     commitTab(value);
     const params = new URLSearchParams(location.search);
     if (params.get("view") && params.get("view") !== "dig") return;
@@ -915,7 +923,31 @@ export function Dig({
     };
   }, []);
   const presets = useRef("");
-  const { busy, run, start, restore } = useRuns();
+  const { busy, run, start, restore, error: runError } = useRuns();
+  const initialCompletedRun = useRef(run?.status === "done" ? run.id : null);
+  const [activeDraft, setActiveDraft] = useState<PreparedDig | null>(null);
+  const [finished, setFinished] = useState<Run | null>(null);
+  const finishTransition = useScreenTransition(finished, setFinished);
+  const [sections, setSections] = useState(["Recommended tracks"]);
+  const [resetting, setResetting] = useState(false);
+  const resetPending = useRef(false);
+  const resetState = useCallback((value: boolean) => {
+    setResetting(value);
+    if (value) {
+      setFinished(null);
+      setActiveDraft(null);
+      setArtistQuery("");
+      setSections(["Recommended tracks"]);
+    }
+  }, []);
+  const resetTransition = useScreenTransition(resetting, resetState);
+  useLayoutEffect(() => {
+    if (!resetting) return;
+    deckScroll.current = 0;
+    const main = tab === "next" ? selectorList.current?.closest("main") : null;
+    if (main) main.scrollTop = 0;
+    deckRestored.current = !!main;
+  }, [resetting, tab]);
   const foregroundBusy = busy && run?.kind !== "digs-prepare";
   const key = ["dig", source];
   const query = useQuery({
@@ -932,7 +964,29 @@ export function Dig({
           : false,
     staleTime: 0,
   });
-  const data = query.data;
+  const data = activeDraft ?? query.data;
+  useEffect(() => {
+    if (
+      !activeDraft &&
+      query.data &&
+      run?.status === "running" &&
+      ["sync", "digs-start"].includes(run.kind) &&
+      (!run.params?.source || run.params.source === query.data.source)
+    )
+      setActiveDraft(query.data);
+  }, [activeDraft, query.data, run]);
+  useEffect(() => {
+    if (
+      activeDraft &&
+      run?.status === "done" &&
+      ["sync", "digs-start"].includes(run.kind) &&
+      run.id !== initialCompletedRun.current &&
+      !finished
+    ) {
+      setSections(["Recommended tracks"]);
+      finishTransition(run);
+    }
+  }, [activeDraft, run, finished, finishTransition]);
   const selected =
     data?.selectors.filter(
       (p) => p.included && !p.removed && (p.manual || p.in_batch !== false),
@@ -954,7 +1008,8 @@ export function Dig({
       ? { ...p, artwork: portraits.data[p.person_id].artwork }
       : p,
   );
-  const frozen = foregroundBusy || !!data?.imported || !!data?.locked;
+  const frozen =
+    foregroundBusy || !!data?.imported || !!data?.locked || !!activeDraft;
   useEffect(() => {
     if (tab !== "next" || addedPerson.current == null) return;
     const frame = requestAnimationFrame(() => {
@@ -970,6 +1025,7 @@ export function Dig({
   }, [tab, people]);
 
   async function prepare(refresh = false) {
+    if (data?.source || source) initialised.current.add(data?.source || source);
     setPreparing(true);
     setPrepareError(null);
     try {
@@ -989,6 +1045,9 @@ export function Dig({
   }
   useEffect(() => {
     if (
+      !!activeDraft ||
+      preparing ||
+      resetting ||
       !data?.source ||
       initialised.current.has(data.source) ||
       data.exists ||
@@ -1004,6 +1063,9 @@ export function Dig({
     // Existing work arrives through polling; retries require an explicit action.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    activeDraft,
+    preparing,
+    resetting,
     data?.source,
     data?.exists,
     data?.imported,
@@ -1262,6 +1324,58 @@ export function Dig({
     return <Failure error={query.error} retry={() => void query.refetch()} />;
   if (!data?.sources.length)
     return <p>Connect a tracklist source in Settings to start a dig.</p>;
+  async function nextDig() {
+    if (resetPending.current) return;
+    resetPending.current = true;
+    initialCompletedRun.current = run?.id ?? null;
+    resetTransition(true);
+    try {
+      await prepare();
+    } finally {
+      resetPending.current = false;
+      resetTransition(false);
+    }
+  }
+  const progress = (run?.status !== "done" || finished || runError) && (
+    <RunProgress
+      digOnly
+      openActivity={openActivity}
+      snapshot={finished ?? undefined}
+    />
+  );
+  const outcome = finished ? (
+    <Accordion
+      type="multiple"
+      value={sections}
+      onValueChange={setSections}
+      className="dig-completion-sections"
+    >
+      <InspectorSection title="Dig progress">{progress}</InspectorSection>
+      <HistoryRecommendations
+        tracks={finished.result?.recommendations?.slice(0, 10) ?? null}
+        play={play}
+      />
+    </Accordion>
+  ) : (
+    progress
+  );
+  const panelContent = (
+    <TrackTransition trackId={finished ? finished.id : activeDraft ? -1 : 0}>
+      <div className="dig-panel-content">
+        {outcome}
+        {finished && (
+          <Button
+            className="dig-next"
+            variant="outline"
+            disabled={resetting}
+            onClick={() => void nextDig()}
+          >
+            Next Dig
+          </Button>
+        )}
+      </div>
+    </TrackTransition>
+  );
   const controls = (
     <Button
       variant="outline"
@@ -1272,7 +1386,10 @@ export function Dig({
         !!pending.size ||
         !data.can_start
       }
-      onClick={() => void start("digs-start", { source: data.source })}
+      onClick={() => {
+        setActiveDraft(data);
+        void start("digs-start", { source: data.source });
+      }}
     >
       {foregroundBusy || data.locked
         ? run && !["sync", "digs-start"].includes(run.kind)
@@ -1316,6 +1433,7 @@ export function Dig({
       {data.sources.length > 1 && (
         <Choice
           label="Search source"
+          disabled={frozen || resetting}
           value={data.source}
           options={data.sources.map((s) => [s.name, s.label])}
           onChange={setSource}
@@ -1338,107 +1456,117 @@ export function Dig({
           className="dig-selectors dig-grid"
           aria-label="Artists in this dig"
         >
-          {people.map((person) => (
-            <Card
-              role="article"
-              className="dig-selector dig-person dig-person-card"
-              key={person.person_id}
-              data-person-id={person.person_id}
-            >
-              <Portrait
-                person={person}
-                className="dig-hero-image person-card-image"
-              />
-              <div className="dig-selector-heading">
-                <strong>
-                  <PersonLink
-                    person={person}
-                    onPerson={onPerson}
-                    className="dig-person-name"
-                  />
-                </strong>
-                <div className="review-actions flex shrink-0 gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="dig-membership-toggle"
-                    aria-label={`Remove ${person.name}`}
-                    aria-pressed={!pending.has(person.person_id)}
-                    tooltip="Remove from next dig"
-                    disabled={frozen}
-                    aria-disabled={pending.has(person.person_id)}
-                    onClick={() =>
-                      void leave(person.person_id, () =>
-                        updateSelector(
-                          person.person_id,
-                          !person.sets.length && person.status === "empty"
-                            ? "remove"
-                            : "down",
-                        ),
-                      )
-                    }
-                  >
-                    <Pickaxe className="size-4" />
-                  </Button>
-                </div>
-              </div>
-              <div className="dig-selector-sets">
-                {["queued", "preparing"].includes(person.status) && (
-                  <span className="dig-set-spinner" role="status">
-                    <LoaderCircle
-                      className="size-4 motion-safe:animate-spin"
-                      aria-hidden="true"
+          {!resetting &&
+            people.map((person) => (
+              <Card
+                role="article"
+                className="dig-selector dig-person dig-person-card"
+                key={person.person_id}
+                data-person-id={person.person_id}
+              >
+                <Portrait
+                  person={person}
+                  className="dig-hero-image person-card-image"
+                />
+                <div className="dig-selector-heading">
+                  <strong>
+                    <PersonLink
+                      person={person}
+                      onPerson={onPerson}
+                      className="dig-person-name"
                     />
-                    <span className="sr-only">Loading sets…</span>
-                  </span>
-                )}
-                {!!person.sets.length && (
-                  <>
-                    <p className="dig-sets-label">Sets found:</p>
-                    <ul className="dig-found-sets">
-                      {person.sets.map((set) => (
-                        <li className="dig-prepared-set" key={set.url}>
-                          <ExternalLink
-                            className="dig-set-link"
-                            href={set.url}
-                            title={set.title}
-                          >
-                            {set.title}
-                          </ExternalLink>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-                {["failed", "blocked"].includes(person.status) && (
-                  <div className="dig-selector-error">
-                    <p role="status" title={person.error || undefined}>
-                      Couldn’t check sets. Please try again.
-                    </p>
+                  </strong>
+                  <div className="review-actions flex shrink-0 gap-1">
                     <Button
                       variant="ghost"
-                      size="sm"
+                      size="icon"
+                      className="dig-membership-toggle"
+                      aria-label={`Remove ${person.name}`}
+                      aria-pressed={!pending.has(person.person_id)}
+                      tooltip="Remove from next dig"
                       disabled={frozen}
-                      onClick={() => void add(person, true)}
+                      aria-disabled={pending.has(person.person_id)}
+                      onClick={() =>
+                        void leave(person.person_id, () =>
+                          updateSelector(
+                            person.person_id,
+                            !person.sets.length && person.status === "empty"
+                              ? "remove"
+                              : "down",
+                          ),
+                        )
+                      }
                     >
-                      Retry
+                      <Pickaxe className="size-4" />
                     </Button>
                   </div>
-                )}
-                {!person.sets.length && person.status === "empty" && (
-                  <div className="dig-selector-empty">
-                    <p>No new sets</p>
-                  </div>
-                )}
-              </div>
-            </Card>
-          ))}
+                </div>
+                <div className="dig-selector-sets">
+                  {["queued", "preparing"].includes(person.status) && (
+                    <span className="dig-set-spinner" role="status">
+                      <LoaderCircle
+                        className="size-4 motion-safe:animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span className="sr-only">Loading sets…</span>
+                    </span>
+                  )}
+                  {!!person.sets.length && (
+                    <>
+                      <p className="dig-sets-label">Sets found:</p>
+                      <ul className="dig-found-sets">
+                        {person.sets.map((set) => (
+                          <li className="dig-prepared-set" key={set.url}>
+                            <ExternalLink
+                              className="dig-set-link"
+                              href={set.url}
+                              title={set.title}
+                            >
+                              {set.title}
+                            </ExternalLink>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {["failed", "blocked"].includes(person.status) && (
+                    <div className="dig-selector-error">
+                      <p role="status" title={person.error || undefined}>
+                        Couldn’t check sets. Please try again.
+                      </p>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={frozen}
+                        onClick={() => void add(person, true)}
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  )}
+                  {!person.sets.length && person.status === "empty" && (
+                    <div className="dig-selector-empty">
+                      <p>No new sets</p>
+                    </div>
+                  )}
+                </div>
+              </Card>
+            ))}
         </div>
-        {!people.length && !data.pending && !preparing && !prepareError && (
-          <p className="dig-empty">
-            No new sets ready. Add an artist or DJ to search for sets.
-          </p>
+        {resetting && (
+          <Loading text="Preparing your next dig…">
+            <DigCardsSkeleton />
+          </Loading>
         )}
+        {!people.length &&
+          !data.pending &&
+          !preparing &&
+          !resetting &&
+          !prepareError && (
+            <p className="dig-empty">
+              No new sets ready. Add an artist or DJ to search for sets.
+            </p>
+          )}
       </TabsContent>
       <TabsContent value="history">
         <RecentSearches
@@ -1465,8 +1593,8 @@ export function Dig({
       </TabsContent>
       {inlineControls ? (
         <footer className="dig-footer">
-          {controls}
-          <RunProgress digOnly openActivity={openActivity} />
+          {!finished && controls}
+          {panelContent}
         </footer>
       ) : (
         tab === "next" &&
@@ -1475,7 +1603,11 @@ export function Dig({
           <div className="dig-run-panel">
             <header className="dig-run-heading">
               <h2>New Dig</h2>
-              <p>Ready to explore your next tracks.</p>
+              <p>
+                {finished
+                  ? "Explore the tracks found in this dig."
+                  : "Ready to explore your next tracks."}
+              </p>
             </header>
             <dl className="dig-run-counts">
               <div>
@@ -1487,8 +1619,8 @@ export function Dig({
                 <dd>{setCount}</dd>
               </div>
             </dl>
-            <div className="dig-panel-controls">{controls}</div>
-            <RunProgress digOnly openActivity={openActivity} />
+            {!finished && <div className="dig-panel-controls">{controls}</div>}
+            {panelContent}
           </div>,
           sidebarTarget,
         )

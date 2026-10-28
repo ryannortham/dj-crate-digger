@@ -143,7 +143,7 @@ def test_preparation_is_isolated_and_start_imports_exactly_once(prepared):
     assert result["tracklists"]["tracklists"] == 1 and source.calls == before
     with services.db.read() as conn:
         assert conn.execute("SELECT COUNT(*) FROM tracklists").fetchone()[0] == 1
-        assert not conn.execute("SELECT 1 FROM dig_drafts").fetchone()
+        assert conn.execute("SELECT commit_result FROM dig_drafts").fetchone()[0] is None
         assert conn.execute("SELECT recommendations FROM person_searches").fetchone()[0] == "[]"
     with pytest.raises(ValueError):
         services.digs_start()
@@ -167,7 +167,14 @@ def test_history_keeps_last_completed_dig_until_a_later_dig_completes(
         services.digs_add(name)
     services.digs_prepare(queued_only=True)
     assert services.people_history()["total"] == 0
-    finished = Runner(services).run("digs-start", {})
+    runner = Runner(services)
+    finished = runner.run("digs-start", {})
+    # The synchronous dig wakes an asynchronous preparation worker. Finish that
+    # wake-up before arranging new pending work and checking a read-only snapshot.
+    worker = runner._dig_thread
+    if worker:
+        worker.join(timeout=5)
+        assert not worker.is_alive()
     assert finished["status"] == "done"
     original = {row["name"]: row for row in services.people_history()["items"]}
     assert set(original) == {"First artist", "Second artist"}
@@ -768,3 +775,144 @@ def test_assessment_retry_preserves_taste_and_valid_cached_answers(prepared, mon
             )
             == valid_before
         )
+
+
+def test_completion_recommendations_are_top_ten_from_imported_sets_only(prepared, monkeypatch):
+    from conftest import add_set
+
+    services, source = prepared
+    services.settings_set("judge_enabled", False)
+    add_set(services.db, "https://test/older", ["Old selector"], ["Producer - Older track"])
+    source.results["Selector"] = [
+        tracklist(
+            "https://test/new",
+            ["Selector"],
+            [f"Producer - New {i}" for i in range(12)],
+            source="test",
+        )
+    ]
+    services.digs_add("Selector")
+    services.digs_prepare(queued_only=True)
+
+    def queue(**kwargs):
+        with services.db.read() as conn:
+            rows = [
+                dict(row) | {"track_id": row["id"]}
+                for row in conn.execute("SELECT id, title, artist FROM tracks ORDER BY id")
+            ]
+        return {"items": rows, "total": len(rows)}
+
+    monkeypatch.setattr(services, "queue_list", queue)
+    result = services.digs_start()
+    assert len(result["recommendations"]) == 10
+    assert [row["title"] for row in result["recommendations"]] == [f"New {i}" for i in range(10)]
+    assert all("links" in row for row in result["recommendations"])
+    assert result["queue"]["items"][0]["title"] == "Older track"
+
+
+def test_successful_dig_prepares_next_sets_and_portrait_after_completion(prepared, monkeypatch):
+    from crate_digger.providers.provider import (
+        ArtworkProvider,
+        PersonArtwork,
+        Provider,
+        ProviderConfig,
+    )
+
+    services, source = prepared
+    own(services.db, "Next - Owned")
+    services.settings_set("judge_enabled", False)
+    services.digs_add("Finished")
+    services.digs_prepare(queued_only=True)
+    started, release = threading.Event(), threading.Event()
+    calls = []
+
+    class Images(Provider, ArtworkProvider):
+        name, label = "images", "Images"
+        config_model = ProviderConfig
+
+        def person_artwork(self, name, budget):
+            budget.take()
+            calls.append(name)
+            started.set()
+            assert release.wait(5)
+            return PersonArtwork(name, name, "https://resources.tidal.com/next.jpg")
+
+    monkeypatch.setattr(services, "providers", lambda *args: [Images(ProviderConfig())])
+    runner = Runner(services)
+    completed = runner.run("digs-start", {})
+    try:
+        assert started.wait(5)
+        assert completed["status"] == runner.show(completed["id"])["status"] == "done"
+        next_person = selector(services.digs_show(), "Next")
+        assert next_person["status"] == "ready" and next_person["sets"]
+        assert services.digs_show()["can_start"]
+        with services.db.read() as conn:
+            assert conn.execute("SELECT COUNT(*) FROM tracks WHERE title='Next'").fetchone()[0] == 0
+            assert conn.execute("SELECT COUNT(*) FROM judgements").fetchone()[0] == 0
+    finally:
+        release.set()
+        worker = runner._dig_thread
+        if worker:
+            worker.join(5)
+            assert not worker.is_alive()
+    assert calls == ["Next"]
+    assert source.calls == ["Finished", "Next"]
+    assert selector(services.digs_show(), "Next")["artwork"][0]["url"].endswith("next.jpg")
+    with services.db.read() as conn:
+        assert [
+            tuple(row) for row in conn.execute("SELECT kind, status FROM runs ORDER BY id")
+        ] == [
+            ("digs-start", "done"),
+            ("digs-prepare", "done"),
+        ]
+
+
+def test_ready_next_batch_reuses_sets_and_photo_cache(prepared, monkeypatch):
+    from crate_digger.app import prepared_digs
+    from crate_digger.providers.provider import (
+        ArtworkProvider,
+        PersonArtwork,
+        Provider,
+        ProviderConfig,
+    )
+
+    services, source = prepared
+    services.digs_add("Cached")
+    services.digs_prepare(queued_only=True)
+    calls = []
+
+    class Images(Provider, ArtworkProvider):
+        name, label = "images", "Images"
+        config_model = ProviderConfig
+
+        def person_artwork(self, name, budget):
+            budget.take()
+            calls.append(name)
+            return PersonArtwork(name, name, "https://resources.tidal.com/cached.jpg")
+
+    monkeypatch.setattr(services, "providers", lambda *args: [Images(ProviderConfig())])
+    monkeypatch.setattr(
+        services, "judge", lambda **kwargs: pytest.fail("Preparation must not judge")
+    )
+    prepared_digs.prepare_next(services, "test")
+    assert selector(services.digs_show(), "Cached")["status"] == "queued"
+    services.digs_prepare(queued_only=True)
+    services.digs_prepare(queued_only=True)
+    assert source.calls == ["Cached"] and calls == ["Cached"]
+    assert selector(services.digs_show(), "Cached")["status"] == "ready"
+
+
+def test_next_batch_queue_failure_does_not_fail_completed_dig(prepared, monkeypatch):
+    services, source = prepared
+    services.digs_add("Finished")
+    services.digs_prepare(queued_only=True)
+
+    def fail(*args):
+        raise RuntimeError("Next batch could not be planned")
+
+    monkeypatch.setattr("crate_digger.app.prepared_digs.prepare_next", fail)
+    result = Runner(services).run("digs-start", {})
+    assert result["status"] == "done"
+    assert result["result"]["next_dig"]["status"] == "failed"
+    assert any(event["event"] == "dig_prefetch_failed" for event in result["events"])
+    assert source.calls == ["Finished"]

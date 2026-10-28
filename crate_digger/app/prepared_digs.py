@@ -626,6 +626,19 @@ def consume(services: Services, source: str | None, progress: Progress | None = 
     return fetched
 
 
+def prepare_next(services: Services, source: str) -> None:
+    """Persist one next batch for the preparation worker, reusing ready set caches."""
+    enqueue(services, source)
+    with services.db.connect() as conn:
+        # Ready leftovers still need a preparation pass to warm their portraits. The
+        # normal cache/cooldown checks avoid searching their already-prepared sets again.
+        conn.execute(
+            "UPDATE dig_selectors SET status='queued' WHERE source=? "
+            "AND included=1 AND removed=0 AND status='ready'",
+            (source,),
+        )
+
+
 def finish(services: Services, source: str | None):
     plugin = source_for(services, source)
     with services.db.connect() as conn:

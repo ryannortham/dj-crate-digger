@@ -315,3 +315,30 @@ def test_progress_reports_completed_track_weights_instead_of_request_groups(tmp_
         (200, 250),
         (250, 250),
     ]
+
+
+def test_concurrent_provider_stages_remain_distinct_after_restart(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    services = app_services(tmp_path)
+    barrier = Barrier(2)
+
+    def dig(progress):
+        def check(kind):
+            with stage(progress, f"enrichment:test:{kind}", f"Check Test {kind}") as task:
+                barrier.wait(timeout=5)
+                task.update(detail=f"Checked {kind}")
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(check, ["links", "artwork"]))
+        return {}
+
+    monkeypatch.setattr(services, "sync", dig)
+    result = Runner(services).run("sync", {})
+    stages = {s["id"]: s for s in result["progress"]["stages"]}
+    assert "enrichment" not in stages
+    for kind in ("links", "artwork"):
+        assert stages[f"enrichment:test:{kind}"]["status"] == "done"
+        assert stages[f"enrichment:test:{kind}"]["detail"] == f"Checked {kind}"
+    assert Runner(Services(services.config)).show(result["id"])["progress"] == result["progress"]

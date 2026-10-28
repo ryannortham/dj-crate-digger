@@ -89,15 +89,7 @@ export function runSummary(run: Run, details = true) {
     parts.push(
       `${result.queue.assessment.withheld} tracks are hidden pending complete taste assessments.`,
     );
-  if (details && result?.queue?.assessment?.retained)
-    parts.push(
-      `${result.queue.assessment.retained} tracks retain earlier assessments.`,
-    );
   if (details && result?.enrichment?.failed)
     parts.push(`${result.enrichment.failed} artwork lookups failed.`);
-  if (details && result?.enrichment?.deferred)
-    parts.push(
-      `${result.enrichment.deferred} artwork lookups deferred until a later run.`,
-    );
   return parts.join(" ");
 }

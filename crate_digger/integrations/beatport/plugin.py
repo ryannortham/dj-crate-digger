@@ -40,6 +40,7 @@ API = "https://api.beatport.com/v4"
 class BeatportConfig(ProviderConfig):
     enabled: bool = False
     fallback_only: bool = True
+    # Accepted for existing configs; independent matches now carry their own covers.
     artwork_fallback: bool = True
     auth_mode: Literal["application", "account"] = "application"
     username: SecretRef = Field(
@@ -155,7 +156,7 @@ class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource, Biograph
     capabilities = ("links", "login", "artwork", "people", "playback")
     playback_mode = "preview"
     biography_fallback = True
-    setup_description = "Tidal-first matching, purchase links, artist photos and labelled previews."
+    setup_description = "Purchase links, artist photos and labelled previews."
     check_description = (
         "Tests catalogue, artist search, biographies and preview delivery with the selected login mode. "
         "Full playback is not implemented."
@@ -177,12 +178,8 @@ class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource, Biograph
             "Issued by Beatport; never returned to the browser.",
         ),
         "fallback_only": (
-            "Use as a fallback",
-            "Match tracks only when Tidal or another primary provider has no saved match.",
-        ),
-        "artwork_fallback": (
-            "Fill missing artwork",
-            "Look up release covers separately when a primary match has no cover.",
+            "Prefer other playback sources",
+            "Try other saved sources before this provider during automatic playback.",
         ),
         "queue_tracks": (
             "Tracks to match",

@@ -144,8 +144,9 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
 
     @server.tool(annotations=WRITE)
     def digs_prepare(source: str | None = None, refresh: bool = False) -> dict[str, Any]:
-        """Queue set preparation without importing or judging. Poll digs_show while pending.
-        Uses local selection, source cooldowns and a 24-hour search cache; refresh rechecks.
+        """Queue sets and artist images without importing or judging. Poll digs_show while pending.
+        Uses local selection, source cooldowns, cached images and a 24-hour search cache;
+        refresh rechecks source discovery.
         """
         result = services.digs_prepare(source, refresh, enqueue_only=True)
         runner.wake_digs()

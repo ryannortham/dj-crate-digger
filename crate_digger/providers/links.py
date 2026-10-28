@@ -54,11 +54,13 @@ def match(
 
         track = TrackRef(row["artist"], row["title"])
         if isinstance(provider, ReferenceResolver):
-            found = provider.resolve(track, references[row["id"]])
+            found = provider.resolve(track, references[row["id"]], budget=budget)
             if found and not version_credits_match(track.title, found.title):
                 found = None
             method = "reference"
         else:
+            if budget is not None and not isinstance(provider, ArtworkProvider):
+                budget.take()
             candidates = (
                 provider.search_artwork(track, budget)
                 if budget is not None and isinstance(provider, ArtworkProvider)
@@ -149,6 +151,8 @@ def match(
                 "link_matched",
                 {
                     "label": provider.label,
+                    "track_id": row["id"],
+                    "image_found": bool(found and found.artwork_url),
                     "done": index,
                     "total": len(due),
                     "track": f"{row['artist']} - {row['title']}",

@@ -54,8 +54,7 @@ providers:
     session_path: /config/tidal-session.json
   beatport:
     enabled: false           # Choose account login or issued application credentials
-    fallback_only: true      # Listening matches only for primary-provider misses
-    artwork_fallback: true   # Separate cover lookups do not create listening matches
+    fallback_only: true      # Prefer other saved sources during automatic playback
     queue_tracks: 50
     session_path: /config/beatport-session.json
     auth_mode: application   # account uses your existing Beatport login (public docs OAuth flow)
@@ -81,4 +80,4 @@ api:
 
 # Optional covers and people photos; bounds catalogue searches only, never judging or crates.
 enrichment:
-  lookup_budget: 200  # A third is reserved for people photos.
+  lookup_budget: 200  # Per provider per run; listening links use requests before artwork.

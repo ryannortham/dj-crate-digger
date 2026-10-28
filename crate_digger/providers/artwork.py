@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
-from crate_digger.providers import biographies, covers, links
+from crate_digger.app.progress import stage
+from crate_digger.providers import biographies, links
 from crate_digger.providers.lookups import lookups
 from crate_digger.providers.provider import (
     ArtworkProvider,
@@ -106,6 +108,7 @@ def people(
                 {
                     "label": provider.label,
                     "name": names[pid],
+                    "person_id": pid,
                     "outcome": outcome,
                     "error": error or "",
                 },
@@ -126,26 +129,20 @@ def backfill_ids(services, track_ids, conn):
 def match_visible_tracks(
     services, provider, track_ids, budget, force=False, progress=None, *, missing_only=False
 ):
-    """Keep a third of the request budget available for people photos."""
-    remaining = budget.limit - budget.used
-    reserve = remaining // 3 if isinstance(provider, ArtworkProvider) else 0
-    track_budget = LookupBudget(remaining - reserve)
+    """Check listening matches before spending the provider budget on missing images."""
     with services.db.read() as conn:
         duos = services.db.tracks.preserved(conn)
-    try:
-        return links.match(
-            services.db,
-            provider,
-            track_ids,
-            force,
-            duos,
-            progress,
-            budget=track_budget,
-            artwork=True,
-            missing_only=missing_only,
-        )
-    finally:
-        budget.take(track_budget.used)
+    return links.match(
+        services.db,
+        provider,
+        track_ids,
+        force,
+        duos,
+        progress,
+        budget=budget,
+        artwork=False,
+        missing_only=missing_only,
+    )
 
 
 def enrich(
@@ -160,14 +157,12 @@ def enrich(
     backfill=False,
     person_ids=(),
     missing_only=False,
+    provider_track_ids=None,
 ):
-    """Match exact ordered IDs first, then their people and preferences, within one budget."""
+    """Run independent providers, each spending its own budget on listening links first."""
     started = monotonic()
-    budget = (
-        budget if budget is not None else LookupBudget(services.config.enrichment.lookup_budget)
-    )
     providers = providers if providers is not None else services.providers()
-    results = {}
+    providers = [p for p in providers if match_tracks or isinstance(p, ArtworkProvider)]
     with services.db.connect() as conn:
         corpus = Corpus(
             conn,
@@ -184,134 +179,161 @@ def enrich(
             )
         if not missing_only:
             person_ids.extend(p for prefs in corpus.prefs.values() for p in prefs)
-    preferred = {p.name for p in services.providers() if not p.config.fallback_only}
-    for provider in sorted(providers, key=lambda p: p.config.fallback_only):
-        if not isinstance(provider, ArtworkProvider):
-            continue
-        ids = track_ids
-        cover_ids = []
-        if provider.config.fallback_only:
-            with services.db.connect() as conn:
-                matched = services.db.links.matched(conn)
-                primary_covers = {
-                    row["track_id"]
-                    for row in conn.execute(
-                        "SELECT track_id, provider, evidence FROM track_links WHERE external_id IS NOT NULL"
-                    )
-                    if row["provider"] in preferred
-                    and (json.loads(row["evidence"] or "{}").get("candidate", {})).get(
-                        "artwork_url"
-                    )
-                }
-            ids = [
-                tid
-                for tid in track_ids
-                if not any(
-                    set(matched.get(member, {})) & (preferred - {provider.name})
-                    for member in corpus.identity.members(tid)
-                )
-            ]
-            if getattr(provider.config, "artwork_fallback", False):
-                cover_ids = [
-                    tid
-                    for tid in track_ids
-                    if tid not in ids
-                    and not any(member in primary_covers for member in corpus.identity.members(tid))
-                ]
+        duos = services.db.tracks.preserved(conn)
 
-        def phase(detail, label=provider.label):
-            if progress:
-                progress("artwork_phase", {"label": label, "detail": detail})
-
-        if match_tracks:
-            phase(f"Checking listening links and covers for {len(ids):,} tracks")
-        tracks = (
-            match_visible_tracks(
-                services, provider, ids, budget, force, progress, missing_only=missing_only
-            )
-            if match_tracks
-            else {}
-        )
-        remaining = budget.limit - budget.used
-        cover_budget = LookupBudget(remaining - remaining // 3)
-        try:
-            if cover_ids:
-                phase(f"Finding supplementary covers for {len(cover_ids):,} tracks")
-            supplementary = (
-                covers.enrich(services, provider, corpus, cover_ids, cover_budget, force)
-                if cover_ids
-                else {}
-            )
-        finally:
-            budget.take(cover_budget.used)
-        phase(f"Checking artist photos for {len(set(person_ids)):,} people")
-        photos = people(
-            services.db,
-            provider,
-            person_ids,
-            budget,
-            force,
-            progress,
-            track_ids,
-            missing_only=missing_only,
-        )
-        if isinstance(provider, BiographyProvider) and provider.biography_fallback:
-            # Wait for every primary biography without changing listening-provider order.
-            bios = dict(matched=0, missed=0, failed=0, deferred=0)
-        else:
-            if isinstance(provider, BiographyProvider):
-                phase("Checking saved artist biographies and refreshing eligible profiles")
-            bios = biographies.enrich(
-                services.db, provider, person_ids, budget, force, providers=services.providers()
-            )
-        results[provider.name] = {
-            "tracks": tracks,
-            "people": photos,
-            "biographies": bios,
-            "covers": supplementary,
+    def run_provider(provider):
+        limit = provider.config.lookup_budget
+        if limit is None:
+            limit = budget.limit if budget is not None else services.config.enrichment.lookup_budget
+        allowance = budget if budget is not None and len(providers) == 1 else LookupBudget(limit)
+        ids = provider_track_ids[provider.name] if provider_track_ids is not None else track_ids
+        result = {
+            "tracks": {
+                "label": provider.label,
+                "checked": 0,
+                "skipped": 0,
+                "matched": 0,
+                "missed": 0,
+                "failed": 0,
+                "deferred": 0,
+                "outcomes": [],
+            },
+            "covers": {},
+            "people": dict(matched=0, missed=0, failed=0, deferred=0),
+            "biographies": dict(matched=0, missed=0, failed=0, deferred=0),
         }
-    for provider in providers:
-        if (
-            provider.name in results
-            and isinstance(provider, BiographyProvider)
-            and provider.biography_fallback
-        ):
-            if progress:
-                progress(
-                    "artwork_phase",
-                    {
-                        "label": provider.label,
-                        "detail": "Checking saved artist biographies and refreshing eligible profiles",
-                    },
+        links_done = not match_tracks
+        try:
+            with stage(
+                progress,
+                f"enrichment:{provider.name}",
+                f"Update track links and artwork - {provider.label}",
+            ) as current:
+                found_links, track_images, artist_images = set(), set(), set()
+
+                def notify(event, payload):
+                    if event == "link_matched" and payload["outcome"] == "matched":
+                        found_links.add(payload["track_id"])
+                        if payload.get("image_found"):
+                            track_images.add(payload["track_id"])
+                    elif event == "person_artwork" and payload["outcome"] == "matched":
+                        artist_images.add(payload["person_id"])
+                    counts = dict(
+                        track_links=len(found_links),
+                        track_images=len(track_images),
+                        artist_images=len(artist_images),
+                    )
+                    current.summary.update(counts)
+                    current(event, payload | counts)
+
+                current.update(track_links=0, track_images=0, artist_images=0)
+                if match_tracks:
+                    result["tracks"] = match_visible_tracks(
+                        services,
+                        provider,
+                        ids,
+                        allowance,
+                        force,
+                        notify,
+                        missing_only=missing_only,
+                    )
+                    links_done = True
+                if isinstance(provider, ArtworkProvider):
+                    # Successful catalogue matches often already include a cover. Only remaining
+                    # image work competes with portraits and biographies for leftover requests.
+                    with services.db.read() as conn:
+                        matched = services.db.links.matched(conn)
+                    cover_ids = [
+                        tid
+                        for tid in ids
+                        if any(
+                            provider.name in matched.get(member, {})
+                            for member in corpus.identity.members(tid)
+                        )
+                    ]
+                    result["covers"] = links.match(
+                        services.db,
+                        provider,
+                        cover_ids,
+                        False,
+                        duos,
+                        notify,
+                        budget=allowance,
+                        artwork=True,
+                        missing_only=True,
+                    )
+                    if progress:
+                        notify(
+                            "artwork_phase",
+                            {
+                                "label": provider.label,
+                                "detail": f"Checking artist photos for {len(set(person_ids)):,} people",
+                            },
+                        )
+                    result["people"] = people(
+                        services.db,
+                        provider,
+                        person_ids,
+                        allowance,
+                        force,
+                        notify,
+                        ids,
+                        missing_only=missing_only,
+                    )
+                    if isinstance(provider, BiographyProvider) and progress:
+                        notify(
+                            "artwork_phase",
+                            {
+                                "label": provider.label,
+                                "detail": "Checking saved artist biographies and refreshing eligible profiles",
+                            },
+                        )
+                    result["biographies"] = biographies.enrich(
+                        services.db,
+                        provider,
+                        person_ids,
+                        allowance,
+                        force,
+                    )
+                failures = sum(
+                    result[key].get("failed", 0)
+                    for key in ("tracks", "covers", "people", "biographies")
                 )
-            results[provider.name]["biographies"] = biographies.enrich(
-                services.db, provider, person_ids, budget, force, providers=services.providers()
-            )
+                current.update(warning=f"{failures} lookups failed." if failures else "")
+                result.update(current.summary)
+        except Exception as error:
+            # Unexpected optional provider failures must not discard other providers' results.
+            result["error"] = f"{type(error).__name__}: {error}"
+            section = "people" if links_done else "tracks"
+            result[section]["failed"] = result[section].get("failed", 0) + 1
+        return result | {"budget": allowance.limit, "used": allowance.used}
+
+    if len(providers) > 1:
+        with ThreadPoolExecutor(max_workers=len(providers), thread_name_prefix="provider") as pool:
+            pending = {p.name: pool.submit(run_provider, p) for p in providers}
+            results = {name: future.result() for name, future in pending.items()}
+    else:
+        results = {p.name: run_provider(p) for p in providers}
     report = {
         "providers": results,
-        "budget": budget.limit,
-        "used": budget.used,
+        "budget": sum(r["budget"] for r in results.values()),
+        "used": sum(r["used"] for r in results.values()),
         "seconds": round(monotonic() - started, 2),
     }
-    report["failed"] = sum(
-        r["tracks"].get("failed", 0)
-        + r["people"]["failed"]
-        + r["biographies"]["failed"]
-        + r["covers"].get("failed", 0)
-        for r in results.values()
-    )
-    report["deferred"] = sum(
-        r["tracks"].get("deferred", 0)
-        + r["people"]["deferred"]
-        + r["biographies"]["deferred"]
-        + r["covers"].get("deferred", 0)
-        for r in results.values()
-    )
+    for outcome in ("failed", "deferred"):
+        report[outcome] = sum(
+            r[section].get(outcome, 0)
+            for r in results.values()
+            for section in ("tracks", "covers", "people", "biographies")
+        )
     report["completed"] = sum(
         r["tracks"].get("checked", 0)
-        + sum(r["people"][outcome] for outcome in ("matched", "missed", "failed"))
-        + sum(r["biographies"][outcome] for outcome in ("matched", "missed", "failed"))
-        + sum(r["covers"].get(outcome, 0) for outcome in ("matched", "missed", "failed"))
+        + r["covers"].get("checked", 0)
+        + sum(
+            r[section][outcome]
+            for section in ("people", "biographies")
+            for outcome in ("matched", "missed", "failed")
+        )
         for r in results.values()
     )
     if progress and match_tracks:
@@ -338,8 +360,10 @@ def optional(services, track_ids, progress=None, *, next_dig=False):
             "deferred": len(track_ids),
             "error": f"{type(error).__name__}: {error}",
         }
-        if progress:
-            progress("artwork_failed", report)
+        with stage(progress, "enrichment", "Find listening links and artwork") as task:
+            task.status = "failed"
+            task("artwork_failed", report)
+            task.update(warning=report["error"])
         return report
 
 
@@ -362,11 +386,9 @@ def person_due(old, config, *, force=False, missing_only=False):
 def pending_images(services, corpus, track_ids, person_ids):
     """Cache-only eligibility for individual images, including saved misses and errors."""
     providers = services.providers()
-    preferred = {p.name for p in providers if not p.config.fallback_only}
     tracks, people_ids = set(), set()
     with services.db.read() as conn:
         duos = services.db.tracks.preserved(conn)
-        matched = services.db.links.matched(conn)
         photos = {
             (r["person_id"], r["provider"]): dict(r)
             for r in conn.execute("SELECT * FROM person_artwork")
@@ -374,18 +396,9 @@ def pending_images(services, corpus, track_ids, person_ids):
     for provider in providers:
         if not isinstance(provider, ArtworkProvider):
             continue
-        ids = [
-            tid
-            for tid in track_ids
-            if not provider.config.fallback_only
-            or not any(
-                set(matched.get(member, {})) & (preferred - {provider.name})
-                for member in corpus.identity.members(tid)
-            )
-        ]
-        due = links.pending_artwork_ids(services.db, provider, ids, duos)
+        due = links.pending_artwork_ids(services.db, provider, track_ids, duos)
         members = {member for tid in due for member in corpus.identity.members(tid)}
-        tracks.update(tid for tid in ids if tid in members)
+        tracks.update(tid for tid in track_ids if tid in members)
         people_ids.update(
             pid
             for pid in person_ids

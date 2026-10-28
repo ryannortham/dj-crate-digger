@@ -142,6 +142,9 @@ readiness. Report failed/blocked checks separately from selectors with no new se
 Manual additions override individual cooldowns. A source challenge ends the current attempt;
 retries can run immediately.
 `digs_prepare(refresh=true)` explicitly rechecks discovery while reusing prepared page contents.
+Preparation also caches artist images within each provider’s normal budget. A successful dig
+queues the next batch for background preparation; this never imports tracks or calls the judge.
+`pending` tracks set readiness; `busy` can remain true while artist images finish caching.
 
 Use `digs_review(person_id, verdict, source)` only for explicit owner feedback: `up` raises DJ
 priority, `down` lowers it and excludes their sets, `dismiss` excludes them and sets a skip

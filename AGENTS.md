@@ -230,7 +230,11 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - The web app shows factual listening context, with scoring internals kept in CLI/MCP. Preserve
   optimistic review reconciliation: an HTTP error can follow a successfully saved verdict.
   Screens live in `ui/src/features/` and share the run provider in `runs.tsx`.
-  Successful digs return to current recommendations. Review buttons toggle the saved verdict;
+  Successful digs stay on On Deck with collapsed progress and the top ten recommendations
+  from their imported sets. After success, queue one next batch for background set/portrait
+  preparation through the existing runner, without importing or judging tracks. Next Dig
+  advances the batch and resets the sidebar; leaving and
+  returning prepares the next dig. Review buttons toggle the saved verdict;
   pending settings drafts survive navigation.
   Preserve custom settings unless explicitly changed; save settings one field at a time.
   Only the app shell, `/assets/` and `/health` are public; API and MCP requests require the bearer
@@ -250,8 +254,9 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   and `embed_url` in existing link evidence; `person_artwork` stores provider-specific photos,
   misses and errors. Providers return metadata and never write the database.
 - `providers/artwork.py` enriches explicit ordered track IDs inside sync and
-  links match. A shared `enrichment.lookup_budget` (default 200, a third reserved for photos)
-  bounds catalogue requests only; reads never
+  links match. Providers run concurrently with independent `enrichment.lookup_budget` allowances
+  (default 200 each, overridable with `providers.<name>.lookup_budget`); listening links use the
+  allowance before missing covers, portraits and biographies. Budgets bound provider requests only; reads never
   look up artwork. Optional failure preserves current recommendations; explicit matching stays honest
   about failures. Backfill covers current recommendations and already-linked reviewed tracks.
 - Provider placeholders are never stored. The UI accepts images only from resources.tidal.com
@@ -259,9 +264,10 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   The authenticated relay pins ranges to the prepared provider; Beatport samples use only
   geo-samples.beatport.com. Label previews, and keep account tokens and media locations server-side.
 - Beatport is disabled by default. Its application connection uses client credentials for previews;
-  full streaming remains unverified and unimplemented. Biographies fill primary-provider gaps
-  for verified artist IDs and share the enrichment budget and cache. Supplementary covers live in
-  track_artwork and never create listening matches or bypass fallback_only. Verified person IDs
+  full streaming remains unverified and unimplemented. Biographies use verified artist IDs and
+  the provider's remaining budget. Historical supplementary covers remain in
+  track_artwork. Every enabled provider matches independently; `fallback_only` affects automatic
+  playback preference only. Biography precedence applies on display, without gating lookups. Verified person IDs
   survive missing photos in person_artwork. Reads remain cache-only.
 
 ## Search selection

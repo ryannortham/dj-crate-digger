@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 STAGES = {
-    "collection": "Update your collection",
-    "import": "Import selected sets",
-    "discovery": "Find tracklists",
+    "collection": "Import collection",
+    "import": "Import sets",
+    "discovery": "Import sets",
     "recommendations": "Update recommendations",
     "enrichment": "Find listening links and artwork",
 }
@@ -24,6 +24,9 @@ SUMMARY_FIELDS = (
     "retained",
     "deferred",
     "refresh",
+    "track_links",
+    "track_images",
+    "artist_images",
 )
 KEPT_ACTIVITY = 20
 
@@ -144,13 +147,21 @@ def advance(progress: dict, event: dict) -> None:
     if event["event"] == "run_started":
         progress["state"] = "running"
     key = event.get("stage_id")
-    if key not in STAGES:
+    provider_stage = isinstance(key, str) and key.startswith("enrichment:")
+    if key not in STAGES and not provider_stage:
         return
+    if provider_stage:
+        progress["stages"] = [
+            s for s in progress["stages"] if s["id"] != "enrichment" or s["status"] != "pending"
+        ]
     current = next((s for s in progress["stages"] if s["id"] == key), None)
     if current is None:
         current = {"id": key, "name": event.get("name", STAGES.get(key, key)), "status": "pending"}
         progress["stages"].append(current)
     _record_activity(current, event)
+    current.update(
+        {k: event[k] for k in ("track_links", "track_images", "artist_images") if k in event}
+    )
     if event["event"] == "stage_started":
         current.update(
             status="running", started_at=event["recorded_at"], started_elapsed=event["elapsed"]
@@ -181,7 +192,7 @@ def advance(progress: dict, event: dict) -> None:
             total=event["total"],
             unit="tracks",
             scope=event["label"],
-            detail=f"Checking listening links on {event['label']}",
+            detail=f"Checking {'covers' if provider_stage and key.endswith(':artwork') else 'listening links'} on {event['label']}",
         )
     elif event["event"] in {"person_artwork", "artwork_phase"}:
         for field in ("done", "total", "unit", "scope"):

@@ -1074,10 +1074,7 @@ function Application() {
         void queryClient.invalidateQueries({ queryKey: ["library"] });
         void queryClient.invalidateQueries({ queryKey: ["dig"] });
         void queryClient.invalidateQueries({ queryKey: ["search-history"] });
-        if (
-          ["sync", "digs-start", "assessments-retry"].includes(run.kind) &&
-          run.result?.queue
-        )
+        if (run.kind === "assessments-retry" && run.result?.queue)
           navigate("queue");
       }
     },

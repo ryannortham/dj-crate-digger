@@ -132,7 +132,7 @@ def completed_details(
             and queues[run_id] is not None
             and all(item.get("tracklist_id") is not None for item in sets)
         ):
-            ids = _recommendation_ids(conn, sets, queues[run_id], identity)
+            ids = recommendation_ids(conn, sets, queues[run_id], identity)
         result.append(
             check | {"sets": sets, "recommendations": ids, "model_fits": model_fits[run_id]}
         )
@@ -175,7 +175,7 @@ def _loaded_sets(
     return result
 
 
-def _recommendation_ids(
+def recommendation_ids(
     conn: sqlite3.Connection, sets: list[dict], items: list[dict], identity: TrackIdentity
 ) -> list[int]:
     """Intersect saved recommendations with exact sets, once per recording in order."""
@@ -237,7 +237,7 @@ def recommendations(
         row = conn.execute("SELECT sets FROM person_searches WHERE id = ?", (search_id,)).fetchone()
         if row is None or row["sets"] is None:
             continue
-        selected = _recommendation_ids(conn, json.loads(row["sets"]), items, identity)
+        selected = recommendation_ids(conn, json.loads(row["sets"]), items, identity)
         conn.execute(
             "UPDATE person_searches SET recommendations = ? WHERE id = ?",
             (json.dumps(selected), search_id),

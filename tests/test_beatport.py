@@ -446,9 +446,7 @@ def test_fallback_playback_is_pinned_and_labelled_without_writes(config, db, mon
     assert calls == ["bytes=0-0", None]
 
 
-def test_supplementary_cover_keeps_fallback_match_contract_and_cache_only_reads(
-    config, db, monkeypatch
-):
+def test_beatport_matches_alongside_primary_and_reads_remain_cache_only(config, db, monkeypatch):
     item, api = provider(config)
     services = Services(AppConfig(providers={"beatport": config}, database={"path": db.path}))
     monkeypatch.setattr(
@@ -459,18 +457,19 @@ def test_supplementary_cover_keeps_fallback_match_contract_and_cache_only_reads(
     with db.connect() as conn:
         db.links.set(conn, tid, "tidal", "10", "https://tidal.com/track/10", 100)
     report = artwork.enrich(services, [tid], providers=[item], budget=LookupBudget(10))
-    assert report["providers"]["beatport"]["tracks"]["checked"] == 0
-    assert report["providers"]["beatport"]["covers"]["matched"] == 1
+    assert report["providers"]["beatport"]["tracks"]["matched"] == 1
+    assert report["providers"]["beatport"]["covers"]["checked"] == 0
     before = len(api.requests)
     with db.connect() as conn:
-        assert not db.links.for_provider(conn, "beatport")
+        assert db.links.for_provider(conn, "beatport")[tid].external_id
         corpus = Corpus(
             conn, db.settings.taste(conn), providers={"tidal": "Tidal", "beatport": "Beatport"}
         )
         saved = corpus.links(tid)
-        assert len(saved) == 1 and saved[0]["provider"] == "tidal"
-        assert saved[0]["fallback_artwork"][0]["provider"] == "beatport"
-        assert saved[0]["fallback_artwork"][0]["url"].endswith("cover.jpg")
+        assert {link["provider"] for link in saved} == {"tidal", "beatport"}
+        assert next(link for link in saved if link["provider"] == "beatport")[
+            "artwork_url"
+        ].endswith("cover.jpg")
     assert len(api.requests) == before
 
 
@@ -513,7 +512,7 @@ def test_verified_artist_identity_and_profile_survive_a_missing_photo(config, db
         )
 
 
-def test_primary_cover_prevents_cover_lookup_but_not_missing_biography(config, db, monkeypatch):
+def test_primary_cover_does_not_block_beatport_link_or_biography(config, db, monkeypatch):
     item, api = provider(config)
     services = Services(AppConfig(providers={"beatport": config}, database={"path": db.path}))
     monkeypatch.setattr(
@@ -539,11 +538,12 @@ def test_primary_cover_prevents_cover_lookup_but_not_missing_biography(config, d
     report = artwork.enrich(
         services, [tid], providers=[item], budget=LookupBudget(10), missing_only=True
     )
-    assert not report["providers"]["beatport"]["covers"]
+    assert report["providers"]["beatport"]["tracks"]["matched"] == 1
+    assert report["providers"]["beatport"]["covers"]["checked"] == 0
     assert report["providers"]["beatport"]["biographies"]["matched"] == 1
-    assert [r.url.path for r in api.requests if r.url.host == "api.beatport.com"] == [
-        "/v4/catalog/artists/42/"
-    ]
+    paths = [r.url.path for r in api.requests if r.url.host == "api.beatport.com"]
+    assert "/v4/catalog/search/" in paths
+    assert "/v4/catalog/artists/42/" in paths
 
 
 @pytest.fixture

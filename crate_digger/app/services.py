@@ -10,7 +10,6 @@ import hashlib
 import json
 import sqlite3
 import threading
-from time import monotonic
 from typing import Any
 from uuid import uuid4
 
@@ -36,7 +35,6 @@ from crate_digger.plugins import Plugin
 from crate_digger.providers import artwork, biographies, references
 from crate_digger.providers.provider import (
     ArtworkProvider,
-    LookupBudget,
     Provider,
     ReferenceResolver,
 )
@@ -715,12 +713,38 @@ class Services:
         enqueue_only: bool = False,
         queued_only: bool = False,
     ) -> dict:
-        """Discover and cache complete pending sets without importing or judging tracks."""
+        """Cache pending sets and artist images without importing or judging tracks."""
         if not queued_only:
             result = prepared_digs.enqueue(self, source, refresh)
             if enqueue_only:
                 return result
-        return prepared_digs.prepare(self, source, progress)
+        result = prepared_digs.prepare(self, source, progress)
+        state = result["dig"]
+        people = [
+            person["person_id"]
+            for person in state["selectors"]
+            if person["included"]
+            and not person["removed"]
+            and person.get("in_batch")
+            and person["status"] == "ready"
+            and person["sets"]
+        ]
+        if people and not state["locked"] and not state["imported"]:
+            try:
+                result["enrichment"] = artwork.enrich(
+                    self,
+                    [],
+                    progress,
+                    match_tracks=False,
+                    person_ids=people,
+                    missing_only=True,
+                )
+            except Exception as error:
+                result["enrichment"] = {"failed": 1, "error": f"{type(error).__name__}: {error}"}
+                if progress:
+                    progress("artwork_failed", result["enrichment"])
+            result["dig"] = prepared_digs.show(self, state["source"])
+        return result
 
     def digs_start(self, source: str | None = None, progress: Progress | None = None) -> dict:
         """Sync ownership, import exactly the prepared sets and refresh recommendations."""
@@ -732,10 +756,10 @@ class Services:
             from crate_digger.ranking import refresh
 
             previous = refresh.begin(self)
-            with stage(progress, "collection", "Update your collection") as task:
+            with stage(progress, "collection", "Import collection") as task:
                 collection = self.collection_sync(progress=task)
                 task.update(tracks=collection.get("owned_tracks", 0))
-            with stage(progress, "import", "Import selected sets") as task:
+            with stage(progress, "import", "Import sets") as task:
                 fetched = prepared_digs.consume(self, source, progress=task)
                 task.update(sets=fetched["tracklists"], tracks=fetched["tracks"])
             result = {"status": "done", "collection": collection, "tracklists": fetched}
@@ -744,6 +768,13 @@ class Services:
             )
             self._record_search_recommendations(fetched, result["queue"])
             prepared_digs.finish(self, source)
+            if result["status"] == "done":
+                try:
+                    prepared_digs.prepare_next(self, source)
+                except Exception as error:
+                    result["next_dig"] = {"status": "failed", "error": str(error)}
+                    if progress:
+                        progress("dig_prefetch_failed", {"error": str(error)})
             return result
         finally:
             prepared_digs.release_start(self, source)
@@ -779,11 +810,11 @@ class Services:
 
         previous = None if prepare_only else refresh.begin(self)
         notify("step", {"name": "collection sync"})
-        with stage(progress, "collection", "Update your collection") as task:
+        with stage(progress, "collection", "Import collection") as task:
             collection = self.collection_sync(progress=task)
             task.update(tracks=collection.get("owned_tracks", 0))
         notify("step", {"name": "tracklists fetch"})
-        with stage(progress, "discovery", "Find tracklists") as task:
+        with stage(progress, "discovery", "Import sets") as task:
             fetched = self.tracklists_fetch(
                 artists=artists,
                 source=source,
@@ -811,7 +842,7 @@ class Services:
             if progress:
                 progress(
                     "stage_finished",
-                    {"stage_id": "discovery", "name": "Find tracklists", "status": "failed"},
+                    {"stage_id": "discovery", "name": "Import sets", "status": "failed"},
                 )
             result["ranking_skipped"] = (
                 "Recommendations were not reassessed because some tracklist searches or feeds failed."
@@ -876,16 +907,27 @@ class Services:
                 task.update(
                     warning="Some assessments could not be refreshed; earlier usable results were kept."
                 )
-        with stage(progress, "enrichment", "Find listening links and artwork") as task:
-            enrichment = artwork.optional(
-                self, [i["track_id"] for i in queue["items"]], task, next_dig=True
+        result["enrichment"] = artwork.optional(
+            self, [i["track_id"] for i in queue["items"]], progress, next_dig=True
+        )
+        sets = [
+            entry
+            for source in fetched.get("sources", {}).values()
+            for check in source.get("searched", [])
+            for entry in (check.get("sets") or [])
+        ]
+        with self.db.read() as conn:
+            corpus = Corpus(
+                conn,
+                self.db.settings.taste(conn),
+                providers={p.name: p.label for p in self.providers()},
             )
-            result["enrichment"] = enrichment
-            task.update(detail="Listening links and artwork checked")
-            if enrichment.get("failed") or enrichment.get("deferred"):
-                task.update(
-                    warning=f"{enrichment.get('failed', 0)} lookups failed; {enrichment.get('deferred', 0)} deferred."
-                )
+            ids = set(searches.recommendation_ids(conn, sets, queue["items"], corpus.identity)[:10])
+            result["recommendations"] = [
+                item | {"links": corpus.links(item["track_id"])}
+                for item in queue["items"]
+                if item["track_id"] in ids
+            ]
 
     def _record_search_recommendations(self, fetched, queue):
         search_ids = [
@@ -1046,54 +1088,30 @@ class Services:
         self, provider: str | None = None, force: bool = False, progress: Progress | None = None
     ) -> dict:
         """Link the top of the queue to each enabled provider (or just one)."""
-        started = monotonic()
         providers = self.providers(provider)
         queues = self._queues(providers, progress, offline=True)
-        results = {}
-        budget = LookupBudget(self.config.enrichment.lookup_budget)
-        all_ids = []
-        preferred = {p.name for p in self.providers() if not p.config.fallback_only}
-        for p in sorted(providers, key=lambda p: p.config.fallback_only):
+        selected = {}
+        for p in providers:
             ids = queues[p.config.queue_tracks]
             if isinstance(p, ArtworkProvider):
                 with self.db.connect() as conn:
                     ids = artwork.backfill_ids(self, ids, conn)
-            all_ids.extend(ids)
-            if p.config.fallback_only:
-                with self.db.connect() as conn:
-                    identity = TrackIdentity.load(conn)
-                    matched = self.db.links.matched(conn)
-                ids = [
-                    t
-                    for t in ids
-                    if not any(
-                        set(matched.get(member, {})) & (preferred - {p.name})
-                        for member in identity.members(t)
-                    )
-                ]
-            results[p.name] = artwork.match_visible_tracks(self, p, ids, budget, force, progress)
+            selected[p.name] = ids
+        all_ids = list(dict.fromkeys(tid for ids in selected.values() for tid in ids))
         enrichment = artwork.enrich(
             self,
             all_ids,
             progress,
             providers=providers,
-            budget=budget,
-            match_tracks=False,
+            provider_track_ids=selected,
             force=force,
         )
-        for name, report in enrichment["providers"].items():
-            report["tracks"] = results[name]
-            enrichment["failed"] += results[name]["failed"]
-            enrichment["deferred"] += results[name]["deferred"]
-        enrichment["seconds"] = round(monotonic() - started, 2)
-        if progress:
-            progress("artwork_enriched", enrichment)
         return {
-            "providers": results,
+            "providers": {
+                name: report["tracks"] for name, report in enrichment["providers"].items()
+            },
             "enrichment": enrichment,
-            "status": "partial"
-            if enrichment["failed"] or any(r["failed"] for r in results.values())
-            else "done",
+            "status": "partial" if enrichment["failed"] else "done",
         }
 
     def links_backfill(

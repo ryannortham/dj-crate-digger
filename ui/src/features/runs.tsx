@@ -189,11 +189,17 @@ export function RunsProvider({
 export function RunProgress({
   openActivity,
   digOnly = false,
+  snapshot,
 }: {
   openActivity?: () => void;
   digOnly?: boolean;
+  snapshot?: Run;
 }) {
-  const { run, busy, error, connection, resume } = useRuns();
+  const state = useRuns();
+  const run = snapshot ?? state.run;
+  const busy = !snapshot && state.busy;
+  const error = snapshot ? "" : state.error;
+  const { connection, resume } = state;
   const events =
     run?.status === "running"
       ? (run.events || []).filter(
@@ -219,32 +225,37 @@ export function RunProgress({
         aria-label="Library task"
         className="run-progress"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p role="status" className="font-medium">
-            {readableMessage(error) ||
-              (run?.progress?.state === "queued"
-                ? "Waiting for set preparation to finish…"
-                : run
-                  ? runOutcome(run)
-                  : "Starting task…")}
-          </p>
-          <div className="flex gap-2">
-            {error && busy && run && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void resume(run)}
-              >
-                Check again
-              </Button>
-            )}
-            {openActivity && (
-              <Button size="sm" variant="ghost" onClick={openActivity}>
-                View activity
-              </Button>
-            )}
+        {(!digOnly ||
+          error ||
+          run?.status === "failed" ||
+          run?.status === "blocked") && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p role="status" className="font-medium">
+              {readableMessage(error) ||
+                (run?.progress?.state === "queued"
+                  ? "Waiting for set preparation to finish…"
+                  : run
+                    ? runOutcome(run)
+                    : "Starting task…")}
+            </p>
+            <div className="flex gap-2">
+              {error && busy && run && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void resume(run)}
+                >
+                  Check again
+                </Button>
+              )}
+              {openActivity && !digOnly && (
+                <Button size="sm" variant="ghost" onClick={openActivity}>
+                  View activity
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
         {run && hasStages && <RunTrace key={run.id} run={run} />}
         {busy && connection !== "live" && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -253,7 +264,7 @@ export function RunProgress({
               : "Live updates unavailable. Checking progress regularly."}
           </p>
         )}
-        {run?.status !== "running" && run && (
+        {!hasStages && run?.status !== "running" && run && (
           <p className="text-sm text-muted-foreground">
             {runSummary(run, false)}
           </p>

@@ -234,6 +234,11 @@ class Runner:
                 "url",
             }
             fields |= {
+                "track_links",
+                "track_images",
+                "artist_images",
+                "image_found",
+                "person_id",
                 "stage_id",
                 "name",
                 "status",

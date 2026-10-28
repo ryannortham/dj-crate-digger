@@ -112,15 +112,17 @@ and incomplete duos are not substituted; corroborated artist IDs survive absent 
 Useful primary-provider images take precedence.
 
 Artist biographies use `/v4/catalog/artists/{id}/` and its `bio` field. Tidal biographies
-take precedence: a saved biography for a verified, enabled primary identity suppresses
-Beatport biography lookups. This is independent of listening fallback and portrait availability.
+take display precedence. Beatport refreshes its own verified identities independently of
+Tidal results and portrait availability.
 Text is stripped of markup, cached for 30 days and preserved on lookup errors; reads make no
 catalogue requests. A later Tidal biography takes precedence over an already cached Beatport bio.
 
-`fallback_only` controls listening matches. `artwork_fallback` separately fills missing covers
-for primary matches using `track_artwork` (migration 27), without inserting a Beatport listening
-link. Both use the existing catalogue budget and reserve requests for portraits. Disabling
-Beatport hides its links and artwork without deleting stored data. Ordinary API/MCP/library
+`fallback_only` now controls automatic playback preference only. Beatport searches independently
+of other providers and saves covers with its listening matches. Existing `track_artwork` rows
+(migration 27) remain available. The legacy `artwork_fallback` setting is accepted for saved
+configuration compatibility. Each provider has its own request budget, with listening links
+checked before optional artwork and biographies. Disabling Beatport hides its links and artwork
+without deleting stored data. Ordinary API/MCP/library
 reads make no catalogue requests.
 
 Explicit Play looks up the stored Beatport track ID to obtain a current preview. The relay

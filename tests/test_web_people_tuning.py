@@ -1018,7 +1018,9 @@ def test_dig_landing_selection_search_and_navigation(app_page, width):
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     app_page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(app_page.locator("#run")).to_contain_text("Dig complete")
+    expect(app_page.get_by_role("button", name="Next Dig", exact=True)).to_be_enabled()
+    expect(app_page.get_by_text("Dig complete.", exact=True)).to_have_count(0)
+    expect(app_page.get_by_role("button", name="View activity", exact=True)).to_have_count(0)
     writes = [
         (path, json.loads(body))
         for method, path, body in data["calls"]

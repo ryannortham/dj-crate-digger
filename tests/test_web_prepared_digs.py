@@ -708,7 +708,8 @@ def test_real_api_removal_lowers_selector_preference(browser_page, prepared):
         expect(page.get_by_role("link", name="Manual @ Test Venue 2026-10-01")).to_be_visible()
         expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
         page.get_by_role("button", name="Start dig", exact=True).click()
-        expect(page.locator("#heading")).to_have_text("Current")
+        expect(page.get_by_role("button", name="Next Dig", exact=True)).to_be_visible()
+        expect(page.locator("#heading")).to_have_text("On Deck")
         assert source.calls == ["Known", "Manual"]
         with services.db.read() as conn:
             assert [r[0] for r in conn.execute("SELECT title FROM tracklists")] == [
@@ -825,10 +826,10 @@ def test_dig_panel_hosts_controls_progress_and_results(browser_page, width):
     else:
         assert start.bounding_box()["width"] < controls.bounding_box()["width"] / 2
     panel.get_by_role("button", name="Start dig", exact=True).click()
-    expect(panel.locator("#run")).to_contain_text("Dig is running")
+    expect(panel.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
     expect(page.locator("main > .screen-content > #run")).to_have_count(0)
     page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("Current")
+    expect(page.locator("#heading")).to_have_text("On Deck")
     result = page.locator("main #run")
     expect(page.locator("#inspector #run")).to_have_count(0)
     expect(result).to_have_count(0)
@@ -919,7 +920,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     preparations = calls.count(("POST", "/api/digs/prepare"))
     page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(page.locator("#run")).to_contain_text("Dig is running")
+    expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
     page.clock.fast_forward(1300)
     expect(page.locator("#run")).to_contain_text("Assessing new tracks")
     for _ in range(2):
@@ -929,7 +930,9 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
         expect(page.locator("#run")).to_contain_text("Assessing new tracks")
         expect(page.get_by_text("Another task is running.", exact=False)).to_have_count(0)
         expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
-    page.locator("#run").get_by_role("button", name="View activity", exact=True).click()
+    expect(page.get_by_role("button", name="View activity", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Activity", exact=True).click()
     page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator("#run")).to_be_visible()
     expect(page.locator("#run")).to_contain_text("Assessing new tracks")
@@ -943,7 +946,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     assert state["submissions"] == 1
     state["status"] = "done"
     page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("Current")
+    expect(page.locator("#heading")).to_have_text("On Deck")
     result = page.locator("main #run")
     expect(page.locator("#inspector #run")).to_have_count(0)
     expect(result).to_have_count(0)
@@ -996,9 +999,10 @@ def test_completed_dig_moves_artists_to_history_without_assessment_nag_after_rel
         page.route("**/*", route)
         page.goto("http://crate.test/?view=dig")
         page.get_by_role("button", name="Start dig", exact=True).click()
-        expect(page.locator("#heading")).to_have_text("Current")
+        expect(page.get_by_role("button", name="Next Dig", exact=True)).to_be_visible()
+        expect(page.locator("#heading")).to_have_text("On Deck")
         expect(page.get_by_role("button", name="Retry missing assessments")).to_have_count(0)
-        page.get_by_role("button", name="New Dig", exact=True).click()
+        page.get_by_role("button", name="Next Dig", exact=True).click()
         expect(page.locator(".dig-selector")).to_have_count(0)
         page.get_by_role("tab", name="History", exact=True).click()
         expect(page.locator(".dig-history").get_by_text("Manual", exact=True)).to_be_visible()

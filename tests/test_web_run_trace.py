@@ -111,6 +111,7 @@ def bind_trace(page, run):
             content_type="text/event-stream",
         ),
     )
+    return draft
 
 
 @pytest.mark.parametrize(("width", "motion"), [(1440, "reduce"), (390, "no-preference")])
@@ -125,32 +126,31 @@ def test_trace_survives_updates_navigation_and_reload(browser_page, width, motio
     page.locator("#sync").click()
     page.get_by_role("button", name="Start dig", exact=True).click()
     banner = page.locator("#run")
-    expect(banner).to_contain_text("12,480 owned tracks")
-    expect(banner).to_contain_text("8 sets · 143 track entries")
-    expect(banner).to_contain_text("200 of 620 tracks checked")
-    banner.get_by_role("button", name="Updated your collection 4s", exact=True).click()
+    expect(banner).to_contain_text("12,480 tracks owned")
+    expect(banner).to_contain_text("8 sets searched")
+    expect(banner).to_contain_text("0 recommendations updated")
+    banner.get_by_role("button", name="Imported collection 4s", exact=True).click()
     expect(banner).to_contain_text("Library: 12,480 tracks read")
-    banner.get_by_role("button", name="Imported selected sets 1s", exact=True).click()
+    banner.get_by_role("button", name="Imported sets 1s", exact=True).click()
     expect(banner).to_contain_text("Imported Selector @ Warehouse · 24 track entries")
     trigger = banner.get_by_role("button", name="Updating recommendations", exact=True)
+    trigger.click()
     trigger.click()
     trigger.focus()
     run["progress"]["stages"][2]["done"] = 400
     run["progress"]["sequence"] = 9
     page.clock.fast_forward(1300)
-    expect(banner).to_contain_text("400 of 620 tracks checked")
+    expect(banner).to_contain_text("0 recommendations updated")
     expect(trigger).to_be_focused()
     expect(trigger).to_have_attribute("aria-expanded", "false")
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '0ms')")
     page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(page.locator("main #run")).to_have_count(0)
     page.locator("#sync").click()
-    expect(banner).to_contain_text("400 of 620 tracks checked")
+    expect(banner).to_contain_text("0 recommendations updated")
     page.reload()
-    expect(page.locator("#run")).to_contain_text("400 of 620 tracks checked")
-    page.locator("#run").get_by_role(
-        "button", name="Updated your collection 4s", exact=True
-    ).click()
+    expect(page.locator("#run")).to_contain_text("0 recommendations updated")
+    page.locator("#run").get_by_role("button", name="Imported collection 4s", exact=True).click()
     expect(page.locator("#run")).to_contain_text("Library: 12,480 tracks read")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     row = page.locator('[data-stage="enrichment"] [data-slot="trace-title"]')
@@ -172,23 +172,24 @@ def test_completed_trace_keeps_warnings_and_returns_to_recommendations(browser_p
     bind_trace(page, run)
     page.locator("#sync").click()
     page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(page.locator("#run")).to_contain_text("200 of 620 tracks checked")
+    expect(page.locator("#run")).to_contain_text("0 recommendations updated")
     run.update(status="done", finished_at="2026-10-26T00:02:14Z", result={"queue": {"total": 150}})
     run["progress"].update(state="done", sequence=20)
     run["progress"]["stages"][2].update(status="done", tracks=150, withheld=2)
     run["progress"]["stages"][3].update(status="done", warning="1 lookup failed; 3 deferred.")
     page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("Current")
+    expect(page.locator("#heading")).to_have_text("On Deck")
     expect(page.locator("main #run")).to_have_count(0)
-    expect(page.locator(".track-row")).to_have_count(1)
+    expect(page.get_by_role("button", name="Next Dig", exact=True)).to_be_visible()
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Activity", exact=True).click()
     expect(page.locator("main #run")).to_have_count(0)
     page.get_by_role("button", name="Details for Dig", exact=True).click()
     saved = page.locator(".saved-progress")
-    expect(saved).to_contain_text("150 current recommendations")
-    expect(saved).to_contain_text("2 tracks await complete assessments.")
-    expect(saved).to_contain_text("1 lookup failed; 3 deferred.")
+    expect(saved).to_contain_text("150 recommendations updated")
+    expect(saved).not_to_contain_text("2 tracks await complete assessments.")
+    expect(saved).to_contain_text("1 lookup failed.")
+    expect(saved).not_to_contain_text("deferred")
 
 
 @pytest.mark.parametrize(("width", "motion"), [(1440, "reduce"), (390, "no-preference")])
@@ -240,7 +241,7 @@ def test_activity_groups_artwork_and_reuses_saved_traces(browser_page, width, mo
     expect(history).to_contain_text("Catalogue unavailable")
     expect(history).to_contain_text("Some assessments are unavailable")
     expect(history).to_contain_text("1 artwork lookups failed")
-    expect(history).to_contain_text("2 artwork lookups deferred")
+    expect(history).not_to_contain_text("2 artwork lookups deferred")
     expect(history.get_by_role("button", name="Artwork updates 2 tasks")).to_have_attribute(
         "aria-expanded", "false"
     )
@@ -261,7 +262,7 @@ def test_activity_groups_artwork_and_reuses_saved_traces(browser_page, width, mo
     page.locator('[data-run-id="1"]').get_by_role("button", name="Details for Dig").click()
     expect(history.get_by_label("Dig stages")).to_be_visible()
     expect(history.get_by_text("Saved diagnostic marker")).to_have_count(0)
-    history.get_by_role("button", name="Updated your collection 4s").click()
+    history.get_by_role("button", name="Imported collection 4s").click()
     expect(history).to_contain_text("Library: 12,480 tracks read")
     history.get_by_role("button", name="Event log", exact=True).click()
     expect(history.get_by_text("Saved diagnostic marker")).to_be_visible()
@@ -270,3 +271,57 @@ def test_activity_groups_artwork_and_reuses_saved_traces(browser_page, width, mo
     assert page.locator("button button").count() == 0
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.screenshot(path=str(Path("/tmp") / f"crate-activity-expanded-{width}.png"))
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_provider_progress_rows_show_concurrent_work_without_status_banner(browser_page, width):
+    page = browser_page
+    page.clock.install()
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(page)
+    run = trace_run()
+    run["progress"]["stages"] = [
+        {
+            "id": f"enrichment:{provider}",
+            "name": f"Update track links and artwork - {label}",
+            "status": "running",
+            "track_links": 2,
+            "track_images": 1 if provider != "soundcloud" else 0,
+            "artist_images": 0,
+        }
+        for provider, label in [
+            ("tidal", "Tidal"),
+            ("beatport", "Beatport"),
+            ("soundcloud", "SoundCloud"),
+        ]
+    ]
+    bind_trace(page, run)
+    page.locator("#sync").click()
+    page.get_by_role("button", name="Start dig", exact=True).click()
+    panel = page.locator("#run")
+    for label in ("Tidal", "Beatport", "SoundCloud"):
+        expect(
+            panel.get_by_role(
+                "button", name=f"Updating track links and artwork - {label}", exact=True
+            )
+        ).to_be_visible()
+    expect(panel.get_by_text("Dig is running…", exact=True)).to_have_count(0)
+    expect(panel.get_by_role("button", name="View activity", exact=True)).to_have_count(0)
+    run["progress"]["stages"][0].update(status="done", track_images=2, artist_images=1)
+    run["progress"]["sequence"] += 1
+    page.clock.fast_forward(1300)
+    expect(
+        panel.get_by_role("button", name="Updated track links and artwork - Tidal", exact=True)
+    ).to_be_visible()
+    expect(
+        panel.get_by_role("button", name="Updating track links and artwork - Beatport", exact=True)
+    ).to_be_visible()
+    tidal = panel.locator('[data-stage="enrichment:tidal"]')
+    expect(tidal).to_contain_text("2 track links found")
+    expect(tidal).to_contain_text("2 track images found")
+    expect(tidal).to_contain_text("1 artist image found")
+    expect(panel.locator(".run-trace").get_by_role("status")).to_contain_text(
+        "Updating track links and artwork - SoundCloud"
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path=str(Path("/tmp") / f"crate-provider-trace-{width}.png"))

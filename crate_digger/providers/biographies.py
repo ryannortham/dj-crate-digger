@@ -43,26 +43,10 @@ def pending(db, provider, person_ids, force=False, *, providers=()):
                 (provider.name,),
             )
         }
-        primary = primary_providers(providers)
-        covered = (
-            {
-                row["person_id"]
-                for row in conn.execute(
-                    "SELECT b.person_id, b.provider FROM person_biographies b "
-                    "JOIN person_artwork a ON a.person_id=b.person_id AND a.provider=b.provider "
-                    "AND a.external_id=b.external_id WHERE b.text IS NOT NULL AND b.text != ''"
-                )
-                if row["provider"] in primary
-            }
-            if provider.biography_fallback
-            else set()
-        )
     return {
         pid: identities[pid]
         for pid in dict.fromkeys(person_ids)
-        if pid in identities
-        and pid not in covered
-        and due(stored.get(pid), identities[pid], provider.config, force)
+        if pid in identities and due(stored.get(pid), identities[pid], provider.config, force)
     }
 
 

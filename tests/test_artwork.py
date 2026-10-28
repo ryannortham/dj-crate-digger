@@ -134,7 +134,7 @@ def test_parallel_covers_and_photos_keep_persistence_on_caller(svc, monkeypatch)
     monkeypatch.setattr(Store, "person_artwork", parallel_photo)
     report = svc.links_match(progress=lambda *args: progress_threads.add(get_ident()))
     assert report["providers"]["art"]["matched"] == 2
-    assert report["enrichment"]["completed"] == 2
+    assert report["enrichment"]["completed"] == 4
     assert report["enrichment"]["failed"] == 0
     assert report["enrichment"]["used"] == 4
     assert len(workers) >= 2 and caller not in workers
@@ -448,12 +448,9 @@ def test_page_enrichment_misses_and_errors_survive_repeated_runs(svc, monkeypatc
     assert Store.calls == before + ["One", "DJ"]
 
 
-def test_page_artwork_respects_fallback_track_policy(svc, monkeypatch):
+def test_page_artwork_looks_up_every_provider_despite_saved_playback_preference(svc, monkeypatch):
     class Fallback(Store):
         name = "fallback"
-
-        def search_artwork(self, track, budget):
-            pytest.fail("Already linked by the preferred provider")
 
     monkeypatch.setattr(
         svc,
@@ -465,7 +462,7 @@ def test_page_artwork_respects_fallback_track_policy(svc, monkeypatch):
     )
     tid = track_id(svc.db, "Artist - One")
     assert svc.artwork_enrich([tid])["status"] == "done"
-    assert Store.calls.count("One") == 1
+    assert Store.calls.count("One") == 2
 
 
 def test_spending_budget_without_completing_an_image_is_not_progress(svc, monkeypatch):
@@ -786,7 +783,7 @@ class BiographyStore(Store, BiographyProvider):
 
 
 @pytest.mark.parametrize("primary_fails", [False, True])
-def test_biography_fallback_cache_primary_precedence_and_disabled_providers(
+def test_independent_biographies_keep_primary_display_precedence_and_disabled_cache(
     svc, monkeypatch, primary_fails
 ):
     class FallbackBiographyStore(BiographyStore):
@@ -823,8 +820,8 @@ def test_biography_fallback_cache_primary_precedence_and_disabled_providers(
     monkeypatch.setattr(primary, "person_biography", primary_bio)
     monkeypatch.setattr(fallback, "person_biography", fallback_bio)
     assert svc.people_show(pid, "dj")["biography_pending"]
-    report = svc.artwork_enrich(person_ids=[pid])["enrichment"]
-    assert calls == ["primary", "fallback"]
+    report = artwork.enrich(svc, [], person_ids=[pid])
+    assert sorted(calls) == ["fallback", "primary"]
     assert report["providers"]["fallback"]["biographies"]["matched"] == 1
     person = svc.people_show(pid, "dj")
     bio = next(image for image in person["artwork"] if image.get("biography"))
@@ -834,7 +831,7 @@ def test_biography_fallback_cache_primary_precedence_and_disabled_providers(
     assert not person["biography_pending"]
     assert svc.artwork_show(person_ids=[pid])["people"][0]["artwork"] == person["artwork"]
     svc.artwork_enrich(person_ids=[pid])
-    assert calls == ["primary", "fallback"]
+    assert sorted(calls) == ["fallback", "primary"]
 
     def available(external_id, budget):
         budget.take()
@@ -843,7 +840,7 @@ def test_biography_fallback_cache_primary_precedence_and_disabled_providers(
 
     monkeypatch.setattr(primary, "person_biography", available)
     artwork.enrich(svc, [], person_ids=[pid], match_tracks=False, force=True)
-    assert calls == ["primary", "fallback", "primary"]
+    assert sorted(calls) == ["fallback", "fallback", "primary", "primary"]
     person = svc.people_show(pid, "dj")
     assert [image["biography"] for image in person["artwork"] if image.get("biography")] == [
         "Primary biography."
@@ -941,3 +938,113 @@ def test_tidal_biography_strips_markup_preserves_credit_and_counts_requests(monk
         provider, "session", lambda: SimpleNamespace(request=SimpleNamespace(request=missing))
     )
     assert provider.person_biography("7", LookupBudget(1)) is None
+
+
+@pytest.mark.parametrize("operation", ["dig", "links", "artwork"])
+def test_all_providers_start_together_and_spend_independent_link_budgets(
+    svc, monkeypatch, operation
+):
+    barrier = Barrier(3)
+    calls = {"art": [], "second": [], "third": []}
+
+    class Second(Store):
+        name = "second"
+        label = "Second"
+
+    class Third(Store):
+        name = "third"
+        label = "Third"
+
+    providers = [
+        Store(ProviderConfig(lookup_budget=1)),
+        Second(ProviderConfig(fallback_only=True, lookup_budget=2)),
+        Third(ProviderConfig(fallback_only=True, lookup_budget=2)),
+    ]
+    monkeypatch.setattr(svc, "providers", lambda *args: providers)
+    svc.config.enrichment.lookup_budget = 0
+    ids = [track_id(svc.db, f"Artist - {title}") for title in ("One", "Two")]
+    search = Store.search_artwork
+
+    def lookup(self, track, budget):
+        if not calls[self.name]:
+            barrier.wait(timeout=5)
+        calls[self.name].append(track.title)
+        return search(self, track, budget)
+
+    monkeypatch.setattr(Store, "search_artwork", lookup)
+    if operation == "dig":
+        report = artwork.optional(svc, ids)
+    elif operation == "links":
+        report = svc.links_match()["enrichment"]
+    else:
+        report = svc.artwork_enrich(ids)["enrichment"]
+    assert report["failed"] == 0
+    assert report["used"] == report["budget"] == 5
+    assert Store.calls.count("One") == 3
+    assert Store.calls.count("Two") == 2
+    assert "Artist" not in Store.calls and "DJ" not in Store.calls
+    for name, limit in [("art", 1), ("second", 2), ("third", 2)]:
+        result = report["providers"][name]
+        assert result["used"] == result["budget"] == limit
+        assert result["tracks"]["matched"] == limit
+        assert result["people"]["deferred"] == 2
+
+
+def test_provider_failure_does_not_discard_concurrent_provider_results(svc, monkeypatch):
+    class Broken(Store):
+        name = "broken"
+
+    providers = [Store(ProviderConfig()), Broken(ProviderConfig())]
+    monkeypatch.setattr(svc, "providers", lambda: providers)
+    match = artwork.match_visible_tracks
+
+    def lookup(services, provider, *args, **kwargs):
+        if provider.name == "broken":
+            raise RuntimeError("Provider could not prepare its lookups")
+        return match(services, provider, *args, **kwargs)
+
+    monkeypatch.setattr(artwork, "match_visible_tracks", lookup)
+    report = artwork.optional(svc, [track_id(svc.db, "Artist - One")])
+    assert report["failed"] == 1
+    assert report["providers"]["art"]["tracks"]["matched"] == 1
+    assert report["providers"]["broken"]["error"].endswith("could not prepare its lookups")
+
+
+def test_new_listening_matches_take_budget_before_existing_missing_covers(svc):
+    first, second = [track_id(svc.db, f"Artist - {title}") for title in ("One", "Two")]
+    with svc.db.connect() as conn:
+        svc.db.links.set(conn, first, "art", "One", "https://example.test/one", 100)
+    svc.config.enrichment.lookup_budget = 1
+    report = artwork.enrich(svc, [first, second])
+    assert Store.calls == ["Two"]
+    assert report["providers"]["art"]["tracks"]["matched"] == 1
+    assert report["providers"]["art"]["covers"]["deferred"] == 1
+    assert report["used"] == 1
+
+
+@pytest.mark.parametrize("has_cover", [False, True])
+def test_provider_trace_counts_successes_and_survives_event_pruning(svc, monkeypatch, has_cover):
+    from dataclasses import replace
+
+    from crate_digger.db import runs
+
+    search = Store.search_artwork
+
+    def lookup(self, track, budget):
+        return [
+            replace(candidate, artwork_url=candidate.artwork_url if has_cover else None)
+            for candidate in search(self, track, budget)
+        ]
+
+    monkeypatch.setattr(Store, "search_artwork", lookup)
+    monkeypatch.setattr(runs, "KEPT_EVENTS", 2)
+    run = Runner(svc).run("links-match", {})
+    assert run["status"] == "done"
+    [stage] = run["progress"]["stages"]
+    assert stage["id"] == "enrichment:art"
+    assert stage["track_links"] == 2
+    assert stage["track_images"] == (2 if has_cover else 0)
+    assert stage["artist_images"] == 2
+    assert stage["warning"] == ""
+    assert run["events_truncated"]
+    assert Runner(svc).show(run["id"])["progress"] == run["progress"]

@@ -256,6 +256,9 @@ export interface RunStage {
   withheld?: number;
   retained?: number;
   deferred?: number;
+  track_links?: number;
+  track_images?: number;
+  artist_images?: number;
   refresh?: Assessment["refresh"];
   warning?: string;
   error?: string;
@@ -290,9 +293,23 @@ export interface Run {
     error?: string;
     message?: string;
     queue?: Partial<Queue>;
+    recommendations?: Track[];
     ranking_skipped?: string;
     crate_skipped?: string;
     enrichment?: {
+      providers?: Record<
+        string,
+        {
+          track_links?: number;
+          track_images?: number;
+          artist_images?: number;
+          tracks?: { label?: string; matched?: number; failed?: number };
+          people?: { matched?: number; failed?: number };
+          covers?: { failed?: number };
+          biographies?: { failed?: number };
+          error?: string;
+        }
+      >;
       failed?: number;
       deferred?: number;
       used?: number;

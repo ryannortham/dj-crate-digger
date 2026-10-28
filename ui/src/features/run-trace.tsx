@@ -14,15 +14,85 @@ import type { Run, RunStage } from "@/lib/types";
 import { readableMessage } from "@/lib/format";
 
 const titles: Record<string, [string, string]> = {
-  collection: ["Updating your collection", "Updated your collection"],
-  import: ["Importing selected sets", "Imported selected sets"],
-  discovery: ["Finding tracklists", "Found tracklists"],
+  collection: ["Importing collection", "Imported collection"],
+  import: ["Importing sets", "Imported sets"],
+  discovery: ["Importing sets", "Imported sets"],
   recommendations: ["Updating recommendations", "Updated recommendations"],
   enrichment: [
-    "Finding listening links and artwork",
-    "Checked listening links and artwork",
+    "Updating track links and artwork",
+    "Updated track links and artwork",
   ],
 };
+
+export function traceStages(run: Run): RunStage[] {
+  const stages: RunStage[] = [];
+  const providers = run.result?.enrichment?.providers;
+  for (const original of run.progress?.stages || []) {
+    if (
+      original.id === "enrichment" &&
+      providers &&
+      Object.keys(providers).length
+    ) {
+      for (const [provider, result] of Object.entries(providers)) {
+        const failed = [
+          result.tracks,
+          result.covers,
+          result.people,
+          result.biographies,
+        ].reduce((total, section) => total + (section?.failed || 0), 0);
+        stages.push({
+          id: `enrichment:${provider}`,
+          name: `Update track links and artwork - ${result.tracks?.label || provider}`,
+          status: original.status,
+          track_links: result.track_links ?? result.tracks?.matched,
+          track_images: result.track_images,
+          artist_images: result.artist_images ?? result.people?.matched,
+          error: result.error,
+          warning: failed ? `${failed} lookups failed.` : "",
+        });
+      }
+      continue;
+    }
+    const parts = original.id.split(":");
+    if (parts[0] !== "enrichment" || parts.length !== 3) {
+      stages.push(original);
+      continue;
+    }
+    // Earlier runs stored separate listening and artwork stages per provider.
+    const id = parts.slice(0, 2).join(":");
+    const label = original.name
+      .replace(/^Check /, "")
+      .replace(/ (listening links|artwork)$/, "");
+    const previous = stages.find((stage) => stage.id === id);
+    const result = providers?.[parts[1]];
+    const merged: RunStage = {
+      ...original,
+      id,
+      name: `Update track links and artwork - ${label}`,
+      track_links: result?.track_links ?? result?.tracks?.matched,
+      track_images: result?.track_images,
+      artist_images: result?.artist_images ?? result?.people?.matched,
+    };
+    if (previous) {
+      const states = [previous.status, original.status];
+      merged.status = states.includes("failed")
+        ? "failed"
+        : states.includes("blocked")
+          ? "blocked"
+          : states.includes("running")
+            ? "running"
+            : original.status;
+      merged.started_elapsed = previous.started_elapsed;
+      merged.error ||= previous.error;
+      merged.activity = [
+        ...(previous.activity || []),
+        ...(original.activity || []),
+      ];
+      stages[stages.indexOf(previous)] = merged;
+    } else stages.push(merged);
+  }
+  return stages;
+}
 
 export function duration(seconds: number) {
   const value = Math.max(0, Math.floor(seconds));
@@ -33,28 +103,53 @@ function title(stage: RunStage) {
   if (stage.status === "failed") return `Failed to ${stage.name.toLowerCase()}`;
   if (stage.status === "blocked") return `${stage.name}: needs attention`;
   if (stage.status === "skipped") return `${stage.name}: skipped`;
-  return titles[stage.id]?.[stage.status === "done" ? 1 : 0] &&
-    stage.status !== "pending"
-    ? titles[stage.id][stage.status === "done" ? 1 : 0]
-    : stage.name;
+  if (stage.id.startsWith("enrichment:"))
+    return stage.name.replace(
+      /^Update /,
+      stage.status === "done" ? "Updated " : "Updating ",
+    );
+  return titles[stage.id]?.[stage.status === "done" ? 1 : 0] || stage.name;
 }
 
-function summary(stage: RunStage) {
-  const count = (value: number) => value.toLocaleString("en-GB");
-  if (stage.status === "pending") return "";
-  if (stage.id === "collection" && stage.tracks !== undefined)
-    return `${count(stage.tracks)} owned tracks`;
-  if (stage.sets !== undefined)
-    return `${count(stage.sets)} sets · ${count(stage.tracks || 0)} track entries`;
-  if (
-    stage.id === "recommendations" &&
-    stage.status === "done" &&
-    stage.tracks !== undefined
-  )
-    return `${count(stage.tracks)} current recommendations`;
-  if (stage.status === "running" && stage.total !== undefined)
-    return `${count(stage.done || 0)} of ${count(stage.total)} ${stage.unit || "items"} checked`;
-  return "";
+function summary(stage: RunStage): string[] {
+  const line = (value: number, noun: string, action: string) =>
+    `${value.toLocaleString("en-GB")} ${noun}${value === 1 ? "" : "s"} ${action}`;
+  if (stage.status === "pending") return [];
+  if (stage.id === "collection")
+    return [line(stage.tracks || 0, "track", "owned")];
+  if (stage.id === "import" || stage.id === "discovery")
+    return [
+      line(stage.sets || 0, "set", "searched"),
+      line(stage.tracks || 0, "track", "imported"),
+    ];
+  if (stage.id === "recommendations")
+    return [line(stage.tracks || 0, "recommendation", "updated")];
+  if (stage.id.startsWith("enrichment:"))
+    return [
+      stage.track_links === undefined
+        ? ""
+        : line(stage.track_links, "track link", "found"),
+      stage.track_images === undefined
+        ? ""
+        : line(stage.track_images, "track image", "found"),
+      stage.artist_images === undefined
+        ? ""
+        : line(stage.artist_images, "artist image", "found"),
+    ].filter(Boolean);
+  return [];
+}
+
+function warning(stage: RunStage) {
+  const failures = stage.warning?.match(/([\d,]+) lookups? failed/);
+  if (failures) {
+    const count = Number(failures[1].replaceAll(",", ""));
+    return count
+      ? `${count.toLocaleString("en-GB")} lookup${count === 1 ? "" : "s"} failed.`
+      : "";
+  }
+  return /retained|deferred|refresh budget/i.test(stage.warning || "")
+    ? ""
+    : stage.warning;
 }
 
 function fallbackDetail(stage: RunStage) {
@@ -93,7 +188,7 @@ function StageRow({ stage }: { stage: RunStage }) {
       : undefined;
   return (
     <TraceCollapsible
-      open={open ?? (running || problem)}
+      open={open ?? problem}
       onOpenChange={setOpen}
       data-stage={stage.id}
       data-stage-status={stage.status}
@@ -121,18 +216,12 @@ function StageRow({ stage }: { stage: RunStage }) {
           )}
         </TraceLine>
       </TraceCollapsibleTrigger>
-      {summary(stage) && <p className="run-stage-summary">{summary(stage)}</p>}
+      {summary(stage).map((line) => (
+        <p key={line} className="run-stage-summary">
+          {line}
+        </p>
+      ))}
       <TraceCollapsibleContent>
-        {stage.refresh && stage.refresh.new !== undefined && (
-          <p>
-            {stage.refresh.new.toLocaleString("en-GB")} new tracks ·{" "}
-            {stage.refresh.existing?.toLocaleString("en-GB")} existing tracks
-            selected for refresh.
-            {stage.refresh.refreshed !== undefined
-              ? ` ${stage.refresh.refreshed.toLocaleString("en-GB")} assessed successfully.`
-              : ""}
-          </p>
-        )}
         {stage.activity?.length ? (
           <>
             {(stage.activity_count || 0) > stage.activity.length && (
@@ -145,17 +234,24 @@ function StageRow({ stage }: { stage: RunStage }) {
               className="run-stage-activity"
               aria-label={`${stage.name} activity`}
             >
-              {stage.activity.map((entry) => (
-                <li key={entry.sequence}>
-                  <span
-                    className="run-activity-time"
-                    title="Time since the dig started"
-                  >
-                    +{duration(entry.elapsed)}
-                  </span>
-                  <span>{entry.detail}</span>
-                </li>
-              ))}
+              {stage.activity
+                .filter(
+                  (entry) =>
+                    !["artwork_enriched", "stage_progress"].includes(
+                      entry.event,
+                    ),
+                )
+                .map((entry) => (
+                  <li key={entry.sequence}>
+                    <span
+                      className="run-activity-time"
+                      title="Time since the dig started"
+                    >
+                      +{duration(entry.elapsed)}
+                    </span>
+                    <span>{entry.detail}</span>
+                  </li>
+                ))}
             </ol>
           </>
         ) : (
@@ -176,14 +272,7 @@ function StageRow({ stage }: { stage: RunStage }) {
           <p className="text-destructive">{readableMessage(stage.error)}</p>
         )}
       </TraceCollapsibleContent>
-      {!!stage.withheld && (
-        <p className="run-stage-note">
-          {stage.deferred
-            ? `${stage.withheld.toLocaleString("en-GB")} tracks have no usable assessment; ${stage.deferred.toLocaleString("en-GB")} are outside this dig’s refresh budget.`
-            : `${stage.withheld.toLocaleString("en-GB")} tracks await complete assessments.`}
-        </p>
-      )}
-      {stage.warning && <p className="run-stage-note">{stage.warning}</p>}
+      {warning(stage) && <p className="run-stage-note">{warning(stage)}</p>}
     </TraceCollapsible>
   );
 }
@@ -198,9 +287,8 @@ export function RunTrace({ run }: { run: Run }) {
   const start = Date.parse(run.started_at || "");
   const end =
     run.status === "running" ? now : Date.parse(run.finished_at || "");
-  const active = run.progress?.stages.find(
-    (stage) => stage.status === "running",
-  );
+  const stages = traceStages(run);
+  const active = stages.filter((stage) => stage.status === "running");
   return (
     <div className="run-trace">
       {Number.isFinite(start) && Number.isFinite(end) && (
@@ -210,13 +298,15 @@ export function RunTrace({ run }: { run: Run }) {
         </p>
       )}
       <Trace aria-label="Dig stages">
-        {run.progress?.stages.map((stage) => (
+        {stages.map((stage) => (
           <StageRow key={stage.id} stage={stage} />
         ))}
       </Trace>
-      {active && (
+      {!!active?.length && (
         <p role="status" className="sr-only">
-          {title(active)}. {summary(active)}
+          {active
+            .map((stage) => `${title(stage)}. ${summary(stage).join(". ")}`)
+            .join(" ")}
         </p>
       )}
     </div>

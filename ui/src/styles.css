@@ -2883,3 +2883,23 @@ button.profile-track-select::after {
 .name-draft-hint {
   padding: 0 --spacing(4) --spacing(3);
 }
+
+.dig-panel-content {
+  display: grid;
+  gap: --spacing(4);
+}
+.dig-completion-sections .run-trace {
+  margin-top: 0;
+}
+.dig-next {
+  width: 100%;
+}
+.dig-footer > .track-transition {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.dig-footer .dig-completion-sections {
+  max-height: min(55dvh, 32rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

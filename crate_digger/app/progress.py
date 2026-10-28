@@ -13,6 +13,7 @@ LINES = {
     "stage_started": "{name}: started",
     "stage_progress": "{name}: {detail}",
     "stage_finished": "{name}: {status}",
+    "dig_prefetch_failed": "Could not queue the next dig: {error}",
     "dig_selector_preparing": "{label}: preparing sets for {artist}",
     "dig_selector_prepared": "{artist}: {count} sets prepared",
     "connection_checking": "Testing {label} connection…",

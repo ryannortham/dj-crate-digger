@@ -154,9 +154,9 @@ HTML. This is source-backed listening, not a catalogue search or proof of collec
 [SoundCloud's oEmbed contract](https://developers.soundcloud.com/docs/oembed) describes the
 metadata check. No SoundCloud login is required.
 
-`fallback_only` is shared provider configuration (true by default for SoundCloud and Beatport): resolve only
-queue tracks without a link from an enabled non-fallback provider. Disabled providers' links are
-retained. Future source loads save media references automatically. For older data, use
+`fallback_only` is retained as a playback preference (true by default for SoundCloud and Beatport):
+automatic playback tries other saved sources first. Every enabled provider looks up tracks independently,
+even when another provider already has a match. Disabled providers' links are retained. Future source loads save media references automatically. For older data, use
 `links backfill --provider soundcloud --track-id ID` (repeat `--track-id` as needed), or omit IDs
 for the cached current queue. This explicit operation loads only relevant stored source pages,
 stops the current attempt on a source challenge, and updates references without replacing tracklists
@@ -176,8 +176,8 @@ For account mode, CLI users supply `CRATE_DIGGER_BEATPORT_USERNAME` and
 `crate-digger integrations login beatport`.
 See [Beatport setup and capability checks](docs/beatport.md) for both modes.
 
-Beatport defaults to matching primary-provider misses. **Fill missing artwork** independently
-looks up release covers for primary matches without artwork, without creating listening links.
+Beatport checks listening matches independently of Tidal and saves available release covers with
+its matches. Existing supplementary covers remain available.
 Artist search and photo enrichment preserve verified identities even when a photo is unavailable.
 Beatport supplies fallback biographies when Tidal has none. Full Beatport streaming remains
 unimplemented and application access unverified.
@@ -299,13 +299,18 @@ backup before manually resolving such a conflict.
 
 `runs show RUN_ID` (or `--json`) reads saved progress after restart: event sequence, UTC time,
 elapsed seconds, readable line and selected factual fields. Sync status’s **Show saved progress**
-opens the same history. Digs show a Trace of collection, set import, recommendation and enrichment
-stages, with elapsed time, factual counts and expandable details. Stage summaries survive event
-pruning and reloads. Assessment counts refer to tracks checked, including cached answers, rather
-than API request groups. Optional artwork failures and withheld assessments remain visible.
-Completed tasks leave one dismissible receipt with a link to Sync status; successful receipts clear
-after eight seconds, while failures and partial artwork results stay until dismissed. Run
-completion does not also create a toast. Failed runs retain their cause; runs interrupted by process shutdown
+opens the same history. Dig traces show collection ownership, sets searched and tracks imported,
+recommendations updated, and one track-links-and-artwork row per provider. Provider rows count
+successful track links, track images and artist images found during that run; cached items are
+not counted again. Earlier runs show only the counts they recorded. Stage summaries survive
+pruning and reloads, and detailed activity can be expanded. Nonzero lookup failures remain visible;
+retained assessments, deferred lookups and zero-failure notices stay out of the trace.
+Successful digs stay on On Deck with collapsed progress and a collapsible list of the top ten
+recommendations from their imported sets. The next batch’s sets and artist images are prepared
+in the background after success, using cached results and normal lookup budgets. This preparation
+never imports tracks or calls the judge. **Next Dig** clears the completed deck and reveals the
+next batch (or its preparation progress). Leaving and returning to On Deck also prepares the next dig automatically. Activity
+keeps saved progress without a duplicate completion banner or toast. Failed runs retain their cause; runs interrupted by process shutdown
 are marked failed on the next runner start and keep their last useful progress.
 
 Each run retains its last 200 events, including lifecycle notices. Event tails are kept for the
@@ -388,8 +393,9 @@ naming where it moved.
 - `providers.<name>` configures each track provider, with `enabled`, `match_threshold` (0–100),
   `search_cooldown_days` (before searching a miss again) and `queue_tracks` (how many top queue
   tracks `links match` covers). `tidal` adds `session_path`. Shared `error_cooldown_hours`
-  defaults to 1; `fallback_only` defaults to false.
-  `soundcloud` defaults to disabled with fallback-only resolution and a 20-second request timeout. Disabling a provider hides its stored links until it is enabled again.
+  defaults to 1; `fallback_only` defaults to false and controls automatic playback preference only.
+  `lookup_budget` optionally overrides the per-provider request limit from `enrichment.lookup_budget`.
+  `soundcloud` defaults to disabled with a 20-second request timeout. Disabling a provider hides its stored links until it is enabled again.
 - `judge.backend` names the one active judge (default `openai_decisions`), and
   `judge.<backend>` holds its settings, such as `model`, `max_concurrency` and `api_key`.
 
@@ -480,8 +486,8 @@ source, and switching source or track cancels the previous player request.
 
 The recommendations page loads missing covers and portraits in the background on first load
 and as more tracks are loaded. Images appear as each lookup completes, preserving list order,
-scroll position and reviews. Requests wait for any active run and share the existing enrichment
-budget. Repeated pages reuse stored results: genuine misses retry after the provider's
+scroll position and reviews. Requests wait for any active run and use independent provider enrichment
+budgets. Repeated pages reuse stored results: genuine misses retry after the provider's
 `artwork_cooldown_hours` (default 12 hours), errors after `error_cooldown_hours` (default one hour).
 Each image placeholder shows a subtle spinner while its artwork is queued or loading. It stops
 independently when the image downloads, the lookup finds no match, or the request fails.
@@ -493,14 +499,24 @@ Artists profiles also cache biographies from supported providers for verified ar
 Opening a profile uses the same bounded enrichment runner; the profile API itself remains cache-only.
 Bios retain their supplied source credit, refresh after 30 days and preserve saved text on errors.
 Tidal biographies take precedence; Beatport fills missing biographies using verified artist IDs.
-Saved primary biographies suppress fallback lookups, independently of listening links and photos.
+Each provider refreshes biographies independently; saved primary biographies take display precedence.
 Neither integration supplies artist genre tags.
-Tidal catalogue lookups run up to four at a time, with separate HTTP sessions and a shared
+During a dig, each provider has one progress row for track links and artwork, with separate
+counts for links, track images and artist images found.
+Providers run concurrently without waiting for another provider's matches, artwork or biographies.
+Providers without artwork support show only a listening row. Within each provider, listening matches
+run first; remaining requests refresh missing covers, portraits and biographies. Catalogue matches
+may already include a cover, at no extra request cost.
+
+Tidal catalogue lookups run up to four at a time, with separate HTTP sessions sharing that provider's
 request budget. Results are saved as they arrive; image downloads also run concurrently in the browser.
 
 Sync enriches current recommendations and their people automatically.
-`links match` also refreshes artwork for current recommendations and already-linked reviewed tracks. These lookups share `enrichment.lookup_budget` (default 200
-catalogue requests per run; a third reserved for people photos). Deferred items continue on
+`links match` also refreshes artwork for current recommendations and already-linked reviewed tracks.
+`enrichment.lookup_budget` defaults to 200 requests **per provider per run**, with an optional
+`providers.<name>.lookup_budget` override (0–500). A provider cannot consume another provider's
+allowance. Listening checks can use the whole allowance; no requests are reserved for photos.
+SoundCloud counts both media-reference and oEmbed requests. Deferred items continue on
 subsequent runs. No limit applies to
 judging or track storage. Photos require a whole-name match, including duos. When a name is ambiguous, matched
 track credits can establish the provider artist ID; an ambiguous name-only result is never used.

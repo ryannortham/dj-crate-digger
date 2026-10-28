@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import { RunTrace } from "./run-trace";
+import { RunTrace, traceStages } from "./run-trace";
 import type { Run } from "@/lib/types";
 
 afterEach(cleanup);
@@ -39,11 +39,12 @@ const run: Run = {
 
 it("keeps completed stages, factual counters, and a user's collapsed row across updates", () => {
   const view = render(<RunTrace run={run} />);
-  expect(screen.getByText("1,234 owned tracks")).toBeVisible();
+  expect(screen.getByText("1,234 tracks owned")).toBeVisible();
   const trigger = screen.getByRole("button", {
     name: "Updating recommendations",
   });
-  expect(trigger).toHaveAttribute("aria-expanded", "true");
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(trigger);
   fireEvent.click(trigger);
   trigger.focus();
   const next = structuredClone(run);
@@ -51,10 +52,10 @@ it("keeps completed stages, factual counters, and a user's collapsed row across 
   view.rerender(<RunTrace run={next} />);
   expect(trigger).toHaveFocus();
   expect(trigger).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getByText("400 of 620 tracks checked")).toBeVisible();
+  expect(screen.getByText("0 recommendations updated")).toBeVisible();
 });
 
-it("keeps optional warnings and withheld tracks visible after completion", () => {
+it("shows successful counts and genuine failures without assessment or deferred notices", () => {
   const done = structuredClone(run);
   done.status = "done";
   done.progress!.stages[1] = {
@@ -69,11 +70,11 @@ it("keeps optional warnings and withheld tracks visible after completion", () =>
     warning: "1 lookup failed; 3 deferred.",
   };
   render(<RunTrace run={done} />);
-  expect(screen.getByText("150 current recommendations")).toBeVisible();
+  expect(screen.getByText("150 recommendations updated")).toBeVisible();
   expect(
-    screen.getByText("2 tracks await complete assessments."),
-  ).toBeVisible();
-  expect(screen.getByText("1 lookup failed; 3 deferred.")).toBeVisible();
+    screen.queryByText("2 tracks await complete assessments."),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText("1 lookup failed.")).toBeVisible();
 });
 
 it("names failures and skipped stages explicitly", () => {
@@ -94,25 +95,22 @@ it("names failures and skipped stages explicitly", () => {
   ).toBeVisible();
 });
 
-it("distinguishes selected refresh work from tracks deferred by the budget", () => {
+it("hides assessment bookkeeping and zero-failure/deferred warnings", () => {
   const next = structuredClone(run);
   next.progress!.stages[1] = {
     ...next.progress!.stages[1],
     refresh: { new: 32, existing: 500, refreshed: 530, failed: 2 },
     withheld: 12,
     deferred: 10,
+    warning: "2,902 tracks use retained assessments.",
   };
+  next.progress!.stages[2].warning = "0 lookups failed; 3662 deferred.";
   render(<RunTrace run={next} />);
   expect(
-    screen.getByText(
-      "32 new tracks · 500 existing tracks selected for refresh. 530 assessed successfully.",
+    screen.queryByText(
+      /retained|deferred|refresh budget|assessed successfully/i,
     ),
-  ).toBeVisible();
-  expect(
-    screen.getByText(
-      "12 tracks have no usable assessment; 10 are outside this dig’s refresh budget.",
-    ),
-  ).toBeVisible();
+  ).not.toBeInTheDocument();
 });
 
 it("shows processed items and phase counts when a completed stage is expanded", () => {
@@ -133,9 +131,7 @@ it("shows processed items and phase counts when a completed stage is expanded", 
   ];
   detailed.progress!.stages[0].activity_count = 25;
   render(<RunTrace run={detailed} />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Updated your collection" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Imported collection" }));
   expect(
     screen.getByRole("list", { name: "Update your collection activity" }),
   ).toBeVisible();
@@ -146,4 +142,88 @@ it("shows processed items and phase counts when a completed stage is expanded", 
   expect(
     screen.queryByText("This stage has finished."),
   ).not.toBeInTheDocument();
+});
+
+it("shows a combined provider row with separate link, track image and artist image counts", () => {
+  const next = structuredClone(run);
+  next.progress!.stages = [
+    {
+      id: "enrichment:catalogue",
+      name: "Update track links and artwork - Catalogue",
+      status: "done",
+      track_links: 12,
+      track_images: 7,
+      artist_images: 3,
+      warning: "0 lookups failed; 50 deferred.",
+    },
+  ];
+  render(<RunTrace run={next} />);
+  expect(
+    screen.getByRole("button", {
+      name: "Updated track links and artwork - Catalogue",
+    }),
+  ).toBeVisible();
+  for (const line of [
+    "12 track links found",
+    "7 track images found",
+    "3 artist images found",
+  ])
+    expect(screen.getByText(line)).toBeVisible();
+  expect(screen.queryByText(/deferred|failed/)).not.toBeInTheDocument();
+});
+
+it("combines earlier separate provider stages and preserves their errors", () => {
+  const next = structuredClone(run);
+  next.progress!.stages = [
+    {
+      id: "enrichment:catalogue:links",
+      name: "Check Catalogue listening links",
+      status: "done",
+      started_elapsed: 1,
+      finished_elapsed: 2,
+    },
+    {
+      id: "enrichment:catalogue:artwork",
+      name: "Check Catalogue artwork",
+      status: "failed",
+      started_elapsed: 2,
+      finished_elapsed: 4,
+      error: "Connection unavailable",
+    },
+  ];
+  const [stage] = traceStages(next);
+  expect(stage).toMatchObject({
+    id: "enrichment:catalogue",
+    status: "failed",
+    started_elapsed: 1,
+    finished_elapsed: 4,
+  });
+  render(<RunTrace run={next} />);
+  expect(screen.getByText("Connection unavailable")).toBeVisible();
+});
+
+it("uses saved provider results for older generic enrichment traces without inventing image counts", () => {
+  const next = structuredClone(run);
+  next.progress!.stages = [
+    {
+      id: "enrichment",
+      name: "Find listening links and artwork",
+      status: "done",
+    },
+  ];
+  next.result = {
+    enrichment: {
+      providers: {
+        catalogue: {
+          tracks: { label: "Catalogue", matched: 4, failed: 2 },
+          people: { matched: 2 },
+        },
+      },
+    },
+  };
+  render(<RunTrace run={next} />);
+  expect(screen.getByText("4 track links found")).toBeVisible();
+  expect(screen.getByText("2 lookups failed.")).toBeVisible();
+  expect(screen.getByText("2 artist images found")).toBeVisible();
+  expect(screen.queryByText(/track images found/)).not.toBeInTheDocument();
 });

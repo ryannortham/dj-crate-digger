@@ -199,3 +199,50 @@ it("keeps task completion in the panel without a dismissal timer", async () => {
     screen.queryByRole("button", { name: "Dismiss" }),
   ).not.toBeInTheDocument();
 });
+
+it("keeps completed dig progress visible when a background artwork run replaces the current task", async () => {
+  const completed = {
+    id: 1,
+    kind: "digs-start",
+    status: "done" as const,
+    progress: {
+      version: 1 as const,
+      sequence: 4,
+      state: "done" as const,
+      stages: [
+        {
+          id: "collection",
+          name: "Import collection",
+          status: "done" as const,
+          tracks: 6,
+        },
+      ],
+    },
+  };
+  function SavedDig() {
+    const runs = useRuns();
+    return (
+      <>
+        <button onClick={() => void runs.start("artwork-enrich")}>
+          Artwork
+        </button>
+        <RunProgress digOnly snapshot={completed} />
+      </>
+    );
+  }
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValue(
+        new Response('{"id":2,"kind":"artwork-enrich","status":"done"}'),
+      ),
+  );
+  render(
+    <RunsProvider onComplete={vi.fn()}>
+      <SavedDig />
+    </RunsProvider>,
+  );
+  await act(async () => fireEvent.click(screen.getByText("Artwork")));
+  expect(screen.getByText("6 tracks owned")).toBeVisible();
+});

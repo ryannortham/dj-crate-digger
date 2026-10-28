@@ -99,9 +99,7 @@ function RunRow({ run }: { run: Run }) {
   const saved = live?.id === run.id ? live : detail.data;
   const current = saved || run;
   const problem = current.status === "failed" || current.status === "blocked";
-  const warning =
-    !!current.result?.enrichment?.failed ||
-    !!current.result?.enrichment?.deferred;
+  const warning = !!current.result?.enrichment?.failed;
   const running = current.status === "running";
   const Icon = running
     ? LoaderCircle
@@ -234,8 +232,7 @@ export function Activity() {
     const quiet =
       run.kind === "artwork-enrich" &&
       run.status === "done" &&
-      !run.result?.enrichment?.failed &&
-      !run.result?.enrichment?.deferred;
+      !run.result?.enrichment?.failed;
     days.get(day)![quiet ? "artwork" : "tasks"].push(run);
   }
   return (
