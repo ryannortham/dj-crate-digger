@@ -225,6 +225,30 @@ def test_panels_toggle_reverse_and_drag_without_lag(browser_page, reduced):
     handle.dispatch_event("pointerup", {"pointerId": 1, "button": 0})
 
 
+def test_library_sidebar_keeps_labels_inside_buttons_until_it_snaps_closed(browser_page):
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    open_app(page)
+    handle = page.locator("#resize-nav").bounding_box()
+    x, y = handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    for offset in range(0, 181, 10):
+        page.mouse.move(x - offset, y)
+        sidebar = page.locator(".sidebar")
+        if "collapsed" in (sidebar.get_attribute("class") or ""):
+            break
+        assert sidebar.evaluate("""sidebar => {
+            return [...sidebar.querySelectorAll('.nav-button .nav-label')].every(label => {
+                const button = label.closest('button').getBoundingClientRect();
+                const text = label.getBoundingClientRect();
+                return text.left >= button.left && text.right <= button.right;
+            });
+        }""")
+    page.mouse.up()
+    expect(page.locator("#toggle-nav")).to_have_attribute("aria-expanded", "false")
+
+
 @pytest.mark.parametrize("width", [1440, 390])
 def test_player_height_is_stable_for_unlinked_tracks_and_errors(browser_page, width):
     page = browser_page

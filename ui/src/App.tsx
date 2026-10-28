@@ -827,7 +827,7 @@ function Workspace({
                 panelRef={navRef}
                 groupResizeBehavior="preserve-pixel-size"
                 defaultSize={initialPanelSizes.current.nav}
-                minSize={176}
+                minSize={208}
                 maxSize={360}
                 collapsedSize={64}
                 collapsible
