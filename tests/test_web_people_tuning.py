@@ -17,13 +17,10 @@ def app_page(browser_page):
 def mock_app(page):
     data = {
         "prefs": {"dj": None, "producer": "less"},
-        "artist_mode": False,
         "calls": [],
         "runs": [],
         "settings": {
-            "queue_size": 37,
-            "exploration_share": 0.17,
-            "popularity_max_contribution": 0.5,
+            "intent_weight": 1.7,
             "freshness_weight": 0.37,
             "freshness_half_life_days": 90,
             "search_target_exploration_share": 0.2,
@@ -65,7 +62,6 @@ def mock_app(page):
                     {
                         "person_id": 1,
                         "name": "Both",
-                        "artist_mode": data["artist_mode"],
                         "role": role,
                         "preference": data["prefs"][role],
                         "liked_tracks": 2,
@@ -111,6 +107,19 @@ def mock_app(page):
             body = {"items": [{"name": "Both", "person_id": 1}], "errors": []}
         elif path == "/api/people/history":
             body = {"items": [], "total": 0}
+        elif path.startswith("/api/affinities/"):
+            body = {
+                "person_id": int(path.rsplit("/", 1)[-1]),
+                "name": "Both",
+                "roles": {
+                    role: {
+                        "value": data.get("affinity_values", {}).get(role, 0.0),
+                        "automatic": 0.0,
+                        "adjustment": 0.0,
+                    }
+                    for role in ("producer", "selector")
+                },
+            }
         elif path == "/api/settings":
             if method == "PATCH":
                 change = json.loads(request.request.post_data)
@@ -204,7 +213,6 @@ def test_profile_collection_genre_tags_sit_under_reviews(app_page, width, genres
                 "name": "Both",
                 "role": "dj",
                 "genre_tags": genres,
-                "artist_mode": True,
                 "affinities": {
                     "person_id": 1,
                     "name": "Both",
@@ -240,31 +248,13 @@ def test_profile_collection_genre_tags_sit_under_reviews(app_page, width, genres
     assert app_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
-def test_people_priorities_are_independent_and_neutral_preserves_saved_dig(app_page):
-    data = mock_app(app_page)
-    app_page.get_by_role("button", name="Artists", exact=True).click()
-    choose(app_page.get_by_label("Both: DJ priority", exact=True), "favourite")
-    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_enabled()
-    assert data["prefs"] == {"dj": "favourite", "producer": "less"}
-    app_page.get_by_role("button", name="New Dig", exact=True).click()
-    expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
-    app_page.get_by_role("button", name="Artists", exact=True).click()
-    choose(app_page.get_by_label("Both: DJ priority", exact=True), "")
-    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_enabled()
-    app_page.get_by_role("button", name="New Dig", exact=True).click()
-    expect(app_page.locator("#workspace")).not_to_contain_text("One of your favourites")
-    assert data["prefs"] == {"dj": None, "producer": "less"}
-    assert sum(path == "/api/digs/prepare" for _, path, _ in data["calls"]) == 0
-
-
 def test_tuning_preserves_custom_values_and_reconciles_validation_error(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Settings", exact=True).click()
     expect(app_page.get_by_role("combobox")).to_have_count(0)
     expect(app_page.get_by_label("Your notes", exact=True)).to_have_count(0)
     expect(app_page.locator("#workspace")).not_to_contain_text("Rolling tracks")
-    assert data["settings"]["queue_size"] == 37
-    assert data["settings"]["exploration_share"] == 0.17
+    assert data["settings"]["intent_weight"] == 1.7
     assert data["settings"]["freshness_weight"] == 0.37
     assert data["settings"]["notes"] == "Rolling tracks"
     app_page.route(
@@ -300,12 +290,16 @@ def test_late_tuning_response_does_not_replace_people_view(app_page):
     app_page.get_by_role("button", name="Settings", exact=True).click()
     expect(app_page.locator("#workspace")).to_contain_text("Loading settings")
     app_page.get_by_role("button", name="Artists", exact=True).click()
-    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
+    expect(
+        app_page.get_by_role("button", name="Increase Selector affinity for Both", exact=True)
+    ).to_be_visible()
     assert data["held"]
     for request in data["held"]:
         request.fulfill(json=data["settings"])
     expect(app_page.locator("#heading")).to_have_text("Artists")
-    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
+    expect(
+        app_page.get_by_role("button", name="Increase Selector affinity for Both", exact=True)
+    ).to_be_visible()
     expect(app_page.get_by_role("button", name="Save your notes", exact=True)).to_have_count(0)
 
 
@@ -477,75 +471,23 @@ def test_people_directory_keeps_preferences_and_profile_navigation(app_page, wid
         ),
     )
     app_page.get_by_role("button", name="Artists", exact=True).click()
-    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
     row = app_page.locator(".person-row")
-    row_box = row.bounding_box()
-    identity_box = row.locator(".person-identity").bounding_box()
-    preference_box = row.get_by_role("combobox").bounding_box()
-    expect(row.locator(".person-portrait")).to_be_visible()
-    expect(row).to_have_attribute("data-slot", "card")
-    expect(row.locator(".person-metadata dt")).to_have_text(
-        [
-            "Collection:",
-            "Sets:",
-            "Liked:",
-            "Cooldown until:",
-        ]
-    )
-    expect(row.locator(".person-metadata dd").first).to_have_text("3")
-    expect(row.locator(".person-metadata dd").nth(1)).to_have_text("3")
-    expect(row.locator(".person-metadata dd").nth(2)).to_have_text("5")
-    expect(row.locator(".person-search time")).to_have_text(re.compile(r"^\d{1,2} [A-Z][a-z]{2}$"))
-    expect(row.get_by_text("DJ priority", exact=True)).to_be_visible()
-    expect(row.get_by_role("combobox")).to_have_attribute(
-        "aria-describedby", "people-priority-help"
-    )
-    expect(
-        app_page.get_by_text(
-            "DJ priority influences digs and recommendations. Neutral applies no boost or penalty."
-        )
-    ).to_have_class("sr-only")
-    assert 115 <= preference_box["width"] <= 125
-    assert row_box["height"] < 300
-    if width == 390:
-        assert preference_box["y"] >= identity_box["y"] + identity_box["height"]
-    else:
-        assert preference_box["x"] >= identity_box["x"] + identity_box["width"]
-    assert identity_box["x"] >= row_box["x"]
-    assert identity_box["x"] + identity_box["width"] <= row_box["x"] + row_box["width"]
-    expect(app_page.locator("#workspace form")).to_have_count(0)
-    expect(app_page.get_by_role("combobox", name="Role", exact=True)).to_have_count(0)
-    expect(app_page.get_by_role("combobox", name="Preference", exact=True)).to_have_count(0)
-    expect(app_page.get_by_label("Name", exact=True)).to_have_count(0)
-    expect(app_page.get_by_role("button", name="Clear filters", exact=True)).to_have_count(0)
-    expect(app_page.get_by_role("button", name="Plan next dig", exact=True)).to_have_count(0)
-    expect(app_page.get_by_text("Add a tracklist", exact=True)).to_have_count(0)
-    expect(app_page.get_by_role("button", name="Plan a dig with Both")).to_have_count(0)
+    expect(row).to_have_count(1)
+    expect(row.locator(".artist-affinities")).to_be_visible()
+    expect(row.get_by_role("combobox")).to_have_count(0)
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    app_page.mouse.move(0, 0)
-    background = row.evaluate("el => getComputedStyle(el).backgroundColor")
-    row.hover(position={"x": row_box["width"] - 8, "y": 8})
-    app_page.wait_for_function(
-        "background => getComputedStyle(document.querySelector('.person-row')).backgroundColor !== background",
-        arg=background,
-    )
-    choose(row.get_by_role("combobox"), "More")
-    expect(row.get_by_role("combobox")).to_contain_text("More")
-    expect(app_page.locator(".person-profile")).to_have_count(0)
-    assert data["prefs"]["dj"] == "more"
-    row.click(position={"x": row_box["width"] - 8, "y": 8})
+    app_page.get_by_role("button", name="Both", exact=True).click()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
     app_page.get_by_role("button", name="Back", exact=True).click()
-    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
+    expect(row.locator(".artist-affinities")).to_be_visible()
     app_page.get_by_role("button", name="Both", exact=True).focus()
     app_page.keyboard.press("Enter")
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
-    assert all(method == "GET" or path == "/api/prefs" for method, path, _ in data["calls"])
+    assert all(method == "GET" for method, _, _ in data["calls"])
 
 
 @pytest.mark.parametrize("width", [2700, 2136, 1600, 1440, 1024, 390])
-@pytest.mark.parametrize("artist_mode", [False, True])
-def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, artist_mode):
+def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 1000})
     data = mock_app(app_page)
     app_page.route(
@@ -558,7 +500,6 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, 
                         "name": name,
                         "collection_tracks": 3,
                         "search_waits": [{"source": "test", "until": "2026-11-02T15:09:00Z"}],
-                        "artist_mode": artist_mode,
                         "genre_tags": ["Dance", "Bass House", "Drum & Bass", "Garage", "Techno"]
                         if index == 1
                         else [],
@@ -604,7 +545,7 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, 
         assert max(tops) - min(tops) < 1
     expect(card.get_by_role("heading", name="Genres", exact=True)).to_have_count(0)
     expect(cards.nth(1).get_by_role("list", name="Genres", exact=True)).to_have_count(0)
-    controls = card.locator(".artist-affinities" if artist_mode else '[role="combobox"]')
+    controls = card.locator(".artist-affinities")
     assert (
         tags.bounding_box()["y"] >= controls.bounding_box()["y"] + controls.bounding_box()["height"]
     )
@@ -640,22 +581,18 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width, 
         - min(value.bounding_box()["x"] for value in values)
         < 1
     )
-    if artist_mode:
-        if width >= 1440:
-            identity = card.locator(".person-identity").bounding_box()
-            controls = card.locator(".person-preference").bounding_box()
-            assert controls["x"] >= identity["x"] + identity["width"]
-            assert abs(controls["y"] - identity["y"]) < 1
-            assert abs(controls["y"] - first["y"] - 16) < 1
-        expect(card.get_by_role("meter")).to_have_count(2)
-        expect(
-            card.get_by_role("button", name="Increase Producer affinity for Both")
-        ).to_be_visible()
-        assert card.locator(".artist-affinity-track").first.bounding_box()["width"] >= 50
-        assert (
-            abs(tags.bounding_box()["x"] - card.locator(".artist-affinities").bounding_box()["x"])
-            < 1
-        )
+    if width >= 1440:
+        identity = card.locator(".person-identity").bounding_box()
+        controls = card.locator(".person-preference").bounding_box()
+        assert controls["x"] >= identity["x"] + identity["width"]
+        assert abs(controls["y"] - identity["y"]) < 1
+        assert abs(controls["y"] - first["y"] - 16) < 1
+    expect(card.get_by_role("meter")).to_have_count(2)
+    expect(card.get_by_role("button", name="Increase Producer affinity for Both")).to_be_visible()
+    assert card.locator(".artist-affinity-track").first.bounding_box()["width"] >= 50
+    assert (
+        abs(tags.bounding_box()["x"] - card.locator(".artist-affinities").bounding_box()["x"]) < 1
+    )
     toggle.click()
     expect(toggle).to_have_attribute("aria-pressed", "false")
     assert data["dig"].rows[0]["removed"]
@@ -2565,7 +2502,9 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
         )
         app_page.keyboard.press("Escape")
     profile_view.get_by_role("button", name="Back").click()
-    expect(app_page.get_by_label("Both: DJ priority", exact=True)).to_be_visible()
+    expect(
+        app_page.get_by_role("button", name="Increase Selector affinity for Both", exact=True)
+    ).to_be_visible()
     app_page.go_forward()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
 
@@ -2577,7 +2516,8 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
     app_page, width, metadata, has_biography
 ):
     app_page.set_viewport_size({"width": width, "height": 1000})
-    mock_app(app_page)
+    data = mock_app(app_page)
+    data["affinity_values"] = {"producer": 0.25, "selector": -0.2}
     biography = (
         "A producer and DJ. " * 40 + "\n\nA second paragraph. <script>bad()</script>"
         if has_biography
@@ -2597,7 +2537,6 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
                 "person_id": 1,
                 "name": "Both",
                 "role": "dj",
-                "artist_mode": True,
                 "affinities": {
                     "person_id": 1,
                     "name": "Both",

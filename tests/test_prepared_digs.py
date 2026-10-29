@@ -870,10 +870,16 @@ def test_assessment_retry_preserves_taste_and_valid_cached_answers(prepared, mon
     ranker.judgements(candidates)
     api.requests.clear()
     with services.db.connect() as conn:
-        conn.execute("DELETE FROM judgements WHERE track_id=?", (candidates[1],))
+        keys = {
+            r["track_id"]: r["input_hash"] for r in conn.execute("SELECT * FROM track_assessments")
+        }
+        conn.execute("UPDATE judgements SET value=NULL WHERE input_hash=?", (keys[candidates[1]],))
         valid_before = tuple(
-            conn.execute("SELECT * FROM judgements WHERE track_id=?", (candidates[0],)).fetchone()
+            conn.execute(
+                "SELECT * FROM judgements WHERE input_hash=?", (keys[candidates[0]],)
+            ).fetchone()
         )
+        services.db.settings.put(conn, "assessment_refresh_retry", [candidates[1]])
         before = [tuple(r) for r in conn.execute("SELECT * FROM taste_reviews")]
 
     def forbidden(**kwargs):
@@ -890,7 +896,7 @@ def test_assessment_retry_preserves_taste_and_valid_cached_answers(prepared, mon
         assert (
             tuple(
                 conn.execute(
-                    "SELECT * FROM judgements WHERE track_id=?", (candidates[0],)
+                    "SELECT * FROM judgements WHERE input_hash=?", (keys[candidates[0]],)
                 ).fetchone()
             )
             == valid_before

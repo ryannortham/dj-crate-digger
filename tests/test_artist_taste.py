@@ -1,8 +1,7 @@
-"""Mechanical artist-mode contracts; mock transport only, no quality claims."""
+"""Person affinity aggregates and controls; mock transport only."""
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 
 import httpx
 import pytest
@@ -14,16 +13,10 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.collection.source import CollectionRead, CollectionSource, LibraryConfig
 from crate_digger.collection.sync import sync
-from crate_digger.db import Database
-from crate_digger.db.migrations import MIGRATIONS
-from crate_digger.db.settings import TasteSettings
 from crate_digger.interfaces.api.app import create_app
 from crate_digger.interfaces.cli.commands import app
-from crate_digger.judging.inputs import StructuredInput
 from crate_digger.models.owned import OwnedTrack
 from crate_digger.ranking import artists
-from crate_digger.ranking.requests import fit_requests
-from crate_digger.ranking.scorer import model_semantics
 
 
 class Collection(CollectionSource):
@@ -50,7 +43,6 @@ def freeze(db):
 @pytest.fixture
 def library(tmp_path, monkeypatch):
     services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
-    services.settings_set("taste_model", "artist")
     services.settings_set("judge_enabled", True)
     api = FakeApi()
     monkeypatch.setattr(services, "judge", lambda **kwargs: judge(services.db, api, **kwargs))
@@ -68,36 +60,6 @@ def library(tmp_path, monkeypatch):
         selector = services.db.people.find(conn, "Selector")["id"]
     freeze(services.db)
     return services, api, maker, selector
-
-
-def test_frozen_roles_source_counts_and_self_exclusion(library):
-    services, _, maker, selector = library
-    detail = services.affinities_show(maker)
-    assert detail["roles"]["producer"]["value"] == 1 / 3
-    # Maker selected another person's dislike; own recordings cannot vote as selection.
-    assert detail["roles"]["selector"]["value"] == -1 / 3
-    assert services.affinities_show(selector)["roles"]["selector"]["value"] == 0
-    assert detail["collection_song_count"] == 1
-    assert detail["average_plays_per_song"] == 0
-    ranker = services.ranker()
-    tid = track_id(services.db, "Maker - Like")
-    before = ranker.taste(None)
-    excluded = ranker.taste(tid).data["artists"]
-    assert excluded["Maker"]["producer"] == 0
-    assert excluded["Selector"]["selector"] == -1 / 3
-    assert isinstance(before, StructuredInput)
-    assert set(before.data) == {"artists"}
-    assert set(before.data["artists"]["Maker"]) == {
-        "producer",
-        "selector",
-        "collection_song_count",
-        "average_plays_per_song",
-    }
-    assert "Owned" not in json.dumps(before.data)
-    services.tracks_review(tid, "clear")
-    assert services.ranker().taste(None) == before
-    assert services.ranker().taste(tid).data == {"artists": excluded}
-    assert artists.question(ranker.corpus, tid).instructions.endswith("Selectors: Selector")
 
 
 def test_unknown_zero_copies_collaborators_and_fetched_pollution(db):
@@ -149,44 +111,6 @@ def test_equivalent_votes_conflicts_and_multiple_selectors(db):
     assert artists.profile(freeze(db))["input"] == {"artists": {}}
 
 
-def test_exact_inputs_batch_independence_and_invalidation(library):
-    services, api, maker, _ = library
-    tid = track_id(services.db, "Maker - Candidate")
-    ranker = services.ranker(services.judge())
-    requests = list(fit_requests(ranker, ranker.corpus.candidates()))
-    assert ranker.judgements([tid])[tid]["fit"] == 0.9
-    assert len(api.requests) == 1
-    request = api.requests[0]
-    assert request["input"][0]["content"][1] == {
-        "type": "input_json",
-        "data": ranker.taste(None).data,
-    }
-    assert "prompt_cache_options" not in request
-    assert "prompt_cache_breakpoint" not in json.dumps(request)
-    q = artists.question(ranker.corpus, tid)
-    h = ranker.judge.input_hash(q, ranker.taste(None))
-    for group, shared, questions in requests:
-        if tid in group:
-            assert ranker.judge.input_hash(questions[group.index(tid)], shared) == h
-    assert (
-        ranker.judge.input_hash(replace(q, instructions=q.instructions + "!"), ranker.taste(None))
-        != h
-    )
-    assert ranker.judge.input_hash(q, StructuredInput("changed", ranker.taste(None).data)) != h
-    services.queue_list(offline=True)
-    services.tracks_show(tid)
-    services.affinities_step(maker, "producer", 1)
-    assert len(api.requests) == 1
-    assert services.queue_list(offline=True)["assessment"]["withheld"] == 1
-    assert services.ranker(services.judge(offline=True)).judgements([tid])[tid]["fit"] is None
-    services.assessments_retry()
-    assert len(api.requests) == 2
-    assert services.queue_list(offline=True)["assessment"]["withheld"] == 0
-    services.tracks_review(tid, "up")
-    services.tracks_review(tid, "clear")
-    assert len(api.requests) == 2
-
-
 def test_batches_assess_every_candidate_without_limits(library):
     services, api, _, _ = library
     add_set(
@@ -228,33 +152,6 @@ def test_relative_zero_decimal_boundaries_concurrency_and_idempotency(library):
     assert services.affinities_show(maker)["roles"]["producer"]["value"] == -0.8
     assert services.affinities_show(maker)["roles"]["selector"]["adjustment"] == 0
     assert api.requests == []
-
-
-def test_compatibility_blocks_person_offsets_and_settings(library):
-    services, _, maker, _ = library
-    tid = track_id(services.db, "Maker - Candidate")
-    services.prefs_set("Maker", "producer", "less")
-    services.prefs_set("Selector", "dj", "favourite")
-    services.settings_set("more_of", "Keep my custom direction")
-    services.settings_set("notes", "Keep notes")
-    ranker = services.ranker()
-    before = ranker.taste(None)
-    scored = ranker.score(tid, {"fit": 0.8})
-    assert scored.values["fit"] == 0.8
-    assert all(
-        scored.contributions[k] == 0
-        for k in ("producer_preferences", "remixer_preferences", "dj_preferences")
-    )
-    services.settings_set("more_of", "Another direction")
-    assert services.ranker().taste(None) == before
-    services.prefs_set("Maker", "producer", "block")
-    assert services.ranker().score(tid, {"fit": 0.8}).excluded == "producer blocked: Maker"
-    services.settings_set("taste_model", "activity")
-    assert services.ranker().settings.notes == "Keep notes"
-    assert services.prefs_list("dj")[0]["preference"] == "favourite"
-    assert model_semantics(TasteSettings(taste_model="artist")) != model_semantics(
-        TasteSettings(taste_model="activity")
-    )
 
 
 def test_http_cli_and_mcp_operations(library, monkeypatch):
@@ -312,75 +209,6 @@ def test_http_cli_and_mcp_operations(library, monkeypatch):
     assert api.requests == []
 
 
-@pytest.mark.parametrize("previous_version", [27, 28, 29])
-def test_migration_preserves_runtime_state(tmp_path, previous_version):
-    db = Database(tmp_path / "old.db")
-    with db.connect() as conn:
-        for migration in MIGRATIONS[:previous_version]:
-            conn.executescript(migration)
-        conn.execute(f"PRAGMA user_version={previous_version}")
-        tid = db.tracks.upsert(conn, "A", "Song")
-        db.reviews.set(conn, tid, "up")
-        db.people.set_pref(conn, "A", "producer", "less")
-        db.settings.set_taste(conn, "notes", "custom")
-        if previous_version >= 28:
-            pid = db.people.find(conn, "A")["id"]
-            conn.execute(
-                "INSERT INTO artist_overrides VALUES (?, 'producer', '0.8', 'old')", (pid,)
-            )
-        before = {
-            table: [tuple(r) for r in conn.execute(f"SELECT * FROM {table}")]
-            for table in (
-                "tracks",
-                "reviews",
-                "review_history",
-                "person_prefs",
-                "judgements",
-                "settings",
-                *(["artist_overrides"] if previous_version >= 28 else []),
-            )
-        }
-    db.migrate()
-    db.migrate()
-    with db.read() as conn:
-        assert all(
-            [tuple(r) for r in conn.execute(f"SELECT * FROM {table}")] == values
-            for table, values in before.items()
-        )
-        assert not conn.execute("SELECT * FROM artist_adjustments").fetchall()
-
-
-@pytest.mark.parametrize("failure", ["refusal", "invalid", "missing", "unavailable"])
-def test_failed_structured_answers_are_withheld_and_reads_stay_free(library, failure):
-    services, _, _, _ = library
-    calls = []
-
-    def respond(request):
-        calls.append(request)
-        if failure == "unavailable":
-            return httpx.Response(401, json={"error": "no key"})
-        q = json.loads(request.content)["questions"][0]
-        answer = {"name": q["name"], "type": "predicate", "probability": "nan"}
-        if failure == "refusal":
-            answer = {"name": q["name"], "type": "refusal"}
-        return httpx.Response(
-            200,
-            json={
-                "answers": [] if failure == "missing" else [answer],
-                "usage": {"input_tokens": 100},
-            },
-        )
-
-    cached = services.judge()
-    cached.backend.transport = httpx.MockTransport(respond)
-    result = services.ranker(cached).queue()
-    assert result["assessment"]["withheld"] == 1
-    assert result["items"] == []
-    cached.offline = True
-    assert services.ranker(cached).queue()["assessment"]["status"] == "blocked"
-    assert len(calls) == 1
-
-
 def test_cache_portions_and_cost_are_disjoint_and_request_local(db):
     from crate_digger.integrations.openai_decisions.plugin import (
         OpenAIDecisions,
@@ -413,8 +241,8 @@ def test_cache_portions_and_cost_are_disjoint_and_request_local(db):
         httpx.MockTransport(respond),
     )
     first, second = Judge(db, backend), Judge(db, backend)
-    first.ask(None, StructuredInput("same", {"artists": {}}), [ACTIVITY_FIT])
-    second.ask(None, StructuredInput("another", {"artists": {}}), [ACTIVITY_FIT])
+    first.ask(None, "same", [ACTIVITY_FIT])
+    second.ask(None, "another", [ACTIVITY_FIT])
     expected = (3000 * 0.1 + 2000 * 0.01 + 3000 * 0.125 + 2000 * 0.25) / 1e6
     for receipt in [first.spend(), second.spend()]:
         assert (
@@ -427,27 +255,8 @@ def test_cache_portions_and_cost_are_disjoint_and_request_local(db):
         assert receipt["usd_exact"] == pytest.approx(expected)
     backend.config.long_context_threshold = 1
     third = Judge(db, backend)
-    third.ask(None, StructuredInput("long", {"artists": {}}), [ACTIVITY_FIT])
+    third.ask(None, "long", [ACTIVITY_FIT])
     assert third.spend()["usd_exact"] == pytest.approx(2 * expected)
-
-
-def test_incompatible_weights_are_not_reused(library):
-    services, _, _, _ = library
-    with services.db.connect() as conn:
-        services.db.settings.put(
-            conn,
-            "model",
-            {
-                "semantics": model_semantics(TasteSettings(taste_model="activity")),
-                "bias": 100,
-                "weights": {"fit": -20},
-                "version": 50,
-            },
-        )
-    ranker = services.ranker()
-    assert ranker.model.bias == 0
-    assert ranker.model.weights["fit"] == 1
-    assert ranker.model.version == 50
 
 
 def test_duplicate_collection_entries_use_maximum_known_plays(db):
@@ -466,15 +275,6 @@ def test_duplicate_collection_entries_use_maximum_known_plays(db):
         # Existing collection merging keeps its historical latest-known value.
         assert conn.execute("SELECT play_count FROM owned_copies").fetchone()[0] == 0
         assert conn.execute("SELECT play_count FROM tracks").fetchone()[0] == 0
-
-
-def test_unfrozen_mode_does_not_buy_incomplete_context(library):
-    services, api, maker, _ = library
-    with services.db.connect() as conn:
-        conn.execute("DELETE FROM settings WHERE key=?", (artists.SNAPSHOT_KEY,))
-    services.affinities_set(maker, "producer", 0)
-    assert services.queue_list()["assessment"]["status"] == "blocked"
-    assert api.requests == []
 
 
 def test_equivalent_owned_sources_use_maximum_never_sum(db):

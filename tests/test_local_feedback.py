@@ -13,7 +13,7 @@ from crate_digger.ranking.feedback import PRODUCER_LIMIT, SELECTOR_LIMIT
 @pytest.fixture
 def songs(tmp_path, monkeypatch):
     app = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
-    app.settings_set("taste_model", "activity")
+
     app.settings_set("judge_enabled", True)
     app.settings_set("freshness_weight", 0)
     add_set(app.db, "set-a", ["Selector"], ["Maker - Vote", "Maker - Sibling", "Other - Selected"])

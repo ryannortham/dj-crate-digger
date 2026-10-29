@@ -29,7 +29,7 @@ def test_keep_composite_reparses_only_its_credits_and_survives_restart(db):
         db.people.set_pref(conn, "Truth", "producer", "block")
         db.reviews.set(conn, tid, "up")
         db.reviews.refresh_taste(conn)
-        frozen = db.settings.get(conn, "artist_taste_snapshot")
+        frozen = db.settings.get(conn, "affinity_collection_snapshot")
         history = [tuple(r) for r in conn.execute("SELECT * FROM review_history")]
     before = db.path.read_bytes()
     preview = svc.names_set("Truth x Lies")
@@ -52,7 +52,7 @@ def test_keep_composite_reparses_only_its_credits_and_survives_restart(db):
             == 0
         )
     with db.read() as conn:
-        assert db.settings.get(conn, "artist_taste_snapshot") == frozen
+        assert db.settings.get(conn, "affinity_collection_snapshot") == frozen
         assert [tuple(r) for r in conn.execute("SELECT * FROM review_history")] == history
     restarted = service(db)
     with restarted.db.connect() as conn:
@@ -323,7 +323,7 @@ def test_remove_one_variant_reparses_credits_and_keeps_shared_history(db):
     svc.names_set("Main Artist", ["Variant One", "Variant Two"], False)
     with db.read() as conn:
         history = [tuple(row) for row in conn.execute("SELECT * FROM review_history")]
-        snapshot = db.settings.get(conn, "artist_taste_snapshot")
+        snapshot = db.settings.get(conn, "affinity_collection_snapshot")
         checks = [tuple(row) for row in conn.execute("SELECT * FROM search_target_checks")]
     before = db.path.read_bytes()
     preview = svc.names_remove("Main Artist", variant="Variant One")
@@ -344,7 +344,7 @@ def test_remove_one_variant_reparses_credits_and_keeps_shared_history(db):
         )
     with db.connect() as conn:
         assert [tuple(row) for row in conn.execute("SELECT * FROM review_history")] == history
-        assert db.settings.get(conn, "artist_taste_snapshot") == snapshot
+        assert db.settings.get(conn, "affinity_collection_snapshot") == snapshot
         assert [tuple(row) for row in conn.execute("SELECT * FROM search_target_checks")] == checks
         future = db.tracks.upsert(conn, "Variant One", "Future")
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

@@ -2,26 +2,18 @@
 
 from crate_digger.db import outcomes
 from crate_digger.db.judgements import MISSING
-from crate_digger.judging.questions import FIT
-from crate_digger.ranking.cards import assessment_card
 
 
 def _inputs(ranker, track_ids):
-    if ranker.settings.taste_model in ("activity", "artist"):
-        from crate_digger.ranking.requests import fit_requests
+    from crate_digger.ranking.requests import fit_requests
 
-        for targets, text, questions in fit_requests(ranker, track_ids):
-            by_name = {q.name: q for q in questions}
-            for t in targets:
-                yield (
-                    t,
-                    ranker.judge.input_hash(by_name[f"fit_{t}"], text),
-                )
-    else:
-        for t in track_ids:
-            evidence = assessment_card(ranker.corpus, t)
-            if evidence is not None:
-                yield t, ranker.judge.input_hash(FIT, f"{ranker.taste(t)}\n\n{evidence}")
+    for targets, text, questions in fit_requests(ranker, track_ids):
+        by_name = {q.name: q for q in questions}
+        for t in targets:
+            yield (
+                t,
+                ranker.judge.input_hash(by_name[f"fit_{t}"], text),
+            )
 
 
 def assessments(ranker) -> None:

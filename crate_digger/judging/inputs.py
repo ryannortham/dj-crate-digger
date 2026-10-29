@@ -1,16 +1,6 @@
-"""Backend-neutral structured shared evidence; string inputs keep historical semantics."""
+"""Shared assessment text and request-local token accounting."""
 
-from dataclasses import dataclass
-from typing import Any
-
-
-@dataclass(frozen=True)
-class StructuredInput:
-    instructions: str
-    data: dict[str, Any]
-
-
-AssessmentInput = str | StructuredInput
+AssessmentInput = str
 
 
 class BilledTokens(int):

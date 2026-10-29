@@ -674,7 +674,7 @@ class Services:
         ranker = self.ranker(self.judge(offline=True))
         # Song assessments and their coefficients stay frozen between explicit refreshes.
         # Review deltas rerank locally without retraining global weights on every click.
-        model = ranker.model.as_dict() if ranker.feedback else ranker.train()
+        model = ranker.model.as_dict()
         return {
             "track_id": track_id,
             "artist": track["artist"],

@@ -6,10 +6,9 @@ fetches tracklists (DJ sets, charts and playlists) from sources such as 1001trac
 (Tidal, optional Beatport previews and source-backed SoundCloud). Each is an integration:
 `crate-digger integrations list` shows them with what each needs.
 
-Song-level `activity` mode retains full v2 evidence and adds [immediate local feedback](docs/local-feedback.md).
+Song assessment uses collection and listening evidence with [immediate local feedback](docs/local-feedback.md).
 Likes, dislikes, undo and independent Producer/Selector bar edits make no paid API calls.
-Existing exact song assessments are reused. The [artist-only experiment](docs/artist-taste.md)
-and its data remain available; new installs still default to `legacy`.
+Existing exact song assessments are reused. Song assessment with immediate local feedback is the only taste engine.
 
 ## Setup
 
@@ -315,18 +314,16 @@ Settings to know:
 |---|---|---|
 | `notes` | discovery guidance (below) | Free text added to the taste card; existing notes are preserved |
 | `more_of` / `less_of` | blank | Optional musical preferences; added to assessments only when populated |
-| `queue_size` / `exploration_share` | 30 / 0.1 | Legacy stored settings: saved-selection size / retired track exploration; neither limits the current list |
 | `judge_enabled` | on when the judge is ready | Ask the judge for fit and intent; `false` turns it off |
 | `assessment_refresh_limit` | 500 | Previously ranked eligible recordings to revisit per dig, in addition to every new recording |
 | `context_collection_examples` / `context_review_examples` | 500 / 200 | Maximum owned and balanced reviewed recording examples in shared assessment context |
 | `context_history_sessions` / `context_max_bytes` | 100 / 128000 | Maximum recent listening sessions and shared-context UTF-8 bytes; examples shrink further if necessary |
 | `dismissed_weight` | 0.3 | Sample weight of a dismissal |
 | `popularity_preference` | 0 | −1 strongly prefers less-played tracks; +1 strongly prefers widely played tracks. Zero ignores popularity. Applies once as a visible score adjustment, without new assessments or training. |
-| `popularity_max_contribution` | 0.5 | Retired learned-popularity limit, retained for saved-settings compatibility; no effect. |
 | `producer_adjustments` | less −1, more 0.5, favourite 1 | Score change per producer preference |
 | `dj_adjustments` | less −0.5, more 0.15, favourite 0.25 | Score change when a DJ with that preference played the track |
 | `freshness_weight` / `freshness_half_life_days` | 1.0 / 180 | Independent boost strength and decay period since the latest set, chart or playlist appearance; a zero period turns it off |
-| `search_target_good_fit` / `search_target_prior_sets` | 0.75 / 3 | Retained historical outcome settings; neither affects artist selection |
+| `search_target_good_fit` | 0.75 | Minimum assessed fit recorded as a successful find; does not affect artist selection |
 | `search_target_exploration_share` | 0.2 | Share of search slots reserved for little-known artists and DJs |
 | `search_target_dj_adjustments` | less −0.5, more 0.5, favourite 1 | Added once to the search score by DJ preference |
 

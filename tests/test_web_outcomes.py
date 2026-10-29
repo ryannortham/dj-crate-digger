@@ -10,8 +10,6 @@ from test_web_roundtrip import library_page as library_page
 def test_visible_rows_and_reload_are_deduplicated(library_page):
     page, services = library_page
     add_set(services.db, "test:more", ["DJ"], [f"Artist - Track {i}" for i in range(35)])
-    services.settings_set("queue_size", 35)
-    services.settings_set("exploration_share", 0)
     cache_assessments(services)
     completed = set()
 

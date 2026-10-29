@@ -10,8 +10,6 @@ from crate_digger.db import Database
 from crate_digger.db.migrations import MIGRATIONS
 from crate_digger.interfaces.api.app import create_app
 from crate_digger.judging.questions import FIT
-from crate_digger.ranking.cards import taste_card
-from crate_digger.ranking.scorer import Ranker
 
 
 @pytest.fixture
@@ -51,23 +49,23 @@ def test_inspector_and_review_reads_never_judge_even_with_cold_cache(library):
 def test_reviews_evaluate_immediately_without_invalidating_cached_fit(library):
     services, api, ids = library
     services.queue_list()
-    assert len(api.requests) == 7  # One fit request per candidate.
+    assert len(api.requests) == 1  # One batch covers every candidate.
     for index, tid in enumerate(ids[:6]):
         result = services.tracks_review(tid, "up" if index < 3 else "down")
         services.tracks_show(ids[index + 1])
         services.queue_list()
-        assert len(api.requests) == 7
+        assert len(api.requests) == 1
     assert result["model"]["status"] == "neutral"
-    assert result["model"]["validation"]["reason"] == "no_reliable_improvement"
-    assert result["model"]["labels"] == {"up": 3, "down": 3, "dismiss": 0}
+    assert result["model"]["validation"] == {}
+    assert result["model"]["labels"] == {}
     assert all(
-        value["fit"] == 0.75
+        value["fit"] == 0.9
         for value in services.ranker(services.judge(offline=True)).judgements(ids).values()
     )
     services.tracks_review(ids[0], "clear")
     services.tracks_review(ids[1], "dismiss")
     services.queue_list()
-    assert len(api.requests) == 7
+    assert len(api.requests) == 1
 
 
 def test_explicit_training_refreshes_examples_once_and_never_leaks_self(library):
@@ -75,21 +73,21 @@ def test_explicit_training_refreshes_examples_once_and_never_leaks_self(library)
     services.queue_list()
     for index, tid in enumerate(ids[:6]):
         services.tracks_review(tid, "up" if index < 3 else "down")
-    assert len(api.requests) == 7
+    assert len(api.requests) == 1
     model = services.model_train()
     assert model["spend"]["requests"] == 6
-    assert "Artist 0 - Track 0" in services.ranker().taste(None)
-    assert "Artist 0 - Track 0" not in services.ranker().taste(ids[0])
+    assert '"Artist 0"' in services.ranker().taste(None)
+    assert '"Artist 0"' not in services.ranker().taste(ids[0])
     services.queue_list()
-    assert len(api.requests) == 14  # six training tracks and the remaining candidate
+    assert len(api.requests) == 8  # six training tracks and the remaining candidate
     assert services.model_train()["spend"]["requests"] == 0
     assert services.queue_list()["spend"]["requests"] == 0
     # A cleared example still must not see itself in its frozen taste snapshot.
     services.tracks_review(ids[0], "clear")
-    assert "Artist 0 - Track 0" not in services.ranker().taste(ids[0])
+    assert '"Artist 0"' not in services.ranker().taste(ids[0])
     assert services.queue_list()["spend"]["requests"] == 0
     services.model_train()
-    assert "Artist 0 - Track 0" not in services.ranker().taste(None)
+    assert '"Artist 0"' not in services.ranker().taste(None)
 
 
 def test_training_below_minimum_labels_does_not_buy_unused_answers(library):
@@ -104,7 +102,7 @@ def test_explicit_refresh_uses_current_feedback_without_restoring_cleared_dislik
     from crate_digger.ranking.taste import load
 
     services, api, ids = library
-    services.settings_set("taste_model", "activity")
+
     services.tracks_review(ids[0], "down")
     services.model_train()
     services.tracks_review(ids[0], "clear")
@@ -148,8 +146,8 @@ def test_only_successful_sync_applies_new_review_examples(library, monkeypatch, 
             services.sync()
     else:
         services.sync(dry_run=outcome == "dry-run")
-    assert ("Artist 0 - Track 0" in services.ranker().taste(None)) is (outcome == "done")
-    assert len(api.requests) == (13 if outcome == "done" else 7)
+    assert ('"Artist 0"' in services.ranker().taste(None)) is (outcome == "done")
+    assert len(api.requests) == (2 if outcome == "done" else 1)
 
 
 def test_migration_preserves_reviews_and_seeds_the_existing_taste(tmp_path):
@@ -205,8 +203,6 @@ def test_migration_preserves_reviews_and_seeds_the_existing_taste(tmp_path):
         assert conn.execute("SELECT track_id FROM taste_reviews").fetchone()[0] == tid
     services = Services(AppConfig.model_validate({"database": {"path": str(db.path)}}))
     ranker = services.ranker()
-    with db.connect() as conn:
-        assert taste_card(conn, ranker.corpus) == old_card
     assert "Liked - Track" not in ranker.taste(tid)
-    assert Ranker(db, cached_judge).judgements([candidate])[candidate]["fit"] == 0.75
+    assert cached_judge.ask(candidate, old_input, [FIT]) == {"fit": 0.75}
     assert api.requests == []

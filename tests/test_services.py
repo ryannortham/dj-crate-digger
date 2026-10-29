@@ -58,8 +58,6 @@ def test_reviews_record_their_queue_slot_for_eval(tmp_path: Path) -> None:
     app = services(tmp_path)
     for index in range(20):
         add_set(app.db, f"https://example.test/{index}", [f"DJ {index}"], [f"A{index} - T"])
-    with app.db.connect() as conn:
-        app.db.settings.set_taste(conn, "queue_size", 10)
     cache_assessments(app)
     items = app.queue_list()["items"]
     top = next(i for i in items if not i["exploration"])
@@ -74,13 +72,12 @@ def test_reviews_record_their_queue_slot_for_eval(tmp_path: Path) -> None:
     }
 
 
-@pytest.mark.parametrize("taste_model", ["legacy", "activity", "artist"])
 @pytest.mark.parametrize("cached", [False, True], ids=["missing-answers", "cached-answers"])
 def test_review_and_undo_never_call_judge_even_when_training_is_eligible(
-    tmp_path, monkeypatch, taste_model, cached
+    tmp_path, monkeypatch, cached
 ):
     app = services(tmp_path, providers={"tidal": {"enabled": False}})
-    app.settings_set("taste_model", taste_model)
+
     app.settings_set("judge_enabled", True)
     api = FakeApi()
     monkeypatch.setattr(app, "judge", lambda **kwargs: judge(app.db, api, **kwargs))
@@ -104,7 +101,7 @@ def test_review_and_undo_never_call_judge_even_when_training_is_eligible(
         answers = [tuple(row) for row in conn.execute("SELECT * FROM judgements")]
         frozen = {
             key: app.db.settings.get(conn, key)
-            for key in ("activity_taste_snapshot", "artist_taste_snapshot")
+            for key in ("activity_taste_snapshot", "affinity_collection_snapshot")
         }
         examples = [tuple(row) for row in conn.execute("SELECT * FROM taste_reviews")]
 
@@ -117,10 +114,6 @@ def test_review_and_undo_never_call_judge_even_when_training_is_eligible(
             assert response.status_code == 200, response.text
             result = response.json()
             assert result["verdict"] == verdict
-            if taste_model != "activity":
-                assert min(result["model"]["labels"][key] for key in ("up", "down")) >= 3
-            if not cached and taste_model != "activity":
-                assert result["model"]["validation"]["reason"] == "missing_cached_fit"
             queue = client.get("/api/queue", headers=headers).json()
             assert queue["assessment"]["withheld"] == (
                 0 if cached else 2 if verdict == "clear" else 1

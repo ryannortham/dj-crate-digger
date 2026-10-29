@@ -18,7 +18,6 @@ from crate_digger.ranking.taste import capture, load, profile
 
 def activate(db):
     with db.connect() as conn:
-        db.settings.set_taste(conn, "taste_model", "activity")
         db.reviews.refresh_taste(conn)
 
 
@@ -116,7 +115,7 @@ def test_activity_rolloff_without_calendar_expiry_and_no_double_counting(db):
     save_history(db, [entry(old, "s1", "2020-01-01"), entry(new, "s2", "2026-01-01")])
     with db.connect() as conn:
         conn.execute("UPDATE tracks SET play_count=1 WHERE owned=1")
-        settings = TasteSettings(taste_model="activity")
+        settings = TasteSettings()
         raw = capture(conn, Corpus(conn, settings, date(2026, 1, 1)))
         later = capture(conn, Corpus(conn, settings, date(2036, 1, 1)))
     assert profile(raw, settings) == profile(later, settings)
@@ -199,8 +198,8 @@ def test_new_context_invalidates_old_model_without_deleting_it(db):
         assert db.settings.get(conn, "model")["weights"]["fit"] == 8
 
 
-def test_default_keeps_live_model_opt_in(db):
-    assert Ranker(db).settings.taste_model == "legacy"
+def test_new_install_always_uses_song_assessment(db):
+    assert "taste_model" not in Ranker(db).settings.model_dump()
     with db.connect() as conn:
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -216,7 +215,7 @@ def test_single_session_repeats_do_not_inflate_role_support(db):
     entries += [entry(regular, "s1", "2026-01-01"), entry(regular, "s2", "2026-01-02")]
     save_history(db, entries)
     with db.connect() as conn:
-        settings = TasteSettings(taste_model="activity")
+        settings = TasteSettings()
         data = profile(capture(conn, Corpus(conn, settings)), settings)
     people = {r["name"]: r for r in data["role_evidence"]}
     assert people["Regular"]["listening_support"] > people["Oneoff"]["listening_support"]
@@ -228,7 +227,7 @@ def test_bulk_addition_cohort_does_not_multiply_support(db):
     with db.connect() as conn:
         conn.execute("UPDATE tracks SET date_added='2020-01-01' WHERE artist='Older'")
         conn.execute("UPDATE tracks SET date_added='2026-01-01' WHERE artist='Newer'")
-        settings = TasteSettings(taste_model="activity")
+        settings = TasteSettings()
         data = profile(capture(conn, Corpus(conn, settings)), settings)
     people = {r["name"]: r for r in data["role_evidence"]}
     assert people["Newer"]["acquisition_support"] <= 1.000001
@@ -252,7 +251,7 @@ def test_selector_evidence_uses_third_party_selections(db):
         ["Selector - Original", "Other - Song (Selector Remix)", "Third - Selected"],
     )
     with db.connect() as conn:
-        settings = TasteSettings(taste_model="activity")
+        settings = TasteSettings()
         data = profile(capture(conn, Corpus(conn, settings)), settings)
     rows = {r["title"]: r for r in data["recordings"]}
     assert rows["Original"]["selectors"] == []
@@ -279,7 +278,7 @@ def test_session_day_precision_does_not_invent_same_day_order(db):
     a, b = (track_id(db, s) for s in ("A - First", "B - Second"))
     save_history(db, [entry(a, "z", "2026-01-01"), entry(b, "a", "2026-01-01")])
     with db.connect() as conn:
-        settings = TasteSettings(taste_model="activity")
+        settings = TasteSettings()
         data = profile(capture(conn, Corpus(conn, settings)), settings)
     supports = [r["activity"]["listening_support"] for r in data["recordings"]]
     assert supports[0] == supports[1]
@@ -396,8 +395,6 @@ def test_recommendation_predicate_keeps_full_evidence_without_adequacy_gate(db):
     own(db, "Original - Owned (Remixer Remix)")
     add_set(db, "set", ["Selector"], ["New - Track", "Original - Owned (Remixer Remix)"])
     activate(db)
-    with db.connect() as conn:
-        db.settings.set_taste(conn, "fit_evidence_threshold", 1.0)
     api = FakeApi(fit=1)
     ranker = Ranker(db, judge(db, api))
     ids = ranker.corpus.candidates()

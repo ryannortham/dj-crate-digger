@@ -15,17 +15,7 @@ from crate_digger.ranking.requests import (
 )
 
 
-def plans(ranker, ids):
-    if ranker.settings.taste_model in ("activity", "artist"):
-        yield from fit_requests(ranker, ids)
-    else:
-        for tid in ids:
-            evidence = assessment_card(ranker.corpus, tid)
-            if evidence:
-                yield [tid], f"{ranker.taste(tid)}\n\n{evidence}", [FIT]
-
-
-def save_exact(ranker, ids, *, only_missing=False):
+def save_exact(ranker, ids):
     if ranker.judge is None:
         return
     context_material = ranker.judge.backend.cache_material(FIT, ranker.taste(None))
@@ -38,44 +28,28 @@ def save_exact(ranker, ids, *, only_missing=False):
         ]
     }
     with ranker.db.connect() as conn:
-        if only_missing:
-            existing = {
-                row["track_id"]
-                for row in assessments.load(
-                    conn, ranker.settings.taste_model, ranker.judge.backend.model
-                )
-            }
-            ids = [tid for tid in ids if tid not in existing]
-        for targets, text, questions in plans(ranker, ids):
-            context_baseline = baseline
-            if ranker.settings.taste_model == "activity":
-                context_baseline = baseline | {
-                    "request_context": {
-                        "format": CANDIDATE_INPUT_FORMAT,
-                        "taste": digest(text.split(CANDIDATE_MARKER, 1)[0]),
-                        "facts": {
-                            str(tid): digest(
-                                assessment_card(ranker.corpus, tid, complete=True) or ""
-                            )
-                            for tid in targets
-                        },
-                        "questions": {
-                            str(tid): ranker.judge.input_hash(question, "")
-                            for tid, question in zip(targets, questions, strict=True)
-                        },
-                    }
+        for targets, text, questions in fit_requests(ranker, ids):
+            context_baseline = baseline | {
+                "request_context": {
+                    "format": CANDIDATE_INPUT_FORMAT,
+                    "taste": digest(text.split(CANDIDATE_MARKER, 1)[0]),
+                    "facts": {
+                        str(tid): digest(assessment_card(ranker.corpus, tid, complete=True) or "")
+                        for tid in targets
+                    },
+                    "questions": {
+                        str(tid): ranker.judge.input_hash(question, "")
+                        for tid, question in zip(targets, questions, strict=True)
+                    },
                 }
-            context_id = (
-                hashlib.sha256(
-                    (
-                        context_material
-                        + text
-                        + json.dumps(context_baseline.get("request_context", {}), sort_keys=True)
-                    ).encode()
-                ).hexdigest()
-                if ranker.settings.taste_model == "activity"
-                else hashlib.sha256(context_material.encode()).hexdigest()
-            )
+            }
+            context_id = hashlib.sha256(
+                (
+                    context_material
+                    + text
+                    + json.dumps(context_baseline.get("request_context", {}), sort_keys=True)
+                ).encode()
+            ).hexdigest()
             saved = []
             for tid, question in zip(targets, questions, strict=True):
                 input_hash = ranker.judge.input_hash(question, text)
@@ -84,7 +58,6 @@ def save_exact(ranker, ids, *, only_missing=False):
                     assessments.save(
                         conn,
                         tid,
-                        ranker.settings.taste_model,
                         ranker.judge.backend.model,
                         input_hash,
                         context_id,
@@ -94,9 +67,7 @@ def save_exact(ranker, ids, *, only_missing=False):
             ranker._retained.update(
                 {
                     row["track_id"]: row
-                    for row in assessments.load(
-                        conn, ranker.settings.taste_model, ranker.judge.backend.model, saved
-                    )
+                    for row in assessments.load(conn, ranker.judge.backend.model, saved)
                 }
             )
         assessments.prune_contexts(conn)
@@ -105,10 +76,6 @@ def save_exact(ranker, ids, *, only_missing=False):
 def begin(services):
     ranker = services.ranker(services.judge(offline=True))
     ids = ranker.corpus.candidates()
-    # Adopt exact old answers before importing any new facts or rebuilding taste.
-    ranker.bounded_context = False
-    save_exact(ranker, ids, only_missing=True)
-    ranker = services.ranker(services.judge(offline=True))
     judged = ranker.judgements(ids)
     with ranker.db.connect() as conn:
         if not ranker.db.settings.get(conn, "assessment_refresh_initialised", False):
@@ -205,7 +172,7 @@ def clear_nulls(ranker, selected):
     if ranker.judge.offline:
         return
     with ranker.db.connect() as conn:
-        for _, text, questions in plans(ranker, selected):
+        for _, text, questions in fit_requests(ranker, selected):
             conn.executemany(
                 "DELETE FROM judgements WHERE input_hash=? AND value IS NULL",
                 [(ranker.judge.input_hash(question, text),) for question in questions],

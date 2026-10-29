@@ -2,9 +2,13 @@
 
 The owner requested restoration of the working v2 song-level judgement on 25 October 2026,
 with cheaper reuse and immediate likes/dislikes that make no paid API calls. The `activity`
-mode retains its frozen collection, listening context, musical directions and individual
+engine retains its frozen collection, listening context, musical directions and individual
 liked/disliked examples. Each candidate retains title/version, credits, selectors,
-events and co-played owned tracks. Artist-only mode and its historical answers remain available.
+events and co-played owned tracks. Song assessment is the only supported engine. Migration 34 removes the mode selector,
+incompatible receipts and retired fixed overrides. Current song assessment inputs, fitted
+coefficients, review history and retained feedback baselines remain intact. The old summary-only
+and artist-only assessment paths, structured artist transport and inactive queue/fit/popularity
+settings are removed. Person affinity aggregates remain in use for local feedback and controls.
 Set genre is omitted from assessment evidence because the source does not supply it. This does
 not remove recording genre metadata from the owner's collection context.
 
@@ -15,7 +19,7 @@ using `(likes - dislikes) / (likes + dislikes + 2)`. Dismissals never create rol
 Relevant remix/edit makers receive production credit; indirect original credits do not. Each
 recording counts once per person/role, selectors exclude self-plays, and conflicts are unknown.
 Frozen baseline affinities are derived from the individual review examples already supplied in
-the activity snapshot. This also works for installations without an artist snapshot.
+the activity snapshot.
 
 For each person and role, effective affinity = clamp(automatic affinity + manual adjustment, -1, 1).
 Local delta = effective affinity minus the frozen automatic value. Manual tuning never replaces
@@ -42,10 +46,9 @@ A rating already at a boundary can remain there until the combined value moves i
 Edits stay out of paid assessment input and rerank locally without invalidating cached answers.
 Manual tuning replaces the same person's legacy producer/remixer or DJ score offset; blocks
 remain effective. Other scopes and offsets retain their existing behaviour. Search selection
-remains independent. Artist-only mode combines adjustments with its frozen votes in shared input.
+remains independent.
 
-Migration 30 adds `artist_adjustments` and idempotent step receipts. Retired `artist_overrides`
-and receipts remain as historical data and are no longer applied. The live installation had
+Migration 30 adds `artist_adjustments` and idempotent step receipts. Migration 34 deletes retired `artist_overrides` and their step receipts. The live installation had
 zero fixed overrides before this correction, so no saved manual settings require conversion.
 Adjustment values allow [-2,2], the full difference between automatic and desired values in
 [-1,1]. Plus/minus reads the latest evidence in one transaction, moves the effective rating by
@@ -110,7 +113,7 @@ The owner's 26 October policy supersedes exhaustive refresh on every context cha
   Explicit `assessments retry` targets failures from the latest
   refresh, without importing sets, advancing taste or revisiting all existing candidates.
 - Refresh limits affect paid work, never queue size. Earlier valid fits remain eligible under the
-  same model and taste mode; never-assessed tracks stay withheld. Budget-deferred tracks are
+  same model; never-assessed tracks stay withheld. Budget-deferred tracks are
   distinguished from failed selected tracks. Failed selected assessments make the dig partial.
 - Migration 32 adds durable assessment receipts and shared context baselines. Before changing facts,
   adopt existing exact cached fits with their original judgement timestamp. Receipts retain the
@@ -251,8 +254,7 @@ on 25 October 2026:
   assessment. Candidate facts belong in `input`, with no alternate retry layout.
 - Activity requests retain the explicit breakpoint on shared taste text and 30-minute cache
   retention. Candidate evidence follows that breakpoint; questions contain no breakpoints.
-  Structured artist requests retain user `input_text` plus `input_json`, with the
-  documented default breakpoint. No incompatible cache keys are reinterpreted.
+  Retired structured artist requests are no longer supported. No incompatible cache keys are reinterpreted.
 - Each receipt retains the hash of its actual full wire input. Separate fingerprints of the taste
   context, target's facts and question identify reusable answers when unrelated batch members
   change. Changed target evidence or taste marks that answer retained until its paid refresh;
@@ -276,7 +278,7 @@ on 25 October 2026:
 Fixtures check signed review changes, flip/undo, independent manual roles, bounded multiple
 selectors, same-person legacy-offset replacement, blocks, target exclusion, frozen-example
 absorption, unchanged refresh reuse and complete song evidence in actual mocked HTTP requests.
-The HTTP no-spend regression covers all taste modes with present/missing caches and enough
+The HTTP no-spend regression covers present/missing caches and enough
 labels for global training. Real-data activation evidence is recorded below after validation.
 
 These mechanical checks and baseline preservation do not establish future listening satisfaction.
@@ -341,3 +343,20 @@ tests before this final rendering change; all 12 affected browser checks passed 
 including signed values, absent slider/meter/track elements, 44px button targets, keyboard use,
 retries, persistence, and future review changes through the real HTTP API. Format/build/lint
 passed. New live desktop/phone captures were taken without changing any saved ratings.
+
+### Sole song engine — 29 October 2026
+
+Migration 34 removes the legacy and artist-only engines, their mode selector, incompatible
+assessment receipts, fixed overrides and inactive settings. The collection snapshot used by
+person details moves to `affinity_collection_snapshot`. Song input hashes, model semantics,
+manual offsets and per-assessment feedback baselines retain their existing meaning.
+
+The live database was backed up after graceful server shutdown, migrated and integrity-checked,
+then the app was restarted. All 710 recommendations at activation retained their exact IDs,
+order, scores and contributions; all 4,268 song receipts survived. Factual tables were hash-checked
+as unchanged. Verification made zero paid requests. The recoverable backup is
+`.local/backups/pre-single-taste-engine-20261029-154436.db`; comparison and activation evidence
+is in `.local/taste-engine-cleanup-20261029/`.
+
+All 1,527 Python/browser cases passed across the full run and updated-fixture reruns; 104 frontend
+tests passed. Formatting, production build, lint, type checks and the dead-code check passed.

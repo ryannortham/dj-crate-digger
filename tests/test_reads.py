@@ -87,13 +87,14 @@ def test_person_profile_resolves_an_available_role(services, name, role, titles)
         person_id = db.people.find(conn, name)["id"]
 
     profile = services.people_show(person_id)
-    assert profile["role"] == role
-    assert profile == services.people_show(person_id, role)
-    assert {track["title"] for track in profile["reviews"]["items"]} == titles
+    assert profile["role"] == "dj"
+    scoped = services.people_show(person_id, role)
+    assert scoped["role"] == role
+    assert {track["title"] for track in scoped["reviews"]["items"]} == titles
     with TestClient(create_app(services, token="secret")) as client:
         response = client.get(f"/api/people/{person_id}", headers=AUTH)
         assert response.status_code == 200
-        assert response.json()["role"] == role
+        assert response.json()["role"] == "dj"
         assert client.get("/api/people/999999", headers=AUTH).status_code == 404
         assert client.get(f"/api/people/{person_id}?role=other", headers=AUTH).status_code == 422
 
@@ -144,7 +145,10 @@ def test_people_independent_roles_evidence_filters_and_detail(services: Services
         == []
     )
     assert services.people_list(role="producer", limit=1)["total"] == 2
-    assert services.people_list(role="producer", limit=1, offset=1)["items"][0] == producer
+    assert (
+        services.people_list(role="producer", limit=1, offset=1)["items"][0]["person_id"]
+        == producer["person_id"]
+    )
     with TestClient(create_app(services, token="secret")) as client:
         assert client.get("/api/people?role=other", headers=AUTH).status_code == 422
         assert client.get("/api/people/999?role=dj", headers=AUTH).status_code == 404
@@ -323,8 +327,8 @@ def test_people_rank_artists_without_cooldown_or_exploration_rotation(services, 
     assert names[: len(ranked)] == [p["name"] for p in ranked]
     assert names[0] == "Cooling" and rows[0]["search_waits"]
     assert names.index("Artist 17") < names.index("Artist 00")
-    assert names[-2:] == ["Blocked", "Source only"]
-    assert set(names[:-2]) == {f"Artist {i:02d}" for i in range(18)} | {
+    assert names[-3:] == ["Blocked", "Discovery", "Source only"]
+    assert set(names[:-3]) == {f"Artist {i:02d}" for i in range(18)} | {
         "Cooling",
         "Favourite",
         "Original",

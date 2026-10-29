@@ -73,6 +73,8 @@ def svc(tmp_path, monkeypatch):
         )
     )
     add_set(service.db, "url", ["DJ"], ["Artist - One", "Artist - Two"])
+    with service.db.connect() as conn:
+        service.db.reviews.refresh_taste(conn)
     cache_assessments(service)
     return service
 
@@ -102,7 +104,7 @@ def test_artist_collection_enrichment_matches_owned_tracks_and_reads_saved_links
     assert Store.calls == []
 
     result = svc.artwork_enrich([tid])
-    assert result["status"] == "done"
+    assert result["status"] == "done", str(result)
     assert result["enrichment"]["providers"]["art"]["tracks"]["matched"] == 1
     calls = Store.calls.copy()
     item = svc.people_show(person["person_id"], "dj")["collection"]["items"][0]
@@ -287,7 +289,8 @@ def test_optional_failure_keeps_queue_but_explicit_match_fails(svc, monkeypatch)
         },
     )
     result = Runner(svc).run("sync", {})
-    assert result["status"] == "done" and result["result"]["enrichment"]["failed"] == 4
+    assert result["status"] == "done", str(result)
+    assert result["result"]["enrichment"]["failed"] == 4
     assert len(result["result"]["queue"]["items"]) == 2
     result = Runner(svc).run("links-match", {"force": True})
     assert result["status"] == "failed"
@@ -307,7 +310,7 @@ def test_sync_enriches_saved_ids_in_same_run(svc, monkeypatch):
         },
     )
     result = Runner(svc).run("sync", {})
-    assert result["status"] == "done"
+    assert result["status"] == "done", str(result)
     assert svc.queue_list(offline=True)["items"][0]["links"][0]["artwork_url"] == COVER
     assert set(Store.calls) == {"One", "Two", "DJ", "Artist"}
     with svc.db.connect() as conn:
@@ -433,7 +436,7 @@ def test_page_enrichment_is_scoped_cache_only_and_preserves_existing_images(svc,
     assert svc.artwork_show([tid])["pending"]["tracks"] == [tid]
     assert Store.calls == []
     result = Runner(svc).run("artwork-enrich", {"track_ids": [tid, tid]})
-    assert result["status"] == "done"
+    assert result["status"] == "done", str(result)
     assert Store.calls == ["One", "Artist", "DJ"]
     snapshot = svc.artwork_show([tid])
     assert snapshot["items"][0]["links"][0]["artwork_url"] == COVER

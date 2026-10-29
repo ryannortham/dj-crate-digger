@@ -1,3 +1,5 @@
+> Historical design and acceptance record. Legacy and artist-only execution were removed on 29 October 2026. The current contract is [song assessment and local feedback](local-feedback.md).
+
 # Artist affinities and collection aggregates
 
 After inspecting the artist-only queue, the owner requested restoration of the working v2

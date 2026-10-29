@@ -97,9 +97,6 @@ def test_favourite_dj_adjustment_is_independent_of_popularity_preference(db: Dat
 def test_current_ranking_is_complete_and_pages_are_stable_prefixes(db: Database) -> None:
     for index in range(40):
         add_set(db, f"https://example.test/{index}", ["DJ"], [f"Artist {index} - Track"])
-    with db.connect() as conn:
-        db.settings.set_taste(conn, "queue_size", 10)
-        db.settings.set_taste(conn, "exploration_share", 0.5)
     Ranker(db, judge(db, FakeApi())).queue()
     with db.connect() as conn:
         before = list(conn.iterdump())
@@ -148,7 +145,13 @@ def test_review_learning_cannot_reverse_popularity_preference(
     assert POPULARITY not in scored["contributions"]
     tid = track_id(db, "Artist 39 - Track")
     _, offsets = ranker.learning_rows([(tid, 1, 1)], {tid: {"fit": 0.8}}, ranker.learning_scales())
-    assert offsets == [preference]
+    assert offsets == [
+        pytest.approx(
+            preference
+            + scored["contributions"]["producer_feedback"]
+            + scored["contributions"]["selector_feedback"]
+        )
+    ]
 
 
 def test_skips_do_not_supply_missing_dislikes_and_clearing_labels_resets_weights(db):
@@ -213,12 +216,10 @@ def test_popularity_preference_preserves_fit_gap_and_raw_evidence(db: Database, 
     assert Ranker(db, signals=SIGNALS).score(high).contributions["popularity_preference"] == 0
 
 
-@pytest.mark.parametrize("taste_model", ["legacy", "activity"])
-def test_popularity_dial_reorders_cached_recommendations_without_reviews_or_api(db, taste_model):
+def test_popularity_dial_reorders_cached_recommendations_without_reviews_or_api(db):
     tracks = ["Low - Track", "High - Track", "Medium - Track", "Unknown - Track"]
     add_set(db, "https://test/popularity-dial", ["DJ"], tracks)
     with db.connect() as conn:
-        db.settings.set_taste(conn, "taste_model", taste_model)
         for track, count in zip(tracks[:3], [0, 1000, 10], strict=True):
             plays(db, conn, track, count)
     ids = [track_id(db, track) for track in tracks]
@@ -331,8 +332,8 @@ def test_every_candidate_is_judged_and_fit_counts_as_log_odds(db: Database) -> N
 
     result = Ranker(db, judge(db, api)).queue()
 
-    assert len(api.requests) == 200
-    assert result["items"][0]["contributions"]["fit"] == pytest.approx(math.log(3), abs=1e-4)
+    assert len(api.requests) == 1
+    assert result["items"][0]["contributions"]["fit"] == pytest.approx(math.log(9), abs=1e-4)
 
 
 def test_popularity_comes_from_global_plays_not_fetched_sets(db: Database) -> None:
@@ -356,12 +357,10 @@ def test_popularity_comes_from_global_plays_not_fetched_sets(db: Database) -> No
     ]
 
 
-@pytest.mark.parametrize("taste_model", ["legacy", "activity"])
-def test_global_plays_cannot_change_fit_or_intent_inputs(db, taste_model):
+def test_global_plays_cannot_change_fit_or_intent_inputs(db):
     seed_people(db)
     enable(db)
     with db.connect() as conn:
-        db.settings.set_taste(conn, "taste_model", taste_model)
         plays(db, conn, "Other - Track", 1)
         db.reviews.refresh_taste(conn)
     api = FakeApi()
@@ -642,14 +641,10 @@ def test_current_order_combines_relevance_and_dated_freshness(db, monkeypatch):
     assert ranker.queue(1)["items"] == items[:1]
 
 
-@pytest.mark.parametrize("taste_model", ["legacy", "activity"])
-def test_queue_accepts_only_positive_taste_predictions_after_assessing_every_track(
-    db, monkeypatch, taste_model
-):
+def test_queue_accepts_only_positive_taste_predictions_after_assessing_every_track(db, monkeypatch):
     add_set(db, "https://test/gate", ["DJ"], [f"Artist - {i}" for i in range(5)])
     enable(db)
     with db.connect() as conn:
-        db.settings.set_taste(conn, "taste_model", taste_model)
         db.settings.set_taste(conn, "freshness_weight", 10)
     ranker = Ranker(db, judge(db, FakeApi()))
     ids = list(ranker.corpus.candidates())
@@ -694,7 +689,7 @@ def test_cache_only_queue_reuses_assessments_and_intent_cannot_rescue_rejected_t
 ):
     add_set(db, "https://test/cache-gate", ["DJ"], ["Artist - Tune"])
     enable(db)
-    api = FakeApi(fit=fit)
+    api = FakeApi(fit=fit, probability=fit / 4)
     Ranker(db, judge(db, api)).queue()
     api.fit = 4.0  # A perfect intent match must not override the cached taste decision.
     Ranker(db, judge(db, api)).queue(intent="sunset")
@@ -720,7 +715,9 @@ def test_review_learning_changes_acceptance_using_cached_fit_without_freshness(d
         if i < 12:
             review(db, name, "up" if bool(i % 2) == liked_frequent else "down")
     enable(db)
-    api = FakeApi(fit=2.0)
+    with db.connect() as conn:
+        db.reviews.refresh_taste(conn)
+    api = FakeApi(fit=2.0, probability=0.5)
     ranker = Ranker(db, judge(db, api), signals=SIGNALS)
     ranker.judgements(list(ranker.corpus.tracks))
     calls = len(api.requests)

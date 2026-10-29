@@ -99,27 +99,17 @@ Call `tracks_review` with `up`, `down` or `dismiss` only when the owner explicit
 
 ### Artist affinity tuning
 
-In opt-in `artist` mode, `affinities_show(person_id)` reads frozen producer/selector values,
-collection aggregates and recording provenance. `affinities_set(person_id, role, adjustment)` saves
+`affinities_show(person_id)` reads current producer/selector review values, collection
+aggregates and recording provenance. `affinities_set(person_id, role, adjustment)` saves
 an offset from automatic evidence in [-2,2]; zero restores automatic. Future reviews continue
 to tune the effective rating, clamped to [-1,1]. `affinities_step(person_id, role, direction,
-operation_id)` atomically steps by ±0.1 and clamps; use producer or selector and direction -1
-or 1. Save only an explicitly requested person/role change. Reuse the same operation ID after
-an uncertain step response; `affinities_show` with that ID reports whether it applied.
+operation_id)` atomically steps by ±0.1. Use producer or selector and direction -1 or 1.
+Reuse the same operation ID after an uncertain response; `affinities_show` with that ID
+reports whether it applied. Save only the requested person/role change.
 
-Activity song mode exposes the same bars using current reviews. Edits apply bounded local deltas
-without changing paid inputs or caches. Individual song evidence, notes and More of/Less of remain
-active. Read `docs/local-feedback.md` for baseline subtraction and legacy-offset compatibility.
-
-In artist-only mode, a changed shared input withholds affected
-recommendations until the owner requests an assessment refresh. Frozen votes change only on
-successful sync or explicit training. Affinities do not change local search selection.
-Legacy offsets/scopes, notes and More of/Less of remain preserved but dormant in artist fit;
-blocks still apply. The owner initially activated artist mode locally on 25 October 2026, then
-requested restoration of song judgement with immediate local feedback. Historical data remains.
-The local runtime now uses activity song mode; review and bar changes rerank locally without
-paid calls. One previously unanswered song assessment remains withheld.
-For compatibility and activation requirements, read `docs/artist-taste.md`.
+Song assessment is the sole taste engine. Reviews and manual tuning apply bounded local
+deltas without paid calls or cache invalidation. Notes and More of/Less of guide assessments.
+Affinities do not change search selection. Read `docs/local-feedback.md` for baseline rules.
 
 ## Runs
 
@@ -235,6 +225,6 @@ for song recommendations. Runs expose selected people separately from actual sea
 Track ranking and review learning are independent of search selection.
 
 
-The activity taste model is opt-in and defaults to `legacy` while validation is pending.
+Song assessment with immediate local feedback is always active.
 For activity coverage, snapshot refresh rules or batching evaluation, read
 `docs/evolving-taste.md`. Ordinary reads/reviews do not refresh snapshots or spend on judging.

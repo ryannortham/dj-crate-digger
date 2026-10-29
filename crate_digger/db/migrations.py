@@ -675,4 +675,31 @@ MIGRATIONS: list[str] = [
         CHECK(consecutive_failures >= 0);
     UPDATE link_attempts SET consecutive_failures=1 WHERE outcome='failed';
     """,
+    # 34: one song assessment engine; remove retired modes and inactive settings.
+    """
+    DELETE FROM track_assessments WHERE taste_model != 'activity';
+    DELETE FROM assessment_contexts
+        WHERE id NOT IN (SELECT context_id FROM track_assessments);
+    ALTER TABLE track_assessments RENAME TO retired_track_assessments;
+    CREATE TABLE track_assessments (
+        track_id INTEGER NOT NULL REFERENCES tracks(id),
+        model TEXT NOT NULL,
+        input_hash TEXT NOT NULL REFERENCES judgements(input_hash),
+        context_id TEXT NOT NULL REFERENCES assessment_contexts(id),
+        assessed_at TEXT NOT NULL,
+        PRIMARY KEY(track_id, model)
+    );
+    INSERT INTO track_assessments
+        SELECT track_id, model, input_hash, context_id, assessed_at
+        FROM retired_track_assessments;
+    DROP TABLE retired_track_assessments;
+    ALTER TABLE assessment_contexts DROP COLUMN taste_model;
+    UPDATE settings SET key='affinity_collection_snapshot' WHERE key='artist_taste_snapshot';
+    DELETE FROM settings WHERE key IN (
+        'taste_model', 'fit_evidence_threshold', 'queue_size', 'exploration_share',
+        'popularity_max_contribution', 'search_target_prior_sets', 'last_queue'
+    );
+    DROP TABLE artist_override_steps;
+    DROP TABLE artist_overrides;
+    """,
 ]

@@ -216,9 +216,15 @@ class FakeApi:
     """Mock Decisions endpoint returning fixed values and recording requests."""
 
     def __init__(
-        self, fit: float = 3.0, status: int = 200, refuse: bool = False, fail_first: int = 0
+        self,
+        fit: float = 3.0,
+        status: int = 200,
+        refuse: bool = False,
+        fail_first: int = 0,
+        probability: float = 0.9,
     ):
         self.fit, self.status, self.refuse, self.fail_first = fit, status, refuse, fail_first
+        self.probability = probability
         self.requests: list[dict] = []
         self.headers: list[httpx.Headers] = []
 
@@ -237,7 +243,9 @@ class FakeApi:
             elif question["type"] == "score":
                 answers.append({"type": "score", "name": question["name"], "score": self.fit})
             else:
-                answers.append({"type": "predicate", "name": question["name"], "probability": 0.9})
+                answers.append(
+                    {"type": "predicate", "name": question["name"], "probability": self.probability}
+                )
         return httpx.Response(200, json={"answers": answers, "usage": {"input_tokens": 100}})
 
 

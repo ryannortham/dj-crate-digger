@@ -1,23 +1,16 @@
 """Deterministic, recording-level samples; full ownership and review data stay local."""
 
-import json
 from collections import Counter, defaultdict
 from itertools import zip_longest
 
 
 def prepare(snapshot, settings, render, excluded=()):
     """Fit examples inside both row budgets and a UTF-8 byte ceiling."""
-    from crate_digger.judging.inputs import StructuredInput
-
     limits = settings
     while True:
         selected = bounded_snapshot(snapshot, limits, excluded)
         text = render(selected)
-        size = (
-            len((text.instructions + json.dumps(text.data, ensure_ascii=False)).encode())
-            if isinstance(text, StructuredInput)
-            else len(text.encode())
-        )
+        size = len(text.encode())
         if size <= settings.context_max_bytes:
             return selected, text
         if limits.context_collection_examples <= 1 and limits.context_review_examples <= 2:

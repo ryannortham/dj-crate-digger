@@ -4,8 +4,6 @@ from conftest import FakeApi, add_set, enable, judge, own, review, track_id
 
 from crate_digger.db import Database
 from crate_digger.judging.questions import ACTIVITY_FIT, FIT, intent_question
-from crate_digger.ranking.cards import taste_card
-from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.scorer import Ranker
 
 
@@ -93,10 +91,9 @@ def test_taste_card_leaves_out_the_judged_track(db: Database) -> None:
     review(db, "Liked - Tune", "up")
     with db.connect() as conn:
         db.reviews.refresh_taste(conn)
-        corpus = Corpus(conn, db.settings.taste(conn))
-        included = taste_card(conn, corpus)
-        excluded = taste_card(conn, corpus, track_id(db, "Liked - Tune"))
-    assert "Liked - Tune" in included and "Liked - Tune" not in excluded
+    included = Ranker(db).taste(None)
+    excluded = Ranker(db).taste(track_id(db, "Liked - Tune"))
+    assert '"Liked"' in included and '"Liked"' not in excluded
     assert "Owned Artist" in excluded
 
 
@@ -105,8 +102,7 @@ def test_preferences_reach_the_score_only_as_adjustments(db: Database) -> None:
     with db.connect() as conn:
         db.people.set_pref(conn, "DJ One", "dj", "favourite")
         db.people.set_pref(conn, "New", "producer", "less")
-        corpus = Corpus(conn, db.settings.taste(conn))
-        card = taste_card(conn, corpus)
+    card = Ranker(db).taste(None)
     assert "favourite" not in card and "less" not in card
 
 
@@ -118,7 +114,7 @@ def test_cache_hits_for_identical_input_and_misses_when_the_card_changes(db: Dat
 
     first = Ranker(db, judge(db, api)).judgements([new])
     Ranker(db, judge(db, api)).judgements([new])
-    assert len(api.requests) == 1 and first[new]["fit"] == 0.75
+    assert len(api.requests) == 1 and first[new]["fit"] == 0.9
 
     with db.connect() as conn:
         db.settings.set_taste(conn, "notes", "deeper, darker")
@@ -128,7 +124,7 @@ def test_cache_hits_for_identical_input_and_misses_when_the_card_changes(db: Dat
     offline = judge(db, FakeApi(), offline=True)
     with db.connect() as conn:
         db.settings.set_taste(conn, "notes", "changed again")
-    assert Ranker(db, offline).judgements([new])[new] == {"fit": None}
+    assert Ranker(db, offline).judgements([new])[new] == {"fit": 0.9}
 
 
 def test_rate_limits_are_retried(db: Database) -> None:

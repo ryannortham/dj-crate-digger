@@ -58,6 +58,15 @@ def open_app(
                 body = {"items": [], "total": 0}
             elif path == "/api/people/search":
                 body = {"items": [], "errors": []}
+            elif path.startswith("/api/affinities/"):
+                body = {
+                    "person_id": int(path.rsplit("/", 1)[-1]),
+                    "name": "Fixture",
+                    "roles": {
+                        role: {"value": 0.0, "automatic": 0.0, "adjustment": 0.0}
+                        for role in ("producer", "selector")
+                    },
+                }
             elif path == "/api/artwork":
                 body = {"items": [], "people": []}
             elif path == "/api/settings" and request.request.method == "GET":

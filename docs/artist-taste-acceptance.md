@@ -1,3 +1,5 @@
+> Historical design and acceptance record. Legacy and artist-only execution were removed on 29 October 2026. The current contract is [song assessment and local feedback](local-feedback.md).
+
 # Artist-mode implementation acceptance — 25 October 2026
 
 At implementation delivery, artist mode was opt-in and inactive. The initial sections below

@@ -31,7 +31,7 @@ def live_snapshot(corpus, collection_snapshot=None):
 
 
 def frozen_snapshot(corpus, activity_snapshot):
-    """Recover baseline role votes from the exact frozen song context, including old installs."""
+    """Recover baseline role votes from the exact frozen song context, including retained assessments."""
     records = []
     for row in (activity_snapshot or {}).get("recordings", []):
         if row["review"] not in ("up", "down"):
@@ -130,7 +130,7 @@ class LocalFeedback:
             "selector_feedback": SELECTOR_LIMIT * max(-1.0, min(1.0, selection)),
         }
 
-    def legacy_adjustment(self, matches, role):
+    def preference_adjustment(self, matches, role):
         """Manual tuning replaces that person's old offset, preserving its block separately."""
         affinity_role = "selector" if role == "dj" else "producer"
         adjustments = getattr(self.corpus.settings, f"{role}_adjustments")

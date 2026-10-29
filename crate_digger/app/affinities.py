@@ -11,11 +11,10 @@ def evidence(conn, corpus=None, *, display=False):
     """Build every person's values once; directory reads can reuse their existing corpus."""
     snapshot = artists.load(conn)
     settings = SettingsRepository().taste(conn)
-    if settings.taste_model == "activity":
-        corpus = corpus or Corpus(conn, settings)
-        snapshot = feedback.live_snapshot(corpus, snapshot)
+    corpus = corpus or Corpus(conn, settings)
+    snapshot = feedback.live_snapshot(corpus, snapshot)
     result = artists.profile(snapshot, storage.all_adjustments(conn))
-    if display and settings.taste_model == "activity":
+    if display:
         from crate_digger.app import trust
 
         result["display_people"] = trust.evidence(conn, corpus, storage.all_adjustments(conn))[

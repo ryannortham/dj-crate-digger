@@ -3,7 +3,7 @@
 import json
 
 
-def load(conn, taste_model, model, track_ids=None):
+def load(conn, model, track_ids=None):
     if track_ids == []:
         return []
     where = (
@@ -15,8 +15,8 @@ def load(conn, taste_model, model, track_ids=None):
         dict(row)
         for row in conn.execute(
             "SELECT a.*, j.value FROM track_assessments a JOIN judgements j ON j.input_hash=a.input_hash "  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
-            "WHERE a.taste_model=? AND a.model=? AND j.value IS NOT NULL" + where,
-            (taste_model, model, *(track_ids or [])),
+            "WHERE a.model=? AND j.value IS NOT NULL" + where,
+            (model, *(track_ids or [])),
         )
     ]
     # Share each batch's context text across its receipts instead of copying it per track.
@@ -29,18 +29,17 @@ def load(conn, taste_model, model, track_ids=None):
     return [row | {"baseline": contexts[row["context_id"]]} for row in rows]
 
 
-def save(conn, track_id, taste_model, model, input_hash, context_id, baseline):
+def save(conn, track_id, model, input_hash, context_id, baseline):
     conn.execute(
-        "INSERT OR IGNORE INTO assessment_contexts VALUES (?, ?, ?)",
-        (context_id, taste_model, json.dumps(baseline)),
+        "INSERT OR IGNORE INTO assessment_contexts VALUES (?, ?)",
+        (context_id, json.dumps(baseline)),
     )
     conn.execute(
-        "INSERT INTO track_assessments VALUES (?, ?, ?, ?, ?, ?) "
-        "ON CONFLICT(track_id,taste_model,model) DO UPDATE SET "
+        "INSERT INTO track_assessments VALUES (?, ?, ?, ?, ?) "
+        "ON CONFLICT(track_id,model) DO UPDATE SET "
         "input_hash=excluded.input_hash,context_id=excluded.context_id,assessed_at=excluded.assessed_at",
         (
             track_id,
-            taste_model,
             model,
             input_hash,
             context_id,

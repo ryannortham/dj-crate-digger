@@ -653,9 +653,9 @@ def test_error_streak_is_shared_by_equivalent_tracks_but_not_providers(db):
 def test_error_streak_migration_preserves_previous_attempts(tmp_path):
     database = Database(tmp_path / "before-cooldowns.db")
     with database.connect() as conn:
-        for script in MIGRATIONS[:-1]:
+        for script in MIGRATIONS[:32]:
             conn.executescript(script)
-        conn.execute(f"PRAGMA user_version={len(MIGRATIONS) - 1}")
+        conn.execute(f"PRAGMA user_version={32}")
         for tid, outcome in enumerate(("failed", "matched", "missed"), start=1):
             conn.execute(
                 "INSERT INTO tracks(id,artist,title,canonical_key,created_at,updated_at) "

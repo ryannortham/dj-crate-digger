@@ -87,7 +87,9 @@ def test_reviewed_recommendations_keep_their_score_order(tmp_path, verdict):
     review(db, "Strong - Song", verdict)
     after = services.people_show(person_id, "dj")["recommendations"]["items"]
     assert [t["track_id"] for t in after] == [t["track_id"] for t in before]
-    assert [t["score"] for t in after] == [t["score"] for t in before]
+    assert after[0]["score"] == before[0]["score"]
+    delta = after[1]["score"] - before[1]["score"]
+    assert (delta > 0) if verdict == "up" else (delta < 0) if verdict == "down" else delta == 0
     assert after[0]["verdict"] == verdict
     assert [t["artist"] for t in services.queue_list(offline=True)["items"]] == ["Weak"]
 

@@ -220,17 +220,15 @@ export function Discovery() {
             value={settings.data.less_of || ""}
           />
         </div>
-        {settings.data.taste_model !== "artist" &&
-          status.data?.judge &&
+        {status.data?.judge &&
           !(status.data.judge.enabled && status.data.judge.ready) && (
             <p className="mt-4 text-sm text-muted-foreground">
               Connect music assessment in Connections to use these preferences.
             </p>
           )}
         <p className="text-sm text-muted-foreground">
-          {settings.data.taste_model === "artist"
-            ? "These directions are saved for your other taste modes. Producer and Selector affinities guide your current recommendations."
-            : "Optional. Your collection and reviews already guide your recommendations."}
+          Optional. Your collection and reviews already guide your
+          recommendations.
         </p>
       </section>
     </>

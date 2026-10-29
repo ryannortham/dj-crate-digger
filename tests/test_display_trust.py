@@ -18,7 +18,7 @@ from crate_digger.ranking.requests import fit_requests
 @pytest.fixture
 def library(tmp_path, monkeypatch):
     app = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
-    app.settings_set("taste_model", "activity")
+
     app.settings_set("judge_enabled", True)
     add_set(app.db, "set", ["Selector"], ["Maker - Owned", "Maker - Candidate", "Maker - Vote"])
     collect(app.db, [OwnedTrack("rekordbox", "Maker", "Owned", play_count=0)])

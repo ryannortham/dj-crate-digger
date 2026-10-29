@@ -90,6 +90,7 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
     expected["settings"] = [
         (key.replace("anchor_", "search_target_", 1) if key in custom else key, value, timestamp)
         for key, value, timestamp in expected["settings"]
+        if key != "anchor_prior_sets"
     ]
     actual = snapshot(db)
     # Migration 22 additionally materialises the corrected Track age defaults.
@@ -112,7 +113,10 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
     with db.connect() as conn:
         settings = db.settings.taste(conn).model_dump()
         for key, value in custom.items():
-            assert settings[key.replace("anchor_", "search_target_", 1)] == value
+            if key == "anchor_prior_sets":
+                assert "search_target_prior_sets" not in settings
+            else:
+                assert settings[key.replace("anchor_", "search_target_", 1)] == value
         assert len(db.people.search_target_checks(conn, "1001tracklists")) == 1
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -122,9 +126,7 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
         )
 
 
-@pytest.mark.parametrize(
-    "suffix", ["good_fit", "prior_sets", "exploration_share", "dj_adjustments"]
-)
+@pytest.mark.parametrize("suffix", ["good_fit", "exploration_share", "dj_adjustments"])
 def test_search_target_migration_conflicts_roll_back_and_can_be_resolved(previous_db, suffix):
     db = previous_db
     with db.connect() as conn:

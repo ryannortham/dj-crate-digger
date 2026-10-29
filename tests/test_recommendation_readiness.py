@@ -20,12 +20,9 @@ def assessed_app(tmp_path, monkeypatch):
     return app, api
 
 
-@pytest.mark.parametrize("taste_model", ["legacy", "activity"])
-def test_api_withholds_missing_assessments_and_preserves_older_activity_fits(
-    assessed_app, taste_model
-):
+def test_api_withholds_missing_assessments_and_preserves_older_activity_fits(assessed_app):
     app, api = assessed_app
-    app.settings_set("taste_model", taste_model)
+
     with TestClient(create_app(app, token="fixture")) as client:
 
         def read():
@@ -62,12 +59,9 @@ def test_api_withholds_missing_assessments_and_preserves_older_activity_fits(
 
         app.settings_set("notes", "A changed taste description")
         stale = read()
-        if taste_model == "activity":
-            assert stale["assessment"]["status"] == "partial"
-            assert stale["assessment"]["retained"] == 1
-            assert stale["assessment"]["withheld"] == 1
-        else:
-            assert stale["assessment"]["status"] == "blocked"
+        assert stale["assessment"]["status"] == "partial"
+        assert stale["assessment"]["retained"] == 1
+        assert stale["assessment"]["withheld"] == 1
         assert stale["items"] == []
 
 

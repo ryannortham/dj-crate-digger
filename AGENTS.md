@@ -30,8 +30,8 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 3. `Ranker` (`ranking/scorer.py`) builds a `Corpus` of facts, asks the `Judge` for fit answers
    (cached by exact input; the active `JudgeBackend` answers), and sums contributions per
    candidate into the queue.
-4. `tracks review` stores a verdict and updates ranking locally without paid calls. Activity
-   mode applies bounded review deltas with frozen weights; legacy/artist retrain from cached answers.
+4. `tracks review` stores a verdict and updates ranking locally without paid calls. Song
+   assessments use bounded review deltas with frozen weights.
    `taste_reviews` freezes the review examples used in assessment. Successful `sync` and explicit
    `model train` refresh that snapshot; ordinary reads/reviews never refresh it. Track details
    are cache-only too. Exclude each judged track from the snapshot even after its review is cleared.
@@ -145,8 +145,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - **Producer** and **DJ** – independent roles of a person; preferences for one never affect the other.
 - **Judge** – the model answering fit and intent questions through one active backend
   (OpenAI Decisions by default); `judge_enabled` switches it.
-- **Taste card** / **evidence card** – legacy/activity assessment text. Artist mode uses the
-  structured artist map and individual producer/selector predicates.
+- **Taste card** / **evidence card** – song assessment text. Song assessment uses bounded collection and review context.
 - **Judgement** – a cached judge answer keyed by a hash of the backend's cache material (for
   OpenAI Decisions: model, question payload and exact input).
 - **Fit** – the judge's score of a track's evidence card against the taste card, used as log-odds.
@@ -189,7 +188,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - Assessments persist exact-input fit answers. Requests never become taste.
   Keep unknown cached features null, and never make review/undo/track-detail reads spend API calls.
 - Each dig assesses all newly discovered eligible recordings plus the previous top 500 eligible
-  recordings. This limits refresh spend, never queue membership. Keep earlier same-model/mode fits
+  recordings. This limits refresh spend, never queue membership. Keep earlier same-model fits
   usable with timestamp/context provenance and their original feedback baseline. See
   [docs/local-feedback.md](docs/local-feedback.md) for sampling, checkpoints and retry semantics.
 - Recommendations require a usable fit (and an exact intent answer when requested). Report current,
@@ -291,24 +290,13 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   logical finds remain visible in runs. See `docs/search-selection.md`.
 
 
-## Activity taste rollout
+## Song taste and local feedback
 
-`taste_model` defaults to `legacy`. For history ingestion, activity weighting, scoped remixer
-preferences, shared context or evaluation changes, read `docs/evolving-taste.md`. Validate
-migrations and sync on an isolated database and rekordbox copy directory before live activation.
-For immediate review effects, manual adjustments, frozen coefficients or assessment reuse, read
-[docs/local-feedback.md](docs/local-feedback.md). Song mode retains candidate evidence and
-200-question batches, with bounded shared collection/review evidence and incremental refresh.
-Search selection uses no model batching.
-
-
-## Artist taste rollout
-
-For artist-mode snapshot construction, manual adjustments, structured assessment caching,
-legacy-preference compatibility or activation work, read [docs/artist-taste.md](docs/artist-taste.md).
-The owner initially activated artist mode on 25 October 2026, then requested restoration of
-song-level judgement with immediate local feedback. Preserve historical artist data/caches.
-`affinities_*` operations never judge. Artist-only mode sends frozen values through fit;
-activity mode applies bounded local deltas as described in `docs/local-feedback.md`.
+Song assessment with bounded immediate local feedback is the sole taste engine.
+For history ingestion and activity weighting, read [docs/evolving-taste.md](docs/evolving-taste.md).
+For review effects, manual adjustments, frozen coefficients and assessment reuse, read
+[docs/local-feedback.md](docs/local-feedback.md). Preserve exact song input hashes and retained
+assessment feedback baselines. Search selection remains independent and makes no judge calls.
+Validate migrations on an isolated database before live activation.
 Affinity edits store offsets from automatic evidence; future reviews continue to move the rating.
-The web UI uses minus/plus nudge buttons around a signed numeric output. No slider or rating bar.
+The web UI uses minus/plus nudge buttons for independent Producer and Selector trust.

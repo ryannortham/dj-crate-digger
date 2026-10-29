@@ -82,7 +82,12 @@ def test_browser_connects_without_exposing_api_token(client: TestClient, path: s
     assert "secret" not in cookie and "secret" not in response.text
     web = {"X-Crate-Digger-Web": "1"}
     assert client.get("/api/queue", headers=web).status_code == 200
-    assert client.patch("/api/settings", headers=web, json={"queue_size": 25}).status_code == 200
+    assert (
+        client.patch(
+            "/api/settings", headers=web, json={"freshness_half_life_days": 25}
+        ).status_code
+        == 200
+    )
     assert mcp(client, "tools/list", {}, web | {"Accept": MCP["Accept"]}).status_code == 401
     client.cookies.clear()
     assert client.get("/api/queue", headers=web).status_code == 401
@@ -100,7 +105,10 @@ def test_browser_connects_without_exposing_api_token(client: TestClient, path: s
 def test_browser_session_rejects_cross_site_writes(client: TestClient, headers: dict) -> None:
     client.get("/")
     assert (
-        client.patch("/api/settings", headers=headers, json={"queue_size": 25}).status_code == 401
+        client.patch(
+            "/api/settings", headers=headers, json={"freshness_half_life_days": 25}
+        ).status_code
+        == 401
     )
 
 
@@ -116,7 +124,12 @@ def test_queue_review_and_settings_round_trip(client: TestClient) -> None:
 
     assert reviewed.status_code == 200
     assert client.get("/api/queue", headers=AUTH).json()["items"] == []
-    assert client.patch("/api/settings", headers=AUTH, json={"queue_size": 0}).status_code == 422
+    assert (
+        client.patch(
+            "/api/settings", headers=AUTH, json={"freshness_half_life_days": -1}
+        ).status_code
+        == 422
+    )
     assert client.get("/api/tracks/999", headers=AUTH).status_code == 404
 
 
@@ -339,8 +352,6 @@ def test_current_ranking_pages_cover_all_candidates_without_read_writes(tmp_path
     add_set(
         services.db, "https://test/all", ["Selector"], [f"Producer {i} - Track" for i in range(121)]
     )
-    services.settings_set("queue_size", 1)
-    services.settings_set("exploration_share", 0.5)
     cache_assessments(services)
     with services.db.read() as conn:
         before = list(conn.iterdump())

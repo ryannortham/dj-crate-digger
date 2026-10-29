@@ -12,7 +12,6 @@ def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page, width)
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     data = mock_app(page)
-    data["artist_mode"] = True
     state = {"producer": 0.9, "selector": -1.0}
     applied = set()
     calls = []
@@ -100,8 +99,7 @@ def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page, width)
 def test_stepper_has_centred_bars_and_framework_button_tooltips(browser_page, width, theme):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
-    data = mock_app(page)
-    data["artist_mode"] = True
+    mock_app(page)
     if theme == "light":
         page.get_by_role("button", name="Light theme", exact=True).click()
     state = {"producer": 0.5, "selector": -0.5}
@@ -225,15 +223,14 @@ def test_stepper_has_centred_bars_and_framework_button_tooltips(browser_page, wi
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
-def test_artist_mode_preserves_direction_fields_and_explains_their_scope(browser_page):
+def test_song_directions_remain_editable_and_explain_their_scope(browser_page):
     page = browser_page
     data = mock_app(page)
-    data["settings"]["taste_model"] = "artist"
     data["settings"]["more_of"] = "My saved direction"
     page.get_by_role("button", name="Settings", exact=True).click()
     expect(page.get_by_label("More of", exact=True)).to_have_value("My saved direction")
     expect(page.locator("#workspace")).to_contain_text(
-        "These directions are saved for your other taste modes."
+        "Optional. Your collection and reviews already guide your recommendations."
     )
     page.get_by_label("More of", exact=True).fill("Updated direction")
     page.get_by_role("tab", name="Connections", exact=True).click()

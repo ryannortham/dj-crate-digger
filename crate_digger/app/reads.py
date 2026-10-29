@@ -31,7 +31,6 @@ class LibraryReads:
         self.dj_order: dict[int, int] = {}
         with services.db.read() as conn:
             settings = services.db.settings.taste(conn)
-            self.artist_mode = settings.taste_model in ("activity", "artist")
             from crate_digger.db.affinities import all_adjustments
 
             self.artist_control_ids = {r["person_id"] for r in all_adjustments(conn)}
@@ -54,20 +53,17 @@ class LibraryReads:
             from crate_digger.app import affinities
 
             self.artist_evidence = (
-                affinities.evidence(conn, self.corpus, display=True)
-                if people and self.artist_mode
-                else None
+                affinities.evidence(conn, self.corpus, display=True) if people else None
             )
-            if self.artist_mode:
-                from crate_digger.ranking.artists import candidate
+            from crate_digger.ranking.artists import candidate
 
-                self.artist_control_ids |= {
-                    person
-                    for tid, verdict in self.corpus.review_labels.items()
-                    if verdict in ("up", "down")
-                    for people in candidate(self.corpus, tid).values()
-                    for person in people
-                }
+            self.artist_control_ids |= {
+                person
+                for tid, verdict in self.corpus.review_labels.items()
+                if verdict in ("up", "down")
+                for people in candidate(self.corpus, tid).values()
+                for person in people
+            }
             self.reviews = [
                 dict(row)
                 for row in conn.execute(
@@ -139,8 +135,7 @@ class LibraryReads:
             known = set(self.person_tracks[person_role]) | set(corpus.prefs[person_role])
             if person_role == "dj":
                 known |= self.selectors | set(self.collection_tracks)
-                if self.artist_mode:
-                    known |= self.artist_control_ids
+                known |= self.artist_control_ids
             for person_id in known:
                 pref = corpus.prefs[person_role].get(person_id)
                 name = corpus.people[person_id]
@@ -153,7 +148,6 @@ class LibraryReads:
                     {
                         **corpus.person(person_id),
                         "name": name,
-                        "artist_mode": self.artist_mode,
                         "affinities": self._affinities(person_id, name),
                         "genre_tags": self.genre_tags.get(person_id, []),
                         "role": person_role,

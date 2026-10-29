@@ -6,7 +6,6 @@ import pytest
 from conftest import add_set, cache_assessments, own
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
-from web_helpers import choose
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -50,7 +49,7 @@ def library_page(tmp_path, browser_page):
     services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
     add_set(services.db, "https://test/alpha", ["Alpha"], ["Beta - First"])
     add_set(services.db, "https://test/beta", ["Beta"], ["Other - Second"])
-    services.settings_set("exploration_share", 0.133)
+    services.settings_set("intent_weight", 1.33)
     cache_assessments(services)
     page = browser_page
     with TestClient(create_app(services, token="fixture"), base_url="http://crate.test") as client:
@@ -77,7 +76,7 @@ def library_page(tmp_path, browser_page):
         page.context.close()
 
 
-def test_people_preferences_round_trip_and_reorder_search_plan(library_page):
+def test_selector_trust_round_trip_preserves_independent_search_plan(library_page):
     page, services = library_page
     own(services.db, "Alpha - Collected", "Beta - Collected")
 
@@ -87,19 +86,14 @@ def test_people_preferences_round_trip_and_reorder_search_plan(library_page):
     assert plan()[0]["name"] == "Alpha"
     services.prefs_set("Beta", "producer", "less")
     page.get_by_role("button", name="Artists", exact=True).click()
-    preference = page.locator("#workspace").get_by_label("Beta: DJ priority", exact=True)
-    choose(preference, "favourite")
-    expect(preference).to_have_text("Favourite")
-    expect(preference).to_be_enabled()
-    expect(page.locator("[data-sonner-toaster]")).to_have_count(0)
-    assert plan()[0]["name"] == "Beta"
-    choose(preference, "")
-    expect(preference).to_have_text("Neutral")
-    expect(preference).to_be_enabled()
-    expect(page.locator("[data-sonner-toaster]")).to_have_count(0)
-    # Wait for the server-backed refresh, not merely the select's immediate value.
-    expect(preference).to_be_enabled()
-    assert plan()[0]["name"] == "Alpha"
+    increase = page.get_by_role("button", name="Increase Selector affinity for Beta")
+    expect(increase).to_be_enabled()
+    increase.click()
+    expect(increase).to_be_enabled()
+    with services.db.read() as conn:
+        pid = services.db.people.find(conn, "Beta")["id"]
+    assert services.affinities_show(pid)["roles"]["selector"]["adjustment"] == 0.1
+    assert plan()[0]["name"] == "Alpha"  # Trust tuning is independent of search priority.
     assert services.prefs_list("producer")[0]["preference"] == "less"
     assert services.prefs_list("dj") == []
 
@@ -112,7 +106,7 @@ def test_tuning_fields_round_trip_without_overwriting_custom(library_page):
     expect(page.get_by_role("heading", name="Taste", exact=True)).to_be_visible()
     expect(page.get_by_role("combobox", name="Wildcards", exact=True)).to_have_count(0)
     expect(page.get_by_role("combobox", name="Tracks per queue", exact=True)).to_have_count(0)
-    assert services.settings_list()["exploration_share"] == 0.133
+    assert services.settings_list()["intent_weight"] == 1.33
     before = services.settings_list()
     expect(page.get_by_role("combobox")).to_have_count(0)
     original_notes = services.settings_list()["notes"]
@@ -246,6 +240,7 @@ def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_p
         ["Selector"],
         [f"Producer {i} - Discovery {i}" for i in range(108)],
     )
+    services.settings_set("intent_weight", 1.33)
     cache_assessments(services)
     expected = services.queue_list(offline=True)["items"]
     page.reload()

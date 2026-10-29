@@ -19,7 +19,7 @@ from pydantic import Field
 
 from crate_digger.integrations.openai_decisions.rate_limits import RateGate, shared_gate
 from crate_digger.judging.backend import JudgeBackend, JudgeError, JudgeUnavailable
-from crate_digger.judging.inputs import AssessmentInput, BilledTokens, StructuredInput
+from crate_digger.judging.inputs import AssessmentInput, BilledTokens
 from crate_digger.judging.questions import ChoiceQuestion, Question
 from crate_digger.plugins import ConfigModel, SecretRef, secret
 
@@ -207,18 +207,6 @@ class OpenAIDecisions(JudgeBackend):
         return f"API key accepted. {self.config.model} returned a valid test assessment."
 
     def cache_material(self, question: Question | ChoiceQuestion, text: AssessmentInput) -> str:
-        if isinstance(text, StructuredInput):
-            return json.dumps(
-                [
-                    "structured-v1",
-                    self.config.model,
-                    question_payload(question),
-                    text.instructions,
-                    text.data,
-                ],
-                sort_keys=True,
-                ensure_ascii=False,
-            )
         return json.dumps([self.config.model, question_payload(question), text], sort_keys=True)
 
     def cost(self, input_tokens: int) -> float:
@@ -230,19 +218,7 @@ class OpenAIDecisions(JudgeBackend):
             raise JudgeUnavailable(f"No Decisions API key: set {self.config.api_key.sources()}")
         payload = {
             "model": self.config.model,
-            "input": (
-                [
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "input_text", "text": text.instructions},
-                            {"type": "input_json", "data": text.data},
-                        ],
-                    }
-                ]
-                if isinstance(text, StructuredInput)
-                else text
-            ),
+            "input": text,
             "questions": questions,
         }
         marker = "\n\nCandidate evidence:\n"

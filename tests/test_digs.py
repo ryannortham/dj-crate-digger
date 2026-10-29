@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
-from conftest import FakeApi, add_set, enable, judge, own, review, tracklist
+from conftest import FakeApi, add_set, enable, judge, own, review, track_id, tracklist
 from fastapi.testclient import TestClient
 
 from crate_digger.app.config import AppConfig
@@ -152,7 +152,7 @@ def test_search_returns_best_three_external_matches_across_catalogues(services, 
 
 
 def test_local_search_uses_current_selector_trust_without_network_or_writes(services, monkeypatch):
-    services.settings_set("taste_model", "activity")
+
     own(services.db, "Maker - Owned")
     add_set(services.db, "first", ["Dom Trusted"], ["Maker - Owned"])
     add_set(services.db, "second", ["Dom"], ["Other - Unknown"])
@@ -374,7 +374,7 @@ def test_sync_records_only_exact_searched_sets_and_recommendations(services, mon
     def ask(text, questions):
         answers, tokens = original_ask(text, questions)
         if "B - Two" in text:
-            answers["fit"] = 0.25
+            answers[f"fit_{track_id(services.db, 'B - Two')}"] = 0.25
         return answers, tokens
 
     monkeypatch.setattr(decisions.backend, "ask", ask)

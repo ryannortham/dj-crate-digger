@@ -372,12 +372,6 @@ def card(snapshot, settings, excluded=(), *, bounded=True) -> str:
 
 
 def semantic_version(settings) -> str:
-    if settings.taste_model == "artist":
-        from crate_digger.ranking.artists import VERSION as artist_version
-
-        return artist_version
-    if settings.taste_model == "legacy":
-        return "legacy"
     policy = [
         VERSION,
         settings.activity_session_half_life,

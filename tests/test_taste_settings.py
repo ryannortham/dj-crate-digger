@@ -7,7 +7,7 @@ from crate_digger.db import Database
 from crate_digger.db.migrations import MIGRATIONS
 from crate_digger.db.settings import TasteSettings
 from crate_digger.judging.questions import FIT
-from crate_digger.ranking.cards import assessment_card, taste_card
+from crate_digger.ranking.cards import assessment_card
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.scorer import Model, Ranker, model_semantics
 
@@ -66,10 +66,7 @@ def test_track_age_migration_preserves_selected_preset_or_custom_values(
         assert list(conn.iterdump()) == before
 
 
-@pytest.mark.parametrize("taste_model", ["legacy", "activity"])
-def test_music_preferences_preserve_notes_and_retain_older_activity_assessments(db, taste_model):
-    with db.connect() as conn:
-        db.settings.set_taste(conn, "taste_model", taste_model)
+def test_music_preferences_preserve_notes_and_retain_older_activity_assessments(db):
     add_set(db, "https://fixture.test/preferences", ["Selector"], ["Maker - Discovery"])
     tid = track_id(db, "Maker - Discovery")
     api = FakeApi()
@@ -85,12 +82,9 @@ def test_music_preferences_preserve_notes_and_retain_older_activity_assessments(
     assert "Long minimal arrangements" in changed.taste(tid)
     assert DEFAULT_NOTES in changed.taste(tid)
     value = changed.judgements([tid])[tid].get("fit")
-    if taste_model == "activity":
-        assert value is not None
-        assert tid in changed._using_retained
-        assert tid not in changed.current_fit_ids
-    else:
-        assert value is None
+    assert value is not None
+    assert tid in changed._using_retained
+    assert tid not in changed.current_fit_ids
     assert len(api.requests) == 1
     with db.connect() as conn:
         db.settings.set_taste(conn, "more_of", "")
@@ -101,11 +95,10 @@ def test_music_preferences_preserve_notes_and_retain_older_activity_assessments(
     assert len(api.requests) == 1
 
 
-@pytest.mark.parametrize("taste_model", ["legacy", "activity"])
-def test_new_install_uses_default_notes_in_assessments(db, taste_model):
+def test_new_install_uses_default_notes_in_assessments(db):
     with db.connect() as conn:
         assert db.settings.taste(conn).notes == DEFAULT_NOTES == TasteSettings().notes
-        db.settings.set_taste(conn, "taste_model", taste_model)
+
     add_set(db, "https://fixture.test/set", ["Selector"], ["Artist - Track"])
     tid = track_id(db, "Artist - Track")
     api = FakeApi()
@@ -161,7 +154,7 @@ def test_upgrade_removes_traits_preserving_notes_and_fit_caches(tmp_path, notes,
         db.reviews.set(conn, tid, "up")
         db.reviews.refresh_taste(conn)
         corpus = Corpus(conn, db.settings.taste(conn))
-        card = taste_card(conn, corpus)
+        card = "Historical summary-only taste input"
         text = f"{card}\n\n{assessment_card(corpus, tid)}"
         db.judgements.put(
             conn,
@@ -210,7 +203,6 @@ def test_upgrade_removes_traits_preserving_notes_and_fit_caches(tmp_path, notes,
         ] == kept_answers
         for table, rows in kept.items():
             assert [tuple(row) for row in conn.execute(f"SELECT * FROM {table}")] == rows
-        assert taste_card(conn, Corpus(conn, db.settings.taste(conn))) == card
         loaded = Model.load(conn, db)
         assert loaded.version == 12
         assert loaded.weights["fit"] == (1 if had_traits else 0.7)

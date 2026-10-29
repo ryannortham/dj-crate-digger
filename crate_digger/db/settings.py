@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -14,8 +14,6 @@ class TasteSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
-    # Explicit rollout: existing installations keep their scores until validated activation.
-    taste_model: Literal["legacy", "activity", "artist"] = "legacy"
     assessment_refresh_limit: int = Field(default=500, ge=0, le=10000)
     context_collection_examples: int = Field(default=500, ge=1, le=5000)
     context_review_examples: int = Field(default=200, ge=2, le=1000)
@@ -25,8 +23,6 @@ class TasteSettings(BaseModel):
     activity_addition_half_life: float = Field(default=30.0, ge=1.0, le=10000)
     activity_session_prior: float = Field(default=2.0, ge=1.0, le=100.0)
     activity_established_share: float = Field(default=0.2, ge=0.0, le=0.5)
-    # Retained for stored-settings compatibility; single-score ranking does not use this.
-    fit_evidence_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     remixer_adjustments: dict[str, float] = Field(
         default_factory=lambda: {"less": -1.0, "more": 0.5, "favourite": 1.0}
     )
@@ -38,14 +34,9 @@ class TasteSettings(BaseModel):
     )
     more_of: str = ""
     less_of: str = ""
-    # Legacy saved selections only; the current ranked list has no size or exploration quota.
-    queue_size: int = Field(default=30, ge=1, le=500)
-    exploration_share: float = Field(default=0.10, ge=0.0, le=0.5)
     # None means on whenever the judge backend is available, e.g. its API key is set.
     judge_enabled: bool | None = None
     dismissed_weight: float = Field(default=0.3, ge=0.0, le=1.0)
-    # Retained for saved-settings compatibility; popularity is now an explicit preference.
-    popularity_max_contribution: float = Field(default=0.5, ge=0.0, le=10.0)
     # Negative penalises widely played tracks; positive favours them; zero ignores plays.
     popularity_preference: float = Field(default=0.0, ge=-1.0, le=1.0)
     # Score adjustments (logits) for producer preferences; block always excludes.
@@ -60,9 +51,8 @@ class TasteSettings(BaseModel):
     # Strength is independent of decay speed; a zero half-life switches the boost off.
     freshness_weight: float = Field(default=1.0, ge=0.0, le=10.0)
     freshness_half_life_days: int = Field(default=180, ge=0, le=3650)
-    # Reported yield is shrunk towards the average; fallback rewards observed finds only.
+    # Threshold for recording a successful assessed find.
     search_target_good_fit: float = Field(default=0.75, ge=0.0, le=1.0)
-    search_target_prior_sets: float = Field(default=3.0, ge=0.0, le=50.0)
     search_target_exploration_share: float = Field(default=0.2, ge=0.0, le=0.5)
     # Added once to the local search score by DJ preference.
     search_target_dj_adjustments: dict[str, float] = Field(

@@ -23,14 +23,13 @@ import {
   type ReactNode,
 } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { api, json, queryClient } from "@/lib/api";
+import { api } from "@/lib/api";
 import { DigToggle, DigSelectionError, useDigSelection } from "./dig-toggle";
 import { dateLabel, labels, safeUrl } from "@/lib/format";
 import type {
   Page,
   Person,
   PersonProfile,
-  Preference,
   Role,
   Track,
 } from "@/lib/types";
@@ -43,103 +42,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Choice, ExternalLink, Failure } from "@/components/shared";
+import { ExternalLink, Failure } from "@/components/shared";
 import { Portrait } from "@/components/artwork";
 import { ReviewActions, type LibraryState } from "./library";
 import { TrackPlaybackButton } from "./playback";
 import { useDebounced } from "@/hooks/use-debounced";
 
-const preferenceLevels = [
-  ["block", "Block"],
-  ["less", "Less"],
-  ["", "Neutral"],
-  ["more", "More"],
-  ["favourite", "Favourite"],
-] as const;
-export function preferenceRequest(
-  name: string,
-  role: Role,
-  value: string,
-): [string, RequestInit] {
-  if (!preferenceLevels.some(([key]) => key === value))
-    throw new Error("Choose a valid priority.");
-  return value
-    ? ["/api/prefs", json("PUT", { name, role, preference: value })]
-    : [
-        `/api/prefs?${new URLSearchParams({ name, role })}`,
-        { method: "DELETE" },
-      ];
-}
-function PreferenceControl({
-  name,
-  personRole: role,
-  initial,
-  scope,
-  onSaved,
-  describedBy,
-}: {
-  name: string;
-  personRole: Role;
-  initial?: string | null;
-  scope?: string;
-  onSaved?: () => void;
-  describedBy?: string;
-}) {
-  const [value, setValue] = useState(initial || ""),
-    [busy, setBusy] = useState(false),
-    [uncertain, setUncertain] = useState(false),
-    [legacy, setLegacy] = useState(scope === "all_credits");
-  const saved = useQuery({
-    queryKey: ["prefs"],
-    queryFn: () => api<Preference[]>("/api/prefs"),
-    enabled: initial === undefined,
-    staleTime: 0,
-  });
-  const current =
-    initial === undefined
-      ? saved.data?.find((item) => item.name === name && item.role === role)
-          ?.preference || ""
-      : value;
-  async function change(next: string) {
-    setBusy(true);
-    setValue(next);
-    try {
-      await api(...preferenceRequest(name, role, next));
-      setLegacy(false);
-      await queryClient.invalidateQueries({ queryKey: ["prefs"] });
-      void queryClient.invalidateQueries({ queryKey: ["people"] });
-      onSaved?.();
-    } catch {
-      try {
-        const rows = await api<Preference[]>("/api/prefs");
-        setValue(
-          rows.find((item) => item.name === name && item.role === role)
-            ?.preference || "",
-        );
-        queryClient.setQueryData(["prefs"], rows);
-      } catch {
-        setUncertain(true);
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Choice
-      label={`${name}: ${role === "dj" ? "DJ" : role} priority`}
-      aria-describedby={describedBy}
-      value={current}
-      options={preferenceLevels}
-      disabled={busy || uncertain || (initial === undefined && saved.isPending)}
-      help={
-        legacy
-          ? "Legacy priority applies to all production credits. Changing it scopes it to original productions."
-          : undefined
-      }
-      onChange={(next) => void change(next)}
-    />
-  );
-}
 type ProfileSection = "recommendations" | "collection" | "tracklists";
 const profileSections = [
   ["recommendations", "Recommendations"],
@@ -792,9 +700,7 @@ function Profile({
               {renderProfileFacts()}
               <div className="profile-controls">
                 <h2 className="text-sm font-semibold">Trust Settings</h2>
-                {person.artist_mode && (
-                  <ArtistAffinities personId={id} initial={person.affinities} />
-                )}
+                <ArtistAffinities personId={id} initial={person.affinities} />
               </div>
             </header>
             <DigSelectionError selection={digSelection} />
@@ -946,9 +852,8 @@ export function People({
   return (
     <div className="people-directory flex flex-col gap-6">
       <p id="people-priority-help" className="sr-only">
-        {people.some((person) => person.artist_mode)
-          ? "Producer and Selector trust summaries use collection, listening and reviews. Changes adjust only the selected role."
-          : "DJ priority influences digs and recommendations. Neutral applies no boost or penalty."}
+        Producer and Selector trust summaries use collection, listening and
+        reviews. Changes adjust only the selected role.
       </p>
       <DigSelectionError selection={digSelection} />
       {query.isPending ? (
@@ -969,7 +874,7 @@ export function People({
               <Card
                 role="article"
                 key={person.person_id || person.name}
-                className={`person-row ${person.artist_mode ? "person-affinity-card" : ""}`}
+                className={"person-row person-affinity-card"}
               >
                 <Portrait
                   person={person}
@@ -1018,24 +923,10 @@ export function People({
                   </dl>
                 </div>
                 <div className="person-preference">
-                  {person.artist_mode && person.person_id ? (
-                    <ArtistAffinities
-                      personId={person.person_id}
-                      initial={person.affinities}
-                    />
-                  ) : (
-                    <>
-                      <span className="text-xs font-medium">DJ priority</span>
-                      <PreferenceControl
-                        key={`${person.name}:${person.preference}`}
-                        name={person.name}
-                        personRole="dj"
-                        initial={person.preference || ""}
-                        scope={person.preference_scope}
-                        describedBy="people-priority-help"
-                      />
-                    </>
-                  )}
+                  <ArtistAffinities
+                    personId={person.person_id!}
+                    initial={person.affinities}
+                  />
                   {!!person.genre_tags?.length && (
                     <ul className="profile-genre-tags" aria-label="Genres">
                       {person.genre_tags.map((genre) => (

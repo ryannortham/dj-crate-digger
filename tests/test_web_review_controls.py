@@ -80,6 +80,14 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
                     "person_id": 7,
                     "name": "Selector",
                     "role": "dj",
+                    "affinities": {
+                        "person_id": 7,
+                        "name": "Selector",
+                        "roles": {
+                            role: {"value": 0.0, "automatic": 0.0, "adjustment": 0.0}
+                            for role in ("producer", "selector")
+                        },
+                    },
                     "collection": {"items": [], "total": 0},
                     "recommendations": {"items": [], "total": 0},
                     "tracklists": {"items": [], "total": 0},

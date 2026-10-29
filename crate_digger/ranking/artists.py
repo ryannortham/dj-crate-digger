@@ -6,13 +6,10 @@ from crate_digger.db.affinities import ROLES, decimal_value
 from crate_digger.db.people import PeopleRepository
 from crate_digger.db.settings import SettingsRepository
 from crate_digger.db.tracks import parse_credits
-from crate_digger.judging.inputs import StructuredInput
-from crate_digger.judging.questions import Question
-from crate_digger.ranking.artist_instructions import INSTRUCTIONS
 from crate_digger.text.recordings import recording_title
 
 VERSION = "artist-aggregates-v1"
-SNAPSHOT_KEY = "artist_taste_snapshot"
+SNAPSHOT_KEY = "affinity_collection_snapshot"
 
 
 def relevant_makers(credits, title):
@@ -185,20 +182,3 @@ def profile(snapshot, adjustments=(), excluded=()):
             "review_conflicts": (snapshot or {}).get("review_conflicts", 0),
         },
     }
-
-
-def shared(snapshot, adjustments=(), excluded=()):
-    return StructuredInput(INSTRUCTIONS, profile(snapshot, adjustments, excluded)["input"])
-
-
-def question(corpus, track_id):
-    roles = candidate(corpus, track_id)
-
-    def names(role):
-        return "; ".join(sorted({corpus.people[p] for p in roles[role]})) or "none"
-
-    return Question(
-        f"fit_{track_id}",
-        "Should this song be recommended to this owner based on who produced it and selected it?"
-        f"\nProducers: {names('producer')}\nSelectors: {names('selector')}",
-    )

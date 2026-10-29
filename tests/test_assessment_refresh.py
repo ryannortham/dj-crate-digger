@@ -15,7 +15,7 @@ from crate_digger.ranking.context import balanced_reviews
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
-    services.settings_set("taste_model", "activity")
+
     services.settings_set("judge_enabled", True)
     services.settings_set("freshness_weight", 0)
     api = FakeApi()

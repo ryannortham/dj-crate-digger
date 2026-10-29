@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
-from web_helpers import PreparedDigDouble, choose
+from web_helpers import PreparedDigDouble
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -221,13 +221,34 @@ def test_people_load_automatically_and_share_portrait_cooldowns(browser_page, wi
     page.set_viewport_size({"width": width, "height": 844})
     open_app(page, queue={"items": []})
     photo = "https://resources.tidal.com/images/person/320x320.jpg"
-    state = {"ready": False, "priority": None}
+    state = {"ready": False, "priority": None, "selector": 0.0}
     batches, reads = [], []
+
+    def affinity(pid):
+        return {
+            "person_id": pid,
+            "name": f"DJ {pid}",
+            "roles": {
+                role: {
+                    "value": state["selector"] if role == "selector" and pid == 2001 else 0.0,
+                    "automatic": 0.0,
+                    "adjustment": state["selector"] if role == "selector" and pid == 2001 else 0.0,
+                }
+                for role in ("producer", "selector")
+            },
+        }
+
+    def step(route):
+        state["selector"] += 0.1 * route.request.post_data_json["direction"]
+        route.fulfill(json=affinity(2001))
+
+    page.route("**/api/affinities/2001/step", step)
 
     def person(pid):
         return {
             "person_id": pid,
             "name": f"DJ {pid}",
+            "affinities": affinity(pid),
             "collection_tracks": 3,
             "tracklists": 2,
             "liked_tracks": 1,
@@ -309,13 +330,19 @@ def test_people_load_automatically_and_share_portrait_cooldowns(browser_page, wi
     expect(cards.first.locator(".artwork-spinner")).to_have_count(1)
     expect(cards.nth(1).locator("img")).to_have_attribute("src", photo)
     expect(cards.nth(2).locator(".artwork-spinner")).to_have_count(0)
-    expect(cards.first.get_by_role("combobox")).to_have_text("Neutral")
-    choose(cards.first.get_by_role("combobox"), "More")
-    expect(cards.first.get_by_role("combobox")).to_be_enabled()
+    expect(
+        cards.first.get_by_role("meter", name="Selector affinity for DJ 2001")
+    ).to_have_attribute("aria-valuenow", "0")
+    cards.first.get_by_role("button", name="Increase Selector affinity for DJ 2001").click()
+    expect(
+        cards.first.get_by_role("button", name="Increase Selector affinity for DJ 2001")
+    ).to_be_enabled()
     state["ready"] = True
     expect(cards.first.locator("img")).to_have_attribute("src", photo)
     expect(cards.first.locator(".artwork-spinner")).to_have_count(0)
-    expect(cards.first.get_by_role("combobox")).to_have_text("More")
+    expect(
+        cards.first.get_by_role("meter", name="Selector affinity for DJ 2001")
+    ).to_have_attribute("aria-valuenow", "0.1")
     assert batches == [[pid for pid in range(2001, 2031) if pid != 2002]]
     assert 30 not in reads
     expect(page.get_by_role("button", name="Next", exact=True)).to_have_count(0)
@@ -329,7 +356,9 @@ def test_people_load_automatically_and_share_portrait_cooldowns(browser_page, wi
     expect(page.locator(".person-profile h1")).to_have_text("DJ 2031")
     page.get_by_role("button", name="Back", exact=True).click()
     expect(cards).to_have_count(31)
-    expect(cards.first.get_by_role("combobox")).to_have_text("More")
+    expect(
+        cards.first.get_by_role("meter", name="Selector affinity for DJ 2001")
+    ).to_have_attribute("aria-valuenow", "0.1")
     assert page.locator("main").evaluate("el => el.scrollTop") > 0
     assert len(batches) == 2
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

@@ -4,7 +4,6 @@ import hashlib
 from dataclasses import replace
 
 from crate_digger.judging.questions import ACTIVITY_FIT
-from crate_digger.ranking import artists
 from crate_digger.ranking.cards import assessment_card
 
 TRACKS_PER_REQUEST = 200
@@ -25,7 +24,6 @@ def digest(text):
 
 
 def fit_requests(ranker, track_ids):
-    artist = ranker.settings.taste_model == "artist"
     shared, separate = [], []
     for tid in sorted(set(track_ids)):
         if ranker.assessment_members.intersection(ranker.corpus.identity.members(tid)):
@@ -35,9 +33,6 @@ def fit_requests(ranker, track_ids):
     groups = [shared[i : i + TRACKS_PER_REQUEST] for i in range(0, len(shared), TRACKS_PER_REQUEST)]
     for group in groups + separate:
         prefix = ranker.taste(group[0] if group in separate else None)
-        if artist:
-            yield group, prefix, [artists.question(ranker.corpus, tid) for tid in group]
-            continue
         cards = {tid: assessment_card(ranker.corpus, tid, complete=True) for tid in group}
         targets = [tid for tid in group if cards[tid] is not None]
         if targets:

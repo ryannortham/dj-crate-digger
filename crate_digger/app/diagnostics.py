@@ -119,19 +119,15 @@ def inspect(services) -> dict:
                     "scope": "Stored evidence only; no live provider verification.",
                 },
             )
-            from crate_digger.db.affinities import all_adjustments
-            from crate_digger.ranking import artists
+            from crate_digger.ranking import taste
 
-            artist_evidence = artists.profile(artists.load(conn), all_adjustments(conn))
             check(
-                "artist_taste",
+                "song_taste",
                 "ok",
                 {
-                    "active": db.settings.taste(conn).taste_model == "artist",
-                    "version": artists.VERSION,
-                    "coverage": artist_evidence["coverage"],
-                    "adjustments": len(all_adjustments(conn)),
-                    "policy": "Frozen votes plus manual adjustments; exact-input answers only.",
+                    "coverage": taste.profile(taste.load(conn), db.settings.taste(conn)).get(
+                        "coverage"
+                    )
                 },
             )
             fits = set()
