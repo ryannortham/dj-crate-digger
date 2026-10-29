@@ -55,14 +55,14 @@ def observe_collection(conn: sqlite3.Connection, collection: str, copies: dict) 
         members = identity.members(t)
         discoveries = list(
             conn.execute(
-                f"SELECT * FROM discovery_observations WHERE track_id IN ({','.join('?' * len(members))}) "
+                f"SELECT * FROM discovery_observations WHERE track_id IN ({','.join('?' * len(members))}) "  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
                 "ORDER BY observed_at, track_id",
                 members,
             )
         )
         first = discoveries[0] if discoveries else None
         previous = conn.execute(
-            f"SELECT 1 FROM collection_outcomes WHERE track_id IN ({','.join('?' * len(members))})",
+            f"SELECT 1 FROM collection_outcomes WHERE track_id IN ({','.join('?' * len(members))})",  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
             members,
         ).fetchone()
         raw_dates = [
@@ -157,7 +157,7 @@ def successful(conn, corpus, track_id: int, basis_key: str, basis: dict) -> None
         return
     members = corpus.identity.members(track_id)
     first = conn.execute(
-        f"SELECT unowned FROM discovery_observations WHERE track_id IN ({','.join('?' * len(members))}) "
+        f"SELECT unowned FROM discovery_observations WHERE track_id IN ({','.join('?' * len(members))}) "  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
         "ORDER BY observed_at, track_id LIMIT 1",
         members,
     ).fetchone()
@@ -279,7 +279,7 @@ def history(conn, track_id: int | None = None) -> list[dict]:
         ("successful_finds", "successful_find"),
         ("review_history", "review"),
     ):
-        for row in conn.execute(f"SELECT * FROM {table}"):
+        for row in conn.execute(f"SELECT * FROM {table}"):  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
             if row["track_id"] not in members:
                 continue
             item = dict(row)
@@ -303,7 +303,7 @@ def history(conn, track_id: int | None = None) -> list[dict]:
                 item["basis_status"] = "frozen_exact_assessment"
                 if item["basis"]["type"] == "review":
                     latest = conn.execute(
-                        f"SELECT id FROM review_history WHERE track_id IN ({','.join('?' * len(identity.members(row['track_id'])))}) "
+                        f"SELECT id FROM review_history WHERE track_id IN ({','.join('?' * len(identity.members(row['track_id'])))}) "  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
                         "ORDER BY id DESC LIMIT 1",
                         identity.members(row["track_id"]),
                     ).fetchone()

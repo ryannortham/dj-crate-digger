@@ -19,7 +19,7 @@ import httpx
 API = "https://api.beatport.com/v4"
 ACCOUNT_TOKEN_URL = API + "/auth/o/token/"
 REDIRECT_URI = API + "/auth/o/post-message/"
-TOKEN_URL = "https://account.beatport.com/o/token/"
+TOKEN_URL = "https://account.beatport.com/o/token/"  # noqa: S105 - Public OAuth endpoint URL, not a credential.
 
 
 class BeatportError(RuntimeError):

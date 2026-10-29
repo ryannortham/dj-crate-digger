@@ -104,11 +104,11 @@ it("keeps source titles and related tracks intact and groups people by ID", () =
   expect(
     screen.getByText(track.related_tracks![0].title).closest("a"),
   ).toBeNull();
-  const card = container.querySelector(".related-track")! as HTMLElement;
+  const card = container.querySelector<HTMLElement>(".related-track")!;
   expect(within(card).getByText("AC - DC, Friend")).toBeVisible();
   expect(within(card).getByText("Record - Extended Mix")).toBeVisible();
   expect(screen.queryByText("Chart curator")).not.toBeInTheDocument();
-  const credits = container.querySelector(".track-credits")! as HTMLElement;
+  const credits = container.querySelector<HTMLElement>(".track-credits")!;
   expect(within(credits).getAllByRole("link")).toHaveLength(3);
   expect(screen.getAllByRole("link", { name: "Selector" })).toHaveLength(1);
   const artist = screen.getByRole("link", {

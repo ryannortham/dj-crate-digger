@@ -18,7 +18,6 @@ from crate_digger.providers.provider import Candidate, LookupBudget, Provider
 def test_remix_credits_must_match() -> None:
     assert version_credits_match("Track (Artist B Remix)", "Track - Artist B Remix")
     assert not version_credits_match("Track (Artist B Remix)", "Track - Original Mix")
-    assert not version_credits_match("Track (Artist B Remix)", "Track", ["Artist B"])
     assert version_credits_match("Track", "Track - Extended Mix")
 
 

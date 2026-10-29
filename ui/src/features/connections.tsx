@@ -216,6 +216,100 @@ function Connection({ integration }: { integration: Integration }) {
       source: Radio,
       provider: Headphones,
     }[integration.kind] || Headphones;
+  const renderCapabilities = () =>
+    integration.connection?.features && (
+      <div
+        className="space-y-3"
+        aria-label={`${integration.label} capabilities`}
+      >
+        <p className="text-sm font-medium">
+          {integration.connection.connected ? "Connected" : "Not connected"}
+        </p>
+        <dl className="grid gap-2 text-sm">
+          {integration.connection.features.map((feature) => (
+            <div
+              key={feature.label}
+              className="flex flex-wrap justify-between gap-x-4 gap-y-1"
+              title={feature.detail}
+            >
+              <dt>{feature.label}</dt>
+              <dd className="text-muted-foreground">
+                {feature.status === "verified"
+                  ? "Verified"
+                  : feature.status === "unsupported"
+                    ? "Not supported"
+                    : "Access unverified"}
+                {feature.detail && (
+                  <span className="block max-w-sm text-xs">
+                    {feature.detail}
+                  </span>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    );
+  const renderConnectionActions = () => (
+    <div className="space-y-3 pt-5">
+      <div className="flex flex-wrap gap-2">
+        {integration.capabilities?.includes("login") && integration.enabled && (
+          <Button
+            variant="outline"
+            disabled={busy || testing}
+            onClick={() => {
+              void (async () => {
+                if (await flushDrafts(`connection/${keyOf(integration)}/`)) {
+                  invalidate();
+                  setConnecting(true);
+                  void start("integrations-login", {
+                    name: integration.name,
+                  });
+                }
+              })();
+            }}
+          >
+            {integration.login_label
+              ? integration.connection?.connected
+                ? `Reconnect ${integration.label}`
+                : integration.login_label
+              : `Sign in to ${integration.label}`}
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          disabled={!integration.enabled || testing || busy}
+          aria-label={`Test ${integration.label} connection`}
+          onClick={() => void check()}
+        >
+          {testing ? "Testing…" : "Test connection"}
+        </Button>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {integration.check_description ||
+          "Checks access using your saved settings."}
+      </p>
+      {loginHere && busy && !error && <RunProgress />}
+      {result && (
+        <div
+          className={`connection-result flex gap-3 rounded-md border p-3 ${result.status === "failed" ? "border-destructive/40" : "border-emerald-600/30"}`}
+          role="status"
+        >
+          {result.status === "done" ? (
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+          ) : (
+            <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
+          )}
+          <div>
+            <strong>
+              {result.status === "done" ? "Test passed" : "Connection failed"}
+            </strong>
+            <p className="mt-1 text-muted-foreground">{result.message}</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
   return (
     <AccordionItem value={keyOf(integration)} className="connection-editor">
       <AccordionTrigger
@@ -236,41 +330,7 @@ function Connection({ integration }: { integration: Integration }) {
       </AccordionTrigger>
       <AccordionContent className="px-5">
         <div className="space-y-6 pt-5">
-          {integration.connection?.features && (
-            <div
-              className="space-y-3"
-              aria-label={`${integration.label} capabilities`}
-            >
-              <p className="text-sm font-medium">
-                {integration.connection.connected
-                  ? "Connected"
-                  : "Not connected"}
-              </p>
-              <dl className="grid gap-2 text-sm">
-                {integration.connection.features.map((feature) => (
-                  <div
-                    key={feature.label}
-                    className="flex flex-wrap justify-between gap-x-4 gap-y-1"
-                    title={feature.detail}
-                  >
-                    <dt>{feature.label}</dt>
-                    <dd className="text-muted-foreground">
-                      {feature.status === "verified"
-                        ? "Verified"
-                        : feature.status === "unsupported"
-                          ? "Not supported"
-                          : "Access unverified"}
-                      {feature.detail && (
-                        <span className="block max-w-sm text-xs">
-                          {feature.detail}
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
+          {integration.connection?.features && renderCapabilities()}
           {!!integration.hints?.length && (
             <div
               className="space-y-2 text-sm text-muted-foreground"
@@ -289,67 +349,7 @@ function Connection({ integration }: { integration: Integration }) {
               invalidate={invalidate}
             />
           ))}
-          <div className="space-y-3 pt-5">
-            <div className="flex flex-wrap gap-2">
-              {integration.capabilities?.includes("login") &&
-                integration.enabled && (
-                  <Button
-                    variant="outline"
-                    disabled={busy || testing}
-                    onClick={async () => {
-                      if (
-                        await flushDrafts(`connection/${keyOf(integration)}/`)
-                      ) {
-                        invalidate();
-                        setConnecting(true);
-                        void start("integrations-login", {
-                          name: integration.name,
-                        });
-                      }
-                    }}
-                  >
-                    {integration.login_label
-                      ? integration.connection?.connected
-                        ? `Reconnect ${integration.label}`
-                        : integration.login_label
-                      : `Sign in to ${integration.label}`}
-                  </Button>
-                )}
-              <Button
-                variant="outline"
-                disabled={!integration.enabled || testing || busy}
-                aria-label={`Test ${integration.label} connection`}
-                onClick={() => void check()}
-              >
-                {testing ? "Testing…" : "Test connection"}
-              </Button>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {integration.check_description ||
-                "Checks access using your saved settings."}
-            </p>
-            {loginHere && busy && !error && <RunProgress />}
-            {result && (
-              <div
-                className={`connection-result flex gap-3 rounded-md border p-3 ${result.status === "failed" ? "border-destructive/40" : "border-emerald-600/30"}`}
-                role="status"
-              >
-                {result.status === "done" ? (
-                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-                ) : (
-                  <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
-                )}
-                <div>
-                  <strong>
-                    {result.status === "done"
-                      ? "Test passed"
-                      : "Connection failed"}
-                  </strong>
-                  <p className="mt-1 text-muted-foreground">{result.message}</p>
-                </div>
-              </div>
-            )}
-          </div>
+          {renderConnectionActions()}
         </div>
       </AccordionContent>
     </AccordionItem>

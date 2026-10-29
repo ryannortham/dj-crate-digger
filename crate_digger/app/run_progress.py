@@ -31,66 +31,40 @@ SUMMARY_FIELDS = (
 KEPT_ACTIVITY = 20
 
 
+ACTIVITY_FORMATS = {
+    "collection_reading": "Reading your {label} collection",
+    "collection_read": "{label}: {tracks:,} tracks read",
+    "collection_failed": "{label}: could not read the collection; keeping previous tracks",
+    "artist_start": "Searching for sets by {artist}",
+    "plan_chosen": "{label}: {count} people in the search plan · looking for {stop_after} with new sets",
+    "set_loading": "Loading tracklist details",
+    "set_skipped": "Skipped a set: {reason}",
+    "search_results": "{artist}: {found:,} tracklists found",
+    "artist_done": "{artist}: {loaded} sets loaded, {known} already stored, {old} too old, {undated} undated",
+    "feed_read": "{label} · {feed}: {outcome}, {tracks} tracks",
+    "assessment_waiting": "{label}: waiting {seconds}s before retrying ({reason})",
+    "link_matched": "{label} · {track}: {outcome} ({done:,} of {total:,} tracks)",
+    "person_artwork": "{label} · {name}: photo {outcome}",
+    "artwork_phase": "{label}: {detail}",
+    "artwork_enriched": "Used {used} of {budget} catalogue requests · {failed} failed · {deferred} deferred",
+    "artwork_failed": "Listening links and artwork deferred: {error}",
+}
+
+
 def activity(event: dict) -> str | None:
     """Product-facing facts from already-redacted events; never expose paths or source URLs."""
     kind = event["event"]
-
-    def count(value):
-        return f"{value:,}"
-
-    if kind == "collection_reading":
-        return f"Reading your {event['label']} collection"
-    if kind == "collection_read":
-        return f"{event['label']}: {count(event['tracks'])} tracks read"
-    if kind == "collection_failed":
-        return f"{event['label']}: could not read the collection; keeping previous tracks"
+    if template := ACTIVITY_FORMATS.get(kind):
+        return template.format_map(event)
     if kind in {"set_imported", "set_loaded"}:
         action = "Imported" if kind == "set_imported" else "Stored"
-        return f"{action} {event['title']} · {count(event['tracks'])} track entries"
-    if kind == "artist_start":
-        return f"Searching for sets by {event['artist']}"
-    if kind == "plan_chosen":
-        return (
-            f"{event['label']}: {event['count']} people in the search plan "
-            f"· looking for {event['stop_after']} with new sets"
-        )
-    if kind == "set_loading":
-        return "Loading tracklist details"
-    if kind == "set_skipped":
-        return f"Skipped a set: {event['reason']}"
-    if kind == "search_results":
-        return f"{event['artist']}: {count(event['found'])} tracklists found"
-    if kind == "artist_done":
-        return (
-            f"{event['artist']}: {event['loaded']} sets loaded, {event['known']} already stored, "
-            f"{event['old']} too old, {event['undated']} undated"
-        )
-    if kind == "feed_read":
-        return f"{event['label']} · {event['feed']}: {event['outcome']}, {event['tracks']} tracks"
+        return f"{action} {event['title']} · {event['tracks']:,} track entries"
     if kind == "judging":
         scope = "reviewed" if event.get("scope") == "reviews" else "candidate"
         return (
-            f"Checked {count(event['done'])} of {count(event['total'])} {scope} tracks "
-            f"· {count(event['requests'])} new assessment requests"
+            f"Checked {event['done']:,} of {event['total']:,} {scope} tracks "
+            f"· {event['requests']:,} new assessment requests"
         )
-    if kind == "assessment_waiting":
-        return f"{event['label']}: waiting {event['seconds']}s before retrying ({event['reason']})"
-    if kind == "link_matched":
-        return (
-            f"{event['label']} · {event['track']}: {event['outcome']} "
-            f"({count(event['done'])} of {count(event['total'])} tracks)"
-        )
-    if kind == "person_artwork":
-        return f"{event['label']} · {event['name']}: photo {event['outcome']}"
-    if kind == "artwork_phase":
-        return f"{event['label']}: {event['detail']}"
-    if kind == "artwork_enriched":
-        return (
-            f"Used {event['used']} of {event['budget']} catalogue requests "
-            f"· {event['failed']} failed · {event['deferred']} deferred"
-        )
-    if kind == "artwork_failed":
-        return "Listening links and artwork deferred: " + event["error"]
     if kind == "stage_progress" and event.get("detail"):
         return event["detail"]
     if kind == "blocked":

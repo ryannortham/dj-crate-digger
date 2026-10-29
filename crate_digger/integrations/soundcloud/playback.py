@@ -9,6 +9,7 @@ from urllib.parse import quote, urljoin, urlsplit
 
 import httpx
 
+from crate_digger.integrations.media import stream_response
 from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable, validate_range
 
 API = "https://api.soundcloud.com"
@@ -133,25 +134,7 @@ def playback(
             url, attribution = provider.auth.stream(external_id)
             url = safe_url(url)
         else:
-            path = f"/tracks/{quote('soundcloud:tracks:' + external_id, safe='')}"
-            track = api_json(provider, path)
-            if track.get("urn") != f"soundcloud:tracks:{external_id}":
-                raise PlaybackUnavailable("SoundCloud returned a different track identity.")
-            if track.get("access") != "playable" or track.get("streamable") is not True:
-                raise PlaybackUnavailable(
-                    "SoundCloud does not permit full playback of this track here. Open its SoundCloud link or try another source."
-                )
-            user = track.get("user") or {}
-            if not isinstance(user, dict) or not isinstance(user.get("username"), str):
-                raise PlaybackUnavailable("SoundCloud did not identify this track's uploader.")
-            attribution = {"uploader": user["username"]}
-            profile = user.get("permalink_url")
-            if isinstance(profile, str):
-                parsed = urlsplit(profile)
-                if parsed.scheme == "https" and parsed.netloc == "soundcloud.com":
-                    attribution["uploader_url"] = profile
-            streams = api_json(provider, path + "/streams")
-            url = safe_url(streams.get("hls_aac_160_url") or streams.get("hls_aac_96_url"))
+            url, attribution = application_stream(provider, external_id)
         client = httpx.Client(
             transport=provider.transport,
             timeout=provider.config.timeout_seconds,
@@ -159,21 +142,7 @@ def playback(
             trust_env=False,
         )
         # Each redirect is validated before any request; OAuth never reaches a media host.
-        for _ in range(5):
-            safe_url(url)
-            headers = {"Accept-Encoding": "identity"}
-            if urlsplit(url).hostname == "api.soundcloud.com":
-                headers["Authorization"] = f"OAuth {provider.auth.token()}"
-            if resource and byte_range:
-                headers["Range"] = byte_range
-            upstream = client.send(client.build_request("GET", url, headers=headers), stream=True)
-            if upstream.status_code not in (301, 302, 303, 307, 308):
-                break
-            location = upstream.headers.get("location")
-            upstream.close()
-            if not location:
-                raise PlaybackUnavailable("SoundCloud returned an invalid playback redirect.")
-            url = safe_url(urljoin(url, location))
+        upstream, url = open_stream(client, provider, url, resource, byte_range)
         if upstream.status_code not in (200, 206, 416):
             raise PlaybackUnavailable(
                 "SoundCloud could not deliver this stream. Press Play to retry."
@@ -213,24 +182,7 @@ def playback(
             if name in upstream.headers
         }
 
-        def close():
-            upstream.close()
-            client.close()
-
-        if upstream.status_code == 416:
-            headers.pop("Content-Length", None)
-            close()
-            return PlaybackResponse(416, headers, iter(()), lambda: None)
-
-        def chunks():
-            try:
-                yield from upstream.iter_bytes(64 * 1024)
-            except httpx.HTTPError:
-                return
-            finally:
-                close()
-
-        return PlaybackResponse(upstream.status_code, headers, chunks(), close)
+        return stream_response(upstream, client, headers)
     except Exception as error:
         if upstream is not None:
             upstream.close()
@@ -241,3 +193,45 @@ def playback(
         raise PlaybackUnavailable(
             "SoundCloud playback is unavailable. Check its connection in Settings."
         ) from None
+
+
+def application_stream(provider, external_id):
+    path = f"/tracks/{quote('soundcloud:tracks:' + external_id, safe='')}"
+    track = api_json(provider, path)
+    if track.get("urn") != f"soundcloud:tracks:{external_id}":
+        raise PlaybackUnavailable("SoundCloud returned a different track identity.")
+    if track.get("access") != "playable" or track.get("streamable") is not True:
+        raise PlaybackUnavailable(
+            "SoundCloud does not permit full playback of this track here. Open its SoundCloud link or try another source."
+        )
+    user = track.get("user") or {}
+    if not isinstance(user, dict) or not isinstance(user.get("username"), str):
+        raise PlaybackUnavailable("SoundCloud did not identify this track's uploader.")
+    attribution = {"uploader": user["username"]}
+    profile = user.get("permalink_url")
+    if isinstance(profile, str):
+        parsed = urlsplit(profile)
+        if parsed.scheme == "https" and parsed.netloc == "soundcloud.com":
+            attribution["uploader_url"] = profile
+    streams = api_json(provider, path + "/streams")
+    url = safe_url(streams.get("hls_aac_160_url") or streams.get("hls_aac_96_url"))
+    return url, attribution
+
+
+def open_stream(client, provider, url, resource, byte_range):
+    for _ in range(5):
+        safe_url(url)
+        headers = {"Accept-Encoding": "identity"}
+        if urlsplit(url).hostname == "api.soundcloud.com":
+            headers["Authorization"] = f"OAuth {provider.auth.token()}"
+        if resource and byte_range:
+            headers["Range"] = byte_range
+        upstream = client.send(client.build_request("GET", url, headers=headers), stream=True)
+        if upstream.status_code not in (301, 302, 303, 307, 308):
+            break
+        location = upstream.headers.get("location")
+        upstream.close()
+        if not location:
+            raise PlaybackUnavailable("SoundCloud returned an invalid playback redirect.")
+        url = safe_url(urljoin(url, location))
+    return upstream, url

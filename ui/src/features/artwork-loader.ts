@@ -33,7 +33,7 @@ export function applyArtwork(snapshot: ArtworkSnapshot) {
       ...Object.fromEntries(
         snapshot.people
           .filter((p) => p.person_id !== undefined)
-          .map((p) => [p.person_id, p]),
+          .map((p): [number, Person] => [p.person_id!, p]),
       ),
     }),
   );
@@ -196,56 +196,8 @@ export function requestArtwork(
   const now = Date.now();
   for (const [id, time] of checked)
     if (now - time >= 60_000) checked.delete(id);
-  for (const track of tracks) {
-    const people = [
-      ...(track.facts?.dj_people ?? []),
-      ...(track.facts?.credits ?? []),
-    ];
-    const missing =
-      !(track.links ?? track.facts?.links ?? []).some((link) =>
-        artworkUrl(link.artwork_url),
-      ) ||
-      people.some(
-        (person) => !person.artwork?.some((image) => artworkUrl(image.url)),
-      );
-    if (
-      missing &&
-      !pending.has(track.track_id) &&
-      !active.has(track.track_id) &&
-      !checked.has(track.track_id)
-    ) {
-      pending.add(track.track_id);
-      beginArtwork(track.track_id, [
-        ...(!(track.links ?? track.facts?.links ?? []).some((link) =>
-          artworkUrl(link.artwork_url),
-        )
-          ? [coverKey(track.track_id)]
-          : []),
-        ...people
-          .filter(
-            (person) =>
-              person.person_id !== undefined &&
-              !person.artwork?.some((image) => artworkUrl(image.url)),
-          )
-          .map((person) => portraitKey(person.person_id!)),
-      ]);
-    }
-  }
-  for (const person of people) {
-    if (
-      person.person_id === undefined ||
-      (person.artwork?.some((image) => artworkUrl(image.url)) &&
-        !person.biography_pending)
-    )
-      continue;
-    const id = -person.person_id;
-    if (!pending.has(id) && !active.has(id) && !checked.has(id)) {
-      pending.add(id);
-      if (!person.artwork?.some((image) => artworkUrl(image.url))) {
-        beginArtwork(id, [portraitKey(person.person_id)]);
-      }
-    }
-  }
+  queueTrackArtwork(tracks);
+  queuePersonArtwork(people);
   if (!working && pending.size) {
     working = (async () => {
       while (pending.size) {
@@ -281,4 +233,60 @@ export function requestArtwork(
     });
   }
   return working ?? Promise.resolve();
+}
+
+function queueTrackArtwork(tracks: Track[]) {
+  for (const track of tracks) {
+    const people = [
+      ...(track.facts?.dj_people ?? []),
+      ...(track.facts?.credits ?? []),
+    ];
+    const missing =
+      !(track.links ?? track.facts?.links ?? []).some((link) =>
+        artworkUrl(link.artwork_url),
+      ) ||
+      people.some(
+        (person) => !person.artwork?.some((image) => artworkUrl(image.url)),
+      );
+    if (
+      missing &&
+      !pending.has(track.track_id) &&
+      !active.has(track.track_id) &&
+      !checked.has(track.track_id)
+    ) {
+      pending.add(track.track_id);
+      beginArtwork(track.track_id, [
+        ...(!(track.links ?? track.facts?.links ?? []).some((link) =>
+          artworkUrl(link.artwork_url),
+        )
+          ? [coverKey(track.track_id)]
+          : []),
+        ...people
+          .filter(
+            (person) =>
+              person.person_id !== undefined &&
+              !person.artwork?.some((image) => artworkUrl(image.url)),
+          )
+          .map((person) => portraitKey(person.person_id!)),
+      ]);
+    }
+  }
+}
+
+function queuePersonArtwork(people: Person[]) {
+  for (const person of people) {
+    if (
+      person.person_id === undefined ||
+      (person.artwork?.some((image) => artworkUrl(image.url)) &&
+        !person.biography_pending)
+    )
+      continue;
+    const id = -person.person_id;
+    if (!pending.has(id) && !active.has(id) && !checked.has(id)) {
+      pending.add(id);
+      if (!person.artwork?.some((image) => artworkUrl(image.url))) {
+        beginArtwork(id, [portraitKey(person.person_id)]);
+      }
+    }
+  }
 }

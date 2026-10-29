@@ -166,7 +166,7 @@ class Tracklists1001(TracklistSource):
             if progress:
                 progress(event, {"label": self.label} | payload)
 
-        kwargs = {}
+        kwargs: dict[str, Any] = {}
         if cached is not None:
             kwargs["cached_discoveries"] = {
                 self.canonical_url(url): [
@@ -198,7 +198,8 @@ class Tracklists1001(TracklistSource):
             )
         else:
             if extractor._page is None:
-                assert self._prepare_stack is not None
+                if self._prepare_stack is None:
+                    raise RuntimeError("Prepared browser session has no resource stack")
                 self._prepare_stack.enter_context(extractor.browser_session())
             extractor.artists = people
             extractor.stop_after = stop_after

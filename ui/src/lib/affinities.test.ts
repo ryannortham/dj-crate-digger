@@ -48,7 +48,7 @@ it("optimistically changes one role and reconciles the saved decimal value", asy
 
 it("confirms a saved step after an HTTP failure without applying it twice", async () => {
   const fetch = vi
-    .fn()
+    .fn<typeof window.fetch>()
     .mockResolvedValueOnce(Response.json({}, { status: 500 }))
     .mockResolvedValueOnce(Response.json(saved(0.1)));
   vi.stubGlobal("fetch", fetch);
@@ -61,23 +61,25 @@ it("confirms a saved step after an HTTP failure without applying it twice", asyn
 });
 
 it("retains uncertain operation IDs across navigation and retries", async () => {
-  const fetch = vi.fn().mockRejectedValue(new Error("connection lost"));
+  const fetch = vi
+    .fn<typeof window.fetch>()
+    .mockRejectedValue(new Error("connection lost"));
   vi.stubGlobal("fetch", fetch);
   const editor = affinityEditor(saved());
   await editor.step("selector", -1);
-  const firstBody = JSON.parse(fetch.mock.calls[0][1].body);
+  const firstBody: unknown = JSON.parse(fetch.mock.calls[0][1]!.body as string);
   expect(editor.getSnapshot().error).toBeTruthy();
   const remounted = affinityEditor(saved());
   expect(remounted).toBe(editor);
   fetch.mockResolvedValueOnce(Response.json(saved(0, -0.1)));
   await remounted.retry();
-  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual(firstBody);
+  expect(JSON.parse(fetch.mock.calls[2][1]!.body as string)).toEqual(firstBody);
   expect(remounted.getSnapshot().error).toBe("");
 });
 
 it("clamps boundaries without storing excess", async () => {
   const fetch = vi
-    .fn()
+    .fn<typeof window.fetch>()
     .mockResolvedValueOnce(Response.json(saved(1)))
     .mockResolvedValueOnce(Response.json(saved(0.9)));
   vi.stubGlobal("fetch", fetch);

@@ -84,7 +84,7 @@ def response_session(response: httpx.Response) -> dict:
     else:
         # JWT expiry only schedules renewal; remote validation establishes authentication.
         try:
-            part = result["access_token"].split(".")[1]
+            part = str(result["access_token"]).split(".")[1]
             expiry = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))["exp"]
             if isinstance(expiry, (int, float)) and math.isfinite(expiry):
                 result["expires_at"] = expiry

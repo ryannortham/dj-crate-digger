@@ -18,20 +18,6 @@ CREDIT_KINDS = r"remix|edit|bootleg|vip|dub|rework|flip|refix"
 CREDIT_RE = re.compile(rf"^(?P<artist>.+?)\s+(?P<kind>{CREDIT_KINDS})$", re.I)
 DASH_CREDIT_RE = re.compile(rf"\s*-\s*(?P<artist>.+?)\s+(?P<kind>{CREDIT_KINDS})$", re.I)
 
-THROWAWAY_TITLE_TERMS = {
-    "original mix",
-    "extended mix",
-    "radio edit",
-    "club mix",
-    "clean",
-    "dirty",
-    "remaster",
-    "remastered",
-    "explicit",
-}
-
-SIGNAL_TERMS = {"remix", "vip", "bootleg", "edit", "dub", "rework", "mashup"}
-
 
 def artist_name_pattern(name: str) -> str:
     """Match a complete name across punctuation variants of the same person key."""
@@ -94,34 +80,6 @@ def normalise_artist(artist: str, split_on_joiners: bool = True, duos: Sequence[
     ]
     unique = sorted(set(parts))
     return " ".join(unique)
-
-
-def _keep_bracket_content(content: str) -> str:
-    cleaned = clean_token(content)
-    if cleaned in THROWAWAY_TITLE_TERMS:
-        return ""
-    if any(term in cleaned.split() or term in cleaned for term in SIGNAL_TERMS):
-        return f" {cleaned}"
-    return ""
-
-
-def normalise_title(title: str) -> str:
-    title = BRACKET_RE.sub(lambda match: _keep_bracket_content(match.group(1)), title)
-    cleaned = clean_token(title)
-    words = cleaned.split()
-    for term in THROWAWAY_TITLE_TERMS:
-        term_words = term.split()
-        if len(words) >= len(term_words) and words[-len(term_words) :] == term_words:
-            words = words[: -len(term_words)]
-    return " ".join(words).strip()
-
-
-def canonical_key(
-    artist: str, title: str, split_artist_joiners: bool = True, duos: Sequence[str] = ()
-) -> tuple[str, str, str]:
-    canonical_artist = normalise_artist(artist, split_artist_joiners, duos)
-    canonical_title = normalise_title(title)
-    return canonical_artist, canonical_title, f"{canonical_artist}:{canonical_title}"
 
 
 def is_unknown_track(title: str) -> bool:

@@ -10,7 +10,7 @@ import hashlib
 import json
 import sqlite3
 import threading
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from crate_digger.app import connections, digs, outcomes, prepared_digs, review_history
@@ -145,7 +145,7 @@ class Services:
 
     def _collection(self, name: str) -> CollectionSource:
         plugin = REGISTRY.get("collection", name)
-        return plugin(self.config.collections[name])  # type: ignore[return-value]
+        return plugin(self.config.collections[name])
 
     def tracklist_sources(
         self, only: str | None = None, headed: bool = False
@@ -162,11 +162,11 @@ class Services:
         config = self.config.sources[name]
         with self.db.read() as conn:
             duos = self.db.tracks.preserved(conn)
-        return plugin(config, headed, duos)  # type: ignore[call-arg]
+        return plugin(config, headed, duos)
 
     def signals(self) -> list[Signal]:
         """Signals of every registered source, so learned features stay stable."""
-        return [signal for plugin in REGISTRY.of_kind("source") for signal in plugin.signals]  # type: ignore[attr-defined]
+        return [signal for plugin in REGISTRY.of_kind("source") for signal in plugin.signals]
 
     def ranker(self, judge: Judge | None = None) -> Ranker:
         labels = {provider.name: provider.label for provider in self.providers()}
@@ -182,7 +182,7 @@ class Services:
             names = ", ".join(enabled) or "none"
             raise ValueError(f"Provider {only!r} is not enabled; enabled: {names}")
         providers = [
-            self._plugin("provider", name)  # type: ignore[misc]
+            cast(Provider, self._plugin("provider", name))
             for name in ([only] if only is not None else enabled)
         ]
         return sorted(
@@ -212,7 +212,7 @@ class Services:
     def judge_backend(self, name: str | None = None) -> JudgeBackend:
         name = name or self.config.judge.backend
         plugin = REGISTRY.get("judge", name)
-        return plugin(self.config.judge.backends[name])  # type: ignore[return-value]
+        return plugin(self.config.judge.backends[name])
 
     # Reads
 
@@ -406,7 +406,7 @@ class Services:
             members = TrackIdentity.load(conn).members(track_id)
             matches: dict[str, set[str]] = {}
             for row in conn.execute(
-                f"SELECT provider, external_id FROM track_links WHERE track_id IN ({','.join('?' for _ in members)}) AND external_id IS NOT NULL",
+                f"SELECT provider, external_id FROM track_links WHERE track_id IN ({','.join('?' for _ in members)}) AND external_id IS NOT NULL",  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
                 members,
             ):
                 matches.setdefault(row["provider"], set()).add(row["external_id"])
@@ -1189,9 +1189,7 @@ class Services:
                 ]
             ]
         )
-        return references.backfill(
-            self.db, self.tracklist_sources(), target, ids, self.config.fetch, force, progress
-        )
+        return references.backfill(self.db, self.tracklist_sources(), target, ids, force, progress)
 
     def integrations_check(self, kind: str, name: str, progress: Progress | None = None) -> dict:
         """Test one saved connection without syncing or ranking."""

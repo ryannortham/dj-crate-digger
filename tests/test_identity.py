@@ -10,7 +10,7 @@ from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.repair import repair
 from crate_digger.db.source_identity import canonical_url
 from crate_digger.db.tracks import parse_credits
-from crate_digger.discovery.search_plan import good_new_finds, plan_searches
+from crate_digger.discovery.search_plan import plan_searches
 from crate_digger.discovery.source import FetchConfig
 from crate_digger.ranking.cards import evidence_card
 from crate_digger.ranking.scorer import Ranker
@@ -75,7 +75,6 @@ def test_legacy_aliases_share_reviews_evidence_and_keep_history(db):
     assert Ranker(db).labelled() == [(tid, 1.0, 1.0)]
     assert svc.tracks_show(tid)["review"] == "up"
     with db.connect() as conn:
-        assert good_new_finds(conn, db.settings.taste(conn), "1001tracklists") == {first: 1}
         repair(conn, db, apply=True)
         assert [tuple(r) for r in conn.execute("SELECT * FROM review_history")] == history
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -94,7 +93,6 @@ def test_review_conflicts_are_visible_and_not_learned(db):
         db.reviews.set(conn, alias, "down")
         db.reviews.refresh_taste(conn)
         assert repair(conn, db)["review_conflicts"]
-        assert not good_new_finds(conn, db.settings.taste(conn), "1001tracklists")
     ranker = Ranker(db)
     assert ranker.labelled() == [] and ranker.corpus.candidates() == []
     assert "Artist - Song" not in ranker.taste(None)
@@ -120,7 +118,6 @@ def test_owned_alias_is_not_a_good_find_and_remixer_is_a_search_target(db):
     own(db, "Artist - Song (Remixer Extended Remix)")
     with db.connect() as conn:
         db.reviews.set(conn, tid, "up")
-        assert not good_new_finds(conn, db.settings.taste(conn), "1001tracklists")
         planned = plan_searches(conn, FetchConfig(), db.settings.taste(conn), 20, "1001tracklists")
     assert next(p for p in planned if p["name"] == "Remixer")["collection"] > 0
 
@@ -208,7 +205,6 @@ def test_legacy_source_duplicates_count_once_and_repair_keeps_cues(db):
         db.reviews.set(conn, tid, "up")
         before = [tuple(r) for r in conn.execute("SELECT * FROM tracklist_tracks")]
         assert repair(conn, db)["equivalent_tracklists"] == [[first, alias]]
-        assert good_new_finds(conn, db.settings.taste(conn), "1001tracklists") == {first: 1}
         repair(conn, db, apply=True)
         assert [tuple(r) for r in conn.execute("SELECT * FROM tracklist_tracks")] == before
     assert Ranker(db).corpus.facts(tid)["sets"] == 1

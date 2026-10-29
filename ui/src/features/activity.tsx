@@ -101,23 +101,27 @@ function RunRow({ run }: { run: Run }) {
   const problem = current.status === "failed" || current.status === "blocked";
   const warning = !!current.result?.enrichment?.failed;
   const running = current.status === "running";
-  const Icon = running
-    ? LoaderCircle
-    : problem || warning
-      ? CircleAlert
-      : Check;
-  const status = running
-    ? "Running"
-    : current.status === "blocked"
-      ? "Needs attention"
-      : problem
-        ? current.result?.status === "partial" ||
-          current.kind === "assessments-retry"
-          ? "Incomplete"
-          : "Failed"
-        : warning
-          ? "Completed with issues"
-          : "Complete";
+  function statusIcon() {
+    const Icon = running
+      ? LoaderCircle
+      : problem || warning
+        ? CircleAlert
+        : Check;
+    return { Icon };
+  }
+  const { Icon } = statusIcon();
+  const status = activityStatus(current, problem, warning, running);
+  const renderSavedProgress = () => (
+    <TraceCollapsibleContent className="saved-progress">
+      {detail.error && !saved ? (
+        <Failure error={detail.error} retry={() => void detail.refetch()} />
+      ) : !saved ? (
+        <Loading />
+      ) : (
+        <SavedProgress run={saved} />
+      )}
+    </TraceCollapsibleContent>
+  );
   return (
     <article
       className="activity-row"
@@ -164,15 +168,7 @@ function RunRow({ run }: { run: Run }) {
         {runSummary(current) && (
           <p className="activity-summary">{runSummary(current)}</p>
         )}
-        <TraceCollapsibleContent className="saved-progress">
-          {detail.error && !saved ? (
-            <Failure error={detail.error} retry={() => void detail.refetch()} />
-          ) : !saved ? (
-            <Loading />
-          ) : (
-            <SavedProgress run={saved} />
-          )}
-        </TraceCollapsibleContent>
+        {renderSavedProgress()}
       </TraceCollapsible>
     </article>
   );
@@ -281,4 +277,24 @@ export function Activity() {
       )}
     </section>
   );
+}
+
+function activityStatus(
+  current: Run,
+  problem: boolean,
+  warning: boolean,
+  running: boolean,
+) {
+  return running
+    ? "Running"
+    : current.status === "blocked"
+      ? "Needs attention"
+      : problem
+        ? current.result?.status === "partial" ||
+          current.kind === "assessments-retry"
+          ? "Incomplete"
+          : "Failed"
+        : warning
+          ? "Completed with issues"
+          : "Complete";
 }

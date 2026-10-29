@@ -43,6 +43,8 @@ def fit_requests(ranker, track_ids):
         if targets:
             yield (
                 targets,
-                prefix + CANDIDATE_MARKER + "\n\n".join(cards[tid] for tid in targets),
+                prefix
+                + CANDIDATE_MARKER
+                + "\n\n".join(card for tid in targets if (card := cards[tid]) is not None),
                 [candidate_question(tid) for tid in targets],
             )

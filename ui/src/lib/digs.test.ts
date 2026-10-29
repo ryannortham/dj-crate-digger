@@ -10,7 +10,7 @@ it("reconciles a committed neutral removal after a lost response", async () => {
     ],
   };
   const fetch = vi
-    .fn()
+    .fn<typeof window.fetch>()
     .mockResolvedValueOnce(new Response("{}", { status: 500 }))
     .mockResolvedValueOnce(new Response(JSON.stringify(state)));
   vi.stubGlobal("fetch", fetch);
@@ -19,14 +19,14 @@ it("reconciles a committed neutral removal after a lost response", async () => {
     "/api/digs/selectors/4?source=test",
     "/api/digs?source=test",
   ]);
-  expect(fetch.mock.calls[0][1].method).toBe("DELETE");
+  expect(fetch.mock.calls[0][1]!.method).toBe("DELETE");
 });
 
 it("does not treat an unsaved neutral removal as successful", async () => {
   vi.stubGlobal(
     "fetch",
     vi
-      .fn()
+      .fn<typeof window.fetch>()
       .mockResolvedValueOnce(new Response("{}", { status: 500 }))
       .mockResolvedValueOnce(
         new Response(
@@ -48,7 +48,7 @@ it.each(["down", "dismiss", "up", "clear"] as const)(
       ],
     };
     const fetch = vi
-      .fn()
+      .fn<typeof window.fetch>()
       .mockResolvedValueOnce(new Response("{}", { status: 500 }))
       .mockResolvedValueOnce(new Response(JSON.stringify(state)));
     vi.stubGlobal("fetch", fetch);
@@ -64,7 +64,7 @@ it("does not treat an unsaved dislike as successful", async () => {
   vi.stubGlobal(
     "fetch",
     vi
-      .fn()
+      .fn<typeof window.fetch>()
       .mockResolvedValueOnce(new Response("{}", { status: 500 }))
       .mockResolvedValueOnce(
         new Response(

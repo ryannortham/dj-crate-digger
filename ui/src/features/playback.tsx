@@ -45,7 +45,41 @@ export function adjacentPlayableTrack(
   }
 }
 
-export function usePlayback(track: Track | null, autoplay: number) {
+interface PlaybackPreparation {
+  url: string;
+  provider?: string;
+  label?: string;
+  mode?: string;
+  format?: "audio" | "hls";
+  attribution?: { uploader?: string; uploader_url?: string };
+}
+function describePlayback(
+  result: PlaybackPreparation,
+  sources: Link[],
+  id: number,
+) {
+  const expected = `/api/tracks/${id}/playback`;
+  const selected =
+    sources.find((link) => link.provider === result.provider) || sources[0];
+  const pinned = `${expected}?provider=${encodeURIComponent(result.provider || "")}`;
+  if (
+    (result.url !== expected && result.url !== pinned) ||
+    (result.provider &&
+      !sources.some((link) => link.provider === result.provider)) ||
+    (result.mode && !["full", "preview"].includes(result.mode)) ||
+    (result.format && !["audio", "hls"].includes(result.format))
+  )
+    throw new Error("Invalid playback response.");
+  return {
+    provider: result.provider || selected.provider,
+    label: result.label || selected.label || selected.provider,
+    mode: result.mode || selected.playback_mode || "full",
+    uploader: result.attribution?.uploader,
+    uploaderUrl: result.attribution?.uploader_url,
+  };
+}
+
+function usePlayback(track: Track | null, autoplay: number) {
   const audio = useRef<HTMLAudioElement>(null),
     generation = useRef(0),
     lastAutoplay = useRef(0),
@@ -107,105 +141,85 @@ export function usePlayback(track: Track | null, autoplay: number) {
         return;
       }
       const version = ++generation.current;
-      try {
-        if (!element.getAttribute("src") || element.error) {
-          setState((state) => ({
-            ...state,
-            loading: true,
-            message: "",
-          }));
-          const params = new URLSearchParams();
-          preparing.current?.abort();
-          const controller = new AbortController();
-          preparing.current = controller;
-          if (failedSources.current.length)
-            params.set("exclude", failedSources.current.join(","));
-          const result = await api<{
-            url: string;
-            provider?: string;
-            label?: string;
-            mode?: string;
-            format?: "audio" | "hls";
-            attribution?: { uploader?: string; uploader_url?: string };
-          }>(`/api/tracks/${id}/playback${params.size ? `?${params}` : ""}`, {
+      async function prepareSource(element: HTMLAudioElement, id: number) {
+        setState((state) => ({
+          ...state,
+          loading: true,
+          message: "",
+        }));
+        const params = new URLSearchParams();
+        preparing.current?.abort();
+        const controller = new AbortController();
+        preparing.current = controller;
+        if (failedSources.current.length)
+          params.set("exclude", failedSources.current.join(","));
+        const result = await api<PlaybackPreparation>(
+          `/api/tracks/${id}/playback${params.size ? `?${params}` : ""}`,
+          {
             method: "POST",
             signal: controller.signal,
-          });
+          },
+        );
+        if (version !== generation.current) return;
+        const expected = `/api/tracks/${id}/playback`;
+        const description = describePlayback(result, sources, id);
+        setSource(description);
+        preparedSource.current = description.provider;
+        if (
+          result.format === "hls" &&
+          !element.canPlayType("application/vnd.apple.mpegurl")
+        ) {
+          const { default: Hls } = await import("hls.js");
           if (version !== generation.current) return;
-          const expected = `/api/tracks/${id}/playback`;
-          const selected =
-            sources.find((link) => link.provider === result.provider) ||
-            sources[0];
-          const pinned = `${expected}?provider=${encodeURIComponent(result.provider || "")}`;
-          if (
-            (result.url !== expected && result.url !== pinned) ||
-            (result.provider &&
-              !sources.some((link) => link.provider === result.provider)) ||
-            (result.mode && !["full", "preview"].includes(result.mode)) ||
-            (result.format && !["audio", "hls"].includes(result.format))
-          )
-            throw new Error("Invalid playback response.");
-          setSource({
-            provider: result.provider || selected.provider,
-            label: result.label || selected.label || selected.provider,
-            mode: result.mode || selected.playback_mode || "full",
-            uploader: result.attribution?.uploader,
-            uploaderUrl: result.attribution?.uploader_url,
+          if (!Hls.isSupported())
+            throw new Error(
+              "This browser does not support HLS audio playback.",
+            );
+          hls.current?.destroy();
+          const engine = new Hls({
+            xhrSetup: (xhr, url) => {
+              const target = new URL(url, location.href);
+              if (
+                target.origin !== location.origin ||
+                target.pathname !== expected ||
+                target.searchParams.get("provider") !== result.provider
+              )
+                throw new Error("Invalid HLS resource.");
+              xhr.setRequestHeader("X-Crate-Digger-Web", "1");
+            },
           });
-          preparedSource.current = result.provider || selected.provider;
-          if (
-            result.format === "hls" &&
-            !element.canPlayType("application/vnd.apple.mpegurl")
-          ) {
-            const { default: Hls } = await import("hls.js");
-            if (version !== generation.current) return;
-            if (!Hls.isSupported())
-              throw new Error(
-                "This browser does not support HLS audio playback.",
-              );
-            hls.current?.destroy();
-            const engine = new Hls({
-              xhrSetup: (xhr, url) => {
-                const target = new URL(url, location.href);
-                if (
-                  target.origin !== location.origin ||
-                  target.pathname !== expected ||
-                  target.searchParams.get("provider") !== result.provider
-                )
-                  throw new Error("Invalid HLS resource.");
-                xhr.setRequestHeader("X-Crate-Digger-Web", "1");
-              },
+          hls.current = engine;
+          await new Promise<void>((resolve, reject) => {
+            let ready = false;
+            const aborted = () =>
+              reject(new DOMException("Aborted", "AbortError"));
+            controller.signal.addEventListener("abort", aborted, {
+              once: true,
             });
-            hls.current = engine;
-            await new Promise<void>((resolve, reject) => {
-              let ready = false;
-              const aborted = () =>
-                reject(new DOMException("Aborted", "AbortError"));
-              controller.signal.addEventListener("abort", aborted, {
-                once: true,
-              });
-              engine.once(Hls.Events.MANIFEST_PARSED, () => {
-                ready = true;
+            engine.once(Hls.Events.MANIFEST_PARSED, () => {
+              ready = true;
+              controller.signal.removeEventListener("abort", aborted);
+              resolve();
+            });
+            engine.on(Hls.Events.ERROR, (_, data) => {
+              if (!data.fatal || hls.current !== engine) return;
+              if (ready) element.dispatchEvent(new Event("error"));
+              else {
                 controller.signal.removeEventListener("abort", aborted);
-                resolve();
-              });
-              engine.on(Hls.Events.ERROR, (_, data) => {
-                if (!data.fatal || hls.current !== engine) return;
-                if (ready) element.dispatchEvent(new Event("error"));
-                else {
-                  controller.signal.removeEventListener("abort", aborted);
-                  reject(
-                    new Error("The HLS audio stream could not be loaded."),
-                  );
-                  element.dispatchEvent(new Event("error"));
-                }
-              });
-              engine.loadSource(result.url);
-              engine.attachMedia(element);
+                reject(new Error("The HLS audio stream could not be loaded."));
+                element.dispatchEvent(new Event("error"));
+              }
             });
-          } else {
-            element.src = result.url;
-          }
+            engine.loadSource(result.url);
+            engine.attachMedia(element);
+          });
+        } else {
+          element.src = result.url;
+        }
+      }
+      try {
+        if (!element.getAttribute("src") || element.error) {
+          await prepareSource(element, id);
         }
         if (version !== generation.current) return;
         await element.play();
@@ -217,7 +231,7 @@ export function usePlayback(track: Track | null, autoplay: number) {
             ...state,
             message:
               (error as Error).name === "NotAllowedError"
-                ? "Press Play to allow audio in this browser."
+                ? ""
                 : (error as Error).message,
           }));
       } finally {
@@ -348,7 +362,7 @@ export function usePlayback(track: Track | null, autoplay: number) {
     sources,
   };
 }
-export type PlaybackState = ReturnType<typeof usePlayback>;
+type PlaybackState = ReturnType<typeof usePlayback>;
 const PlaybackContext = createContext<PlaybackState | null>(null);
 const RowPlaybackContext = createContext<{
   trackId: number | undefined;
@@ -381,6 +395,7 @@ export function TrackPlaybackButton({
   if (!isPlayable(track))
     return artwork ? (
       <Hint content={tooltip}>
+        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to the track tooltip. */}
         <div className={className} tabIndex={0}>
           <Cover track={track} className="row-cover" />
           {children}
@@ -456,6 +471,7 @@ export function PlaybackProvider({
   );
   return (
     <PlaybackContext value={playback}>
+      {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Provider music streams do not supply caption tracks. */}
       <audio
         ref={playback.audio}
         preload="none"
@@ -477,6 +493,7 @@ export function PlaybackProvider({
 
 const stamp = (value: number) =>
   `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
+
 export function PlaybackControls({
   library,
   navigate,
@@ -575,6 +592,7 @@ export function PlaybackControls({
       <Hint content={state.message}>
         <p
           role="status"
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
           tabIndex={state.message ? 0 : undefined}
           className="playback-status text-xs text-destructive"
         >
@@ -648,6 +666,37 @@ export function Player({
       : undefined;
   const owned = track.owned || detail?.owned;
   const collectionLabel = `Added to rekordbox: ${dateLabel(track.date_added ?? detail?.date_added)}`;
+  const renderPlayerTools = () => (
+    <div className="player-tools">
+      <div id="detail-actions">
+        {owned ? (
+          <div className="collection-indicator flex w-[var(--review-actions-width)] justify-end">
+            <Hint content={collectionLabel}>
+              <span
+                className="collection-status flex size-9 items-center justify-center rounded-md text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
+                tabIndex={0}
+                role="img"
+                aria-label={collectionLabel}
+              >
+                <svg
+                  className="player-brand-mark size-6"
+                  viewBox="0 1 22.525 24.905"
+                  fill="currentColor"
+                  aria-hidden="true"
+                  data-provider-logo="rekordbox"
+                >
+                  <path d="M18.115 11.405c.249.729.385 1.506.385 2.316 0 3.51-2.5 6.437-5.811 7.094v5.09l8.913-5.146c.57-.329.922-.938.922-1.603v-10.3l-4.409 2.549ZM5.843 8.943a7.217 7.217 0 0 1 5.419-2.452c2.156 0 4.096.954 5.418 2.452l4.41-2.548-8.906-5.147a1.862 1.862 0 0 0-1.852 0L1.42 6.395l4.408 2.548h.016Zm-1.819 4.778c0-.81.136-1.587.385-2.316L0 8.855v10.293c0 .657.353 1.274.922 1.603l8.913 5.146v-5.09a7.227 7.227 0 0 1-5.811-7.094v.008Zm10.861-.001a3.62 3.62 0 0 1-3.623 3.624 3.62 3.62 0 0 1-3.623-3.623 3.62 3.62 0 0 1 3.623-3.623 3.62 3.62 0 0 1 3.623 3.623Z" />
+                </svg>
+              </span>
+            </Hint>
+          </div>
+        ) : (
+          <ReviewActions library={library} track={track} />
+        )}
+      </div>
+    </div>
+  );
   return (
     <div className={`player-content ${compact ? "player-sheet" : ""}`}>
       <TrackTransition trackId={track.track_id}>
@@ -700,34 +749,7 @@ export function Player({
           </span>
         )}
       </div>
-      <div className="player-tools">
-        <div id="detail-actions">
-          {owned ? (
-            <div className="collection-indicator flex w-[var(--review-actions-width)] justify-end">
-              <Hint content={collectionLabel}>
-                <span
-                  className="collection-status flex size-9 items-center justify-center rounded-md text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  tabIndex={0}
-                  role="img"
-                  aria-label={collectionLabel}
-                >
-                  <svg
-                    className="player-brand-mark size-6"
-                    viewBox="0 1 22.525 24.905"
-                    fill="currentColor"
-                    aria-hidden="true"
-                    data-provider-logo="rekordbox"
-                  >
-                    <path d="M18.115 11.405c.249.729.385 1.506.385 2.316 0 3.51-2.5 6.437-5.811 7.094v5.09l8.913-5.146c.57-.329.922-.938.922-1.603v-10.3l-4.409 2.549ZM5.843 8.943a7.217 7.217 0 0 1 5.419-2.452c2.156 0 4.096.954 5.418 2.452l4.41-2.548-8.906-5.147a1.862 1.862 0 0 0-1.852 0L1.42 6.395l4.408 2.548h.016Zm-1.819 4.778c0-.81.136-1.587.385-2.316L0 8.855v10.293c0 .657.353 1.274.922 1.603l8.913 5.146v-5.09a7.227 7.227 0 0 1-5.811-7.094v.008Zm10.861-.001a3.62 3.62 0 0 1-3.623 3.624 3.62 3.62 0 0 1-3.623-3.623 3.62 3.62 0 0 1 3.623-3.623 3.62 3.62 0 0 1 3.623 3.623Z" />
-                  </svg>
-                </span>
-              </Hint>
-            </div>
-          ) : (
-            <ReviewActions library={library} track={track} />
-          )}
-        </div>
-      </div>
+      {renderPlayerTools()}
     </div>
   );
 }

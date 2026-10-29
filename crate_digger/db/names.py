@@ -80,9 +80,10 @@ def _merge(conn, db, rule, conflicts):
             ("person_prefs", ("preference", "scope")),
             ("artist_adjustments", ("value",)),
         ):
-            for source in conn.execute(f"SELECT * FROM {table} WHERE person_id=?", (old,)):
+            for source in conn.execute(f"SELECT * FROM {table} WHERE person_id=?", (old,)):  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
                 other = conn.execute(
-                    f"SELECT * FROM {table} WHERE person_id=? AND role=?", (target, source["role"])
+                    f"SELECT * FROM {table} WHERE person_id=? AND role=?",  # noqa: S608 - Internal table name; values are bound separately.
+                    (target, source["role"]),
                 ).fetchone()
                 if other and any(source[v] != other[v] for v in values):
                     conflicts.append(
@@ -105,7 +106,7 @@ def _merge(conn, db, rule, conflicts):
                 columns = [r["name"] for r in conn.execute(f'PRAGMA table_info("{table}")')]
                 selected = ["?" if c == "person_id" else f'"{c}"' for c in columns]
                 conn.execute(
-                    f'INSERT OR IGNORE INTO "{table}" SELECT {", ".join(selected)} FROM "{table}" WHERE person_id=?',
+                    f'INSERT OR IGNORE INTO "{table}" SELECT {", ".join(selected)} FROM "{table}" WHERE person_id=?',  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
                     (target, old),
                 )
             else:
@@ -116,9 +117,10 @@ def _merge(conn, db, rule, conflicts):
                         (target, old),
                     )
                 conn.execute(
-                    f'UPDATE OR IGNORE "{table}" SET person_id=? WHERE person_id=?', (target, old)
+                    f'UPDATE OR IGNORE "{table}" SET person_id=? WHERE person_id=?',  # noqa: S608 - Internal table name; values are bound separately.
+                    (target, old),
                 )
-                conn.execute(f'DELETE FROM "{table}" WHERE person_id=?', (old,))
+                conn.execute(f'DELETE FROM "{table}" WHERE person_id=?', (old,))  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
 
 
 def change(
@@ -193,6 +195,25 @@ def change(
                     "INSERT OR IGNORE INTO collection_credits VALUES (?, ?, ?, ?)",
                     (collection, tid, pid, role),
                 )
+    curator_changes = _change_curators(
+        conn, db, before_aliases, after_aliases, before_names, after_names
+    )
+    conflicts = []
+    if not remove:
+        _merge(conn, db, rule, conflicts)
+    return {
+        "name": rule["name"],
+        "variants": rule["variants"],
+        "removed": remove,
+        "variant": variant,
+        "credit_changes": changes,
+        "curator_changes": curator_changes,
+        "conflicts": conflicts,
+        "applied": False,
+    }
+
+
+def _change_curators(conn, db, before_aliases, after_aliases, before_names, after_names):
     curator_changes = []
     for row in conn.execute("SELECT id, title FROM tracklists WHERE kind='set'").fetchall():
         old = {
@@ -229,16 +250,4 @@ def change(
                 "after": sorted(new),
             }
         )
-    conflicts = []
-    if not remove:
-        _merge(conn, db, rule, conflicts)
-    return {
-        "name": rule["name"],
-        "variants": rule["variants"],
-        "removed": remove,
-        "variant": variant,
-        "credit_changes": changes,
-        "curator_changes": curator_changes,
-        "conflicts": conflicts,
-        "applied": False,
-    }
+    return curator_changes

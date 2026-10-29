@@ -26,8 +26,11 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "pip-audit>=2.10.1",
     "pytest>=8.3.3",
     "ruff>=0.6.8",
+    "ty>=0.0.94",
+    "vulture>=2.16",
 ]
 
 [project.scripts]
@@ -45,7 +48,7 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "TID251"]
+select = ["E", "F", "I", "UP", "B", "SIM", "S", "TID251", "RUF100", "C901"]
 ignore = ["E501"]
 
 # Vendor libraries are imported only under crate_digger/integrations/.
@@ -59,7 +62,20 @@ ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "crate_digger/integrations/**" = ["TID251"]
-"tests/**" = ["TID251"]
+# Tests deliberately use assertions, fixture credentials, subprocesses and local HTTP servers.
+"tests/**" = ["TID251", "S101", "S105", "S106", "S108", "S311", "S603", "S608", "C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.pylint]
+max-nested-blocks = 5
+
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+include = ["crate_digger"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

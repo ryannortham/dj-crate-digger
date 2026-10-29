@@ -1,3 +1,4 @@
+import type { SettingValue } from "@/lib/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Draft, drafts, flushDrafts, getDraft, serialise } from "./autosave";
 
@@ -14,7 +15,7 @@ function deferred<T>() {
 }
 describe("autosave", () => {
   it("opening a custom value does not write or round it", async () => {
-    const write = vi.fn(async (value) => value);
+    const write = vi.fn(async (value: SettingValue) => value);
     const draft = new Draft(0.1333333333, write);
     expect(await draft.flush()).toBe(true);
     expect(write).not.toHaveBeenCalled();
@@ -22,7 +23,7 @@ describe("autosave", () => {
   });
   it("debounces typing into one write", async () => {
     vi.useFakeTimers();
-    const write = vi.fn(async (value) => value);
+    const write = vi.fn(async (value: SettingValue) => value);
     const draft = new Draft("", write);
     draft.edit("a");
     draft.edit("ab");
@@ -40,7 +41,7 @@ describe("autosave", () => {
     const write = vi
       .fn()
       .mockImplementationOnce(() => first.promise)
-      .mockImplementation(async (value) => value);
+      .mockImplementation(async (value: SettingValue) => value);
     const draft = new Draft("old", write);
     draft.edit("first", null);
     const saving = draft.flush();
@@ -77,7 +78,7 @@ describe("autosave", () => {
     expect(write.mock.calls).toEqual([["new"], ["old"]]);
   });
   it("navigation flushes detached drafts and keeps their identities", async () => {
-    const write = vi.fn(async (value) => value);
+    const write = vi.fn(async (value: SettingValue) => value);
     const draft = getDraft("connection/test", "old", write);
     draft.edit("new", null);
     await flushDrafts("connection/");

@@ -62,6 +62,8 @@ def parse_history(path: Path) -> list[ListeningEntry]:
     with contextlib.redirect_stdout(io.StringIO()):
         db = Rekordbox6Database(path=str(path), db_dir=str(path.parent))
         try:
+            if db.session is None:
+                raise RuntimeError("Copied rekordbox database has no session")
             db.session.execute(text("PRAGMA query_only=ON"))
             rows = db.session.execute(
                 text(

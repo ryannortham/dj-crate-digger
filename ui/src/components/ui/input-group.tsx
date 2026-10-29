@@ -63,15 +63,14 @@ function InputGroupAddon({
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
   return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- Pointer shortcut; the native input and buttons provide keyboard access.
     <div
       role="group"
       data-slot="input-group-addon"
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest("button")) {
-          return;
-        }
+        if ((e.target as HTMLElement).closest("button")) return;
         e.currentTarget.parentElement?.querySelector("input")?.focus();
       }}
       {...props}

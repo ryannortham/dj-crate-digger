@@ -3,11 +3,6 @@ import { LoaderCircle } from "lucide-react";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import {
-  Field as FieldRoot,
-  FieldLabel,
-  FieldDescription,
-} from "@/components/ui/field";
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -61,25 +56,6 @@ export function Choice({
         ))}
       </SelectContent>
     </Select>
-  );
-}
-export function Field({
-  id,
-  label,
-  help,
-  children,
-}: {
-  id: string;
-  label: string;
-  help?: string;
-  children: ReactNode;
-}) {
-  return (
-    <FieldRoot className="gap-2">
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      {help && <FieldDescription id={`${id}-help`}>{help}</FieldDescription>}
-      {children}
-    </FieldRoot>
   );
 }
 export function Loading({

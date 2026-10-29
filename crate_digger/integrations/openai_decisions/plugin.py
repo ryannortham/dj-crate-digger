@@ -8,7 +8,7 @@ import math
 import random
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -64,7 +64,7 @@ def value(question: Question, answer: dict[str, Any]) -> float | None:
     """Return a 0-1 value, or None for a refusal or unexpected answer."""
     if answer.get("type") == "predicate" and question.type == "predicate":
         probability = answer.get("probability")
-        if isinstance(probability, bool):
+        if probability is None or isinstance(probability, bool):
             return None
         try:
             probability = float(probability)
@@ -73,7 +73,7 @@ def value(question: Question, answer: dict[str, Any]) -> float | None:
         return probability if math.isfinite(probability) and 0 <= probability <= 1 else None
     if answer.get("type") == "score" and question.type == "score":
         score = answer.get("score")
-        if isinstance(score, bool):
+        if score is None or isinstance(score, bool):
             return None
         try:
             score = float(score)
@@ -96,17 +96,17 @@ def _retry_delay(response: httpx.Response, attempt: int) -> float:
         delay = float(response.headers.get("retry-after", ""))
         if not math.isfinite(delay) or delay < 0:
             raise ValueError("Invalid retry delay")
-        return delay + random.uniform(0, 0.25)
+        return delay + random.uniform(0, 0.25)  # noqa: S311 - Retry jitter, never credentials or security decisions.
     except ValueError:
         try:
             date = parsedate_to_datetime(response.headers.get("retry-after", ""))
             if date.tzinfo is None:
                 date = date.replace(tzinfo=UTC)
-            return max(0, (date - datetime.now(UTC)).total_seconds()) + random.uniform(0, 0.25)
+            return max(0, (date - datetime.now(UTC)).total_seconds()) + random.uniform(0, 0.25)  # noqa: S311 - Retry jitter, never credentials or security decisions.
         except (TypeError, ValueError, OverflowError):
             pass
         match = re.search(r"try again in ([\d.]+)s", response.text)
-        return (float(match.group(1)) if match else min(2.0**attempt, 30.0)) + random.uniform(
+        return (float(match.group(1)) if match else min(2.0**attempt, 30.0)) + random.uniform(  # noqa: S311 - Retry jitter, never credentials or security decisions.
             0, 0.25
         )
 
@@ -154,7 +154,7 @@ class OpenAIDecisions(JudgeBackend):
         self.usage_totals = {"cached_tokens": 0, "cache_write_tokens": 0}
 
     @contextmanager
-    def session(self) -> Iterator[httpx.Client]:
+    def session(self) -> Generator[httpx.Client, None, None]:
         """Share a connection pool across workers; close after the last session exits."""
         with self._session_lock:
             if self._client is None:
@@ -281,31 +281,7 @@ class OpenAIDecisions(JudgeBackend):
                         ),
                     )
                     self._rate.observe(response.headers)
-                    error = {}
-                    if response.is_error:
-                        try:
-                            error = response.json().get("error", {})
-                        except ValueError:
-                            error = {}
-                        if not isinstance(error, dict):
-                            error = {}
-                        if (
-                            error.get("code")
-                            in {
-                                "credit_balance_exhausted",
-                                "insufficient_quota",
-                                "billing_hard_limit_reached",
-                                "monthly_budget_exceeded",
-                            }
-                            or error.get("type") == "insufficient_quota"
-                        ):
-                            message = f"Decisions quota exhausted ({error.get('code')}): {error.get('message', '')}"
-                            self._unavailable = message
-                            raise JudgeUnavailable(message)
-                    if response.status_code in (401, 403):
-                        message = f"OpenAI rejected the Decisions API key ({response.status_code}); check {self.config.api_key.sources()}"
-                        self._unavailable = message
-                        raise JudgeUnavailable(message)
+                    error = self._request_error(response)
                     if response.status_code in RETRY_STATUSES:
                         delay = _retry_delay(response, attempt)
                         self._rate.throttle(delay)
@@ -335,42 +311,7 @@ class OpenAIDecisions(JudgeBackend):
                 body = response.json()
         except (httpx.HTTPError, ValueError) as error:
             raise JudgeError(f"Decisions request failed: {error}") from error
-        usage = body.get("usage") or {}
-        details = usage.get("input_tokens_details") or {}
-        tokens = int(
-            usage.get("input_tokens")
-            or usage.get("total_tokens")
-            or len(json.dumps(payload["input"])) // 4
-        )
-        cached = int(details.get("cached_tokens") or 0)
-        writes = int(details.get("cache_write_tokens") or 0)
-        ttl = details.get("cache_write_tokens_details") or {}
-        long_writes = int(ttl.get("ttl_12h_tokens") or 0)
-        short_writes = int(ttl.get("ttl_30m_tokens", writes - long_writes) or 0)
-        if min(tokens, cached, writes, short_writes, long_writes) < 0 or (
-            short_writes + long_writes != writes or cached + writes > tokens
-        ):
-            raise JudgeError("Decisions returned inconsistent input usage")
-        portions = {
-            "ordinary_tokens": tokens - cached - writes,
-            "cached_tokens": cached,
-            "cache_write_tokens": writes,
-            "cache_write_30m_tokens": short_writes,
-            "cache_write_12h_tokens": long_writes,
-        }
-        rates = self.config
-        usd = (
-            portions["ordinary_tokens"] * rates.usd_per_million_input_tokens
-            + cached * rates.usd_per_million_cached_tokens
-            + short_writes * rates.usd_per_million_cache_write_30m_tokens
-            + long_writes * rates.usd_per_million_cache_write_12h_tokens
-        ) / 1_000_000
-        if tokens > rates.long_context_threshold:
-            usd *= rates.long_context_multiplier
-        with self._session_lock:
-            for field in self.usage_totals:
-                self.usage_totals[field] += portions[field]
-        return body, BilledTokens(tokens, usd, portions)
+        return body, self._bill_usage(body, payload)
 
     def ask(
         self, text: AssessmentInput, questions: list[Question]
@@ -406,7 +347,75 @@ class OpenAIDecisions(JudgeBackend):
                     or not math.isclose(sum(values.values()), 1.0, abs_tol=0.01)
                 ):
                     return missing, tokens
-                return values, tokens
+                return {key: probability for key, probability in values.items()}, tokens
             except (KeyError, ValueError, TypeError):
                 return missing, tokens
         return missing, tokens
+
+    def _request_error(self, response):
+        error = {}
+        if response.is_error:
+            try:
+                error = response.json().get("error", {})
+            except ValueError:
+                error = {}
+            if not isinstance(error, dict):
+                error = {}
+            if (
+                error.get("code")
+                in {
+                    "credit_balance_exhausted",
+                    "insufficient_quota",
+                    "billing_hard_limit_reached",
+                    "monthly_budget_exceeded",
+                }
+                or error.get("type") == "insufficient_quota"
+            ):
+                message = (
+                    f"Decisions quota exhausted ({error.get('code')}): {error.get('message', '')}"
+                )
+                self._unavailable = message
+                raise JudgeUnavailable(message)
+        if response.status_code in (401, 403):
+            message = f"OpenAI rejected the Decisions API key ({response.status_code}); check {self.config.api_key.sources()}"
+            self._unavailable = message
+            raise JudgeUnavailable(message)
+        return error
+
+    def _bill_usage(self, body, payload):
+        usage = body.get("usage") or {}
+        details = usage.get("input_tokens_details") or {}
+        tokens = int(
+            usage.get("input_tokens")
+            or usage.get("total_tokens")
+            or len(json.dumps(payload["input"])) // 4
+        )
+        cached = int(details.get("cached_tokens") or 0)
+        writes = int(details.get("cache_write_tokens") or 0)
+        ttl = details.get("cache_write_tokens_details") or {}
+        long_writes = int(ttl.get("ttl_12h_tokens") or 0)
+        short_writes = int(ttl.get("ttl_30m_tokens", writes - long_writes) or 0)
+        if min(tokens, cached, writes, short_writes, long_writes) < 0 or (
+            short_writes + long_writes != writes or cached + writes > tokens
+        ):
+            raise JudgeError("Decisions returned inconsistent input usage")
+        portions = {
+            "ordinary_tokens": tokens - cached - writes,
+            "cached_tokens": cached,
+            "cache_write_tokens": writes,
+            "cache_write_30m_tokens": short_writes,
+            "cache_write_12h_tokens": long_writes,
+        }
+        rates = self.config
+        usd = (
+            portions["ordinary_tokens"] * rates.usd_per_million_input_tokens
+            + cached * rates.usd_per_million_cached_tokens
+            + short_writes * rates.usd_per_million_cache_write_30m_tokens
+            + long_writes * rates.usd_per_million_cache_write_12h_tokens
+        ) / 1_000_000
+        if tokens > rates.long_context_threshold:
+            usd *= rates.long_context_multiplier
+        with self._session_lock:
+            for field in self.usage_totals:
+                self.usage_totals[field] += portions[field]
+        return BilledTokens(tokens, usd, portions)

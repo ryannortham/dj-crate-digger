@@ -215,7 +215,10 @@ it("deduplicates overlapping pages and processes newly appended tracks", async (
   const submitted: number[][] = [];
   vi.mocked(api).mockImplementation(async (path, options) => {
     if (path === "/api/runs") {
-      submitted.push(JSON.parse(options!.body as string).params.track_ids);
+      const body = JSON.parse(options!.body as string) as {
+        params: { track_ids: number[] };
+      };
+      submitted.push(body.params.track_ids);
       return { id: 1, status: "done" };
     }
     return { items: [], people: [] };
@@ -342,7 +345,8 @@ it("shares batching and spinners with standalone people without colliding with t
   const submitted: unknown[] = [];
   vi.mocked(api).mockImplementation(async (path, options) => {
     if (path === "/api/runs") {
-      submitted.push(JSON.parse(options!.body as string).params);
+      const body = JSON.parse(options!.body as string) as { params: unknown };
+      submitted.push(body.params);
       return { id: 1, status: "done" };
     }
     return {

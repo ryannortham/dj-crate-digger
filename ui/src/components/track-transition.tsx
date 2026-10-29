@@ -44,17 +44,8 @@ export function TrackTransition({
       ? host.current.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
       : null;
     const overlay = viewport?.closest<HTMLElement>('[data-slot="scroll-area"]');
-    const rect = element.getBoundingClientRect();
-    const viewportRect = viewport?.getBoundingClientRect();
     const outgoing = previous.current;
-    previous.current = {
-      trackId,
-      node: element.cloneNode(true) as HTMLDivElement,
-      top:
-        rect.top - (viewportRect?.top ?? rect.top) + (viewport?.scrollTop ?? 0),
-      left: rect.left - (viewportRect?.left ?? rect.left),
-      width: rect.width,
-    };
+    previous.current = captureTrack(element, viewport, trackId);
     if (!outgoing || outgoing.trackId === trackId) return;
 
     const interrupted = active.current;
@@ -126,4 +117,21 @@ export function TrackTransition({
       </div>
     </div>
   );
+}
+
+function captureTrack(
+  element: HTMLDivElement,
+  viewport: HTMLElement | null,
+  trackId: number | string,
+) {
+  const rect = element.getBoundingClientRect();
+  const viewportRect = viewport?.getBoundingClientRect();
+  return {
+    trackId,
+    node: element.cloneNode(true) as HTMLDivElement,
+    top:
+      rect.top - (viewportRect?.top ?? rect.top) + (viewport?.scrollTop ?? 0),
+    left: rect.left - (viewportRect?.left ?? rect.left),
+    width: rect.width,
+  };
 }

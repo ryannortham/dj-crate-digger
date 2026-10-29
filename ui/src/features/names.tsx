@@ -64,10 +64,21 @@ const sameName = (a: string, b: string) =>
 
 function readDraft(key: string): Draft {
   try {
-    const draft = JSON.parse(readStorage(key));
-    return draft && !draft.original
-      ? { name: draft.name || "", variant: draft.variant || "" }
-      : { name: "", variant: "" };
+    const draft: unknown = JSON.parse(readStorage(key));
+    if (
+      !draft ||
+      typeof draft !== "object" ||
+      ("original" in draft && draft.original)
+    ) {
+      return { name: "", variant: "" };
+    }
+    return {
+      name: "name" in draft && typeof draft.name === "string" ? draft.name : "",
+      variant:
+        "variant" in draft && typeof draft.variant === "string"
+          ? draft.variant
+          : "",
+    };
   } catch {
     return { name: "", variant: "" };
   }
@@ -75,7 +86,7 @@ function readDraft(key: string): Draft {
 
 function readGroups(): string[] {
   try {
-    const saved = JSON.parse(readStorage(groupsKey));
+    const saved: unknown = JSON.parse(readStorage(groupsKey));
     if (Array.isArray(saved))
       return saved.filter(
         (name): name is string => typeof name === "string" && !!name.trim(),
@@ -152,9 +163,11 @@ function NameRow({
             <AlertDialogAction
               variant="destructive"
               disabled={busy}
-              onClick={async (event) => {
+              onClick={(event) => {
                 event.preventDefault();
-                if (await remove()) setConfirming(false);
+                void remove().then((removed) => {
+                  if (removed) setConfirming(false);
+                });
               }}
             >
               {busy ? "Removing…" : "Remove"}
@@ -461,12 +474,16 @@ export function Names() {
         )}
         <form
           className="name-form"
-          onSubmit={async (event) => {
+          onSubmit={(event) => {
             event.preventDefault();
-            if (await change({ name: composite.trim(), variants: [] })) {
-              setComposite("");
-              writeStorage(compositeKey, "");
-            }
+            void change({ name: composite.trim(), variants: [] }).then(
+              (changed) => {
+                if (changed) {
+                  setComposite("");
+                  writeStorage(compositeKey, "");
+                }
+              },
+            );
           }}
         >
           <Label htmlFor="artist-composite-name">Artist name</Label>
@@ -589,13 +606,13 @@ export function Names() {
             (person) =>
               !displayedGroups.some((rule) => sameName(rule.name, person.name)),
           )}
-          add={async (name) => {
+          add={(name) => {
             const existing = displayedGroups.find((rule) =>
               sameName(rule.name, name),
             );
             if (!existing) saveGroups([...groups, name]);
             setExpanded(existing?.name || name);
-            return true;
+            return Promise.resolve(true);
           }}
         />
       </section>

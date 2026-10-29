@@ -220,7 +220,7 @@ class Ranker:
                 for row in conn.execute("SELECT track_id FROM taste_reviews")
                 for member in self.corpus.identity.members(row[0])
             }
-        self.learned = (*self.corpus.feature_names, "fit")
+        self.learned: tuple[str, ...] = (*self.corpus.feature_names, "fit")
         self.popularity_scales = policy.scales(
             [self.corpus.features(t) for t in self.corpus.identity.groups],
             [name for name in self.corpus.feature_names if name.startswith("popularity")],
@@ -265,6 +265,8 @@ class Ranker:
             if self.bounded_context:
                 if not excluded:
                     _ = self.assessment_snapshot
+                    if self._prepared_context is None:
+                        raise RuntimeError("Assessment context was not prepared")
                     return self._prepared_context[1]
                 from crate_digger.ranking.context import prepare
 
@@ -279,6 +281,8 @@ class Ranker:
             excluded = self.corpus.identity.members(exclude_track_id) if exclude_track_id else ()
             if self.bounded_context and not excluded:
                 _ = self.assessment_snapshot
+                if self._prepared_context is None:
+                    raise RuntimeError("Assessment context was not prepared")
                 return self._prepared_context[1]
             return activity_taste.card(
                 self._activity_snapshot, self.settings, excluded, bounded=self.bounded_context
@@ -311,6 +315,7 @@ class Ranker:
             if remaining:
                 current.update(self._batched_judgements(remaining, judge, scope))
             return self._reuse(track_ids, current, scope)
+        checkpoint = self.checkpoint
         requests: list[tuple[int, str, list[Question]]] = []
         for track_id in track_ids:
             evidence = assessment_card(
@@ -326,8 +331,8 @@ class Ranker:
             judge.ask_many(
                 requests,
                 scope=scope,
-                on_result=(lambda index, _: self.checkpoint([requests[index][0]]))
-                if self.checkpoint
+                on_result=(lambda index, _: checkpoint([requests[index][0]]))
+                if checkpoint
                 else None,
             ),
             strict=True,
@@ -388,6 +393,7 @@ class Ranker:
     def _batched_judgements(self, track_ids, judge, scope="candidates"):
         from crate_digger.ranking.requests import fit_requests
 
+        checkpoint = self.checkpoint
         plans = list(fit_requests(self, track_ids))
         results = {t: {} for t in track_ids}
         requests = [(None, text, questions) for _, text, questions in plans]
@@ -400,8 +406,8 @@ class Ranker:
             weights=weights[:1],
             total=total,
             scope=scope,
-            on_result=(lambda index, _: self.checkpoint(plans[index][0]))
-            if self.checkpoint and scope != "reviews"
+            on_result=(lambda index, _: checkpoint(plans[index][0]))
+            if checkpoint and scope != "reviews"
             else None,
         )
         if requests[1:]:
@@ -411,8 +417,8 @@ class Ranker:
                 offset=weights[0],
                 total=total,
                 scope=scope,
-                on_result=(lambda index, _: self.checkpoint(plans[index + 1][0]))
-                if self.checkpoint and scope != "reviews"
+                on_result=(lambda index, _: checkpoint(plans[index + 1][0]))
+                if checkpoint and scope != "reviews"
                 else None,
             )
         for (targets, _, _), batch in zip(plans, answers, strict=True):
@@ -430,9 +436,9 @@ class Ranker:
             if not name.startswith("popularity"):
                 contributions[name] = self.model.weights.get(name, 0.0) * value
         popularity = [
-            min(1.0, max(0.0, values[name] / scale))
+            min(1.0, max(0.0, observed / scale))
             for name, scale in self.popularity_scales.items()
-            if values[name] is not None
+            if (observed := values[name]) is not None
         ]
         values["popularity"] = max(popularity) if popularity else None
         contributions["popularity_preference"] = self.settings.popularity_preference * (
@@ -476,9 +482,10 @@ class Ranker:
         elif blocked:
             names = ", ".join(m["name"] for m in matches if m["preference"] == "block")
             excluded = f"producer blocked: {names}"
-        if judged.get("intent") is not None:
-            values["intent"] = judged["intent"]
-            contributions["intent"] = self.settings.intent_weight * (2 * judged["intent"] - 1)
+        intent_value = judged.get("intent")
+        if intent_value is not None:
+            values["intent"] = intent_value
+            contributions["intent"] = self.settings.intent_weight * (2 * intent_value - 1)
         contributions = {
             name: round(float(value), 4) + 0.0 for name, value in contributions.items()
         }
@@ -522,34 +529,7 @@ class Ranker:
         if self.judge:
             judged = self.judgements([item.track_id for item in eligible])
             if intent:
-                intent_judge = Judge(
-                    self.db,
-                    self.judge.backend,
-                    offline=self.judge.offline,
-                    persist=self.judge.persist,
-                    workers=self.judge.workers,
-                    progress=self.judge.progress,
-                )
-                question = intent_question(intent)
-                requests = [
-                    (item.track_id, evidence, [question])
-                    for item in eligible
-                    if (evidence := assessment_card(self.corpus, item.track_id))
-                ]
-                answered = 0
-                for (track_id, _, _), answers in zip(
-                    requests, intent_judge.ask_many(requests), strict=True
-                ):
-                    judged[track_id] |= answers
-                    answered += answers.get("intent") is not None
-                intent_spend = intent_judge.spend()
-                if answered == len(requests):
-                    notes.append(f"intent scored {answered} tracks; no crate saved")
-                else:
-                    notes.append(
-                        f"intent scored {answered} of {len(requests)} tracks; "
-                        f"{len(requests) - answered} received no intent answer; no crate saved"
-                    )
+                intent_spend = self._judge_intent(self.judge, intent, eligible, judged, notes)
             rescored = [self.score(item.track_id, judged[item.track_id]) for item in eligible]
             excluded += [item for item in rescored if item.excluded]
             eligible = [item for item in rescored if not item.excluded]
@@ -829,3 +809,34 @@ class Ranker:
         for prediction in result.get("predictions", []):
             prediction["track_id"] = labelled[prediction.pop("row")][0]
         return result
+
+    def _judge_intent(self, judge: Judge, intent, eligible, judged, notes):
+        intent_judge = Judge(
+            self.db,
+            judge.backend,
+            offline=judge.offline,
+            persist=judge.persist,
+            workers=judge.workers,
+            progress=judge.progress,
+        )
+        question = intent_question(intent)
+        requests = [
+            (item.track_id, evidence, [question])
+            for item in eligible
+            if (evidence := assessment_card(self.corpus, item.track_id))
+        ]
+        answered = 0
+        for (track_id, _, _), answers in zip(
+            requests, intent_judge.ask_many(requests), strict=True
+        ):
+            judged[track_id] |= answers
+            answered += answers.get("intent") is not None
+        intent_spend = intent_judge.spend()
+        if answered == len(requests):
+            notes.append(f"intent scored {answered} tracks; no crate saved")
+        else:
+            notes.append(
+                f"intent scored {answered} of {len(requests)} tracks; "
+                f"{len(requests) - answered} received no intent answer; no crate saved"
+            )
+        return intent_spend

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from platform import system
 from tempfile import NamedTemporaryFile
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from crate_digger.plugins import ConfigModel
 
@@ -27,7 +27,7 @@ def launch(
     """A persistent context when there is a profile directory, else a fresh browser."""
     from camoufox import NewBrowser
 
-    options = {
+    options: dict[str, Any] = {
         "headless": config.headless,
         "slow_mo": config.slow_mo_ms,
         "enable_cache": True,

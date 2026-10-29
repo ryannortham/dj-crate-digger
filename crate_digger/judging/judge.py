@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import threading
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from crate_digger.app.progress import Progress
 from crate_digger.db import Database
@@ -62,7 +63,7 @@ class Judge:
                 if cached is MISSING:
                     missing.append(question)
                 else:
-                    values[question.name] = cached  # type: ignore[assignment]
+                    values[question.name] = cast(float | None, cached)
         if not missing:
             return values
         self.unavailable = self.unavailable or (self.operation_failures or {}).get(
@@ -119,7 +120,7 @@ class Judge:
         with self.db.connect() as conn:
             cached = {key: self.db.judgements.get(conn, h) for key, h in hashes.items()}
         if all(v is not MISSING and v is not None for v in cached.values()):
-            return cached
+            return cast(dict[str, float | None], cached)
         self.unavailable = self.unavailable or (self.operation_failures or {}).get(
             self.backend.name
         )
@@ -154,7 +155,7 @@ class Judge:
 
     def ask_many(
         self,
-        requests: list[tuple[int | None, AssessmentInput, list[Question]]],
+        requests: Sequence[tuple[int | None, AssessmentInput, list[Question]]],
         *,
         weights: list[int] | None = None,
         offset: int = 0,

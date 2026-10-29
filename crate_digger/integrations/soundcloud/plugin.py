@@ -55,7 +55,9 @@ class SoundCloudConfig(ProviderConfig):
     )
 
 
-class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkProvider):
+class SoundCloud(
+    Provider[SoundCloudConfig], ReferenceResolver, HLSPlaybackSource, TrackArtworkProvider
+):
     name = "soundcloud"
     label = "SoundCloud"
     setup_description = "Find SoundCloud uploads and play tracks using an account session or application credentials."
@@ -112,7 +114,7 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
                 "(defaults to CRATE_DIGGER_OPENAI_API_KEY or the openai_api_key secret file)."
             ]
         )
-        if self.config.auth_mode == "account":
+        if isinstance(self.auth, AccountSession):
             return parsing_hints + (
                 []
                 if self.auth.session.status()["connected"]
@@ -134,7 +136,7 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
         ]
 
     def check(self) -> str:
-        if self.config.auth_mode == "account":
+        if isinstance(self.auth, AccountSession):
             return self.auth.check()
         # An authenticated read also validates cached tokens against SoundCloud rather than
         # mistaking a reachable website or an unexpired local token for a working connection.
@@ -147,7 +149,7 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
         return self.auth.session.status() if isinstance(self.auth, AccountSession) else {}
 
     def login(self, notify: Callable[[str], None]) -> dict:
-        if self.config.auth_mode == "account":
+        if isinstance(self.auth, AccountSession):
             return self.auth.login(notify)
         return {"logged_in": True, "message": self.check()}
 
@@ -231,82 +233,9 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
                     ):
                         raise ValueError("Malformed or unsuccessful media response")
                     for item in payload["data"]:
-                        if (
-                            not isinstance(item, dict)
-                            or item.get("isDeleted") not in (False, 0, "0")
-                            or str(item.get("source")) != "10"
-                        ):
-                            continue
-                        external_id = str(item.get("playerId", ""))
-                        if (
-                            not external_id.isascii()
-                            or not external_id.isdigit()
-                            or int(external_id) <= 0
-                        ):
-                            continue
-                        # A fixed-host external page works without trusting returned iframe HTML.
-                        media_url = f"https://api.soundcloud.com/tracks/{external_id}"
-                        url = f"https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F{external_id}"
-                        if budget is not None:
-                            budget.take()
-                        check = client.get(
-                            "https://soundcloud.com/oembed",
-                            params={"format": "json", "url": media_url},
-                        )
-                        if check.status_code in (404, 410):
-                            continue
-                        check.raise_for_status()
-                        meta = check.json()
-                        if (
-                            not isinstance(meta, dict)
-                            or meta.get("provider_name") != "SoundCloud"
-                            or not isinstance(meta.get("title"), str)
-                            or not meta["title"].strip()
-                        ):
-                            raise ValueError("Malformed SoundCloud identity response")
-                        # Use a permalink only when the service supplies a safe track URL.
-                        permalink = item.get("url")
-                        if isinstance(permalink, str):
-                            parsed = urlsplit(permalink)
-                            if (
-                                parsed.scheme == "https"
-                                and parsed.hostname in ("soundcloud.com", "www.soundcloud.com")
-                                and not parsed.username
-                                and not parsed.password
-                                and len(parsed.path.strip("/").split("/")) == 2
-                            ):
-                                url = permalink
-                        # Strip only oEmbed's attribution framing before metadata extraction.
-                        raw_title, _, uploader = meta["title"].rpartition(" by ")
-                        parsed_upload = self.uploads.parser.parse(
-                            {
-                                "title": raw_title or meta["title"],
-                                "publisher_artist": None,
-                                "uploader": uploader if raw_title else None,
-                                "description": "",
-                                "duration_ms": None,
-                            },
-                            budget,
-                        )
-                        if not parsed_upload.is_single_track or not parsed_upload.base_title:
-                            continue
-                        title = parsed_upload.title()
-                        if not version_credits_match(track.title, title):
-                            continue
-                        return Candidate(
-                            external_id,
-                            url,
-                            title,
-                            artwork_url=artwork_url(meta.get("thumbnail_url")),
-                            provenance={
-                                "source": reference["source"],
-                                "source_url": reference["source_url"],
-                                "reference": reference["reference"],
-                                "tracklist_id": str(reference["tracklist_id"]),
-                                "upload_title": meta["title"],
-                                "parser_model": self.config.parsing.model,
-                            },
-                        )
+                        found = self._reference_candidate(client, track, reference, item, budget)
+                        if found is not None:
+                            return found
                 except LookupDeferred:
                     raise
                 except Exception as error:
@@ -316,3 +245,77 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
                 f"SoundCloud resolution failed for {len(errors)} references: {errors[0]}"
             ) from errors[0]
         return None
+
+    def _reference_candidate(self, client, track, reference, item, budget):
+        if (
+            not isinstance(item, dict)
+            or item.get("isDeleted") not in (False, 0, "0")
+            or str(item.get("source")) != "10"
+        ):
+            return None
+        external_id = str(item.get("playerId", ""))
+        if not external_id.isascii() or not external_id.isdigit() or int(external_id) <= 0:
+            return None
+        # A fixed-host external page works without trusting returned iframe HTML.
+        media_url = f"https://api.soundcloud.com/tracks/{external_id}"
+        url = f"https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F{external_id}"
+        if budget is not None:
+            budget.take()
+        check = client.get(
+            "https://soundcloud.com/oembed",
+            params={"format": "json", "url": media_url},
+        )
+        if check.status_code in (404, 410):
+            return None
+        check.raise_for_status()
+        meta = check.json()
+        if (
+            not isinstance(meta, dict)
+            or meta.get("provider_name") != "SoundCloud"
+            or not isinstance(meta.get("title"), str)
+            or not meta["title"].strip()
+        ):
+            raise ValueError("Malformed SoundCloud identity response")
+        # Use a permalink only when the service supplies a safe track URL.
+        permalink = item.get("url")
+        if isinstance(permalink, str):
+            parsed = urlsplit(permalink)
+            if (
+                parsed.scheme == "https"
+                and parsed.hostname in ("soundcloud.com", "www.soundcloud.com")
+                and not parsed.username
+                and not parsed.password
+                and len(parsed.path.strip("/").split("/")) == 2
+            ):
+                url = permalink
+        # Strip only oEmbed's attribution framing before metadata extraction.
+        raw_title, _, uploader = meta["title"].rpartition(" by ")
+        parsed_upload = self.uploads.parser.parse(
+            {
+                "title": raw_title or meta["title"],
+                "publisher_artist": None,
+                "uploader": uploader if raw_title else None,
+                "description": "",
+                "duration_ms": None,
+            },
+            budget,
+        )
+        if not parsed_upload.is_single_track or not parsed_upload.base_title:
+            return None
+        title = parsed_upload.title()
+        if not version_credits_match(track.title, title):
+            return None
+        return Candidate(
+            external_id,
+            url,
+            title,
+            artwork_url=artwork_url(meta.get("thumbnail_url")),
+            provenance={
+                "source": reference["source"],
+                "source_url": reference["source_url"],
+                "reference": reference["reference"],
+                "tracklist_id": str(reference["tracklist_id"]),
+                "upload_title": meta["title"],
+                "parser_model": self.config.parsing.model,
+            },
+        )

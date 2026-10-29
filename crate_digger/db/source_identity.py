@@ -4,10 +4,11 @@ from collections import defaultdict
 
 
 def canonical_url(source: str, url: str) -> str:
+    from crate_digger.discovery.source import TracklistSource
     from crate_digger.integrations import REGISTRY
 
     plugin = REGISTRY.plugins.get(("source", source))
-    return plugin.canonical_url(url) if plugin else url
+    return plugin.canonical_url(url) if plugin and issubclass(plugin, TracklistSource) else url
 
 
 class TracklistIdentity:

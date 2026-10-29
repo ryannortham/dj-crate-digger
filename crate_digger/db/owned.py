@@ -27,7 +27,7 @@ class OwnedRepository:
         conn.execute("DELETE FROM owned_copies WHERE collection = ?", (collection,))
         timestamp = now()
         conn.executemany(
-            f"INSERT INTO owned_copies (track_id, collection, {', '.join(FIELDS)}, "
+            f"INSERT INTO owned_copies (track_id, collection, {', '.join(FIELDS)}, "  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
             "aggregate_play_count, synced_at) "
             f"VALUES ({', '.join('?' * (len(FIELDS) + 4))})",
             [
@@ -45,7 +45,7 @@ class OwnedRepository:
     def keep_only(self, conn: sqlite3.Connection, collections: list[str]) -> None:
         """Delete the copies of every collection not listed."""
         marks = ", ".join("?" * len(collections))
-        conn.execute(f"DELETE FROM owned_copies WHERE collection NOT IN ({marks})", collections)
+        conn.execute(f"DELETE FROM owned_copies WHERE collection NOT IN ({marks})", collections)  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
 
     def counts(self, conn: sqlite3.Connection) -> dict[str, int]:
         rows = conn.execute(
@@ -61,7 +61,7 @@ class OwnedRepository:
         """
         rank = {collection: index for index, collection in enumerate(order)}
         merged: dict[int, dict[str, object]] = {}
-        rows = conn.execute(f"SELECT track_id, collection, {', '.join(FIELDS)} FROM owned_copies")
+        rows = conn.execute(f"SELECT track_id, collection, {', '.join(FIELDS)} FROM owned_copies")  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
         for row in sorted(rows, key=lambda row: rank.get(row["collection"], len(rank))):
             fields = merged.setdefault(row["track_id"], {})
             for name in FIELDS:
@@ -76,7 +76,7 @@ class OwnedRepository:
             values = {name: value for name, value in fields.items() if value is not None}
             assignments = "".join(f", {name} = ?" for name in values)
             conn.execute(
-                f"UPDATE tracks SET owned = 1{assignments}, updated_at = ? WHERE id = ?",
+                f"UPDATE tracks SET owned = 1{assignments}, updated_at = ? WHERE id = ?",  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
                 (*values.values(), timestamp, track_id),
             )
         return len(merged)

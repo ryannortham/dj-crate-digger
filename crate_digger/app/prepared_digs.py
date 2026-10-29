@@ -33,10 +33,12 @@ def config_hash(source) -> str:
 
 
 def fresh(services: Services, source, cache: dict | None) -> bool:
+    checked_at = parse(cache["checked_at"]) if cache else None
     return bool(
         cache
+        and checked_at
         and cache["config_hash"] == config_hash(source)
-        and parse(cache["checked_at"]) + timedelta(hours=services.config.fetch.search_cache_hours)
+        and checked_at + timedelta(hours=services.config.fetch.search_cache_hours)
         > datetime.now(UTC)
     )
 
@@ -84,7 +86,7 @@ def show(services: Services, source: str | None = None) -> dict:
         genre_tags = artist_genre_tags(
             conn, corpus.identity, corpus.credits, services.config.enabled_collections()
         )
-        items = []
+        items: list[dict] = []
         for row in storage.selectors(conn, plugin.name):
             cache = storage.search(conn, plugin.name, row["person_id"])
             urls = json.loads(cache["urls"]) if cache else []
@@ -203,13 +205,12 @@ def _due(services, conn, source, person_id):
         (source, person_id),
     ).fetchone()
     deadlines = []
-    if check:
+    if check and (checked_at := parse(check["checked_at"])) is not None:
         deadlines.append(
-            parse(check["checked_at"])
-            + timedelta(hours=cooldown_hours(services.config.fetch, check["outcome"]))
+            checked_at + timedelta(hours=cooldown_hours(services.config.fetch, check["outcome"]))
         )
-    if skip:
-        deadlines.append(parse(skip["until"]))
+    if skip and (until := parse(skip["until"])) is not None:
+        deadlines.append(until)
     return all(deadline <= datetime.now(UTC) for deadline in deadlines)
 
 
@@ -498,64 +499,10 @@ def _prepare(services: Services, plugin, progress: Progress | None) -> dict:
             known = _known(services, conn, plugin)
             cached = storage.sets(conn, plugin.name, config_hash(plugin))
         try:
-            if not selector["refresh"] and fresh(services, plugin, cache):
+            if cache is not None and not selector["refresh"] and fresh(services, plugin, cache):
                 urls = [u for u in json.loads(cache["urls"]) if u not in known and u in cached]
             else:
-                if progress:
-                    progress(
-                        "dig_selector_preparing", {"artist": queued["name"], "label": plugin.label}
-                    )
-                result = plugin.prepare(queued["name"], known, cached, progress)
-                with services.db.connect() as conn:
-                    for tracklist in result.tracklists:
-                        if tracklist.entries:
-                            storage.save_set(
-                                conn,
-                                tracklist,
-                                plugin.canonical_url(tracklist.url),
-                                config_hash(plugin),
-                            )
-                if result.blocked:
-                    raise SourceBlocked(result.reason or "The tracklist source is blocked")
-                if result.reason or any(
-                    c.get("outcome") not in {"productive", "empty"} for c in result.checks
-                ):
-                    raise RuntimeError(result.reason or "The set search did not finish")
-                urls = list(
-                    dict.fromkeys(
-                        plugin.canonical_url(t.url)
-                        for t in result.tracklists
-                        if t.entries and plugin.canonical_url(t.url) not in known
-                    )
-                )
-                stamp = now()
-                outcome = "productive" if urls else "empty"
-                with services.db.connect() as conn:
-                    check = {
-                        "outcome": outcome,
-                        "sets": [
-                            {"url": t.url, "title": t.title, "recorded_at": t.recorded_at}
-                            for t in result.tracklists
-                            if t.entries
-                        ],
-                    }
-                    search_id = searches.record(conn, pid, plugin.name, stamp, check)
-                    services.db.people.record_search_target_check(
-                        conn, pid, plugin.name, outcome, stamp
-                    )
-                    conn.execute(
-                        "INSERT INTO dig_search_cache (source, person_id, checked_at, outcome, urls, config_hash, search_id) VALUES (?, ?, ?, ?, ?, ?, ?) "
-                        "ON CONFLICT(source, person_id) DO UPDATE SET checked_at=excluded.checked_at, outcome=excluded.outcome, urls=excluded.urls, config_hash=excluded.config_hash, search_id=excluded.search_id",
-                        (
-                            plugin.name,
-                            pid,
-                            stamp,
-                            outcome,
-                            json.dumps(urls),
-                            config_hash(plugin),
-                            search_id,
-                        ),
-                    )
+                urls = _discover_selector(services, plugin, queued, known, cached, progress)
             with services.db.connect() as conn:
                 conn.execute(
                     "UPDATE dig_selectors SET status=?, error=NULL, refresh=0 WHERE source=? AND person_id=?",
@@ -726,3 +673,57 @@ def finish(services: Services, source: str | None):
             "DELETE FROM dig_set_cache WHERE source=? AND url=?",
             [(plugin.name, url) for url in _known(services, conn, plugin)],
         )
+
+
+def _discover_selector(services, plugin, queued, known, cached, progress):
+    pid = queued["person_id"]
+    if progress:
+        progress("dig_selector_preparing", {"artist": queued["name"], "label": plugin.label})
+    result = plugin.prepare(queued["name"], known, cached, progress)
+    with services.db.connect() as conn:
+        for tracklist in result.tracklists:
+            if tracklist.entries:
+                storage.save_set(
+                    conn,
+                    tracklist,
+                    plugin.canonical_url(tracklist.url),
+                    config_hash(plugin),
+                )
+    if result.blocked:
+        raise SourceBlocked(result.reason or "The tracklist source is blocked")
+    if result.reason or any(c.get("outcome") not in {"productive", "empty"} for c in result.checks):
+        raise RuntimeError(result.reason or "The set search did not finish")
+    urls = list(
+        dict.fromkeys(
+            plugin.canonical_url(t.url)
+            for t in result.tracklists
+            if t.entries and plugin.canonical_url(t.url) not in known
+        )
+    )
+    stamp = now()
+    outcome = "productive" if urls else "empty"
+    with services.db.connect() as conn:
+        check = {
+            "outcome": outcome,
+            "sets": [
+                {"url": t.url, "title": t.title, "recorded_at": t.recorded_at}
+                for t in result.tracklists
+                if t.entries
+            ],
+        }
+        search_id = searches.record(conn, pid, plugin.name, stamp, check)
+        services.db.people.record_search_target_check(conn, pid, plugin.name, outcome, stamp)
+        conn.execute(
+            "INSERT INTO dig_search_cache (source, person_id, checked_at, outcome, urls, config_hash, search_id) VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(source, person_id) DO UPDATE SET checked_at=excluded.checked_at, outcome=excluded.outcome, urls=excluded.urls, config_hash=excluded.config_hash, search_id=excluded.search_id",
+            (
+                plugin.name,
+                pid,
+                stamp,
+                outcome,
+                json.dumps(urls),
+                config_hash(plugin),
+                search_id,
+            ),
+        )
+    return urls

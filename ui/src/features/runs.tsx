@@ -75,30 +75,36 @@ export function RunsProvider({
     setConnection("live");
     let next = initial;
     let failures = 0;
+    async function streamUpdates() {
+      const controller = new AbortController();
+      stream.current = controller;
+      try {
+        next = await streamRun(next, controller.signal, (update) => {
+          next = update;
+          if (!mounted.current) return;
+          setConnection("live");
+          currentRun.current = update;
+          setRun(update);
+        });
+        return true;
+      } catch {
+        if (!mounted.current) return null;
+        failures += 1;
+        setConnection(failures < 2 ? "reconnecting" : "polling");
+      } finally {
+        controller.abort();
+        if (stream.current === controller) stream.current = null;
+      }
+
+      return false;
+    }
     try {
       currentRun.current = next;
       setRun(next);
       while (next.status === "running" && mounted.current) {
         if (next.progress?.version === 1 && failures < 2) {
-          const controller = new AbortController();
-          stream.current = controller;
-          try {
-            next = await streamRun(next, controller.signal, (update) => {
-              next = update;
-              if (!mounted.current) return;
-              setConnection("live");
-              currentRun.current = update;
-              setRun(update);
-            });
-            continue;
-          } catch {
-            if (!mounted.current) return null;
-            failures += 1;
-            setConnection(failures < 2 ? "reconnecting" : "polling");
-          } finally {
-            controller.abort();
-            if (stream.current === controller) stream.current = null;
-          }
+          if (await streamUpdates()) continue;
+          if (!mounted.current) return null;
         }
         await new Promise((resolve) => setTimeout(resolve, 1200));
         if (!mounted.current) return null;
@@ -200,25 +206,80 @@ export function RunProgress({
   const busy = !snapshot && state.busy;
   const error = snapshot ? "" : state.error;
   const { connection, resume } = state;
-  const events =
-    run?.status === "running"
-      ? (run.events || []).filter(
-          (event) => event.line && event.event !== "login",
-        )
-      : [];
-  const login =
-    run?.status === "running"
-      ? [...(run.events || [])]
-          .reverse()
-          .find((event) => event.event === "login")
-      : undefined;
-  const message = login?.message || login?.line || "",
-    url = safeUrl(message.match(/https:\/\/[^\s)]+/)?.[0]);
+  function liveEvents() {
+    const events =
+      run?.status === "running"
+        ? (run.events || []).filter(
+            (event) => event.line && event.event !== "login",
+          )
+        : [];
+    const login =
+      run?.status === "running"
+        ? [...(run.events || [])]
+            .reverse()
+            .find((event) => event.event === "login")
+        : undefined;
+    const message = login?.message || login?.line || "",
+      url = safeUrl(message.match(/https:\/\/[^\s)]+/)?.[0]);
+    return { events, login, message, url };
+  }
+  const { events, login, message, url } = liveEvents();
   if (digOnly && run && !["sync", "digs-start"].includes(run.kind)) return null;
   if (!run && !busy && !error) return null;
   const hasStages = !!run?.progress?.stages.length;
-  return (
+  const renderRunHeader = () => (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <p role="status" className="font-medium">
+        {readableMessage(error) ||
+          (run?.progress?.state === "queued"
+            ? "Waiting for set preparation to finish…"
+            : run
+              ? runOutcome(run)
+              : "Starting task…")}
+      </p>
+      <div className="flex gap-2">
+        {error && busy && run && (
+          <Button size="sm" variant="outline" onClick={() => void resume(run)}>
+            Check again
+          </Button>
+        )}
+        {openActivity && !digOnly && (
+          <Button size="sm" variant="ghost" onClick={openActivity}>
+            View activity
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+  const renderRecentProgress = () => (
+    <Accordion type="single" collapsible>
+      <AccordionItem value="progress">
+        <AccordionTrigger>Recent progress</AccordionTrigger>
+        <AccordionContent>
+          {events.slice(-4).map((event, i) => (
+            <p key={i}>{readableMessage(event.line, true)}</p>
+          ))}
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
+  );
+  const renderLegacyEvents = () => (
     <>
+      {!hasStages && run?.status !== "running" && run && (
+        <p className="text-sm text-muted-foreground">
+          {runSummary(run, false)}
+        </p>
+      )}
+      {!hasStages && events.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {readableMessage(events.at(-1)?.line, true)}
+        </p>
+      )}
+      {!hasStages && events.length > 1 && renderRecentProgress()}
+    </>
+  );
+  const renderProgress = () => {
+    return (
       <div
         id="run"
         role="region"
@@ -228,34 +289,8 @@ export function RunProgress({
         {(!digOnly ||
           error ||
           run?.status === "failed" ||
-          run?.status === "blocked") && (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p role="status" className="font-medium">
-              {readableMessage(error) ||
-                (run?.progress?.state === "queued"
-                  ? "Waiting for set preparation to finish…"
-                  : run
-                    ? runOutcome(run)
-                    : "Starting task…")}
-            </p>
-            <div className="flex gap-2">
-              {error && busy && run && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void resume(run)}
-                >
-                  Check again
-                </Button>
-              )}
-              {openActivity && !digOnly && (
-                <Button size="sm" variant="ghost" onClick={openActivity}>
-                  View activity
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
+          run?.status === "blocked") &&
+          renderRunHeader()}
         {run && hasStages && <RunTrace key={run.id} run={run} />}
         {busy && connection !== "live" && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -264,28 +299,7 @@ export function RunProgress({
               : "Live updates unavailable. Checking progress regularly."}
           </p>
         )}
-        {!hasStages && run?.status !== "running" && run && (
-          <p className="text-sm text-muted-foreground">
-            {runSummary(run, false)}
-          </p>
-        )}
-        {!hasStages && events.length > 0 && (
-          <p className="text-sm text-muted-foreground">
-            {readableMessage(events.at(-1)?.line, true)}
-          </p>
-        )}
-        {!hasStages && events.length > 1 && (
-          <Accordion type="single" collapsible>
-            <AccordionItem value="progress">
-              <AccordionTrigger>Recent progress</AccordionTrigger>
-              <AccordionContent>
-                {events.slice(-4).map((event, i) => (
-                  <p key={i}>{readableMessage(event.line, true)}</p>
-                ))}
-              </AccordionContent>
-            </AccordionItem>
-          </Accordion>
-        )}
+        {renderLegacyEvents()}
         {login && (
           <div className="space-y-2">
             <p>{message}</p>
@@ -295,6 +309,7 @@ export function RunProgress({
           </div>
         )}
       </div>
-    </>
-  );
+    );
+  };
+  return <>{renderProgress()}</>;
 }

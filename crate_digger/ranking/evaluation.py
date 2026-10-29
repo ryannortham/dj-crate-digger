@@ -46,7 +46,7 @@ def evaluate(
             present = [(t, y, w) for t, y, w in items if signals[t][name] is not None]
             entry[f"auc_{subset}"] = _round(
                 auc(
-                    [signals[t][name] for t, _, _ in present],  # type: ignore[misc]
+                    [value for t, _, _ in present if (value := signals[t][name]) is not None],
                     [y for _, y, _ in present],
                     [w for _, _, w in present],
                 )

@@ -145,109 +145,9 @@ class OneThousandOneTracklistsExtractor:
                         lambda artist=artist: self._search_artist(page, artist), progress, artist
                     )
                     self._progress(progress, "search_results", artist=artist, found=len(results))
-                    loaded = 0
-                    network_sets = 0
-                    known = 0
-                    old = 0
-                    undated = 0
-                    for result in results:
-                        self._raise_if_closed(page)
-                        if (
-                            self.config.max_tracklists_per_search is not None
-                            and loaded >= self.config.max_tracklists_per_search
-                        ):
-                            break
-                        skip_reason = self._tracklist_result_skip_reason(result)
-                        if skip_reason:
-                            if skip_reason == "old":
-                                old += 1
-                            elif skip_reason == "undated":
-                                undated += 1
-                            self._progress(
-                                progress,
-                                "set_skipped",
-                                artist=artist,
-                                url=result.url,
-                                reason=skip_reason,
-                            )
-                            continue
-                        if self._skip_known_tracklist(result.url):
-                            known += 1
-                            self._progress(
-                                progress,
-                                "set_skipped",
-                                artist=artist,
-                                url=result.url,
-                                reason="known",
-                            )
-                            continue
-                        self._progress(progress, "set_loading", artist=artist, url=result.url)
-                        cached = self.cached_discoveries.get(
-                            self._normalise_tracklist_url(result.url)
-                        )
-                        if cached is None and network_sets:
-                            self._pause(self.config.delay_between_tracklists_seconds)
-                        html = (
-                            None
-                            if cached is not None
-                            else self._read_with_retry(
-                                lambda url=result.url: self._load_tracklist(page, url),
-                                progress,
-                                result.url,
-                            )
-                        )
-                        if cached is None:
-                            network_sets += 1
-                        if not html and cached is None:
-                            self._progress(
-                                progress,
-                                "set_skipped",
-                                artist=artist,
-                                url=result.url,
-                                reason="no tracks on page",
-                            )
-                            continue
-                        loaded_skip_reason = (
-                            self._loaded_tracklist_skip_reason(html) if html else None
-                        )
-                        if loaded_skip_reason:
-                            if loaded_skip_reason == "old":
-                                old += 1
-                            elif loaded_skip_reason == "undated":
-                                undated += 1
-                            self._progress(
-                                progress,
-                                "set_skipped",
-                                artist=artist,
-                                url=result.url,
-                                reason=loaded_skip_reason,
-                            )
-                            continue
-                        parsed = (
-                            cached
-                            if cached is not None
-                            else self.parse_tracklist(
-                                html, result.url, max_tracks=self.config.max_tracks_per_tracklist
-                            )
-                        )
-                        # Make the successful load visible to later source searches in this
-                        # extractor run before another credited selector can return the same set.
-                        self._remember_loaded_tracklist(result.url)
-                        tracklist_title = (
-                            parsed[0].context.get("tracklist_title", result.url)
-                            if parsed
-                            else result.url
-                        )
-                        discoveries.extend(parsed)
-                        loaded += 1
-                        self._progress(
-                            progress,
-                            "set_loaded",
-                            artist=artist,
-                            url=result.url,
-                            tracks=len(parsed),
-                            title=tracklist_title,
-                        )
+                    loaded, known, old, undated = self._collect_artist_sets(
+                        page, artist, results, progress, discoveries
+                    )
                     if loaded > 0:
                         stats.productive_artists += 1
                     stats.artist_checks.append(
@@ -778,3 +678,105 @@ class OneThousandOneTracklistsExtractor:
             return None
         cells = parent.select("td")
         return cells[1].get_text(" ", strip=True) if len(cells) > 1 else None
+
+    def _collect_artist_sets(self, page, artist, results, progress, discoveries):
+        loaded = 0
+        network_sets = 0
+        known = 0
+        old = 0
+        undated = 0
+        for result in results:
+            self._raise_if_closed(page)
+            if (
+                self.config.max_tracklists_per_search is not None
+                and loaded >= self.config.max_tracklists_per_search
+            ):
+                break
+            skip_reason = self._tracklist_result_skip_reason(result)
+            if skip_reason:
+                if skip_reason == "old":
+                    old += 1
+                elif skip_reason == "undated":
+                    undated += 1
+                self._progress(
+                    progress,
+                    "set_skipped",
+                    artist=artist,
+                    url=result.url,
+                    reason=skip_reason,
+                )
+                continue
+            if self._skip_known_tracklist(result.url):
+                known += 1
+                self._progress(
+                    progress,
+                    "set_skipped",
+                    artist=artist,
+                    url=result.url,
+                    reason="known",
+                )
+                continue
+            self._progress(progress, "set_loading", artist=artist, url=result.url)
+            cached = self.cached_discoveries.get(self._normalise_tracklist_url(result.url))
+            if cached is None and network_sets:
+                self._pause(self.config.delay_between_tracklists_seconds)
+            html = (
+                None
+                if cached is not None
+                else self._read_with_retry(
+                    lambda url=result.url: self._load_tracklist(page, url),
+                    progress,
+                    result.url,
+                )
+            )
+            if cached is None:
+                network_sets += 1
+            if not html and cached is None:
+                self._progress(
+                    progress,
+                    "set_skipped",
+                    artist=artist,
+                    url=result.url,
+                    reason="no tracks on page",
+                )
+                continue
+            loaded_skip_reason = self._loaded_tracklist_skip_reason(html) if html else None
+            if loaded_skip_reason:
+                if loaded_skip_reason == "old":
+                    old += 1
+                elif loaded_skip_reason == "undated":
+                    undated += 1
+                self._progress(
+                    progress,
+                    "set_skipped",
+                    artist=artist,
+                    url=result.url,
+                    reason=loaded_skip_reason,
+                )
+                continue
+            parsed = (
+                cached
+                if cached is not None
+                else self.parse_tracklist(
+                    html or "",
+                    result.url,
+                    max_tracks=self.config.max_tracks_per_tracklist,
+                )
+            )
+            # Make the successful load visible to later source searches in this
+            # extractor run before another credited selector can return the same set.
+            self._remember_loaded_tracklist(result.url)
+            tracklist_title = (
+                parsed[0].context.get("tracklist_title", result.url) if parsed else result.url
+            )
+            discoveries.extend(parsed)
+            loaded += 1
+            self._progress(
+                progress,
+                "set_loaded",
+                artist=artist,
+                url=result.url,
+                tracks=len(parsed),
+                title=tracklist_title,
+            )
+        return loaded, known, old, undated

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import UTC, datetime
 
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.outcomes import CURRENT_RUN
@@ -70,7 +71,11 @@ def completed(conn: sqlite3.Connection, people: dict[int, str]) -> list[dict]:
                 }
     return sorted(
         latest.values(),
-        key=lambda row: (-parse(row["completed_at"]).timestamp(), row["person_id"], row["source"]),
+        key=lambda row: (
+            -(parse(row["completed_at"]) or datetime.min.replace(tzinfo=UTC)).timestamp(),
+            row["person_id"],
+            row["source"],
+        ),
     )
 
 
@@ -226,6 +231,8 @@ def record(
             json.dumps(sets) if sets is not None else None,
         ),
     )
+    if cursor.lastrowid is None:
+        raise RuntimeError("Search receipt insert returned no ID")
     return cursor.lastrowid
 
 

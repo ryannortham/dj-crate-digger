@@ -11,37 +11,8 @@ from crate_digger.discovery.source import SourceBlocked
 from crate_digger.text.timeutil import now, parse
 
 
-def backfill(db, sources, provider, track_ids, fetch_config, force=False, progress=None):
-    at = datetime.now(UTC)
-    with db.connect() as conn:
-        identity = TrackIdentity.load(conn)
-        unknown = set(track_ids) - identity.tracks.keys()
-        if unknown:
-            raise ValueError(f"Unknown tracks: {sorted(unknown)}")
-        checks = {
-            r["track_id"]: dict(r)
-            for r in conn.execute("SELECT * FROM media_checks WHERE provider=?", (provider.name,))
-        }
-        targets = set()
-        for tid in track_ids:
-            if db.links.references(conn, identity.members(tid), provider.name):
-                continue
-            check = checks.get(tid)
-            stamp = parse(check["checked_at"]) if check else None
-            hours = (
-                provider.config.error_cooldown_hours
-                if check and check["outcome"] == "failed"
-                else provider.config.search_cooldown_days * 24
-            )
-            if force or not stamp or stamp + timedelta(hours=hours) <= at:
-                targets.add(tid)
-        by_page = {}
-        for row in conn.execute(
-            "SELECT s.*, st.track_id FROM tracklists s JOIN tracklist_tracks st ON st.tracklist_id=s.id ORDER BY s.id"
-        ):
-            for tid in targets:
-                if row["track_id"] in identity.members(tid):
-                    by_page.setdefault(row["id"], (dict(row), set()))[1].add(tid)
+def backfill(db, sources, provider, track_ids, force=False, progress=None):
+    identity, targets, by_page = _reference_plan(db, provider, track_ids, force)
     plugins = {s.name: s for s in sources if "url" in s.capabilities}
     outcomes, loaded, found, failed, blocked = [], set(), set(), set(), set()
     for page_id, (page, ids) in by_page.items():
@@ -59,25 +30,7 @@ def backfill(db, sources, provider, track_ids, fetch_config, force=False, progre
                 listing.url
             ) != source.canonical_url(page["url"]):
                 raise ValueError("Source returned a different page identity")
-            with db.connect() as conn:
-                for entry in listing.entries:
-                    ref = entry.media_references.get(provider.name)
-                    if not ref:
-                        continue
-                    stored = db.tracks.find(conn, entry.track.artist, entry.track.title)
-                    if stored is None:
-                        continue
-                    for tid in ids:
-                        if stored["id"] in identity.members(tid):
-                            conn.execute(
-                                "INSERT OR IGNORE INTO media_references VALUES (?, ?, ?, ?)",
-                                (stored["id"], page_id, provider.name, ref),
-                            )
-                            found.add(tid)
-                conn.execute(
-                    "INSERT OR IGNORE INTO tracklist_observations VALUES (?, ?, ?)",
-                    (page_id, listing.url, json.dumps(asdict(listing), sort_keys=True)),
-                )
+            found.update(_save_listing(db, identity, provider, page_id, listing, ids))
             loaded.update(ids)
             outcomes.append({"tracklist_id": page_id, "outcome": "read", "source": source.name})
         except SourceBlocked as error:
@@ -130,3 +83,61 @@ def backfill(db, sources, provider, track_ids, fetch_config, force=False, progre
         "pages": outcomes,
         "status": "blocked" if blocked else "partial" if failed - found else "done",
     }
+
+
+def _reference_plan(db, provider, track_ids, force):
+    at = datetime.now(UTC)
+    with db.connect() as conn:
+        identity = TrackIdentity.load(conn)
+        unknown = set(track_ids) - identity.tracks.keys()
+        if unknown:
+            raise ValueError(f"Unknown tracks: {sorted(unknown)}")
+        checks = {
+            r["track_id"]: dict(r)
+            for r in conn.execute("SELECT * FROM media_checks WHERE provider=?", (provider.name,))
+        }
+        targets = set()
+        for tid in track_ids:
+            if db.links.references(conn, identity.members(tid), provider.name):
+                continue
+            check = checks.get(tid)
+            stamp = parse(check["checked_at"]) if check else None
+            hours = (
+                provider.config.error_cooldown_hours
+                if check and check["outcome"] == "failed"
+                else provider.config.search_cooldown_days * 24
+            )
+            if force or not stamp or stamp + timedelta(hours=hours) <= at:
+                targets.add(tid)
+        by_page = {}
+        for row in conn.execute(
+            "SELECT s.*, st.track_id FROM tracklists s JOIN tracklist_tracks st ON st.tracklist_id=s.id ORDER BY s.id"
+        ):
+            for tid in targets:
+                if row["track_id"] in identity.members(tid):
+                    by_page.setdefault(row["id"], (dict(row), set()))[1].add(tid)
+    return identity, targets, by_page
+
+
+def _save_listing(db, identity, provider, page_id, listing, ids):
+    found = set()
+    with db.connect() as conn:
+        for entry in listing.entries:
+            ref = entry.media_references.get(provider.name)
+            if not ref:
+                continue
+            stored = db.tracks.find(conn, entry.track.artist, entry.track.title)
+            if stored is None:
+                continue
+            for tid in ids:
+                if stored["id"] in identity.members(tid):
+                    conn.execute(
+                        "INSERT OR IGNORE INTO media_references VALUES (?, ?, ?, ?)",
+                        (stored["id"], page_id, provider.name, ref),
+                    )
+                    found.add(tid)
+        conn.execute(
+            "INSERT OR IGNORE INTO tracklist_observations VALUES (?, ?, ?)",
+            (page_id, listing.url, json.dumps(asdict(listing), sort_keys=True)),
+        )
+    return found

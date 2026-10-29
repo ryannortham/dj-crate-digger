@@ -18,7 +18,7 @@ from crate_digger.integrations.beatport.auth import (
 from crate_digger.integrations.beatport.playback import playback, preview_url
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import LOCAL, SecretRef, secret
-from crate_digger.providers.matching import best_match, search_queries
+from crate_digger.providers.matching import complete_catalogue_match, search_queries
 from crate_digger.providers.playback import PlaybackResponse, PlaybackSource
 from crate_digger.providers.provider import (
     ArtworkProvider,
@@ -34,9 +34,6 @@ from crate_digger.providers.provider import (
 )
 from crate_digger.text.normalise import (
     clean_token,
-    extract_title_credits,
-    normalise_artist,
-    safe_split_artists,
 )
 from crate_digger.text.recordings import VERSION
 
@@ -171,7 +168,9 @@ def results(payload: dict, kind: str) -> list[dict]:
     return value
 
 
-class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource, BiographyProvider):
+class Beatport(
+    Provider[BeatportConfig], ArtworkProvider, PersonSearch, PlaybackSource, BiographyProvider
+):
     name = "beatport"
     label = "Beatport"
     config_model = BeatportConfig
@@ -319,25 +318,8 @@ class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource, Biograph
                     incomplete = True
                     continue
                 found.setdefault(value.external_id, value)
-            for matched in found.values():
-                match = best_match([matched], track.artist, track.title)
-                if not match or match[1] != 100:
-                    continue
-                remixers = {
-                    normalise_artist(name)
-                    for credit, _ in extract_title_credits(f"{matched.title} - {matched.version}")
-                    for name in safe_split_artists(credit)
-                }
-                originals = {
-                    normalise_artist(name)
-                    for credit in matched.artists
-                    for name in safe_split_artists(credit)
-                    if normalise_artist(name) not in remixers
-                }
-                # The caller may preserve duos. A partial collaboration can score 100
-                # without that context, so only stop when all target credits are present.
-                if {normalise_artist(n) for n in safe_split_artists(track.artist)} <= originals:
-                    return list(found.values())
+            if any(complete_catalogue_match(c, track.artist, track.title) for c in found.values()):
+                return list(found.values())
         if incomplete and not found:
             raise IncompleteTrack("Beatport returned no usable track metadata. Retry later.")
         return list(found.values())

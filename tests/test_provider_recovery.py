@@ -276,7 +276,7 @@ def test_extracted_media_reference_keeps_provenance(db):
 
 
 def test_reference_backfill_is_scoped_idempotent_and_respects_challenges(db):
-    from crate_digger.discovery.source import FetchConfig, SourceBlocked, TracklistSource
+    from crate_digger.discovery.source import SourceBlocked, TracklistSource
     from crate_digger.plugins import PluginConfig
     from crate_digger.providers.references import backfill
 
@@ -304,21 +304,19 @@ def test_reference_backfill_is_scoped_idempotent_and_respects_challenges(db):
     source_lists["a"] = loaded
     source = Source(PluginConfig())
     provider = SoundCloud(SoundCloudConfig(enabled=True))
-    first = backfill(db, [source], provider, [requested], FetchConfig())
+    first = backfill(db, [source], provider, [requested])
     assert first["found"] == 1 and source.calls == ["a"]
     with db.connect() as conn:
         assert [tuple(r)[:2] for r in conn.execute("SELECT * FROM media_references")] == [
             (requested, a)
         ]
         assert conn.execute("SELECT COUNT(*) FROM tracklist_tracks").fetchone()[0] == 3
-    assert backfill(db, [source], provider, [requested], FetchConfig())["checked"] == 0
+    assert backfill(db, [source], provider, [requested])["checked"] == 0
     other = track_id(db, "Other - New")
     source_lists["a"] = SourceBlocked("challenge")
-    assert backfill(db, [source], provider, [other], FetchConfig())["status"] == "blocked"
+    assert backfill(db, [source], provider, [other])["status"] == "blocked"
     source.calls.clear()
-    assert (
-        backfill(db, [source], provider, [other], FetchConfig(), force=True)["status"] == "blocked"
-    )
+    assert backfill(db, [source], provider, [other], force=True)["status"] == "blocked"
     assert source.calls == ["a"]
 
 

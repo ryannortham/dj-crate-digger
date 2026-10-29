@@ -512,7 +512,7 @@ def test_each_placeholder_stops_for_misses_and_failed_downloads(browser_page, wi
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_next_on_deck_saves_arrivals_and_settles_misses(browser_page, width):  # noqa: F811
+def test_next_on_deck_saves_arrivals_and_settles_misses(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page, queue={"items": []})

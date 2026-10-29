@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from time import monotonic
+from typing import Any
 
 from crate_digger.app.progress import stage
 from crate_digger.providers import biographies, links
@@ -156,7 +158,7 @@ def enrich(
     match_tracks=True,
     force=False,
     backfill=False,
-    person_ids=(),
+    person_ids: Sequence[int] = (),
     missing_only=False,
     provider_track_ids=None,
     recheck_track_ids=None,
@@ -189,10 +191,9 @@ def enrich(
         existing_links = services.db.links.matched(conn) if recheck_track_ids is not None else {}
 
     def run_provider(provider):
-        limit = provider.config.lookup_budget
-        if limit is None:
-            limit = budget.limit if budget is not None else services.config.enrichment.lookup_budget
-        allowance = budget if budget is not None and len(providers) == 1 else LookupBudget(limit)
+        allowance = _lookup_allowance(
+            provider, budget, services.config.enrichment.lookup_budget, len(providers) == 1
+        )
         ids = provider_track_ids[provider.name] if provider_track_ids is not None else track_ids
         listening_ids = ids
         if recheck_track_ids is not None:
@@ -204,7 +205,7 @@ def enrich(
                     for member in corpus.identity.members(tid)
                 )
             ]
-        result = {
+        result: dict[str, Any] = {
             "tracks": {
                 "label": provider.label,
                 "checked": 0,
@@ -226,22 +227,7 @@ def enrich(
                 f"enrichment:{provider.name}",
                 f"Update track links and artwork - {provider.label}",
             ) as current:
-                found_links, track_images, artist_images = set(), set(), set()
-
-                def notify(event, payload):
-                    if event == "link_matched" and payload["outcome"] == "matched":
-                        found_links.add(payload["track_id"])
-                        if payload.get("image_found"):
-                            track_images.add(payload["track_id"])
-                    elif event == "person_artwork" and payload["outcome"] == "matched":
-                        artist_images.add(payload["person_id"])
-                    counts = dict(
-                        track_links=len(found_links),
-                        track_images=len(track_images),
-                        artist_images=len(artist_images),
-                    )
-                    current.summary.update(counts)
-                    current(event, payload | counts)
+                notify = _artwork_notifier(current)
 
                 current.update(track_links=0, track_images=0, artist_images=0)
                 if match_tracks:
@@ -423,3 +409,32 @@ def pending_images(services, corpus, track_ids, person_ids):
                 if person_due(photos.get((pid, provider.name)), provider.config, missing_only=True)
             )
     return {"tracks": sorted(tracks), "people": sorted(people_ids)}
+
+
+def _artwork_notifier(current):
+    found_links, track_images, artist_images = set(), set(), set()
+
+    def notify(event, payload):
+        if event == "link_matched" and payload["outcome"] == "matched":
+            found_links.add(payload["track_id"])
+            if payload.get("image_found"):
+                track_images.add(payload["track_id"])
+        elif event == "person_artwork" and payload["outcome"] == "matched":
+            artist_images.add(payload["person_id"])
+        counts = dict(
+            track_links=len(found_links),
+            track_images=len(track_images),
+            artist_images=len(artist_images),
+        )
+        current.summary.update(counts)
+        current(event, payload | counts)
+
+    return notify
+
+
+def _lookup_allowance(provider, budget, default, single_provider):
+    limit = provider.config.lookup_budget
+    if limit is None:
+        limit = budget.limit if budget is not None else default
+    allowance = budget if budget is not None and single_provider else LookupBudget(limit)
+    return allowance

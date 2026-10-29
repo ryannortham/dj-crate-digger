@@ -16,7 +16,6 @@ from crate_digger.text.normalise import (
 )
 from crate_digger.text.recordings import recording_title
 
-REMIX_KINDS = {"remix", "edit", "rework", "flip", "refix"}
 PART_NUMBERS = dict(
     zip(
         [
@@ -107,8 +106,6 @@ def search_queries(artist: str, title: str) -> list[str]:
 def version_credits_match(
     target_title: str,
     candidate_title: str,
-    candidate_artists: list[str] | None = None,
-    duos: Sequence[str] = (),
 ) -> bool:
     """Require the same version credit, allowing named remix/edit spelling differences."""
 
@@ -163,7 +160,7 @@ def best_match(
     for candidate in candidates:
         full_title = f"{candidate.title} - {candidate.version}".strip(" -")
         # Compare untouched version labels before removing any featured-artist text.
-        if not version_credits_match(title, full_title, candidate.artists, duos):
+        if not version_credits_match(title, full_title):
             continue
         key = _matching_title(full_title)
         artist_score = fuzz.token_set_ratio(
@@ -205,3 +202,23 @@ def best_match(
         if best is None or score > best[1]:
             best = (candidate, score)
     return best
+
+
+def complete_catalogue_match(candidate: Candidate, artist: str, title: str) -> bool:
+    """An exact version with all original artist credits, safe to stop query fallback early."""
+    match = best_match([candidate], artist, title)
+    if not match or match[1] != 100:
+        return False
+    remixers = {
+        normalise_artist(name)
+        for credit, _ in extract_title_credits(f"{candidate.title} - {candidate.version}")
+        for name in safe_split_artists(credit)
+    }
+    originals = {
+        normalise_artist(name)
+        for credit in candidate.artists
+        for name in safe_split_artists(credit)
+        if normalise_artist(name) not in remixers
+    }
+    # A caller preserving duos must still see later, complete collaborations.
+    return {normalise_artist(name) for name in safe_split_artists(artist)} <= originals

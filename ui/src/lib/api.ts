@@ -43,15 +43,21 @@ export async function apiResponse(
       "Could not connect to your library. Allow cookies, then try again.",
     );
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
+    const body: unknown = await response.json().catch(() => null);
+    const detail: unknown =
+      body && typeof body === "object" && "detail" in body ? body.detail : null;
     if (
       response.status === 422 &&
-      Array.isArray(body.detail) &&
+      Array.isArray(detail) &&
       /^\/api\/people\/(history|search)\?/.test(path) &&
-      body.detail.some(
-        (item: { loc?: string[] }) =>
-          item.loc?.[0] === "path" && item.loc?.[1] === "person_id",
-      )
+      detail.some((item: unknown) => {
+        if (!item || typeof item !== "object" || !("loc" in item)) return false;
+        return (
+          Array.isArray(item.loc) &&
+          item.loc[0] === "path" &&
+          item.loc[1] === "person_id"
+        );
+      })
     )
       throw new Error(
         "Restart Crate Digger to finish this update, then refresh the page.",
@@ -60,11 +66,21 @@ export async function apiResponse(
       response.status === 409
         ? "Another task is running. Wait for it to finish, then try again."
         : [422, 502].includes(response.status)
-          ? (typeof body.detail === "string"
-              ? body.detail
-              : (body.detail || [])
-                  .map((item: { msg: string }) => item.msg)
-                  .join("; ")) || "Check the values and try again."
+          ? (typeof detail === "string"
+              ? detail
+              : Array.isArray(detail)
+                ? detail
+                    .map((item: unknown) =>
+                      item &&
+                      typeof item === "object" &&
+                      "msg" in item &&
+                      typeof item.msg === "string"
+                        ? item.msg
+                        : "",
+                    )
+                    .filter(Boolean)
+                    .join("; ")
+                : "") || "Check the values and try again."
           : "The request could not be completed. Try again or check Settings → Activity.",
       response.status,
     );
@@ -75,7 +91,7 @@ export async function api<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
-  return (await apiResponse(path, options)).json();
+  return (await apiResponse(path, options)).json() as Promise<T>;
 }
 export const json = (method: string, body: unknown): RequestInit => ({
   method,

@@ -80,38 +80,9 @@ class Runner:
             if self._dig_thread is not None:
                 return
 
-            def target():
-                try:
-                    while True:
-                        with self._dig_lock:
-                            with self.services.db.read() as conn:
-                                sources = [
-                                    s
-                                    for s in pending_sources(conn)
-                                    if s in self.services.config.enabled_sources()
-                                ]
-                            if not sources:
-                                self._dig_thread = None
-                                return
-                        try:
-                            run = self.run(
-                                "digs-prepare", {"source": sources[0], "queued_only": True}
-                            )
-                            if run["status"] == "failed" and not run.get("result"):
-                                with self.services.db.connect() as conn:
-                                    conn.execute(
-                                        "UPDATE dig_selectors SET status='failed', error=? "
-                                        "WHERE source=? AND status IN ('queued', 'preparing')",
-                                        (run["error"], sources[0]),
-                                    )
-                        except BusyError:
-                            time.sleep(0.25)
-                finally:
-                    with self._dig_lock:
-                        if self._dig_thread is threading.current_thread():
-                            self._dig_thread = None
-
-            self._dig_thread = threading.Thread(target=target, name="dig-preparation", daemon=True)
+            self._dig_thread = threading.Thread(
+                target=self._drain_digs, name="dig-preparation", daemon=True
+            )
             self._dig_thread.start()
 
     def _method(self, kind: str, params: dict[str, Any]) -> Callable[..., dict]:
@@ -256,7 +227,7 @@ class Runner:
                 "error",
             }
             redactor = db.runs.redactor
-            clean = {
+            clean: dict[str, Any] = {
                 k: redactor.text(v, 512) if isinstance(v, str) else v
                 for k, v in payload.items()
                 if k in fields and isinstance(v, str | int | float | bool)
@@ -275,7 +246,9 @@ class Runner:
                 redactor.secrets.update(
                     re.findall(r"\bcode\s+([\w-]+)", str(payload.get("message", "")), re.I)
                 )
-                clean = {"message": "Account connection requested; use the current login session."}
+                clean: dict[str, Any] = {
+                    "message": "Account connection requested; use the current login session."
+                }
             with self._event_lock, db.connect() as conn:
                 elapsed = round(time.monotonic() - started, 3)
                 conn.execute("BEGIN IMMEDIATE")
@@ -333,3 +306,32 @@ class Runner:
                 for e in run["events"]
             ]
         return run
+
+    def _drain_digs(self):
+        try:
+            while True:
+                with self._dig_lock:
+                    with self.services.db.read() as conn:
+                        sources = [
+                            s
+                            for s in pending_sources(conn)
+                            if s in self.services.config.enabled_sources()
+                        ]
+                    if not sources:
+                        self._dig_thread = None
+                        return
+                try:
+                    run = self.run("digs-prepare", {"source": sources[0], "queued_only": True})
+                    if run["status"] == "failed" and not run.get("result"):
+                        with self.services.db.connect() as conn:
+                            conn.execute(
+                                "UPDATE dig_selectors SET status='failed', error=? "
+                                "WHERE source=? AND status IN ('queued', 'preparing')",
+                                (run["error"], sources[0]),
+                            )
+                except BusyError:
+                    time.sleep(0.25)
+        finally:
+            with self._dig_lock:
+                if self._dig_thread is threading.current_thread():
+                    self._dig_thread = None

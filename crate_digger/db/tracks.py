@@ -151,13 +151,13 @@ class TrackRepository:
             if values:
                 assignments = ", ".join(f"{name} = ?" for name in values)
                 conn.execute(
-                    f"UPDATE tracks SET {assignments}, updated_at = ? WHERE id = ?",
+                    f"UPDATE tracks SET {assignments}, updated_at = ? WHERE id = ?",  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
                     (*values.values(), timestamp, existing["id"]),
                 )
             return int(existing["id"])
         columns = ["artist", "title", "canonical_key", "created_at", "updated_at", *values]
         cursor = conn.execute(
-            f"INSERT INTO tracks ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+            f"INSERT INTO tracks ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
             (artist, title, self.key(conn, artist, title), timestamp, timestamp, *values.values()),
         )
         track_id = int(cursor.lastrowid or 0)

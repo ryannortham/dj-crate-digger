@@ -1,0 +1,15 @@
+{
+  "format": ["python", "typescript", "tsx"],
+  "minTokens": 100,
+  "minLines": 10,
+  "mode": "weak",
+  "threshold": 0,
+  "ignore": [
+    "**/static/**",
+    "**/src/components/ui/**",
+    "**/db/migrations.py",
+    "**/*.test.ts",
+    "**/*.test.tsx"
+  ],
+  "reporters": ["console"]
+}

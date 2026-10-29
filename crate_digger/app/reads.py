@@ -75,101 +75,8 @@ class LibraryReads:
                     "ORDER BY reviewed_at DESC, track_id DESC"
                 )
             ]
-            self.recommended_at: dict[int, str] = {}
-            if people:
-                for exposure in conn.execute(
-                    "SELECT track_id, MIN(observed_at) AS recommended_at "
-                    "FROM ("
-                    "SELECT track_id, observed_at FROM recommendation_exposures "
-                    "WHERE stage='delivered' UNION ALL "
-                    "SELECT rec.value AS track_id, r.finished_at AS observed_at "
-                    "FROM person_searches s JOIN json_each(s.recommendations) rec "
-                    "JOIN runs r ON r.id=s.run_id WHERE r.finished_at IS NOT NULL"
-                    ") GROUP BY track_id"
-                ):
-                    track_id = self.corpus.identity.representative[exposure["track_id"]]
-                    stamp = exposure["recommended_at"]
-                    self.recommended_at[track_id] = min(
-                        self.recommended_at.get(track_id, stamp), stamp
-                    )
-            self.last_played: dict[int, str] = {}
-            if people:
-                enabled_collections = set(services.config.enabled_collections())
-                for entry in conn.execute(
-                    "SELECT track_id, collection, played_on FROM listening_entries "
-                    "WHERE active=1 AND track_id IS NOT NULL AND played_on IS NOT NULL"
-                ):
-                    if entry["collection"] not in enabled_collections:
-                        continue
-                    try:
-                        played_at = parse(entry["played_on"])
-                    except ValueError:
-                        continue
-                    if played_at is None:
-                        continue
-                    track_id = self.corpus.identity.representative[entry["track_id"]]
-                    previous = self.last_played.get(track_id)
-                    if previous is None or played_at > parse(previous):
-                        self.last_played[track_id] = entry["played_on"]
-            self.search_waits: dict[int, list[dict]] = defaultdict(list)
-            if people:
-                sources = services.tracklist_sources()
-                source = next((s for s in sources if "people" in s.capabilities), None)
-                candidates = search_candidates(
-                    conn,
-                    services.config.fetch,
-                    settings,
-                    source.name if source else "",
-                    include_cooling=True,
-                )
-                self.dj_order = {
-                    p["person_id"]: i for i, p in enumerate(rank_candidates(candidates))
-                }
-                enabled = {s.name: s.label for s in sources}
-                for check in conn.execute("SELECT * FROM search_target_checks"):
-                    checked = parse(check["checked_at"])
-                    if checked is None or check["source"] not in enabled:
-                        continue
-                    due = checked + timedelta(
-                        hours=cooldown_hours(services.config.fetch, check["outcome"])
-                    )
-                    if due > datetime.now(UTC):
-                        self.search_waits[check["person_id"]].append(
-                            {"source": enabled[check["source"]], "until": due.isoformat()}
-                        )
-        self.collection_tracks: dict[int, set[int]] = defaultdict(set)
-        self.person_tracks: dict[str, dict[int, set[int]]] = {
-            "producer": defaultdict(set),
-            "remixer": defaultdict(set),
-            "dj": defaultdict(set),
-        }
-        self.person_lists: dict[str, dict[int, set[int]]] = {
-            "producer": defaultdict(set),
-            "remixer": defaultdict(set),
-            "dj": defaultdict(set),
-        }
-        self.selectors: set[int] = set()
-        if people:
-            corpus = self.corpus
-            for track_id in corpus.credits:
-                if track_id != corpus.identity.representative[track_id]:
-                    continue
-                if corpus.owned(track_id):
-                    for person_id, _ in corpus.credits[track_id]:
-                        self.collection_tracks[person_id].add(track_id)
-                for role, people in corpus.production_roles(track_id).items():
-                    for person_id in people:
-                        self.person_tracks[role][person_id].add(track_id)
-                        self.person_lists[role][person_id].update(corpus.counted(track_id))
-            for list_id, curators in corpus.curators.items():
-                if corpus.tracklists[list_id]["kind"] != "set":
-                    continue
-                self.selectors.update(curators)
-                if not corpus.appearance(list_id)["counted"]:
-                    continue
-                for person_id in curators:
-                    self.person_lists["dj"][person_id].add(list_id)
-                    self.person_tracks["dj"][person_id].update(corpus.list_tracks[list_id])
+            self._load_listening(services, conn, people, settings)
+        self._index_people(people)
 
     def reviewed(
         self,
@@ -304,7 +211,7 @@ class LibraryReads:
         role = row["role"]
         appearances = [self.corpus.appearance(t) for t in self.person_lists[role][person_id]]
         appearances.sort(key=lambda a: (a["recorded_at"] or "", a["tracklist_id"]), reverse=True)
-        collection = [
+        collection: list[dict] = [
             {
                 "track_id": track_id,
                 "owned": True,
@@ -350,3 +257,98 @@ class LibraryReads:
             "tracklists": page(appearances, limit, offset),
             "reviews": self.reviewed(None, limit, offset, self.person_tracks[role][person_id]),
         }
+
+    def _load_listening(self, services, conn, people, settings):
+        self.recommended_at: dict[int, str] = {}
+        if people:
+            for exposure in conn.execute(
+                "SELECT track_id, MIN(observed_at) AS recommended_at "
+                "FROM ("
+                "SELECT track_id, observed_at FROM recommendation_exposures "
+                "WHERE stage='delivered' UNION ALL "
+                "SELECT rec.value AS track_id, r.finished_at AS observed_at "
+                "FROM person_searches s JOIN json_each(s.recommendations) rec "
+                "JOIN runs r ON r.id=s.run_id WHERE r.finished_at IS NOT NULL"
+                ") GROUP BY track_id"
+            ):
+                track_id = self.corpus.identity.representative[exposure["track_id"]]
+                stamp = exposure["recommended_at"]
+                self.recommended_at[track_id] = min(self.recommended_at.get(track_id, stamp), stamp)
+        self.last_played: dict[int, str] = {}
+        if people:
+            enabled_collections = set(services.config.enabled_collections())
+            for entry in conn.execute(
+                "SELECT track_id, collection, played_on FROM listening_entries "
+                "WHERE active=1 AND track_id IS NOT NULL AND played_on IS NOT NULL"
+            ):
+                if entry["collection"] not in enabled_collections:
+                    continue
+                try:
+                    played_at = parse(entry["played_on"])
+                except ValueError:
+                    continue
+                if played_at is None:
+                    continue
+                track_id = self.corpus.identity.representative[entry["track_id"]]
+                previous = parse(self.last_played.get(track_id))
+                if previous is None or played_at > previous:
+                    self.last_played[track_id] = entry["played_on"]
+        self.search_waits: dict[int, list[dict]] = defaultdict(list)
+        if people:
+            sources = services.tracklist_sources()
+            source = next((s for s in sources if "people" in s.capabilities), None)
+            candidates = search_candidates(
+                conn,
+                services.config.fetch,
+                settings,
+                source.name if source else "",
+                include_cooling=True,
+            )
+            self.dj_order = {p["person_id"]: i for i, p in enumerate(rank_candidates(candidates))}
+            enabled = {s.name: s.label for s in sources}
+            for check in conn.execute("SELECT * FROM search_target_checks"):
+                checked = parse(check["checked_at"])
+                if checked is None or check["source"] not in enabled:
+                    continue
+                due = checked + timedelta(
+                    hours=cooldown_hours(services.config.fetch, check["outcome"])
+                )
+                if due > datetime.now(UTC):
+                    self.search_waits[check["person_id"]].append(
+                        {"source": enabled[check["source"]], "until": due.isoformat()}
+                    )
+
+    def _index_people(self, people):
+        self.collection_tracks: dict[int, set[int]] = defaultdict(set)
+        self.person_tracks: dict[str, dict[int, set[int]]] = {
+            "producer": defaultdict(set),
+            "remixer": defaultdict(set),
+            "dj": defaultdict(set),
+        }
+        self.person_lists: dict[str, dict[int, set[int]]] = {
+            "producer": defaultdict(set),
+            "remixer": defaultdict(set),
+            "dj": defaultdict(set),
+        }
+        self.selectors: set[int] = set()
+        if people:
+            corpus = self.corpus
+            for track_id in corpus.credits:
+                if track_id != corpus.identity.representative[track_id]:
+                    continue
+                if corpus.owned(track_id):
+                    for person_id, _ in corpus.credits[track_id]:
+                        self.collection_tracks[person_id].add(track_id)
+                for role, credited_people in corpus.production_roles(track_id).items():
+                    for person_id in credited_people:
+                        self.person_tracks[role][person_id].add(track_id)
+                        self.person_lists[role][person_id].update(corpus.counted(track_id))
+            for list_id, curators in corpus.curators.items():
+                if corpus.tracklists[list_id]["kind"] != "set":
+                    continue
+                self.selectors.update(curators)
+                if not corpus.appearance(list_id)["counted"]:
+                    continue
+                for person_id in curators:
+                    self.person_lists["dj"][person_id].add(list_id)
+                    self.person_tracks["dj"][person_id].update(corpus.list_tracks[list_id])

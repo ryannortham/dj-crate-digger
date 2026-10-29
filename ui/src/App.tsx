@@ -162,7 +162,8 @@ function useRoute() {
     [commitRoute],
   );
   const backFromPerson = useCallback(() => {
-    if (history.state?.personOrigin) {
+    const state = history.state as { personOrigin?: boolean } | null;
+    if (state?.personOrigin) {
       void flushDrafts();
       history.back();
     } else navigate("people");
@@ -208,7 +209,7 @@ function NavigationButton({
       aria-label={label}
       aria-current={active ? "page" : undefined}
       variant={active ? "outline" : "ghost"}
-      className={`nav-button ${active ? "active" : ""}`}
+      className={`nav-button ${active ? "active bg-control-selected not-disabled:not-aria-disabled:hover:bg-control-selected-hover dark:bg-control-selected dark:not-disabled:not-aria-disabled:hover:bg-control-selected-hover dark:focus-visible:border-ring" : ""}`}
       onClick={onClick}
       onPointerEnter={() => preloadView(view)}
       onFocus={() => preloadView(view)}
@@ -330,10 +331,7 @@ function Workspace({
     [detailCollapsed, setDetailCollapsed] = useState(
       readStorage("crate-digger-detail-collapsed") === "true",
     );
-  const initialPanelSizes = useRef({
-    nav: navCollapsed ? 64 : 224,
-    detail: detailCollapsed ? 48 : 320,
-  });
+  const initialPanelSizes = useRef(panelSizes(navCollapsed, detailCollapsed));
   const navRef = usePanelRef(),
     detailRef = usePanelRef();
   const panels = usePanelMotion();
@@ -376,16 +374,20 @@ function Workspace({
     panelIds: hasInspector ? ["content", "inspector-panel"] : ["content"],
     storage,
   });
-  const initialLayout = legacyLayout && {
-    nav: legacyLayout.nav,
-    "workspace-panel": 100 - legacyLayout.nav,
-  };
-  const initialInspectorLayout = legacyLayout?.["inspector-panel"] !==
-    undefined && {
-    content: (100 * legacyLayout.content) / (100 - legacyLayout.nav),
-    "inspector-panel":
-      (100 * legacyLayout["inspector-panel"]) / (100 - legacyLayout.nav),
-  };
+  function migratePanelLayout() {
+    const initialLayout = legacyLayout && {
+      nav: legacyLayout.nav,
+      "workspace-panel": 100 - legacyLayout.nav,
+    };
+    const initialInspectorLayout = legacyLayout?.["inspector-panel"] !==
+      undefined && {
+      content: (100 * legacyLayout.content) / (100 - legacyLayout.nav),
+      "inspector-panel":
+        (100 * legacyLayout["inspector-panel"]) / (100 - legacyLayout.nav),
+    };
+    return { initialLayout, initialInspectorLayout };
+  }
+  const { initialLayout, initialInspectorLayout } = migratePanelLayout();
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const navigatePlayback = (direction: -1 | 1) => {
     const track = adjacentPlayableTrack(
@@ -489,7 +491,7 @@ function Workspace({
       void load();
     }
   }, [load, runs.run]);
-  const brand = (
+  const renderBrand = () => (
     <a
       href="?view=dig"
       className="brand"
@@ -503,7 +505,8 @@ function Workspace({
       <span className="nav-label">Crate Digger</span>
     </a>
   );
-  const sidebar = (
+  const brand = renderBrand();
+  const renderNavigation = () => (
     <aside className={`sidebar ${navCollapsed && !mobile ? "collapsed" : ""}`}>
       <div className="sidebar-heading">
         {!mobile && brand}
@@ -557,10 +560,11 @@ function Workspace({
       </div>
     </aside>
   );
+  const sidebar = renderNavigation();
   const player = playbackLibrary.selected && (
     <Player library={playbackLibrary} navigate={navigatePlayback} />
   );
-  const screen = (
+  const renderScreen = () => (
     <div key={view} className="screen-content">
       {listening ? (
         <TrackList
@@ -620,11 +624,12 @@ function Workspace({
       )}
     </div>
   );
+  const screen = renderScreen();
   const tabViews: View[] = settings ? settingsViews : ["queue", "reviewed"];
   const tabOptions = tabViews.map(
     (target) => [target, viewTitles[target]] as const,
   );
-  const playerPanel = (
+  const renderPlayer = () => (
     <div
       className="player-slot"
       data-open={
@@ -672,7 +677,8 @@ function Workspace({
       </div>
     </div>
   );
-  const pageHeader = (
+  const playerPanel = renderPlayer();
+  const renderHeader = () => (
     <header
       className={`page-header ${settings ? "settings-header" : listening || view === "people" ? "listening-header" : ""}`}
       hidden={view === "dig" || (view === "people" && !!person)}
@@ -708,12 +714,12 @@ function Workspace({
               key={target}
               value={target}
               onPointerEnter={() => {
-                preloadView(target as View);
-                prefetch(target as View);
+                preloadView(target);
+                prefetch(target);
               }}
               onFocus={(event) => {
-                preloadView(target as View);
-                prefetch(target as View);
+                preloadView(target);
+                prefetch(target);
                 event.currentTarget.scrollIntoView({
                   block: "nearest",
                   inline: "nearest",
@@ -727,6 +733,7 @@ function Workspace({
       )}
     </header>
   );
+  const pageHeader = renderHeader();
   const main = (
     <main
       ref={observeMain}
@@ -771,6 +778,249 @@ function Workspace({
       {playerPanel}
     </div>
   );
+  const renderInspectorPanel = () => (
+    <ResizablePanel
+      id="inspector-panel"
+      panelRef={detailRef}
+      groupResizeBehavior="preserve-pixel-size"
+      defaultSize={initialPanelSizes.current.detail}
+      minSize={256}
+      maxSize={520}
+      collapsible
+      collapsedSize={48}
+    >
+      <aside id="inspector" className={detailCollapsed ? "collapsed" : ""}>
+        <div className="inspector-heading">
+          <Button
+            id="toggle-detail"
+            variant="ghost"
+            size="icon"
+            aria-label={
+              detailCollapsed
+                ? view === "dig"
+                  ? "Expand dig sidebar"
+                  : "Expand player sidebar"
+                : view === "dig"
+                  ? "Collapse dig sidebar"
+                  : "Collapse player sidebar"
+            }
+            aria-expanded={!detailCollapsed}
+            onClick={() => inspectorPanels.toggle(detailRef.current)}
+          >
+            {detailCollapsed ? <ChevronLeft /> : <ChevronRight />}
+          </Button>
+        </div>
+        <ScrollArea
+          className="inspector-scroll min-h-0 flex-1"
+          viewportClassName="inspector-body"
+          inert={detailCollapsed}
+          aria-hidden={detailCollapsed}
+        >
+          {view === "dig" ? (
+            <div ref={setDigSidebar} className="dig-panel-slot" />
+          ) : (
+            <Inspector
+              library={library}
+              onPerson={selectPerson}
+              play={playRelated}
+            />
+          )}
+        </ScrollArea>
+      </aside>
+    </ResizablePanel>
+  );
+  const renderMobileInspector = () => (
+    <SheetContent
+      id="inspector"
+      aria-modal="true"
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        document.getElementById("close-detail")?.focus();
+      }}
+      side="bottom"
+      className="h-[94dvh] rounded-t-2xl"
+      showCloseButton={false}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        document
+          .querySelector<HTMLButtonElement>(
+            `.track-select[data-track-id="${library.selected?.track_id}"]`,
+          )
+          ?.focus();
+      }}
+    >
+      <div className="flex items-center justify-between border-b px-5 py-3">
+        <SheetTitle>Now playing</SheetTitle>
+        <ThemeButton />
+        <Button
+          id="close-detail"
+          variant="ghost"
+          onClick={() => setSheet(false)}
+        >
+          Back to tracks
+        </Button>
+      </div>
+      <SheetDescription className="sr-only">
+        Track details and playback controls
+      </SheetDescription>
+      <ScrollArea
+        id="sheet-detail"
+        onTouchStart={(event) => {
+          const p = event.changedTouches[0];
+          swipeStart.current = { x: p.clientX, y: p.clientY };
+        }}
+        onTouchEnd={(event) => {
+          const p = event.changedTouches[0],
+            start = swipeStart.current;
+          swipeStart.current = null;
+          if (!start || !library.selected) return;
+          const x = p.clientX - start.x,
+            y = p.clientY - start.y;
+          if (Math.abs(x) > 90 && Math.abs(x) > Math.abs(y) * 2)
+            void library.review(library.selected, x > 0 ? "up" : "dismiss");
+        }}
+        className="min-h-0 flex-1"
+        viewportClassName="px-5"
+      >
+        <Inspector
+          library={library}
+          onPerson={selectPerson}
+          play={playRelated}
+        />
+      </ScrollArea>
+      <div id="sheet-embed" className="border-t p-4">
+        {mobile && sheet && playbackLibrary.selected && (
+          <Player
+            compact
+            library={playbackLibrary}
+            navigate={navigatePlayback}
+          />
+        )}
+      </div>
+    </SheetContent>
+  );
+  const renderDesktopLayout = () => (
+    <div className="desktop-body">
+      <ResizablePanelGroup
+        elementRef={panels.group}
+        orientation="horizontal"
+        className="shell"
+        defaultLayout={layout.defaultLayout ?? initialLayout}
+        onLayoutChanged={layout.onLayoutChanged}
+        onPointerDownCapture={(event) => {
+          if (
+            (event.target as HTMLElement).closest(
+              '[data-slot="resizable-handle"]',
+            )
+          )
+            panels.stop();
+        }}
+        onKeyDownCapture={(event) => {
+          if (
+            (event.target as HTMLElement).closest(
+              '[data-slot="resizable-handle"]',
+            )
+          )
+            panels.stop();
+        }}
+      >
+        <ResizablePanel
+          id="nav"
+          panelRef={navRef}
+          groupResizeBehavior="preserve-pixel-size"
+          defaultSize={initialPanelSizes.current.nav}
+          minSize={208}
+          maxSize={360}
+          collapsedSize={64}
+          collapsible
+          onResize={(size) => {
+            const collapsed = size.inPixels < 100;
+            setNavCollapsed(collapsed);
+          }}
+        >
+          {sidebar}
+        </ResizablePanel>
+        <ResizableHandle id="resize-nav" aria-label="Library width" />
+        <ResizablePanel id="workspace-panel" minSize={664}>
+          <ScreenTransition>
+            <ResizablePanelGroup
+              id="workspace-layout"
+              groupRef={inspectorGroup}
+              elementRef={inspectorPanels.group}
+              className="workspace-panels"
+              orientation="horizontal"
+              defaultLayout={
+                inspectorLayout.defaultLayout ??
+                (hasInspector && initialInspectorLayout
+                  ? initialInspectorLayout
+                  : undefined)
+              }
+              onLayoutChange={() => {
+                // Dragging must hide contents before the pointer is released.
+                const panel = detailRef.current;
+                if (panel) setDetailCollapsed(panel.isCollapsed());
+              }}
+              onLayoutChanged={(value, meta) => {
+                const present = "inspector-panel" in value;
+                const restoring = present && !inspectorPresent.current;
+                inspectorPresent.current = present;
+                if (
+                  restoring &&
+                  inspectorWidth.current !== undefined &&
+                  inspectorPanels.group.current
+                ) {
+                  const width =
+                    inspectorPanels.group.current.clientWidth -
+                    (document
+                      .getElementById("resize-detail")
+                      ?.getBoundingClientRect().width ?? 0);
+                  const percentage = (inspectorWidth.current / width) * 100;
+                  inspectorGroup.current?.setLayout({
+                    content: 100 - percentage,
+                    "inspector-panel": percentage,
+                  });
+                  return;
+                }
+                if (present && inspectorPanels.group.current) {
+                  // Remember the committed layout before navigation can unmount
+                  // the panel. ResizeObserver may not have delivered its pixels yet.
+                  const width =
+                    inspectorPanels.group.current.clientWidth -
+                    (document
+                      .getElementById("resize-detail")
+                      ?.getBoundingClientRect().width ?? 0);
+                  inspectorWidth.current =
+                    (width * value["inspector-panel"]) / 100;
+                  setDetailCollapsed(inspectorWidth.current < 100);
+                }
+                inspectorLayout.onLayoutChanged(value, {
+                  ...meta,
+                  requestedLayout: undefined,
+                });
+              }}
+              onPointerDownCapture={inspectorPanels.stop}
+              onKeyDownCapture={inspectorPanels.stop}
+            >
+              <ResizablePanel id="content" minSize={400}>
+                {content}
+              </ResizablePanel>
+              {hasInspector && (
+                <>
+                  <ResizableHandle
+                    id="resize-detail"
+                    aria-label={
+                      view === "dig" ? "Dig panel width" : "Player width"
+                    }
+                  />
+                  {renderInspectorPanel()}
+                </>
+              )}
+            </ResizablePanelGroup>
+          </ScreenTransition>
+        </ResizablePanel>
+      </ResizablePanelGroup>
+    </div>
+  );
   return (
     <PlaybackProvider
       track={library.playbackTrack}
@@ -803,261 +1053,11 @@ function Workspace({
             {sidebar}
           </div>
         ) : (
-          <div className="desktop-body">
-            <ResizablePanelGroup
-              elementRef={panels.group}
-              orientation="horizontal"
-              className="shell"
-              defaultLayout={layout.defaultLayout ?? initialLayout}
-              onLayoutChanged={layout.onLayoutChanged}
-              onPointerDownCapture={(event) => {
-                if (
-                  (event.target as HTMLElement).closest(
-                    '[data-slot="resizable-handle"]',
-                  )
-                )
-                  panels.stop();
-              }}
-              onKeyDownCapture={(event) => {
-                if (
-                  (event.target as HTMLElement).closest(
-                    '[data-slot="resizable-handle"]',
-                  )
-                )
-                  panels.stop();
-              }}
-            >
-              <ResizablePanel
-                id="nav"
-                panelRef={navRef}
-                groupResizeBehavior="preserve-pixel-size"
-                defaultSize={initialPanelSizes.current.nav}
-                minSize={208}
-                maxSize={360}
-                collapsedSize={64}
-                collapsible
-                onResize={(size) => {
-                  const collapsed = size.inPixels < 100;
-                  setNavCollapsed(collapsed);
-                }}
-              >
-                {sidebar}
-              </ResizablePanel>
-              <ResizableHandle id="resize-nav" aria-label="Library width" />
-              <ResizablePanel id="workspace-panel" minSize={664}>
-                <ScreenTransition>
-                  <ResizablePanelGroup
-                    id="workspace-layout"
-                    groupRef={inspectorGroup}
-                    elementRef={inspectorPanels.group}
-                    className="workspace-panels"
-                    orientation="horizontal"
-                    defaultLayout={
-                      inspectorLayout.defaultLayout ??
-                      (hasInspector && initialInspectorLayout
-                        ? initialInspectorLayout
-                        : undefined)
-                    }
-                    onLayoutChange={() => {
-                      // Dragging must hide contents before the pointer is released.
-                      const panel = detailRef.current;
-                      if (panel) setDetailCollapsed(panel.isCollapsed());
-                    }}
-                    onLayoutChanged={(value, meta) => {
-                      const present = "inspector-panel" in value;
-                      const restoring = present && !inspectorPresent.current;
-                      inspectorPresent.current = present;
-                      if (
-                        restoring &&
-                        inspectorWidth.current !== undefined &&
-                        inspectorPanels.group.current
-                      ) {
-                        const width =
-                          inspectorPanels.group.current.clientWidth -
-                          (document
-                            .getElementById("resize-detail")
-                            ?.getBoundingClientRect().width ?? 0);
-                        const percentage =
-                          (inspectorWidth.current / width) * 100;
-                        inspectorGroup.current?.setLayout({
-                          content: 100 - percentage,
-                          "inspector-panel": percentage,
-                        });
-                        return;
-                      }
-                      if (present && inspectorPanels.group.current) {
-                        // Remember the committed layout before navigation can unmount
-                        // the panel. ResizeObserver may not have delivered its pixels yet.
-                        const width =
-                          inspectorPanels.group.current.clientWidth -
-                          (document
-                            .getElementById("resize-detail")
-                            ?.getBoundingClientRect().width ?? 0);
-                        inspectorWidth.current =
-                          (width * value["inspector-panel"]) / 100;
-                        setDetailCollapsed(inspectorWidth.current < 100);
-                      }
-                      inspectorLayout.onLayoutChanged(value, {
-                        ...meta,
-                        requestedLayout: undefined,
-                      });
-                    }}
-                    onPointerDownCapture={inspectorPanels.stop}
-                    onKeyDownCapture={inspectorPanels.stop}
-                  >
-                    <ResizablePanel id="content" minSize={400}>
-                      {content}
-                    </ResizablePanel>
-                    {hasInspector && (
-                      <>
-                        <ResizableHandle
-                          id="resize-detail"
-                          aria-label={
-                            view === "dig" ? "Dig panel width" : "Player width"
-                          }
-                        />
-                        <ResizablePanel
-                          id="inspector-panel"
-                          panelRef={detailRef}
-                          groupResizeBehavior="preserve-pixel-size"
-                          defaultSize={initialPanelSizes.current.detail}
-                          minSize={256}
-                          maxSize={520}
-                          collapsible
-                          collapsedSize={48}
-                        >
-                          <aside
-                            id="inspector"
-                            className={detailCollapsed ? "collapsed" : ""}
-                          >
-                            <div className="inspector-heading">
-                              <Button
-                                id="toggle-detail"
-                                variant="ghost"
-                                size="icon"
-                                aria-label={
-                                  detailCollapsed
-                                    ? view === "dig"
-                                      ? "Expand dig sidebar"
-                                      : "Expand player sidebar"
-                                    : view === "dig"
-                                      ? "Collapse dig sidebar"
-                                      : "Collapse player sidebar"
-                                }
-                                aria-expanded={!detailCollapsed}
-                                onClick={() =>
-                                  inspectorPanels.toggle(detailRef.current)
-                                }
-                              >
-                                {detailCollapsed ? (
-                                  <ChevronLeft />
-                                ) : (
-                                  <ChevronRight />
-                                )}
-                              </Button>
-                            </div>
-                            <ScrollArea
-                              className="inspector-scroll min-h-0 flex-1"
-                              viewportClassName="inspector-body"
-                              inert={detailCollapsed}
-                              aria-hidden={detailCollapsed}
-                            >
-                              {view === "dig" ? (
-                                <div
-                                  ref={setDigSidebar}
-                                  className="dig-panel-slot"
-                                />
-                              ) : (
-                                <Inspector
-                                  library={library}
-                                  onPerson={selectPerson}
-                                  play={playRelated}
-                                />
-                              )}
-                            </ScrollArea>
-                          </aside>
-                        </ResizablePanel>
-                      </>
-                    )}
-                  </ResizablePanelGroup>
-                </ScreenTransition>
-              </ResizablePanel>
-            </ResizablePanelGroup>
-          </div>
+          renderDesktopLayout()
         )}
         {mobile && (
           <Sheet open={sheet} onOpenChange={setSheet}>
-            <SheetContent
-              id="inspector"
-              aria-modal="true"
-              onOpenAutoFocus={(event) => {
-                event.preventDefault();
-                document.getElementById("close-detail")?.focus();
-              }}
-              side="bottom"
-              className="h-[94dvh] rounded-t-2xl"
-              showCloseButton={false}
-              onCloseAutoFocus={(event) => {
-                event.preventDefault();
-                document
-                  .querySelector<HTMLButtonElement>(
-                    `.track-select[data-track-id="${library.selected?.track_id}"]`,
-                  )
-                  ?.focus();
-              }}
-            >
-              <div className="flex items-center justify-between border-b px-5 py-3">
-                <SheetTitle>Now playing</SheetTitle>
-                <ThemeButton />
-                <Button
-                  id="close-detail"
-                  variant="ghost"
-                  onClick={() => setSheet(false)}
-                >
-                  Back to tracks
-                </Button>
-              </div>
-              <SheetDescription className="sr-only">
-                Track details and playback controls
-              </SheetDescription>
-              <ScrollArea
-                id="sheet-detail"
-                onTouchStart={(event) => {
-                  const p = event.changedTouches[0];
-                  swipeStart.current = { x: p.clientX, y: p.clientY };
-                }}
-                onTouchEnd={(event) => {
-                  const p = event.changedTouches[0],
-                    start = swipeStart.current;
-                  swipeStart.current = null;
-                  if (!start || !library.selected) return;
-                  const x = p.clientX - start.x,
-                    y = p.clientY - start.y;
-                  if (Math.abs(x) > 90 && Math.abs(x) > Math.abs(y) * 2)
-                    void library.review(
-                      library.selected,
-                      x > 0 ? "up" : "dismiss",
-                    );
-                }}
-                className="min-h-0 flex-1"
-                viewportClassName="px-5"
-              >
-                <Inspector
-                  library={library}
-                  onPerson={selectPerson}
-                  play={playRelated}
-                />
-              </ScrollArea>
-              <div id="sheet-embed" className="border-t p-4">
-                {mobile && sheet && playbackLibrary.selected && (
-                  <Player
-                    compact
-                    library={playbackLibrary}
-                    navigate={navigatePlayback}
-                  />
-                )}
-              </div>
-            </SheetContent>
+            {renderMobileInspector()}
           </Sheet>
         )}
       </div>
@@ -1113,4 +1113,8 @@ export default function App() {
       </TooltipProvider>
     </ThemeProvider>
   );
+}
+
+function panelSizes(navCollapsed: boolean, detailCollapsed: boolean) {
+  return { nav: navCollapsed ? 64 : 224, detail: detailCollapsed ? 48 : 320 };
 }

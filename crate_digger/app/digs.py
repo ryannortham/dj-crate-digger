@@ -187,7 +187,10 @@ def history(services: Services, source: str | None, search: str, limit: int, off
         items = []
         for row in completed:
             latest = current.get((row["person_id"], row["source"]), row)
-            due = parse(latest["checked_at"]) + timedelta(
+            checked_at = parse(latest["checked_at"])
+            if checked_at is None:
+                continue
+            due = checked_at + timedelta(
                 hours=cooldown_hours(services.config.fetch, latest["outcome"])
             )
             skip_until = skipped.get((row["source"], row["person_id"]))

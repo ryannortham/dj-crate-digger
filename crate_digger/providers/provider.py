@@ -43,11 +43,11 @@ class Candidate:
     playback_mode: str | None = None
 
 
-class Provider(Plugin):
+class Provider[Config: ProviderConfig](Plugin):
     """Searches a provider's catalogue. A provider never writes to the database."""
 
     kind: ClassVar[Kind] = "provider"
-    config: ProviderConfig
+    config: Config
     # Opt in only when catalogue sessions can safely be used by separate workers.
     lookup_workers: ClassVar[int] = 1
 

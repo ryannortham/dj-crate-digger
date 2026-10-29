@@ -25,6 +25,22 @@ Integration logins are not available here."""
 def create_mcp(services: Services, runner: Runner) -> MCPServer:
     server = MCPServer("crate-digger", instructions=INSTRUCTIONS)
 
+    _register_status(server, services, runner)
+    _register_queue(server, services)
+    _register_names(server, services)
+    _register_people(server, services)
+    _register_digs(server, services, runner)
+    _register_feeds(server, services)
+    _register_taste(server, services)
+    _register_settings(server, services, runner)
+    _register_discovery(server, services, runner)
+    _register_assessments(server, services, runner)
+    _register_providers(server, services, runner)
+
+    return server
+
+
+def _register_status(server: MCPServer, services: Services, runner: Runner) -> None:
     @server.tool(annotations=READ)
     def status() -> dict[str, Any]:
         """Collection, candidate, set, review and model counts, recent runs and next steps."""
@@ -57,6 +73,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         Does not migrate, prune, call providers/judges or reproduce recommendations."""
         return services.diagnostics_show()
 
+
+def _register_queue(server: MCPServer, services: Services) -> None:
     @server.tool(annotations=READ)
     def queue_list(limit: int = 10, offset: int = 0) -> dict[str, Any]:
         """Page the current list ranked by relevance and freshness. Reads cached assessments only."""
@@ -93,6 +111,27 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return services.tracks_reviewed(verdict, limit, offset)
 
     @server.tool(annotations=READ)
+    def tracks_history(
+        track_id: int | None = None,
+        month: str | None = None,
+        verdict: Literal["up", "down", "dismiss", "clear"] | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Every verdict and clear, optionally filtered by track, YYYY-MM month and verdict."""
+        return services.tracks_history(track_id, month, verdict, limit, offset)
+
+    @server.tool(annotations=WRITE)
+    def tracks_review(
+        track_id: int,
+        verdict: Literal["up", "down", "dismiss", "clear"],
+    ) -> dict[str, Any]:
+        """Record the owner's review and update local ranking without paid API calls."""
+        return services.tracks_review(track_id, verdict)
+
+
+def _register_names(server: MCPServer, services: Services) -> None:
+    @server.tool(annotations=READ)
     def names_list() -> dict[str, Any]:
         """List protected complete artist names and explicit merged variants. No network calls."""
         return services.names_list()
@@ -114,6 +153,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         """
         return services.names_remove(name, dry_run, variant)
 
+
+def _register_people(server: MCPServer, services: Services) -> None:
     @server.tool(annotations=READ)
     def people_list(
         role: Literal["producer", "remixer", "dj"] | None = None,
@@ -137,6 +178,15 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         """Latest completed dig per person: sets, frozen recommendations and current reviews. Cache-only."""
         return services.people_history(source, search, limit, offset)
 
+    @server.tool(annotations=READ)
+    def people_show(
+        person_id: int, role: Literal["producer", "remixer", "dj"], limit: int = 50, offset: int = 0
+    ) -> dict[str, Any]:
+        """One role's evidence, recent tracklists and reviewed tracks, with paging."""
+        return services.people_show(person_id, role, limit, offset)
+
+
+def _register_digs(server: MCPServer, services: Services, runner: Runner) -> None:
     @server.tool(annotations=READ)
     def digs_show(source: str | None = None) -> dict[str, Any]:
         """Read the persistent pending dig and prepared sets, without network calls."""
@@ -186,24 +236,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         """
         return runner.submit("digs-start", {"source": source})
 
-    @server.tool(annotations=READ)
-    def tracks_history(
-        track_id: int | None = None,
-        month: str | None = None,
-        verdict: Literal["up", "down", "dismiss", "clear"] | None = None,
-        limit: int = 50,
-        offset: int = 0,
-    ) -> dict[str, Any]:
-        """Every verdict and clear, optionally filtered by track, YYYY-MM month and verdict."""
-        return services.tracks_history(track_id, month, verdict, limit, offset)
 
-    @server.tool(annotations=READ)
-    def people_show(
-        person_id: int, role: Literal["producer", "remixer", "dj"], limit: int = 50, offset: int = 0
-    ) -> dict[str, Any]:
-        """One role's evidence, recent tracklists and reviewed tracks, with paging."""
-        return services.people_show(person_id, role, limit, offset)
-
+def _register_feeds(server: MCPServer, services: Services) -> None:
     @server.tool(annotations=READ)
     def tracklists_list(limit: int = 20) -> list[dict[str, Any]]:
         """Stored tracklists (sets, charts, playlists), newest first, with track and owned counts."""
@@ -225,6 +259,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         """Stop following a feed. Requires owner confirmation."""
         return services.feeds_unfollow(source, feed)
 
+
+def _register_taste(server: MCPServer, services: Services) -> None:
     @server.tool(annotations=READ)
     def affinities_show(person_id: int, operation_id: str | None = None) -> dict[str, Any]:
         """Read role values, frozen collection aggregates and provenance; no judge calls."""
@@ -258,6 +294,22 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         """Independent producer, remixer and DJ preferences."""
         return services.prefs_list(role)
 
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def prefs_set(
+        name: str,
+        role: Literal["producer", "remixer", "dj"],
+        preference: Literal["block", "less", "more", "favourite"],
+    ) -> list[dict[str, Any]]:
+        """Set a producer, remixer or DJ preference. Requires owner confirmation."""
+        return services.prefs_set(name, role, preference)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def prefs_remove(name: str, role: Literal["producer", "remixer", "dj"]) -> list[dict[str, Any]]:
+        """Remove a producer, remixer or DJ preference. Requires owner confirmation."""
+        return services.prefs_remove(name, role)
+
+
+def _register_settings(server: MCPServer, services: Services, runner: Runner) -> None:
     @server.tool(annotations=READ)
     def settings_list() -> dict[str, Any]:
         """Taste settings, including the owner's notes."""
@@ -273,33 +325,13 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         """A run's status (running, done, blocked or failed), progress events and result."""
         return runner.show(run_id)
 
-    @server.tool(annotations=WRITE)
-    def tracks_review(
-        track_id: int,
-        verdict: Literal["up", "down", "dismiss", "clear"],
-    ) -> dict[str, Any]:
-        """Record the owner's review and update local ranking without paid API calls."""
-        return services.tracks_review(track_id, verdict)
-
-    @server.tool(annotations=IDEMPOTENT_WRITE)
-    def prefs_set(
-        name: str,
-        role: Literal["producer", "remixer", "dj"],
-        preference: Literal["block", "less", "more", "favourite"],
-    ) -> list[dict[str, Any]]:
-        """Set a producer, remixer or DJ preference. Requires owner confirmation."""
-        return services.prefs_set(name, role, preference)
-
-    @server.tool(annotations=IDEMPOTENT_WRITE)
-    def prefs_remove(name: str, role: Literal["producer", "remixer", "dj"]) -> list[dict[str, Any]]:
-        """Remove a producer, remixer or DJ preference. Requires owner confirmation."""
-        return services.prefs_remove(name, role)
-
     @server.tool(annotations=IDEMPOTENT_WRITE)
     def settings_set(key: Literal["notes"], value: str) -> dict[str, Any]:
         """Replace track taste notes. Requires confirmation of the full replacement text."""
         return services.settings_set(key, value)
 
+
+def _register_discovery(server: MCPServer, services: Services, runner: Runner) -> None:
     @server.tool(annotations=WRITE)
     def sync(
         artists: list[str] | None = None, source: str | None = None, prepare_only: bool = False
@@ -349,6 +381,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         'Artist - Title' lines."""
         return runner.submit("tracklists-add", {"url": url, "text": text, "title": title})
 
+
+def _register_assessments(server: MCPServer, services: Services, runner: Runner) -> None:
     @server.tool(annotations=READ)
     def assessments_show() -> dict[str, Any]:
         """Read cached assessment readiness; no judging, fetching or writes."""
@@ -371,6 +405,8 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         """Start a run of the evaluation gate (per-signal and leave-one-out AUC)."""
         return runner.submit("model-eval", {"judge": judge})
 
+
+def _register_providers(server: MCPServer, services: Services, runner: Runner) -> None:
     @server.tool(annotations=READ)
     def artwork_show(
         track_ids: list[int] | None = None, person_ids: list[int] | None = None
@@ -430,5 +466,3 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         if dry_run:
             return services.identity_repair(dry_run=True)
         return runner.submit("identity-repair", {"dry_run": False})
-
-    return server

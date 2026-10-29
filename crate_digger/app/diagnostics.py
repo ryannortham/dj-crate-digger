@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections import defaultdict
+from typing import Any
 from urllib.parse import urlsplit
 
 from crate_digger.db.identity import TrackIdentity
@@ -18,7 +19,12 @@ from crate_digger.providers.provider import Candidate, ProviderConfig
 
 def inspect(services) -> dict:
     db = services.db
-    report = {"status": "ok", "schema": None, "expected_schema": len(MIGRATIONS), "checks": []}
+    report: dict[str, Any] = {
+        "status": "ok",
+        "schema": None,
+        "expected_schema": len(MIGRATIONS),
+        "checks": [],
+    }
 
     def check(name, status, details):
         report["checks"].append({"name": name, "status": status, "details": details})
@@ -199,30 +205,7 @@ def _links(conn, identity, services):
             counts["unverified"] += 1
             issue = "missing_evidence"
         else:
-            try:
-                evidence = json.loads(row["evidence"])
-                candidate = Candidate(**evidence["candidate"])
-                if evidence["method"] not in {"search", "reference"}:
-                    raise ValueError("Unknown verification method")
-                track = identity.tracks[row["track_id"]]
-                config = services.config.providers.get(row["provider"])
-                threshold = config.match_threshold if config else ProviderConfig().match_threshold
-                matched = best_match(
-                    [candidate],
-                    track["artist"],
-                    track["title"],
-                    duos,
-                )
-                if candidate.external_id != row["external_id"] or candidate.url != row["url"]:
-                    issue = "candidate_link_mismatch"
-                elif evidence["method"] == "search" and (matched is None or matched[1] < threshold):
-                    issue = "recording_mismatch"
-                elif evidence["method"] == "reference":
-                    full_title = f"{candidate.title} - {candidate.version}".strip(" -")
-                    if not version_credits_match(track["title"], full_title):
-                        issue = "recording_mismatch"
-            except (ValueError, TypeError, KeyError):
-                issue = "malformed_evidence"
+            issue = _link_evidence_issue(row, identity, services, duos)
         if issue:
             findings.append(
                 {"track_id": row["track_id"], "provider": row["provider"], "issue": issue}
@@ -237,3 +220,32 @@ def _links(conn, identity, services):
                 {"track_id": track, "provider": provider, "issue": "conflicting_equivalent_links"}
             )
     return findings, counts
+
+
+def _link_evidence_issue(row, identity, services, duos):
+    issue = None
+    try:
+        evidence = json.loads(row["evidence"])
+        candidate = Candidate(**evidence["candidate"])
+        if evidence["method"] not in {"search", "reference"}:
+            raise ValueError("Unknown verification method")
+        track = identity.tracks[row["track_id"]]
+        config = services.config.providers.get(row["provider"])
+        threshold = config.match_threshold if config else ProviderConfig().match_threshold
+        matched = best_match(
+            [candidate],
+            track["artist"],
+            track["title"],
+            duos,
+        )
+        if candidate.external_id != row["external_id"] or candidate.url != row["url"]:
+            issue = "candidate_link_mismatch"
+        elif evidence["method"] == "search" and (matched is None or matched[1] < threshold):
+            issue = "recording_mismatch"
+        elif evidence["method"] == "reference":
+            full_title = f"{candidate.title} - {candidate.version}".strip(" -")
+            if not version_credits_match(track["title"], full_title):
+                issue = "recording_mismatch"
+    except (ValueError, TypeError, KeyError):
+        issue = "malformed_evidence"
+    return issue

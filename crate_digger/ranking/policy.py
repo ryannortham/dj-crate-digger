@@ -16,7 +16,7 @@ def scales(values: Sequence[dict[str, float | None]], features: Sequence[str]) -
     """Freeze population 95th percentiles, without using verdicts, as feature units."""
     result = {}
     for name in features:
-        present = sorted(float(row[name]) for row in values if row.get(name) is not None)
+        present = sorted(float(value) for row in values if (value := row.get(name)) is not None)
         result[name] = max(1.0, present[math.ceil(0.95 * len(present)) - 1]) if present else 1.0
     return result
 
@@ -82,7 +82,12 @@ def assess(rows, labels, weights, offsets, explicit, prior, limits, *, coverage=
     baseline_auc = auc(baseline, y, [1.0] * len(y))
     candidate_auc = auc(predicted, y, [1.0] * len(y))
     # A small-sample guard, not a significance test: correlated LOO folds do not give a CI.
-    accepted = gain > max(uncertainty, 1e-9) and candidate_auc >= baseline_auc
+    accepted = (
+        gain > max(uncertainty, 1e-9)
+        and candidate_auc is not None
+        and baseline_auc is not None
+        and candidate_auc >= baseline_auc
+    )
     bias, coefficients = fit_bounded(rows, labels, weights, prior, limits, offsets)
     return result | {
         "accepted": accepted,

@@ -3,13 +3,13 @@ import random
 
 import pytest
 
-from crate_digger.ranking.learn import fit_bounded, fit_logistic, sigmoid
+from crate_digger.ranking.learn import fit_bounded, sigmoid
 
 
 @pytest.mark.parametrize("held", [None, *range(9)])
 def test_sparse_correlated_reviews_converge_with_and_without_each_example(held):
     # A sparse, correlated review matrix with an initially overconfident fit feature.
-    # Unrestricted Newton steps diverged on several of its leave-one-out subsets.
+    # Keep these sparse regressions on the bounded learner used by production.
     rows = [
         [5.687, 1.386, 2.079, 1.609, 0, 2.091],
         [4.682, 1.099, 2.303, 3.434, 0, 2.442],
@@ -25,15 +25,17 @@ def test_sparse_correlated_reviews_converge_with_and_without_each_example(held):
     weights = [1, 1, 0.3, 0.3, 0.3, 1, 0.3, 1, 1]
     keep = [i for i in range(len(rows)) if i != held]
     prior = [0, 0, 0, 0, 0, 1]
-    bias, coefficients = fit_logistic(
+    bias, coefficients = fit_bounded(
         [rows[i] for i in keep],
         [labels[i] for i in keep],
         [weights[i] for i in keep],
         prior=prior,
+        bounds=[(-math.inf, math.inf)] * len(prior),
+        offsets=[0.0] * len(keep),
     )
 
     # Independent first-order optimality check for the convex penalised objective.
-    gradients = [0.0, *[c - p for c, p in zip(coefficients, prior, strict=True)]]
+    gradients = [bias, *[c - p for c, p in zip(coefficients, prior, strict=True)]]
     for i in keep:
         score = bias + sum(c * x for c, x in zip(coefficients, rows[i], strict=True))
         residual = weights[i] * (sigmoid(score) - labels[i])
@@ -45,7 +47,7 @@ def test_sparse_correlated_reviews_converge_with_and_without_each_example(held):
 
 def test_unconverged_model_is_not_returned():
     with pytest.raises(ValueError, match="did not converge"):
-        fit_logistic([[0], [1]], [0, 1], [1, 1], iterations=0)
+        fit_bounded([[0], [1]], [0, 1], [1, 1], [0], [(-math.inf, math.inf)], [0, 0], iterations=0)
 
 
 def test_correlated_small_samples_converge_despite_loss_rounding():
@@ -69,9 +71,11 @@ def test_correlated_small_samples_converge_despite_loss_rounding():
         rng.shuffle(labels)
         weights = [rng.choice([0.3, 1.0]) if y == 0 else 1.0 for y in labels]
         prior = [0, 0, 0, 0, 0, 1]
-        bias, coefficients = fit_logistic(rows, labels, weights, prior=prior)
+        bias, coefficients = fit_bounded(
+            rows, labels, weights, prior, [(-math.inf, math.inf)] * len(prior), [0.0] * count
+        )
 
-        gradients = [0.0, *[c - p for c, p in zip(coefficients, prior, strict=True)]]
+        gradients = [bias, *[c - p for c, p in zip(coefficients, prior, strict=True)]]
         for row, label, weight in zip(rows, labels, weights, strict=True):
             score = bias + sum(c * x for c, x in zip(coefficients, row, strict=True))
             residual = weight * (sigmoid(score) - label)

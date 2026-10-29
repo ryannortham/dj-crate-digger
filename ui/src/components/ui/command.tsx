@@ -103,7 +103,10 @@ function CommandInput({
           {...props}
           asChild
         >
-          {children || <Input aria-expanded={props["aria-expanded"]} />}
+          {children || (
+            // oxlint-disable-next-line jsx-a11y/role-supports-aria-props -- cmdk supplies the combobox role through asChild.
+            <Input aria-expanded={props["aria-expanded"]} />
+          )}
         </CommandPrimitive.Input>
       </div>
     );

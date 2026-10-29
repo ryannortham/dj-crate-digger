@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,6 +32,8 @@ def chromium(web_playwright):
     try:
         browser = web_playwright.chromium.launch()
     except Error as error:
+        if os.environ.get("CRATE_DIGGER_REQUIRE_BROWSERS") == "1":
+            pytest.fail(f"Chromium is required for this check. Run `make init`: {error}")
         pytest.skip(f"Chromium is unavailable: {error}")
     yield browser
     browser.close()
@@ -277,12 +280,11 @@ def cache_assessments(services) -> None:
 
 def legacy_track(conn, artist: str, title: str, **metadata) -> int:
     """Seed an old schema without calling repositories that require the latest migration."""
-    from crate_digger.text.normalise import canonical_key
-
+    # Any non-JSON legacy key forces production to derive identity from the raw recording.
     values = dict(
         artist=artist,
         title=title,
-        canonical_key=" | ".join(canonical_key(artist, title)),
+        canonical_key=f"legacy:{artist}:{title}",
         created_at="2026-10-01",
         updated_at="2026-10-01",
         **metadata,

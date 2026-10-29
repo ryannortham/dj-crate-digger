@@ -12,7 +12,7 @@ import httpx
 
 from crate_digger.providers.playback import PlaybackUnavailable
 
-TOKEN_URL = "https://secure.soundcloud.com/oauth/token"
+TOKEN_URL = "https://secure.soundcloud.com/oauth/token"  # noqa: S105 - Public OAuth endpoint URL, not a credential.
 
 
 class ApplicationSession:
@@ -55,7 +55,7 @@ class ApplicationSession:
                     return token
                 refresh = saved.get("refresh_token")
                 data = {"grant_type": "client_credentials"}
-                auth = httpx.BasicAuth(
+                auth: httpx.Auth | None = httpx.BasicAuth(
                     self.config.client_id.read(), self.config.client_secret.read()
                 )
                 if refresh:
@@ -69,12 +69,13 @@ class ApplicationSession:
                 # Refresh tokens are single use, including requests that time out after rotation.
                 self._save({"application": identity})
                 with httpx.Client(
+                    auth=auth,
                     transport=self.transport,
                     timeout=self.config.timeout_seconds,
                     follow_redirects=False,
                     trust_env=False,
                 ) as client:
-                    response = client.post(TOKEN_URL, data=data, auth=auth)
+                    response = client.post(TOKEN_URL, data=data)
                 if response.status_code != 200:
                     raise PlaybackUnavailable(
                         "SoundCloud rejected the application connection. Check its credentials "

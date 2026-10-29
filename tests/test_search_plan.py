@@ -6,7 +6,7 @@ import pytest
 from conftest import add_set, own, review, track_id
 
 from crate_digger.db import Database
-from crate_digger.discovery.search_plan import good_new_finds, plan_searches, search_candidates
+from crate_digger.discovery.search_plan import plan_searches, search_candidates
 from crate_digger.discovery.source import FetchConfig
 
 CONFIG = FetchConfig()
@@ -106,13 +106,10 @@ def test_source_only_person_requires_an_explicit_positive_preference(db):
     assert {r["name"] for r in plan(db)} == {"Good DJ", "Collection Artist"}
 
 
-def test_good_finds_remain_a_reporting_fact_without_affecting_selection(db):
+def test_predicted_finds_do_not_supply_search_targets_for_either_source(db):
     add_set(db, "https://a.test/1", ["DJ One"], ["New - Tune"])
     add_set(db, "https://b.test/1", ["DJ Two"], ["New - Tune"], source="crates")
     fit(db, "New - Tune", 0.9)
-    with db.read() as conn:
-        assert sum(good_new_finds(conn, db.settings.taste(conn), "1001tracklists").values()) == 1
-        assert sum(good_new_finds(conn, db.settings.taste(conn), "crates").values()) == 1
     assert plan(db) == plan(db, source="crates") == []
 
 

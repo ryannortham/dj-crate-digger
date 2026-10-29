@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from crate_digger.integrations.media import stream_response
 from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable, validate_range
 
 
@@ -71,24 +72,7 @@ def playback(provider, external_id: str, byte_range: str | None) -> PlaybackResp
         }
         headers["Content-Type"] = "audio/mpeg"
 
-        def close():
-            upstream.close()
-            client.close()
-
-        if upstream.status_code == 416:
-            headers.pop("Content-Length", None)
-            close()
-            return PlaybackResponse(416, headers, iter(()), lambda: None)
-
-        def chunks():
-            try:
-                yield from upstream.iter_bytes(64 * 1024)
-            except httpx.HTTPError:
-                return
-            finally:
-                close()
-
-        return PlaybackResponse(upstream.status_code, headers, chunks(), close)
+        return stream_response(upstream, client, headers)
     except Exception as error:
         if upstream is not None:
             upstream.close()

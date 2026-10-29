@@ -11,9 +11,15 @@ import os
 import secrets
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, overload
 
 from pydantic import BaseModel, ConfigDict, Field
+
+if TYPE_CHECKING:
+    from crate_digger.collection.source import CollectionSource
+    from crate_digger.discovery.source import TracklistSource
+    from crate_digger.judging.backend import JudgeBackend
+    from crate_digger.providers.provider import Provider
 
 LOCAL = Path("./.local")
 
@@ -116,8 +122,38 @@ class Registry:
             raise ValueError(f"{plugin.kind} plugin {plugin.name!r} is already registered")
         self.plugins[key] = plugin
 
-    def of_kind(self, kind: str) -> list[type[Plugin]]:
+    @overload
+    def of_kind(self, kind: Literal["collection"]) -> list[type[CollectionSource]]: ...
+
+    @overload
+    def of_kind(self, kind: Literal["source"]) -> list[type[TracklistSource]]: ...
+
+    @overload
+    def of_kind(self, kind: Literal["judge"]) -> list[type[JudgeBackend]]: ...
+
+    @overload
+    def of_kind(self, kind: Literal["provider"]) -> list[type[Provider]]: ...
+
+    @overload
+    def of_kind(self, kind: str) -> list[type[Plugin]]: ...
+
+    def of_kind(self, kind: str) -> list:
         return [plugin for (k, _), plugin in self.plugins.items() if k == kind]
+
+    @overload
+    def get(self, kind: Literal["collection"], name: str) -> type[CollectionSource]: ...
+
+    @overload
+    def get(self, kind: Literal["source"], name: str) -> type[TracklistSource]: ...
+
+    @overload
+    def get(self, kind: Literal["judge"], name: str) -> type[JudgeBackend]: ...
+
+    @overload
+    def get(self, kind: Literal["provider"], name: str) -> type[Provider]: ...
+
+    @overload
+    def get(self, kind: str, name: str) -> type[Plugin]: ...
 
     def get(self, kind: str, name: str) -> type[Plugin]:
         plugin = self.plugins.get((kind, name))

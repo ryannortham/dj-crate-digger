@@ -41,7 +41,7 @@ def history(
         rows = [
             dict(r)
             for r in conn.execute(
-                "SELECT h.*, t.artist, t.title, r.verdict AS current_verdict FROM review_history h "
+                "SELECT h.*, t.artist, t.title, r.verdict AS current_verdict FROM review_history h "  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
                 "JOIN tracks t ON t.id = h.track_id LEFT JOIN reviews r ON r.track_id = h.track_id "
                 f"{where} ORDER BY h.reviewed_at DESC, h.id DESC",
                 params,

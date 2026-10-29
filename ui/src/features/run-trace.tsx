@@ -34,22 +34,7 @@ export function traceStages(run: Run): RunStage[] {
       Object.keys(providers).length
     ) {
       for (const [provider, result] of Object.entries(providers)) {
-        const failed = [
-          result.tracks,
-          result.covers,
-          result.people,
-          result.biographies,
-        ].reduce((total, section) => total + (section?.failed || 0), 0);
-        stages.push({
-          id: `enrichment:${provider}`,
-          name: `Update track links and artwork - ${result.tracks?.label || provider}`,
-          status: original.status,
-          track_links: result.track_links ?? result.tracks?.matched,
-          track_images: result.track_images,
-          artist_images: result.artist_images ?? result.people?.matched,
-          error: result.error,
-          warning: failed ? `${failed} lookups failed.` : "",
-        });
+        stages.push(providerStage(original, provider, result));
       }
       continue;
     }
@@ -65,31 +50,9 @@ export function traceStages(run: Run): RunStage[] {
       .replace(/ (listening links|artwork)$/, "");
     const previous = stages.find((stage) => stage.id === id);
     const result = providers?.[parts[1]];
-    const merged: RunStage = {
-      ...original,
-      id,
-      name: `Update track links and artwork - ${label}`,
-      track_links: result?.track_links ?? result?.tracks?.matched,
-      track_images: result?.track_images,
-      artist_images: result?.artist_images ?? result?.people?.matched,
-    };
-    if (previous) {
-      const states = [previous.status, original.status];
-      merged.status = states.includes("failed")
-        ? "failed"
-        : states.includes("blocked")
-          ? "blocked"
-          : states.includes("running")
-            ? "running"
-            : original.status;
-      merged.started_elapsed = previous.started_elapsed;
-      merged.error ||= previous.error;
-      merged.activity = [
-        ...(previous.activity || []),
-        ...(original.activity || []),
-      ];
-      stages[stages.indexOf(previous)] = merged;
-    } else stages.push(merged);
+    const merged = legacyProviderStage(original, previous, result, id, label);
+    if (previous) stages[stages.indexOf(previous)] = merged;
+    else stages.push(merged);
   }
   return stages;
 }
@@ -186,6 +149,57 @@ function StageRow({ stage }: { stage: RunStage }) {
     stage.finished_elapsed !== undefined && stage.started_elapsed !== undefined
       ? stage.finished_elapsed - stage.started_elapsed
       : undefined;
+  const renderStageActivity = () => (
+    <TraceCollapsibleContent>
+      {stage.activity?.length ? (
+        <>
+          {(stage.activity_count || 0) > stage.activity.length && (
+            <p className="run-stage-note">
+              Latest {stage.activity.length} of{" "}
+              {stage.activity_count!.toLocaleString("en-GB")} updates
+            </p>
+          )}
+          <ol
+            className="run-stage-activity"
+            aria-label={`${stage.name} activity`}
+          >
+            {stage.activity
+              .filter(
+                (entry) =>
+                  !["artwork_enriched", "stage_progress"].includes(entry.event),
+              )
+              .map((entry) => (
+                <li key={entry.sequence}>
+                  <span
+                    className="run-activity-time"
+                    title="Time since the dig started"
+                  >
+                    +{duration(entry.elapsed)}
+                  </span>
+                  <span>{entry.detail}</span>
+                </li>
+              ))}
+          </ol>
+        </>
+      ) : (
+        <p>{fallbackDetail(stage)}</p>
+      )}
+      {stage.scope &&
+        !stage.activity?.length &&
+        stage.total === undefined &&
+        stage.status === "running" &&
+        stage.id === "recommendations" && (
+          <p>
+            {stage.scope === "reviews"
+              ? "Using your reviewed tracks."
+              : "Checking tracks against your taste."}
+          </p>
+        )}
+      {stage.error && (
+        <p className="text-destructive">{readableMessage(stage.error)}</p>
+      )}
+    </TraceCollapsibleContent>
+  );
   return (
     <TraceCollapsible
       open={open ?? problem}
@@ -221,57 +235,7 @@ function StageRow({ stage }: { stage: RunStage }) {
           {line}
         </p>
       ))}
-      <TraceCollapsibleContent>
-        {stage.activity?.length ? (
-          <>
-            {(stage.activity_count || 0) > stage.activity.length && (
-              <p className="run-stage-note">
-                Latest {stage.activity.length} of{" "}
-                {stage.activity_count!.toLocaleString("en-GB")} updates
-              </p>
-            )}
-            <ol
-              className="run-stage-activity"
-              aria-label={`${stage.name} activity`}
-            >
-              {stage.activity
-                .filter(
-                  (entry) =>
-                    !["artwork_enriched", "stage_progress"].includes(
-                      entry.event,
-                    ),
-                )
-                .map((entry) => (
-                  <li key={entry.sequence}>
-                    <span
-                      className="run-activity-time"
-                      title="Time since the dig started"
-                    >
-                      +{duration(entry.elapsed)}
-                    </span>
-                    <span>{entry.detail}</span>
-                  </li>
-                ))}
-            </ol>
-          </>
-        ) : (
-          <p>{fallbackDetail(stage)}</p>
-        )}
-        {stage.scope &&
-          !stage.activity?.length &&
-          stage.total === undefined &&
-          stage.status === "running" &&
-          stage.id === "recommendations" && (
-            <p>
-              {stage.scope === "reviews"
-                ? "Using your reviewed tracks."
-                : "Checking tracks against your taste."}
-            </p>
-          )}
-        {stage.error && (
-          <p className="text-destructive">{readableMessage(stage.error)}</p>
-        )}
-      </TraceCollapsibleContent>
+      {renderStageActivity()}
       {warning(stage) && <p className="run-stage-note">{warning(stage)}</p>}
     </TraceCollapsible>
   );
@@ -311,4 +275,63 @@ export function RunTrace({ run }: { run: Run }) {
       )}
     </div>
   );
+}
+
+type Enrichment = NonNullable<NonNullable<Run["result"]>["enrichment"]>;
+type ProviderResult = NonNullable<Enrichment["providers"]>[string];
+function providerStage(
+  original: RunStage,
+  provider: string,
+  result: ProviderResult,
+): RunStage {
+  const failed = [
+    result.tracks,
+    result.covers,
+    result.people,
+    result.biographies,
+  ].reduce((total, section) => total + (section?.failed || 0), 0);
+  return {
+    id: `enrichment:${provider}`,
+    name: `Update track links and artwork - ${result.tracks?.label || provider}`,
+    status: original.status,
+    track_links: result.track_links ?? result.tracks?.matched,
+    track_images: result.track_images,
+    artist_images: result.artist_images ?? result.people?.matched,
+    error: result.error,
+    warning: failed ? `${failed} lookups failed.` : "",
+  };
+}
+
+function legacyProviderStage(
+  original: RunStage,
+  previous: RunStage | undefined,
+  result: ProviderResult | undefined,
+  id: string,
+  label: string,
+): RunStage {
+  const merged: RunStage = {
+    ...original,
+    id,
+    name: `Update track links and artwork - ${label}`,
+    track_links: result?.track_links ?? result?.tracks?.matched,
+    track_images: result?.track_images,
+    artist_images: result?.artist_images ?? result?.people?.matched,
+  };
+  if (previous) {
+    const states = [previous.status, original.status];
+    merged.status = states.includes("failed")
+      ? "failed"
+      : states.includes("blocked")
+        ? "blocked"
+        : states.includes("running")
+          ? "running"
+          : original.status;
+    merged.started_elapsed = previous.started_elapsed;
+    merged.error ||= previous.error;
+    merged.activity = [
+      ...(previous.activity || []),
+      ...(original.activity || []),
+    ];
+  }
+  return merged;
 }

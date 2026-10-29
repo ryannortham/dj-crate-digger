@@ -74,7 +74,7 @@ export function runOutcome(run: Run) {
   const assessment = run.result?.queue?.assessment;
   if (run.status === "running") return `${name} is running…`;
   if (run.status === "done")
-    return `${name} complete.${assessment?.deferred ? ` ${assessment.deferred} tracks await a future refresh.` : assessment?.withheld ? ` ${assessment.withheld} ${assessment.withheld === 1 ? "track awaits" : "tracks await"} assessment and can be retried separately.` : ""}${run.result?.ranking_skipped ? ` ${run.result.ranking_skipped}` : ""}`;
+    return `${name} complete.${assessmentWait(assessment)}${run.result?.ranking_skipped ? ` ${run.result.ranking_skipped}` : ""}`;
   if (run.result?.status === "partial" && assessment?.refresh)
     return `${name} incomplete. ${readableMessage(run.result.error)}`;
   if (run.kind === "assessments-retry")
@@ -98,4 +98,12 @@ export function runSummary(run: Run, details = true) {
   if (details && result?.enrichment?.failed)
     parts.push(`${result.enrichment.failed} artwork lookups failed.`);
   return parts.join(" ");
+}
+
+function assessmentWait(assessment?: Assessment) {
+  if (assessment?.deferred)
+    return ` ${assessment.deferred} tracks await a future refresh.`;
+  if (assessment?.withheld)
+    return ` ${assessment.withheld} ${assessment.withheld === 1 ? "track awaits" : "tracks await"} assessment and can be retried separately.`;
+  return "";
 }

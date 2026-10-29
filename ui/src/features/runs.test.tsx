@@ -33,7 +33,7 @@ function mount(onComplete = vi.fn()) {
 }
 it("submits a task exactly once", async () => {
   const fetch = vi
-    .fn()
+    .fn<typeof window.fetch>()
     .mockResolvedValue(new Response('{"id":1,"kind":"sync","status":"done"}'));
   vi.stubGlobal("fetch", fetch);
   const complete = vi.fn();
@@ -41,7 +41,7 @@ it("submits a task exactly once", async () => {
   fireEvent.click(screen.getByText("Dig"));
   await waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+  expect(JSON.parse(fetch.mock.calls[0][1]!.body as string)).toEqual({
     kind: "sync",
     params: {},
   });
@@ -68,7 +68,7 @@ it("blocks a second task while submission is pending", async () => {
 it("a polling failure keeps the lock and allows checking the same task", async () => {
   vi.useFakeTimers();
   const fetch = vi
-    .fn()
+    .fn<typeof window.fetch>()
     .mockResolvedValueOnce(
       new Response('{"id":7,"kind":"sync","status":"running"}'),
     )
@@ -105,7 +105,7 @@ it("reconnects from the latest streamed sequence, then falls back to polling", a
   };
   const update = { ...running, progress: { ...running.progress, sequence: 4 } };
   const fetch = vi
-    .fn()
+    .fn<typeof window.fetch>()
     .mockResolvedValueOnce(new Response(JSON.stringify(running)))
     .mockResolvedValueOnce(
       new Response(
@@ -157,7 +157,7 @@ it("keeps unrelated artwork tasks out of the dig panel", async () => {
   vi.stubGlobal(
     "fetch",
     vi
-      .fn()
+      .fn<typeof window.fetch>()
       .mockResolvedValue(
         new Response('{"id":1,"kind":"artwork-enrich","status":"done"}'),
       ),
@@ -186,7 +186,7 @@ it("keeps task completion in the panel without a dismissal timer", async () => {
   vi.stubGlobal(
     "fetch",
     vi
-      .fn()
+      .fn<typeof window.fetch>()
       .mockResolvedValue(
         new Response('{"id":1,"kind":"sync","status":"done"}'),
       ),
@@ -233,7 +233,7 @@ it("keeps completed dig progress visible when a background artwork run replaces 
   vi.stubGlobal(
     "fetch",
     vi
-      .fn()
+      .fn<typeof window.fetch>()
       .mockResolvedValue(
         new Response('{"id":2,"kind":"artwork-enrich","status":"done"}'),
       ),

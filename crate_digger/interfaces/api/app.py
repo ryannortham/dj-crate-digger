@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -106,11 +106,14 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     runner = Runner(services, secrets=(token, web_session))
     mcp = create_mcp(services, runner)
     mcp_app = mcp.streamable_http_app(
-        streamable_http_path="/mcp", stateless_http=True, json_response=True, host="0.0.0.0"
+        streamable_http_path="/mcp",
+        stateless_http=True,
+        json_response=True,
+        host="0.0.0.0",  # noqa: S104 - Container listener; request access is checked by middleware.
     )
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         async with mcp.session_manager.run():
             runner.wake_digs()
             yield
@@ -119,6 +122,26 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         title="Crate Digger", version="2", lifespan=lifespan, docs_url=None, redoc_url=None
     )
 
+    _register_auth(app, token, web_session)
+    _register_errors(app)
+    _register_pages(app, services, web_session)
+    _register_status(app, services)
+    _register_integrations(app, services, runner)
+    _register_history(app, services)
+    _register_queue(app, services)
+    _register_people(app, services)
+    _register_digs(app, services, runner)
+    _register_tracklists(app, services)
+    _register_playback(app, services)
+    _register_taste(app, services)
+    _register_names(app, services)
+    _register_runs(app, services, runner)
+
+    app.mount("/", mcp_app)
+    return app
+
+
+def _register_auth(app: FastAPI, token: str, web_session: str) -> None:
     @app.middleware("http")
     async def require_token(request: Request, call_next: Any) -> Any:
         public = request.url.path in PUBLIC_PATHS or request.url.path.startswith("/assets/")
@@ -151,6 +174,8 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
                 return JSONResponse({"detail": "unauthorised"}, status_code=401)
         return await call_next(request)
 
+
+def _register_errors(app: FastAPI) -> None:
     @app.exception_handler(KeyError)
     async def not_found(_: Request, error: KeyError) -> JSONResponse:
         return JSONResponse({"detail": str(error.args[0] if error.args else error)}, 404)
@@ -167,6 +192,8 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     async def playback_unavailable(_: Request, error: PlaybackUnavailable) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, 502, headers={"Cache-Control": "no-store"})
 
+
+def _register_pages(app: FastAPI, services: Services, web_session: str) -> None:
     def browser_page(request: Request) -> FileResponse:
         response = FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
         response.set_cookie(
@@ -190,6 +217,8 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
             conn.execute("SELECT 1")
         return {"status": "ok"}
 
+
+def _register_status(app: FastAPI, services: Services) -> None:
     @app.get("/api/status")
     def status() -> dict:
         return services.status()
@@ -198,6 +227,23 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     def diagnostics_show() -> dict:
         return services.diagnostics_show()
 
+    @app.get("/api/assessments")
+    def assessments_show() -> dict:
+        return services.assessments_show()
+
+    @app.get("/api/identity/repair")
+    def identity_repair() -> dict:
+        return services.identity_repair(dry_run=True)
+
+    @app.get("/api/artwork")
+    def artwork_show(
+        track_ids: Annotated[list[int] | None, Query()] = None,
+        person_ids: Annotated[list[int] | None, Query()] = None,
+    ) -> dict:
+        return services.artwork_show(track_ids, person_ids)
+
+
+def _register_integrations(app: FastAPI, services: Services, runner: Runner) -> None:
     @app.get("/api/integrations")
     def integrations_list() -> list[dict]:
         return services.integrations_list()
@@ -211,10 +257,8 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         run = runner.run("integrations-check", {"kind": kind, "name": name})
         return run["result"] or {"status": "failed", "message": run["error"]}
 
-    @app.get("/api/assessments")
-    def assessments_show() -> dict:
-        return services.assessments_show()
 
+def _register_queue(app: FastAPI, services: Services) -> None:
     @app.get("/api/queue")
     def queue_list(request: Request, limit: int = 50, offset: int = 0, search: str = "") -> dict:
         if "intent" in request.query_params:
@@ -225,23 +269,22 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         session = request.headers.get("x-presentation-session")
         return services.delivered(result, "web", session=session) if session else result
 
-    @app.get("/api/identity/repair")
-    def identity_repair() -> dict:
-        return services.identity_repair(dry_run=True)
-
-    @app.get("/api/artwork")
-    def artwork_show(
-        track_ids: Annotated[list[int] | None, Query()] = None,
-        person_ids: Annotated[list[int] | None, Query()] = None,
-    ) -> dict:
-        return services.artwork_show(track_ids, person_ids)
-
     @app.get("/api/tracks/reviewed")
     def tracks_reviewed(
         verdict: str | None = None, limit: int = 50, offset: int = 0, search: str = ""
     ) -> dict:
         return services.tracks_reviewed(verdict, limit, offset, search=search)
 
+    @app.get("/api/tracks/{track_id}")
+    def tracks_show(track_id: int) -> dict:
+        return services.tracks_show(track_id)
+
+    @app.post("/api/tracks/{track_id}/review")
+    def tracks_review(track_id: int, body: ReviewBody) -> dict:
+        return services.tracks_review(track_id, body.verdict)
+
+
+def _register_history(app: FastAPI, services: Services) -> None:
     @app.get("/api/tracks/history")
     def tracks_history(
         track_id: int | None = None,
@@ -260,6 +303,8 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     def outcomes_display(body: DisplayBody) -> dict:
         return services.outcomes_display(body.presentation_id, body.track_ids)
 
+
+def _register_people(app: FastAPI, services: Services) -> None:
     @app.get("/api/people")
     def people_list(
         role: str | None = None,
@@ -286,6 +331,8 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     ) -> dict:
         return services.people_show(person_id, role, limit, offset)
 
+
+def _register_digs(app: FastAPI, services: Services, runner: Runner) -> None:
     @app.get("/api/digs")
     def digs_show(source: str | None = None) -> dict:
         return services.digs_show(source)
@@ -314,16 +361,32 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         runner.wake_digs()
         return result
 
+
+def _register_tracklists(app: FastAPI, services: Services) -> None:
     @app.get("/api/tracklists/fetch")
     def tracklists_fetch(dry_run: bool = True, source: str | None = None) -> dict:
         if not dry_run:
             raise ValueError("Start tracklists-fetch through /api/runs to fetch tracklists")
         return services.tracklists_fetch(source=source, dry_run=True)
 
-    @app.get("/api/tracks/{track_id}")
-    def tracks_show(track_id: int) -> dict:
-        return services.tracks_show(track_id)
+    @app.get("/api/tracklists")
+    def tracklists_list(limit: int = 20) -> list[dict]:
+        return services.tracklists_list(limit)
 
+    @app.get("/api/feeds")
+    def feeds_list(source: str | None = None, available: bool = False) -> dict:
+        return services.feeds_list(source, available)
+
+    @app.put("/api/feeds")
+    def feeds_follow(body: FeedBody) -> dict:
+        return services.feeds_follow(body.source, body.feed)
+
+    @app.delete("/api/feeds")
+    def feeds_unfollow(source: str, feed: str) -> dict:
+        return services.feeds_unfollow(source, feed)
+
+
+def _register_playback(app: FastAPI, services: Services) -> None:
     @app.post("/api/tracks/{track_id}/playback")
     def tracks_playback_prepare(
         track_id: int, provider: str | None = None, exclude: str = ""
@@ -361,26 +424,8 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
             return Response(status_code=stream.status, headers=headers)
         return PlaybackStreamingResponse(stream, headers)
 
-    @app.post("/api/tracks/{track_id}/review")
-    def tracks_review(track_id: int, body: ReviewBody) -> dict:
-        return services.tracks_review(track_id, body.verdict)
 
-    @app.get("/api/tracklists")
-    def tracklists_list(limit: int = 20) -> list[dict]:
-        return services.tracklists_list(limit)
-
-    @app.get("/api/feeds")
-    def feeds_list(source: str | None = None, available: bool = False) -> dict:
-        return services.feeds_list(source, available)
-
-    @app.put("/api/feeds")
-    def feeds_follow(body: FeedBody) -> dict:
-        return services.feeds_follow(body.source, body.feed)
-
-    @app.delete("/api/feeds")
-    def feeds_unfollow(source: str, feed: str) -> dict:
-        return services.feeds_unfollow(source, feed)
-
+def _register_taste(app: FastAPI, services: Services) -> None:
     @app.get("/api/affinities/{person_id}")
     def affinities_show(person_id: int, operation_id: str | None = None) -> dict:
         return services.affinities_show(person_id, operation_id, display=True)
@@ -407,6 +452,8 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     def prefs_remove(name: str, role: Literal["producer", "remixer", "dj"]) -> list[dict]:
         return services.prefs_remove(name, role)
 
+
+def _register_names(app: FastAPI, services: Services) -> None:
     @app.get("/api/names")
     def names_list() -> dict:
         return services.names_list()
@@ -430,6 +477,8 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
             result = services.settings_set(key, value)
         return result
 
+
+def _register_runs(app: FastAPI, services: Services, runner: Runner) -> None:
     @app.get("/api/runs")
     def runs_list(limit: int = 20) -> list[dict]:
         return services.runs_list(limit)
@@ -457,6 +506,3 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
-
-    app.mount("/", mcp_app)
-    return app

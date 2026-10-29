@@ -60,68 +60,7 @@ def match(
     outcomes = []
 
     def lookup(row):
-        found, score, evidence = None, None, None
-        if artwork and isinstance(provider, TrackArtworkProvider):
-            old = current(row["id"])
-            if not old or not old.external_id:
-                return found, score, evidence
-            image = provider.track_artwork(old.external_id, budget)
-            # Cover refresh cannot replace or invalidate the known listening match.
-            evidence = _cover_evidence(old, image, row["title"])
-            found = Candidate(
-                old.external_id,
-                old.url,
-                evidence["candidate"].get("title") or row["title"],
-                artwork_url=image,
-            )
-            return found, old.score, evidence
-        if (
-            isinstance(provider, ReferenceResolver)
-            and not provider.search_without_references
-            and not references[row["id"]]
-        ):
-            return found, score, evidence
-
-        track = TrackRef(row["artist"], row["title"])
-        if isinstance(provider, ReferenceResolver):
-            found = provider.resolve(track, references[row["id"]], budget=budget)
-            if found and not version_credits_match(track.title, found.title):
-                found = None
-            method = (found.provenance.get("method") if found else None) or "reference"
-            if found and method == "search":
-                result = best_match([found], track.artist, track.title, duos)
-                score = result[1] if result else None
-                if score is None or score < provider.config.match_threshold:
-                    found = None
-        else:
-            if budget is not None and not isinstance(provider, ArtworkProvider):
-                budget.take()
-            candidates = (
-                provider.search_artwork(track, budget)
-                if budget is not None and isinstance(provider, ArtworkProvider)
-                else provider.search(track)
-            )
-            result = best_match(candidates, row["artist"], row["title"], duos)
-            score = result[1] if result else None
-            found = result[0] if result and result[1] >= provider.config.match_threshold else None
-            method = "search"
-        if found:
-            parsed = urlsplit(found.url)
-            if (
-                not found.external_id
-                or parsed.scheme != "https"
-                or not parsed.hostname
-                or parsed.username
-                or parsed.password
-            ):
-                raise ValueError("Provider returned an invalid link")
-            evidence = {
-                "artwork_checked": isinstance(provider, (ArtworkProvider, TrackArtworkProvider)),
-                "method": method,
-                "candidate": asdict(found),
-                "target": {"artist": row["artist"], "title": row["title"]},
-            }
-        return found, score, evidence
+        return _lookup(provider, row, artwork, budget, current, references, duos)
 
     for index, (row, result) in enumerate(lookups(provider, due, lookup), start=1):
         old = current(row["id"])
@@ -154,31 +93,9 @@ def match(
             found, score, evidence = result.result()
             outcome = "matched" if found else "missed"
             with db.connect() as conn:
-                for member in set(
-                    [row["id"], *(t for t in identity.members(row["id"]) if t in stored)]
-                ):
-                    if artwork and isinstance(provider, TrackArtworkProvider):
-                        previous = stored.get(member)
-                        if previous and previous.external_id:
-                            db.links.set(
-                                conn,
-                                member,
-                                provider.name,
-                                previous.external_id,
-                                previous.url,
-                                previous.score,
-                                _cover_evidence(previous, found.artwork_url, row["title"]),
-                            )
-                        continue
-                    db.links.set(
-                        conn,
-                        member,
-                        provider.name,
-                        found.external_id if found else None,
-                        found.url if found else None,
-                        score,
-                        evidence,
-                    )
+                _save_match(
+                    db, conn, provider, row, identity, stored, artwork, found, score, evidence
+                )
                 db.links.attempt(
                     conn,
                     row["id"],
@@ -296,24 +213,8 @@ def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
             key=lambda a: a["attempted_at"],
             default=None,
         )
-        if attempt and attempt["outcome"] == "failed":
-            attempted = parse(attempt["attempted_at"])
-            hours = max(
-                provider.config.error_cooldown_hours,
-                (0, 24, 168, 720)[min(max(attempt["consecutive_failures"], 1), 4) - 1],
-            )
-            if attempted and attempted + timedelta(hours=hours) > datetime.now(UTC):
-                return False
-        if (
-            attempt
-            and attempt["outcome"] == "unavailable"
-            and not getattr(provider, "search_without_references", False)
-            and not references.get(row["id"])
-            and not (artwork and isinstance(provider, TrackArtworkProvider))
-        ):
-            attempted = parse(attempt["attempted_at"])
-            if attempted and attempted + cooldown > datetime.now(UTC):
-                return False
+        if _attempt_cooling(provider, attempt, bool(references.get(row["id"])), artwork, cooldown):
+            return False
         known = group_links(row["id"])
         if len({(link.external_id, link.url) for link in known if link.external_id}) > 1:
             return True
@@ -347,3 +248,116 @@ def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
             due.append(row)
             seen.add(identity.representative[row["id"]])
     return rows, due, current, references, identity, stored
+
+
+def _lookup(provider, row, artwork, budget, current, references, duos):
+    found, score, evidence = None, None, None
+    if artwork and isinstance(provider, TrackArtworkProvider):
+        old = current(row["id"])
+        if not old or not old.external_id:
+            return found, score, evidence
+        image = provider.track_artwork(old.external_id, budget)
+        # Cover refresh cannot replace or invalidate the known listening match.
+        evidence = _cover_evidence(old, image, row["title"])
+        found = Candidate(
+            old.external_id,
+            old.url,
+            evidence["candidate"].get("title") or row["title"],
+            artwork_url=image,
+        )
+        return found, old.score, evidence
+    if (
+        isinstance(provider, ReferenceResolver)
+        and not provider.search_without_references
+        and not references[row["id"]]
+    ):
+        return found, score, evidence
+
+    track = TrackRef(row["artist"], row["title"])
+    if isinstance(provider, ReferenceResolver):
+        found = provider.resolve(track, references[row["id"]], budget=budget)
+        if found and not version_credits_match(track.title, found.title):
+            found = None
+        method = (found.provenance.get("method") if found else None) or "reference"
+        if found and method == "search":
+            result = best_match([found], track.artist, track.title, duos)
+            score = result[1] if result else None
+            if score is None or score < provider.config.match_threshold:
+                found = None
+    else:
+        if budget is not None and not isinstance(provider, ArtworkProvider):
+            budget.take()
+        candidates = (
+            provider.search_artwork(track, budget)
+            if budget is not None and isinstance(provider, ArtworkProvider)
+            else provider.search(track)
+        )
+        result = best_match(candidates, row["artist"], row["title"], duos)
+        score = result[1] if result else None
+        found = result[0] if result and result[1] >= provider.config.match_threshold else None
+        method = "search"
+    if found:
+        parsed = urlsplit(found.url)
+        if (
+            not found.external_id
+            or parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+        ):
+            raise ValueError("Provider returned an invalid link")
+        evidence = {
+            "artwork_checked": isinstance(provider, (ArtworkProvider, TrackArtworkProvider)),
+            "method": method,
+            "candidate": asdict(found),
+            "target": {"artist": row["artist"], "title": row["title"]},
+        }
+    return found, score, evidence
+
+
+def _save_match(db, conn, provider, row, identity, stored, artwork, found, score, evidence):
+    for member in set([row["id"], *(t for t in identity.members(row["id"]) if t in stored)]):
+        if artwork and isinstance(provider, TrackArtworkProvider):
+            previous = stored.get(member)
+            if previous and previous.external_id:
+                db.links.set(
+                    conn,
+                    member,
+                    provider.name,
+                    previous.external_id,
+                    previous.url,
+                    previous.score,
+                    _cover_evidence(previous, found.artwork_url, row["title"]),
+                )
+            continue
+        db.links.set(
+            conn,
+            member,
+            provider.name,
+            found.external_id if found else None,
+            found.url if found else None,
+            score,
+            evidence,
+        )
+
+
+def _attempt_cooling(provider, attempt, has_references, artwork, cooldown):
+    if attempt and attempt["outcome"] == "failed":
+        attempted = parse(attempt["attempted_at"])
+        hours = max(
+            provider.config.error_cooldown_hours,
+            (0, 24, 168, 720)[min(max(attempt["consecutive_failures"], 1), 4) - 1],
+        )
+        if attempted and attempted + timedelta(hours=hours) > datetime.now(UTC):
+            return True
+    if (
+        attempt
+        and attempt["outcome"] == "unavailable"
+        and not getattr(provider, "search_without_references", False)
+        and not has_references
+        and not (artwork and isinstance(provider, TrackArtworkProvider))
+    ):
+        attempted = parse(attempt["attempted_at"])
+        if attempted and attempted + cooldown > datetime.now(UTC):
+            return True
+    return False

@@ -552,6 +552,37 @@ starting the server. Generated assets are included in the Python package, so `cr
 also works without Node. After editing the frontend, run `make format`, `make lint` and `make test`.
 The container builds the frontend in a separate Node stage.
 
+Run `make check` for non-mutating verification: lockfile validation, Ruff lint/security rules
+and formatting, Python type checking with ty, strict TypeScript and type-aware ESLint,
+DOM injection rules, JSX accessibility checks with Oxlint, Vulture/Knip dead-code checks, complexity and nesting limits, duplication detection,
+Python/npm vulnerability audits, backend-focused tests and frontend unit tests.
+The audits require network access. `make test` adds the full browser suite and rebuilds
+the tracked web assets; `make format` applies formatting and rebuilds them too.
+Run `make init` first to install dependencies and test browsers. Make-driven tests fail
+when Chromium is unavailable rather than silently skipping browser-dependent coverage.
+
+Individual checks are available as `make lint`, `make typecheck`, `make deadcode`,
+`make duplicates`, `make security` and `make test-unit`. Python type checking covers production code in
+`crate_digger/`; frontend typed linting also covers tests. Intentional exceptions are
+documented locally. Knip retains the reusable shadcn component exports under
+`ui/src/components/ui/`, while still checking those files for dependencies and reachability.
+Production Python functions have a McCabe complexity limit of 15 and a nesting limit of 5
+(Ruff C901 and PLR1702). Frontend source has ESLint complexity 20 and max-depth 4.
+Python tests are outside these maintainability limits; frontend tests retain them. Vulture scans production references
+and reports unused symbols at 60% confidence; framework registrations
+and reviewed dynamic serialisation/protocol contracts are accounted for explicitly in
+`scripts/check_deadcode.py` and `quality/vulture_allowlist.py`. Test-only references do not hide
+unused Python helpers. Neither dead-code tool proves that a path is used at runtime.
+
+jscpd rejects any matching production block of at least 100 tokens and 10 lines in Python,
+TypeScript or TSX, ignoring comments and whitespace. Its scope excludes tests, generated
+assets, reusable shadcn controls and immutable migration history. There is no existing-code
+baseline or tolerated duplication percentage. These checks catch structural warning signs;
+behavioural tests and code review remain necessary for design problems and semantic duplication.
+
+Accessibility checks allow valid explicit ARIA roles without requiring native tag replacements;
+focusable tooltip triggers and provider music without caption tracks have local exceptions.
+
 Linked tracks show large release covers and a scrolling appearance history beside the
 track list. A persistent bottom player provides previous/next, play/pause and seeking
 using the existing Tidal device login; its controls move into the track sheet on phones.

@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import AbstractContextManager, nullcontext
 from typing import ClassVar
 
+from crate_digger.app.progress import Progress
 from crate_digger.judging.inputs import AssessmentInput
 from crate_digger.judging.questions import ChoiceQuestion, Question
 from crate_digger.plugins import Kind, Plugin
@@ -23,6 +24,7 @@ class JudgeBackend(Plugin):
 
     kind: ClassVar[Kind] = "judge"
     max_concurrency: int = 8
+    progress: Progress | None = None
 
     def session(self) -> AbstractContextManager[object]:
         """Keep optional transport resources alive for a group of requests."""

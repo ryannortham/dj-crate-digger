@@ -49,7 +49,7 @@ import { ReviewActions, type LibraryState } from "./library";
 import { TrackPlaybackButton } from "./playback";
 import { useDebounced } from "@/hooks/use-debounced";
 
-export const preferenceLevels = [
+const preferenceLevels = [
   ["block", "Block"],
   ["less", "Less"],
   ["", "Neutral"],
@@ -72,14 +72,14 @@ export function preferenceRequest(
 }
 function PreferenceControl({
   name,
-  role,
+  personRole: role,
   initial,
   scope,
   onSaved,
   describedBy,
 }: {
   name: string;
-  role: Role;
+  personRole: Role;
   initial?: string | null;
   scope?: string;
   onSaved?: () => void;
@@ -138,36 +138,6 @@ function PreferenceControl({
       }
       onChange={(next) => void change(next)}
     />
-  );
-}
-export function PreferenceDialog({ name, role }: { name: string; role: Role }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          variant="link"
-          className="h-auto p-0 text-foreground"
-          aria-label={`Adjust ${name}: ${role === "dj" ? "DJ" : role} priority`}
-        >
-          {name}
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{name}</DialogTitle>
-          <DialogDescription>
-            {role === "dj" ? "DJ" : role} priority. Changes apply only to this
-            role.
-          </DialogDescription>
-        </DialogHeader>
-        <PreferenceControl
-          name={name}
-          role={role}
-          onSaved={() => setOpen(false)}
-        />
-      </DialogContent>
-    </Dialog>
   );
 }
 type ProfileSection = "recommendations" | "collection" | "tracklists";
@@ -581,6 +551,7 @@ function ProfileRows({
     <div
       ref={scroll}
       className="profile-rows"
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
       tabIndex={total ? 0 : undefined}
       role="region"
       aria-label={profileSections.find(([key]) => key === section)?.[1]}
@@ -676,6 +647,55 @@ function Profile({
     </div>
   ) : null;
   const biographyTitle = useRef<HTMLHeadingElement>(null);
+  const renderProfileFacts = () =>
+    person && (
+      <div className="profile-facts">
+        <h2 className="text-sm font-semibold">Reviews</h2>
+        <dl className="profile-metadata profile-person-metadata">
+          {[
+            ["Liked", person.liked_tracks ?? 0],
+            ["Skipped", person.skipped_tracks ?? 0],
+            ["Disliked", person.disliked_tracks ?? 0],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}:</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+          {person.search_waits?.map((wait) => (
+            <div key={wait.source}>
+              <dt>
+                Cooldown until
+                {(person.search_waits?.length ?? 0) > 1 && ` (${wait.source})`}:
+              </dt>
+              <dd>
+                <time
+                  dateTime={wait.until}
+                  title={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
+                >
+                  {new Date(wait.until).toLocaleDateString("en-GB", {
+                    day: "numeric",
+                    month: "short",
+                  })}
+                </time>
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {!!person.genre_tags?.length && (
+          <section className="profile-genres" aria-label="Genres">
+            <h2 className="text-sm font-semibold">Genres</h2>
+            <ul className="profile-genre-tags">
+              {person.genre_tags.map((genre) => (
+                <Badge key={genre} variant="secondary" asChild>
+                  <li>{genre}</li>
+                </Badge>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+    );
   return (
     <div className="person-profile">
       {query.error && (
@@ -769,54 +789,7 @@ function Profile({
                   {profiles}
                 </div>
               )}
-              <div className="profile-facts">
-                <h2 className="text-sm font-semibold">Reviews</h2>
-                <dl className="profile-metadata profile-person-metadata">
-                  {[
-                    ["Liked", person.liked_tracks ?? 0],
-                    ["Skipped", person.skipped_tracks ?? 0],
-                    ["Disliked", person.disliked_tracks ?? 0],
-                  ].map(([label, value]) => (
-                    <div key={label}>
-                      <dt>{label}:</dt>
-                      <dd>{value}</dd>
-                    </div>
-                  ))}
-                  {person.search_waits?.map((wait) => (
-                    <div key={wait.source}>
-                      <dt>
-                        Cooldown until
-                        {(person.search_waits?.length ?? 0) > 1 &&
-                          ` (${wait.source})`}
-                        :
-                      </dt>
-                      <dd>
-                        <time
-                          dateTime={wait.until}
-                          title={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
-                        >
-                          {new Date(wait.until).toLocaleDateString("en-GB", {
-                            day: "numeric",
-                            month: "short",
-                          })}
-                        </time>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                {!!person.genre_tags?.length && (
-                  <section className="profile-genres" aria-label="Genres">
-                    <h2 className="text-sm font-semibold">Genres</h2>
-                    <ul className="profile-genre-tags">
-                      {person.genre_tags.map((genre) => (
-                        <Badge key={genre} variant="secondary" asChild>
-                          <li>{genre}</li>
-                        </Badge>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-              </div>
+              {renderProfileFacts()}
               <div className="profile-controls">
                 <h2 className="text-sm font-semibold">Trust Settings</h2>
                 {person.artist_mode && (
@@ -1056,7 +1029,7 @@ export function People({
                       <PreferenceControl
                         key={`${person.name}:${person.preference}`}
                         name={person.name}
-                        role="dj"
+                        personRole="dj"
                         initial={person.preference || ""}
                         scope={person.preference_scope}
                         describedBy="people-priority-help"

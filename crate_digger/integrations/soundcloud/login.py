@@ -75,28 +75,7 @@ def login(
                             "SoundCloud sign-in expired or was declined. Start sign-in again."
                         )
                     if status == "activated":
-                        response = client.post(
-                            PAIRING_API + "/pairing/sign-in",
-                            params={"client_id": client_id},
-                            json={
-                                "client_id": client_id,
-                                "pairing_code": code,
-                                "poll_token": poll_token,
-                                "scope": "",
-                            },
-                        )
-                        if not 200 <= response.status_code < 300:
-                            raise PlaybackUnavailable(
-                                "SoundCloud rejected the browser sign-in. Start again."
-                            )
-                        tokens = response_session(response)
-                        verify(tokens["access_token"])
-                        session.save_login(tokens, client_id)
-                        return {
-                            "logged_in": True,
-                            "message": "SoundCloud account connected.",
-                            "connection": session.status(),
-                        }
+                        return _activate(client, session, client_id, code, poll_token, verify)
                 time.sleep(interval)
             raise PlaybackUnavailable(
                 "SoundCloud browser sign-in timed out after ten minutes. Start again."
@@ -107,3 +86,26 @@ def login(
         raise PlaybackUnavailable(
             "SoundCloud browser sign-in could not complete. Try again later."
         ) from None
+
+
+def _activate(client, session, client_id, code, poll_token, verify):
+    response = client.post(
+        PAIRING_API + "/pairing/sign-in",
+        params={"client_id": client_id},
+        json={
+            "client_id": client_id,
+            "pairing_code": code,
+            "poll_token": poll_token,
+            "scope": "",
+        },
+    )
+    if not 200 <= response.status_code < 300:
+        raise PlaybackUnavailable("SoundCloud rejected the browser sign-in. Start again.")
+    tokens = response_session(response)
+    verify(tokens["access_token"])
+    session.save_login(tokens, client_id)
+    return {
+        "logged_in": True,
+        "message": "SoundCloud account connected.",
+        "connection": session.status(),
+    }

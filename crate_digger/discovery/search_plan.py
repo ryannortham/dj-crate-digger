@@ -8,6 +8,7 @@ import sqlite3
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
+from crate_digger.db.people import PeopleRepository
 from crate_digger.db.settings import TasteSettings
 from crate_digger.discovery.source import FetchConfig
 from crate_digger.text.recordings import recording_title
@@ -19,42 +20,6 @@ def cooldown_hours(config: FetchConfig, outcome: str | None) -> int:
         "productive": config.search_target_cooldown_productive_hours,
         "empty": config.search_target_cooldown_empty_hours,
     }.get(outcome or "", config.search_target_cooldown_error_hours)
-
-
-def good_new_finds(
-    conn: sqlite3.Connection, settings: TasteSettings, source: str
-) -> dict[int, int]:
-    """Good unowned tracks per set of one source, credited only to that source's set where each
-    track was first seen.
-
-    A review overrides fit: up counts as good, down or dismiss does not.
-    """
-    from crate_digger.ranking.corpus import Corpus
-
-    corpus = Corpus(conn, settings)
-    identity = corpus.identity
-    fits = {}
-    for row in conn.execute(
-        "SELECT track_id, value FROM judgements WHERE question = 'fit' AND value IS NOT NULL ORDER BY created_at, track_id"
-    ):
-        if row["track_id"] in identity.representative:
-            fits[identity.representative[row["track_id"]]] = row["value"]
-    good: dict[int, int] = defaultdict(int)
-    conflicts = {row["track_id"] for row in corpus.review_conflicts}
-    for track_id in identity.groups:
-        if corpus.owned(track_id) or track_id in conflicts:
-            continue
-        lists = [
-            s for s in corpus.counted_sets(track_id) if corpus.tracklists[s]["source"] == source
-        ]
-        if not lists:
-            continue
-        verdict = corpus.review_labels.get(track_id)
-        if verdict == "up" or (
-            verdict is None and (fits.get(track_id) or 0) >= settings.search_target_good_fit
-        ):
-            good[min(lists)] += 1
-    return good
 
 
 def search_candidates(
@@ -100,13 +65,7 @@ def search_candidates(
             collection[person] += score
     prefs = dict(conn.execute("SELECT person_id, preference FROM person_prefs WHERE role = 'dj'"))
     people = dict(conn.execute("SELECT id, name FROM people").fetchall())
-    checks = {
-        row["person_id"]: row
-        for row in conn.execute(
-            "SELECT person_id, checked_at, outcome FROM search_target_checks WHERE source = ?",
-            (source,),
-        )
-    }
+    checks = PeopleRepository().search_target_checks(conn, source)
     skipped = {
         row["person_id"]: parse(row["until"])
         for row in conn.execute(
@@ -123,10 +82,13 @@ def search_candidates(
         check = checks.get(person_id)
         checked = parse(check["checked_at"]) if check else None
         due = (
-            checked + timedelta(hours=cooldown_hours(config, check["outcome"])) if checked else None
+            checked + timedelta(hours=cooldown_hours(config, check["outcome"]))
+            if check is not None and checked is not None
+            else None
         )
-        if skipped.get(person_id) and (due is None or skipped[person_id] > due):
-            due = skipped[person_id]
+        skip_until = skipped.get(person_id)
+        if skip_until is not None and (due is None or skip_until > due):
+            due = skip_until
         cooling = due is not None and due > at
         if preference == "block" or (cooling and not include_cooling):
             continue

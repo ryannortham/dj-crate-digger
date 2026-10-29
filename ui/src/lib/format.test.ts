@@ -18,10 +18,11 @@ it("distinguishes hard source limits from retryable failures", () => {
     "Couldn’t check sets. Please try again.",
   );
 });
-it.each(["javascript:alert(1)", "http://example.test", "/api/private"])(
-  "rejects unsafe external URL %s",
-  (url) => expect(safeUrl(url)).toBeNull(),
-);
+it.each([
+  "javascript:alert(1)" /* eslint-disable-line no-script-url -- Verifies unsafe links are rejected. */,
+  "http://example.test",
+  "/api/private",
+])("rejects unsafe external URL %s", (url) => expect(safeUrl(url)).toBeNull());
 it("preserves secure provider URLs", () =>
   expect(safeUrl("https://tidal.com/track/1")).toBe(
     "https://tidal.com/track/1",

@@ -27,6 +27,8 @@ def _master_db_passes_check(path: Path) -> bool:
         with contextlib.redirect_stdout(io.StringIO()):
             database = Rekordbox6Database(path=str(path), db_dir=str(path.parent))
         try:
+            if database.session is None:
+                return False
             return database.session.execute(text("PRAGMA quick_check")).scalar() == "ok"
         finally:
             database.close()

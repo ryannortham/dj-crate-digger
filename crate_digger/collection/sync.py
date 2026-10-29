@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import Any
 
 from crate_digger.app.progress import Progress
 from crate_digger.collection.filters import ignored
@@ -16,9 +17,9 @@ class CollectionSyncError(RuntimeError):
     pass
 
 
-def _copies(db: Database, conn, tracks: list[OwnedTrack]) -> dict[int, dict[str, object]]:
+def _copies(db: Database, conn, tracks: list[OwnedTrack]) -> dict[int, dict[str, Any]]:
     """Copies by track id; preserve the largest lifetime observation for artist aggregates."""
-    copies: dict[int, dict[str, object]] = {}
+    copies: dict[int, dict[str, Any]] = {}
     for track in tracks:
         track_id = db.tracks.upsert(
             conn, track.artist, track.title, observation_source=f"collection:{track.collection}"

@@ -10,7 +10,7 @@ export type View =
   | "names"
   | "activity"
   | "shortcuts";
-export interface Artwork {
+interface Artwork {
   biography?: string;
   biography_source?: string;
   provider_label?: string;
@@ -73,7 +73,7 @@ export interface Appearance {
   curators?: string[];
   curator_people?: Person[];
 }
-export interface Facts {
+interface Facts {
   last_seen?: string;
   latest_set?: string;
   latest_sets?: string[];
@@ -155,15 +155,6 @@ export interface HistoryPerson extends Person {
   sets?: Appearance[] | null;
   set_count?: number;
   recommendations?: Track[] | null;
-}
-export interface SourcePlan {
-  label?: string;
-  can_search_people?: boolean;
-  plan: Person[];
-  stop_after?: number;
-}
-export interface Plan {
-  sources: Record<string, SourcePlan>;
 }
 export interface DigSelector extends Person {
   person_id: number;
@@ -267,7 +258,7 @@ export interface RunStage {
   warning?: string;
   error?: string;
 }
-export interface RunEvent {
+interface RunEvent {
   sequence?: number;
   elapsed?: number;
   line?: string;

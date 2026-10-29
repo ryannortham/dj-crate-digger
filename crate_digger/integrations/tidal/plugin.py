@@ -12,7 +12,7 @@ from typing import Any
 
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import LOCAL
-from crate_digger.providers.matching import best_match, search_queries
+from crate_digger.providers.matching import complete_catalogue_match, search_queries
 from crate_digger.providers.playback import PlaybackResponse, PlaybackSource, PlaybackUnavailable
 from crate_digger.providers.provider import (
     ArtworkProvider,
@@ -28,9 +28,6 @@ from crate_digger.providers.provider import (
 )
 from crate_digger.text.normalise import (
     clean_token,
-    extract_title_credits,
-    normalise_artist,
-    safe_split_artists,
 )
 from crate_digger.text.recordings import VERSION
 
@@ -109,7 +106,9 @@ def artwork_url(item: Any) -> str | None:
     return None
 
 
-class Tidal(Provider, ArtworkProvider, PlaybackSource, PersonSearch, BiographyProvider):
+class Tidal(
+    Provider[TidalConfig], ArtworkProvider, PlaybackSource, PersonSearch, BiographyProvider
+):
     name = "tidal"
     label = "Tidal"
     setup_description = "Match tracks for listening."
@@ -207,24 +206,8 @@ class Tidal(Provider, ArtworkProvider, PlaybackSource, PersonSearch, BiographyPr
             for found in results.get("tracks", []) if isinstance(results, dict) else []:
                 value = track_candidate(found)
                 seen.setdefault(value.external_id, value)
-            for matched in seen.values():
-                match = best_match([matched], track.artist, track.title)
-                if not match or match[1] != 100:
-                    continue
-                remixers = {
-                    normalise_artist(name)
-                    for credit, _ in extract_title_credits(f"{matched.title} - {matched.version}")
-                    for name in safe_split_artists(credit)
-                }
-                originals = {
-                    normalise_artist(name)
-                    for credit in matched.artists
-                    for name in safe_split_artists(credit)
-                    if normalise_artist(name) not in remixers
-                }
-                # A caller preserving duos must still see later, complete collaborations.
-                if {normalise_artist(n) for n in safe_split_artists(track.artist)} <= originals:
-                    return list(seen.values())
+            if any(complete_catalogue_match(c, track.artist, track.title) for c in seen.values()):
+                return list(seen.values())
         return list(seen.values())
 
     def person_url(self, external_id: str) -> str | None:

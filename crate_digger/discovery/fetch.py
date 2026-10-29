@@ -182,35 +182,11 @@ def fetch_source(
                     )
                     check["search_id"] = searches.record(conn, person_id, source.name, stamp, check)
 
-    feeds: list[dict] = []
-    for feed in [] if blocked else due:
-        outcome, tracks, message = "read", 0, ""
-        try:
-            tracklist = source.read_feed(feed["feed"])
-        except SourceBlocked as error:
-            outcome, message, blocked, reason = "blocked", str(error), True, str(error)
-        except Exception as error:
-            outcome, message = "error", f"{type(error).__name__}: {error}"
-        with db.connect() as conn:
-            if outcome == "read":
-                tracklist.feed, tracklist.kind = feed["feed"], feed["kind"]
-                tracks = save(conn, tracklist)
-            db.feeds.record_check(conn, source.name, feed["feed"], outcome)
-        feeds.append(
-            {
-                "feed": feed["feed"],
-                "label": feed["label"],
-                "outcome": outcome,
-                "tracks": tracks,
-                "message": message,
-            }
-        )
-        if progress:
-            progress(
-                "feed_read", label | {"feed": feed["label"], "outcome": outcome, "tracks": tracks}
-            )
-        if blocked:
-            break
+    feeds, feed_blocked, feed_reason = _fetch_feeds(
+        db, source, [] if blocked else due, save, progress
+    )
+    blocked = blocked or feed_blocked
+    reason = feed_reason or reason
 
     if not names and not followed:
         reason = reason or "no people to search and no followed feeds"
@@ -255,3 +231,39 @@ def fetch_source(
             "reason": reason,
         }
     )
+
+
+def _fetch_feeds(db, source, due, save, progress):
+    blocked, reason = False, ""
+    label = {"label": source.label}
+    feeds: list[dict] = []
+    for feed in due:
+        outcome, tracks, message = "read", 0, ""
+        try:
+            tracklist = source.read_feed(feed["feed"])
+        except SourceBlocked as error:
+            outcome, message, blocked, reason = "blocked", str(error), True, str(error)
+        except Exception as error:
+            outcome, message = "error", f"{type(error).__name__}: {error}"
+        with db.connect() as conn:
+            if outcome == "read":
+                tracklist.feed, tracklist.kind = feed["feed"], feed["kind"]
+                tracks = save(conn, tracklist)
+            db.feeds.record_check(conn, source.name, feed["feed"], outcome)
+        feeds.append(
+            {
+                "feed": feed["feed"],
+                "label": feed["label"],
+                "outcome": outcome,
+                "tracks": tracks,
+                "message": message,
+            }
+        )
+        if progress:
+            progress(
+                "feed_read", label | {"feed": feed["label"], "outcome": outcome, "tracks": tracks}
+            )
+        if blocked:
+            break
+
+    return feeds, blocked, reason
