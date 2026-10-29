@@ -12,7 +12,7 @@ from typing import Any
 
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import LOCAL
-from crate_digger.providers.matching import search_queries
+from crate_digger.providers.matching import best_match, search_queries
 from crate_digger.providers.playback import PlaybackResponse, PlaybackSource, PlaybackUnavailable
 from crate_digger.providers.provider import (
     ArtworkProvider,
@@ -26,7 +26,13 @@ from crate_digger.providers.provider import (
     Provider,
     ProviderConfig,
 )
-from crate_digger.text.normalise import clean_token
+from crate_digger.text.normalise import (
+    clean_token,
+    extract_title_credits,
+    normalise_artist,
+    safe_split_artists,
+)
+from crate_digger.text.recordings import VERSION
 
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="tidalapi.*")
 
@@ -51,6 +57,34 @@ def track_url(track: Any) -> str:
         if value:
             return str(value)
     return f"https://tidal.com/browse/track/{track.id}"
+
+
+def track_candidate(track: Any) -> Candidate:
+    title = (getattr(track, "name", "") or "").strip()
+    version = getattr(track, "version", "") or ""
+    version_key, title_key = clean_token(version), clean_token(title)
+    # Some catalogue rows repeat a subtitle as the version; retain real mix labels.
+    if (
+        version_key
+        and not VERSION.search(version_key)
+        and (title_key == version_key or title_key.endswith(" " + version_key))
+    ):
+        version = ""
+    if title.lower().endswith(" vip"):
+        title = title[:-4].rstrip() + " (VIP)"
+    return Candidate(
+        external_id=str(track.id),
+        url=track_url(track),
+        title=title,
+        artists=track_artist_names(track),
+        version=version,
+        provenance={
+            "catalogue_name": getattr(track, "name", "") or "",
+            "catalogue_version": getattr(track, "version", "") or "",
+        },
+        artwork_url=artwork_url(getattr(track, "album", None)),
+        embed_url=f"https://embed.tidal.com/tracks/{track.id}" if str(track.id).isdigit() else None,
+    )
 
 
 def artwork_url(item: Any) -> str | None:
@@ -164,29 +198,34 @@ class Tidal(Provider, ArtworkProvider, PlaybackSource, PersonSearch, BiographyPr
     def _search(self, track: TrackRef, budget: LookupBudget | None = None) -> list[Candidate]:
         import tidalapi
 
-        queries = search_queries(track.artist, track.title)
-        if budget:
-            budget.take(len(queries))
         session = self.session()
-        seen: dict[object, Any] = {}
-        for query in queries:
+        seen: dict[str, Candidate] = {}
+        for query in search_queries(track.artist, track.title):
+            if budget:
+                budget.take()
             results = session.search(query, models=[tidalapi.media.Track], limit=10)
             for found in results.get("tracks", []) if isinstance(results, dict) else []:
-                seen.setdefault(getattr(found, "id", None), found)
-        return [
-            Candidate(
-                external_id=str(found.id),
-                url=track_url(found),
-                title=getattr(found, "name", "") or "",
-                artists=track_artist_names(found),
-                version=getattr(found, "version", "") or "",
-                artwork_url=artwork_url(getattr(found, "album", None)),
-                embed_url=f"https://embed.tidal.com/tracks/{found.id}"
-                if str(found.id).isdigit()
-                else None,
-            )
-            for found in seen.values()
-        ]
+                value = track_candidate(found)
+                seen.setdefault(value.external_id, value)
+            for matched in seen.values():
+                match = best_match([matched], track.artist, track.title)
+                if not match or match[1] != 100:
+                    continue
+                remixers = {
+                    normalise_artist(name)
+                    for credit, _ in extract_title_credits(f"{matched.title} - {matched.version}")
+                    for name in safe_split_artists(credit)
+                }
+                originals = {
+                    normalise_artist(name)
+                    for credit in matched.artists
+                    for name in safe_split_artists(credit)
+                    if normalise_artist(name) not in remixers
+                }
+                # A caller preserving duos must still see later, complete collaborations.
+                if {normalise_artist(n) for n in safe_split_artists(track.artist)} <= originals:
+                    return list(seen.values())
+        return list(seen.values())
 
     def person_url(self, external_id: str) -> str | None:
         return f"https://tidal.com/browse/artist/{external_id}" if external_id.isdigit() else None

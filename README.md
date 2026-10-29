@@ -155,14 +155,31 @@ provided by 1001tracklists, checking deletion flags, SoundCloud's oEmbed respons
 version. When references are absent, fail or have no matching version, it searches public uploads
 using at most two queries with ten results each. Public search uses SoundCloud's unofficial web
 interface; changes or rate limits can temporarily prevent matching. Every discovery, search and
-reference request consumes the provider's lookup budget. Artist credits can come from an upload's
-title, publisher metadata, uploader or linked artist profile in its description. Known promotional
-labels are ignored; remix/edit credits must still agree, and long mixes are excluded. Matches retain
+reference request consumes the provider's lookup budget. Upload names are extracted with OpenAI
+Responses Structured Outputs (`providers.soundcloud.parsing.model`, default `gpt-6-luna`), using
+`parsing.api_key` (by default the same `CRATE_DIGGER_OPENAI_API_KEY` / `openai_api_key` secret as
+the judge). Each uncached parse request, including its one permitted malformed-output retry, also
+consumes that budget. This is metadata extraction, separate from taste assessment: the parser sees
+only public upload metadata, never the target track, collection or reviews. Artist candidates come
+from the title, publisher, uploader and profile links; the shared matcher checks the extracted
+song and version. Named remix/edit credits may differ in kind when the creator agrees; different
+numbered parts cannot fuzzy-match. Long mixes are excluded. Matches retain
 their original upload title and provenance. It never renders returned iframe HTML or infers collection ownership.
 [SoundCloud's oEmbed contract](https://developers.soundcloud.com/docs/oembed) describes the
 metadata check. External links and public searches need no SoundCloud credentials. Run
 `links match --provider soundcloud --force` to refresh older recommendations within the configured
 queue scope; profile reads remain cache-only.
+
+For an explicit selection, repeat `links match --provider soundcloud --track-id ID` (up to 200 IDs).
+Add `--missing-only --force` to recheck earlier misses while preserving existing matches, including
+equivalent recordings. Explicit IDs replace queue/history selection; normal request budgets apply.
+
+Successful parses are saved under `providers.soundcloud.parsing.cache_dir` (Mac default
+`.local/soundcloud-parses`; use `/data/soundcloud-parses` on the NAS's persistent writable mount).
+The cache includes exact metadata, model, prompt and schema identity, so metadata or parser changes
+trigger a new parse. Parse failures remain lookup errors and preserve saved listening links.
+Ordinary reads, artwork refreshes and playback never call the parser. Existing successful links
+remain usable without an OpenAI request; a source match or public search needs parsing on a cache miss.
 
 SoundCloud links also retain verified track covers from the oEmbed response. Older saved links
 can fill missing covers through the existing bounded artwork job using their saved SoundCloud IDs,
@@ -584,17 +601,30 @@ run first; remaining requests refresh missing covers, portraits and biographies.
 may already include a cover, at no extra request cost.
 
 Tidal catalogue lookups run up to four at a time, with separate HTTP sessions sharing that provider's
-request budget. Results are saved as they arrive; image downloads also run concurrently in the browser.
+request budget. Each search query consumes one request, and a complete exact artist/title/version
+match stops further query variants. Catalogue metadata normalises trailing VIP labels and avoids
+repeating subtitles as versions, while preserving genuine mix labels and raw catalogue metadata.
+Results are saved as they arrive; image downloads also run concurrently in the browser.
 
-Digs and sync enrich only recommendations from tracklists imported in that run, plus their
-associated people. No recommended finds means zero post-dig link/artwork requests. The sidebar
-shows the top ten, but enrichment covers all recommended finds from the run. Historical backfill
-is manual: `links match` covers the current queue and already-linked reviewed tracks.
+Digs and sync prioritise recommendations from tracklists imported in that run, then recheck
+missing listening links in the current ranked top 1,000 for every enabled provider, including
+Tidal, SoundCloud and Beatport. Known links on equivalent recordings are preserved. Misses and
+errors respect each provider's cooldowns; this happens after a dig, not on a timer or page read.
+Consecutive track/provider errors wait at least 1 hour, 1 day, 7 days, then 30 days between
+automatic attempts (or longer when `error_cooldown_hours` is higher). The failure count persists
+across restarts and is shared by equivalent recordings. A completed lookup, including a confirmed
+miss, resets it; confirmed misses then use the normal search cooldown. Explicit `--force` bypasses
+the wait but still records the outcome. Existing failed attempts start with a count of one on upgrade.
+Fresh finds and ranked rechecks share the same request budget for each provider. Deferred work
+remains eligible for a later dig. No new finds can still trigger ranked missing-link rechecks.
+Supplementary covers, portraits and biographies remain scoped to the dig's finds and associated
+people. The sidebar shows ten, but enrichment covers all recommended finds. Wider historical or
+reviewed-track backfill is manual: `links match` covers the queue and already-linked reviewed tracks.
 Next-batch artist portraits are warmed separately during background set preparation.
 `enrichment.lookup_budget` defaults to 200 requests **per provider per run**, with an optional
 `providers.<name>.lookup_budget` override (0–500). A provider cannot consume another provider's
 allowance. Listening checks can use the whole allowance; no requests are reserved for photos.
-SoundCloud counts both media-reference and oEmbed requests. Deferred items continue on
+SoundCloud counts public search, media-reference/oEmbed and uncached parsing requests. Deferred items continue on
 subsequent runs. No limit applies to
 judging or track storage. Photos require a whole-name match, including duos. When a name is ambiguous, matched
 track credits can establish the provider artist ID; an ambiguous name-only result is never used.

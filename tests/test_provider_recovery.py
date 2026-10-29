@@ -2,11 +2,12 @@ from dataclasses import asdict
 
 import httpx
 import pytest
-from conftest import add_set, cache_assessments, track_id, tracklist
+from conftest import add_set, cache_assessments, legacy_track, track_id, tracklist
 
 from crate_digger.app.runner import Runner
 from crate_digger.db import Database
 from crate_digger.db.migrations import MIGRATIONS
+from crate_digger.integrations.soundcloud.parsing import ParsedUpload
 from crate_digger.integrations.soundcloud.plugin import SoundCloud, SoundCloudConfig
 from crate_digger.integrations.tracklists_1001.extractor import OneThousandOneTracklistsExtractor
 from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001, Tracklists1001Config
@@ -108,6 +109,23 @@ def test_explicit_extended_remix_matches_and_wrong_artist_does_not():
     assert best_match([candidate], "Unrelated", "Song (One Remix)")[1] < 85
 
 
+@pytest.mark.parametrize("other", ["Part Two", "Part 2", "Pt. II", "", "Part Eleven"])
+def test_numbered_parts_never_fuzzy_match_different_or_missing_part(other):
+    candidate = Candidate("1", "https://store.test/1", f"Night Signal ({other})", ["Artist"])
+    assert best_match([candidate], "Artist", "Night Signal (Part One)") is None
+
+
+@pytest.mark.parametrize("same", ["Part One", "Part 1", "Pt. I", "Part 01"])
+def test_equivalent_numbered_part_spellings_match(same):
+    candidate = Candidate("1", "https://store.test/1", f"Night Signal ({same})", ["Artist"])
+    assert best_match([candidate], "Artist", "Night Signal (Part One)")[1] == 100
+
+
+def test_ordinary_part_word_is_preserved():
+    candidate = Candidate("1", "https://store.test/1", "Part Of Me", ["Artist"])
+    assert best_match([candidate], "Artist", "Part Of Me")[1] == 100
+
+
 def test_invalid_url_preserves_old_link(db):
     tid, provider = setup(db)
     provider.result = [Candidate("x", "javascript:alert(1)", "Song", ["Artist"])]
@@ -149,6 +167,10 @@ def test_migration_keeps_legacy_matches_and_misses_unverified(tmp_path):
 
 def soundcloud(transport):
     provider = SoundCloud(SoundCloudConfig(enabled=True), httpx.MockTransport(transport))
+    # Isolate source-reference recovery from paid metadata extraction.
+    provider.uploads.parser.parse = lambda metadata, budget=None: ParsedUpload(
+        base_title=metadata["title"], artist_candidates=[], versions=[], is_single_track=True
+    )
     # These tests isolate source-reference recovery; public search has its own coverage.
     provider.uploads.search = lambda track, budget=None: None
     return provider
@@ -494,11 +516,32 @@ def test_remixer_artist_list_still_requires_exact_version_and_original():
     candidate = Candidate(
         "1", "https://store.test/1", "Song", ["Artist", "Remixer"], "Remixer Remix"
     )
-    for title in ["Song", "Song (Different Remix)", "Song (Remixer Edit)", "Song (VIP)"]:
+    for title in ["Song", "Song (Different Remix)", "Song (VIP)"]:
         assert best_match([candidate], "Artist & Singer", title) is None
+    assert best_match([candidate], "Artist & Singer", "Song (Remixer Edit)")[1] == 100
     assert best_match([candidate], "Unrelated", "Song (Remixer Remix)")[1] < 85
     self_remix = Candidate("2", "https://store.test/2", "Song (Artist Remix)", ["Artist"])
     assert best_match([self_remix], "Artist", self_remix.title)[1] == 100
+
+
+@pytest.mark.parametrize("target_kind,candidate_kind", [("Remix", "Edit"), ("Edit", "Remix")])
+def test_named_remix_and_edit_are_equivalent_only_with_matching_credits(
+    target_kind, candidate_kind
+):
+    target = f"Song (Gorgon City {target_kind})"
+    candidate = Candidate(
+        "1", "https://store.test/1", "Song", ["Artist"], f"Gorgon City {candidate_kind}"
+    )
+    assert best_match([candidate], "Artist", target)[1] == 100
+    assert best_match([candidate], "Artist", f"Song (Other {target_kind})") is None
+    assert best_match([candidate], "Artist", "Song") is None
+    assert best_match([candidate], "Unrelated", target)[1] < 85
+
+
+@pytest.mark.parametrize("credit", ["", "Radio ", "Club ", "VIP "])
+def test_generic_remix_edit_labels_are_not_artist_equivalence(credit):
+    candidate = Candidate("1", "https://store.test/1", f"Song ({credit}Remix)", ["Artist"])
+    assert best_match([candidate], "Artist", f"Song ({credit}Edit)") is None
 
 
 @pytest.mark.parametrize("limit", [0, 1, 2])
@@ -530,3 +573,105 @@ def test_soundcloud_accounts_for_every_reference_and_oembed_request(limit):
             == "3"
         )
     assert len(requests) == allowance.used == limit
+
+
+@pytest.mark.parametrize("failures,hours", [(1, 1), (2, 24), (3, 168), (4, 720), (8, 720)])
+def test_repeated_provider_errors_persist_and_escalate(db, monkeypatch, failures, hours):
+    from datetime import UTC, datetime, timedelta
+
+    add_set(db, "cooldown", ["DJ"], ["Artist - Song"])
+    tid = track_id(db, "Artist - Song")
+    provider = Store()
+    provider.result = TimeoutError("offline")
+    for _ in range(failures):
+        assert links.match(db, provider, [tid], force=True)["failed"] == 1
+    with db.read() as conn:
+        assert (
+            conn.execute("SELECT consecutive_failures FROM link_attempts").fetchone()[0] == failures
+        )
+        attempted = datetime.fromisoformat(
+            conn.execute("SELECT attempted_at FROM link_attempts").fetchone()[0]
+        )
+    reopened = Database(db.path)
+
+    class Clock(datetime):
+        instant = attempted + timedelta(hours=hours, seconds=-1)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.instant.astimezone(tz or UTC)
+
+    monkeypatch.setattr(links, "datetime", Clock)
+    assert links.match(reopened, provider, [tid])["checked"] == 0
+    Clock.instant += timedelta(seconds=2)
+    assert links.match(reopened, provider, [tid])["failed"] == 1
+
+
+@pytest.mark.parametrize("recovered", [True, False])
+def test_successful_lookup_resets_error_streak(db, recovered):
+    add_set(db, "reset", ["DJ"], ["Artist - Song"])
+    tid = track_id(db, "Artist - Song")
+    provider = Store()
+    result = provider.result
+    provider.result = TimeoutError("offline")
+    for _ in range(4):
+        links.match(db, provider, [tid], force=True)
+    provider.result = result if recovered else []
+    report = links.match(db, provider, [tid], force=True)
+    assert report["matched" if recovered else "missed"] == 1
+    with db.read() as conn:
+        row = conn.execute("SELECT * FROM link_attempts").fetchone()
+        assert row["consecutive_failures"] == 0 and row["error"] is None
+    provider.result = TimeoutError("offline again")
+    links.match(db, provider, [tid], force=True)
+    with db.read() as conn:
+        assert conn.execute("SELECT consecutive_failures FROM link_attempts").fetchone()[0] == 1
+
+
+def test_error_streak_is_shared_by_equivalent_tracks_but_not_providers(db):
+    add_set(db, "aliases", ["DJ"], ["Artist - Song", "Artist - Song (Original Mix)"])
+    first = track_id(db, "Artist - Song")
+    with db.connect() as conn:
+        second = legacy_track(conn, "Artist", "Song (Original Mix)")
+    provider = Store()
+    provider.result = TimeoutError("offline")
+    assert links.match(db, provider, [first], force=True)["failed"] == 1
+    assert links.match(db, provider, [second])["checked"] == 0
+    assert links.match(db, provider, [second], force=True)["failed"] == 1
+    with db.read() as conn:
+        rows = conn.execute("SELECT consecutive_failures FROM link_attempts").fetchall()
+        assert len(rows) == 2 and all(r[0] == 2 for r in rows)
+    provider.name = "other"
+    assert links.match(db, provider, [first])["failed"] == 1
+    with db.read() as conn:
+        assert (
+            conn.execute(
+                "SELECT consecutive_failures FROM link_attempts WHERE provider='other' LIMIT 1"
+            ).fetchone()[0]
+            == 1
+        )
+
+
+def test_error_streak_migration_preserves_previous_attempts(tmp_path):
+    database = Database(tmp_path / "before-cooldowns.db")
+    with database.connect() as conn:
+        for script in MIGRATIONS[:-1]:
+            conn.executescript(script)
+        conn.execute(f"PRAGMA user_version={len(MIGRATIONS) - 1}")
+        for tid, outcome in enumerate(("failed", "matched", "missed"), start=1):
+            conn.execute(
+                "INSERT INTO tracks(id,artist,title,canonical_key,created_at,updated_at) "
+                "VALUES (?,'Artist','Song',?,'x','x')",
+                (tid, str(tid)),
+            )
+            conn.execute(
+                "INSERT INTO link_attempts VALUES (?,'store',?,'original error','2026-10-28T00:00:00+00:00')",
+                (tid, outcome),
+            )
+    assert database.migrate() == len(MIGRATIONS)
+    assert database.migrate() == len(MIGRATIONS)
+    with database.read() as conn:
+        rows = conn.execute("SELECT * FROM link_attempts ORDER BY track_id").fetchall()
+        assert [r["consecutive_failures"] for r in rows] == [1, 0, 0]
+        assert all(r["attempted_at"] == "2026-10-28T00:00:00+00:00" for r in rows)
+        assert all(r["error"] == "original error" for r in rows)

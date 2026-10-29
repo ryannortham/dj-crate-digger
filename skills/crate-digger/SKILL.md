@@ -73,6 +73,11 @@ one. Failed runs retain per-track results, so report partial success accurately.
 `evidence` describes the checked candidate or source reference; null means an unverified legacy
 link. Link confidence does not establish ownership.
 
+For a requested recheck of missing links, use `links_match(provider=..., track_ids=[...],
+missing_only=true, force=true)` in batches of at most 200 IDs. Explicit IDs replace queue/history
+selection; missing-only preserves successful links on equivalent recordings too. Each run retains
+provider request limits. Requeue `deferred` outcomes in a new batch; report failures separately.
+
 Optional SoundCloud resolves source references for tracks lacking a preferred listening link.
 For requested tracks missing references, run `links_backfill(provider="soundcloud", track_ids=[...])`
 and poll; omitted IDs use the cached queue. It loads only relevant source pages without paid

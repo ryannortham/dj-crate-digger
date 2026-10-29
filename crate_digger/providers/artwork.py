@@ -159,6 +159,7 @@ def enrich(
     person_ids=(),
     missing_only=False,
     provider_track_ids=None,
+    recheck_track_ids=None,
 ):
     """Run independent providers, each spending its own budget on listening links first."""
     started = monotonic()
@@ -185,6 +186,7 @@ def enrich(
         if not missing_only:
             person_ids.extend(p for prefs in corpus.prefs.values() for p in prefs)
         duos = services.db.tracks.preserved(conn)
+        existing_links = services.db.links.matched(conn) if recheck_track_ids is not None else {}
 
     def run_provider(provider):
         limit = provider.config.lookup_budget
@@ -192,6 +194,16 @@ def enrich(
             limit = budget.limit if budget is not None else services.config.enrichment.lookup_budget
         allowance = budget if budget is not None and len(providers) == 1 else LookupBudget(limit)
         ids = provider_track_ids[provider.name] if provider_track_ids is not None else track_ids
+        listening_ids = ids
+        if recheck_track_ids is not None:
+            listening_ids = [
+                tid
+                for tid in dict.fromkeys([*ids, *recheck_track_ids])
+                if not any(
+                    provider.name in existing_links.get(member, {})
+                    for member in corpus.identity.members(tid)
+                )
+            ]
         result = {
             "tracks": {
                 "label": provider.label,
@@ -236,7 +248,7 @@ def enrich(
                     result["tracks"] = match_visible_tracks(
                         services,
                         provider,
-                        ids,
+                        listening_ids,
                         allowance,
                         force,
                         notify,
@@ -347,12 +359,18 @@ def enrich(
     return report
 
 
-def optional(services, track_ids, progress=None):
-    """Enrich this dig's recommendations only; historical backfill is an explicit action."""
-    if not track_ids:
+def optional(services, track_ids, progress=None, *, recheck_track_ids=None):
+    """Enrich fresh finds and recheck ranked missing links within the same provider budgets."""
+    if not track_ids and not recheck_track_ids:
         return dict(providers={}, budget=0, used=0, seconds=0, failed=0, deferred=0, completed=0)
     try:
-        return enrich(services, track_ids, progress, missing_only=True)
+        return enrich(
+            services,
+            track_ids,
+            progress,
+            missing_only=True,
+            recheck_track_ids=recheck_track_ids,
+        )
     except Exception as error:
         report = {
             "failed": 1,

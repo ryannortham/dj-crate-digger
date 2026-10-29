@@ -1,212 +1,192 @@
-"""Public upload matching, source recovery and persistence without live services."""
+"""Public search delegates name extraction to Responses; IO stays bounded."""
+
+import json
 
 import httpx
 import pytest
 from conftest import add_set, track_id
 
-from crate_digger.integrations.soundcloud.matching import upload_candidate, upload_title
+from crate_digger.integrations.soundcloud.matching import upload_candidate
+from crate_digger.integrations.soundcloud.parsing import ParsingConfig
 from crate_digger.integrations.soundcloud.plugin import SoundCloud, SoundCloudConfig
 from crate_digger.models.tracklist import TrackRef
+from crate_digger.plugins import SecretRef
 from crate_digger.providers import links
-from crate_digger.providers.matching import best_match
 from crate_digger.providers.provider import LookupBudget, LookupDeferred
 
 
-def upload(title="That's Just Jazz! [OUT MAY 15]", **kwargs):
+def upload(**kwargs):
     return {
         "id": 7,
-        "title": title,
-        "permalink_url": "https://soundcloud.com/maccabihouse/thats-just-jazz",
-        "duration": 291336,
-        "user": {"username": "Maccabi House"},
-        "description": "https://soundcloud.com/enamourmusic\nEnamour opens the release.",
+        "title": "Artist: Song [UNRELEASED]",
+        "permalink_url": "https://soundcloud.com/label/song",
+        "duration": 240000,
+        "user": {"username": "Label"},
         **kwargs,
     }
 
 
-def provider(items, requests=None, status=200):
+def parsed(title="Song", artists=None, versions=None, single=True):
+    return {
+        "base_title": title,
+        "artist_candidates": artists or ["Artist", "Label"],
+        "versions": versions or [],
+        "is_single_track": single,
+    }
+
+
+def response(value):
+    return httpx.Response(
+        200,
+        json={
+            "status": "completed",
+            "output": [
+                {"type": "message", "content": [{"type": "output_text", "text": json.dumps(value)}]}
+            ],
+        },
+    )
+
+
+def provider(items, result=None, requests=None, parse_status=200):
     def respond(request):
         if requests is not None:
             requests.append(request)
+        if request.url.host == "api.openai.com":
+            if parse_status != 200:
+                return httpx.Response(parse_status)
+            return response(result or parsed())
         if request.url.path == "/":
-            return httpx.Response(200, text='<script src="https://a-v2.sndcdn.com/assets/app.js">')
+            return httpx.Response(200, text='<script src="https://a-v2.sndcdn.com/app.js">')
         if request.url.host == "a-v2.sndcdn.com":
             return httpx.Response(200, text='client_id:"' + "a" * 32 + '"')
         if "get_medialink" in request.url.path:
             return httpx.Response(503)
         assert request.url.path == "/search/tracks"
         assert "Authorization" not in request.headers
-        return httpx.Response(status, json={"collection": items})
+        return httpx.Response(200, json={"collection": items})
 
-    return SoundCloud(SoundCloudConfig(enabled=True), httpx.MockTransport(respond))
-
-
-def test_label_upload_with_linked_artist_matches_without_using_label_as_artist():
-    target = TrackRef("Enamour", "That's Just Jazz!")
-    found = provider([upload()]).resolve(target, [])
-    assert found.external_id == "7" and found.title == target.title
-    assert "Enamour" in found.artists
-    assert found.provenance["upload_title"] == "That's Just Jazz! [OUT MAY 15]"
-    assert found.provenance["method"] == "search"
-
-
-@pytest.mark.parametrize(
-    "metadata",
-    [
-        {"title": "Premiere: Artist - Song (One Extended Remix) [FREE DOWNLOAD]"},
-        {"title": "Song (One Remix)", "publisher_metadata": {"artist": "Artist"}},
-        {"title": "Song (One Remix)", "user": {"username": "Artist"}},
-    ],
-)
-def test_independent_artist_credits_and_promotion_preserve_named_versions(metadata):
-    target = TrackRef("Artist", "Song (One Remix)")
-    found = provider([upload(**metadata)]).resolve(target, [])
-    assert found and best_match([found], target.artist, target.title)[1] == 100
-
-
-@pytest.mark.parametrize(
-    "metadata",
-    [
-        {"title": "That's Just Jazz! (Other Remix)"},
-        {"title": "That's Just Jazz! (VIP)"},
-        {"title": "That's Just Jazz!", "description": "Supported by Enamour"},
-        {"title": "That's Just Jazz!", "description": "", "user": {"username": "Enamour Fan"}},
-        {"title": "That's Just Jazz!", "duration": 3600000},
-        {"title": "DJ Mix - That's Just Jazz!"},
-        {"title": "That's Just Jazz!", "permalink_url": "https://soundcloud.com.evil.test/a/b"},
-    ],
-)
-def test_wrong_versions_mentions_and_sets_do_not_match(metadata):
-    assert (
-        provider([upload(**metadata)]).resolve(TrackRef("Enamour", "That's Just Jazz!"), []) is None
+    config = SoundCloudConfig(
+        enabled=True, parsing=ParsingConfig(api_key=SecretRef(env="TEST_PARSE_KEY", files=[]))
     )
+    return SoundCloud(config, httpx.MockTransport(respond))
 
 
-def test_original_artist_required_even_when_remixer_uploaded_it():
-    target = TrackRef("Chris Lake", "Lose My Mind (Walker & Royce Remix)")
-    item = upload(
-        "Lose My Mind (Walker & Royce Remix)",
-        user={"username": "Walker & Royce"},
-        description="",
-    )
-    assert provider([item]).resolve(target, []) is None
+@pytest.fixture(autouse=True)
+def key(monkeypatch):
+    monkeypatch.setenv("TEST_PARSE_KEY", "test-key")
 
 
-def test_joint_remixer_and_spelling_matches_without_changing_song_title():
-    target = TrackRef("Chris Lake", "Lose My Mind (Walker & Royce Remix)")
-    item = upload("Chris Lake - Lose My Mind (Walker and Royce Remix)", description="")
-    assert provider([item]).resolve(target, [])
-    assert upload_title("You and Me (Other Remix)") == "You and Me (Other Remix)"
-
-
-def test_wrong_reference_version_continues_to_next_reference_candidate():
-    calls = []
-
-    def respond(request):
-        calls.append(request)
-        if "get_medialink" in request.url.path:
-            return httpx.Response(
-                200,
-                json={
-                    "success": True,
-                    "data": [
-                        {"source": "10", "playerId": str(i), "isDeleted": False} for i in (1, 2)
-                    ],
-                },
-            )
-        title = (
-            "Song (Wrong Remix)" if request.url.params["url"].endswith("/1") else "Song (One Remix)"
-        )
-        return httpx.Response(
-            200, json={"provider_name": "SoundCloud", "title": title + " by Label"}
-        )
-
-    p = SoundCloud(SoundCloudConfig(), httpx.MockTransport(respond))
-    found = p.resolve(
-        TrackRef("Artist", "Song (One Remix)"),
-        [
-            {
-                "source": "1001tracklists",
-                "reference": "123",
-                "source_url": "https://test/set",
-                "tracklist_id": 1,
-            }
-        ],
-    )
-    assert found.external_id == "2" and len(calls) == 3
-
-
-def test_reference_failure_can_recover_through_search_but_miss_preserves_error():
-    references = [{"source": "1001tracklists", "reference": "123"}]
-    target = TrackRef("Enamour", "That's Just Jazz!")
-    assert provider([upload()]).resolve(target, references).external_id == "7"
-    with pytest.raises(RuntimeError, match="resolution failed"):
-        provider([]).resolve(target, references)
-
-
-@pytest.mark.parametrize("limit", [0, 1, 2, 3])
-def test_discovery_and_search_each_consume_budget(limit):
+def test_search_uses_target_independent_parsed_fields_and_reuses_cache():
     requests = []
-    p = provider([upload()], requests)
-    budget = LookupBudget(limit)
-    if limit < 3:
+    p = provider([upload()], requests=requests)
+    found = p.resolve(TrackRef("Artist", "Song"), [])
+    assert found.external_id == "7" and found.title == "Song"
+    assert found.provenance["parser_model"] == "gpt-6-luna"
+    call = next(r for r in requests if r.url.host == "api.openai.com")
+    body = json.loads(call.content)
+    assert body["text"]["format"]["strict"] is True
+    assert "target" not in json.loads(body["input"][0]["content"][0]["text"])
+    assert p.resolve(TrackRef("Artist", "Song"), []).external_id == "7"
+    assert sum(r.url.host == "api.openai.com" for r in requests) == 1
+
+
+@pytest.mark.parametrize("limit", [0, 1, 2, 3, 4])
+def test_discovery_search_and_parsing_each_consume_budget(limit):
+    requests = []
+    p = provider([upload()], requests=requests)
+    allowance = LookupBudget(limit)
+    if limit < 4:
         with pytest.raises(LookupDeferred):
-            p.resolve(TrackRef("Enamour", "That's Just Jazz!"), [], budget)
+            p.resolve(TrackRef("Artist", "Song"), [], allowance)
     else:
-        assert p.resolve(TrackRef("Enamour", "That's Just Jazz!"), [], budget)
-    assert len(requests) == budget.used == limit
+        assert p.resolve(TrackRef("Artist", "Song"), [], allowance)
+    assert len(requests) == allowance.used == limit
 
 
-def test_old_unavailable_attempt_is_retried_then_saved_and_reused(db):
-    add_set(db, "set", ["Odd Mob"], ["Enamour - That's Just Jazz!"])
-    tid = track_id(db, "Enamour - That's Just Jazz!")
-    with db.connect() as conn:
-        db.links.attempt(conn, tid, "soundcloud", "unavailable")
-    requests = []
-    p = provider([upload()], requests)
-    assert links.match(db, p, [tid])["matched"] == 1
-    with db.connect() as conn:
-        saved = db.links.for_provider(conn, "soundcloud")[tid]
-        assert saved.evidence["method"] == "search" and saved.score == 100
-    assert links.match(db, p, [tid])["skipped"] == 1 and len(requests) == 3
-    p = provider([], status=503)
-    report = links.match(db, p, [tid], force=True)
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"duration": 3600000},
+        {"duration": True},
+        {"id": "bad"},
+        {"permalink_url": "https://soundcloud.com.evil.test/a/b"},
+        {"permalink_url": "https://soundcloud.com:443/a/b"},
+    ],
+)
+def test_invalid_upload_is_rejected_without_parsing(metadata):
+    class NoParser:
+        def parse(self, *args):
+            raise AssertionError("Should not parse invalid upload")
+
+    assert upload_candidate(upload(**metadata), NoParser()) is None
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        parsed(single=False),
+        parsed(title=None),
+        parsed(artists=["Other Artist"]),
+        parsed(versions=[{"creators": ["Other"], "label": "Remix"}]),
+    ],
+)
+def test_unusable_or_wrong_recording_does_not_match(result):
+    assert provider([upload()], result).resolve(TrackRef("Artist", "Song"), []) is None
+
+
+def test_named_remix_edit_uses_structured_creators_without_regex_cleanup():
+    result = parsed(versions=[{"creators": ["One", "Two"], "label": "Remix"}])
+    found = provider([upload()], result).resolve(TrackRef("Artist", "Song (One & Two Edit)"), [])
+    assert found and found.title == "Song (One & Two Remix)"
+
+
+def test_error_preserves_existing_link_and_reports_failure(db):
+    add_set(db, "set", ["DJ"], ["Artist - Song"])
+    tid = track_id(db, "Artist - Song")
+    assert links.match(db, provider([upload()]), [tid])["matched"] == 1
+    failed = provider([upload()], parse_status=503)
+    failed.uploads.parser.config.model = "changed-model"
+    report = links.match(db, failed, [tid], force=True)
     assert report["failed"] == 1 and report["invalidated"] == 0
-    with db.connect() as conn:
+    with db.read() as conn:
         assert db.links.for_provider(conn, "soundcloud")[tid].external_id == "7"
 
 
-def test_title_cleaning_does_not_remove_unknown_or_version_labels():
-    assert upload_title("Song (VIP) [Different Song]") == "Song (VIP) [Different Song]"
-    assert upload_candidate(upload(description=""), TrackRef("Enamour", "That's Just Jazz!"))
+def test_reference_error_can_recover_through_public_search():
+    assert (
+        provider([upload()])
+        .resolve(TrackRef("Artist", "Song"), [{"source": "1001tracklists", "reference": "123"}])
+        .external_id
+        == "7"
+    )
 
 
-def test_rotated_public_client_id_is_rediscovered_once_within_budget():
+def test_rotated_client_id_is_rediscovered_once():
     requests = []
-    p = provider([upload()], requests)
-    transport = p.transport
+    p = provider([upload()], requests=requests)
+    original = p.uploads.transport
 
     def respond(request):
         if request.url.params.get("client_id") == "expired":
             requests.append(request)
             return httpx.Response(401)
-        return transport.handle_request(request)
+        return original.handle_request(request)
 
     p.uploads.transport = httpx.MockTransport(respond)
     p.uploads.client_id = "expired"
-    budget = LookupBudget(4)
-    assert p.resolve(TrackRef("Enamour", "That's Just Jazz!"), [], budget)
-    assert len(requests) == budget.used == 4
+    assert p.resolve(TrackRef("Artist", "Song"), [], LookupBudget(5))
+    assert len(requests) == 5
 
 
-def test_public_discovery_never_follows_untrusted_script_locations():
+def test_untrusted_discovery_script_is_not_followed():
     requests = []
+    p = provider([], requests=requests)
 
     def respond(request):
         requests.append(request)
-        return httpx.Response(200, text='<script src="https://evil.test/script.js">')
+        return httpx.Response(200, text='<script src="https://evil.test/app.js">')
 
-    p = SoundCloud(SoundCloudConfig(), httpx.MockTransport(respond))
+    p.uploads.transport = httpx.MockTransport(respond)
     with pytest.raises(ValueError, match="public search is unavailable"):
         p.resolve(TrackRef("Artist", "Song"), [], LookupBudget(10))
     assert len(requests) == 1

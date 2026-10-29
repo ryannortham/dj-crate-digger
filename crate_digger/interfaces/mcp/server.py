@@ -388,12 +388,27 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
         return runner.submit("artwork-enrich", {"track_ids": track_ids, "person_ids": person_ids})
 
     @server.tool(annotations=WRITE)
-    def links_match(provider: str | None = None, force: bool = False) -> dict[str, Any]:
+    def links_match(
+        provider: str | None = None,
+        force: bool = False,
+        track_ids: list[int] | None = None,
+        missing_only: bool = False,
+    ) -> dict[str, Any]:
         """Start a run linking the top of the queue to each enabled provider (or just one).
         force rechecks successful links and recent misses/errors.
+        track_ids selects 1–200 explicit tracks instead of queue/history selection.
+        missing_only preserves existing matches, including equivalent recordings, even with force.
         Failed lookups preserve old links; confirmed misses invalidate them. Partial results
         remain in the failed run."""
-        return runner.submit("links-match", {"provider": provider, "force": force})
+        return runner.submit(
+            "links-match",
+            {
+                "provider": provider,
+                "force": force,
+                "track_ids": track_ids,
+                "missing_only": missing_only,
+            },
+        )
 
     @server.tool(annotations=WRITE)
     def links_backfill(

@@ -254,9 +254,13 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   and `embed_url` in existing link evidence; `person_artwork` stores provider-specific photos,
   misses and errors. Providers return metadata and never write the database.
 - `providers/artwork.py` enriches explicit ordered track IDs inside sync and
-  links match. Automatic post-dig enrichment covers only recommendations from that run
-  (all finds, not just the sidebar ten); an empty selection makes no provider calls. Historical
-  queue/reviewed-track backfill belongs to explicit links match. Providers run concurrently with independent `enrichment.lookup_budget` allowances
+  links match. Automatic post-dig enrichment prioritises recommendations from that run
+  (all finds, not just the sidebar ten), then rechecks missing listening links in the ranked top
+  1,000 for every enabled provider. Preserve successful links across equivalent recordings;
+  respect miss/error cooldowns and share the same per-provider budget across both selections.
+  Supplementary cover/portrait/biography lookups remain scoped to fresh finds; wider reviewed-track
+  backfill belongs to explicit links match. An empty combined selection makes no provider calls.
+  Providers run concurrently with independent `enrichment.lookup_budget` allowances
   (default 200 each, overridable with `providers.<name>.lookup_budget`); listening links use the
   allowance before missing covers, portraits and biographies. Budgets bound provider requests only; reads never
   look up artwork. Optional failure preserves current recommendations; explicit matching stays honest

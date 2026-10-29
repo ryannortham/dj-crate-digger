@@ -936,7 +936,12 @@ class Services:
         with self.db.read() as conn:
             identity = TrackIdentity.load(conn)
             dig_ids = searches.recommendation_ids(conn, sets, queue["items"], identity)
-        result["enrichment"] = artwork.optional(self, dig_ids, progress)
+        result["enrichment"] = artwork.optional(
+            self,
+            dig_ids,
+            progress,
+            recheck_track_ids=[item["track_id"] for item in queue["items"][:1000]],
+        )
         with self.db.read() as conn:
             corpus = Corpus(
                 conn,
@@ -1106,17 +1111,45 @@ class Services:
         return {"enrichment": report, "status": "partial" if report["failed"] else "done"}
 
     def links_match(
-        self, provider: str | None = None, force: bool = False, progress: Progress | None = None
+        self,
+        provider: str | None = None,
+        force: bool = False,
+        progress: Progress | None = None,
+        *,
+        track_ids: list[int] | None = None,
+        missing_only: bool = False,
     ) -> dict:
-        """Link the top of the queue to each enabled provider (or just one)."""
+        """Link explicit tracks or the cached queue; optionally preserve all existing matches."""
         providers = self.providers(provider)
-        queues = self._queues(providers, progress, offline=True)
+        if track_ids is not None:
+            self._artwork_ids(track_ids)
+            with self.db.read() as conn:
+                for tid in track_ids:
+                    if not self.db.tracks.get(conn, tid):
+                        raise KeyError(f"No track {tid}")
+        queues = self._queues(providers, progress, offline=True) if track_ids is None else {}
         selected = {}
         for p in providers:
-            ids = queues[p.config.queue_tracks]
-            if isinstance(p, (ArtworkProvider, TrackArtworkProvider)):
+            ids = (
+                list(dict.fromkeys(track_ids))
+                if track_ids is not None
+                else queues[p.config.queue_tracks]
+            )
+            if track_ids is None and isinstance(p, (ArtworkProvider, TrackArtworkProvider)):
                 with self.db.connect() as conn:
                     ids = artwork.backfill_ids(self, ids, conn)
+            if missing_only:
+                with self.db.read() as conn:
+                    identity = TrackIdentity.load(conn)
+                    known = self.db.links.for_provider(conn, p.name)
+                ids = [
+                    tid
+                    for tid in ids
+                    if not any(
+                        member in known and known[member].external_id
+                        for member in identity.members(tid)
+                    )
+                ]
             selected[p.name] = ids
         all_ids = list(dict.fromkeys(tid for ids in selected.values() for tid in ids))
         enrichment = artwork.enrich(

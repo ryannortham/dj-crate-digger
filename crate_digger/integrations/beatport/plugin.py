@@ -18,7 +18,7 @@ from crate_digger.integrations.beatport.auth import (
 from crate_digger.integrations.beatport.playback import playback, preview_url
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import LOCAL, SecretRef, secret
-from crate_digger.providers.matching import search_queries
+from crate_digger.providers.matching import best_match, search_queries
 from crate_digger.providers.playback import PlaybackResponse, PlaybackSource
 from crate_digger.providers.provider import (
     ArtworkProvider,
@@ -32,7 +32,13 @@ from crate_digger.providers.provider import (
     Provider,
     ProviderConfig,
 )
-from crate_digger.text.normalise import clean_token
+from crate_digger.text.normalise import (
+    clean_token,
+    extract_title_credits,
+    normalise_artist,
+    safe_split_artists,
+)
+from crate_digger.text.recordings import VERSION
 
 API = "https://api.beatport.com/v4"
 
@@ -127,12 +133,29 @@ def candidate(item: dict) -> Candidate:
                 artists, title = [credit.strip()], name.strip()
     if not isinstance(title, str) or not title.strip() or not artists:
         raise IncompleteTrack("Beatport returned an incomplete track. Retry its lookup later.")
+    title = title.strip()
+    mix_name = str(item.get("mix_name") or "")
+    mix_key = clean_token(mix_name)
+    title_key = clean_token(title)
+    # Beatport sometimes repeats a song subtitle in mix_name; append it only once.
+    if (
+        mix_key
+        and not VERSION.search(mix_key)
+        and (title_key == mix_key or title_key.endswith(" " + mix_key))
+    ):
+        mix_name = ""
+    if title.lower().endswith(" vip"):
+        title = title[:-4].rstrip() + " (VIP)"
     return Candidate(
         valid_id(item.get("id")),
         item_url("track", item),
         title,
         list(dict.fromkeys([*artists, *remixers])),
-        str(item.get("mix_name") or ""),
+        mix_name,
+        provenance={
+            "catalogue_name": item["name"],
+            "catalogue_mix_name": str(item.get("mix_name") or ""),
+        },
         artwork_url=image_url((item.get("release") or {}).get("image")),
         # Keep only the capability in evidence. The media location is fetched on explicit play.
         playback_mode="preview" if preview_url(item.get("sample_url")) else None,
@@ -296,6 +319,25 @@ class Beatport(Provider, ArtworkProvider, PersonSearch, PlaybackSource, Biograph
                     incomplete = True
                     continue
                 found.setdefault(value.external_id, value)
+            for matched in found.values():
+                match = best_match([matched], track.artist, track.title)
+                if not match or match[1] != 100:
+                    continue
+                remixers = {
+                    normalise_artist(name)
+                    for credit, _ in extract_title_credits(f"{matched.title} - {matched.version}")
+                    for name in safe_split_artists(credit)
+                }
+                originals = {
+                    normalise_artist(name)
+                    for credit in matched.artists
+                    for name in safe_split_artists(credit)
+                    if normalise_artist(name) not in remixers
+                }
+                # The caller may preserve duos. A partial collaboration can score 100
+                # without that context, so only stop when all target credits are present.
+                if {normalise_artist(n) for n in safe_split_artists(track.artist)} <= originals:
+                    return list(found.values())
         if incomplete and not found:
             raise IncompleteTrack("Beatport returned no usable track metadata. Retry later.")
         return list(found.values())

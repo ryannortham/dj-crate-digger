@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from crate_digger.integrations.soundcloud.matching import upload_candidate
+from crate_digger.integrations.soundcloud.parsing import UploadParser
 from crate_digger.providers.matching import best_match, search_queries
 
 
@@ -14,6 +15,7 @@ class UploadSearch:
     def __init__(self, config, transport=None):
         self.config = config
         self.transport = transport
+        self.parser = UploadParser(config.parsing, transport)
         # A web session may already contain a public client identifier. Search also
         # works without account/playback configuration or saved credentials.
         path = getattr(config, "session_path", None)
@@ -74,10 +76,15 @@ class UploadSearch:
                 for item in payload["collection"]:
                     if not isinstance(item, dict):
                         raise ValueError("Malformed SoundCloud search candidate")
-                    candidate = upload_candidate(item, track)
+                    if str(item.get("id", "")) in candidates:
+                        continue
+                    candidate = upload_candidate(item, self.parser, budget)
                     if candidate:
                         candidate.provenance["query"] = query
                         candidates[candidate.external_id] = candidate
+                        exact = best_match([candidate], track.artist, track.title)
+                        if exact and exact[1] == 100:
+                            return candidate
                 result = best_match(list(candidates.values()), track.artist, track.title)
                 if result and result[1] >= self.config.match_threshold:
                     return result[0]

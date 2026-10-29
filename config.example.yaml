@@ -57,6 +57,9 @@ providers:
     fallback_only: true
     auth_mode: account       # Approve the browser sign-in link; no Artist Pro is needed
     session_path: /data/soundcloud-session.json  # Keep this on the persistent writable data mount
+    parsing:
+      model: gpt-6-luna
+      cache_dir: /data/soundcloud-parses  # Reuse metadata parses across container restarts
     client_id:
       env: CRATE_DIGGER_SOUNDCLOUD_CLIENT_ID
       files: [/run/secrets/soundcloud_client_id]

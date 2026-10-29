@@ -937,19 +937,31 @@ def links_match(
     force: Annotated[
         bool, typer.Option(help="Recheck successful links and recent misses/errors.")
     ] = False,
+    track_id: Annotated[
+        list[int] | None,
+        typer.Option("--track-id", help="Match 1–200 explicit track IDs; repeat for each."),
+    ] = None,
+    missing_only: Annotated[
+        bool, typer.Option(help="Preserve existing matches, including equivalent recordings.")
+    ] = False,
     as_json: JsonOption = False,
 ) -> None:
     """Link the top of the queue to each enabled provider for listening.
 
-    Each provider covers its `queue_tracks` top tracks; a miss is searched again only after its
-    `search_cooldown_days`.
+    Explicit track IDs replace queue/history selection. Otherwise each provider covers its
+    `queue_tracks` top tracks. Missing-only preserves known matches even with force.
+    Misses respect `search_cooldown_days` unless forced. Provider request budgets still apply.
 
-    **Reads** the queue and each provider's search. **Writes** links on tracks (misses too), and
+    **Reads** selected tracks or the cached queue, and each provider's search. **Writes** links on tracks (misses too), and
     a run record.
 
     **Prints** matches, misses, replacements, invalidations and per-track failures.
     """
-    start("links-match", {"provider": provider, "force": force}, as_json)
+    start(
+        "links-match",
+        {"provider": provider, "force": force, "track_ids": track_id, "missing_only": missing_only},
+        as_json,
+    )
 
 
 @groups["links"].command("backfill")

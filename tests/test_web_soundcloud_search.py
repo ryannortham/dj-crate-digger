@@ -1,6 +1,6 @@
 """Browser → real API/runner/database → upload matching → native HLS playback.
 
-Only SoundCloud's upstream HTTP and account stream discovery are replaced locally.
+Upstream SoundCloud/OpenAI HTTP and account stream discovery are replaced locally.
 """
 
 from pathlib import Path
@@ -12,7 +12,8 @@ from conftest import add_set, cache_assessments, track_id
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from test_api import AUTH, finished_run
-from test_soundcloud_search import upload
+from test_soundcloud_search import parsed, upload
+from test_soundcloud_search import response as parsing_response
 from test_web_soundcloud import force_hlsjs
 
 from crate_digger.app.config import AppConfig
@@ -29,6 +30,7 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(
     browser_page, tmp_path, monkeypatch, width
 ):
     upstream = []
+    monkeypatch.setenv("PARSING_WEB_KEY", "test-key")
 
     def respond(request):
         upstream.append(request)
@@ -37,7 +39,22 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(
         if request.url.host == "a-v2.sndcdn.com":
             return httpx.Response(200, text='client_id:"' + "a" * 32 + '"')
         if request.url.host == "api-v2.soundcloud.com":
-            return httpx.Response(200, json={"collection": [upload()]})
+            return httpx.Response(
+                200,
+                json={
+                    "collection": [
+                        upload(
+                            title="That's Just Jazz! [OUT MAY 15]",
+                            user={"username": "Maccabi House"},
+                            description="https://soundcloud.com/enamourmusic",
+                        )
+                    ]
+                },
+            )
+        if request.url.host == "api.openai.com":
+            return parsing_response(
+                parsed(title="That's Just Jazz!", artists=["Enamour", "Maccabi House"])
+            )
         assert request.url.host == "playback.media-streaming.soundcloud.cloud"
         name = request.url.path.rsplit("/", 1)[-1]
         return httpx.Response(
@@ -71,7 +88,11 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(
                 "database": {"path": str(tmp_path / "db")},
                 "providers": {
                     "tidal": {"enabled": False},
-                    "soundcloud": {"enabled": True, "auth_mode": "account"},
+                    "soundcloud": {
+                        "enabled": True,
+                        "auth_mode": "account",
+                        "parsing": {"api_key": {"env": "PARSING_WEB_KEY"}},
+                    },
                 },
             }
         )
@@ -131,6 +152,8 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(
         ).to_be_visible()
         expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
         search_count = sum(request.url.host == "api-v2.soundcloud.com" for request in upstream)
+        parsing_count = sum(request.url.host == "api.openai.com" for request in upstream)
+        assert parsing_count == 1
         page.reload()
         expect(
             page.locator(".profile-recommendation").filter(has_text="That's Just Jazz!")
@@ -138,3 +161,4 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(
         assert (
             sum(request.url.host == "api-v2.soundcloud.com" for request in upstream) == search_count
         )
+        assert sum(request.url.host == "api.openai.com" for request in upstream) == parsing_count

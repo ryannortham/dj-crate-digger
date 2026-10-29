@@ -17,6 +17,74 @@ from crate_digger.text.normalise import (
 from crate_digger.text.recordings import recording_title
 
 REMIX_KINDS = {"remix", "edit", "rework", "flip", "refix"}
+PART_NUMBERS = dict(
+    zip(
+        [
+            "one",
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "seven",
+            "eight",
+            "nine",
+            "ten",
+            "eleven",
+            "twelve",
+            "thirteen",
+            "fourteen",
+            "fifteen",
+            "sixteen",
+            "seventeen",
+            "eighteen",
+            "nineteen",
+            "twenty",
+        ],
+        range(1, 21),
+        strict=True,
+    )
+)
+PART_NUMBERS.update(
+    dict(
+        zip(
+            [
+                "i",
+                "ii",
+                "iii",
+                "iv",
+                "v",
+                "vi",
+                "vii",
+                "viii",
+                "ix",
+                "x",
+                "xi",
+                "xii",
+                "xiii",
+                "xiv",
+                "xv",
+                "xvi",
+                "xvii",
+                "xviii",
+                "xix",
+                "xx",
+            ],
+            range(1, 21),
+            strict=True,
+        )
+    )
+)
+PART_RE = re.compile(r"\b(?:part|pt)\.?\s*[-:]?\s*(\d+|" + "|".join(PART_NUMBERS) + r")\b", re.I)
+
+
+def _part_number(match: re.Match) -> str:
+    number = match[1].lower()
+    return str(int(number) if number.isdigit() else PART_NUMBERS[number])
+
+
+def _parts(title: str) -> set[str]:
+    return {_part_number(match) for match in PART_RE.finditer(title)}
 
 
 def search_queries(artist: str, title: str) -> list[str]:
@@ -42,10 +110,26 @@ def version_credits_match(
     candidate_artists: list[str] | None = None,
     duos: Sequence[str] = (),
 ) -> bool:
-    """A remix or edit only matches a candidate carrying the same credit."""
+    """Require the same version credit, allowing named remix/edit spelling differences."""
+
     # A provider's artist list can include uploaders, featured artists or remixers. It is
     # insufficient proof of a version: require the same explicit recording label.
-    return recording_title(target_title)[1] == recording_title(candidate_title)[1]
+    def versions(value: str) -> set[str]:
+        result = set()
+        for label in recording_title(value)[1]:
+            credit, _, kind = label.rpartition(" ")
+            if (
+                credit
+                and kind in {"remix", "edit"}
+                and credit not in {"club", "radio", "vip", "dub", "instrumental", "live"}
+            ):
+                label = f"{credit} remix"
+            result.add(label)
+        return result
+
+    return _parts(target_title) == _parts(candidate_title) and versions(target_title) == versions(
+        candidate_title
+    )
 
 
 def _matching_title(title: str) -> str:
@@ -56,7 +140,8 @@ def _matching_title(title: str) -> str:
         title,
     )
     key = recording_title(title)[0]
-    return re.split(r"\s+(?:feat|ft|featuring)\s+", key, maxsplit=1)[0]
+    key = re.split(r"\s+(?:feat|ft|featuring)\s+", key, maxsplit=1)[0]
+    return PART_RE.sub(lambda match: "part " + _part_number(match), key)
 
 
 def best_match(

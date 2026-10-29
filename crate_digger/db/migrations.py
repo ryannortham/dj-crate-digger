@@ -669,4 +669,10 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY(track_id, taste_model, model)
     );
     """,
+    # 33: persist consecutive provider lookup failures across runs and restarts.
+    """
+    ALTER TABLE link_attempts ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0
+        CHECK(consecutive_failures >= 0);
+    UPDATE link_attempts SET consecutive_failures=1 WHERE outcome='failed';
+    """,
 ]

@@ -9,10 +9,10 @@ from conftest import add_set, cache_assessments
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.integrations import REGISTRY
-from crate_digger.integrations.tidal.plugin import Tidal, TidalConfig
+from crate_digger.integrations.tidal.plugin import Tidal, TidalConfig, track_candidate
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.providers.matching import best_match, version_credits_match
-from crate_digger.providers.provider import Candidate, Provider
+from crate_digger.providers.provider import Candidate, LookupBudget, Provider
 
 
 def test_remix_credits_must_match() -> None:
@@ -39,6 +39,7 @@ def test_tidal_search_turns_results_into_candidates(monkeypatch) -> None:
         ["FISHER"],
         "Extended Mix",
         embed_url="https://embed.tidal.com/tracks/7",
+        provenance={"catalogue_name": "Losing It", "catalogue_version": "Extended Mix"},
     )
     assert best_match([candidate], "FISHER", "Losing It")[1] == 100
 
@@ -150,3 +151,67 @@ def test_each_provider_gets_a_prefix_of_the_same_current_ranking(tmp_path, store
     assert result["providers"]["tidal"]["checked"] == 10
     assert sorted(store.tidal_searches) == sorted(queue(10))
     assert sorted(store.searches) == sorted(queue(20))
+
+
+@pytest.mark.parametrize(
+    ("name", "version", "title", "expected_version"),
+    [
+        (" Battle Axe VIP ", "", "Battle Axe (VIP)", ""),
+        ("Billie (Loving Arms)", "Loving Arms", "Billie (Loving Arms)", ""),
+        ("Body Drop (Won't Stop)", "Won't Stop", "Body Drop (Won't Stop)", ""),
+        ("Track", "Artist B Remix", "Track", "Artist B Remix"),
+        ("Track (Artist B Remix)", "Artist B Remix", "Track (Artist B Remix)", "Artist B Remix"),
+        ("Restart", "art", "Restart", "art"),
+        ("Track Part One", "Part Two", "Track Part One", "Part Two"),
+    ],
+)
+def test_tidal_metadata_preserves_versions(name, version, title, expected_version):
+    row = SimpleNamespace(id=7, name=name, version=version, artists=[SimpleNamespace(name="A")])
+    value = track_candidate(row)
+    assert (value.title, value.version) == (title, expected_version)
+    assert value.provenance == {"catalogue_name": name, "catalogue_version": version}
+    if title == "Battle Axe (VIP)":
+        assert best_match([value], "A", "Battle Axe (VIP)")[1] == 100
+        assert best_match([value], "A", "Battle Axe") is None
+
+
+def test_tidal_exact_match_uses_only_one_budgeted_query(monkeypatch):
+    calls = []
+    row = SimpleNamespace(id=7, name="Track VIP", artists=[SimpleNamespace(name="Artist")])
+
+    def search(query, **kwargs):
+        calls.append(query)
+        return {"tracks": [row]}
+
+    tidal = Tidal(TidalConfig())
+    monkeypatch.setattr(tidal, "session", lambda: SimpleNamespace(search=search))
+    budget = LookupBudget(1)
+    found = tidal.search_artwork(TrackRef("Artist", "Track (VIP)"), budget)
+    assert len(calls) == 1
+    assert best_match(found, "Artist", "Track (VIP)")[1] == 100
+    assert budget.used == 1
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_tidal_continues_for_inexact_or_partial_collaboration(monkeypatch, partial):
+    calls = []
+    artist = "Artist A & Artist B"
+
+    def search(query, **kwargs):
+        calls.append(query)
+        names = ["Artist A"] if partial and len(calls) == 1 else ["Artist A", "Artist B"]
+        title = "Track" if partial or len(calls) > 1 else "Different Track"
+        return {
+            "tracks": [
+                SimpleNamespace(
+                    id=len(calls), name=title, artists=[SimpleNamespace(name=n) for n in names]
+                )
+            ]
+        }
+
+    tidal = Tidal(TidalConfig())
+    monkeypatch.setattr(tidal, "session", lambda: SimpleNamespace(search=search))
+    found = tidal.search_artwork(TrackRef(artist, "Track"), LookupBudget(10))
+    assert len(calls) == 2
+    assert found[-1].artists == ["Artist A", "Artist B"]
+    assert best_match([found[-1]], artist, "Track")[1] == 100

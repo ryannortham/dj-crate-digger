@@ -902,7 +902,12 @@ def test_completion_recommendations_are_top_ten_from_imported_sets_only(prepared
 
     services, source = prepared
     services.settings_set("judge_enabled", False)
-    add_set(services.db, "https://test/older", ["Old selector"], ["Producer - Older track"])
+    add_set(
+        services.db,
+        "https://test/older",
+        ["Old selector"],
+        ["Producer - Older track", *[f"Producer - Older {i}" for i in range(1000)]],
+    )
     source.results["Selector"] = [
         tracklist(
             "https://test/new",
@@ -924,9 +929,16 @@ def test_completion_recommendations_are_top_ten_from_imported_sets_only(prepared
 
     monkeypatch.setattr(services, "queue_list", queue)
     lookups = []
+    rechecks = []
+
+    def capture(service, ids, *args, **kwargs):
+        lookups.append(list(ids))
+        rechecks.append(kwargs["recheck_track_ids"])
+        return {}
+
     monkeypatch.setattr(
         "crate_digger.app.services.artwork.optional",
-        lambda service, ids, *args, **kwargs: lookups.append(list(ids)) or {},
+        capture,
     )
     result = services.digs_start()
     assert len(result["recommendations"]) == 10
@@ -936,6 +948,9 @@ def test_completion_recommendations_are_top_ten_from_imported_sets_only(prepared
 
     assert len(lookups) == 1 and len(lookups[0]) == 12
     assert result["queue"]["items"][0]["track_id"] not in lookups[0]
+    assert rechecks == [[item["track_id"] for item in result["queue"]["items"][:1000]]]
+    assert len(rechecks[0]) == 1000
+    assert not set(lookups[0]) & set(rechecks[0])
 
 
 def test_successful_dig_prepares_next_sets_and_portrait_after_completion(prepared, monkeypatch):

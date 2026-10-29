@@ -1,9 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from threading import Barrier, Event, get_ident
 from types import SimpleNamespace
 
 import pytest
-from conftest import add_set, cache_assessments, own, track_id
+from conftest import add_set, cache_assessments, legacy_track, own, track_id
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.runner import Runner
@@ -958,7 +959,7 @@ def test_tidal_biography_strips_markup_preserves_credit_and_counts_requests(monk
     assert provider.person_biography("7", LookupBudget(1)) is None
 
 
-@pytest.mark.parametrize("operation", ["dig", "links", "artwork"])
+@pytest.mark.parametrize("operation", ["dig", "dig_recheck", "links", "artwork"])
 def test_all_providers_start_together_and_spend_independent_link_budgets(
     svc, monkeypatch, operation
 ):
@@ -992,6 +993,8 @@ def test_all_providers_start_together_and_spend_independent_link_budgets(
     monkeypatch.setattr(Store, "search_artwork", lookup)
     if operation == "dig":
         report = artwork.optional(svc, ids)
+    elif operation == "dig_recheck":
+        report = artwork.optional(svc, ids[:1], recheck_track_ids=ids)
     elif operation == "links":
         report = svc.links_match()["enrichment"]
     else:
@@ -1093,3 +1096,66 @@ def test_empty_automatic_enrichment_never_constructs_providers(svc, monkeypatch)
     result = artwork.optional(svc, [])
     assert result["used"] == result["failed"] == result["completed"] == 0
     assert result["providers"] == {}
+
+
+def test_post_dig_ranked_links_preserve_existing_aliases_and_scope_images_to_fresh_finds(svc):
+    one, two = [track_id(svc.db, f"Artist - {title}") for title in ("One", "Two")]
+    with svc.db.connect() as conn:
+        saved = svc.db.tracks.upsert(conn, "Artist", "Saved")
+        alias = legacy_track(conn, "Artist", "Saved (Extended Mix)")
+        svc.db.tracks.observe(conn, alias, "legacy", "Artist", "Saved (Extended Mix)")
+        svc.db.links.set(conn, saved, "art", "original", "https://example.test/original", 90)
+        older = svc.db.tracks.upsert(conn, "Older Artist", "Ranked older song")
+    report = artwork.optional(svc, [one], recheck_track_ids=[one, two, alias, saved, older])
+    assert report["providers"]["art"]["tracks"]["matched"] == 3
+    assert "Saved" not in Store.calls and "Saved (Extended Mix)" not in Store.calls
+    assert "Ranked older song" in Store.calls and "Older Artist" not in Store.calls
+    with svc.db.read() as conn:
+        link = svc.db.links.for_provider(conn, "art")[saved]
+        assert (link.external_id, link.url, link.score) == (
+            "original",
+            "https://example.test/original",
+            90,
+        )
+
+
+def test_ranked_recheck_without_new_finds_respects_miss_and_error_cooldowns(svc):
+    current = datetime.now(UTC)
+    with svc.db.connect() as conn:
+        ids = {
+            name: svc.db.tracks.upsert(conn, "Older Artist", name)
+            for name in ("Recent miss", "Expired miss", "Recent error", "Expired error")
+        }
+        for name in ("Recent miss", "Expired miss"):
+            svc.db.links.set(conn, ids[name], "art", None, None, None)
+        for name in ("Recent error", "Expired error"):
+            svc.db.links.attempt(conn, ids[name], "art", "failed", "Temporary failure")
+        conn.execute(
+            "UPDATE track_links SET checked_at=? WHERE track_id=? AND provider='art'",
+            ((current - timedelta(days=8)).isoformat(), ids["Expired miss"]),
+        )
+        conn.execute(
+            "UPDATE link_attempts SET attempted_at=? WHERE track_id=? AND provider='art'",
+            ((current - timedelta(hours=2)).isoformat(), ids["Expired error"]),
+        )
+    report = artwork.optional(svc, [], recheck_track_ids=list(ids.values()))
+    assert report["providers"]["art"]["tracks"]["matched"] == 2
+    assert report["providers"]["art"]["tracks"]["skipped"] == 2
+    assert Store.calls == ["Expired miss", "Expired error"]
+    assert report["used"] == 2
+    Store.calls.clear()
+    assert artwork.optional(svc, [], recheck_track_ids=list(ids.values()))["used"] == 0
+    assert Store.calls == []
+
+
+def test_fresh_recommendations_take_budget_before_ranked_backlog_and_later_dig_continues(svc):
+    one, two = [track_id(svc.db, f"Artist - {title}") for title in ("One", "Two")]
+    svc.config.enrichment.lookup_budget = 1
+    report = artwork.optional(svc, [two], recheck_track_ids=[one, two])
+    assert Store.calls == ["Two"] and report["used"] == 1
+    assert report["providers"]["art"]["tracks"]["deferred"] == 1
+    with svc.db.read() as conn:
+        assert one not in svc.db.links.for_provider(conn, "art")
+    Store.calls.clear()
+    report = artwork.optional(svc, [], recheck_track_ids=[one, two])
+    assert Store.calls == ["One"] and report["used"] == 1

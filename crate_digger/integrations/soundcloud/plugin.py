@@ -12,7 +12,8 @@ from pydantic import Field
 
 from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.auth import ApplicationSession
-from crate_digger.integrations.soundcloud.matching import artwork_url, upload_title
+from crate_digger.integrations.soundcloud.matching import artwork_url
+from crate_digger.integrations.soundcloud.parsing import ParsingConfig
 from crate_digger.integrations.soundcloud.playback import api_json, playback
 from crate_digger.integrations.soundcloud.search import UploadSearch
 from crate_digger.models.tracklist import TrackRef
@@ -33,6 +34,7 @@ MEDIA_ENDPOINT = "https://www.1001tracklists.com/ajax/get_medialink.php"
 
 
 class SoundCloudConfig(ProviderConfig):
+    parsing: ParsingConfig = Field(default_factory=ParsingConfig)
     enabled: bool = False
     fallback_only: bool = True
     timeout_seconds: float = Field(default=20, gt=0, le=60)
@@ -63,6 +65,10 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
         "Full playback availability is checked per track."
     )
     setup_fields = {
+        "parsing.api_key": (
+            "Upload parsing OpenAI API key",
+            "Responses Structured Outputs parses new upload metadata; saved parses are reused.",
+        ),
         "auth_mode": (
             "Login mode",
             "Account uses your browser session without Artist Pro (unofficial). "
@@ -98,8 +104,16 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
         )
 
     def health(self) -> list[str]:
+        parsing_hints = (
+            []
+            if self.config.parsing.api_key.read()
+            else [
+                "SoundCloud upload-name parsing needs an OpenAI API key in parsing.api_key "
+                "(defaults to CRATE_DIGGER_OPENAI_API_KEY or the openai_api_key secret file)."
+            ]
+        )
         if self.config.auth_mode == "account":
-            return (
+            return parsing_hints + (
                 []
                 if self.auth.session.status()["connected"]
                 else [
@@ -108,6 +122,7 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
                 ]
             )
         return [
+            *parsing_hints,
             "SoundCloud checks source references first, then searches public uploads; run `links match --provider soundcloud` to fill missing links.",
             *(
                 [
@@ -119,7 +134,7 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
         ]
 
     def check(self) -> str:
-        if isinstance(self.auth, AccountSession):
+        if self.config.auth_mode == "account":
             return self.auth.check()
         # An authenticated read also validates cached tokens against SoundCloud rather than
         # mistaking a reachable website or an unexpired local token for a working connection.
@@ -132,7 +147,7 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
         return self.auth.session.status() if isinstance(self.auth, AccountSession) else {}
 
     def login(self, notify: Callable[[str], None]) -> dict:
-        if isinstance(self.auth, AccountSession):
+        if self.config.auth_mode == "account":
             return self.auth.login(notify)
         return {"logged_in": True, "message": self.check()}
 
@@ -261,7 +276,21 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
                                 and len(parsed.path.strip("/").split("/")) == 2
                             ):
                                 url = permalink
-                        title = upload_title(meta["title"].rsplit(" by ", 1)[0])
+                        # Strip only oEmbed's attribution framing before metadata extraction.
+                        raw_title, _, uploader = meta["title"].rpartition(" by ")
+                        parsed_upload = self.uploads.parser.parse(
+                            {
+                                "title": raw_title or meta["title"],
+                                "publisher_artist": None,
+                                "uploader": uploader if raw_title else None,
+                                "description": "",
+                                "duration_ms": None,
+                            },
+                            budget,
+                        )
+                        if not parsed_upload.is_single_track or not parsed_upload.base_title:
+                            continue
+                        title = parsed_upload.title()
                         if not version_credits_match(track.title, title):
                             continue
                         return Candidate(
@@ -275,6 +304,7 @@ class SoundCloud(Provider, ReferenceResolver, HLSPlaybackSource, TrackArtworkPro
                                 "reference": reference["reference"],
                                 "tracklist_id": str(reference["tracklist_id"]),
                                 "upload_title": meta["title"],
+                                "parser_model": self.config.parsing.model,
                             },
                         )
                 except LookupDeferred:

@@ -93,7 +93,8 @@ The incomplete-artist responses were DJ Edits: explicitly marked `is_ugc_remix`,
 An unrelated unusable row no longer discards valid search results; entirely unusable results
 still fail instead of becoming a confirmed miss. Rechecking all fifteen recommendations plus
 Tyla's Water completed with zero errors. Beatport lists James Hype's Water as an Edit, while
-the collection requests a Remix; those remain distinct without proof of equivalence.
+the collection requests a Remix. The subsequent shared matching policy treats remix/edit as
+equivalent when the credited version creator agrees.
 
 Automated tests cover both login modes, refresh, credential changes, redirect validation
 and write-only secret settings. Acceptance files live in git-ignored
@@ -110,6 +111,15 @@ Matching reuses shared query variants, exact version/credit checks, recording id
 thresholds. Release artwork is used instead of track waveform images. Ambiguous artist names
 and incomplete duos are not substituted; corroborated artist IDs survive absent portraits.
 Useful primary-provider images take precedence.
+
+Catalogue names sometimes repeat a non-version subtitle in `mix_name`, such as
+`Billie (loving arms)` / `loving arms`. The adapter compares that subtitle once, preserving
+genuine remix/edit/version labels and the raw catalogue name/mix name in link evidence.
+A trailing `VIP` in the title is represented as an explicit version, so it matches the VIP
+but never the original. Artist disambiguation suffixes remain intact. Searches stop after a
+complete query returns a score-100 match; inexact matches still try the remaining variants.
+These metadata fixes use no model calls. On 29 October 2026, a targeted 39-track catalogue
+audit recovered four additional matches with the fixes; wider searches recovered none.
 
 Artist biographies use `/v4/catalog/artists/{id}/` and its `bio` field. Tidal biographies
 take display precedence. Beatport refreshes its own verified identities independently of

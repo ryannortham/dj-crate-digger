@@ -103,7 +103,7 @@ def match(
             )
             result = best_match(candidates, row["artist"], row["title"], duos)
             score = result[1] if result else None
-            found = result[0] if result and score >= provider.config.match_threshold else None
+            found = result[0] if result and result[1] >= provider.config.match_threshold else None
             method = "search"
         if found:
             parsed = urlsplit(found.url)
@@ -133,7 +133,13 @@ def match(
             and not (artwork and isinstance(provider, TrackArtworkProvider))
         ):
             with db.connect() as conn:
-                db.links.attempt(conn, row["id"], provider.name, "unavailable")
+                db.links.attempt(
+                    conn,
+                    row["id"],
+                    provider.name,
+                    "unavailable",
+                    equivalent_ids=identity.members(row["id"]),
+                )
             counts["unavailable"] += 1
             outcomes.append(
                 {
@@ -173,7 +179,13 @@ def match(
                         score,
                         evidence,
                     )
-                db.links.attempt(conn, row["id"], provider.name, outcome)
+                db.links.attempt(
+                    conn,
+                    row["id"],
+                    provider.name,
+                    outcome,
+                    equivalent_ids=identity.members(row["id"]),
+                )
             counts[outcome] += 1
             if old and old.external_id:
                 counts["invalidated"] += not bool(found)
@@ -190,7 +202,14 @@ def match(
             outcome = "failed"
             message = f"{type(error).__name__}: {error}"
             with db.connect() as conn:
-                db.links.attempt(conn, row["id"], provider.name, outcome, message)
+                db.links.attempt(
+                    conn,
+                    row["id"],
+                    provider.name,
+                    outcome,
+                    message,
+                    equivalent_ids=identity.members(row["id"]),
+                )
             counts["failed"] += 1
             entry = {
                 "track_id": row["id"],
@@ -272,12 +291,18 @@ def _plan(db, provider, track_ids, force, duos, artwork, missing_only):
             return False
         if force:
             return True
-        attempt = attempts.get(row["id"])
+        attempt = max(
+            (attempts[t] for t in identity.members(row["id"]) if t in attempts),
+            key=lambda a: a["attempted_at"],
+            default=None,
+        )
         if attempt and attempt["outcome"] == "failed":
             attempted = parse(attempt["attempted_at"])
-            if attempted and attempted + timedelta(
-                hours=provider.config.error_cooldown_hours
-            ) > datetime.now(UTC):
+            hours = max(
+                provider.config.error_cooldown_hours,
+                (0, 24, 168, 720)[min(max(attempt["consecutive_failures"], 1), 4) - 1],
+            )
+            if attempted and attempted + timedelta(hours=hours) > datetime.now(UTC):
                 return False
         if (
             attempt

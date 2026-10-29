@@ -53,13 +53,36 @@ class LinkRepository:
         }
 
     def attempt(
-        self, conn, track_id: int, provider: str, outcome: str, error: str | None = None
+        self,
+        conn,
+        track_id: int,
+        provider: str,
+        outcome: str,
+        error: str | None = None,
+        *,
+        equivalent_ids: list[int] | tuple[int, ...] = (),
     ) -> None:
-        conn.execute(
-            "INSERT INTO link_attempts VALUES (?, ?, ?, ?, ?) "
+        ids = list(dict.fromkeys([track_id, *equivalent_ids]))
+        previous = conn.execute(
+            "SELECT outcome, consecutive_failures FROM link_attempts "
+            "WHERE provider=? AND track_id IN (SELECT value FROM json_each(?)) "
+            "ORDER BY attempted_at DESC LIMIT 1",
+            (provider, json.dumps(ids)),
+        ).fetchone()
+        failures = 0
+        if outcome == "failed":
+            failures = 1
+            if previous and previous["outcome"] == "failed":
+                failures += previous["consecutive_failures"]
+        stamp = now()
+        conn.executemany(
+            "INSERT INTO link_attempts "
+            "(track_id, provider, outcome, error, attempted_at, consecutive_failures) "
+            "VALUES (?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(track_id, provider) DO UPDATE SET outcome=excluded.outcome, "
-            "error=excluded.error, attempted_at=excluded.attempted_at",
-            (track_id, provider, outcome, error, now()),
+            "error=excluded.error, attempted_at=excluded.attempted_at, "
+            "consecutive_failures=excluded.consecutive_failures",
+            [(tid, provider, outcome, error, stamp, failures) for tid in ids],
         )
 
     def references(self, conn, track_ids: list[int], provider: str) -> list[dict]:

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.integrations.beatport.auth import BeatportError, read_session, write_session
-from crate_digger.integrations.beatport.plugin import Beatport, BeatportConfig, image_url
+from crate_digger.integrations.beatport.plugin import Beatport, BeatportConfig, candidate, image_url
 from crate_digger.integrations.tidal.plugin import Tidal
 from crate_digger.interfaces.api.app import create_app
 from crate_digger.models.tracklist import TrackRef
@@ -299,6 +299,117 @@ def test_exact_remix_and_release_cover_not_waveform(config):
     assert best_match(found, "Producer", "Track (Remixer Remix)")[1] == 100
 
 
+@pytest.mark.parametrize(
+    "name,mix_name,target",
+    [
+        ("Billie (loving arms)", "loving arms", "Billie (Loving Arms)"),
+        ("BODY DROP (Won't Stop)", "Won't Stop", "Body Drop (Won't Stop)"),
+        (
+            "Rock 'n' Roll (Will Take You to the Mountain)",
+            "Will Take You to the Mountain",
+            "Rock 'n Roll (Will Take You To The Mountain)",
+        ),
+    ],
+)
+def test_repeated_song_subtitle_is_compared_once(name, mix_name, target):
+    found = candidate(song(name=name, mix_name=mix_name))
+    assert found.title == name and found.version == ""
+    assert best_match([found], "Producer", target)[1] == 100
+    assert found.provenance == {"catalogue_name": name, "catalogue_mix_name": mix_name}
+
+
+def test_trailing_vip_becomes_an_explicit_version_and_never_matches_original():
+    found = candidate(song(name="Battle Axe VIP "))
+    assert found.title == "Battle Axe (VIP)"
+    assert best_match([found], "Producer", "Battle Axe (VIP)")[1] == 100
+    assert best_match([found], "Producer", "Battle Axe") is None
+    assert found.provenance["catalogue_name"] == "Battle Axe VIP "
+    assert candidate(song(name="VIP")).title == "VIP"
+
+
+@pytest.mark.parametrize("version", ["One Remix", "One Edit", "Radio Edit", "VIP"])
+def test_genuine_repeated_version_label_is_preserved(version):
+    found = candidate(song(name=f"Song ({version})", mix_name=version))
+    assert found.version == version
+    assert best_match([found], "Producer", "Song") is None
+
+
+def test_numbered_subtitle_preserved_and_artist_disambiguation_unchanged():
+    found = candidate(song(name="Song (Part One)", mix_name="Part One"))
+    assert found.title == "Song (Part One)" and found.version == ""
+    assert best_match([found], "Producer", "Song (Part Two)") is None
+    found = candidate(song(name="Anaconda", artists=[artist(name="Beltran (BR)")]))
+    assert found.artists == ["Beltran (BR)"]
+    assert best_match([found], "Beltran", "Anaconda")[1] < 85
+
+
+def test_subtitle_deduplication_requires_a_complete_phrase():
+    found = candidate(song(name="Firearms", mix_name="Arms"))
+    assert found.version == "Arms"
+
+
+def test_exact_match_stops_before_another_paid_budget_request(config):
+    item, api = provider(config)
+    api.track = song(mix_name="One Remix", remixers=[artist(43, "One")])
+    budget = LookupBudget(1)
+    found = item.search_artwork(TrackRef("Producer", "Track (One Remix)"), budget)
+    assert best_match(found, "Producer", "Track (One Remix)")[1] == 100
+    assert budget.used == 1
+    assert len([r for r in api.requests if r.url.path.endswith("/search/")]) == 1
+
+
+@pytest.mark.parametrize(
+    "first_name,first_version",
+    [
+        ("Track Song", "One Remix"),
+        ("Track Songs", "Other Remix"),
+    ],
+)
+def test_inexact_or_wrong_version_result_continues_search(config, first_name, first_version):
+    api = Catalogue()
+
+    def respond(request):
+        if request.url.path.endswith("/search/"):
+            api.requests.append(request)
+            first = len([r for r in api.requests if r.url.path.endswith("/search/")]) == 1
+            row = song(
+                id=7 if first else 8,
+                name=first_name if first else "Track Songs",
+                mix_name=first_version if first else "One Remix",
+            )
+            return httpx.Response(200, json={"tracks": [row]})
+        return api(request)
+
+    item = Beatport(config, transport=httpx.MockTransport(respond))
+    budget = LookupBudget(2)
+    found = item.search_artwork(TrackRef("Producer", "Track Songs (One Remix)"), budget)
+    assert best_match(found, "Producer", "Track Songs (One Remix)")[0].external_id == "8"
+    assert budget.used == 2
+
+
+def test_partial_duo_does_not_early_exit_before_complete_artist_credit(config):
+    api = Catalogue()
+
+    def respond(request):
+        if request.url.path.endswith("/search/"):
+            api.requests.append(request)
+            first = len([r for r in api.requests if r.url.path.endswith("/search/")]) == 1
+            row = song(
+                id=7 if first else 8,
+                artists=[artist(name="Chase" if first else "Chase & Status")],
+                mix_name="One Remix",
+            )
+            return httpx.Response(200, json={"tracks": [row]})
+        return api(request)
+
+    item = Beatport(config, transport=httpx.MockTransport(respond))
+    found = item.search_artwork(TrackRef("Chase & Status", "Track (One Remix)"), LookupBudget(3))
+    assert (
+        best_match(found, "Chase & Status", "Track (One Remix)", ("Chase & Status",))[0].external_id
+        == "8"
+    )
+
+
 def test_budget_zero_makes_no_catalogue_requests(config):
     item, api = provider(config)
     with pytest.raises(LookupDeferred):
@@ -320,7 +431,8 @@ def test_dj_edit_metadata_uses_explicit_original_credit_and_bsrc_remixer(config)
     assert found.title == "Water"
     assert found.artists == ["Tyla", "James Hype"]
     assert best_match([found], "Tyla", "Water (James Hype Edit)")[1] == 100
-    assert best_match([found], "Tyla", "Water (James Hype Remix)") is None
+    assert best_match([found], "Tyla", "Water (James Hype Remix)")[1] == 100
+    assert best_match([found], "Tyla", "Water (Other Remix)") is None
 
 
 def test_incomplete_unrelated_row_does_not_discard_valid_search_results(config):
