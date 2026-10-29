@@ -1691,6 +1691,9 @@ main:has(#workspace[data-view="dig"]) {
 .audio-player[data-error="true"] .playback-progress {
   visibility: hidden;
 }
+.playback-progress {
+  min-height: calc(var(--text-xs) * var(--text-xs--line-height));
+}
 .playback-status {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2259,11 +2262,7 @@ main:has(#workspace[data-view="dig"]) {
 .profile-genre-tags li {
   max-width: 100%;
   overflow-wrap: anywhere;
-  border-radius: var(--radius-md);
-  background: var(--secondary);
-  color: var(--secondary-foreground);
-  padding: --spacing(1) --spacing(2);
-  font-size: var(--text-xs);
+  white-space: normal;
 }
 .profile-facts .profile-person-metadata,
 .profile-controls .profile-person-metadata {
@@ -2934,16 +2933,6 @@ button.profile-track-select::after {
   gap: --spacing(2) --spacing(3);
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.name-main-badge {
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 1px --spacing(2);
-  background: var(--muted);
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  white-space: nowrap;
 }
 .name-group-content {
   padding-bottom: 0;

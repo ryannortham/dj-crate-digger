@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { WorkspaceHeader } from "@/components/workspace-panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -480,9 +481,11 @@ function DigCardsSkeleton({ history = false }: { history?: boolean }) {
                   aria-hidden="true"
                 >
                   {["w-12", "w-16", "w-10"].map((width, tag) => (
-                    <li key={tag}>
-                      <Skeleton className={`h-4 ${width}`} />
-                    </li>
+                    <Badge key={tag} variant="secondary" asChild>
+                      <li>
+                        <Skeleton className={`h-4 ${width}`} />
+                      </li>
+                    </Badge>
                   ))}
                 </ul>
               </div>
@@ -1598,7 +1601,9 @@ export function Dig({
                       aria-label="Genres"
                     >
                       {person.genre_tags.map((genre) => (
-                        <li key={genre}>{genre}</li>
+                        <Badge key={genre} variant="secondary" asChild>
+                          <li>{genre}</li>
+                        </Badge>
                       ))}
                     </ul>
                   )}

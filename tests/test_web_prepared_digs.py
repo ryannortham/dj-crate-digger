@@ -443,6 +443,7 @@ def test_long_dig_keeps_footer_at_viewport_edge_without_hiding_the_last_set(brow
 @pytest.mark.parametrize("width", [1262, 390])
 def test_history_filters_rows_and_only_shows_available_details(browser_page, width):
     page = browser_page
+    page.clock.set_fixed_time("2026-10-28T00:00:00Z")
     page.set_viewport_size({"width": width, "height": 745})
     open_app(page)
     PreparedDigDouble(page, [{"person_id": 1, "name": "Odd Mob"}])
@@ -536,10 +537,14 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
     page.screenshot(path=f"/tmp/crate-dig-history-{width}.png", full_page=True)
     if width < 850:
         page.get_by_role("button", name="Back to history").click()
+    page.clock.set_fixed_time("2026-10-30T00:00:00Z")
     field = page.get_by_role("searchbox", name="Search history")
     field.fill("anti")
     expect(page.locator(".dig-history-person")).to_have_count(1)
     expect(page.locator(".dig-history-person strong")).to_have_text("Anti Up")
+    expect(page.locator(".dig-history-metadata dt")).to_have_text(
+        ["Last dig:", "Sets checked:", "Recommended:"]
+    )
     if width > 850:
         expect(page.locator("#inspector h2")).to_have_text("Anti Up")
     else:

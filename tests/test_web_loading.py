@@ -45,7 +45,8 @@ def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
 
     page.route(endpoints[panel], hold)
     view = "dig&tab=history" if panel == "history" else panel
-    page.goto(f"http://crate.test/?view={view}")
+    with page.expect_request(endpoints[panel]):
+        page.goto(f"http://crate.test/?view={view}")
     loading = page.get_by_role("status", name=labels[panel], exact=True)
     expect(loading).to_be_visible()
     expect(loading.locator('[data-slot="skeleton"]').first).to_be_visible()
@@ -113,7 +114,8 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(browser_
     endpoint = "**/api/queue?*" if view == "queue" else "**/api/tracks/reviewed?*"
     held = []
     page.route(endpoint, lambda route: held.append(route))
-    page.goto(f"http://crate.test/?view={view}")
+    with page.expect_request(endpoint):
+        page.goto(f"http://crate.test/?view={view}")
     loading = page.get_by_role("status", name="Preparing your tracks", exact=True)
     expect(loading).to_be_visible()
     row = loading.locator(".track-row-skeleton").first

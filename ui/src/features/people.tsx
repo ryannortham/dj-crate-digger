@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { ArtistAffinities } from "@/components/artist-affinities";
 import { requestArtwork } from "@/features/artwork-loader";
 import { Card } from "@/components/ui/card";
@@ -194,9 +195,11 @@ function GenreTagsSkeleton() {
   return (
     <ul className="profile-genre-tags" aria-hidden="true">
       {["w-10", "w-16", "w-8", "w-16"].map((width, index) => (
-        <li key={index}>
-          <Skeleton className={`h-4 ${width}`} />
-        </li>
+        <Badge key={index} variant="secondary" asChild>
+          <li>
+            <Skeleton className={`h-4 ${width}`} />
+          </li>
+        </Badge>
       ))}
     </ul>
   );
@@ -526,7 +529,9 @@ function ProfileRows({
                     <dd>
                       {label === "Genre" ? (
                         <ul className="profile-genre-tags" aria-label="Genre">
-                          <li>{value}</li>
+                          <Badge variant="secondary" asChild>
+                            <li>{value}</li>
+                          </Badge>
                         </ul>
                       ) : (
                         value
@@ -804,7 +809,9 @@ function Profile({
                     <h2 className="text-sm font-semibold">Genres</h2>
                     <ul className="profile-genre-tags">
                       {person.genre_tags.map((genre) => (
-                        <li key={genre}>{genre}</li>
+                        <Badge key={genre} variant="secondary" asChild>
+                          <li>{genre}</li>
+                        </Badge>
                       ))}
                     </ul>
                   </section>
@@ -1059,7 +1066,9 @@ export function People({
                   {!!person.genre_tags?.length && (
                     <ul className="profile-genre-tags" aria-label="Genres">
                       {person.genre_tags.map((genre) => (
-                        <li key={genre}>{genre}</li>
+                        <Badge key={genre} variant="secondary" asChild>
+                          <li>{genre}</li>
+                        </Badge>
                       ))}
                     </ul>
                   )}

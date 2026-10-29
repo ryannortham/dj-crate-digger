@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -529,7 +530,7 @@ export function Names() {
                   >
                     <span className="name-group-heading">
                       <strong>{rule.name}</strong>
-                      <span className="name-main-badge">Main name</span>
+                      <Badge variant="secondary">Main name</Badge>
                     </span>
                   </AccordionTrigger>
                 </div>
