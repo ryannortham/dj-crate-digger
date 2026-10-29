@@ -1,3 +1,5 @@
+import { useErrorToast } from "@/components/error-toast";
+import { ArtistLinks } from "@/components/artist-links";
 import {
   createContext,
   useCallback,
@@ -8,8 +10,18 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { LoaderCircle, Pause, Play, SkipBack, SkipForward } from "lucide-react";
-import { api } from "@/lib/api";
+import {
+  LoaderCircle,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  Volume,
+  Volume1,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { api, readStorage, writeStorage } from "@/lib/api";
 import type { Link, Track } from "@/lib/types";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
@@ -21,7 +33,14 @@ import { ProviderIcon } from "@/components/provider-icon";
 import { Cover } from "@/components/artwork";
 import { dateLabel } from "@/lib/format";
 import type Hls from "hls.js";
+import {
+  readPlaybackSession,
+  savePlaybackSession,
+  type PlaybackSession,
+} from "./playback-session";
+import { preloadHls } from "./playback-preload";
 import { showAutoplayToast } from "./autoplay-toast";
+import { useMediaSession } from "./media-session";
 
 const canPlay = (link: Link) =>
   !!link.playback_mode ||
@@ -80,7 +99,129 @@ function describePlayback(
   };
 }
 
-function usePlayback(track: Track | null, autoplay: number) {
+// Keep at most one upcoming audio file in memory, never in persistent storage.
+const MAX_PRELOAD_BYTES = 32 * 1024 * 1024;
+interface PreloadedPlayback {
+  id: number;
+  key: string;
+  result?: PlaybackPreparation;
+  blob?: Blob;
+}
+function useNextPlayback(
+  next: Track | undefined,
+  playing: boolean,
+  id?: number,
+) {
+  const cached = useRef<PreloadedPlayback | null>(null);
+  const selectedId = useRef(id);
+  selectedId.current = id;
+  const key =
+    next?.links
+      ?.filter(canPlay)
+      .map((link) => link.provider)
+      .join(",") || "";
+  const nextId = next?.track_id;
+  useEffect(() => {
+    const previous = cached.current;
+    if (
+      previous &&
+      previous.id !== selectedId.current &&
+      (previous.id !== nextId || previous.key !== key)
+    )
+      cached.current = null;
+    if (
+      !playing ||
+      !nextId ||
+      !key ||
+      cached.current?.id === selectedId.current ||
+      cached.current?.blob ||
+      cached.current?.result?.format === "hls"
+    )
+      return;
+    const controller = new AbortController();
+    const entry: PreloadedPlayback = { id: nextId, key };
+    cached.current = entry;
+    void (async () => {
+      try {
+        const result =
+          (previous?.id === nextId &&
+            previous.key === key &&
+            previous.result) ||
+          (await api<PlaybackPreparation>(`/api/tracks/${nextId}/playback`, {
+            method: "POST",
+            signal: controller.signal,
+          }));
+        describePlayback(result, next.links!.filter(canPlay), nextId);
+        if (controller.signal.aborted) return;
+        entry.result = result;
+        if (result.format === "hls") {
+          await preloadHls(result.url, controller.signal);
+          return;
+        }
+        const response = await fetch(result.url, {
+          signal: controller.signal,
+          headers: { "X-Crate-Digger-Web": "1" },
+        });
+        if (!response.ok || !response.body) return;
+        const length = Number(response.headers.get("Content-Length"));
+        if (length > MAX_PRELOAD_BYTES) {
+          await response.body.cancel();
+          return;
+        }
+        const reader = response.body.getReader();
+        const chunks: Uint8Array<ArrayBuffer>[] = [];
+        let size = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > MAX_PRELOAD_BYTES) {
+              await reader.cancel();
+              return;
+            }
+            chunks.push(value);
+          }
+          if (
+            !controller.signal.aborted &&
+            size > 0 &&
+            (!length || length === size)
+          )
+            entry.blob = new Blob(chunks, {
+              type: response.headers.get("Content-Type") || "audio/mpeg",
+            });
+        } finally {
+          reader.releaseLock();
+        }
+      } catch {
+        // Speculative failures must not interrupt the current track.
+      }
+    })();
+    return () => {
+      controller.abort();
+    };
+    // Provider identity controls invalidation; metadata refreshes need no new request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextId, key, playing]);
+  return cached;
+}
+
+function restoredPosition(session: PlaybackSession | null, id?: number) {
+  return session && session.trackId === id ? session.time : -1;
+}
+
+function usePlayback(track: Track | null, autoplay: number, next?: Track) {
+  const [savedPlayback] = useState(readPlaybackSession);
+  const restore = useRef(savedPlayback);
+  const restoreStarted = useRef(false);
+  const [sound, setSound] = useState(() => {
+    const volume = Number(readStorage("crate-digger-volume", "1"));
+    return {
+      volume:
+        Number.isFinite(volume) && volume >= 0 && volume <= 1 ? volume : 1,
+      muted: readStorage("crate-digger-muted") === "true",
+    };
+  });
   const audio = useRef<HTMLAudioElement>(null),
     generation = useRef(0),
     lastAutoplay = useRef(0),
@@ -88,10 +229,22 @@ function usePlayback(track: Track | null, autoplay: number) {
     hls = useRef<Hls | null>(null),
     preparedSource = useRef<string | null>(null),
     preparing = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (audio.current) {
+      audio.current.volume = sound.volume;
+      audio.current.muted = sound.muted;
+    }
+    writeStorage("crate-digger-volume", String(sound.volume));
+    writeStorage("crate-digger-muted", String(sound.muted));
+  }, [sound.volume, sound.muted]);
   const invalidate = useCallback(() => {
     generation.current++;
     preparing.current?.abort();
     preparedSource.current = null;
+    if (activeBlobUrl.current) {
+      URL.revokeObjectURL(activeBlobUrl.current);
+      activeBlobUrl.current = null;
+    }
     const engine = hls.current;
     hls.current = null;
     engine?.destroy();
@@ -110,6 +263,8 @@ function usePlayback(track: Track | null, autoplay: number) {
     loading: false,
     message: "",
   });
+  const cached = useNextPlayback(next, state.playing, track?.track_id);
+  const activeBlobUrl = useRef<string | null>(null);
   const available = !!track && isPlayable(track),
     id = track?.track_id;
   const sources = useMemo(
@@ -120,16 +275,40 @@ function usePlayback(track: Track | null, autoplay: number) {
   const previousSources = useRef({ id, key: sourceKey });
   const sync = useCallback(() => {
     const element = audio.current;
-    if (element)
+    if (element) {
+      const pending = restore.current?.trackId === id ? restore.current : null;
+      if (id && element.getAttribute("src") && !pending)
+        savePlaybackSession({
+          trackId: id,
+          time: element.currentTime || 0,
+          playing: !element.paused && !element.ended,
+        });
       setState((state) => ({
         ...state,
         playing: !element.paused && !element.ended,
-        time: element.currentTime || 0,
+        time: pending?.time ?? (element.currentTime || 0),
         duration: Number.isFinite(element.duration) ? element.duration : 0,
       }));
-  }, []);
+    }
+  }, [id]);
+  const loadedMetadata = () => {
+    const element = audio.current;
+    const pending = restore.current;
+    if (element && pending && pending.trackId === id) {
+      element.currentTime =
+        Number.isFinite(element.duration) && element.duration > 0
+          ? Math.min(pending.time, Math.max(0, element.duration - 0.1))
+          : pending.time;
+      restore.current = null;
+    }
+    sync();
+  };
+  useEffect(() => {
+    window.addEventListener("pagehide", sync);
+    return () => window.removeEventListener("pagehide", sync);
+  }, [sync]);
   const play = useCallback(
-    async (automaticFallback = false) => {
+    async (automaticFallback = false, prepareOnly = false) => {
       const element = audio.current;
       if (!element || !id || !available) return;
       if (
@@ -143,6 +322,7 @@ function usePlayback(track: Track | null, autoplay: number) {
       }
       const version = ++generation.current;
       async function prepareSource(element: HTMLAudioElement, id: number) {
+        element.preload = restore.current?.trackId === id ? "metadata" : "none";
         setState((state) => ({
           ...state,
           loading: true,
@@ -154,13 +334,21 @@ function usePlayback(track: Track | null, autoplay: number) {
         preparing.current = controller;
         if (failedSources.current.length)
           params.set("exclude", failedSources.current.join(","));
-        const result = await api<PlaybackPreparation>(
-          `/api/tracks/${id}/playback${params.size ? `?${params}` : ""}`,
-          {
-            method: "POST",
-            signal: controller.signal,
-          },
-        );
+        const preload = cached.current;
+        cached.current = null;
+        const reusable =
+          !failedSources.current.length &&
+          preload?.id === id &&
+          preload.key === sourceKey;
+        const result =
+          (reusable && preload.result) ||
+          (await api<PlaybackPreparation>(
+            `/api/tracks/${id}/playback${params.size ? `?${params}` : ""}`,
+            {
+              method: "POST",
+              signal: controller.signal,
+            },
+          ));
         if (version !== generation.current) return;
         const expected = `/api/tracks/${id}/playback`;
         const description = describePlayback(result, sources, id);
@@ -178,6 +366,7 @@ function usePlayback(track: Track | null, autoplay: number) {
             );
           hls.current?.destroy();
           const engine = new Hls({
+            startPosition: restoredPosition(restore.current, id),
             xhrSetup: (xhr, url) => {
               const target = new URL(url, location.href);
               if (
@@ -215,7 +404,10 @@ function usePlayback(track: Track | null, autoplay: number) {
             engine.attachMedia(element);
           });
         } else {
-          element.src = result.url;
+          if (reusable && preload.blob) {
+            activeBlobUrl.current = URL.createObjectURL(preload.blob);
+            element.src = activeBlobUrl.current;
+          } else element.src = result.url;
         }
       }
       try {
@@ -223,7 +415,7 @@ function usePlayback(track: Track | null, autoplay: number) {
           await prepareSource(element, id);
         }
         if (version !== generation.current) return;
-        await element.play();
+        if (!prepareOnly) await element.play();
         if (version === generation.current)
           setState((state) => ({ ...state, message: "" }));
       } catch (error) {
@@ -245,10 +437,16 @@ function usePlayback(track: Track | null, autoplay: number) {
           setState((state) => ({ ...state, loading: false }));
       }
     },
-    [id, available, sources],
+    [id, available, sources, sourceKey, cached],
   );
+  useErrorToast(state.message, {
+    title: "Playback stopped",
+    retry: () => void play(),
+    retryLabel: "Retry playback",
+  });
   useEffect(() => {
     invalidate();
+    if (id && restore.current?.trackId !== id) restore.current = null;
     failedSources.current = [];
     setSource(null);
     const element = audio.current;
@@ -261,7 +459,10 @@ function usePlayback(track: Track | null, autoplay: number) {
       ...state,
       loading: false,
       message: "",
-      time: 0,
+      time:
+        restore.current && restore.current.trackId === id
+          ? restore.current.time
+          : 0,
       duration: 0,
       playing: false,
     }));
@@ -291,6 +492,12 @@ function usePlayback(track: Track | null, autoplay: number) {
     }
   }, [id, sourceKey, invalidate]);
   useEffect(() => {
+    if (!id || !available || restoreStarted.current) return;
+    restoreStarted.current = true;
+    if (restore.current?.trackId === id)
+      void play(false, !restore.current.playing);
+  }, [id, available, play]);
+  useEffect(() => {
     if (autoplay !== lastAutoplay.current) {
       lastAutoplay.current = autoplay;
       if (audio.current?.paused) void play();
@@ -312,7 +519,7 @@ function usePlayback(track: Track | null, autoplay: number) {
             "input,textarea,select,[contenteditable],a,[role=combobox],[role=slider],[role=radio],[role=tab],[role=checkbox],[role=switch],button:not(.track-select):not([data-playback-toggle]),[role=button]",
           )) ||
         document.querySelector(
-          '[role="dialog"]:not([data-slot="sheet-content"]),[role="alertdialog"]',
+          '[role="dialog"]:not([data-slot="sheet-content"]):not([data-slot="toast"]),[role="alertdialog"]:not([data-slot="toast"])',
         )
       )
         return;
@@ -323,8 +530,33 @@ function usePlayback(track: Track | null, autoplay: number) {
     return () => document.removeEventListener("keydown", onKey);
   }, [available, play, state.loading]);
   const seek = (time: number) => {
+    restore.current = null;
     if (audio.current) audio.current.currentTime = time;
     sync();
+  };
+  const pause = () => {
+    generation.current++;
+    preparing.current?.abort();
+    audio.current?.pause();
+    setState((state) => ({ ...state, loading: false, playing: false }));
+  };
+  const syncVolume = () => {
+    if (audio.current)
+      setSound({ volume: audio.current.volume, muted: audio.current.muted });
+  };
+  const changeVolume = (volume: number) => {
+    if (!audio.current) return;
+    audio.current.volume = volume;
+    audio.current.muted = false;
+    syncVolume();
+  };
+  const toggleMute = () => {
+    if (!audio.current) return;
+    if (audio.current.volume === 0) {
+      audio.current.volume = 1;
+      audio.current.muted = false;
+    } else audio.current.muted = !audio.current.muted;
+    syncVolume();
   };
   const failed = () => {
     if (audio.current && preparedSource.current) {
@@ -362,10 +594,16 @@ function usePlayback(track: Track | null, autoplay: number) {
     trackId: id,
     play,
     seek,
+    pause,
     sync,
+    loadedMetadata,
     failed,
     source,
     sources,
+    sound,
+    syncVolume,
+    changeVolume,
+    toggleMute,
   };
 }
 type PlaybackState = ReturnType<typeof usePlayback>;
@@ -453,14 +691,35 @@ export function PlaybackProvider({
   track,
   autoplay,
   onEnded,
+  nextTrack,
+  previousTrack,
+  navigate,
   children,
 }: {
   track: Track | null;
   autoplay: number;
   onEnded?: () => void;
+  nextTrack?: Track;
+  previousTrack?: Track;
+  navigate?: (direction: -1 | 1) => void;
   children: ReactNode;
 }) {
-  const playback = usePlayback(track, autoplay);
+  const playback = usePlayback(track, autoplay, nextTrack);
+  useMediaSession({
+    track,
+    available: playback.available,
+    ...playback.state,
+    play: () => {
+      if (playback.audio.current?.paused && !playback.state.loading)
+        void playback.play();
+    },
+    pause: () => {
+      playback.pause();
+    },
+    seek: playback.seek,
+    previous: previousTrack && navigate ? () => navigate(-1) : undefined,
+    next: nextTrack && navigate ? () => navigate(1) : undefined,
+  });
   const rowPlayback = useMemo(
     () => ({
       trackId: playback.trackId,
@@ -483,9 +742,10 @@ export function PlaybackProvider({
         preload="none"
         onTimeUpdate={playback.sync}
         onDurationChange={playback.sync}
-        onLoadedMetadata={playback.sync}
+        onLoadedMetadata={playback.loadedMetadata}
         onPlay={playback.sync}
         onPause={playback.sync}
+        onVolumeChange={playback.syncVolume}
         onEnded={() => {
           playback.sync();
           onEnded?.();
@@ -500,6 +760,109 @@ export function PlaybackProvider({
 const stamp = (value: number) =>
   `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
 
+function PlaybackSlider({
+  label,
+  value,
+  max,
+  step,
+  disabled = false,
+  formatValue,
+  onValueChange,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  step: number;
+  disabled?: boolean;
+  formatValue: (value: number) => string;
+  onValueChange: (value: number) => void;
+}) {
+  const [preview, setPreview] = useState<number | null>(null);
+  return (
+    <div className="playback-seek">
+      <Slider
+        className="playback-slider"
+        aria-label={label}
+        aria-valuetext={formatValue(value)}
+        value={[value]}
+        min={0}
+        max={max}
+        step={step}
+        disabled={disabled}
+        style={
+          {
+            "--seek-preview": `${(preview ?? 0) * 100}%`,
+          } as React.CSSProperties
+        }
+        onPointerMove={(event) => {
+          if (disabled || event.pointerType === "touch") return;
+          const bar = event.currentTarget.getBoundingClientRect();
+          setPreview(
+            Math.max(0, Math.min(1, (event.clientX - bar.left) / bar.width)),
+          );
+        }}
+        onPointerLeave={() => setPreview(null)}
+        onPointerCancel={() => setPreview(null)}
+        onValueChange={(values) => onValueChange(values[0])}
+      />
+      {preview !== null && !disabled && (
+        <span
+          className="playback-seek-time"
+          style={{ left: `${preview * 100}%` }}
+          aria-hidden="true"
+        >
+          {formatValue(preview * max)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function VolumeControl({
+  playback,
+  available = true,
+}: {
+  playback: PlaybackState;
+  available?: boolean;
+}) {
+  const volume = playback.sound.muted ? 0 : playback.sound.volume;
+  const Icon =
+    volume === 0
+      ? VolumeX
+      : volume <= 1 / 3
+        ? Volume
+        : volume <= 2 / 3
+          ? Volume1
+          : Volume2;
+  return (
+    <div
+      className={`volume-control ${available ? "" : "invisible"}`}
+      role="group"
+      aria-label="Volume control"
+      aria-hidden={!available}
+      inert={!available}
+    >
+      <Button
+        variant="ghost"
+        size="icon"
+        className="rounded-full"
+        aria-label={volume === 0 ? "Unmute" : "Mute"}
+        tooltip={volume === 0 ? "Unmute" : "Mute"}
+        onClick={playback.toggleMute}
+      >
+        <Icon aria-hidden="true" />
+      </Button>
+      <PlaybackSlider
+        label="Volume"
+        value={volume}
+        max={1}
+        step={0.01}
+        formatValue={(value) => `${Math.round(value * 100)}%`}
+        onValueChange={playback.changeVolume}
+      />
+    </div>
+  );
+}
 export function PlaybackControls({
   library,
   navigate,
@@ -525,7 +888,8 @@ export function PlaybackControls({
       <div className="transport flex flex-wrap items-center justify-center gap-2">
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-sm"
+          className="transport-secondary rounded-full"
           aria-label="Previous track"
           disabled={
             !adjacentPlayableTrack(
@@ -539,9 +903,9 @@ export function PlaybackControls({
           <SkipBack />
         </Button>
         <Button
-          variant="outline"
+          variant="ghost"
           size="icon"
-          className="rounded-full"
+          className="rounded-full bg-muted"
           data-playback-toggle
           aria-keyshortcuts="Space"
           tooltip="Play/pause (Space)"
@@ -561,7 +925,8 @@ export function PlaybackControls({
         </Button>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-sm"
+          className="transport-secondary rounded-full"
           aria-label="Next track"
           disabled={
             !adjacentPlayableTrack(
@@ -575,89 +940,37 @@ export function PlaybackControls({
           <SkipForward />
         </Button>
       </div>
-      <div
-        className="playback-progress flex items-center gap-3"
-        inert={!!state.message}
-      >
+      <div className="playback-progress flex items-center gap-3">
         <span className="elapsed text-xs tabular-nums text-muted-foreground">
-          {stamp(state.time)}
+          {state.duration > 0 ? stamp(state.time) : null}
         </span>
-        <Slider
-          aria-label="Playback position"
-          value={[state.time]}
-          min={0}
+        <PlaybackSlider
+          key={playback.trackId}
+          label="Playback position"
+          value={state.duration > 0 ? state.time : 0}
           max={state.duration || 1}
           step={0.1}
           disabled={!state.duration}
-          onValueChange={(values) => playback.seek(values[0])}
+          formatValue={stamp}
+          onValueChange={playback.seek}
         />
         <span className="duration text-xs tabular-nums text-muted-foreground">
-          {stamp(state.duration)}
+          {state.duration > 0 ? stamp(state.duration) : null}
         </span>
       </div>
-      <Hint content={state.message}>
-        <p
-          role="status"
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
-          tabIndex={state.message ? 0 : undefined}
-          className="playback-status text-xs text-destructive"
-        >
-          {state.message}
-        </p>
-      </Hint>
     </section>
   );
-}
-function ArtistLinks({ track, detail }: { track: Track; detail?: Track }) {
-  const matches = (detail?.facts?.credits || track.facts?.credits || [])
-    .filter((person) => person.role === "artist")
-    .flatMap((person) => {
-      const image =
-        person.artwork?.find((image) => image.profile_url) ||
-        person.artwork?.find((image) => image.provider === "tidal");
-      const id = image?.external_id;
-      const url =
-        image?.profile_url ||
-        (image?.provider === "tidal" && id && /^\d+$/.test(String(id))
-          ? `https://tidal.com/browse/artist/${id}`
-          : undefined);
-      const start = track.artist
-        .toLocaleLowerCase()
-        .indexOf(person.name.toLocaleLowerCase());
-      return url && start >= 0
-        ? [
-            {
-              start,
-              end: start + person.name.length,
-              url,
-            },
-          ]
-        : [];
-    })
-    .sort((a, b) => a.start - b.start || b.end - a.end);
-  let offset = 0;
-  const children: React.ReactNode[] = [];
-  for (const match of matches) {
-    if (match.start < offset) continue;
-    children.push(
-      track.artist.slice(offset, match.start),
-      <ExternalLink key={match.start} href={match.url}>
-        {track.artist.slice(match.start, match.end)}
-      </ExternalLink>,
-    );
-    offset = match.end;
-  }
-  children.push(track.artist.slice(offset));
-  return <span className="player-artist">{children}</span>;
 }
 export function Player({
   library,
   navigate,
   compact = false,
+  onPerson,
 }: {
   library: LibraryState;
   navigate: (direction: -1 | 1) => void;
   compact?: boolean;
+  onPerson?: (id: number) => void;
 }) {
   const playback = useContext(PlaybackContext);
   const track = library.selected;
@@ -674,12 +987,15 @@ export function Player({
   const collectionLabel = `Added to rekordbox: ${dateLabel(track.date_added ?? detail?.date_added)}`;
   const renderPlayerTools = () => (
     <div className="player-tools">
+      {playback && (
+        <VolumeControl playback={playback} available={isPlayable(track)} />
+      )}
       <div id="detail-actions">
         {owned ? (
           <div className="collection-indicator flex w-[var(--review-actions-width)] justify-end">
             <Hint content={collectionLabel}>
               <span
-                className="collection-status flex size-9 items-center justify-center rounded-md text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="collection-status flex size-9 items-center justify-center rounded-md text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
                 tabIndex={0}
                 role="img"
@@ -738,7 +1054,7 @@ export function Player({
             <ExternalLink href={preferred?.url}>
               <strong>{track.title}</strong>
             </ExternalLink>
-            <ArtistLinks track={track} detail={library.detail.data} />
+            <ArtistLinks track={track} detail={detail} onPerson={onPerson} />
           </div>
         </div>
       </TrackTransition>

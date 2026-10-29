@@ -2,6 +2,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Failure, Loading } from "@/components/shared";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { affinityEditor, type AffinityEditor } from "@/lib/affinities";
 import type { Affinities, AffinityRole } from "@/lib/types";
@@ -18,7 +20,7 @@ function Ratings({ editor }: { editor: AffinityEditor }) {
         const value = (saved.display_roles ?? saved.roles)[role].value;
         return (
           <div className="artist-affinity" key={role}>
-            <span className="text-muted-foreground">{label}</span>
+            <span className="text-muted-foreground">{label}:</span>
             <Button
               variant="ghost"
               size="icon-sm"
@@ -66,16 +68,29 @@ function Ratings({ editor }: { editor: AffinityEditor }) {
         );
       })}
       {error && (
-        <div role="alert" className="text-sm text-destructive">
-          Could not confirm the saved affinity.
-          <Button variant="link" onClick={() => void editor.retry()}>
-            Retry save
-          </Button>
-        </div>
+        <Failure
+          error={`Could not confirm the saved affinity. ${error}`}
+          retry={() => void editor.retry()}
+        />
       )}
     </div>
   );
 }
+export function ArtistAffinitiesSkeleton() {
+  return (
+    <div className="artist-affinities" aria-hidden="true">
+      {[0, 1].map((row) => (
+        <div className="artist-affinity" key={row}>
+          <Skeleton className="h-3 w-16" />
+          <Skeleton className="size-8" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="size-8" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ArtistAffinities({
   personId,
   initial,
@@ -93,17 +108,13 @@ export function ArtistAffinities({
   useEffect(() => {
     if (editor && query.data) editor.reconcile(query.data);
   }, [editor, query.data]);
+  if (query.error && !editor)
+    return <Failure error={query.error} retry={() => void query.refetch()} />;
   if (!editor)
     return (
-      <div className="artist-affinities" role="status">
-        {query.error ? (
-          <Button variant="ghost" onClick={() => void query.refetch()}>
-            Retry affinities
-          </Button>
-        ) : (
-          "Loading affinities…"
-        )}
-      </div>
+      <Loading text="Loading trust settings…">
+        <ArtistAffinitiesSkeleton />
+      </Loading>
     );
   return <Ratings editor={editor} />;
 }

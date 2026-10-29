@@ -181,9 +181,9 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   sync in which every enabled collection succeeds.
 - Taste lives in the database (`settings`, `person_prefs`, `reviews`, followed `feeds`). `config.yaml`
   holds infrastructure only.
-- New installs receive editable default notes from `TasteSettings`; existing notes, including
-  blank notes, are preserved. Learned weights start at neutral priors (`ranking.PRIORS`) and
-  train only on the owner's reviews. Nothing is imported from v1: the database starts from the
+- Assessments use the fixed `ASSESSMENT_POLICY`; legacy free-text taste settings stay stored
+  but are omitted from settings and model inputs. Learned weights start at neutral priors
+  (`ranking.PRIORS`) and train only on the owner's reviews. Nothing is imported from v1: the database starts from the
   collections and freshly fetched tracklists.
 - Assessments persist exact-input fit answers. Requests never become taste.
   Keep unknown cached features null, and never make review/undo/track-detail reads spend API calls.
@@ -300,3 +300,12 @@ assessment feedback baselines. Search selection remains independent and makes no
 Validate migrations on an isolated database before live activation.
 Affinity edits store offsets from automatic evidence; future reviews continue to move the rating.
 The web UI uses minus/plus nudge buttons for independent Producer and Selector trust.
+
+
+## Track genres
+
+`genres/` stores personal buckets separately from concepts, raw provider observations and taste
+judgements. Read [docs/track-genres.md](docs/track-genres.md) for routing, bootstrap and budgets.
+Genre enrichment follows verified matches and the cached current-recommendation gate;
+reads/reviews and Settings recomputation stay local.
+Keep derived assignments out of ranking inputs, and never overwrite imported collection genres.

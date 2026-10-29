@@ -72,7 +72,7 @@ def test_all_new_plus_previous_top_500_preserves_the_rest_and_excludes_ineligibl
     app.tracks_review(track_id(app.db, "Maker 0001 - Tune"), "up")
     app.prefs_set("Maker 0002", "producer", "block")
     add_set(app.db, "new", ["Selector"], [f"New {i} - Tune" for i in range(23)])
-    app.settings_set("notes", "A changed context")
+    app.settings_set("activity_session_half_life", 7)
     api.requests.clear()
     result = update(app, previous)
     assessment = result["queue"]["assessment"]
@@ -254,9 +254,7 @@ def test_bounded_context_preserves_small_exact_inputs_and_caps_large_libraries(a
     assert selected["sampling"]["recordings_available"] == 881
     assert len(ranker._activity_snapshot["recordings"]) == 881
     # A stricter byte cap shrinks examples further, and counts actual UTF-8 bytes.
-    settings = ranker.settings.model_copy(
-        update={"context_max_bytes": 12000, "notes": "音楽" * 100}
-    )
+    settings = ranker.settings.model_copy(update={"context_max_bytes": 12000})
     smaller, text = taste.prepare(ranker._activity_snapshot, settings)
     assert len(text.encode()) <= 12000
     assert len(smaller["recordings"]) < len(records)

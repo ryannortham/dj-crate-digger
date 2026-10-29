@@ -339,6 +339,16 @@ def _save_match(db, conn, provider, row, identity, stored, artwork, found, score
             score,
             evidence,
         )
+        if found is not None and found.genres is not None:
+            db.genres.observe(
+                conn,
+                member,
+                provider.name,
+                found.external_id,
+                [asdict(term) for term in found.genres],
+                getattr(provider, "genre_priority", 0),
+            )
+            db.genres.attempt(conn, member, provider.name, "matched" if found.genres else "empty")
 
 
 def _attempt_cooling(provider, attempt, has_references, artwork, cooldown):

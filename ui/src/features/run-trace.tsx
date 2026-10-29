@@ -1,3 +1,4 @@
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useEffect, useState } from "react";
 import { Check, Circle, CircleAlert, LoaderCircle, Minus } from "lucide-react";
 import {
@@ -18,6 +19,7 @@ const titles: Record<string, [string, string]> = {
   import: ["Importing sets", "Imported sets"],
   discovery: ["Importing sets", "Imported sets"],
   recommendations: ["Updating recommendations", "Updated recommendations"],
+  genres: ["Categorising track genres", "Categorised track genres"],
   enrichment: [
     "Updating track links and artwork",
     "Updated track links and artwork",
@@ -87,6 +89,10 @@ function summary(stage: RunStage): string[] {
     ];
   if (stage.id === "recommendations")
     return [line(stage.tracks || 0, "recommendation", "updated")];
+  if (stage.id === "genres" && stage.assigned !== undefined)
+    return [
+      `Genres: ${stage.assigned.toLocaleString("en-GB")} assigned${stage.withheld === undefined ? "" : ` · ${stage.withheld.toLocaleString("en-GB")} left blank`}${stage.pending ? ` · ${stage.pending.toLocaleString("en-GB")} pending` : ""}`,
+    ];
   if (stage.id.startsWith("enrichment:"))
     return [
       stage.track_links === undefined
@@ -151,6 +157,24 @@ function StageRow({ stage }: { stage: RunStage }) {
       : undefined;
   const renderStageActivity = () => (
     <TraceCollapsibleContent>
+      {stage.id === "genres" && (
+        <dl className="run-stage-genre-details">
+          {[
+            ["Resolved locally", stage.resolved_locally],
+            ["Reused model answers", stage.model_cached],
+            ["Fresh model answers", stage.model_fresh],
+            ["Below confidence cutoff", stage.withheld],
+            ["Failures", stage.model_failed || undefined],
+          ].map(([label, value]) =>
+            typeof value === "number" ? (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value.toLocaleString("en-GB")}</dd>
+              </div>
+            ) : null,
+          )}
+        </dl>
+      )}
       {stage.activity?.length ? (
         <>
           {(stage.activity_count || 0) > stage.activity.length && (
@@ -181,9 +205,9 @@ function StageRow({ stage }: { stage: RunStage }) {
               ))}
           </ol>
         </>
-      ) : (
+      ) : stage.id !== "genres" || stage.assigned === undefined ? (
         <p>{fallbackDetail(stage)}</p>
-      )}
+      ) : null}
       {stage.scope &&
         !stage.activity?.length &&
         stage.total === undefined &&
@@ -196,7 +220,10 @@ function StageRow({ stage }: { stage: RunStage }) {
           </p>
         )}
       {stage.error && (
-        <p className="text-destructive">{readableMessage(stage.error)}</p>
+        <Alert variant="destructive" role="note">
+          <CircleAlert aria-hidden="true" />
+          <AlertDescription>{readableMessage(stage.error)}</AlertDescription>
+        </Alert>
       )}
     </TraceCollapsibleContent>
   );

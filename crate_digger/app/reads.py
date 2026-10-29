@@ -124,7 +124,14 @@ class LibraryReads:
         result["review_conflicts"] = self.corpus.review_conflicts
         return result
 
-    def directory(self, role: str | None, preference: str | None, search: str) -> list[dict]:
+    def directory(
+        self,
+        role: str | None,
+        preference: str | None,
+        search: str,
+        *,
+        only_person_id: int | None = None,
+    ) -> list[dict]:
         if role not in (None, "dj", "producer", "remixer"):
             raise ValueError("role must be producer, remixer or dj")
         if preference not in (None, "block", "less", "more", "favourite"):
@@ -136,6 +143,8 @@ class LibraryReads:
             if person_role == "dj":
                 known |= self.selectors | set(self.collection_tracks)
                 known |= self.artist_control_ids
+            if only_person_id is not None:
+                known &= {only_person_id}
             for person_id in known:
                 pref = corpus.prefs[person_role].get(person_id)
                 name = corpus.people[person_id]
@@ -199,7 +208,7 @@ class LibraryReads:
         return detail(self.artist_evidence, person_id, name) if self.artist_evidence else None
 
     def person(self, person_id: int, role: str | None, limit: int, offset: int) -> dict:
-        row = next((r for r in self.directory(role, None, "") if r["person_id"] == person_id), None)
+        row = next(iter(self.directory(role, None, "", only_person_id=person_id)), None)
         if row is None:
             raise KeyError(f"No {role + ' ' if role else ''}person {person_id}")
         role = row["role"]

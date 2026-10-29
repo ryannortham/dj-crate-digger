@@ -177,6 +177,20 @@ def test_completed_trace_keeps_warnings_and_returns_to_recommendations(browser_p
     run["progress"].update(state="done", sequence=20)
     run["progress"]["stages"][2].update(status="done", tracks=150, withheld=2)
     run["progress"]["stages"][3].update(status="done", warning="1 lookup failed; 3 deferred.")
+    run["progress"]["stages"].append(
+        dict(
+            id="genres",
+            name="Categorise track genres",
+            status="done",
+            assigned=24,
+            withheld=1,
+            pending=0,
+            resolved_locally=18,
+            model_cached=4,
+            model_fresh=3,
+            model_failed=0,
+        )
+    )
     page.clock.fast_forward(1300)
     expect(page.locator("#heading")).to_have_text("On Deck")
     expect(page.locator("main #run")).to_have_count(0)
@@ -190,6 +204,19 @@ def test_completed_trace_keeps_warnings_and_returns_to_recommendations(browser_p
     expect(saved).not_to_contain_text("2 tracks await complete assessments.")
     expect(saved).to_contain_text("1 lookup failed.")
     expect(saved).not_to_contain_text("deferred")
+    expect(saved).to_contain_text("Genres: 24 assigned · 1 left blank")
+    saved.get_by_role("button", name="Categorised track genres", exact=True).click()
+    for text in (
+        "Resolved locally",
+        "Reused model answers",
+        "Fresh model answers",
+        "Below confidence cutoff",
+    ):
+        expect(saved.get_by_text(text, exact=True)).to_be_visible()
+    expect(saved.get_by_text("Failures", exact=True)).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    saved.locator('[data-stage="genres"]').scroll_into_view_if_needed()
+    page.screenshot(path=str(Path("/tmp") / f"crate-genre-trace-{width}.png"))
 
 
 @pytest.mark.parametrize(("width", "motion"), [(1440, "reduce"), (390, "no-preference")])

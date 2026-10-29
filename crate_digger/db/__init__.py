@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from crate_digger.db.feeds import FeedRepository
+from crate_digger.db.genres import GenreRepository
 from crate_digger.db.judgements import JudgementRepository
 from crate_digger.db.links import LinkRepository
 from crate_digger.db.migrations import MIGRATIONS
@@ -15,7 +16,7 @@ from crate_digger.db.owned import OwnedRepository
 from crate_digger.db.people import PeopleRepository
 from crate_digger.db.reviews import ReviewRepository
 from crate_digger.db.runs import RunRepository
-from crate_digger.db.settings import SettingsRepository, TasteSettings
+from crate_digger.db.settings import SettingsRepository
 from crate_digger.db.signals import SignalRepository
 from crate_digger.db.tracklists import TracklistRepository
 from crate_digger.db.tracks import TrackRepository
@@ -29,6 +30,7 @@ class Database:
         self.owned = OwnedRepository()
         self.links = LinkRepository()
         self.feeds = FeedRepository()
+        self.genres = GenreRepository()
         self.signals = SignalRepository()
         self.tracklists = TracklistRepository(self.people, self.tracks, self.signals)
         self.reviews = ReviewRepository()
@@ -76,6 +78,4 @@ class Database:
                 )
             for number, script in enumerate(MIGRATIONS[version:], start=version + 1):
                 conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version = {number};\nCOMMIT;")
-            if version == 0:
-                self.settings.put(conn, "notes", TasteSettings().notes)
             return len(MIGRATIONS)

@@ -8,6 +8,7 @@ from typing import ClassVar
 
 from pydantic import Field
 
+from crate_digger.genres.models import GenreTerm
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import Kind, Plugin, PluginConfig
 
@@ -41,6 +42,7 @@ class Candidate:
     artwork_url: str | None = None
     embed_url: str | None = None
     playback_mode: str | None = None
+    genres: list[GenreTerm] | None = None
 
 
 class Provider[Config: ProviderConfig](Plugin):
@@ -71,6 +73,10 @@ class LookupDeferred(Exception):
     """The optional enrichment request budget is exhausted."""
 
 
+class LookupUnavailable(Exception):
+    """This recording is unavailable for the current provider account or territory."""
+
+
 @dataclass
 class LookupBudget:
     limit: int
@@ -95,6 +101,15 @@ class TrackArtworkProvider:
     """Optional cover lookup by an already matched identity, without catalogue or person search."""
 
     def track_artwork(self, external_id: str, budget: LookupBudget | None = None) -> str | None:
+        raise NotImplementedError
+
+
+class GenreProvider:
+    """Optional verified-recording genre metadata; each HTTP request consumes the budget."""
+
+    genre_priority: ClassVar[int] = 0
+
+    def track_genres(self, external_id: str, budget: LookupBudget) -> list[GenreTerm]:
         raise NotImplementedError
 
 

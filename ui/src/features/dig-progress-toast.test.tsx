@@ -86,18 +86,15 @@ it.each(["done", "blocked", "failed"] as const)(
     const finished = { ...running, status };
     rerender(view(finished));
     expect(
-      await screen.findByText(runOutcome(finished).replace(/\s+/g, " ")),
+      await screen.findByText(runOutcome(finished).replace(/\s+/g, " "), {
+        selector: '[data-slot="toast-title"]',
+      }),
     ).toBeVisible();
     expect(update).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
-        timeout: 5000,
-        type:
-          status === "done"
-            ? "success"
-            : status === "blocked"
-              ? "warning"
-              : "error",
+        timeout: status === "done" ? 5000 : 0,
+        type: status === "done" ? "success" : "error",
       }),
     );
     expect(screen.queryByText("Dig in progress")).not.toBeInTheDocument();
@@ -111,4 +108,19 @@ it("does not announce historical completions or background set preparation", () 
   ).not.toBeInTheDocument();
   rerender(view({ ...running, kind: "digs-prepare" }));
   expect(screen.queryByText("Dig in progress")).not.toBeInTheDocument();
+});
+
+it("announces a new dig failure on On Deck without replaying historical failures", async () => {
+  const { rerender } = render(view(running, true));
+  expect(screen.queryByText("Dig in progress")).not.toBeInTheDocument();
+  const finished = { ...running, status: "failed" as const };
+  rerender(view(finished, true));
+  expect(
+    await screen.findByText(runOutcome(finished).replace(/\s+/g, " "), {
+      selector: '[data-slot="toast-title"]',
+    }),
+  ).toBeVisible();
+  expect(
+    document.querySelectorAll('[data-slot="toast"][data-type="error"]'),
+  ).toHaveLength(1);
 });

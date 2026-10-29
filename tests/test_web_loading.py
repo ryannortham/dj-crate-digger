@@ -5,6 +5,34 @@ from playwright.sync_api import expect
 from test_web_people_tuning import mock_app
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_delayed_trust_settings_reserve_the_control_layout(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    mock_app(page)
+    held = []
+    page.route("**/api/affinities/1", lambda route: held.append(route))
+    page.goto("http://crate.test/?view=people&person=1")
+    loading = page.get_by_role("status", name="Loading trust settings…", exact=True)
+    expect(loading.locator('[data-slot="skeleton"]')).to_have_count(8)
+    before = loading.locator(".artist-affinities").bounding_box()
+    held[0].fulfill(
+        json={
+            "person_id": 1,
+            "name": "Both",
+            "roles": {
+                role: {"value": 0, "automatic": 0, "adjustment": 0}
+                for role in ["producer", "selector"]
+            },
+        }
+    )
+    expect(page.get_by_role("button", name="Increase Producer affinity for Both")).to_be_visible()
+    expect(loading).to_have_count(0)
+    after = page.locator(".profile-controls .artist-affinities").bounding_box()
+    assert abs(after["height"] - before["height"]) < 1
+    assert abs(after["width"] - before["width"]) < 1
+
+
 @pytest.mark.parametrize("width", [2135, 1280, 390])
 @pytest.mark.parametrize(
     "panel", ["discovery", "connections", "names", "activity", "dig", "history"]
@@ -107,7 +135,10 @@ def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
 
 @pytest.mark.parametrize("width", [2135, 1280, 390])
 @pytest.mark.parametrize("view", ["queue", "reviewed"])
-def test_track_loading_columns_and_player_identity_match_loaded_content(browser_page, width, view):
+@pytest.mark.parametrize("playable", [False, True])
+def test_track_loading_columns_and_player_identity_match_loaded_content(
+    browser_page, width, view, playable
+):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
     mock_app(page)
@@ -124,6 +155,17 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(browser_
     identity_x = row.locator(".track-select-skeleton").bounding_box()["x"]
     player_x = page.locator(".player .playing").bounding_box()["x"]
     player_height = page.locator(".player").bounding_box()["height"]
+    player_controls = {
+        selector: page.locator(f".player {selector}").bounding_box()
+        for selector in (
+            ".transport",
+            ".playback-progress",
+            ".volume-control",
+            "#detail-actions",
+            ".player-centre",
+            ".playing",
+        )
+    }
     heading = loading.locator(".list-heading").bounding_box()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.unroute(endpoint)
@@ -136,7 +178,9 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(browser_
                         "artist": "Both",
                         "title": "Discovery",
                         "facts": {},
-                        "links": [],
+                        "links": [{"provider": "tidal", "url": "https://tidal.com/track/7"}]
+                        if playable
+                        else [],
                     }
                 ],
                 "total": 1,
@@ -150,6 +194,12 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(browser_
     assert abs(loaded.locator(".track-select").bounding_box()["x"] - identity_x) < 1
     assert abs(page.locator(".player .playing").bounding_box()["x"] - player_x) < 1
     assert abs(page.locator(".player").bounding_box()["height"] - player_height) < 1
+    for selector, before in player_controls.items():
+        if not playable and selector in {".transport", ".playback-progress"}:
+            continue
+        after = page.locator(f".player {selector}").bounding_box()
+        for dimension in ("x", "y", "width", "height"):
+            assert abs(before[dimension] - after[dimension]) < 1, (selector, dimension)
     loaded_heading = page.locator(".list-heading").bounding_box()
     if heading is None:
         assert loaded_heading is None

@@ -17,12 +17,18 @@ def stream_response(
         close()
         return PlaybackResponse(416, headers, iter(()), lambda: None)
 
+    finished = False
+
     def chunks():
+        nonlocal finished
         try:
             yield from upstream.iter_bytes(64 * 1024)
+            finished = True
         except httpx.HTTPError:
             return
         finally:
             close()
 
-    return PlaybackResponse(upstream.status_code, headers, chunks(), close)
+    return PlaybackResponse(
+        upstream.status_code, headers, chunks(), close, complete=lambda: finished
+    )

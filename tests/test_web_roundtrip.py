@@ -103,23 +103,16 @@ def test_tuning_fields_round_trip_without_overwriting_custom(library_page):
     page.goto("http://crate.test/?view=tuning")
     expect(page).to_have_url("http://crate.test/?view=discovery")
     expect(page.get_by_role("tab", name="Taste", exact=True)).to_have_count(0)
-    expect(page.get_by_role("heading", name="Taste", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Taste", exact=True)).to_have_count(0)
     expect(page.get_by_role("combobox", name="Wildcards", exact=True)).to_have_count(0)
     expect(page.get_by_role("combobox", name="Tracks per queue", exact=True)).to_have_count(0)
     assert services.settings_list()["intent_weight"] == 1.33
     before = services.settings_list()
     expect(page.get_by_role("combobox")).to_have_count(0)
-    original_notes = services.settings_list()["notes"]
-    with page.expect_response(lambda r: r.request.method == "PATCH"):
-        page.get_by_label("More of", exact=True).fill("Space for warm basslines")
-    assert services.settings_list()["more_of"] == "Space for warm basslines"
-    with page.expect_response(lambda r: r.request.method == "PATCH"):
-        page.get_by_label("Less of", exact=True).fill("Familiar-hit reworks")
+    expect(page.get_by_role("textbox")).to_have_count(0)
+    assert not {"notes", "more_of", "less_of"}.intersection(services.settings_list())
     page.reload()
-    expect(page.get_by_label("More of", exact=True)).to_have_value("Space for warm basslines")
-    expect(page.get_by_label("Less of", exact=True)).to_have_value("Familiar-hit reworks")
-    expect(page.get_by_label("Your notes", exact=True)).to_have_count(0)
-    assert services.settings_list()["notes"] == original_notes
+    expect(page.get_by_role("radiogroup")).to_have_count(3)
     for key in ("freshness_half_life_days", "search_target_exploration_share", "freshness_weight"):
         assert services.settings_list()[key] == before[key]
 
@@ -137,17 +130,16 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Discovery", exact=True).click()
     expect(page.locator("#settings-tabs [role=tab]")).to_have_text(
-        ["Discovery", "Connections", "Artists", "Activity", "Shortcuts"]
+        ["Discovery", "Connections", "Artists", "Genres", "Activity", "Shortcuts"]
     )
     expect(page.get_by_role("tab", name="Taste", exact=True)).to_have_count(0)
     expect(
         page.locator("#workspace > section").last.get_by_role("heading", name="Taste", exact=True)
-    ).to_be_visible()
+    ).to_have_count(0)
     expect(
         page.get_by_role("link", name="Manage DJ, producer and remixer preferences →")
     ).to_have_count(0)
-    expect(page.get_by_label("More of", exact=True)).to_have_value(before["more_of"])
-    expect(page.get_by_label("Less of", exact=True)).to_have_value(before["less_of"])
+    expect(page.get_by_role("textbox")).to_have_count(0)
     exploration = page.get_by_role("radiogroup", name="Explore", exact=True)
     expect(page.get_by_role("radiogroup")).to_have_count(3)
     for group in page.get_by_role("radiogroup").all():

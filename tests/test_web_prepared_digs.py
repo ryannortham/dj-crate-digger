@@ -80,7 +80,9 @@ def test_history_pickaxe_toggles_next_dig_and_can_retry_failure(browser_page, wi
         lambda r: r.fulfill(status=503, json={"detail": "Try again"}),
     )
     toggle.click()
-    expect(page.get_by_role("alert")).to_contain_text("Couldn’t add History DJ")
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "Couldn’t add History DJ"
+    )
     expect(toggle).to_be_enabled()
     expect(toggle).to_have_attribute("aria-pressed", "false")
     expect(page.get_by_role("dialog")).to_have_count(0)
@@ -149,7 +151,9 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
         page.get_by_role("button", name="Back to history").click()
         expect(toggle).to_be_focused()
     cards.last.scroll_into_view_if_needed()
-    expect(page.get_by_role("alert")).to_contain_text("The request could not be completed.")
+    expect(page.locator('[data-slot="alert"]')).to_contain_text(
+        "The request could not be completed."
+    )
     expect(cards).to_have_count(30)
     expect(toggle).to_have_attribute("aria-pressed", "true")
     page.get_by_role("button", name="Try again", exact=True).click()
@@ -159,11 +163,42 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     expect(toggle).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_role("status", name="Loading more history")).to_have_count(0)
     assert reads == [("", 0), ("", 30), ("", 30), ("", 60)]
+    selected = page.get_by_role("button", name="View last dig for DJ 065", exact=True)
+    selected.click()
+    panel = page.locator(".dig-history-sheet" if width < 850 else "#inspector")
+    expect(panel.get_by_role("link", name="Set 65", exact=True)).to_be_visible()
+    panel.get_by_role("button", name="Sets checked", exact=True).click()
+    if width < 850:
+        page.get_by_role("button", name="Back to history").click()
+    page.wait_for_function("history.state?.digHistory?.selected === 65")
+    scroll = page.locator("main").evaluate("e => e.scrollTop")
+    page.wait_for_function(
+        "value => Math.abs(history.state.digHistory.scrollTop - value) < 2", arg=scroll
+    )
+    page.reload()
+    expect(cards).to_have_count(70)
+    expect(selected).to_have_attribute("aria-pressed", "true")
+    page.wait_for_function(
+        "value => Math.abs(document.querySelector('main').scrollTop - value) < 2", arg=scroll
+    )
+    if width < 850:
+        expect(page.locator(".dig-history-sheet")).to_have_count(0)
+        selected.click()
+    expect(panel.get_by_role("heading", name="DJ 065", exact=True)).to_be_visible()
+    expect(panel.get_by_role("button", name="Sets checked", exact=True)).to_have_attribute(
+        "aria-expanded", "false"
+    )
+    if width < 850:
+        page.get_by_role("button", name="Back to history").click()
     page.get_by_role("searchbox", name="Search history").fill("DJ 06")
     expect(cards).to_have_count(10)
     assert all("DJ 06" in name for name in cards.locator("strong").all_text_contents())
     assert reads[-1] == ("DJ 06", 0)
     expect(page.get_by_role("status", name="Loading more history")).to_have_count(0)
+    page.wait_for_function("history.state?.digHistory?.search === 'DJ 06'")
+    page.reload()
+    expect(page.get_by_role("searchbox", name="Search history")).to_have_value("DJ 06")
+    expect(cards).to_have_count(10)
 
 
 @pytest.mark.parametrize("reduced", [False, True])
@@ -413,6 +448,7 @@ def test_remove_uses_negative_feedback_and_reconciles_lost_response(browser_page
     page.get_by_role("button", name="Remove Odd Mob", exact=True).click()
     expect(page.locator(".dig-selector")).to_have_count(0)
     assert draft.rows[0]["verdict"] == "down"
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
     expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
     expect(page.get_by_role("button", name="Like Odd Mob", exact=True)).to_have_count(0)
 
@@ -735,8 +771,10 @@ def test_opening_new_dig_still_prepares_a_draft_once(browser_page):
         ),
     ],
 )
-def test_blocked_search_can_retry_without_a_timed_pause(browser_page, error, message):
+@pytest.mark.parametrize("width", [1440, 390])
+def test_blocked_search_can_retry_without_a_timed_pause(browser_page, error, message, width):
     page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
     calls = open_app(page)
     draft = PreparedDigDouble(
         page,
@@ -760,13 +798,14 @@ def test_blocked_search_can_retry_without_a_timed_pause(browser_page, error, mes
         }
     )
     page.get_by_role("button", name="New Dig", exact=True).click()
-    status = page.locator(".dig-selector-error [role=status]")
-    expect(status).to_have_text(message)
+    status = page.locator(".dig-selector-error [data-slot=alert-description]")
+    expect(status.locator("p")).to_have_text(message)
     expect(page.get_by_role("link", name="Restore access")).to_have_attribute(
         "href", "https://example.test/unblock"
     )
     expect(page.get_by_text("Complete it on the server", exact=False)).to_have_count(0)
     expect(status).to_have_attribute("title", error)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     expect(page.get_by_text("Searching is paused", exact=False)).to_have_count(0)
     retry = page.get_by_role("button", name="Retry", exact=True)
     expect(retry).to_be_enabled()

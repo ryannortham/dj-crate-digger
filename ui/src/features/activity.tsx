@@ -116,7 +116,20 @@ function RunRow({ run }: { run: Run }) {
       {detail.error && !saved ? (
         <Failure error={detail.error} retry={() => void detail.refetch()} />
       ) : !saved ? (
-        <Loading />
+        <Loading text="Loading saved progress…">
+          <Trace>
+            {[0, 1, 2].map((row) => (
+              <TraceLine key={row} className="min-h-9">
+                <TraceIcon>
+                  <Skeleton className="size-4 rounded-full" />
+                </TraceIcon>
+                <TraceTitle>
+                  <Skeleton className="h-4 w-32 max-w-full" />
+                </TraceTitle>
+              </TraceLine>
+            ))}
+          </Trace>
+        </Loading>
       ) : (
         <SavedProgress run={saved} />
       )}

@@ -37,6 +37,22 @@ def score(app, track):
     return app.tracks_show(track_id(app.db, track))
 
 
+def test_artist_scoped_queue_reuses_song_assessments_after_local_feedback(songs):
+    app, api, _, _ = songs
+    app.tracks_review(track_id(app.db, "Maker - Vote"), "up")
+    calls = len(api.requests)
+    selected = {track_id(app.db, "Maker - Sibling"), track_id(app.db, "Maker - Elsewhere")}
+    full = app.ranker(app.judge(offline=True)).queue()["items"]
+    scoped = app.ranker(app.judge(offline=True)).queue(track_ids=selected)["items"]
+    assert scoped
+    assert [{k: v for k, v in item.items() if k != "rank"} for item in scoped] == [
+        {k: v for k, v in item.items() if k != "rank"}
+        for item in full
+        if item["track_id"] in selected
+    ]
+    assert len(api.requests) == calls
+
+
 def test_review_flip_and_undo_move_related_songs_immediately_without_assessing(songs):
     app, api, maker, selector = songs
     before = {
@@ -178,16 +194,19 @@ def test_reviewed_target_and_equivalent_never_supply_their_own_feedback(songs):
     assert score(app, "Maker - Sibling")["contributions"]["producer_feedback"] == 0
 
 
-def test_song_evidence_and_direction_remain_in_the_real_request(songs):
+def test_song_evidence_and_fixed_policy_remain_in_the_real_request(songs):
     app, api, maker, _ = songs
-    app.settings_set("notes", "Disfavour familiar-hit reworks")
-    app.settings_set("more_of", "UK garage")
     app.affinities_set(maker, "producer", 1)
     app.queue_list()
     body = api.requests[-1]
     content = body["input"][0]["content"]
     shared = content[0]["text"]
-    assert "Disfavour familiar-hit reworks" in shared and "UK garage" in shared
+    from crate_digger.judging.questions import ASSESSMENT_POLICY
+
+    assert ASSESSMENT_POLICY in shared
+    assert '"assessment_policy"' in shared
+    assert '"owner_notes"' not in shared
+    assert '"music_preferences"' not in shared
     assert "artist_overrides" not in shared
     assert body["prompt_cache_options"] == {"mode": "explicit", "ttl": "30m"}
     evidence = content[1]["text"]
@@ -231,7 +250,9 @@ def test_shared_cache_warms_before_other_batches_are_sent(songs, monkeypatch):
 
     app, _, _, _ = songs
     add_set(app.db, "many-batches", ["S"], [f"Unknown - Song {i}" for i in range(405)])
-    app.settings_set("notes", "Cold prefix for cache-warming acceptance")
+    from crate_digger.ranking import taste
+
+    monkeypatch.setattr(taste, "ASSESSMENT_POLICY", "Updated policy for cold-prefix check")
     warmed = Event()
     original = FakeApi.__call__
     api = FakeApi()

@@ -17,7 +17,7 @@ QUEUE_FIELDS = ("rank", "track_id", "artist", "title", "score", "exploration", "
 
 INSTRUCTIONS = """Crate Digger ranks tracks DJs play that the owner does not own yet.
 Read the queue, show a track's breakdown before recommending it, and record the owner's reviews.
-Confirm with the owner before changing preferences or notes. Long tasks start a run and
+Confirm with the owner before changing preferences. Long tasks start a run and
 return it at once: poll runs_show until it is done, blocked or failed. One run at a time.
 Integration logins are not available here."""
 
@@ -28,6 +28,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     _register_status(server, services, runner)
     _register_queue(server, services)
     _register_names(server, services)
+    _register_genres(server, services, runner)
     _register_people(server, services)
     _register_digs(server, services, runner)
     _register_feeds(server, services)
@@ -76,9 +77,11 @@ def _register_status(server: MCPServer, services: Services, runner: Runner) -> N
 
 def _register_queue(server: MCPServer, services: Services) -> None:
     @server.tool(annotations=READ)
-    def queue_list(limit: int = 10, offset: int = 0) -> dict[str, Any]:
-        """Page the current list ranked by relevance and freshness. Reads cached assessments only."""
-        result = services.queue_list(max(1, min(limit, 50)), offline=True, offset=offset)
+    def queue_list(limit: int = 10, offset: int = 0, genre_id: int | None = None) -> dict[str, Any]:
+        """Page cached recommendations. Optional genre_id filters approved tags; 0 is untagged."""
+        result = services.queue_list(
+            max(1, min(limit, 50)), offline=True, offset=offset, genre_id=genre_id
+        )
         result["items"] = [{key: item[key] for key in QUEUE_FIELDS} for item in result["items"]]
         return services.delivered(result, "mcp")
 
@@ -312,7 +315,7 @@ def _register_taste(server: MCPServer, services: Services) -> None:
 def _register_settings(server: MCPServer, services: Services, runner: Runner) -> None:
     @server.tool(annotations=READ)
     def settings_list() -> dict[str, Any]:
-        """Taste settings, including the owner's notes."""
+        """Numeric and structured taste settings."""
         return services.settings_list()
 
     @server.tool(annotations=READ)
@@ -324,11 +327,6 @@ def _register_settings(server: MCPServer, services: Services, runner: Runner) ->
     def runs_show(run_id: int) -> dict[str, Any]:
         """A run's status (running, done, blocked or failed), progress events and result."""
         return runner.show(run_id)
-
-    @server.tool(annotations=IDEMPOTENT_WRITE)
-    def settings_set(key: Literal["notes"], value: str) -> dict[str, Any]:
-        """Replace track taste notes. Requires confirmation of the full replacement text."""
-        return services.settings_set(key, value)
 
 
 def _register_discovery(server: MCPServer, services: Services, runner: Runner) -> None:
@@ -466,3 +464,50 @@ def _register_providers(server: MCPServer, services: Services, runner: Runner) -
         if dry_run:
             return services.identity_repair(dry_run=True)
         return runner.submit("identity-repair", {"dry_run": False})
+
+
+def _register_genres(server: MCPServer, services: Services, runner: Runner) -> None:
+    @server.tool(annotations=READ)
+    def genres_list() -> dict[str, Any]:
+        """Read personal buckets, concepts, aliases, source-only exclusions and cached coverage."""
+        return services.genres_list()
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def genres_set(resource: str, values: dict) -> dict[str, Any]:
+        """Create/update bucket, policy, alias, parent, group, exclusion or merge. Local recompute only."""
+        return services.genres_set(resource, values)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def genres_remove(resource: str, values: dict) -> dict[str, Any]:
+        """Remove a genre relationship/exclusion or retire a bucket. No network calls."""
+        return services.genres_remove(resource, values)
+
+    @server.tool(annotations=WRITE)
+    def genres_import(profile: dict) -> dict[str, Any]:
+        """Explicitly import personal active_seed_buckets and source_only_concepts. No network calls."""
+        return services.genres_import(profile)
+
+    @server.tool(annotations=WRITE)
+    def genres_enrich(
+        track_ids: list[int] | None = None,
+        limit: int = 200,
+        restart: bool = False,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Start bounded provider/model genre enrichment. No IDs resumes a frozen recommendations manifest.
+        Only current recommendations qualify, even with explicit IDs or force. Defaults to 200
+        recordings; provider and model budgets still apply. Poll runs_show.
+        """
+        return runner.submit(
+            "genres-enrich", dict(track_ids=track_ids, limit=limit, restart=restart, force=force)
+        )
+
+    @server.tool(annotations=WRITE)
+    def genres_recompute() -> dict[str, Any]:
+        """Recompute deterministic genre assignments from cached facts only. No paid calls."""
+        return runner.submit("genres-recompute", {})
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def tracks_genre(track_id: int, bucket_id: int | None = None) -> dict[str, Any]:
+        """Set a personal recording genre override; null clears it. Applies to equivalent recordings."""
+        return services.tracks_genre(track_id, bucket_id)

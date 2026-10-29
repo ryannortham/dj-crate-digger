@@ -1,11 +1,19 @@
+import {
+  readLibraryLocation,
+  saveLibraryLocation,
+} from "@/lib/library-location";
 import { Badge } from "@/components/ui/badge";
-import { ArtistAffinities } from "@/components/artist-affinities";
+import {
+  ArtistAffinities,
+  ArtistAffinitiesSkeleton,
+} from "@/components/artist-affinities";
+import { ProviderIcon } from "@/components/provider-icon";
 import { requestArtwork } from "@/features/artwork-loader";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import "./people-loading.css";
 import { TrackTitle } from "@/components/track-title";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import {
   Accordion,
   AccordionItem,
@@ -22,18 +30,16 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import {
+  useInfiniteQuery,
+  useIsFetching,
+  useQuery,
+} from "@tanstack/react-query";
+import { api, queryClient } from "@/lib/api";
 import { DigToggle, DigSelectionError, useDigSelection } from "./dig-toggle";
 import { dateLabel, labels, safeUrl } from "@/lib/format";
-import type {
-  Page,
-  Person,
-  PersonProfile,
-  Role,
-  Track,
-} from "@/lib/types";
-import { Button, buttonVariants } from "@/components/ui/button";
+import type { Page, Person, PersonProfile, Role, Track } from "@/lib/types";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -55,17 +61,82 @@ const profileSections = [
   ["tracklists", "Sets"],
 ] as const;
 const profilePageSize = 20;
-function TrustSkeleton() {
+function ArtistGenreTags({ genres }: { genres: string[] }) {
+  const container = useRef<HTMLDivElement>(null);
+  const measurements = useRef<HTMLUListElement>(null);
+  const [visible, setVisible] = useState(genres.length);
+  useLayoutEffect(() => {
+    const row = container.current!;
+    const measure = measurements.current!;
+    const update = () => {
+      const items = Array.from(measure.children) as HTMLElement[];
+      const gap = parseFloat(getComputedStyle(measure).columnGap) || 0;
+      const widths = items
+        .slice(0, genres.length)
+        .map((item) => item.getBoundingClientRect().width);
+      const available = row.clientWidth;
+      let count = genres.length;
+      while (count > 0) {
+        const used = widths
+          .slice(0, count)
+          .reduce((sum, width) => sum + width, 0);
+        const hidden = genres.length - count;
+        const counter = hidden
+          ? items[genres.length + hidden - 1].getBoundingClientRect().width
+          : 0;
+        if (
+          used + gap * (count - 1 + Number(hidden > 0)) + counter <=
+          available
+        )
+          break;
+        count -= 1;
+      }
+      setVisible(count);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(row);
+    void document.fonts.ready.then(update);
+    return () => observer.disconnect();
+  }, [genres]);
   return (
-    <div className="artist-affinities" aria-hidden="true">
-      {[0, 1].map((row) => (
-        <div className="artist-affinity" key={row}>
-          <Skeleton className="h-3 w-16" />
-          <Skeleton className="size-8" />
-          <Skeleton className="h-3 w-full" />
-          <Skeleton className="size-8" />
-        </div>
-      ))}
+    <div className="person-genres">
+      <span className="text-muted-foreground">Genres:</span>
+      <div className="person-genre-overflow" ref={container}>
+        <ul className="profile-genre-tags" aria-label="Genres">
+          {genres.slice(0, visible).map((genre) => (
+            <Badge key={genre} variant="secondary" asChild>
+              <li>{genre}</li>
+            </Badge>
+          ))}
+          {visible < genres.length && (
+            <Badge variant="secondary" asChild>
+              <li
+                title={genres.slice(visible).join(", ")}
+                aria-label={genres.slice(visible).join(", ")}
+              >
+                +{genres.length - visible}
+              </li>
+            </Badge>
+          )}
+        </ul>
+        <ul
+          className="profile-genre-tags person-genre-measure"
+          ref={measurements}
+          aria-hidden="true"
+        >
+          {genres.map((genre) => (
+            <Badge key={genre} variant="secondary" asChild>
+              <li>{genre}</li>
+            </Badge>
+          ))}
+          {genres.map((_, index) => (
+            <Badge key={index} variant="secondary" asChild>
+              <li>+{index + 1}</li>
+            </Badge>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }
@@ -105,8 +176,13 @@ function PeopleSkeleton() {
               </div>
             </div>
             <div className="person-preference">
-              <TrustSkeleton />
-              <GenreTagsSkeleton />
+              <ArtistAffinitiesSkeleton />
+              <div className="person-genres" aria-hidden="true">
+                <Skeleton className="h-3 w-12" />
+                <div className="person-genre-overflow">
+                  <GenreTagsSkeleton />
+                </div>
+              </div>
             </div>
           </Card>
         ))}
@@ -114,12 +190,22 @@ function PeopleSkeleton() {
     </div>
   );
 }
-function ProfileSkeleton({ onBack }: { onBack: () => void }) {
+function ProfileSkeleton({
+  onBack,
+  person,
+}: {
+  onBack: () => void;
+  person?: Person;
+}) {
   return (
     <>
       <header className="profile-heading profile-loading">
         <div className="profile-portrait">
-          <Skeleton className="profile-hero-image" />
+          {person ? (
+            <Portrait person={person} className="profile-hero-image" />
+          ) : (
+            <Skeleton className="profile-hero-image" />
+          )}
           <Button
             variant="ghost"
             size="icon"
@@ -130,10 +216,20 @@ function ProfileSkeleton({ onBack }: { onBack: () => void }) {
             <ArrowLeft />
           </Button>
           <div
-            className="profile-hero-identity w-full space-y-3"
-            aria-hidden="true"
+            className="profile-hero-identity w-full"
+            aria-hidden={person ? undefined : true}
           >
-            <Skeleton className="h-8 w-40 max-w-full" />
+            <div className="profile-links" aria-hidden="true">
+              <Skeleton className="size-9" />
+              <Skeleton className="size-9" />
+            </div>
+            {person ? (
+              <h1 id="person-heading" className="min-w-0 break-words">
+                {person.name}
+              </h1>
+            ) : (
+              <Skeleton className="h-8 w-40 max-w-full" />
+            )}
           </div>
         </div>
         <div className="profile-details" aria-hidden="true">
@@ -145,10 +241,6 @@ function ProfileSkeleton({ onBack }: { onBack: () => void }) {
               ))}
             </div>
             <Skeleton className="h-5 w-20" />
-          </div>
-          <div className="profile-links">
-            <Skeleton className="h-8 w-20" />
-            <Skeleton className="h-8 w-24" />
           </div>
         </div>
         <div className="profile-facts" aria-hidden="true">
@@ -176,7 +268,7 @@ function ProfileSkeleton({ onBack }: { onBack: () => void }) {
         </div>
         <div className="profile-controls" aria-hidden="true">
           <Skeleton className="my-1 h-3 w-28" />
-          <TrustSkeleton />
+          <ArtistAffinitiesSkeleton />
         </div>
       </header>
       <div
@@ -241,6 +333,13 @@ function getProfile(id: number, role?: Role, offset = 0) {
   return api<PersonProfile>(
     `/api/people/${id}?${new URLSearchParams({ ...(role ? { role } : {}), limit: String(profilePageSize), offset: String(offset) })}`,
   );
+}
+function prefetchProfile(id?: number) {
+  if (id)
+    void queryClient.prefetchQuery({
+      queryKey: ["people", id],
+      queryFn: () => getProfile(id),
+    });
 }
 function ProfileRows({
   id,
@@ -332,6 +431,65 @@ function ProfileRows({
     observer.observe(sentinel.current);
     return () => observer.disconnect();
   }, [hasNextPage, isFetching, isError, fetchNextPage]);
+  const savedCount = useRef(
+    readLibraryLocation(`artist-${id}-${section}`).count ?? 0,
+  );
+  const loadedCount = query.data.pages.reduce(
+    (count, page) => count + page[section].items.length,
+    0,
+  );
+  useEffect(() => {
+    if (
+      loadedCount < savedCount.current &&
+      hasNextPage &&
+      !isFetching &&
+      !isError
+    )
+      void fetchNextPage();
+    if (loadedCount >= savedCount.current || !hasNextPage)
+      saveLibraryLocation(`artist-${id}-${section}`, { count: loadedCount });
+  }, [
+    id,
+    section,
+    loadedCount,
+    hasNextPage,
+    isFetching,
+    isError,
+    fetchNextPage,
+  ]);
+  const restoredScroll = useRef(false);
+  useLayoutEffect(() => {
+    if (
+      restoredScroll.current ||
+      isFetching ||
+      (hasNextPage && loadedCount < savedCount.current)
+    )
+      return;
+    const frame = requestAnimationFrame(() => {
+      if (scroll.current)
+        scroll.current.scrollTop =
+          readLibraryLocation(`artist-${id}-${section}`).scrollTop ?? 0;
+      restoredScroll.current = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [id, section, loadedCount, isFetching, hasNextPage]);
+  useEffect(() => {
+    const region = scroll.current;
+    const save = () => {
+      if (restoredScroll.current)
+        saveLibraryLocation(`artist-${id}-${section}`, {
+          scrollTop: region?.scrollTop ?? 0,
+          count: loadedCount,
+        });
+    };
+    region?.addEventListener("scroll", save, { passive: true });
+    window.addEventListener("pagehide", save);
+    return () => {
+      save();
+      region?.removeEventListener("scroll", save);
+      window.removeEventListener("pagehide", save);
+    };
+  }, [id, section, loadedCount]);
   const total = query.data.pages[0][section].total;
   let rows: ReactNode;
   if (section === "tracklists") {
@@ -500,12 +658,14 @@ function ProfileRows({
 }
 function Profile({
   id,
+  summary,
   onBack,
   play,
   library,
   digSelection,
 }: {
   id: number;
+  summary?: Person;
   onBack: () => void;
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
@@ -515,11 +675,70 @@ function Profile({
     queryKey: ["people", id],
     queryFn: () => getProfile(id),
   });
-  const [expanded, setExpanded] = useState([
-    "recommendations",
-    "collection",
-    "tracklists",
-  ]);
+  const [expanded, setExpanded] = useState(
+    () =>
+      readLibraryLocation(`artist-${id}`).sections ?? [
+        "recommendations",
+        "collection",
+        "tracklists",
+      ],
+  );
+  useIsFetching({ queryKey: ["people", id] });
+  const savedProfile = useRef(readLibraryLocation(`artist-${id}`));
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!query.data || restored.current) return;
+    const profile = query.data;
+    const ready = expanded.every((section) => {
+      const key = section as ProfileSection;
+      const target = Math.min(
+        readLibraryLocation(`artist-${id}-${key}`).count ?? 0,
+        profile[key].total,
+      );
+      const data = queryClient.getQueryData<{ pages: PersonProfile[] }>([
+        "people",
+        id,
+        profile.role,
+        key,
+      ]);
+      return (
+        !target ||
+        (data?.pages.reduce(
+          (count, page) => count + page[key].items.length,
+          0,
+        ) ?? 0) >= target
+      );
+    });
+    if (!ready) return;
+    let nextFrame: number;
+    const frame = requestAnimationFrame(() => {
+      nextFrame = requestAnimationFrame(() => {
+        if (queryClient.isFetching({ queryKey: ["people", id] })) return;
+        const main = document.querySelector("main");
+        if (main) main.scrollTop = savedProfile.current.scrollTop ?? 0;
+        restored.current = true;
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(nextFrame);
+    };
+  });
+  useEffect(() => {
+    const main = document.querySelector("main");
+    const save = () => {
+      if (restored.current)
+        saveLibraryLocation(`artist-${id}`, {
+          scrollTop: main?.scrollTop ?? 0,
+        });
+    };
+    main?.addEventListener("scroll", save, { passive: true });
+    window.addEventListener("pagehide", save);
+    return () => {
+      main?.removeEventListener("scroll", save);
+      window.removeEventListener("pagehide", save);
+    };
+  }, [id]);
   const person = query.data;
   const [recommendationHeight, setRecommendationHeight] = useState(0);
   const [collectionHeight, setCollectionHeight] = useState(0);
@@ -542,16 +761,25 @@ function Profile({
     person?.artwork?.filter((image) => safeUrl(image.profile_url)) ?? [];
   const profiles = profileLinks.length ? (
     <div className="profile-links" aria-label="Profiles">
-      {profileLinks.map((image) => (
-        <ExternalLink
-          key={image.provider}
-          href={image.profile_url}
-          className={buttonVariants({ variant: "secondary", size: "sm" })}
-        >
-          {image.provider_label || image.provider}
-          <ArrowUpRight />
-        </ExternalLink>
-      ))}
+      {profileLinks.map((image) => {
+        const label = image.provider_label || image.provider;
+        return (
+          <Button
+            key={image.provider}
+            variant="ghost"
+            size="icon"
+            tooltip={`${label} profile`}
+            asChild
+          >
+            <ExternalLink
+              href={image.profile_url}
+              aria-label={`Open ${person?.name} in ${label}`}
+            >
+              <ProviderIcon provider={image.provider ?? ""} />
+            </ExternalLink>
+          </Button>
+        );
+      })}
     </div>
   ) : null;
   const biographyTitle = useRef<HTMLHeadingElement>(null);
@@ -590,6 +818,51 @@ function Profile({
             </div>
           ))}
         </dl>
+      </div>
+    );
+  const renderProfileDetails = () =>
+    person &&
+    (biography?.biography || !!person.genre_tags?.length) && (
+      <div className="profile-details">
+        {biography?.biography && (
+          <div className="profile-biography space-y-2 max-w-prose">
+            <h2 className="text-sm font-semibold">Bio</h2>
+            <p className="line-clamp-3 min-[851px]:line-clamp-4 text-sm text-muted-foreground leading-relaxed">
+              {biography.biography}
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Dialog>
+                <DialogTrigger asChild>
+                  <Button variant="link" size="sm" className="h-auto p-0">
+                    Read more
+                  </Button>
+                </DialogTrigger>
+                <DialogContent
+                  onOpenAutoFocus={(event) => {
+                    event.preventDefault();
+                    biographyTitle.current?.focus();
+                  }}
+                >
+                  <DialogHeader>
+                    <DialogTitle ref={biographyTitle} tabIndex={-1}>
+                      Bio of {person.name}
+                    </DialogTitle>
+                    <DialogDescription className="sr-only">
+                      Biography of {person.name}.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <div className="max-h-[60dvh] overflow-y-auto space-y-4 text-sm leading-relaxed">
+                    {biography.biography
+                      .split("\n\n")
+                      .map((paragraph, index) => (
+                        <p key={index}>{paragraph}</p>
+                      ))}
+                  </div>
+                </DialogContent>
+              </Dialog>
+            </div>
+          </div>
+        )}
         {!!person.genre_tags?.length && (
           <section className="profile-genres" aria-label="Genres">
             <h2 className="text-sm font-semibold">Genres</h2>
@@ -606,21 +879,24 @@ function Profile({
     );
   return (
     <div className="person-profile">
-      {query.error && (
+      {query.error && !person && (
         <Button variant="ghost" aria-label="Back" onClick={onBack}>
           <ArrowLeft />
           Back
         </Button>
       )}
       {query.isPending ? (
-        <ProfileSkeleton onBack={onBack} />
-      ) : query.error ? (
+        <ProfileSkeleton onBack={onBack} person={summary} />
+      ) : query.error && !person ? (
         <Failure error={query.error} retry={() => void query.refetch()} />
       ) : (
         person && (
           <>
+            {query.error && (
+              <Failure error={query.error} retry={() => void query.refetch()} />
+            )}
             <header
-              className={`profile-heading${biography?.biography ? "" : " profile-heading-no-bio"}`}
+              className={`profile-heading${biography?.biography || person.genre_tags?.length ? "" : " profile-heading-no-bio"}`}
             >
               <DigToggle
                 person={{
@@ -645,58 +921,13 @@ function Profile({
                   <ArrowLeft />
                 </Button>
                 <div className="profile-hero-identity">
+                  {profiles}
                   <h1 id="person-heading" className="min-w-0 break-words">
                     {person.name}
                   </h1>
                 </div>
-                {!biography?.biography && profiles}
               </div>
-              {biography?.biography && (
-                <div className="profile-details">
-                  <div className="profile-biography space-y-2 max-w-prose">
-                    <h2 className="text-sm font-semibold">Bio</h2>
-                    <p className="line-clamp-3 min-[851px]:line-clamp-4 text-sm text-muted-foreground leading-relaxed">
-                      {biography.biography}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <Dialog>
-                        <DialogTrigger asChild>
-                          <Button
-                            variant="link"
-                            size="sm"
-                            className="h-auto p-0"
-                          >
-                            Read more
-                          </Button>
-                        </DialogTrigger>
-                        <DialogContent
-                          onOpenAutoFocus={(event) => {
-                            event.preventDefault();
-                            biographyTitle.current?.focus();
-                          }}
-                        >
-                          <DialogHeader>
-                            <DialogTitle ref={biographyTitle} tabIndex={-1}>
-                              Bio of {person.name}
-                            </DialogTitle>
-                            <DialogDescription className="sr-only">
-                              Biography of {person.name}.
-                            </DialogDescription>
-                          </DialogHeader>
-                          <div className="max-h-[60dvh] overflow-y-auto space-y-4 text-sm leading-relaxed">
-                            {biography.biography
-                              .split("\n\n")
-                              .map((paragraph, index) => (
-                                <p key={index}>{paragraph}</p>
-                              ))}
-                          </div>
-                        </DialogContent>
-                      </Dialog>
-                    </div>
-                  </div>
-                  {profiles}
-                </div>
-              )}
+              {renderProfileDetails()}
               {renderProfileFacts()}
               <div className="profile-controls">
                 <h2 className="text-sm font-semibold">Trust Settings</h2>
@@ -713,7 +944,10 @@ function Profile({
               }
               type="multiple"
               value={expanded}
-              onValueChange={setExpanded}
+              onValueChange={(sections) => {
+                setExpanded(sections);
+                saveLibraryLocation(`artist-${id}`, { sections });
+              }}
             >
               {profileSections.map(([section, title]) => (
                 <AccordionItem
@@ -770,24 +1004,23 @@ export function People({
 }) {
   const digSelection = useDigSelection();
   const search = useDebounced(searchText.trim());
-  const listScroll = useRef(0);
   const more = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    listScroll.current = 0;
-    const main = document.querySelector("main");
-    if (main) main.scrollTop = 0;
-  }, [search]);
-  useLayoutEffect(() => {
-    const main = document.querySelector("main");
-    if (!main) return;
-    main.scrollTop = personId ? 0 : listScroll.current;
-    if (personId) return;
-    const remember = () => {
-      listScroll.current = main.scrollTop;
+  const restoration = useRef({
+    search,
+    personId,
+    saved: readLibraryLocation("artists"),
+    done: false,
+  });
+  if (
+    restoration.current.search !== search ||
+    restoration.current.personId !== personId
+  )
+    restoration.current = {
+      search,
+      personId,
+      saved: readLibraryLocation("artists"),
+      done: false,
     };
-    main.addEventListener("scroll", remember);
-    return () => main.removeEventListener("scroll", remember);
-  }, [personId]);
   const query = useInfiniteQuery({
     queryKey: ["people", "dj", search],
     initialPageParam: 0,
@@ -838,11 +1071,55 @@ export function People({
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [personId, hasNextPage, isFetching, isError, fetchNextPage]);
+  useLayoutEffect(() => {
+    const state = restoration.current;
+    if (personId || query.isPending || state.done || isFetching || isError)
+      return;
+    const matching = (state.saved.search ?? "").trim() === search;
+    if (matching && people.length < (state.saved.count ?? 0) && hasNextPage) {
+      void fetchNextPage();
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      const main = document.querySelector("main");
+      if (main) main.scrollTop = matching ? (state.saved.scrollTop ?? 0) : 0;
+      state.done = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    personId,
+    query.isPending,
+    search,
+    people.length,
+    isFetching,
+    isError,
+    hasNextPage,
+    fetchNextPage,
+  ]);
+  useEffect(() => {
+    if (personId) return;
+    const main = document.querySelector("main");
+    const save = () => {
+      if (restoration.current.done)
+        saveLibraryLocation("artists", {
+          scrollTop: main?.scrollTop ?? 0,
+          count: people.length,
+        });
+    };
+    main?.addEventListener("scroll", save, { passive: true });
+    window.addEventListener("pagehide", save);
+    return () => {
+      save();
+      main?.removeEventListener("scroll", save);
+      window.removeEventListener("pagehide", save);
+    };
+  }, [personId, people.length]);
   if (personId)
     return (
       <Profile
         key={personId}
         id={personId}
+        summary={people.find((person) => person.person_id === personId)}
         onBack={() => onProfile()}
         play={play}
         library={library}
@@ -884,6 +1161,8 @@ export function People({
                   variant="link"
                   className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
                   onClick={() => onProfile(person.person_id)}
+                  onPointerEnter={() => prefetchProfile(person.person_id)}
+                  onFocus={() => prefetchProfile(person.person_id)}
                 >
                   {person.name}
                 </Button>
@@ -928,13 +1207,7 @@ export function People({
                     initial={person.affinities}
                   />
                   {!!person.genre_tags?.length && (
-                    <ul className="profile-genre-tags" aria-label="Genres">
-                      {person.genre_tags.map((genre) => (
-                        <Badge key={genre} variant="secondary" asChild>
-                          <li>{genre}</li>
-                        </Badge>
-                      ))}
-                    </ul>
+                    <ArtistGenreTags genres={person.genre_tags} />
                   )}
                 </div>
               </Card>

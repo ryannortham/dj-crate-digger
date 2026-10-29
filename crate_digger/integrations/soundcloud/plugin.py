@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import Field
 
+from crate_digger.genres.models import GenreTerm
 from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.auth import ApplicationSession
 from crate_digger.integrations.soundcloud.matching import artwork_url
@@ -22,6 +23,7 @@ from crate_digger.providers.matching import version_credits_match
 from crate_digger.providers.playback import HLSPlaybackSource, PlaybackResponse, PlaybackUnavailable
 from crate_digger.providers.provider import (
     Candidate,
+    GenreProvider,
     LookupBudget,
     LookupDeferred,
     Provider,
@@ -56,7 +58,11 @@ class SoundCloudConfig(ProviderConfig):
 
 
 class SoundCloud(
-    Provider[SoundCloudConfig], ReferenceResolver, HLSPlaybackSource, TrackArtworkProvider
+    Provider[SoundCloudConfig],
+    ReferenceResolver,
+    HLSPlaybackSource,
+    TrackArtworkProvider,
+    GenreProvider,
 ):
     name = "soundcloud"
     label = "SoundCloud"
@@ -90,7 +96,7 @@ class SoundCloud(
         ),
         "queue_tracks": ("Tracks to match", "Number of current recommendations to look up."),
     }
-    capabilities = ("links", "references", "playback", "login", "artwork")
+    capabilities = ("links", "references", "playback", "login", "artwork", "genres")
     login_label = "Sign in to SoundCloud"
     config_model = SoundCloudConfig
     config: SoundCloudConfig
@@ -156,10 +162,31 @@ class SoundCloud(
     def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
         return playback(self, external_id, byte_range)
 
+    def playback_cache_identity(self) -> str:
+        return self.auth.identity()
+
     def playback_resource(
         self, external_id: str, resource: str, byte_range: str | None = None
     ) -> PlaybackResponse:
         return playback(self, external_id, byte_range, resource)
+
+    def track_genres(self, external_id: str, budget: LookupBudget) -> list[GenreTerm]:
+        if not external_id.isascii() or not external_id.isdigit() or int(external_id) <= 0:
+            raise ValueError("Invalid provider track identity")
+        with httpx.Client(timeout=self.config.timeout_seconds, transport=self.transport) as client:
+            if not self.uploads.client_id:
+                self.uploads.discover(client, budget)
+            response = self.uploads.get(
+                client,
+                f"https://api-v2.soundcloud.com/tracks/{external_id}",
+                budget,
+                params={"client_id": self.uploads.client_id},
+            )
+        item = response.json()
+        if str(item.get("id")) != external_id:
+            raise ValueError("Provider returned a different recording")
+        value = item.get("genre")
+        return [GenreTerm(value.strip())] if isinstance(value, str) and value.strip() else []
 
     def track_artwork(self, external_id: str, budget: LookupBudget | None = None) -> str | None:
         if not external_id.isascii() or not external_id.isdigit() or int(external_id) <= 0:
@@ -205,6 +232,7 @@ class SoundCloud(
         self, track: TrackRef, references: list[dict], budget: LookupBudget | None = None
     ) -> Candidate | None:
         errors = []
+        seen = set()
         with httpx.Client(timeout=self.config.timeout_seconds, transport=self.transport) as client:
             for reference in references:
                 if (
@@ -213,6 +241,10 @@ class SoundCloud(
                     or not reference["reference"].isdigit()
                 ):
                     continue
+                reference_id = (reference["source"], reference["reference"])
+                if reference_id in seen:
+                    continue
+                seen.add(reference_id)
                 try:
                     if budget is not None:
                         budget.take()
@@ -226,6 +258,12 @@ class SoundCloud(
                     )
                     response.raise_for_status()
                     payload = response.json()
+                    if (
+                        isinstance(payload, dict)
+                        and payload.get("success") is False
+                        and payload.get("noLinkFound") is True
+                    ):
+                        continue
                     if (
                         not isinstance(payload, dict)
                         or payload.get("success") is not True

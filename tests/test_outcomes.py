@@ -180,7 +180,9 @@ def test_success_freezes_exact_fit_and_review_basis_without_affecting_queue(app,
     successes = [r for r in app.outcomes_history()["items"] if r["event"] == "successful_find"]
     assert len(successes) == 1
     assert successes[0]["basis_status"] == "current_exact_assessment"
-    app.settings_set("notes", "Changed assessment input")
+    from crate_digger.ranking import taste
+
+    monkeypatch.setattr(taste, "ASSESSMENT_POLICY", "Updated internal assessment policy")
     assert (
         next(r for r in app.outcomes_history()["items"] if r["event"] == "successful_find")[
             "basis_status"

@@ -1,4 +1,8 @@
 import {
+  readLibraryLocation,
+  saveLibraryLocation,
+} from "@/lib/library-location";
+import {
   lazy,
   Suspense,
   useCallback,
@@ -31,6 +35,7 @@ import { useMobile } from "@/hooks/use-mobile";
 import { usePanelMotion } from "@/hooks/use-panel-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { GenreFilter } from "@/components/genre-filter";
 import {
   ScreenTransition,
   useScreenTransition,
@@ -71,13 +76,17 @@ const Dig = lazy(loadDig);
 const loadNames = () =>
   import("@/features/names").then((module) => ({ default: module.Names }));
 const Names = lazy(loadNames);
+const loadGenres = () =>
+  import("@/features/genres").then((module) => ({ default: module.Genres }));
+const Genres = lazy(loadGenres);
 function preloadView(view: View) {
   const load = {
     dig: loadDig,
     discovery: loadDiscovery,
     connections: loadConnections,
     names: loadNames,
-  }[view as "dig" | "discovery" | "connections" | "names"];
+    genres: loadGenres,
+  }[view as "dig" | "discovery" | "connections" | "names" | "genres"];
   if (load) void load().catch(() => {});
 }
 import { People } from "@/features/people";
@@ -91,12 +100,15 @@ import {
   adjacentPlayableTrack,
 } from "@/features/playback";
 import { Loading } from "@/components/shared";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
 
+const inspectorViews: View[] = ["queue", "reviewed", "dig"];
 const settingsViews: View[] = [
   "discovery",
   "connections",
   "names",
+  "genres",
   "activity",
   "shortcuts",
 ];
@@ -108,6 +120,7 @@ const viewTitles: Record<View, string> = {
   discovery: "Discovery",
   connections: "Connections",
   names: "Artists",
+  genres: "Genres",
   activity: "Activity",
   shortcuts: "Shortcuts",
 };
@@ -307,10 +320,23 @@ function Workspace({
     },
     [navigateRoute, prefetch],
   );
-  const [sheet, setSheet] = useState(false),
+  const [sheet, setSheetState] = useState(
+      () => !!readLibraryLocation(view).sheetOpen,
+    ),
     [autoplay, setAutoplay] = useState(0);
+  function setSheet(value: boolean) {
+    setSheetState(value);
+    if (view === "queue" || view === "reviewed")
+      saveLibraryLocation(view, { sheetOpen: value });
+  }
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
-  const [artistSearch, setArtistSearch] = useState("");
+  const [artistSearch, setArtistSearchState] = useState(
+    () => readLibraryLocation("artists").search ?? "",
+  );
+  function setArtistSearch(value: string) {
+    saveLibraryLocation("artists", { search: value, scrollTop: 0, count: 0 });
+    setArtistSearchState(value);
+  }
   const playerFooter = useRef<HTMLElement>(null);
   const observeMain = useCallback((main: HTMLElement | null) => {
     if (!main) return;
@@ -348,7 +374,7 @@ function Workspace({
   }, [detailCollapsed]);
   const listening = view === "queue" || view === "reviewed",
     settings = settingsViews.includes(view);
-  const hasInspector = listening || view === "dig";
+  const hasInspector = inspectorViews.includes(view);
   const previousLayout = useDefaultLayout({
     id: "crate-digger-panels",
     panelIds: hasInspector
@@ -419,8 +445,17 @@ function Workspace({
     if (id === undefined) backFromPerson();
     else navigate("people", id);
   };
+  const sheetRoute = useRef({ mobile, view });
   useEffect(() => {
-    setSheet(false);
+    if (
+      sheetRoute.current.mobile === mobile &&
+      sheetRoute.current.view === view
+    )
+      return;
+    sheetRoute.current = { mobile, view };
+    setSheetState(false);
+    if (view === "queue" || view === "reviewed")
+      saveLibraryLocation(view, { sheetOpen: false });
   }, [mobile, view]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -432,7 +467,7 @@ function Workspace({
           "input,textarea,select,[contenteditable],[role=combobox],[role=slider],[role=radio],[role=tab]",
         ) ||
         document.querySelector(
-          '[role="dialog"]:not([data-slot="sheet-content"]),[role="alertdialog"]',
+          '[role="dialog"]:not([data-slot="sheet-content"]):not([data-slot="toast"]),[role="alertdialog"]:not([data-slot="toast"])',
         )
       )
         return;
@@ -563,7 +598,11 @@ function Workspace({
   );
   const sidebar = renderNavigation();
   const player = playbackLibrary.selected && (
-    <Player library={playbackLibrary} navigate={navigatePlayback} />
+    <Player
+      library={playbackLibrary}
+      navigate={navigatePlayback}
+      onPerson={selectPerson}
+    />
   );
   const renderScreen = () => (
     <div key={view} className="screen-content">
@@ -586,7 +625,21 @@ function Workspace({
         />
       ) : (
         <div id="workspace" data-view={view}>
-          <Suspense fallback={<Loading />}>
+          <Suspense
+            fallback={
+              <Loading text="Loading page…">
+                <div className="space-y-7">
+                  {[0, 1, 2].map((section) => (
+                    <div className="space-y-4" key={section}>
+                      <Skeleton className="h-6 w-40" />
+                      <Skeleton className="h-9 w-full max-w-xl" />
+                      <Skeleton className="h-9 w-full max-w-xl" />
+                    </div>
+                  ))}
+                </div>
+              </Loading>
+            }
+          >
             {view === "dig" ? (
               <Dig
                 sidebarTarget={digSidebar}
@@ -613,6 +666,8 @@ function Workspace({
               <Discovery />
             ) : view === "connections" ? (
               <Connections />
+            ) : view === "genres" ? (
+              <Genres />
             ) : view === "names" ? (
               <Names />
             ) : view === "activity" ? (
@@ -625,7 +680,11 @@ function Workspace({
       )}
     </div>
   );
-  const screen = renderScreen();
+  const screen = (
+    <ErrorBoundary scope="this page" resetKey={`${view}:${person}`}>
+      {renderScreen()}
+    </ErrorBoundary>
+  );
   const tabViews: View[] = settings ? settingsViews : ["queue", "reviewed"];
   const tabOptions = tabViews.map(
     (target) => [target, viewTitles[target]] as const,
@@ -664,12 +723,48 @@ function Workspace({
                       </span>
                     </div>
                   </div>
-                  <div className="player-centre" />
+                  <div className="player-centre">
+                    <div className="audio-player">
+                      <div className="transport flex flex-wrap items-center justify-center gap-2">
+                        {[0, 1, 2].map((control) => (
+                          <Skeleton
+                            key={control}
+                            className={
+                              control === 1
+                                ? "size-9 rounded-full"
+                                : "transport-secondary size-8 rounded-full"
+                            }
+                          />
+                        ))}
+                      </div>
+                      <div className="playback-progress flex items-center gap-3">
+                        <span className="elapsed text-xs" />
+                        <div className="playback-seek">
+                          <div className="playback-slider flex items-center">
+                            <Skeleton className="h-1 w-full" />
+                          </div>
+                        </div>
+                        <span className="duration text-xs" />
+                      </div>
+                    </div>
+                  </div>
                   <div className="player-tools">
-                    <div className="review-actions flex shrink-0 gap-1">
-                      {[0, 1, 2].map((action) => (
-                        <Skeleton key={action} className="size-8" />
-                      ))}
+                    <div className="volume-control">
+                      <span className="flex size-9 items-center justify-center">
+                        <Skeleton className="size-4" />
+                      </span>
+                      <div className="playback-seek">
+                        <div className="playback-slider flex items-center">
+                          <Skeleton className="h-1 w-full" />
+                        </div>
+                      </div>
+                    </div>
+                    <div id="detail-actions">
+                      <div className="review-actions flex shrink-0 gap-1">
+                        {[0, 1, 2].map((action) => (
+                          <Skeleton key={action} className="size-9" />
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -678,7 +773,15 @@ function Workspace({
       </div>
     </div>
   );
-  const playerPanel = renderPlayer();
+  const renderPlayerPanel = () => (
+    <ErrorBoundary
+      scope="the player"
+      resetKey={library.playbackTrack?.track_id}
+    >
+      {renderPlayer()}
+    </ErrorBoundary>
+  );
+  const playerPanel = renderPlayerPanel();
   const renderHeader = () => (
     <header
       className={`page-header ${settings ? "settings-header" : listening || view === "people" ? "listening-header" : ""}`}
@@ -688,21 +791,37 @@ function Workspace({
         {view !== "dig" && <h1 id="heading">{viewTitles[view]}</h1>}
       </div>
       {(listening || view === "people") && (
-        <div className="dig-history-search">
-          <Search className="size-4 text-muted-foreground" aria-hidden="true" />
-          <Input
-            type="search"
-            aria-label={view === "people" ? "Search artists" : "Search tracks"}
-            placeholder={
-              view === "people" ? "Search artists…" : "Search tracks…"
-            }
-            value={view === "people" ? artistSearch : library.searchText}
-            onChange={(event) =>
-              view === "people"
-                ? setArtistSearch(event.target.value)
-                : library.setSearchText(event.target.value)
-            }
-          />
+        <div
+          className={`library-search-controls ${view === "queue" ? "with-genre-filter" : ""}`}
+        >
+          <div className="dig-history-search">
+            <Search
+              className="size-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              className="border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
+              type="search"
+              aria-label={
+                view === "people" ? "Search artists" : "Search tracks"
+              }
+              placeholder={
+                view === "people" ? "Search artists…" : "Search tracks…"
+              }
+              value={view === "people" ? artistSearch : library.searchText}
+              onChange={(event) =>
+                view === "people"
+                  ? setArtistSearch(event.target.value)
+                  : library.setSearchText(event.target.value)
+              }
+            />
+          </div>
+          {view === "queue" && (
+            <GenreFilter
+              value={library.genreId}
+              onChange={library.setGenreId}
+            />
+          )}
         </div>
       )}
       {(settings || listening) && (
@@ -735,7 +854,7 @@ function Workspace({
     </header>
   );
   const pageHeader = renderHeader();
-  const main = (
+  const renderMain = () => (
     <main
       ref={observeMain}
       className={
@@ -772,7 +891,7 @@ function Workspace({
       )}
     </main>
   );
-  const workspace = <WorkspacePanel>{main}</WorkspacePanel>;
+  const workspace = <WorkspacePanel>{renderMain()}</WorkspacePanel>;
   const content = (
     <div className="content-column">
       {mobile ? <ScreenTransition>{workspace}</ScreenTransition> : workspace}
@@ -820,11 +939,16 @@ function Workspace({
           {view === "dig" ? (
             <div ref={setDigSidebar} className="dig-panel-slot" />
           ) : (
-            <Inspector
-              library={library}
-              onPerson={selectPerson}
-              play={playRelated}
-            />
+            <ErrorBoundary
+              scope="track details"
+              resetKey={library.selected?.track_id}
+            >
+              <Inspector
+                library={library}
+                onPerson={selectPerson}
+                play={playRelated}
+              />
+            </ErrorBoundary>
           )}
         </ScrollArea>
       </aside>
@@ -883,19 +1007,30 @@ function Workspace({
         className="min-h-0 flex-1"
         viewportClassName="px-5"
       >
-        <Inspector
-          library={library}
-          onPerson={selectPerson}
-          play={playRelated}
-        />
+        <ErrorBoundary
+          scope="track details"
+          resetKey={library.selected?.track_id}
+        >
+          <Inspector
+            library={library}
+            onPerson={selectPerson}
+            play={playRelated}
+          />
+        </ErrorBoundary>
       </ScrollArea>
       <div id="sheet-embed" className="border-t p-4">
         {mobile && sheet && playbackLibrary.selected && (
-          <Player
-            compact
-            library={playbackLibrary}
-            navigate={navigatePlayback}
-          />
+          <ErrorBoundary
+            scope="the player"
+            resetKey={library.playbackTrack?.track_id}
+          >
+            <Player
+              compact
+              onPerson={selectPerson}
+              library={playbackLibrary}
+              navigate={navigatePlayback}
+            />
+          </ErrorBoundary>
         )}
       </div>
     </SheetContent>
@@ -1025,6 +1160,17 @@ function Workspace({
   return (
     <PlaybackProvider
       track={library.playbackTrack}
+      previousTrack={adjacentPlayableTrack(
+        library.playbackTracks,
+        library.playbackTrack?.track_id,
+        -1,
+      )}
+      navigate={navigatePlayback}
+      nextTrack={adjacentPlayableTrack(
+        library.playbackTracks,
+        library.playbackTrack?.track_id,
+        1,
+      )}
       autoplay={autoplay}
       onEnded={() => navigatePlayback(1)}
     >
@@ -1083,6 +1229,8 @@ function Application() {
       if (run.result?.queue)
         void queryClient.invalidateQueries({ queryKey: ["library"] });
       if (run.status === "done") {
+        void queryClient.invalidateQueries({ queryKey: ["track"] });
+        void queryClient.invalidateQueries({ queryKey: ["genres"] });
         void queryClient.invalidateQueries({ queryKey: ["plan"] });
         void queryClient.invalidateQueries({ queryKey: ["integrations"] });
         void queryClient.invalidateQueries({ queryKey: ["library"] });

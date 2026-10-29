@@ -1,3 +1,5 @@
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { showErrorToast } from "@/components/error-toast";
 import { Badge } from "@/components/ui/badge";
 import { WorkspaceHeader } from "@/components/workspace-panel";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,6 +13,7 @@ import {
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
+  CircleAlert,
   ThumbsUp,
   Search,
   SkipForward,
@@ -35,6 +38,7 @@ import type {
   PreparedDig,
   Run,
   Track,
+  Verdict,
 } from "@/lib/types";
 import { useDebounced } from "@/hooks/use-debounced";
 import { Portrait } from "@/components/artwork";
@@ -165,7 +169,7 @@ function SearchPeople({
   const renderSearchMatches = () => (
     <CommandList
       hidden={!open}
-      className="dig-matches mt-2 rounded-xl bg-popover shadow-md"
+      className="dig-matches mt-2 rounded-md bg-popover shadow-md"
       aria-busy={fetching}
       aria-label="Matching artists"
     >
@@ -207,11 +211,7 @@ function SearchPeople({
             {submitting ? "Adding artist…" : "Searching…"}
           </p>
         )}
-        {error && (
-          <p className="dig-search-error px-3 py-2 text-sm text-destructive">
-            {error.message}
-          </p>
-        )}
+        {error && <Failure error={error} />}
       </CommandGroup>
     </CommandList>
   );
@@ -233,7 +233,7 @@ function SearchPeople({
     >
       <CommandInput
         variant="search"
-        className="rounded-xl border-0 bg-card shadow-none dark:bg-card"
+        className="rounded-lg border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
         placeholder="Add an artist..."
         aria-label="Add an artist or DJ"
         aria-expanded={open}
@@ -283,9 +283,20 @@ function HistoryRecommendations({
   tracks: HistoryPerson["recommendations"];
   play: (track: Track, tracks: Track[]) => void;
 }) {
+  const { data: reviews } = useQuery<
+    Record<number, { verdict: Verdict | null | undefined }>
+  >({
+    queryKey: ["track-reviews"],
+    initialData: {},
+    enabled: false,
+    gcTime: Infinity,
+  });
   useEffect(() => {
     if (tracks?.length) void requestArtwork(tracks);
   }, [tracks]);
+  const currentTracks = tracks?.map((track) =>
+    reviews[track.track_id] ? { ...track, ...reviews[track.track_id] } : track,
+  );
   return (
     <InspectorSection title="Recommended tracks">
       {tracks == null ? (
@@ -294,7 +305,7 @@ function HistoryRecommendations({
         <p>No recommendations from this dig.</p>
       ) : (
         <ul className="dig-recommendations">
-          {tracks.map((track) => {
+          {currentTracks!.map((track) => {
             const Icon = track.verdict
               ? {
                   up: ThumbsUp,
@@ -311,7 +322,7 @@ function HistoryRecommendations({
                   track={track}
                   position={0}
                   artwork
-                  onPlay={() => play(track, tracks)}
+                  onPlay={() => play(track, currentTracks!)}
                 >
                   <TrackTitle track={track} />
                 </TrackPlaybackButton>
@@ -726,6 +737,19 @@ function RecentSearches({
       return () => cancelAnimationFrame(frame);
     }
     finish();
+  });
+  useEffect(() => {
+    if (!active || !pagesReady || !person) return;
+    const main = list.current?.closest("main");
+    const save = () => {
+      if (restoredScroll.current) onStateChange(currentState(person));
+    };
+    main?.addEventListener("scroll", save, { passive: true });
+    window.addEventListener("pagehide", save);
+    return () => {
+      main?.removeEventListener("scroll", save);
+      window.removeEventListener("pagehide", save);
+    };
   });
   function currentState(person: HistoryPerson): HistoryLocation {
     return {
@@ -1184,7 +1208,10 @@ export function Dig({
       cacheDig(next);
       setTab("next");
       return true;
-    } catch {
+    } catch (error) {
+      showErrorToast(error as Error, {
+        title: `Couldn’t add ${person.name} to On Deck`,
+      });
       return false;
     } finally {
       setAdding((count) => count - 1);
@@ -1240,8 +1267,9 @@ export function Dig({
       void queryClient.invalidateQueries({ queryKey: ["people"] });
       void queryClient.invalidateQueries({ queryKey: ["plan"] });
       void queryClient.invalidateQueries({ queryKey: ["library"] });
-    } catch {
+    } catch (error) {
       if (previous) cacheDig(previous);
+      showErrorToast(error as Error, { title: "Couldn’t update On Deck" });
     } finally {
       setPending((rows) => {
         const next = new Set(rows);
@@ -1511,6 +1539,7 @@ export function Dig({
       <div className="dig-history-search">
         <Search className="size-4 text-muted-foreground" aria-hidden="true" />
         <Input
+          className="border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
           type="search"
           aria-label="Search history"
           placeholder="Search history…"
@@ -1590,24 +1619,37 @@ export function Dig({
                   </>
                 )}
                 {["failed", "blocked"].includes(person.status) && (
-                  <div className="dig-selector-error">
-                    <p role="status" title={person.error || undefined}>
-                      {sourceCheckMessage(person.status, person.error)}
-                    </p>
-                    {person.status === "blocked" && data?.verification_url && (
-                      <ExternalLink href={data.verification_url}>
-                        Restore access
-                      </ExternalLink>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={frozen}
-                      onClick={() => void add(person, true)}
-                    >
-                      Retry
-                    </Button>
-                  </div>
+                  <Alert
+                    variant="destructive"
+                    role="status"
+                    className="dig-selector-error"
+                  >
+                    <CircleAlert aria-hidden="true" />
+                    <AlertTitle>
+                      {person.status === "blocked"
+                        ? "Source needs verification"
+                        : "Couldn’t check this artist"}
+                    </AlertTitle>
+                    <AlertDescription title={person.error || undefined}>
+                      <p>{sourceCheckMessage(person.status, person.error)}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {person.status === "blocked" &&
+                          data?.verification_url && (
+                            <ExternalLink href={data.verification_url}>
+                              Restore access
+                            </ExternalLink>
+                          )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={frozen}
+                          onClick={() => void add(person, true)}
+                        >
+                          Retry
+                        </Button>
+                      </div>
+                    </AlertDescription>
+                  </Alert>
                 )}
                 {!person.sets.length && person.status === "empty" && (
                   <div className="dig-selector-empty">
@@ -1716,6 +1758,13 @@ export function Dig({
             artistQuery,
           };
           historyState.current = saved;
+          if (new URLSearchParams(location.search).get("tab") === "history") {
+            history.replaceState(
+              { ...history.state, digHistory: saved },
+              "",
+              location.href,
+            );
+          }
           return saved;
         }}
       />

@@ -90,7 +90,6 @@ def status(data: dict) -> str:
                 "Judge": ("on, " if judge["enabled"] else "off, ")
                 + judge["label"]
                 + (" ready" if judge["ready"] else " not ready"),
-                "Notes": data["notes"] or "-",
             }
         ),
         "\nRecent runs:",

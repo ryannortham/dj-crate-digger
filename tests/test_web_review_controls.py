@@ -66,6 +66,8 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
             request.fulfill(json={})
         elif path == "/api/status":
             request.fulfill(json={"next_steps": []})
+        elif path == "/api/genres" and request.request.method == "GET":
+            request.fulfill(json={"buckets": []})
         elif path == "/api/artwork":
             request.fulfill(json={"items": [], "people": []})
         elif path == "/api/runs" and request.request.method == "POST":
@@ -303,7 +305,7 @@ def test_failed_reconnection_keeps_phone_inspector_usable(web_browser):
     page.locator('[data-track-id="1"]').click()
     page.keyboard.press("ArrowDown")
     expect(page.locator("#auth")).to_have_count(0)
-    expect(page.locator("#detail-content")).to_contain_text("Allow cookies")
+    expect(page.locator('#error [data-slot="alert"]')).to_contain_text("Allow cookies")
     page.keyboard.press("Tab")
     page.wait_for_function("document.querySelector('#inspector').contains(document.activeElement)")
     page.keyboard.press("Escape")

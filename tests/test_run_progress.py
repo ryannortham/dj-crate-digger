@@ -36,6 +36,16 @@ def test_stage_summary_survives_pruning_and_restart(tmp_path, monkeypatch):
             task.update(tracks=14, withheld=1)
         with stage(progress, "enrichment", "Find listening links and artwork") as task:
             task.update(warning="1 lookup failed; 2 deferred.")
+        with stage(progress, "genres", "Categorise track genres") as task:
+            task.update(
+                assigned=24,
+                withheld=1,
+                pending=0,
+                resolved_locally=18,
+                model_cached=4,
+                model_fresh=3,
+                model_failed=0,
+            )
         return {"status": "done"}
 
     monkeypatch.setattr(services, "sync", dig)
@@ -49,6 +59,17 @@ def test_stage_summary_survives_pruning_and_restart(tmp_path, monkeypatch):
     assert stages["recommendations"]["withheld"] == 1
     assert stages["discovery"]["status"] == "skipped"
     assert stages["enrichment"]["warning"] == "1 lookup failed; 2 deferred."
+    assert stages["genres"]["status"] == "done"
+    for field, expected in dict(
+        assigned=24,
+        withheld=1,
+        pending=0,
+        resolved_locally=18,
+        model_cached=4,
+        model_fresh=3,
+        model_failed=0,
+    ).items():
+        assert stages["genres"][field] == expected
     assert result["progress"]["sequence"] == result["events"][-1]["sequence"]
     assert Runner(Services(services.config)).show(result["id"]) == result
 

@@ -4,6 +4,54 @@ import { RunTrace, traceStages } from "./run-trace";
 import type { Run } from "@/lib/types";
 
 afterEach(cleanup);
+
+it("shows a compact genre summary and expands the track-only breakdown", () => {
+  const next: Run = {
+    id: 2,
+    kind: "digs-start",
+    status: "done",
+    progress: {
+      version: 1,
+      sequence: 5,
+      state: "done",
+      stages: [
+        {
+          id: "genres",
+          name: "Categorise track genres",
+          status: "done",
+          assigned: 24,
+          withheld: 1,
+          resolved_locally: 18,
+          model_cached: 4,
+          model_fresh: 3,
+          model_failed: 0,
+        },
+      ],
+    },
+  };
+  render(<RunTrace run={next} />);
+  expect(screen.getByText("Genres: 24 assigned · 1 left blank")).toBeVisible();
+  const button = screen.getByRole("button", {
+    name: "Categorised track genres",
+  });
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(button);
+  for (const [label, value] of [
+    ["Resolved locally", "18"],
+    ["Reused model answers", "4"],
+    ["Fresh model answers", "3"],
+    ["Below confidence cutoff", "1"],
+  ]) {
+    const term = screen.getByText(label);
+    expect(term).toBeVisible();
+    expect(term.parentElement).toHaveTextContent(value);
+  }
+  expect(screen.queryByText("Failures")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/vocabulary|tokens|No item details/),
+  ).not.toBeInTheDocument();
+});
+
 const run: Run = {
   id: 1,
   kind: "digs-start",

@@ -360,3 +360,20 @@ is in `.local/taste-engine-cleanup-20261029/`.
 
 All 1,527 Python/browser cases passed across the full run and updated-fixture reruns; 104 frontend
 tests passed. Formatting, production build, lint, type checks and the dead-code check passed.
+
+### Fixed discovery policy — 30 October 2026
+
+Song assessments now carry one `assessment_policy`, defined by `ASSESSMENT_POLICY` in
+`judging/questions.py`. The editable `notes`, `more_of` and `less_of` settings, their UI and
+the MCP notes setter are retired. Historical stored text remains untouched but is omitted
+from settings and assessment inputs. Existing assessments retain their original provenance
+and remain usable under the normal bounded refresh policy.
+
+The comparison used 52 explicit reviews in four stratified held-out groups, two request
+orders and 40 unreviewed candidates. Averaged AUC was 0.687 for the previous fields and
+0.683 for the fixed policy; Brier error was 0.197 and 0.194 respectively. Both selected nine
+likes in their top twelve reviewed tracks; unreviewed top tens shared eight recordings.
+The sample did not establish statistical non-inferiority, and per-order results varied.
+The owner accepted the trade-off. Production context matches the evaluated fixed-policy
+payload byte-for-byte in all five groups. Private evidence is in
+`.local/discovery-policy-comparison-20261030/`; the comparison cost US$0.057.

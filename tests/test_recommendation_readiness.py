@@ -20,7 +20,9 @@ def assessed_app(tmp_path, monkeypatch):
     return app, api
 
 
-def test_api_withholds_missing_assessments_and_preserves_older_activity_fits(assessed_app):
+def test_api_withholds_missing_assessments_and_preserves_older_activity_fits(
+    assessed_app, monkeypatch
+):
     app, api = assessed_app
 
     with TestClient(create_app(app, token="fixture")) as client:
@@ -57,7 +59,9 @@ def test_api_withholds_missing_assessments_and_preserves_older_activity_fits(ass
         assert partial["assessment"]["ready"] == 1
         assert partial["assessment"]["not_recommended"] == 1
 
-        app.settings_set("notes", "A changed taste description")
+        from crate_digger.ranking import taste
+
+        monkeypatch.setattr(taste, "ASSESSMENT_POLICY", "Updated internal assessment policy")
         stale = read()
         assert stale["assessment"]["status"] == "partial"
         assert stale["assessment"]["retained"] == 1

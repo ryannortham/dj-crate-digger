@@ -48,7 +48,9 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     expect(frame.get_by_role("button", name="Play", exact=True)).to_be_visible()
     assert page.locator("audio").get_attribute("src") is None
     assert page.locator("audio").evaluate("audio => audio.volume") == 1
-    expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_count(0)
+    expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_attribute(
+        "aria-valuenow", "1"
+    )
     tidal = page.get_by_role("link", name="Open in Tidal", exact=True)
     expect(tidal).to_be_visible()
     expect(tidal).to_have_attribute("href", "https://tidal.com/track/7")
@@ -157,7 +159,7 @@ def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):
     )
     nav_width = page.locator(".sidebar").bounding_box()["width"]
     page.get_by_role("button", name="Settings", exact=True).click()
-    expect(page.get_by_label("More of", exact=True)).to_be_visible()
+    expect(page.get_by_role("radiogroup", name="Explore", exact=True)).to_be_visible()
     page.wait_for_function(
         "width => Math.abs(document.querySelector('.sidebar').getBoundingClientRect().width - width) < 1",
         arg=nav_width,
@@ -442,7 +444,7 @@ def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_footer_title_and_credited_artists_link_to_saved_tidal_matches(browser_page, width):
+def test_footer_links_track_to_tidal_and_credited_artists_to_local_profiles(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     item = {
@@ -454,11 +456,13 @@ def test_footer_title_and_credited_artists_link_to_saved_tidal_matches(browser_p
             "credits": [
                 {
                     "name": "Producer",
+                    "person_id": 7,
                     "role": "artist",
                     "artwork": [{"provider": "tidal", "external_id": "42"}],
                 },
                 {
                     "name": "Collaborator",
+                    "person_id": 8,
                     "role": "artist",
                     "artwork": [{"provider": "tidal", "external_id": "84"}],
                 },
@@ -471,16 +475,33 @@ def test_footer_title_and_credited_artists_link_to_saved_tidal_matches(browser_p
     expect(title).to_have_attribute("href", "https://tidal.com/track/7")
     expect(page.locator("#player-link a")).to_have_attribute("href", title.get_attribute("href"))
     expect(page.locator("#playing .player-artist")).to_have_text("Producer & Collaborator")
-    for name, artist_id in [("Producer", "42"), ("Collaborator", "84")]:
+    for name, person_id in [("Producer", 7), ("Collaborator", 8)]:
         link = page.locator("#playing").get_by_role("link", name=name, exact=True)
-        expect(link).to_have_attribute("href", f"https://tidal.com/browse/artist/{artist_id}")
-        expect(link).to_have_attribute("target", "_blank")
-        expect(link).to_have_attribute("rel", "noopener noreferrer")
+        expect(link).to_have_attribute("href", f"?view=people&person={person_id}")
     expect(page.locator("#player-artwork")).to_have_count(0)
     assert not any(path.startswith("/api/") and "playback" in path for _, path in calls)
+    page.route("**/api/people?*", lambda route: route.fulfill(json={"items": [], "total": 0}))
+    page.route("**/api/prefs", lambda route: route.fulfill(json=[]))
+    page.route(
+        "**/api/people/7?*",
+        lambda route: route.fulfill(
+            json={
+                "person_id": 7,
+                "name": "Producer",
+                "role": "producer",
+                "artwork": [],
+                "collection": {"items": [], "total": 0},
+                "recommendations": {"items": [], "total": 0},
+                "tracklists": {"items": [], "total": 0},
+            }
+        ),
+    )
+    page.locator("#playing").get_by_role("link", name="Producer", exact=True).click()
+    expect(page).to_have_url("http://crate.test/?view=people&person=7")
+    expect(page.locator(".person-profile h1")).to_have_text("Producer")
 
 
-def test_footer_does_not_invent_an_artist_profile_without_a_saved_match(browser_page):
+def test_footer_does_not_invent_a_local_artist_profile_without_a_person_id(browser_page):
     page = browser_page
     item = {
         "track_id": 1,

@@ -1,0 +1,30 @@
+"""Use the app's cached recommendation gate before spending on genre work."""
+
+
+def filter_page(services, result, genre_id, limit, offset):
+    if genre_id < 0 or offset < 0 or (limit is not None and limit < 1):
+        raise ValueError("Invalid genre or pagination")
+    with services.db.read() as conn:
+        if genre_id and str(genre_id) not in services.db.genres.vocabulary(conn):
+            raise ValueError("Choose an active genre")
+    items = [
+        row for row in result["items"] if (row.get("primary_genre") or {}).get("id", 0) == genre_id
+    ]
+    end = offset + limit if limit is not None else None
+    return result | {
+        "items": items[offset:end],
+        "total": len(items),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+def recommended_ids(services, track_ids=None):
+    ranker = services.ranker(services.judge(offline=True))
+    identity = ranker.corpus.identity
+    selected = None if track_ids is None else {identity.representative[tid] for tid in track_ids}
+    rows = ranker.queue(track_ids=selected)["items"]
+    allowed = {row["track_id"] for row in rows}
+    if track_ids is None:
+        return [row["track_id"] for row in rows]
+    return [tid for tid in dict.fromkeys(track_ids) if identity.representative[tid] in allowed]

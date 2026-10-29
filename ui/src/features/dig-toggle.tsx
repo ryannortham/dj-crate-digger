@@ -125,11 +125,7 @@ export function DigSelectionError({
           retry={() => void selection.dig.refetch()}
         />
       )}
-      {selection.digError && (
-        <p role="alert" className="text-sm text-destructive">
-          {selection.digError}
-        </p>
-      )}
+      {selection.digError && <Failure error={selection.digError} />}
     </>
   );
 }

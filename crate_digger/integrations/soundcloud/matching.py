@@ -2,6 +2,7 @@
 
 from urllib.parse import urlsplit
 
+from crate_digger.genres.models import GenreTerm
 from crate_digger.providers.provider import Candidate
 
 
@@ -75,6 +76,9 @@ def upload_candidate(item: dict, parser, budget=None) -> Candidate | None:
         result.title(),
         result.artist_candidates,
         artwork_url=artwork_url(item.get("artwork_url")),
+        genres=[GenreTerm(item["genre"].strip())]
+        if isinstance(item.get("genre"), str) and item["genre"].strip()
+        else [],
         provenance={
             "method": "search",
             "upload_title": title,

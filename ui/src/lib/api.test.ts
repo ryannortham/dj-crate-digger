@@ -9,7 +9,7 @@ it("uses cookie authentication and marks web mutations", async () => {
   expect(
     await api("/api/settings", {
       method: "PATCH",
-      body: '{"more_of":"house"}',
+      body: '{"popularity_preference":0.5}',
     }),
   ).toEqual({ ok: true });
   expect(fetch.mock.calls[0][1]).toMatchObject({

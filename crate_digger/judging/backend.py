@@ -7,7 +7,7 @@ from typing import ClassVar
 
 from crate_digger.app.progress import Progress
 from crate_digger.judging.inputs import AssessmentInput
-from crate_digger.judging.questions import ChoiceQuestion, Question
+from crate_digger.judging.questions import ChoiceAnswer, ChoiceQuestion, Question
 from crate_digger.plugins import Kind, Plugin
 
 
@@ -59,6 +59,12 @@ class JudgeBackend(Plugin):
     ) -> tuple[dict[str, float | None], int]:
         """One distribution over the exact options; unsupported backends fail explicitly."""
         raise JudgeError(f"{self.label} does not support choice questions")
+
+    def choose_many(
+        self, text: AssessmentInput, questions: list[ChoiceQuestion]
+    ) -> tuple[dict[str, ChoiceAnswer | None], int]:
+        """Batch categorical work independently of taste assessment and its caches."""
+        raise JudgeError(f"{self.label} does not support batched choice questions")
 
     def cost(self, input_tokens: int) -> float:
         """Fallback ordinary-input estimate; billed receipts supply cache-aware costs."""

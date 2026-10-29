@@ -89,7 +89,9 @@ function showInspector() {
 it("keeps source titles and related tracks intact and groups people by ID", () => {
   const { container } = showInspector();
   expect(screen.getByRole("heading", { name: "Related sets" })).toBeVisible();
-  expect(screen.getByText(track.artist)).toBeVisible();
+  expect(
+    document.querySelector(".detail-identity .player-artist"),
+  ).toHaveTextContent(track.artist);
   const setLink = screen.getByRole("link", {
     name: track.appearances![0].title,
   });
@@ -111,7 +113,7 @@ it("keeps source titles and related tracks intact and groups people by ID", () =
   const credits = container.querySelector<HTMLElement>(".track-credits")!;
   expect(within(credits).getAllByRole("link")).toHaveLength(3);
   expect(screen.getAllByRole("link", { name: "Selector" })).toHaveLength(1);
-  const artist = screen.getByRole("link", {
+  const artist = within(credits).getByRole("link", {
     name: "Artist",
   }).parentElement!;
   expect(within(artist).getByText("artist")).toBeVisible();
@@ -137,10 +139,11 @@ it("opens each person record without a preference dialog", () => {
     ["Maker", 8],
     ["Selector", 9],
   ] as const) {
-    const link = screen.getByRole("link", { name });
-    expect(link).toHaveAttribute("href", `?view=people&person=${id}`);
-    fireEvent.click(link);
-    expect(onPerson).toHaveBeenLastCalledWith(id);
+    for (const link of screen.getAllByRole("link", { name })) {
+      expect(link).toHaveAttribute("href", `?view=people&person=${id}`);
+      fireEvent.click(link);
+      expect(onPerson).toHaveBeenLastCalledWith(id);
+    }
   }
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
@@ -154,14 +157,9 @@ it("collapses sections independently while keeping track identity and the relate
     screen.queryByRole("link", { name: track.appearances![0].title }),
   ).toBeNull();
   expect(screen.queryByText("1001tracklists plays:")).toBeNull();
-  expect(screen.getByRole("link", { name: "Artist" })).toBeVisible();
+  expect(screen.getAllByRole("link", { name: "Artist" })).toHaveLength(2);
 
-  for (const title of [
-    "Credits",
-    "Related tracks",
-    "Set genres",
-    "Charts and playlists",
-  ]) {
+  for (const title of ["Credits", "Related tracks", "Charts and playlists"]) {
     const trigger = screen.getByRole("button", { name: title });
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(trigger);
@@ -176,7 +174,9 @@ it("collapses sections independently while keeping track identity and the relate
     screen.getByRole("button", { name: "About related tracks" }),
   ).toBeVisible();
   expect(screen.getByRole("heading", { name: track.title })).toBeVisible();
-  expect(screen.getByText(track.artist)).toBeVisible();
+  expect(
+    document.querySelector(".detail-identity .player-artist"),
+  ).toHaveTextContent(track.artist);
   fireEvent.click(sets);
   expect(screen.getByText("1001tracklists plays:")).toBeVisible();
 });

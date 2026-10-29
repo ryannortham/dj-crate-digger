@@ -1,3 +1,4 @@
+import { showErrorToast, useErrorToast } from "@/components/error-toast";
 import {
   createContext,
   useCallback,
@@ -116,6 +117,13 @@ export function RunsProvider({
       await queryClient.invalidateQueries({ queryKey: ["runs"] });
       await queryClient.invalidateQueries({ queryKey: ["run", next.id] });
       await complete.current(next);
+      if (
+        ["failed", "blocked"].includes(next.status) &&
+        !["sync", "digs-start"].includes(next.kind)
+      )
+        showErrorToast(runSummary(next, false) || runOutcome(next), {
+          title: runOutcome(next),
+        });
       lock.current = false;
       setBusy(false);
       return next;
@@ -143,6 +151,7 @@ export function RunsProvider({
     }
     if (restoring.current) return;
     restoring.current = true;
+    setError("");
     try {
       const active = (await api<Run[]>("/api/runs")).find(
         (item) => item.status === "running" && item.kind !== "digs-prepare",
@@ -176,6 +185,11 @@ export function RunsProvider({
       return null;
     }
   }
+  useErrorToast(error, {
+    title: "Task progress unavailable",
+    retry: () => void restore(),
+    retryLabel: "Check again",
+  });
   return (
     <RunsContext.Provider
       value={{
@@ -225,17 +239,16 @@ export function RunProgress({
   }
   const { events, login, message, url } = liveEvents();
   if (digOnly && run && !["sync", "digs-start"].includes(run.kind)) return null;
-  if (!run && !busy && !error) return null;
+  if (!run && !busy) return null;
   const hasStages = !!run?.progress?.stages.length;
   const renderRunHeader = () => (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p role="status" className="font-medium">
-        {readableMessage(error) ||
-          (run?.progress?.state === "queued"
-            ? "Waiting for set preparation to finish…"
-            : run
-              ? runOutcome(run)
-              : "Starting task…")}
+        {run?.progress?.state === "queued"
+          ? "Waiting for set preparation to finish…"
+          : run
+            ? runOutcome(run)
+            : "Starting task…"}
       </p>
       <div className="flex gap-2">
         {error && busy && run && (

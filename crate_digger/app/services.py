@@ -47,6 +47,9 @@ from crate_digger.ranking.scorer import Model, Ranker, priors
 class Services:
     def __init__(self, config: AppConfig, *, migrate: bool = True):
         self.config = config
+        from crate_digger.providers.playback_cache import PlaybackCache
+
+        self.playback_cache = PlaybackCache()
         self.operation_lock = threading.Lock()
         self.db = Database(config.database.path)
         self.db.runs.redactor = Redactor(config)
@@ -286,7 +289,6 @@ class Services:
                     "label": backend.label,
                     "ready": ready,
                 },
-                "notes": taste.notes,
                 "last_runs": self.db.runs.recent(conn, 5),
             }
         status["next_steps"] = self._next_steps(status)
@@ -325,12 +327,23 @@ class Services:
         offline: bool = False,
         offset: int = 0,
         search: str = "",
+        genre_id: int | None = None,
     ) -> dict:
         judge = self.judge(progress=progress, offline=offline)
         ranker = self.ranker(judge)
-        result = ranker.queue(limit, intent, offset=offset, search=search)
+        result = ranker.queue(
+            limit if genre_id is None else None,
+            intent,
+            offset=offset if genre_id is None else 0,
+            search=search,
+        )
         if not offline:
             outcomes.assessments(ranker)
+        result = self._genre_labels(result)
+        if genre_id is not None:
+            from crate_digger.genres.selection import filter_page
+
+            result = filter_page(self, result, genre_id, limit, offset)
         return result
 
     def outcomes_history(
@@ -377,7 +390,11 @@ class Services:
         return result | {"presentation_id": key}
 
     def tracks_show(self, track_id: int) -> dict:
-        return self.ranker(self.judge(offline=True)).breakdown(track_id)
+        from crate_digger.genres.catalogue import detail
+
+        return self.ranker(self.judge(offline=True)).breakdown(track_id) | {
+            "primary_genre": detail(self, track_id)
+        }
 
     def tracks_playback(
         self,
@@ -391,7 +408,6 @@ class Services:
         """Relay an enabled provider's saved match on explicit playback; no judging or writes."""
         from crate_digger.db.identity import TrackIdentity
         from crate_digger.providers.playback import (
-            HLSPlaybackSource,
             PlaybackSource,
             PlaybackUnavailable,
             validate_range,
@@ -424,14 +440,9 @@ class Services:
                     continue
                 try:
                     external_id = next(iter(matches[provider.name]))
-                    if resource is not None:
-                        if not isinstance(provider, HLSPlaybackSource):
-                            raise PlaybackUnavailable(
-                                "This provider does not support HLS resources."
-                            )
-                        stream = provider.playback_resource(external_id, resource, byte_range)
-                    else:
-                        stream = provider.playback(external_id, byte_range)
+                    stream = self.playback_cache.relay(
+                        provider, provider.name, external_id, byte_range, resource
+                    )
                     if byte_range == "bytes=0-0" and stream.status == 416:
                         stream.close()
                         raise PlaybackUnavailable(f"{provider.label} returned empty audio.")
@@ -458,7 +469,9 @@ class Services:
     def tracks_reviewed(
         self, verdict: str | None = None, limit: int = 50, offset: int = 0, *, search: str = ""
     ) -> dict:
-        return LibraryReads(self).reviewed(verdict, limit, offset, search=search)
+        return self._genre_labels(
+            LibraryReads(self).reviewed(verdict, limit, offset, search=search)
+        )
 
     def people_search(self, query: str, limit: int = 10, catalogue: bool = True) -> dict:
         """Search by selector trust, optionally including connected catalogue suggestions."""
@@ -515,7 +528,7 @@ class Services:
         result = reads.person(person_id, role, limit, offset)
         tracks = reads.person_tracks[result["role"]][person_id]
         ranker = self.ranker(self.judge(offline=True))
-        recommendations = [item for item in ranker.queue()["items"] if item["track_id"] in tracks]
+        recommendations = ranker.queue(track_ids=tracks)["items"]
         reviewed = sorted(tracks & ranker.corpus.reviewed_ids)
         assessments = ranker.judgements(reviewed)
         for track_id in reviewed:
@@ -970,7 +983,17 @@ class Services:
     ) -> dict:
         sources = self.collection_sources(collection)
         enabled = self.config.enabled_collections()
-        return sync_collections(self.db, self.config.library, sources, enabled, progress)
+        from crate_digger.genres.collection import admit
+        from crate_digger.genres.engine import recompute
+
+        try:
+            result = sync_collections(self.db, self.config.library, sources, enabled, progress)
+        finally:
+            # Successful sources save even when another fails; their owner labels follow suit.
+            admit(self)
+            genres = recompute(self)
+        result["genres"] = genres
+        return result
 
     def tracklists_fetch(
         self,
@@ -1159,6 +1182,7 @@ class Services:
             providers=providers,
             provider_track_ids=selected,
             force=force,
+            categorise_genres=True,
         )
         return {
             "providers": {
@@ -1231,3 +1255,73 @@ class Services:
         ranker = self.ranker(self.judge(progress=progress, offline=offline))
         ids = [item["track_id"] for item in ranker.queue(max(sizes))["items"]]
         return {size: ids[:size] for size in sizes}
+
+    def _genre_labels(self, result):
+        from crate_digger.db.identity import TrackIdentity
+
+        with self.db.read() as conn:
+            identity = TrackIdentity.load(conn)
+            for item in result.get("items", []):
+                tid = item.get("track_id", item.get("id"))
+                if tid in identity.representative:
+                    item["primary_genre"] = self.db.genres.assignment(conn, identity.members(tid))
+        return result
+
+    def genres_list(self) -> dict:
+        """Read personal genre configuration and cached coverage without network calls."""
+        from crate_digger.genres.catalogue import read
+
+        return read(self)
+
+    def genres_set(self, resource: str, values: dict) -> dict:
+        from crate_digger.genres.catalogue import set_value
+
+        return set_value(self, resource, values)
+
+    def genres_remove(self, resource: str, values: dict) -> dict:
+        from crate_digger.genres.catalogue import set_value
+
+        return set_value(self, resource, values, remove=True)
+
+    def genres_import(self, profile: dict) -> dict:
+        from crate_digger.genres.catalogue import import_profile
+
+        return import_profile(self, profile)
+
+    def genres_recompute(self, progress: Progress | None = None) -> dict:
+        """Recompute deterministic genre rules using saved evidence only."""
+        from crate_digger.genres.engine import recompute
+
+        return recompute(self, progress=progress)
+
+    def genres_enrich(
+        self,
+        track_ids: list[int] | None = None,
+        limit: int = 200,
+        restart: bool = False,
+        force: bool = False,
+        progress: Progress | None = None,
+    ) -> dict:
+        """Bounded enrichment or resume the durable recommendations genre manifest."""
+        from crate_digger.genres.enrichment import enrich
+
+        return enrich(self, track_ids, limit, restart, force, progress)
+
+    def tracks_genre(self, track_id: int, bucket_id: int | None) -> dict:
+        from crate_digger.app.connections import BusyError
+        from crate_digger.db.identity import TrackIdentity
+        from crate_digger.genres.catalogue import detail
+        from crate_digger.genres.engine import recompute
+
+        if not self.operation_lock.acquire(blocking=False):
+            raise BusyError("Wait for the current operation before changing genres")
+        try:
+            with self.db.connect() as conn:
+                identity = TrackIdentity.load(conn)
+                if track_id not in identity.representative:
+                    raise KeyError("Track not found")
+                self.db.genres.override(conn, identity.members(track_id), bucket_id)
+            recompute(self, [track_id])
+            return {"track_id": track_id, "primary_genre": detail(self, track_id)}
+        finally:
+            self.operation_lock.release()

@@ -1,5 +1,6 @@
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import type { ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
+import { CircleAlert, LoaderCircle } from "lucide-react";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,7 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { safeUrl } from "@/lib/format";
+import { readableMessage, safeUrl } from "@/lib/format";
 
 export function Choice({
   label,
@@ -98,19 +99,25 @@ export function Failure({
   retry?: () => void;
 }) {
   return (
-    <div
-      role="alert"
-      className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4"
-    >
-      <p>{typeof error === "string" ? error : error.message}</p>
-      {retry && (
-        <Button variant="outline" onClick={retry}>
-          Try again
-        </Button>
-      )}
-    </div>
+    <Alert className="my-3">
+      <CircleAlert className="text-destructive" aria-hidden="true" />
+      <AlertTitle>Couldn’t complete this request</AlertTitle>
+      <AlertDescription>
+        <p>
+          {readableMessage(typeof error === "string" ? error : error.message)}
+        </p>
+        {retry && (
+          <div>
+            <Button variant="outline" size="sm" onClick={retry}>
+              Try again
+            </Button>
+          </div>
+        )}
+      </AlertDescription>
+    </Alert>
   );
 }
+
 export function ExternalLink({
   href,
   children,
@@ -147,17 +154,23 @@ export function SaveFeedback({
     <div role="status" aria-live="polite" className="save-status text-sm">
       {saving && <span className="text-muted-foreground">Saving…</span>}
       {error && (
-        <div className="flex flex-wrap items-center gap-2 text-destructive">
-          <span>Couldn’t save. {error}</span>
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label={label}
-            onClick={retry}
-          >
-            Retry
-          </Button>
-        </div>
+        <Alert className="my-2">
+          <CircleAlert className="text-destructive" aria-hidden="true" />
+          <AlertTitle>Couldn’t save</AlertTitle>
+          <AlertDescription>
+            <p>{readableMessage(error)}</p>
+            <div>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={label}
+                onClick={retry}
+              >
+                Retry
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
       )}
     </div>
   );

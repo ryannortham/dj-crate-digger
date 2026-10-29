@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Lock, local
 from typing import Any
 
+from crate_digger.genres.models import GenreTerm
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import LOCAL
 from crate_digger.providers.matching import complete_catalogue_match, search_queries
@@ -18,6 +19,7 @@ from crate_digger.providers.provider import (
     ArtworkProvider,
     BiographyProvider,
     Candidate,
+    GenreProvider,
     LookupBudget,
     PersonArtwork,
     PersonBiography,
@@ -107,7 +109,12 @@ def artwork_url(item: Any) -> str | None:
 
 
 class Tidal(
-    Provider[TidalConfig], ArtworkProvider, PlaybackSource, PersonSearch, BiographyProvider
+    Provider[TidalConfig],
+    ArtworkProvider,
+    PlaybackSource,
+    PersonSearch,
+    BiographyProvider,
+    GenreProvider,
 ):
     name = "tidal"
     label = "Tidal"
@@ -119,14 +126,15 @@ class Tidal(
             "Number of current recommendations to match for listening.",
         ),
     }
-    capabilities = ("links", "login", "artwork", "playback", "people")
+    capabilities = ("links", "login", "artwork", "playback", "people", "genres")
     config_model = TidalConfig
     moved_keys = {"tidal": "providers.tidal"}
     config: TidalConfig
     lookup_workers = 4
 
-    def __init__(self, config: TidalConfig):
+    def __init__(self, config: TidalConfig, transport=None):
         super().__init__(config)
+        self.transport = transport
         self._sessions = local()
         self._session_lock = Lock()
 
@@ -161,16 +169,20 @@ class Tidal(
         self.config.session_path.chmod(0o600)
         return {"logged_in": bool(session.check_login())}
 
-    def session(self) -> Any:
+    def session(self, budget: LookupBudget | None = None) -> Any:
         if getattr(self._sessions, "session", None) is None:
             import tidalapi
 
             # Each worker owns its HTTP session. Serialise sign-in/refresh during setup.
             with self._session_lock:
                 session = tidalapi.Session()
-                if not self.config.session_path.exists() or not session.load_session_from_file(
-                    self.config.session_path
-                ):
+                from crate_digger.integrations.tidal.genres import budgeted_auth
+
+                with budgeted_auth(session, budget):
+                    loaded = self.config.session_path.exists() and session.load_session_from_file(
+                        self.config.session_path
+                    )
+                if not loaded:
                     raise RuntimeError(
                         "Tidal session missing or expired; run crate-digger integrations login tidal"
                     )
@@ -179,6 +191,11 @@ class Tidal(
 
     def search(self, track: TrackRef) -> list[Candidate]:
         return self._search(track)
+
+    def track_genres(self, external_id: str, budget: LookupBudget) -> list[GenreTerm]:
+        from crate_digger.integrations.tidal.genres import track_genres
+
+        return track_genres(self, external_id, budget)
 
     def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
         from crate_digger.integrations.tidal.playback import playback

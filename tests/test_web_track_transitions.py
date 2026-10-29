@@ -348,9 +348,11 @@ def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduc
             return window.samples.splice(0);
         }"""
     )
-    requests[2].fulfill(json={**tracks[1], "facts": {"genres": ["Second song genre"]}})
+    requests[2].fulfill(
+        json={**tracks[1], "facts": {"signals": [{"label": "Second song context", "value": 2}]}}
+    )
     expect(page.locator("#detail-heading h2")).to_have_text("Song 2")
-    expect(page.locator("#detail-content")).to_contain_text("Second song genre")
+    expect(page.locator("#detail-content")).to_contain_text("Second song context")
     page.wait_for_function("!document.activeViewTransition")
     loaded_frames = page.evaluate(
         """async () => {
@@ -383,9 +385,11 @@ def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduc
     expect(page.locator("#detail-heading h2")).to_have_text("Song 2")
     page.keyboard.press("ArrowUp")
     expect(page.locator("#detail-heading h2")).to_have_text("Song 2")
-    requests[3].fulfill(json={**tracks[2], "facts": {"genres": ["Third song genre"]}})
-    expect(page.locator("#detail-content")).to_contain_text("Second song genre")
-    expect(page.locator("#detail-content")).not_to_contain_text("Third song genre")
+    requests[3].fulfill(
+        json={**tracks[2], "facts": {"signals": [{"label": "Third song context", "value": 3}]}}
+    )
+    expect(page.locator("#detail-content")).to_contain_text("Second song context")
+    expect(page.locator("#detail-content")).not_to_contain_text("Third song context")
     expect(page.locator("#playing strong")).to_have_text("Song 1")
     assert page.evaluate("document.querySelector('audio') === window.originalAudio")
     assert page.evaluate("document.querySelector('.audio-player') === window.originalControls")

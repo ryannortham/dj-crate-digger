@@ -1,3 +1,4 @@
+import { Toaster, toast } from "@/components/ui/toast";
 import {
   act,
   cleanup,
@@ -11,6 +12,7 @@ import { RunProgress, RunsProvider, useRuns } from "./runs";
 
 afterEach(() => {
   cleanup();
+  toast.close();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -26,9 +28,12 @@ function Harness() {
 }
 function mount(onComplete = vi.fn()) {
   return render(
-    <RunsProvider onComplete={onComplete}>
-      <Harness />
-    </RunsProvider>,
+    <>
+      <Toaster />
+      <RunsProvider onComplete={onComplete}>
+        <Harness />
+      </RunsProvider>
+    </>,
   );
 }
 it("submits a task exactly once", async () => {
@@ -171,11 +176,13 @@ it("keeps unrelated artwork tasks out of the dig panel", async () => {
   expect(screen.queryByText("Load artwork complete.")).not.toBeInTheDocument();
 });
 
-it("shows task request errors in the task panel", async () => {
+it("shows task request errors in an error toast", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(Error("Connection lost")));
   mount();
   await act(async () => fireEvent.click(screen.getByText("Dig")));
-  expect(screen.getByText("Connection lost")).toBeVisible();
+  expect(screen.getByRole("alertdialog", { hidden: true })).toHaveTextContent(
+    "Connection lost",
+  );
   expect(
     screen.queryByRole("button", { name: "Dismiss" }),
   ).not.toBeInTheDocument();

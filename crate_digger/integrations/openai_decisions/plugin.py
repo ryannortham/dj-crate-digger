@@ -20,7 +20,7 @@ from pydantic import Field
 from crate_digger.integrations.openai_decisions.rate_limits import RateGate, shared_gate
 from crate_digger.judging.backend import JudgeBackend, JudgeError, JudgeUnavailable
 from crate_digger.judging.inputs import AssessmentInput, BilledTokens
-from crate_digger.judging.questions import ChoiceQuestion, Question
+from crate_digger.judging.questions import ChoiceAnswer, ChoiceQuestion, Question
 from crate_digger.plugins import ConfigModel, SecretRef, secret
 
 
@@ -327,6 +327,56 @@ class OpenAIDecisions(JudgeBackend):
             except (KeyError, ValueError, TypeError):
                 return missing, tokens
         return missing, tokens
+
+    def choose_many(self, text, questions):
+        if not 1 <= len(questions) <= 400:
+            raise ValueError("A categorical batch requires 1–400 questions")
+        body, tokens = self._request(
+            text + "\n\nCandidate evidence:\nQuestions are independently scoped.",
+            [question_payload(q) for q in questions],
+        )
+        returned = {}
+        duplicates = set()
+        for item in body.get("answers", []):
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            if not isinstance(name, str):
+                continue
+            if name in returned:
+                duplicates.add(name)
+            returned[name] = item
+        result = {}
+        for question in questions:
+            answer = returned.get(question.name, {})
+            result[question.name] = None
+            if answer.get("type") != "choice" or question.name in duplicates:
+                continue
+            try:
+                if type(answer["confidence"]) not in (int, float) or any(
+                    type(row["probability"]) not in (int, float) for row in answer["probabilities"]
+                ):
+                    continue
+                probabilities = {
+                    r["value"]: float(r["probability"]) for r in answer["probabilities"]
+                }
+                confidence = float(answer["confidence"])
+                expected = {v for v, _ in question.choices}
+                if (
+                    len(answer["probabilities"]) != len(expected)
+                    or set(probabilities) != expected
+                    or answer["choice"] not in expected
+                    or any(
+                        not math.isfinite(v) or not 0 <= v <= 1
+                        for v in [confidence, *probabilities.values()]
+                    )
+                    or not math.isclose(sum(probabilities.values()), 1, abs_tol=0.01)
+                ):
+                    continue
+                result[question.name] = ChoiceAnswer(answer["choice"], probabilities, confidence)
+            except (KeyError, ValueError, TypeError):
+                continue
+        return result, tokens
 
     def _request_error(self, response):
         error = {}

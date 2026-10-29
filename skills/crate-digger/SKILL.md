@@ -1,13 +1,13 @@
 ---
 name: crate-digger
-description: Crate Digger music discovery over MCP. Use for track recommendations, review history, producer, remixer or DJ preferences, taste notes, followed feeds, known people, identity and data-quality repair, and sync, tracklist fetch or evaluation runs.
+description: Crate Digger music discovery over MCP. Use for track recommendations, review history, producer, remixer or DJ preferences, followed feeds, known people, identity and data-quality repair, and sync, tracklist fetch or evaluation runs.
 ---
 
-Crate Digger is the system of record for the owner's actionable taste: reviews, preferences, notes and learned weights. Keep conversational context in Honcho; write taste changes only when explicitly instructed. Development/debugging and criticism of recommendations do not authorise live data changes. Tool names match the owner's CLI: tool `tracklists_fetch` is `crate-digger tracklists fetch`.
+Crate Digger is the system of record for the owner's actionable taste: reviews, preferences and learned weights. Keep conversational context in Honcho; write taste changes only when explicitly instructed. Development/debugging and criticism of recommendations do not authorise live data changes. Tool names match the owner's CLI: tool `tracklists_fetch` is `crate-digger tracklists fetch`.
 
 ## Recommending
 
-1. Call `queue_list` (default `limit` 10, `offset` 0) to page the universal current ranking. Every page uses the same relevance-and-freshness order. Reads use cached assessments; sync updates them.
+1. Call `queue_list` (default `limit` 10, `offset` 0) to page the universal current ranking. Optional `genre_id` filters approved tags before pagination; `0` selects untagged tracks. Every page preserves the same relevance-and-freshness order. Reads use cached assessments; sync updates them.
 2. Before recommending a track, call `tracks_show` and describe it with its facts: DJ sets, charts and playlists listing it, each source's `signals` (such as 1001tracklists plays), DJs, events, owned tracks played alongside. Every reason comes from those facts or the contribution breakdown. Current recommendations have no exploration slots.
 3. Share the item's provider `links` (such as Tidal) when present.
 
@@ -91,11 +91,10 @@ Call `tracks_review` with `up`, `down` or `dismiss` only when the owner explicit
 
 ## Changing taste
 
-`prefs_set`, `prefs_remove` and `settings_set` change future rankings, so each one needs explicit owner confirmation first: restate the exact change (name, role, value, or the full notes text) and wait for a yes.
+`prefs_set` and `prefs_remove` change future rankings, so each one needs explicit owner confirmation first: restate the exact change (name, role and value) and wait for a yes.
 
 - Producer, remixer/editor and DJ roles are independent. New producer preferences apply to original productions; remixer preferences apply to credited versions. Existing producer preferences with `all_credits` scope retain their broad effect until explicitly changed. A DJ `block` stops their sets counting as evidence and stops searching them. Confirm which role the owner means.
 - Feeds are charts and playlists a source publishes repeatedly, such as a genre's top 100. `feeds_list` shows those followed; with `available=true` it also lists what each source offers. `feeds_follow` and `feeds_unfollow` change what `tracklists_fetch` reads, so confirm the source and feed first.
-- `settings_set` accepts `notes` (track taste), replacing the whole text. Read `settings_list`, then confirm the full replacement text. Saving makes no paid calls.
 
 ### Artist affinity tuning
 
@@ -108,7 +107,7 @@ Reuse the same operation ID after an uncertain response; `affinities_show` with 
 reports whether it applied. Save only the requested person/role change.
 
 Song assessment is the sole taste engine. Reviews and manual tuning apply bounded local
-deltas without paid calls or cache invalidation. Notes and More of/Less of guide assessments.
+deltas without paid calls or cache invalidation. Assessments use a fixed internal discovery policy; free-text taste settings are retired.
 Affinities do not change search selection. Read `docs/local-feedback.md` for baseline rules.
 
 ## Runs
@@ -228,3 +227,21 @@ Track ranking and review learning are independent of search selection.
 Song assessment with immediate local feedback is always active.
 For activity coverage, snapshot refresh rules or batching evaluation, read
 `docs/evolving-taste.md`. Ordinary reads/reviews do not refresh snapshots or spend on judging.
+
+
+### Personal genres
+
+`genres_list` reads buckets, concepts, aliases, parents, source-only exclusions, policy and cached
+coverage. `genres_set(resource, values)` edits bucket/policy/alias/parent/group/exclusion/merge;
+`genres_remove` removes relationships or retires a bucket. Both recompute locally with no paid
+calls. `genres_import(profile)` explicitly imports personal active_seed_buckets and
+source_only_concepts; installs start empty. `tracks_genre(track_id, bucket_id)` overrides a
+recording and its equivalents; null clears it.
+
+`genres_enrich(track_ids?, limit=200, restart=False, force=False)` submits bounded provider/model
+work. Without IDs it resumes a frozen recommendations manifest, in cached score order; restart creates
+a new scope including later arrivals. `genres_recompute` runs local rules only. Poll `runs_show`.
+Genres are display metadata, separate from taste assessments and ranking. Reads/reviews never
+spend on genres. See `docs/track-genres.md` for exact routing, budgets and evidence thresholds.
+
+Genre provider/model work requires the cached recommendation gate: usable assessment and a positive recommendation score. Below-threshold/unassessed or otherwise excluded recordings are skipped even with explicit IDs or force. Resumed genre passes recheck eligibility; existing tags are retained.

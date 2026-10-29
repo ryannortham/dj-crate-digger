@@ -99,6 +99,28 @@ def test_person_profile_resolves_an_available_role(services, name, role, titles)
         assert client.get(f"/api/people/{person_id}?role=other", headers=AUTH).status_code == 422
 
 
+def test_profile_only_builds_requested_person_summary(services, monkeypatch):
+    from crate_digger.app.reads import LibraryReads
+
+    own(services.db, "Artist - Song", "Other - Song")
+    reads = LibraryReads(services, people=True)
+    expected = next(row for row in reads.directory(None, None, "") if row["name"] == "Artist")
+    original = reads.corpus.person
+    requested = []
+
+    def person(pid):
+        requested.append(pid)
+        return original(pid)
+
+    monkeypatch.setattr(reads.corpus, "person", person)
+    profile = reads.person(expected["person_id"], None, 20, 0)
+    assert {key: profile[key] for key in expected if key != "tracklists"} == {
+        key: value for key, value in expected.items() if key != "tracklists"
+    }
+    assert profile["tracklists"]["total"] == expected["tracklists"]
+    assert requested and set(requested) == {expected["person_id"]}
+
+
 def test_people_independent_roles_evidence_filters_and_detail(services: Services) -> None:
     db = services.db
     add_set(db, "https://test/1", ["Both"], ["Other - Discovery", "Both - Production"])

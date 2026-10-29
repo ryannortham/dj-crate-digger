@@ -10,6 +10,7 @@ STAGES = {
     "discovery": "Import sets",
     "recommendations": "Update recommendations",
     "enrichment": "Find listening links and artwork",
+    "genres": "Categorise track genres",
 }
 SUMMARY_FIELDS = (
     "done",
@@ -27,6 +28,12 @@ SUMMARY_FIELDS = (
     "track_links",
     "track_images",
     "artist_images",
+    "assigned",
+    "pending",
+    "resolved_locally",
+    "model_cached",
+    "model_fresh",
+    "model_failed",
 )
 KEPT_ACTIVITY = 20
 

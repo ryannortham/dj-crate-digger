@@ -45,18 +45,21 @@ def people(
         }
         references = {}
         selected = set(track_ids)
-        for row in conn.execute(
+        targets = {clean_token(names[pid]) for pid in person_ids if pid in names}
+        rows = conn.execute(
             "SELECT track_id, external_id, evidence FROM track_links "
-            "WHERE provider=? AND external_id IS NOT NULL",
+            "WHERE provider=? AND external_id IS NOT NULL ORDER BY track_id",
             (provider.name,),
-        ):
-            if row["track_id"] not in selected:
-                continue
+        ).fetchall()
+        # Prefer the caller's tracks, then corroborate standalone people from saved matches.
+        for row in sorted(rows, key=lambda row: row["track_id"] not in selected):
             evidence = json.loads(row["evidence"] or "{}")
             if evidence.get("method") != "search":
                 continue
             for name in evidence.get("candidate", {}).get("artists", []):
-                references.setdefault(clean_token(name), []).append(row["external_id"])
+                key = clean_token(name)
+                if key in targets:
+                    references.setdefault(key, []).append(row["external_id"])
     due = []
     for pid in dict.fromkeys(person_ids):
         if pid not in names:
@@ -162,6 +165,7 @@ def enrich(
     missing_only=False,
     provider_track_ids=None,
     recheck_track_ids=None,
+    categorise_genres=False,
 ):
     """Run independent providers, each spending its own budget on listening links first."""
     started = monotonic()
@@ -216,6 +220,7 @@ def enrich(
                 "deferred": 0,
                 "outcomes": [],
             },
+            "genres": {},
             "covers": {},
             "people": dict(matched=0, missed=0, failed=0, deferred=0),
             "biographies": dict(matched=0, missed=0, failed=0, deferred=0),
@@ -241,6 +246,9 @@ def enrich(
                         missing_only=missing_only,
                     )
                     links_done = True
+                result["genres"] = _genre_metadata(
+                    services, provider, ids, allowance, force, categorise_genres
+                )
                 if isinstance(provider, (ArtworkProvider, TrackArtworkProvider)):
                     # Successful catalogue matches often already include a cover. Only remaining
                     # image work competes with portraits and biographies for leftover requests.
@@ -301,7 +309,7 @@ def enrich(
                     )
                 failures = sum(
                     result[key].get("failed", 0)
-                    for key in ("tracks", "covers", "people", "biographies")
+                    for key in ("tracks", "covers", "people", "biographies", "genres")
                 )
                 current.update(warning=f"{failures} lookups failed." if failures else "")
                 result.update(current.summary)
@@ -318,7 +326,9 @@ def enrich(
             results = {name: future.result() for name, future in pending.items()}
     else:
         results = {p.name: run_provider(p) for p in providers}
+    genre_report = _categorise(services, track_ids, progress, categorise_genres)
     report = {
+        "genres": genre_report,
         "providers": results,
         "budget": sum(r["budget"] for r in results.values()),
         "used": sum(r["used"] for r in results.values()),
@@ -328,7 +338,7 @@ def enrich(
         report[outcome] = sum(
             r[section].get(outcome, 0)
             for r in results.values()
-            for section in ("tracks", "covers", "people", "biographies")
+            for section in ("tracks", "covers", "people", "biographies", "genres")
         )
     report["completed"] = sum(
         r["tracks"].get("checked", 0)
@@ -356,6 +366,7 @@ def optional(services, track_ids, progress=None, *, recheck_track_ids=None):
             progress,
             missing_only=True,
             recheck_track_ids=recheck_track_ids,
+            categorise_genres=True,
         )
     except Exception as error:
         report = {
@@ -438,3 +449,21 @@ def _lookup_allowance(provider, budget, default, single_provider):
         limit = budget.limit if budget is not None else default
     allowance = budget if budget is not None and single_provider else LookupBudget(limit)
     return allowance
+
+
+def _genre_metadata(services, provider, ids, allowance, force, enabled):
+    if not enabled:
+        return {}
+    from crate_digger.genres.enrichment import collect
+
+    with services.db.read() as conn:
+        policy = services.db.genres.policy(conn)
+    return collect(services, provider, ids, allowance, force) if policy.enabled else {}
+
+
+def _categorise(services, track_ids, progress, enabled):
+    if not enabled:
+        return {}
+    from crate_digger.genres.enrichment import categorise
+
+    return categorise(services, track_ids, progress)

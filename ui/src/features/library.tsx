@@ -1,3 +1,6 @@
+import { TrackGenre } from "@/components/track-genre";
+import { showErrorToast } from "@/components/error-toast";
+import { ArtistLinks } from "@/components/artist-links";
 import { ProviderIcon } from "@/components/provider-icon";
 import { TrackTitle } from "@/components/track-title";
 import { SetLink } from "@/components/set-link";
@@ -20,6 +23,7 @@ import type {
   View,
 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Hint } from "@/components/ui/tooltip";
 import { Accordion } from "@/components/ui/accordion";
@@ -29,6 +33,11 @@ import { TrackTransition } from "@/components/track-transition";
 import { ExternalLink, Failure } from "@/components/shared";
 import { requestArtwork } from "./artwork-loader";
 import { useDebounced } from "@/hooks/use-debounced";
+import {
+  readLibraryLocation,
+  saveLibraryLocation,
+} from "@/lib/library-location";
+import { readPlaybackSession } from "./playback-session";
 
 export async function saveReview(id: number, verdict: Verdict | "clear") {
   const expected = verdict === "clear" ? null : verdict;
@@ -69,12 +78,13 @@ function sessionId() {
 }
 const presentationSession = sessionId();
 type LibraryPage = Queue & { scanned: number; exhausted: boolean };
-function libraryQuery(view: View, search = "") {
+function libraryQuery(view: View, search = "", genreId: number | null = null) {
   const queryKey = search ? ["library", view, search] : ["library", view];
+  if (genreId != null) queryKey.push(`genre:${genreId}`);
   return {
     queryKey,
     queryFn: async (): Promise<LibraryPage> => {
-      const data = await readLibraryPage(view, 0, search);
+      const data = await readLibraryPage(view, 0, search, genreId);
       return {
         ...data,
         scanned: data.items.length,
@@ -83,8 +93,15 @@ function libraryQuery(view: View, search = "") {
     },
   };
 }
-function readLibraryPage(view: View, offset: number, search = "") {
-  const filter = search ? `&search=${encodeURIComponent(search)}` : "";
+function readLibraryPage(
+  view: View,
+  offset: number,
+  search = "",
+  genreId: number | null = null,
+) {
+  const filter =
+    (search ? `&search=${encodeURIComponent(search)}` : "") +
+    (view === "queue" && genreId != null ? `&genre_id=${genreId}` : "");
   return api<Queue>(
     view === "reviewed"
       ? `/api/tracks/reviewed?limit=50&offset=${offset}${filter}`
@@ -94,14 +111,52 @@ function readLibraryPage(view: View, offset: number, search = "") {
       : {},
   );
 }
+function usePlaybackTracks(
+  selection: { track: Track; tracks: Track[]; related: boolean } | null,
+  tracks: Track[],
+) {
+  const contextTracks = selection?.related ? selection.tracks : tracks;
+  const lostPlaybackContext =
+    !!selection &&
+    !contextTracks.some((track) => track.track_id === selection.track.track_id);
+  const recommendations = useQuery({
+    ...libraryQuery("queue"),
+    enabled: lostPlaybackContext,
+  });
+  const playbackTracks = lostPlaybackContext
+    ? [
+        selection.track,
+        ...(recommendations.data?.items ?? []).filter(
+          (track) => track.track_id !== selection.track.track_id,
+        ),
+      ]
+    : contextTracks;
+  return {
+    playbackTracks,
+    playingRelated: lostPlaybackContext || (selection?.related ?? false),
+  };
+}
 export function useLibrary(view: View) {
-  const [selection, setSelection] = useState<Track | null>(null);
+  const [savedPlayback] = useState(readPlaybackSession);
+  const restoredTrack = useQuery({
+    queryKey: ["track", savedPlayback?.trackId ?? null],
+    queryFn: () => api<Track>(`/api/tracks/${savedPlayback!.trackId}`),
+    enabled: savedPlayback != null,
+    retry: false,
+  });
+  const [selection, setSelection] = useState<Track | null>(
+    () => readLibraryLocation(view).selected ?? null,
+  );
   const [history, setHistory] = useState<Track[]>([]);
   const [playbackSelection, setPlaybackSelection] = useState<{
     track: Track;
     tracks: Track[];
     related: boolean;
-  } | null>(null);
+  } | null>(() =>
+    view === "people" && selection && !savedPlayback
+      ? { track: selection, tracks: [selection], related: false }
+      : null,
+  );
   const [pending, setPending] = useState(new Set<number>());
   const [uncertain, setUncertain] = useState(new Set<number>());
   const [append, setAppend] = useState({
@@ -115,25 +170,68 @@ export function useLibrary(view: View) {
   const lastView = useRef<View>("queue");
   if (listening) lastView.current = view;
   const listView = lastView.current;
-  const [searches, setSearches] = useState<Record<string, string>>({});
+  const [searches, setSearches] = useState<Record<string, string>>(() => ({
+    queue: readLibraryLocation("queue").search ?? "",
+    reviewed: readLibraryLocation("reviewed").search ?? "",
+  }));
   const searchText = searches[listView] || "";
+  const [genreId, setGenreId] = useState<number | null>(
+    () => readLibraryLocation("queue").genreId ?? null,
+  );
+  const genre = listView === "queue" ? genreId : null;
   const search = useDebounced(searchText.trim());
-  const scope = `${listView}:${search}`;
+  const scope = `${listView}:${search}:${genre ?? "all"}`;
   const query = useQuery({
-    ...libraryQuery(listView, search),
+    ...libraryQuery(listView, search, genre),
     enabled: listening,
   });
   const tracks =
     !listening && history.length ? history : (query.data?.items ?? []);
+  const { playbackTracks, playingRelated } = usePlaybackTracks(
+    playbackSelection,
+    tracks,
+  );
   useEffect(() => {
-    if (view === "queue" && query.data) void requestArtwork(query.data.items);
-  }, [view, query.data]);
+    if (view === "queue" && genre == null && query.data)
+      void requestArtwork(query.data.items);
+  }, [view, query.data, genre]);
   const records = useRef(tracks);
   records.current = tracks;
   const selected =
     tracks.find((track) => track.track_id === selection?.track_id) ?? selection;
   const selectedId = selected?.track_id ?? null;
   useEffect(() => {
+    if (view === "people") {
+      const previous = readLibraryLocation("people").selected;
+      saveLibraryLocation("people", {
+        selected,
+        ...(previous?.track_id !== selected?.track_id
+          ? { sections: undefined }
+          : {}),
+      });
+    }
+  }, [view, selected]);
+  useEffect(() => {
+    if (!listening) return;
+    const saved = readLibraryLocation(view).selected;
+    if (saved) setSelection(saved);
+  }, [view, listening]);
+  useEffect(() => {
+    if (!listening) return;
+    saveLibraryLocation(listView, { search: searchText });
+  }, [listening, listView, searchText]);
+  useEffect(() => {
+    if (savedPlayback && restoredTrack.isPending) return;
+    const restored = restoredTrack.data;
+    if (restored && !playbackSelection) {
+      if (!selection) setSelection(restored);
+      setPlaybackSelection({
+        track: { ...restored, links: restored.links ?? restored.facts?.links },
+        tracks: [restored],
+        related: false,
+      });
+      return;
+    }
     const first = query.data?.items[0];
     if (!first) return;
     if (!selection) setSelection(first);
@@ -143,10 +241,21 @@ export function useLibrary(view: View) {
         tracks: query.data!.items,
         related: false,
       });
-  }, [selection, playbackSelection, query.data]);
+  }, [
+    selection,
+    playbackSelection,
+    query.data,
+    savedPlayback,
+    restoredTrack.isPending,
+    restoredTrack.data,
+  ]);
   const select = (id: number | null) => {
-    setSelection(tracks.find((track) => track.track_id === id) ?? null);
-    if (listening) setHistory([]);
+    const track = tracks.find((track) => track.track_id === id) ?? null;
+    setSelection(track);
+    if (listening) {
+      saveLibraryLocation(listView, { selected: track, sections: undefined });
+      setHistory([]);
+    }
   };
   const playTrack = (id: number) => {
     const track = tracks.find((track) => track.track_id === id);
@@ -158,6 +267,8 @@ export function useLibrary(view: View) {
     queryKey: ["track", selectedId],
     queryFn: () => api<Track>(`/api/tracks/${selectedId}`),
     enabled: selectedId != null,
+    refetchInterval: (query) =>
+      query.state.data?.primary_genre ? false : 5000,
   });
   const playbackDetail = useQuery({
     queryKey: ["track", playbackSelection?.track.track_id ?? null],
@@ -172,7 +283,7 @@ export function useLibrary(view: View) {
   const load = useCallback(
     async (more = false) => {
       if (!listening) return;
-      const { queryKey } = libraryQuery(listView, search);
+      const { queryKey } = libraryQuery(listView, search, genre);
       if (!more) {
         setUncertain(new Set());
         await queryClient.resetQueries({ queryKey, exact: true });
@@ -185,7 +296,7 @@ export function useLibrary(view: View) {
       setAppend({ scope, loading: true, error: "" });
       try {
         const offset = listView === "reviewed" ? current.items.length : 0;
-        const data = await readLibraryPage(listView, offset, search);
+        const data = await readLibraryPage(listView, offset, search, genre);
         const existing = new Set(current.items.map((track) => track.track_id));
         let scanned = offset + data.items.length;
         let exhausted = !data.items.length;
@@ -195,7 +306,12 @@ export function useLibrary(view: View) {
               50 &&
             scanned < (data.total || scanned)
           ) {
-            const next = await readLibraryPage(listView, scanned, search);
+            const next = await readLibraryPage(
+              listView,
+              scanned,
+              search,
+              genre,
+            );
             if (!next.items.length) {
               exhausted = true;
               break;
@@ -220,7 +336,7 @@ export function useLibrary(view: View) {
         fetching.current.delete(scope);
       }
     },
-    [listening, listView, scope, search],
+    [listening, listView, scope, search, genre],
   );
   const review = useCallback(
     async (track: Track, choice: Verdict | "clear") => {
@@ -242,6 +358,9 @@ export function useLibrary(view: View) {
         value: Verdict | null | undefined,
         reviewedAt: string | null | undefined,
       ) => {
+        queryClient.setQueryData<
+          Record<number, { verdict: Verdict | null | undefined }>
+        >(["track-reviews"], (data) => ({ ...data, [id]: { verdict: value } }));
         const change = (item: Track) =>
           item.track_id === id
             ? { ...item, verdict: value, reviewed_at: reviewedAt }
@@ -292,6 +411,18 @@ export function useLibrary(view: View) {
       const result = await saveReview(id, verdict);
       locks.current.delete(id);
       setPending(new Set(locks.current));
+      if (!result.saved)
+        showErrorToast(
+          result.unknown
+            ? "Could not confirm your review. Reload to check the saved verdict before trying again."
+            : "Your review was not saved. Please try again.",
+          {
+            title: `Couldn’t save review for ${track.title}`,
+            ...(result.unknown
+              ? { retry: () => location.reload(), retryLabel: "Reload" }
+              : {}),
+          },
+        );
       if (result.unknown) {
         update(previous, actual.reviewed_at);
         setUncertain((ids) => new Set([...ids, id]));
@@ -333,9 +464,7 @@ export function useLibrary(view: View) {
           ) ??
           playbackSelection?.track ??
           null),
-      playbackTracks: playbackSelection?.related
-        ? playbackSelection.tracks
-        : tracks,
+      playbackTracks,
     };
   }
   function listState() {
@@ -355,16 +484,37 @@ export function useLibrary(view: View) {
   const appending =
     append.scope === scope && (append.loading || !!append.error);
   return {
+    contextView: listening ? listView : view,
+    listView,
     searchText,
     search,
-    setSearchText: (value: string) =>
-      setSearches((current) => ({ ...current, [listView]: value })),
+    genreId,
+    setGenreId: (value: number | null) => {
+      setGenreId(value);
+      setSelection(null);
+      setHistory([]);
+      saveLibraryLocation("queue", {
+        genreId: value,
+        selected: null,
+        scrollTop: 0,
+        count: 0,
+      });
+    },
+    setSearchText: (value: string) => {
+      if (value !== searchText)
+        saveLibraryLocation(listView, {
+          search: value,
+          scrollTop: 0,
+          count: 0,
+        });
+      setSearches((current) => ({ ...current, [listView]: value }));
+    },
     tracks,
     selected,
     detail,
     ...playbackState(),
     playbackDetail,
-    playingRelated: playbackSelection?.related ?? false,
+    playingRelated,
     ...listState(),
     load,
     prefetch,
@@ -493,6 +643,63 @@ export function TrackList({
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [hasMore, loading, error, load]);
+  const scope = `${library.listView}:${library.search}`;
+  const restoration = useRef({
+    scope,
+    saved: readLibraryLocation(library.listView),
+    done: false,
+  });
+  if (restoration.current.scope !== scope) {
+    restoration.current = {
+      scope,
+      saved: readLibraryLocation(library.listView),
+      done: false,
+    };
+  }
+  useEffect(() => {
+    const state = restoration.current;
+    if (library.listPending || loading || error || state.done) return;
+    const matching = (state.saved.search ?? "").trim() === library.search;
+    if (
+      matching &&
+      library.tracks.length < (state.saved.count ?? 0) &&
+      hasMore
+    ) {
+      void load(true);
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      const main = root.current?.closest("main");
+      if (main) main.scrollTop = matching ? (state.saved.scrollTop ?? 0) : 0;
+      state.done = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    scope,
+    library.listPending,
+    library.search,
+    library.tracks.length,
+    loading,
+    error,
+    hasMore,
+    load,
+  ]);
+  useEffect(() => {
+    const main = root.current?.closest("main");
+    const save = () => {
+      if (!restoration.current.done) return;
+      saveLibraryLocation(library.listView, {
+        scrollTop: main?.scrollTop ?? 0,
+        count: library.tracks.length,
+      });
+    };
+    main?.addEventListener("scroll", save, { passive: true });
+    window.addEventListener("pagehide", save);
+    return () => {
+      main?.removeEventListener("scroll", save);
+      window.removeEventListener("pagehide", save);
+    };
+  }, [library.listView, library.tracks.length]);
   useVisibleOutcomes(root, library.tracks, library.queue?.presentation_id);
   const notice = queueNotice(library.queue?.assessment);
   const renderTrackSkeleton = () => (
@@ -883,7 +1090,7 @@ export function Inspector({
     () => ({
       track: library.selected,
       data: library.detail.data,
-      error: library.detail.error,
+      error: library.detail.data ? null : library.detail.error,
     }),
     [library.selected, library.detail.data, library.detail.error],
   );
@@ -1038,9 +1245,13 @@ export function Inspector({
           </a>
           <div className="credit-roles">
             {[...roles].map((role) => (
-              <span key={role} className="credit-role">
+              <Badge
+                key={role}
+                variant="outline"
+                className="text-muted-foreground"
+              >
                 {role}
-              </span>
+              </Badge>
             ))}
           </div>
         </div>
@@ -1053,7 +1264,13 @@ export function Inspector({
       <div className="detail-identity">
         {renderProviderLinks()}
         <h2>{track.title}</h2>
-        <p className="text-muted-foreground">{track.artist}</p>
+        <p className="text-muted-foreground">
+          <ArtistLinks track={track} detail={detail} onPerson={onPerson} />
+        </p>
+        <TrackGenre
+          key={track.track_id}
+          genre={detail ? detail.primary_genre : track.primary_genre}
+        />
       </div>
     </div>
   );
@@ -1078,13 +1295,17 @@ export function Inspector({
           <Accordion
             key={track.track_id}
             type="multiple"
-            defaultValue={[
-              "Related sets",
-              "Credits",
-              "Related tracks",
-              "Set genres",
-              "Charts and playlists",
-            ]}
+            onValueChange={(sections) =>
+              saveLibraryLocation(library.contextView, { sections })
+            }
+            defaultValue={
+              readLibraryLocation(library.contextView).sections ?? [
+                "Related sets",
+                "Credits",
+                "Related tracks",
+                "Charts and playlists",
+              ]
+            }
             className="detail-ready"
           >
             {renderRelatedSets()}
@@ -1112,13 +1333,6 @@ export function Inspector({
                     </li>
                   ))}
                 </ul>
-              </InspectorSection>
-            )}
-            {!!facts.genres?.length && (
-              <InspectorSection title="Set genres">
-                <p className="text-sm text-muted-foreground">
-                  {facts.genres.join(", ")}
-                </p>
               </InspectorSection>
             )}
             {!!facts.charts?.length && (

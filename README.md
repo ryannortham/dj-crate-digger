@@ -211,7 +211,14 @@ SoundCloud uses the same native player, transport controls and authenticated rel
 Beatport, with AAC HLS support loaded only when needed. Browsers use native HLS when available,
 or hls.js with the same audio element. Credentials and signed media URLs stay
 server-side; relayed playlists contain opaque resource references. Those references expire after
-two hours or a server restart: press Play to reconnect. Session tokens are privately stored at
+two hours or a server restart: press Play to reconnect. While listening, the player preloads
+initialisation data and the first three audio segments of the next HLS track (up to 4 MiB).
+The authenticated relay keeps complete HLS manifests and audio segments in memory for five
+minutes, limited to two recordings and 32 MiB in total. Manifests stay available while recent
+audio remains buffered, up to one hour. This cache also speeds up restoring the
+current track and position after refreshing the page; nothing is written to disk. A refresh still
+interrupts audio briefly, and browser autoplay rules may require pressing Play to resume.
+Live playlists, incomplete responses and oversized resources are not cached. Session tokens are privately stored at
 `providers.soundcloud.session_path`. Application tokens refresh automatically. Account mode keeps
 the complete device session across backend restarts, including renewal material when supplied.
 It renews before a known expiry or once after a rejected token, using SoundCloud's web refresh
@@ -312,8 +319,6 @@ Settings to know:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `notes` | discovery guidance (below) | Free text added to the taste card; existing notes are preserved |
-| `more_of` / `less_of` | blank | Optional musical preferences; added to assessments only when populated |
 | `judge_enabled` | on when the judge is ready | Ask the judge for fit and intent; `false` turns it off |
 | `assessment_refresh_limit` | 500 | Previously ranked eligible recordings to revisit per dig, in addition to every new recording |
 | `context_collection_examples` / `context_review_examples` | 500 / 200 | Maximum owned and balanced reviewed recording examples in shared assessment context |
@@ -334,13 +339,16 @@ Schema 22 converts the previous UI presets to these periods and a common strengt
 their selected labels. Custom strengths or non-default decay periods are preserved. Cached track
 assessments remain valid; no judging or training is needed.
 
-New installations start with these editable notes. Existing installations retain their saved
-notes, including blank notes:
+Song assessment uses one fixed internal discovery policy:
 
 > Find music new to me using my collection and listening history as the main evidence of fit.
 > Familiar artists alone are weak support. Disfavour mainstream crossover hits and familiar-hit
 > reworks without broadly penalising artists I collect. Prefer relevant discoveries over redundant
 > versions; novelty alone is insufficient.
+
+The former `notes`, `more_of` and `less_of` settings are retired across the web app, CLI,
+API and MCP. Stored values remain untouched but are omitted from settings and assessments.
+Existing valid assessments remain available until the normal bounded refresh.
 
 ### Removing track traits
 
@@ -663,10 +671,7 @@ uses stable coloured initials. Images load directly from `resources.tidal.com`,
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
 login or failure hints without failing a sync; explicit `links match` reports failures. Artists lists DJs and producers separately, with levels from Block to Favourite and a view of who
 will be searched next. Dig a selector or add a tracklist from Artists. **Settings** groups Discovery, Connections, Activity and Shortcuts in one tabbed page.
-Discovery includes the Taste fields More of / Less of. Changes take effect automatically,
-one field at a time, and preserve custom values. More of / Less of are optional musical preferences;
-the app’s recommendation instructions are hidden. Legacy notes remain available through the CLI for compatibility; migrate their personal preferences into More of / Less of and clear the old notes explicitly.
-Blank new fields preserve existing assessment inputs. Discovery has five choices each for unfamiliar-DJ searches, track popularity and recent-set priority. Popularity can favour less or more widely played tracks, with a neutral middle choice. The fade period stays out of the web UI. Existing custom values remain intact until a choice is selected, with the nearest option highlighted; changing one field leaves every other setting intact. Explicit person preferences still use
+Discovery has five choices each for unfamiliar-DJ searches, track popularity and recent-set priority. Popularity can favour less or more widely played tracks, with a neutral middle choice. The fade period stays out of the web UI. Existing custom values remain intact until a choice is selected, with the nearest option highlighted; changing one field leaves every other setting intact. Explicit person preferences still use
 the existing role-scoped adjustments; experimental model-led weighting is not enabled.
 **New Dig** is the landing page and first sidebar item. It prepares sets in the background
 from the collection-backed selector plan, without importing tracks or calling the judge.
@@ -798,3 +803,27 @@ search selection. [Selection behaviour](docs/search-selection.md).
 Completed dig imports move their selectors into history even when some songs remain withheld.
 Use **Retry missing assessments** in the task panel, or `assessments retry`, to retry those
 answers separately without fetching sets, syncing collections or refreshing the taste context.
+
+
+## Personal genre buckets
+
+Collection sync treats Rekordbox genre labels as known-good owner tags: new labels enter the
+personal vocabulary automatically, and edits refresh their tracks and classification examples.
+Existing aliases, groupings, exclusions, retired buckets and track overrides are preserved.
+This is local and makes no provider or AI calls.
+
+Settings → Genres lists approved genres with their variants nested underneath, like Artists →
+Name variants. Add genres, edit names, add/remove variants, and remove genres
+in place. Adding an existing approved genre as a variant combines it with the selected genre
+in one step. Merged names appear only as variants. Search finds both approved terms and
+variants; enrichment settings are collapsed by default. Parent relationships and source-only terms use CLI/MCP.
+Clean installations start empty; Rekordbox is optional. Verified exact
+provider buckets and unopposed agreement resolve locally; broad or missing labels use bounded
+artist/collection inference. Supported distinct styles can become buckets automatically.
+
+Track details show cached primary genres as display-only badges; recording overrides use CLI/MCP.
+Raw collection/provider
+metadata and recommendation ranking remain unchanged. Browsing and reviews make no genre calls.
+
+`genres enrich --limit 200` starts or resumes a durable recommendations pass, using the cached recommendation threshold. Repeat for the next portion. `genres recompute` uses saved evidence only.
+See [personal track genres](docs/track-genres.md) for policy, budgets, CRUD and profile import.

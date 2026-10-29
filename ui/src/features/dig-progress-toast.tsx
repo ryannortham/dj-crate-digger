@@ -31,43 +31,61 @@ export function DigProgressToast({
   error: string;
   connection: "live" | "reconnecting" | "polling";
 }) {
+  const observed = useRef<number | null>(null);
   const active = useRef<{
     runId: number;
     toastId: string;
     finished?: boolean;
   } | null>(null);
   useEffect(() => {
-    const current = active.current;
-    const isDig = run && ["sync", "digs-start"].includes(run.kind);
-    if (onDigScreen || !isDig || (current && current.runId !== run.id)) {
-      if (current) toast.close(current.toastId);
+    const close = () => {
+      if (active.current) toast.close(active.current.toastId);
       active.current = null;
+    };
+    if (!run || !["sync", "digs-start"].includes(run.kind)) {
+      close();
+      return;
     }
-    if (onDigScreen || !isDig) return;
+    if (active.current && active.current.runId !== run.id) close();
     if (run.status === "running") {
-      const title = error ? "Dig progress unavailable" : "Dig in progress";
+      observed.current = run.id;
+      // RunsProvider announces transport failures; this toast only reports progress.
+      if (onDigScreen || error) {
+        close();
+        return;
+      }
       const options = {
-        title,
-        description: progressDescription(run, error, connection),
-        type: error ? "warning" : "loading",
+        title: "Dig in progress",
+        description: progressDescription(run, "", connection),
+        type: "loading",
         timeout: 0,
       };
       if (active.current) toast.update(active.current.toastId, options);
       else active.current = { runId: run.id, toastId: toast.add(options) };
-    } else if (active.current && !active.current.finished) {
-      toast.update(active.current.toastId, {
-        title: runOutcome(run),
-        description: runSummary(run, false),
-        type:
-          run.status === "done"
-            ? "success"
-            : run.status === "blocked"
-              ? "warning"
-              : "error",
-        timeout: 5000,
-      });
-      active.current.finished = true;
+      return;
     }
+    if (onDigScreen && run.status === "done") {
+      close();
+      return;
+    }
+    if (observed.current !== run.id || active.current?.finished) return;
+    if (run.status === "done" && !active.current) return;
+    const options = {
+      title: runOutcome(run),
+      description: runSummary(run, false),
+      type: run.status === "done" ? "success" : "error",
+      priority: run.status === "done" ? ("low" as const) : ("high" as const),
+      timeout: run.status === "done" ? 5000 : 0,
+    };
+    if (active.current) {
+      toast.update(active.current.toastId, options);
+      active.current.finished = true;
+    } else
+      active.current = {
+        runId: run.id,
+        toastId: toast.add(options),
+        finished: true,
+      };
   }, [run, onDigScreen, error, connection]);
   useEffect(
     () => () => {

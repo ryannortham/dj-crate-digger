@@ -120,7 +120,11 @@ def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element
     assert page.locator("audio").evaluate("element => !element.paused")
     page.get_by_role("button", name="Next track", exact=True).click()
     page.wait_for_function(
-        "document.querySelector('audio').getAttribute('src') === '/api/tracks/2/playback' && !document.querySelector('audio').paused"
+        """() => {
+            const audio = document.querySelector('audio');
+            return (audio.getAttribute('src') === '/api/tracks/2/playback' ||
+                audio.src.startsWith('blob:')) && !audio.paused;
+        }"""
     )
     assert page.evaluate("window.savedAudio === document.querySelector('audio')")
     expect(page.locator("#playing")).not_to_contain_text("Uploader")
@@ -158,7 +162,7 @@ def test_fatal_hls_error_tries_another_saved_source(browser_page):
         "document.querySelector('audio').getAttribute('src') === '/api/tracks/1/playback?provider=tidal' && !document.querySelector('audio').paused",
         timeout=20000,
     )
-    expect(page.locator(".audio-player [role=status]")).to_be_empty()
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
     assert calls
 
 
@@ -183,3 +187,30 @@ def test_cached_soundcloud_cover_is_visible_in_the_list_and_track_detail(browser
     expect(page.locator(".hero-cover img")).to_be_visible()
     expect(page.locator(".hero-cover")).to_have_attribute("data-artwork", "ready")
     assert not page.locator("audio").get_attribute("src")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_soundcloud_stream_failure_uses_error_toast_and_can_retry(browser_page, width):
+    page = browser_page
+    force_hlsjs(page)
+    page.set_viewport_size({"width": width, "height": 900})
+    track = soundcloud_track()
+    open_app(page, queue={"items": [track]})
+    page.route("**/api/tracks/1", lambda route: route.fulfill(json=track))
+    calls = local_hls(page)
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function("document.querySelector('audio').currentTime > 0.1")
+    height = page.locator(".player").bounding_box()["height"]
+    page.locator("audio").evaluate("audio => audio.dispatchEvent(new Event('error'))")
+    notification = page.locator('[data-slot="toast"][data-type="error"]')
+    expect(notification).to_have_count(1)
+    expect(notification).to_contain_text("Press Play to reconnect")
+    expect(page.locator(".playback-status")).to_have_count(0)
+    assert page.locator(".player").bounding_box()["height"] == height
+    # The shared toast action reconnects the same selected recording.
+    notification.locator('[data-slot="toast-action"]').click()
+    page.wait_for_function(
+        "document.querySelector('audio').currentTime > 0.1 && !document.querySelector('audio').paused"
+    )
+    expect(notification).to_have_count(0)
+    assert sum(request.method == "POST" for request in calls) == 2

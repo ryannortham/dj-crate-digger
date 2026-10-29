@@ -17,9 +17,9 @@ if (new URLSearchParams(location.hash.slice(1)).has("token"))
   history.replaceState(null, "", location.pathname + location.search);
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={queryClient}>
+    <Toaster />
     <ErrorBoundary>
       <App />
-      <Toaster />
     </ErrorBoundary>
   </QueryClientProvider>,
 );

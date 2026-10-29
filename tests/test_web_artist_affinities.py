@@ -223,16 +223,10 @@ def test_stepper_has_centred_bars_and_framework_button_tooltips(browser_page, wi
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
-def test_song_directions_remain_editable_and_explain_their_scope(browser_page):
+def test_discovery_omits_retired_free_text_fields(browser_page):
     page = browser_page
-    data = mock_app(page)
-    data["settings"]["more_of"] = "My saved direction"
+    mock_app(page)
     page.get_by_role("button", name="Settings", exact=True).click()
-    expect(page.get_by_label("More of", exact=True)).to_have_value("My saved direction")
-    expect(page.locator("#workspace")).to_contain_text(
-        "Optional. Your collection and reviews already guide your recommendations."
-    )
-    page.get_by_label("More of", exact=True).fill("Updated direction")
-    page.get_by_role("tab", name="Connections", exact=True).click()
-    page.get_by_role("tab", name="Discovery", exact=True).click()
-    expect(page.get_by_label("More of", exact=True)).to_have_value("Updated direction")
+    expect(page.get_by_role("radiogroup")).to_have_count(3)
+    expect(page.get_by_role("textbox")).to_have_count(0)
+    expect(page.get_by_role("heading", name="Taste", exact=True)).to_have_count(0)

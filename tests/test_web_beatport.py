@@ -29,6 +29,7 @@ def preview(track_id=1):
             "credits": [
                 {
                     "name": "Producer",
+                    "person_id": 7,
                     "role": "artist",
                     "artwork": [
                         {
@@ -72,7 +73,7 @@ def test_beatport_only_preview_artwork_profile_and_native_audio(browser_page, wi
     expect(page.get_by_role("link", name="Open in Beatport", exact=True)).to_be_visible()
     expect(
         page.locator("#playing").get_by_role("link", name="Producer", exact=True)
-    ).to_have_attribute("href", "https://www.beatport.com/artist/-/42")
+    ).to_have_attribute("href", "?view=people&person=7")
     assert not audio_calls
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
@@ -327,8 +328,12 @@ def test_settings_connect_reconnect_and_failed_capability_check(browser_page, tm
     expect(page.get_by_role("button", name="Reconnect Beatport", exact=True)).to_be_enabled()
     assert starts == [{"kind": "integrations-login", "params": {"name": "beatport"}}]
     page.get_by_role("button", name="Test Beatport connection", exact=True).click()
-    expect(page.get_by_text("Connection failed", exact=True)).to_be_visible()
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "connection failed"
+    )
     expect(
-        page.get_by_text("Beatport has not granted application catalogue access.", exact=True)
+        page.locator('[data-slot="toast-description"]').filter(
+            has_text="Beatport has not granted application catalogue access."
+        )
     ).to_be_visible()
     expect(page.get_by_text("Test passed", exact=True)).to_have_count(0)

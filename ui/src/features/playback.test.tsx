@@ -17,6 +17,7 @@ afterEach(() => {
   toast.close();
   cleanup();
   vi.restoreAllMocks();
+  Reflect.deleteProperty(navigator, "mediaSession");
   vi.unstubAllGlobals();
   localStorage.clear();
   sessionStorage.clear();
@@ -42,12 +43,7 @@ it("explains blocked autoplay and remembers when the hint is disabled", async ()
         ),
     ),
   );
-  const track: Track = {
-    track_id: 1,
-    title: "Track 1",
-    artist: "Producer",
-    links: [{ provider: "beatport", playback_mode: "preview" }],
-  };
+  const track = preloadTrack(1);
   const view = (autoplay: number) => (
     <>
       <Toaster />
@@ -161,6 +157,11 @@ it("updates the playback clock without rendering workspace siblings or replacing
   );
   const audio = container.querySelector("audio")!;
   const renders = workspaceRender.mock.calls.length;
+  expect(screen.queryByText("0:00")).not.toBeInTheDocument();
+  Object.defineProperty(audio, "duration", { value: 75, configurable: true });
+  fireEvent.loadedMetadata(audio);
+  expect(screen.getByText("0:00")).toBeVisible();
+  expect(screen.getByText("1:15")).toBeVisible();
   for (const seconds of [1, 2, 3, 12]) {
     audio.currentTime = seconds;
     fireEvent.timeUpdate(audio);
@@ -169,3 +170,226 @@ it("updates the playback clock without rendering workspace siblings or replacing
   expect(workspaceRender).toHaveBeenCalledTimes(renders);
   expect(container.querySelector("audio")).toBe(audio);
 });
+
+const preloadTrack = (id: number): Track => ({
+  track_id: id,
+  title: `Track ${id}`,
+  artist: "Producer",
+  links: [{ provider: "beatport", playback_mode: "preview" }],
+});
+
+it("browser play is idempotent and pause cancels pending stream preparation", async () => {
+  const handlers = new Map<
+    MediaSessionAction,
+    MediaSessionActionHandler | null
+  >();
+  const session = {
+    setActionHandler: (
+      action: MediaSessionAction,
+      handler: MediaSessionActionHandler | null,
+    ) => handlers.set(action, handler),
+  };
+  Object.defineProperty(navigator, "mediaSession", {
+    configurable: true,
+    get: () => undefined,
+  });
+  vi.spyOn(navigator, "mediaSession", "get").mockReturnValue(
+    session as unknown as MediaSession,
+  );
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  const play = vi
+    .spyOn(HTMLMediaElement.prototype, "play")
+    .mockResolvedValue(undefined);
+  let finish!: (response: Response) => void;
+  const fetch = vi.fn(
+    () =>
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const { container } = render(
+    <PlaybackProvider track={preloadTrack(1)} autoplay={0}>
+      <div />
+    </PlaybackProvider>,
+  );
+  const audio = container.querySelector("audio")!;
+  Object.defineProperty(audio, "paused", { configurable: true, value: false });
+  act(() => handlers.get("play")?.({ action: "play" }));
+  expect(fetch).not.toHaveBeenCalled();
+  Object.defineProperty(audio, "paused", { configurable: true, value: true });
+  act(() => handlers.get("play")?.({ action: "play" }));
+  expect(fetch).toHaveBeenCalledOnce();
+  act(() => handlers.get("pause")?.({ action: "pause" }));
+  await act(async () =>
+    finish(
+      new Response(
+        JSON.stringify({
+          url: "/api/tracks/1/playback?provider=beatport",
+          provider: "beatport",
+        }),
+      ),
+    ),
+  );
+  expect(play).not.toHaveBeenCalled();
+  expect(audio).not.toHaveAttribute("src");
+});
+
+it("buffers one next track and reuses it with the same audio element", async () => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const create = vi.fn(() => "blob:next-track");
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    "URL",
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }),
+  );
+  const fetch = vi.fn(async (url: string, options?: RequestInit) => {
+    if (options?.method === "POST")
+      return new Response(
+        JSON.stringify({
+          url: `${url}?provider=beatport`,
+          provider: "beatport",
+        }),
+      );
+    return new Response(new Uint8Array([1, 2, 3]), {
+      headers: { "Content-Type": "audio/mpeg" },
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  const first = preloadTrack(1),
+    second = preloadTrack(2),
+    third = preloadTrack(3);
+  const { container, rerender, unmount } = render(
+    <PlaybackProvider track={first} nextTrack={second} autoplay={1}>
+      <div />
+    </PlaybackProvider>,
+  );
+  const audio = container.querySelector("audio")!;
+  await waitFor(() =>
+    expect(audio).toHaveAttribute(
+      "src",
+      "/api/tracks/1/playback?provider=beatport",
+    ),
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+  Object.defineProperty(audio, "paused", { value: false, configurable: true });
+  fireEvent.play(audio);
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  // Wait for the streaming response to finish buffering, not just its headers.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  Object.defineProperty(audio, "paused", { value: true, configurable: true });
+  rerender(
+    <PlaybackProvider track={second} nextTrack={third} autoplay={2}>
+      <div />
+    </PlaybackProvider>,
+  );
+  await waitFor(() => expect(audio).toHaveAttribute("src", "blob:next-track"));
+  expect(container.querySelectorAll("audio")).toHaveLength(1);
+  expect(container.querySelector("audio")).toBe(audio);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(create).toHaveBeenCalledWith(expect.any(Blob));
+  unmount();
+  expect(revoke).toHaveBeenCalledWith("blob:next-track");
+});
+
+it("cancels speculative preparation when the upcoming track changes", async () => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const signals: AbortSignal[] = [];
+  const fetch = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === "/api/tracks/1/playback")
+      return new Response(
+        JSON.stringify({
+          url: `${url}?provider=beatport`,
+          provider: "beatport",
+        }),
+      );
+    signals.push(options!.signal as AbortSignal);
+    return new Promise<Response>(() => {});
+  });
+  vi.stubGlobal("fetch", fetch);
+  const first = preloadTrack(1);
+  const { container, rerender } = render(
+    <PlaybackProvider track={first} nextTrack={preloadTrack(2)} autoplay={1}>
+      <div />
+    </PlaybackProvider>,
+  );
+  const audio = container.querySelector("audio")!;
+  await waitFor(() => expect(audio).toHaveAttribute("src"));
+  Object.defineProperty(audio, "paused", { value: false, configurable: true });
+  fireEvent.play(audio);
+  await waitFor(() => expect(signals).toHaveLength(1));
+  rerender(
+    <PlaybackProvider track={first} nextTrack={preloadTrack(3)} autoplay={1}>
+      <div />
+    </PlaybackProvider>,
+  );
+  await waitFor(() => expect(signals).toHaveLength(2));
+  expect(signals[0].aborted).toBe(true);
+  expect(signals[1].aborted).toBe(false);
+  expect(audio).toHaveAttribute(
+    "src",
+    "/api/tracks/1/playback?provider=beatport",
+  );
+});
+
+it.each(["failed", "oversized"])(
+  "uses normal playback when next audio is %s",
+  async (outcome) => {
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const response = new Response(new Uint8Array([1]), {
+      headers: { "Content-Length": String(33 * 1024 * 1024) },
+    });
+    const cancel = vi.spyOn(response.body!, "cancel");
+    const fetch = vi.fn(async (url: string, options?: RequestInit) => {
+      if (options?.method === "POST")
+        return new Response(
+          JSON.stringify({
+            url: `${url}?provider=beatport`,
+            provider: "beatport",
+          }),
+        );
+      if (outcome === "failed") throw new Error("Offline");
+      return response;
+    });
+    vi.stubGlobal("fetch", fetch);
+    const first = preloadTrack(1),
+      second = preloadTrack(2);
+    const { container, rerender } = render(
+      <PlaybackProvider track={first} nextTrack={second} autoplay={1}>
+        <div />
+      </PlaybackProvider>,
+    );
+    const audio = container.querySelector("audio")!;
+    await waitFor(() => expect(audio).toHaveAttribute("src"));
+    Object.defineProperty(audio, "paused", {
+      value: false,
+      configurable: true,
+    });
+    fireEvent.play(audio);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    if (outcome === "oversized") expect(cancel).toHaveBeenCalled();
+    Object.defineProperty(audio, "paused", { value: true, configurable: true });
+    fireEvent.pause(audio);
+    rerender(
+      <PlaybackProvider track={second} autoplay={2}>
+        <div />
+      </PlaybackProvider>,
+    );
+    await waitFor(() =>
+      expect(audio).toHaveAttribute(
+        "src",
+        "/api/tracks/2/playback?provider=beatport",
+      ),
+    );
+    expect(fetch).toHaveBeenCalledTimes(3);
+  },
+);

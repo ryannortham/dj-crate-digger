@@ -145,6 +145,136 @@ def test_database_ownership_does_not_require_a_music_folder(tmp_path, rekordbox_
     assert rekordbox_database.opened == rekordbox_database.closed
 
 
+def test_collection_genres_become_known_good_buckets_without_model_calls(
+    tmp_path, rekordbox_database, monkeypatch
+):
+    from crate_digger.db.identity import TrackIdentity
+    from crate_digger.genres import collection
+    from crate_digger.genres.engine import GenreContext, references
+
+    rekordbox_database.contents[0].GenreName = "Future Garage"
+    app = services(tmp_path)
+    app.genres_set("policy", {"automatic_admission": False, "minimum_recordings": 10000})
+    monkeypatch.setattr(app, "judge_backend", lambda: pytest.fail("Sync must not judge genres"))
+    app.collection_sync()
+    with app.db.read() as conn:
+        tid = conn.execute("SELECT id FROM tracks WHERE title='Late Tune'").fetchone()[0]
+        assert app.db.genres.assignment(conn, [tid])["label"] == "Future Garage"
+        assert app.db.genres.assignment(conn, [tid])["basis"] == "collection"
+        assert (
+            conn.execute("SELECT origin FROM genre_buckets WHERE name='Future Garage'").fetchone()[
+                0
+            ]
+            == "collection"
+        )
+        assert conn.execute("SELECT count(*) FROM genre_answers").fetchone()[0] == 0
+        identity = TrackIdentity.load(conn)
+        labels = collection.labels(app, conn, identity)
+        context = GenreContext.load(app, conn)
+        examples = references(identity, [], set(), labels, context)
+        assert any("Future Garage" in genres for genres in examples.values())
+        excluded = references(identity, [identity.representative[tid]], set(), labels, context)
+        assert all("Future Garage" not in genres for genres in excluded.values())
+
+
+def test_collection_genre_changes_refresh_known_labels_and_removal_drops_stale_evidence(
+    tmp_path, rekordbox_database
+):
+    app = services(tmp_path)
+    app.collection_sync()
+    tid = owned(app.db)["Sammy Virji - Late Tune"]["id"]
+    rekordbox_database.contents[0].GenreName = "Future Garage"
+    app.collection_sync()
+    with app.db.read() as conn:
+        assert app.db.genres.assignment(conn, [tid])["label"] == "Future Garage"
+    rekordbox_database.contents[0].GenreName = None
+    app.collection_sync()
+    with app.db.read() as conn:
+        assert app.db.genres.assignment(conn, [tid]) is None
+        # Raw metadata follows the existing merge policy; missing copies cannot train the genre model.
+        assert app.db.tracks.get(conn, tid)["genre"] == "Future Garage"
+        assert conn.execute("SELECT 1 FROM genre_buckets WHERE name='Future Garage'").fetchone()
+
+
+def test_collection_genres_preserve_owner_groupings_exclusions_retirement_and_overrides(
+    tmp_path, rekordbox_database
+):
+    app = services(tmp_path)
+    app.genres_set("bucket", {"name": "House"})
+    with app.db.connect() as conn:
+        house = conn.execute("SELECT id FROM genre_buckets WHERE name='House'").fetchone()[0]
+        french = app.db.genres.concept(conn, "French House")
+    app.genres_set("group", {"concept_id": french, "bucket_id": house})
+    app.genres_set("exclusion", {"name": "Pop"})
+    app.genres_set("bucket", {"name": "Retired style"})
+    with app.db.read() as conn:
+        retired = conn.execute(
+            "SELECT id FROM genre_buckets WHERE name='Retired style'"
+        ).fetchone()[0]
+    app.genres_remove("bucket", {"id": retired})
+    for row, genre in zip(
+        rekordbox_database.contents, ["French House", "Pop", "Retired style"], strict=False
+    ):
+        row.GenreName = genre
+    app.collection_sync()
+    tid = owned(app.db)["Sammy Virji - Late Tune"]["id"]
+    with app.db.read() as conn:
+        assert app.db.genres.assignment(conn, [tid])["label"] == "House"
+        assert not conn.execute(
+            "SELECT 1 FROM genre_buckets WHERE name IN ('Pop','French House')"
+        ).fetchone()
+        assert (
+            conn.execute("SELECT state FROM genre_buckets WHERE id=?", (retired,)).fetchone()[0]
+            == "retired"
+        )
+    app.tracks_genre(tid, house)
+    rekordbox_database.contents[0].GenreName = "New style"
+    app.collection_sync()
+    with app.db.read() as conn:
+        assert app.db.genres.assignment(conn, [tid])["basis"] == "override"
+        assert app.db.genres.assignment(conn, [tid])["label"] == "House"
+        assert conn.execute("SELECT 1 FROM genre_buckets WHERE name='New style'").fetchone()
+
+
+def test_collection_genre_precedence_changes_when_a_collection_is_disabled(tmp_path, shelf):
+    app = services(
+        tmp_path, shelf={"tracks": [shelf_track("Sammy Virji", "Late Tune", genre="Future Garage")]}
+    )
+    app.collection_sync()
+    tid = owned(app.db)["Sammy Virji - Late Tune"]["id"]
+    with app.db.read() as conn:
+        assert app.db.genres.assignment(conn, [tid])["label"] == "Future Garage"
+    app.config.collections["shelf"].enabled = False
+    app.collection_sync()
+    with app.db.read() as conn:
+        assert app.db.genres.assignment(conn, [tid])["label"] == "UKG"
+
+
+def test_collection_aliases_do_not_create_duplicate_buckets(tmp_path):
+    app = services(tmp_path)
+    app.genres_set("bucket", {"name": "UK Garage"})
+    with app.db.read() as conn:
+        cid = conn.execute("SELECT id FROM genre_concepts WHERE name='UK Garage'").fetchone()[0]
+    app.genres_set("alias", {"name": "UKG", "concept_id": cid})
+    app.collection_sync()
+    tid = owned(app.db)["Sammy Virji - Late Tune"]["id"]
+    with app.db.read() as conn:
+        assert app.db.genres.assignment(conn, [tid])["label"] == "UK Garage"
+        assert not conn.execute("SELECT 1 FROM genre_buckets WHERE name='UKG'").fetchone()
+
+
+def test_successful_collection_genre_changes_survive_another_source_failure(tmp_path, shelf):
+    app = services(tmp_path, shelf={"tracks": [shelf_track("Maker", "Tune", genre="Old style")]})
+    app.collection_sync()
+    app = services(tmp_path, shelf={"tracks": [shelf_track("Maker", "Tune", genre="New style")]})
+    (tmp_path / "rekordbox" / "master.db").unlink()
+    with pytest.raises(CollectionSyncError):
+        app.collection_sync()
+    tid = owned(app.db)["Maker - Tune"]["id"]
+    with app.db.read() as conn:
+        assert app.db.genres.assignment(conn, [tid])["label"] == "New style"
+
+
 def test_sampler_setting_filters_database_tracks(tmp_path, rekordbox_database) -> None:
     rekordbox_database.contents[0].ArtistName = "Loopmasters"
     app = services(tmp_path)

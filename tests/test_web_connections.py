@@ -197,7 +197,9 @@ def test_connection_error_preserves_entered_secret_and_allows_retry(browser_page
     key.press("Tab")
     retry = page.get_by_role("button", name="Retry API key for OpenAI Decisions", exact=True)
     expect(
-        page.get_by_text("Couldn’t save. Could not save the secret. Check permissions.", exact=True)
+        page.locator('[data-slot="alert"]').get_by_text(
+            "Could not save the secret. Check permissions.", exact=True
+        )
     ).to_be_visible()
     expect(key).to_have_value("fixture-private-key")
     retry.click()
@@ -236,8 +238,12 @@ def test_old_backend_explains_missing_configuration_controls(browser_page):
         del integration["fields"]
     open_app(browser_page, integrations=data)
     open_connections(browser_page)
-    expect(browser_page.get_by_role("alert")).to_contain_text("Connection settings are unavailable")
-    expect(browser_page.get_by_role("alert")).to_contain_text("Restart the Crate Digger server")
+    expect(browser_page.locator('[data-slot="alert"]').first).to_contain_text(
+        "Connection settings are unavailable"
+    )
+    expect(browser_page.locator('[data-slot="alert"]').first).to_contain_text(
+        "Restart the Crate Digger server"
+    )
 
 
 def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, tmp_path):
@@ -404,8 +410,12 @@ def test_failed_connection_check_shows_reason_without_success_indicator(browser_
     open_connections(page)
     page.get_by_label("Configure rekordbox", exact=True).click()
     page.get_by_role("button", name="Test rekordbox connection", exact=True).click()
-    expect(page.get_by_text("Connection failed", exact=True)).to_be_visible()
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "connection failed"
+    )
     expect(
-        page.get_by_text("No readable rekordbox database in /missing", exact=True)
+        page.locator('[data-slot="toast-description"]').filter(
+            has_text="No readable rekordbox database in /missing"
+        )
     ).to_be_visible()
     expect(page.get_by_text("Test passed", exact=True)).to_have_count(0)

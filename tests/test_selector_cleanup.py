@@ -60,7 +60,7 @@ def test_selector_migration_preserves_song_answers_reviews_preferences_and_histo
                 value=0.8,
             )
         db.settings.put(conn, "search_target_notes", "Retired guidance")
-        db.settings.set_taste(conn, "notes", "Song taste")
+        db.settings.put(conn, "notes", "Song taste")
         db.settings.put(conn, "model", {"weights": {"fit": 1}})
         db.people.set_pref(conn, "Producer", "dj", "favourite")
         db.reviews.set(conn, tid, "down")
@@ -90,7 +90,7 @@ def test_selector_migration_preserves_song_answers_reviews_preferences_and_histo
             tuple(r) for r in conn.execute("SELECT * FROM judgements ORDER BY input_hash")
         ] == song_answers
         assert db.settings.get(conn, "search_target_notes") is None
-        assert db.settings.taste(conn).notes == "Song taste"
+        assert db.settings.get(conn, "notes") == "Song taste"
         assert db.settings.get(conn, "model") == {"weights": {"fit": 1}}
         assert [r["event"] for r in conn.execute("SELECT event FROM run_events")] == ["judging"]
         for table, rows in retained.items():

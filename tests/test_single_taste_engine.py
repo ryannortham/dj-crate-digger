@@ -48,7 +48,7 @@ def test_retirement_preserves_song_receipts_and_removes_other_modes(tmp_path):
         assert db.settings.get(conn, "affinity_collection_snapshot") == {"recordings": []}
         assert db.settings.get(conn, "artist_taste_snapshot") is None
         assert db.settings.get(conn, "last_queue") is None
-        assert db.settings.taste(conn).more_of == "Keep this direction"
+        assert db.settings.get(conn, "more_of") == "Keep this direction"
         assert (
             conn.execute("SELECT name FROM sqlite_master WHERE name='artist_overrides'").fetchone()
             is None

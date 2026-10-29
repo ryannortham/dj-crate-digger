@@ -1,3 +1,4 @@
+import { useErrorToast } from "@/components/error-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -7,7 +8,6 @@ import {
   Headphones,
   Radio,
   CheckCircle2,
-  CircleAlert,
 } from "lucide-react";
 import { api, json, queryClient } from "@/lib/api";
 import { flushDrafts, serialise } from "@/lib/autosave";
@@ -209,6 +209,11 @@ function Connection({ integration }: { integration: Integration }) {
       setTesting(false);
     }
   }
+  useErrorToast(result?.status === "failed" ? result.message : "", {
+    title: `${integration.label} connection failed`,
+    retry: () => void check(),
+    retryLabel: "Test again",
+  });
   const Icon =
     {
       collection: Disc3,
@@ -290,20 +295,14 @@ function Connection({ integration }: { integration: Integration }) {
           "Checks access using your saved settings."}
       </p>
       {loginHere && busy && !error && <RunProgress />}
-      {result && (
+      {result?.status === "done" && (
         <div
-          className={`connection-result flex gap-3 rounded-md border p-3 ${result.status === "failed" ? "border-destructive/40" : "border-emerald-600/30"}`}
+          className="connection-result flex gap-3 rounded-md border border-emerald-600/30 p-3"
           role="status"
         >
-          {result.status === "done" ? (
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-          ) : (
-            <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
-          )}
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
           <div>
-            <strong>
-              {result.status === "done" ? "Test passed" : "Connection failed"}
-            </strong>
+            <strong>Test passed</strong>
             <p className="mt-1 text-muted-foreground">{result.message}</p>
           </div>
         </div>

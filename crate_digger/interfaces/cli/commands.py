@@ -42,6 +42,7 @@ without it the queue reflects only freshness and preferences."""
 
 app = typer.Typer(help=HELP, no_args_is_help=True, rich_markup_mode="markdown")
 GROUPS = {
+    "genres": "Personal genre buckets, evidence and bounded enrichment.",
     "outcomes": "Factual discovery, collection and recommendation observations.",
     "diagnostics": "Read-only stored-data integrity and coverage checks.",
     "identity": "Recording identity, derived credit repairs and ambiguity reports.",
@@ -717,6 +718,9 @@ def queue_list(
         typer.Option("--limit", help="Maximum rows to print (default: the full ranked list)."),
     ] = None,
     offset: Annotated[int, typer.Option(help="Rows to skip in the current ranking.")] = 0,
+    genre_id: Annotated[
+        int | None, typer.Option(help="Filter by an approved genre ID; 0 shows untagged tracks.")
+    ] = None,
     as_json: JsonOption = False,
 ) -> None:
     """The current list ranked by relevance and freshness.
@@ -731,7 +735,9 @@ def queue_list(
     **Next** `tracks show ID` for the reasons, `tracks review ID up|down|dismiss`.
     """
     result = attempt(
-        lambda: services().queue_list(limit, progress=printer(), offline=True, offset=offset)
+        lambda: services().queue_list(
+            limit, progress=printer(), offline=True, offset=offset, genre_id=genre_id
+        )
     )
     show(result, as_json, display.queue_list)
     attempt(lambda: services().delivered(result, "cli"))
@@ -874,7 +880,7 @@ def settings_list(as_json: JsonOption = False) -> None:
 @groups["settings"].command("set")
 def settings_set(
     key: str,
-    value: Annotated[str, typer.Argument(help="JSON value, or plain text for notes.")],
+    value: Annotated[str, typer.Argument(help="JSON value.")],
     as_json: JsonOption = False,
 ) -> None:
     """Change one taste setting.
@@ -883,7 +889,7 @@ def settings_set(
     setting.
     """
     try:
-        parsed: Any = value if key == "notes" else json.loads(value)
+        parsed: Any = json.loads(value)
     except json.JSONDecodeError:
         parsed = value
     show(attempt(lambda: services().settings_set(key, parsed)), as_json, display.settings_list)
@@ -1169,3 +1175,96 @@ def serve(
     host, port = host or config.api.host, port or config.api.port
     typer.echo(f"Review page: http://{host}:{port}/", err=True)
     uvicorn.run(api, host=host, port=port, proxy_headers=True)
+
+
+@groups["genres"].command("list")
+def genres_list(as_json: JsonOption = False) -> None:
+    """Read personal genres. **Reads** cached vocabulary/coverage. **Writes** nothing.
+    **Prints** buckets, relationships, policy and backfill progress.
+    """
+    show(attempt(services().genres_list), as_json, lambda r: json.dumps(r, indent=2))
+
+
+@groups["genres"].command("set")
+def genres_set(resource: str, values: str, as_json: JsonOption = False) -> None:
+    """Edit a bucket/policy/alias/parent/group/exclusion/merge with a JSON object.
+    **Reads** cached evidence. **Writes** configuration and local assignments.
+    **Prints** updated vocabulary; never makes network calls.
+    """
+    show(
+        attempt(lambda: services().genres_set(resource, json.loads(values))),
+        as_json,
+        lambda r: json.dumps(r, indent=2),
+    )
+
+
+@groups["genres"].command("remove")
+def genres_remove(resource: str, values: str, as_json: JsonOption = False) -> None:
+    """Remove a relationship/exclusion or retire a bucket, using a JSON object.
+    **Reads** saved genres. **Writes** configuration and local assignments.
+    **Prints** updated vocabulary; never makes network calls.
+    """
+    show(
+        attempt(lambda: services().genres_remove(resource, json.loads(values))),
+        as_json,
+        lambda r: json.dumps(r, indent=2),
+    )
+
+
+@groups["genres"].command("import")
+def genres_import(file: Path, as_json: JsonOption = False) -> None:
+    """Import a personal JSON profile; new installations start empty.
+    **Reads** file and cached evidence. **Writes** buckets, exclusions and local assignments.
+    **Prints** updated vocabulary; never makes network calls.
+    """
+    show(
+        attempt(lambda: services().genres_import(json.loads(file.read_text()))),
+        as_json,
+        lambda r: json.dumps(r, indent=2),
+    )
+
+
+@groups["genres"].command("enrich")
+def genres_enrich(
+    track_id: Annotated[list[int] | None, typer.Option("--track-id")] = None,
+    limit: int = 200,
+    restart: bool = False,
+    force: bool = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Enrich selected recordings or resume a frozen recommendations manifest.
+    Only current recommendations qualify, including with explicit IDs or --force.
+    **Reads** cached recommendation assessments, provider catalogues and bounded model answers.
+    **Writes** evidence, vocabulary, assignments, separate caches and a run.
+    **Prints** coverage, budgets, failures and remaining manifest recordings.
+    """
+    start(
+        "genres-enrich",
+        dict(track_ids=track_id, limit=limit, restart=restart, force=force),
+        as_json,
+    )
+
+
+@groups["genres"].command("recompute")
+def genres_recompute(as_json: JsonOption = False) -> None:
+    """Recompute locally. **Reads** saved genre evidence. **Writes** local assignments and a run.
+    **Prints** coverage and conflicts; never makes network calls.
+    """
+    start("genres-recompute", {}, as_json)
+
+
+@groups["tracks"].command("genre")
+def tracks_genre(
+    track_id: int,
+    bucket_id: Annotated[int | None, typer.Option()] = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Set a recording genre override, or clear it when --bucket-id is absent.
+    **Reads** equivalent recordings. **Writes** deliberate genre overrides and local assignments.
+    **Prints** the effective cached genre; never makes network calls.
+    """
+    show(
+        attempt(lambda: services().tracks_genre(track_id, bucket_id)),
+        as_json,
+        lambda r: json.dumps(r, indent=2),
+    )

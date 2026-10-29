@@ -266,3 +266,79 @@ def test_retire_saved_history_preserves_reviews_taste_and_delivery(tmp_path):
         assert json.loads(conn.execute("SELECT result FROM runs WHERE id=2").fetchone()[0]) == {
             "collection": {"tracks": 1}
         }
+
+
+def test_migration_removes_genre_descriptions_without_changing_mappings(tmp_path):
+    db = Database(tmp_path / "old.db")
+    with db.connect() as conn:
+        for number, script in enumerate(MIGRATIONS[:36], start=1):
+            conn.executescript(f"{script}\nPRAGMA user_version = {number};")
+        conn.execute(
+            "INSERT INTO genre_buckets VALUES (1,'House','house','Custom description',"
+            "'active','musical','owner','')"
+        )
+        conn.execute("INSERT INTO genre_concepts VALUES (1,'House','house','style','owner')")
+        conn.execute("INSERT INTO genre_memberships VALUES (1,1,'owner')")
+        conn.execute("INSERT INTO genre_aliases VALUES ('house music','',1,'owner')")
+        tid = legacy_track(conn, "Maker", "Tune")
+        conn.execute("INSERT INTO genre_assignments VALUES (?,1,'collection','{}',1,'')", (tid,))
+        before = {
+            table: [tuple(r) for r in conn.execute(f"SELECT * FROM {table}")]
+            for table in (
+                "genre_concepts",
+                "genre_memberships",
+                "genre_aliases",
+                "genre_assignments",
+            )
+        }
+    assert db.migrate() == db.migrate()
+    with db.read() as conn:
+        assert "definition" not in {
+            r["name"] for r in conn.execute("PRAGMA table_info(genre_buckets)")
+        }
+        assert dict(conn.execute("SELECT * FROM genre_buckets").fetchone()) == {
+            "id": 1,
+            "name": "House",
+            "name_key": "house",
+            "state": "active",
+            "kind": "musical",
+            "origin": "owner",
+            "updated_at": "",
+        }
+        for table, rows in before.items():
+            assert [tuple(r) for r in conn.execute(f"SELECT * FROM {table}")] == rows
+
+
+def test_migration_removes_only_genre_interpretation_preferences(tmp_path):
+    db = Database(tmp_path / "old.db")
+    with db.connect() as conn:
+        for number, script in enumerate(MIGRATIONS[:38], start=1):
+            conn.executescript(f"{script}\nPRAGMA user_version = {number};")
+        conn.execute(
+            "INSERT INTO settings VALUES ('genre_policy', ?, 'original')",
+            (
+                '{"enabled":false,"minimum_recordings":9,"model_questions":17,'
+                '"instructions":"Custom interpretation"}',
+            ),
+        )
+        conn.execute(
+            "INSERT INTO settings VALUES ('unrelated', ?, 'original')",
+            ('{"instructions":"Keep these"}',),
+        )
+    assert db.migrate() == len(MIGRATIONS)
+    assert db.migrate() == len(MIGRATIONS)
+    with db.read() as conn:
+        policy = db.genres.policy(conn)
+        assert policy.enabled is False
+        assert policy.minimum_recordings == 9
+        assert policy.model_questions == 17
+        assert "instructions" not in policy.model_dump()
+        assert (
+            conn.execute(
+                "SELECT json_type(value,'$.instructions') FROM settings WHERE key='genre_policy'"
+            ).fetchone()[0]
+            is None
+        )
+        assert tuple(
+            conn.execute("SELECT value,updated_at FROM settings WHERE key='unrelated'").fetchone()
+        ) == ('{"instructions":"Keep these"}', "original")

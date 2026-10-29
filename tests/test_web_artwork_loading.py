@@ -312,10 +312,10 @@ def test_people_load_automatically_and_share_portrait_cooldowns(browser_page, wi
         ),
     )
     page.route(
-        "**/api/people/2031?*",
+        "**/api/people/20*?*",
         lambda r: r.fulfill(
             json={
-                **person(2031),
+                **person(int(urlsplit(r.request.url).path.rsplit("/", 1)[1])),
                 "role": "dj",
                 **{
                     key: {"items": [], "total": 0}

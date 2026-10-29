@@ -703,3 +703,90 @@ MIGRATIONS: list[str] = [
     DROP TABLE artist_overrides;
     """,
 ]
+
+# 35: personal genre vocabulary and evidence; no seed taxonomy or network work in migration.
+MIGRATIONS.append("""
+CREATE TABLE genre_concepts (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL DEFAULT 'candidate', origin TEXT NOT NULL DEFAULT 'observed'
+);
+CREATE TABLE genre_buckets (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE,
+    definition TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'active'
+        CHECK(state IN ('active','retired')),
+    kind TEXT NOT NULL DEFAULT 'musical' CHECK(kind IN ('musical','organisational')),
+    origin TEXT NOT NULL DEFAULT 'owner', updated_at TEXT NOT NULL
+);
+CREATE TABLE genre_memberships (
+    concept_id INTEGER PRIMARY KEY REFERENCES genre_concepts(id),
+    bucket_id INTEGER NOT NULL REFERENCES genre_buckets(id), origin TEXT NOT NULL
+);
+CREATE TABLE genre_aliases (
+    alias_key TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '',
+    concept_id INTEGER NOT NULL REFERENCES genre_concepts(id), origin TEXT NOT NULL,
+    PRIMARY KEY(alias_key, scope)
+);
+CREATE TABLE genre_parents (
+    child_id INTEGER NOT NULL REFERENCES genre_concepts(id),
+    parent_id INTEGER NOT NULL REFERENCES genre_concepts(id), origin TEXT NOT NULL,
+    PRIMARY KEY(child_id,parent_id), CHECK(child_id != parent_id)
+);
+CREATE TABLE genre_exclusions (concept_id INTEGER PRIMARY KEY REFERENCES genre_concepts(id));
+CREATE TABLE genre_observations (
+    track_id INTEGER NOT NULL REFERENCES tracks(id), provider TEXT NOT NULL,
+    external_id TEXT NOT NULL, terms TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
+    observed_at TEXT NOT NULL, PRIMARY KEY(track_id,provider)
+);
+CREATE TABLE genre_attempts (
+    track_id INTEGER NOT NULL REFERENCES tracks(id), provider TEXT NOT NULL,
+    outcome TEXT NOT NULL, error TEXT, checked_at TEXT NOT NULL,
+    PRIMARY KEY(track_id,provider)
+);
+CREATE TABLE genre_assignments (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id), bucket_id INTEGER REFERENCES genre_buckets(id),
+    basis TEXT NOT NULL, detail TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE genre_overrides (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id), bucket_id INTEGER NOT NULL REFERENCES genre_buckets(id),
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE genre_answers (
+    input_hash TEXT PRIMARY KEY, model TEXT NOT NULL, answer TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE genre_history (
+    id INTEGER PRIMARY KEY, action TEXT NOT NULL, detail TEXT NOT NULL, recorded_at TEXT NOT NULL
+);
+CREATE TABLE genre_backfills (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, scope TEXT NOT NULL);
+CREATE TABLE genre_backfill_items (
+    manifest_id INTEGER NOT NULL REFERENCES genre_backfills(id), track_id INTEGER NOT NULL REFERENCES tracks(id),
+    state TEXT NOT NULL DEFAULT 'pending', error TEXT, updated_at TEXT,
+    PRIMARY KEY(manifest_id,track_id)
+);
+""")
+
+MIGRATIONS.append("""
+CREATE TABLE genre_inference_retries (
+    track_id INTEGER PRIMARY KEY REFERENCES tracks(id), input_hash TEXT NOT NULL,
+    attempts INTEGER NOT NULL, retry_at TEXT NOT NULL
+);
+""")
+
+# 37: genre terms no longer carry custom interpretation descriptions.
+MIGRATIONS.append("""
+ALTER TABLE genre_buckets DROP COLUMN definition;
+""")
+
+# 38: recover inference provenance obscured by earlier bucket merges.
+MIGRATIONS.append("""
+UPDATE genre_assignments SET basis='contextual_inference'
+WHERE basis='owner_grouping'
+    AND json_extract(detail,'$.status')='inferred'
+    AND json_type(detail,'$.confidence') IN ('integer','real')
+    AND json_type(detail,'$.probabilities')='object';
+""")
+
+# 39: remove retired free-text genre interpretation preferences.
+MIGRATIONS.append("""
+UPDATE settings SET value=json_remove(value,'$.instructions')
+WHERE key='genre_policy' AND json_type(value,'$.instructions') IS NOT NULL;
+""")

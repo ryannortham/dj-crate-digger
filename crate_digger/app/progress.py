@@ -10,6 +10,7 @@ from typing import Any
 Progress = Callable[[str, dict[str, Any]], None]
 
 LINES = {
+    "genres_categorised": "Genres: {assigned} assigned, {withheld} left blank, {pending} pending from {done} recordings",
     "stage_started": "{name}: started",
     "stage_progress": "{name}: {detail}",
     "stage_finished": "{name}: {status}",

@@ -10,7 +10,7 @@ from crate_digger.text.timeutil import now
 
 
 class TasteSettings(BaseModel):
-    """Owner-editable taste settings, with discovery notes for new installations."""
+    """Owner-editable numeric and structured taste settings."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
@@ -26,14 +26,6 @@ class TasteSettings(BaseModel):
     remixer_adjustments: dict[str, float] = Field(
         default_factory=lambda: {"less": -1.0, "more": 0.5, "favourite": 1.0}
     )
-    notes: str = (
-        "Find music new to me using my collection and listening history as the main evidence "
-        "of fit. Familiar artists alone are weak support. Disfavour mainstream crossover hits "
-        "and familiar-hit reworks without broadly penalising artists I collect. Prefer relevant "
-        "discoveries over redundant versions; novelty alone is insufficient."
-    )
-    more_of: str = ""
-    less_of: str = ""
     # None means on whenever the judge backend is available, e.g. its API key is set.
     judge_enabled: bool | None = None
     dismissed_weight: float = Field(default=0.3, ge=0.0, le=1.0)
@@ -65,8 +57,6 @@ class SettingsRepository:
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
         fields = TasteSettings.model_fields
         stored = {row["key"]: json.loads(row["value"]) for row in rows if row["key"] in fields}
-        # Existing databases without saved notes retain their original blank taste card.
-        stored.setdefault("notes", "")
         return TasteSettings.model_validate(stored)
 
     def set_taste(self, conn: sqlite3.Connection, key: str, value: Any) -> TasteSettings:

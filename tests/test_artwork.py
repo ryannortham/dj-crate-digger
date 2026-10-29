@@ -605,6 +605,37 @@ def test_namesake_without_photo_still_blocks_name_only_match(monkeypatch):
     assert p.person_artwork("Artist", LookupBudget(2)) is None
 
 
+def test_standalone_portrait_uses_saved_search_matches(svc, monkeypatch):
+    with svc.db.connect() as conn:
+        pid = svc.db.people.find(conn, "Artist")["id"]
+        tid = track_id(svc.db, "Artist - One")
+        svc.db.links.set(
+            conn,
+            tid,
+            "art",
+            "verified",
+            "https://example.test/track",
+            100,
+            {"method": "search", "candidate": {"artists": ["Artist"]}},
+        )
+    calls = []
+
+    def verified(self, name, ids, budget):
+        calls.append((name, ids))
+        return PersonArtwork("artist-id", name, PHOTO)
+
+    monkeypatch.setattr(Store, "person_artwork_from_tracks", verified)
+    monkeypatch.setattr(Store, "person_artwork", lambda *a: pytest.fail("Name-only lookup"))
+    result = svc.artwork_enrich(person_ids=[pid])
+    assert result["status"] == "done"
+    assert calls == [("Artist", ["verified"])]
+    with svc.db.read() as conn:
+        assert (
+            conn.execute("SELECT url FROM person_artwork WHERE person_id=?", (pid,)).fetchone()[0]
+            == PHOTO
+        )
+
+
 def test_photo_identity_comes_from_matched_track_not_popular_namesake(monkeypatch):
     p = Tidal(TidalConfig())
     artist = SimpleNamespace(id=7, name="Artist", picture=None)
@@ -1064,7 +1095,7 @@ def test_provider_trace_counts_successes_and_survives_event_pruning(svc, monkeyp
     monkeypatch.setattr(runs, "KEPT_EVENTS", 2)
     run = Runner(svc).run("links-match", {})
     assert run["status"] == "done"
-    [stage] = run["progress"]["stages"]
+    [stage] = [s for s in run["progress"]["stages"] if s["id"].startswith("enrichment:")]
     assert stage["id"] == "enrichment:art"
     assert stage["track_links"] == 2
     assert stage["track_images"] == (2 if has_cover else 0)

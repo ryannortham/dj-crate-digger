@@ -106,7 +106,9 @@ def test_preferences_reach_the_score_only_as_adjustments(db: Database) -> None:
     assert "favourite" not in card and "less" not in card
 
 
-def test_cache_hits_for_identical_input_and_misses_when_the_card_changes(db: Database) -> None:
+def test_cache_hits_for_identical_input_and_misses_when_the_card_changes(
+    db: Database, monkeypatch
+) -> None:
     seed(db)
     enable(db)
     api = FakeApi()
@@ -116,14 +118,14 @@ def test_cache_hits_for_identical_input_and_misses_when_the_card_changes(db: Dat
     Ranker(db, judge(db, api)).judgements([new])
     assert len(api.requests) == 1 and first[new]["fit"] == 0.9
 
-    with db.connect() as conn:
-        db.settings.set_taste(conn, "notes", "deeper, darker")
+    from crate_digger.ranking import taste
+
+    monkeypatch.setattr(taste, "ASSESSMENT_POLICY", "Updated internal assessment policy")
     Ranker(db, judge(db, api)).judgements([new])
     assert len(api.requests) == 2
 
     offline = judge(db, FakeApi(), offline=True)
-    with db.connect() as conn:
-        db.settings.set_taste(conn, "notes", "changed again")
+    monkeypatch.setattr(taste, "ASSESSMENT_POLICY", "Another internal policy update")
     assert Ranker(db, offline).judgements([new])[new] == {"fit": 0.9}
 
 

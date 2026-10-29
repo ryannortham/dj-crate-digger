@@ -15,7 +15,7 @@ def prepare(snapshot, settings, render, excluded=()):
             return selected, text
         if limits.context_collection_examples <= 1 and limits.context_review_examples <= 2:
             raise ValueError(
-                "Taste directions or a single example exceed the shared context byte budget."
+                "Assessment policy or a single example exceeds the shared context byte budget."
             )
         limits = limits.model_copy(
             update={

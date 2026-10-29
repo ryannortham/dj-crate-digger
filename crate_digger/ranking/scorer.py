@@ -403,6 +403,7 @@ class Ranker:
         *,
         offset: int = 0,
         search: str = "",
+        track_ids: set[int] | None = None,
     ) -> dict:
         """One current ranking; limits only page it, never change its membership or order."""
         if (limit is not None and limit < 1) or offset < 0:
@@ -413,7 +414,11 @@ class Ranker:
                 "Conflicting reviews on equivalent tracks are excluded from learning; run identity repair --dry-run for details."
             )
         intent_spend: dict | None = None
-        stage = [self.score(track_id) for track_id in self.corpus.candidates()]
+        stage = [
+            self.score(track_id)
+            for track_id in self.corpus.candidates()
+            if track_ids is None or track_id in track_ids
+        ]
         excluded = [item for item in stage if item.excluded]
         eligible = [item for item in stage if not item.excluded]
         if self.judge:

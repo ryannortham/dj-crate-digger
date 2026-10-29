@@ -65,6 +65,16 @@ def mcp(client: TestClient, method: str, params: dict, headers: dict = MCP):
     return client.post("/mcp", headers=headers, json=body)
 
 
+@pytest.mark.parametrize("key", ["notes", "more_of", "less_of"])
+def test_retired_taste_text_is_omitted_and_rejected(client: TestClient, key: str) -> None:
+    before = client.get("/api/settings", headers=AUTH).json()
+    assert key not in before
+    response = client.patch("/api/settings", headers=AUTH, json={key: "New guidance"})
+    assert response.status_code == 422
+    assert client.get("/api/settings", headers=AUTH).json() == before
+    assert "notes" not in client.get("/api/status", headers=AUTH).json()
+
+
 def test_token_is_required_except_for_health_and_page(client: TestClient) -> None:
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/").status_code == 200
@@ -210,6 +220,7 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "tracks_history",
         "people_list",
         "names_list",
+        "genres_list",
         "people_search",
         "people_history",
         "people_show",
@@ -220,6 +231,12 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "runs_show",
     }
     assert {tool["name"] for tool in tools} - read_only == {
+        "genres_set",
+        "genres_remove",
+        "genres_import",
+        "genres_enrich",
+        "genres_recompute",
+        "tracks_genre",
         "names_set",
         "names_remove",
         "affinities_set",
@@ -236,7 +253,6 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "tracks_review",
         "prefs_set",
         "prefs_remove",
-        "settings_set",
         "feeds_follow",
         "feeds_unfollow",
         "sync",

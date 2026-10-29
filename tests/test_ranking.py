@@ -51,6 +51,34 @@ def test_producer_block_excludes_even_with_high_fit(db: Database) -> None:
     assert Ranker(db).breakdown(track_id(db, "Pat - Banger"))["excluded"] == "producer blocked: Pat"
 
 
+def test_scoped_queue_matches_cached_global_scores_without_scoring_unrelated_tracks(
+    db, monkeypatch
+):
+    seed_people(db)
+    enable(db)
+    full = Ranker(db, judge(db, FakeApi(fit=4.0))).queue()["items"]
+    selected = {track_id(db, "Pat - Banger"), track_id(db, "Third - Track")}
+    ranker = Ranker(db, judge(db, FakeApi(), offline=True))
+    scored = []
+    original = ranker.score
+
+    def score(tid, *args, **kwargs):
+        scored.append(tid)
+        return original(tid, *args, **kwargs)
+
+    monkeypatch.setattr(ranker, "score", score)
+    result = ranker.queue(track_ids=selected)["items"]
+    expected = [item for item in full if item["track_id"] in selected]
+    assert result
+    assert [{k: v for k, v in item.items() if k != "rank"} for item in result] == [
+        {k: v for k, v in item.items() if k != "rank"} for item in expected
+    ]
+    assert set(scored) == selected
+    scored.clear()
+    assert ranker.queue(track_ids=set())["items"] == []
+    assert scored == []
+
+
 def test_dj_block_leaves_their_productions_eligible(db: Database) -> None:
     seed_people(db)
     with db.connect() as conn:

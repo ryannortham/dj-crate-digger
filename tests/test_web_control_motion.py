@@ -64,7 +64,6 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
     shared_timing(settings_tabs.get_by_role("tab"), "::after")
     shared_timing(page.locator(".setting-choice"))
     shared_timing(page.locator('[data-slot="radio-group-item"]'))
-    shared_timing(page.locator("textarea"))
     page.route(
         "**/api/settings",
         lambda route: route.fulfill(json={"search_target_exploration_share": 0.1}),

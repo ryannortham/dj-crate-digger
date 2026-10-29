@@ -20,6 +20,12 @@ class LinkRepository:
         score: int | None,
         evidence: dict | None = None,
     ) -> None:
+        # A genre cooldown belongs to the provider recording that was checked.
+        conn.execute(
+            "DELETE FROM genre_attempts WHERE track_id=? AND provider=? AND EXISTS ("
+            "SELECT 1 FROM track_links WHERE track_id=? AND provider=? AND external_id IS NOT ?)",
+            (track_id, provider, track_id, provider, external_id),
+        )
         conn.execute(
             """
             INSERT INTO track_links (track_id, provider, external_id, url, score, checked_at, evidence)

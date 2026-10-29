@@ -135,6 +135,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     _register_playback(app, services)
     _register_taste(app, services)
     _register_names(app, services)
+    _register_genres(app, services)
     _register_runs(app, services, runner)
 
     app.mount("/", mcp_app)
@@ -260,12 +261,20 @@ def _register_integrations(app: FastAPI, services: Services, runner: Runner) -> 
 
 def _register_queue(app: FastAPI, services: Services) -> None:
     @app.get("/api/queue")
-    def queue_list(request: Request, limit: int = 50, offset: int = 0, search: str = "") -> dict:
+    def queue_list(
+        request: Request,
+        limit: int = 50,
+        offset: int = 0,
+        search: str = "",
+        genre_id: Annotated[int | None, Query(ge=0)] = None,
+    ) -> dict:
         if "intent" in request.query_params:
             raise ValueError("The current recommendations do not accept intent filters")
         if not 1 <= limit <= 200 or offset < 0:
             raise ValueError("limit must be between 1 and 200 and offset must be non-negative")
-        result = services.queue_list(limit, offline=True, offset=offset, search=search)
+        result = services.queue_list(
+            limit, offline=True, offset=offset, search=search, genre_id=genre_id
+        )
         session = request.headers.get("x-presentation-session")
         return services.delivered(result, "web", session=session) if session else result
 
@@ -506,3 +515,34 @@ def _register_runs(app: FastAPI, services: Services, runner: Runner) -> None:
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
+
+
+class GenreBody(BaseModel):
+    resource: str
+    values: dict
+
+
+class TrackGenreBody(BaseModel):
+    bucket_id: int | None = None
+
+
+def _register_genres(app: FastAPI, services: Services) -> None:
+    @app.get("/api/genres")
+    def genres_list():
+        return services.genres_list()
+
+    @app.patch("/api/genres")
+    def genres_set(body: GenreBody):
+        return services.genres_set(body.resource, body.values)
+
+    @app.delete("/api/genres")
+    def genres_remove(body: GenreBody):
+        return services.genres_remove(body.resource, body.values)
+
+    @app.post("/api/genres/import")
+    def genres_import(profile: dict):
+        return services.genres_import(profile)
+
+    @app.patch("/api/tracks/{track_id}/genre")
+    def tracks_genre(track_id: int, body: TrackGenreBody):
+        return services.tracks_genre(track_id, body.bucket_id)

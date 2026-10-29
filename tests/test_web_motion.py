@@ -276,7 +276,9 @@ def test_player_height_is_stable_for_unlinked_tracks_and_errors(browser_page, wi
     title_x = page.locator(".player #playing").bounding_box()["x"]
     assert height < (100 if width == 1440 else 125)
     page.get_by_role("button", name="Play", exact=True).click()
-    expect(page.locator(".playback-status")).to_contain_text("temporarily unavailable")
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "temporarily unavailable"
+    )
     assert page.locator(".player").bounding_box()["height"] == height
     # Keyboard selection keeps the phone sheet closed.
     page.locator(".track-select").first.focus()

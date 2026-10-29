@@ -8,6 +8,7 @@ export type View =
   | "discovery"
   | "connections"
   | "names"
+  | "genres"
   | "activity"
   | "shortcuts";
 interface Artwork {
@@ -87,6 +88,12 @@ interface Facts {
   charts?: string[];
 }
 export interface Track {
+  primary_genre?: {
+    id: number;
+    label: string;
+    basis: string;
+    status?: string;
+  } | null;
   model_fit?: number | null;
   owned?: boolean;
   date_added?: string | null;
@@ -253,6 +260,12 @@ export interface RunStage {
   track_links?: number;
   track_images?: number;
   artist_images?: number;
+  assigned?: number;
+  pending?: number;
+  resolved_locally?: number;
+  model_cached?: number;
+  model_fresh?: number;
+  model_failed?: number;
   refresh?: Assessment["refresh"];
   warning?: string;
   error?: string;
@@ -310,14 +323,4 @@ export interface Run {
       completed?: number;
     };
   };
-}
-export interface Status {
-  next_steps?: string[];
-  judge?: { enabled: boolean; ready: boolean };
-}
-export interface Preference {
-  name: string;
-  role: Role;
-  preference: string;
-  scope?: string;
 }

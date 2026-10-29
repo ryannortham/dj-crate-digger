@@ -31,6 +31,7 @@ class PlaybackResponse:
     mode: str = "full"
     format: str = "audio"
     attribution: dict[str, str] = field(default_factory=dict)
+    complete: Callable[[], bool] | None = field(default=None, repr=False)
 
 
 class PlaybackSource:
@@ -44,6 +45,10 @@ class PlaybackSource:
 
 class HLSPlaybackSource(PlaybackSource):
     """Relays opaque resources discovered in a provider's prepared HLS playlists."""
+
+    def playback_cache_identity(self) -> str | None:
+        """Opt into short-lived relay buffering with a credential-scoped identity."""
+        return None
 
     def playback_resource(
         self, external_id: str, resource: str, byte_range: str | None = None

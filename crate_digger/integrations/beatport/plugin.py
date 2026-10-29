@@ -10,6 +10,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 from pydantic import Field
 
+from crate_digger.genres.models import GenreTerm
 from crate_digger.integrations.beatport.auth import (
     ApplicationSession,
     BeatportError,
@@ -24,7 +25,9 @@ from crate_digger.providers.provider import (
     ArtworkProvider,
     BiographyProvider,
     Candidate,
+    GenreProvider,
     LookupBudget,
+    LookupUnavailable,
     PersonArtwork,
     PersonBiography,
     PersonCandidate,
@@ -102,6 +105,10 @@ def item_url(kind: str, item: dict) -> str:
     return f"https://www.beatport.com/{kind}/{slug}/{identity}"
 
 
+class TerritoryRestricted(BeatportError, LookupUnavailable):
+    """The provider explicitly excludes this recording in the current territory."""
+
+
 class IncompleteTrack(BeatportError):
     """A catalogue row has no usable recording identity."""
 
@@ -156,7 +163,24 @@ def candidate(item: dict) -> Candidate:
         artwork_url=image_url((item.get("release") or {}).get("image")),
         # Keep only the capability in evidence. The media location is fetched on explicit play.
         playback_mode="preview" if preview_url(item.get("sample_url")) else None,
+        genres=genre_terms(item),
     )
+
+
+def genre_terms(item: dict) -> list[GenreTerm]:
+    result = []
+    for field in ("genre", "sub_genre"):
+        value = item.get(field)
+        if isinstance(value, dict) and isinstance(value.get("name"), str) and value["name"].strip():
+            result.append(
+                GenreTerm(
+                    value["name"].strip(),
+                    str(value.get("id", "")),
+                    str((item.get("genre") or {}).get("name", "")) if field == "sub_genre" else "",
+                    field == "sub_genre",
+                )
+            )
+    return result
 
 
 def results(payload: dict, kind: str) -> list[dict]:
@@ -169,13 +193,19 @@ def results(payload: dict, kind: str) -> list[dict]:
 
 
 class Beatport(
-    Provider[BeatportConfig], ArtworkProvider, PersonSearch, PlaybackSource, BiographyProvider
+    Provider[BeatportConfig],
+    ArtworkProvider,
+    PersonSearch,
+    PlaybackSource,
+    BiographyProvider,
+    GenreProvider,
 ):
+    genre_priority = 100
     name = "beatport"
     label = "Beatport"
     config_model = BeatportConfig
     config: BeatportConfig
-    capabilities = ("links", "login", "artwork", "people", "playback")
+    capabilities = ("links", "login", "artwork", "people", "playback", "genres")
     playback_mode = "preview"
     biography_fallback = True
     setup_description = "Purchase links, artist photos and labelled previews."
@@ -278,6 +308,17 @@ class Beatport(
                 token = self.auth.token(rejected=token)
                 continue
             if response.status_code != 200:
+                if response.status_code == 403:
+                    try:
+                        restricted = (
+                            response.json().get("detail", "").casefold() == "territory restricted."
+                        )
+                    except (ValueError, AttributeError):
+                        restricted = False
+                    if restricted:
+                        raise TerritoryRestricted(
+                            "Beatport recording is unavailable in your territory."
+                        )
                 message = {
                     401: "Beatport session was rejected. Reconnect the application.",
                     403: "Beatport has not granted this application access to this catalogue route.",
@@ -330,6 +371,9 @@ class Beatport(
         if valid_id(payload.get("id")) != identity:
             raise BeatportError("Beatport returned a different track identity.")
         return payload
+
+    def track_genres(self, external_id: str, budget: LookupBudget) -> list[GenreTerm]:
+        return genre_terms(self.track(external_id, budget))
 
     def person_url(self, external_id: str) -> str | None:
         try:
