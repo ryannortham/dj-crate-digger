@@ -1032,6 +1032,10 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     expect(page.locator("#run")).to_contain_text("Assessing new tracks")
     for _ in range(2):
         page.get_by_role("button", name="Recommendations", exact=True).click()
+        toast = page.locator('[data-slot="toast"]')
+        expect(toast).to_contain_text("Dig in progress")
+        expect(toast).to_contain_text("Assessing new tracks")
+        expect(toast.get_by_role("button", name="View dig", exact=True)).to_have_count(0)
         page.get_by_role("button", name="New Dig", exact=True).click()
         expect(page.locator("#run")).to_be_visible()
         expect(page.locator("#run")).to_contain_text("Assessing new tracks")
@@ -1051,8 +1055,13 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
     assert calls.count(("POST", "/api/digs/prepare")) == preparations
     assert state["submissions"] == 1
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    expect(page.locator('[data-slot="toast"]')).to_contain_text("Dig in progress")
     state["status"] = "done"
     page.clock.fast_forward(1300)
+    toast = page.locator('[data-slot="toast"]')
+    expect(toast).to_contain_text("Dig complete.")
+    page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator("#heading")).to_have_text("On Deck")
     result = page.locator("main #run")
     expect(page.locator("#inspector #run")).to_have_count(0)

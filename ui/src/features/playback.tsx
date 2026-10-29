@@ -21,6 +21,7 @@ import { ProviderIcon } from "@/components/provider-icon";
 import { Cover } from "@/components/artwork";
 import { dateLabel } from "@/lib/format";
 import type Hls from "hls.js";
+import { showAutoplayToast } from "./autoplay-toast";
 
 const canPlay = (link: Link) =>
   !!link.playback_mode ||
@@ -226,6 +227,11 @@ function usePlayback(track: Track | null, autoplay: number) {
         if (version === generation.current)
           setState((state) => ({ ...state, message: "" }));
       } catch (error) {
+        if (
+          version === generation.current &&
+          (error as Error).name === "NotAllowedError"
+        )
+          showAutoplayToast();
         if (version === generation.current)
           setState((state) => ({
             ...state,

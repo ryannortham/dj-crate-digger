@@ -82,6 +82,7 @@ function preloadView(view: View) {
 }
 import { People } from "@/features/people";
 import { RunsProvider, useRuns } from "@/features/runs";
+import { DigProgressToast } from "@/features/dig-progress-toast";
 import { Activity } from "@/features/activity";
 import { Inspector, TrackList, useLibrary } from "@/features/library";
 import {
@@ -1028,6 +1029,12 @@ function Workspace({
       onEnded={() => navigatePlayback(1)}
     >
       <div className="app-shell">
+        <DigProgressToast
+          run={runs.run}
+          error={runs.error}
+          connection={runs.connection}
+          onDigScreen={view === "dig"}
+        />
         {mobile && (
           <div className="topbar">
             {brand}

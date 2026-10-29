@@ -11,11 +11,71 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Track } from "@/lib/types";
 import type { LibraryState } from "./library";
 import { PlaybackControls, PlaybackProvider } from "./playback";
+import { Toaster, toast } from "@/components/ui/toast";
 
 afterEach(() => {
+  toast.close();
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+it("explains blocked autoplay and remembers when the hint is disabled", async () => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  const play = vi
+    .spyOn(HTMLMediaElement.prototype, "play")
+    .mockRejectedValue(
+      new DOMException("Playback requires interaction", "NotAllowedError"),
+    );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            url: "/api/tracks/1/playback?provider=beatport",
+            provider: "beatport",
+          }),
+        ),
+    ),
+  );
+  const track: Track = {
+    track_id: 1,
+    title: "Track 1",
+    artist: "Producer",
+    links: [{ provider: "beatport", playback_mode: "preview" }],
+  };
+  const view = (autoplay: number) => (
+    <>
+      <Toaster />
+      <PlaybackProvider track={track} autoplay={autoplay}>
+        <div />
+      </PlaybackProvider>
+    </>
+  );
+  const { rerender } = render(view(1));
+  expect(
+    await screen.findByText("Enable browser autoplay to resume after refresh."),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Don’t show again" }));
+  expect(localStorage.getItem("crate-digger-hide-autoplay-hint")).toBe("true");
+  act(() => {
+    toast.close("autoplay-blocked");
+  });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("checkbox", { name: "Don’t show again" }),
+    ).not.toBeInTheDocument(),
+  );
+  // A later blocked attempt still tries playback but does not create another hint.
+  rerender(view(2));
+  await waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+  expect(
+    screen.queryByRole("checkbox", { name: "Don’t show again" }),
+  ).not.toBeInTheDocument();
 });
 
 it("cancels a pending preview when that provider is disabled", async () => {

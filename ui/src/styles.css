@@ -53,6 +53,7 @@
   --card: #ffffff;
   --bar-background: var(--card);
   --popover: #ffffff;
+  --toast-background: var(--shell-background);
   --primary: #6c4dc7;
   --primary-foreground: #ffffff;
   --secondary: #ece7f9;
@@ -71,6 +72,7 @@
   --foreground: #e8edf3;
   --card: #171b22;
   --popover: #1c212a;
+  --toast-background: var(--background);
   --primary: #a38aef;
   --primary-foreground: #181126;
   --secondary: #2d263f;
