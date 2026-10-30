@@ -62,7 +62,7 @@ it("renders reusable status toasts with working Undo actions and dismissal", asy
   render(<Toaster toastManager={manager} />);
   act(() => {
     manager.add({
-      title: "Selector removed",
+      description: "Selector removed",
       type: "success",
       actionProps: { children: "Undo", onClick: undo },
     });

@@ -442,7 +442,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
   useErrorToast(state.message, {
     title: "Playback stopped",
     retry: () => void play(),
-    retryLabel: "Retry playback",
+    retryLabel: "Retry",
   });
   useEffect(() => {
     invalidate();

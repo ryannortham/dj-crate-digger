@@ -5,7 +5,12 @@ import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import { cn } from "@/lib/utils";
 
 import { Button } from "@/components/ui/button";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  TooltipProvider,
+} from "@/components/ui/tooltip";
 import {
   XIcon,
   CircleCheckIcon,
@@ -13,6 +18,7 @@ import {
   TriangleAlertIcon,
   OctagonXIcon,
   Loader2Icon,
+  RotateCwIcon,
 } from "lucide-react";
 
 const toast = ToastPrimitive.createToastManager();
@@ -259,19 +265,45 @@ function ToastIcon({ type }: { type: string | undefined }) {
 function ToastList() {
   const { toasts } = ToastPrimitive.useToastManager();
 
-  return toasts.map((toastItem) => (
-    <Toast key={toastItem.id} toast={toastItem}>
-      <ToastContent>
-        <ToastIcon type={toastItem.type} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <ToastTitle />
-          <ToastDescription />
-        </div>
-        <ToastAction />
-        <ToastClose />
-      </ToastContent>
-    </Toast>
-  ));
+  return toasts.map((toastItem) => {
+    const actionLabel =
+      toastItem.actionProps?.["aria-label"] ||
+      (typeof toastItem.actionProps?.children === "string"
+        ? toastItem.actionProps.children
+        : "Reload");
+    return (
+      <Toast key={toastItem.id} toast={toastItem}>
+        <ToastContent>
+          <ToastIcon type={toastItem.type} />
+          <div className="min-w-0 flex-1">
+            <ToastDescription className="text-foreground" />
+          </div>
+          {toastItem.type === "error" && toastItem.actionProps ? (
+            <Tooltip>
+              <TooltipTrigger asChild data-slot="toast-action">
+                <ToastAction
+                  aria-label={actionLabel}
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={actionLabel}
+                    />
+                  }
+                >
+                  <RotateCwIcon aria-hidden="true" />
+                </ToastAction>
+              </TooltipTrigger>
+              <TooltipContent>{actionLabel}</TooltipContent>
+            </Tooltip>
+          ) : (
+            <ToastAction />
+          )}
+          <ToastClose />
+        </ToastContent>
+      </Toast>
+    );
+  });
 }
 
 function Toaster({

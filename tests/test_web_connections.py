@@ -195,11 +195,11 @@ def test_connection_error_preserves_entered_secret_and_allows_retry(browser_page
     expect(key).to_have_value("")
     key.fill("fixture-private-key")
     key.press("Tab")
-    retry = page.get_by_role("button", name="Retry API key for OpenAI Decisions", exact=True)
+    retry = page.get_by_role(
+        "button", name="Retry API key for OpenAI Decisions", exact=True, include_hidden=True
+    )
     expect(
-        page.locator('[data-slot="alert"]').get_by_text(
-            "Could not save the secret. Check permissions.", exact=True
-        )
+        page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-description"]')
     ).to_be_visible()
     expect(key).to_have_value("fixture-private-key")
     retry.click()
@@ -238,10 +238,10 @@ def test_old_backend_explains_missing_configuration_controls(browser_page):
         del integration["fields"]
     open_app(browser_page, integrations=data)
     open_connections(browser_page)
-    expect(browser_page.locator('[data-slot="alert"]').first).to_contain_text(
+    expect(browser_page.locator('[data-slot="toast"][data-type="error"]').first).to_contain_text(
         "Connection settings are unavailable"
     )
-    expect(browser_page.locator('[data-slot="alert"]').first).to_contain_text(
+    expect(browser_page.locator('[data-slot="toast"][data-type="error"]').first).to_contain_text(
         "Restart the Crate Digger server"
     )
 
@@ -309,6 +309,7 @@ def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, 
         browser_page.reload()
         browser_page.get_by_label("Configure Tidal", exact=True).click()
         expect(browser_page.get_by_label("Tracks to match", exact=True)).to_have_value("25")
+
 
 
 def test_testing_saves_latest_edit_first_and_clears_result_when_changed(browser_page):
@@ -410,9 +411,9 @@ def test_failed_connection_check_shows_reason_without_success_indicator(browser_
     open_connections(page)
     page.get_by_label("Configure rekordbox", exact=True).click()
     page.get_by_role("button", name="Test rekordbox connection", exact=True).click()
-    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
-        "connection failed"
-    )
+    expect(
+        page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-title"]')
+    ).to_have_count(0)
     expect(
         page.locator('[data-slot="toast-description"]').filter(
             has_text="No readable rekordbox database in /missing"

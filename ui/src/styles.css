@@ -3208,12 +3208,6 @@ button.profile-track-select::after {
   border-top: 1px solid var(--border);
   padding-top: 20px;
 }
-.error-details summary {
-  list-style: none;
-}
-.error-details summary::-webkit-details-marker {
-  display: none;
-}
 .error-details-log {
   max-height: 18rem;
   overflow: auto;

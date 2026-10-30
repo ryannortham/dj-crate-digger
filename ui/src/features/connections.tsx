@@ -212,7 +212,7 @@ function Connection({ integration }: { integration: Integration }) {
   useErrorToast(result?.status === "failed" ? result.message : "", {
     title: `${integration.label} connection failed`,
     retry: () => void check(),
-    retryLabel: "Test again",
+    retryLabel: "Retry",
   });
   const Icon =
     {

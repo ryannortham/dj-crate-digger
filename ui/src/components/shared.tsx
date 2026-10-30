@@ -1,8 +1,7 @@
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { useErrorToast } from "./error-toast";
 import type { ReactNode } from "react";
-import { CircleAlert, LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { Hint } from "@/components/ui/tooltip";
-import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -10,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { readableMessage, safeUrl } from "@/lib/format";
+import { safeUrl } from "@/lib/format";
 
 export function Choice({
   label,
@@ -98,24 +97,8 @@ export function Failure({
   error: Error | string;
   retry?: () => void;
 }) {
-  return (
-    <Alert className="my-3">
-      <CircleAlert className="text-destructive" aria-hidden="true" />
-      <AlertTitle>Couldn’t complete this request</AlertTitle>
-      <AlertDescription>
-        <p>
-          {readableMessage(typeof error === "string" ? error : error.message)}
-        </p>
-        {retry && (
-          <div>
-            <Button variant="outline" size="sm" onClick={retry}>
-              Try again
-            </Button>
-          </div>
-        )}
-      </AlertDescription>
-    </Alert>
-  );
+  useErrorToast(error, { retry, retryLabel: "Reload" });
+  return null;
 }
 
 export function ExternalLink({
@@ -150,28 +133,15 @@ export function SaveFeedback({
   retry: () => void;
   label?: string;
 }) {
+  useErrorToast(error, {
+    title: "Couldn’t save",
+    retry,
+    retryLabel: "Retry",
+    retryAriaLabel: label,
+  });
   return (
     <div role="status" aria-live="polite" className="save-status text-sm">
       {saving && <span className="text-muted-foreground">Saving…</span>}
-      {error && (
-        <Alert className="my-2">
-          <CircleAlert className="text-destructive" aria-hidden="true" />
-          <AlertTitle>Couldn’t save</AlertTitle>
-          <AlertDescription>
-            <p>{readableMessage(error)}</p>
-            <div>
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label={label}
-                onClick={retry}
-              >
-                Retry
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
-      )}
     </div>
   );
 }

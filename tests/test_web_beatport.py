@@ -328,9 +328,9 @@ def test_settings_connect_reconnect_and_failed_capability_check(browser_page, tm
     expect(page.get_by_role("button", name="Reconnect Beatport", exact=True)).to_be_enabled()
     assert starts == [{"kind": "integrations-login", "params": {"name": "beatport"}}]
     page.get_by_role("button", name="Test Beatport connection", exact=True).click()
-    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
-        "connection failed"
-    )
+    expect(
+        page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-title"]')
+    ).to_have_count(0)
     expect(
         page.locator('[data-slot="toast-description"]').filter(
             has_text="Beatport has not granted application catalogue access."

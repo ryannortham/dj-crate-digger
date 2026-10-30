@@ -305,9 +305,12 @@ def test_failed_reconnection_keeps_phone_inspector_usable(web_browser):
     page.locator('[data-track-id="1"]').click()
     page.keyboard.press("ArrowDown")
     expect(page.locator("#auth")).to_have_count(0)
-    expect(page.locator('#error [data-slot="alert"]')).to_contain_text("Allow cookies")
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text("Allow cookies")
     page.keyboard.press("Tab")
     page.wait_for_function("document.querySelector('#inspector').contains(document.activeElement)")
+    # Moving off the provider link lets its tooltip finish closing before Escape.
+    page.locator("#close-detail").focus()
+    expect(page.locator('[data-slot="tooltip-content"]')).to_have_count(0)
     page.keyboard.press("Escape")
     expect(page.locator('[data-track-id="2"]')).to_be_focused()
     assert errors == []

@@ -273,7 +273,9 @@ def test_sync_terminal_states(browser_page, status, message):
 def test_failed_reconnection_shows_cookie_help(browser_page):
     open_app(browser_page, unauthorised=True)
     expect(browser_page.locator("#auth")).to_have_count(0)
-    expect(browser_page.locator('#error [role="alert"]')).to_contain_text("Allow cookies")
+    expect(browser_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "Allow cookies"
+    )
 
 
 def test_review_saved_before_server_error_is_reconciled(browser_page):
@@ -332,7 +334,7 @@ def test_success_stays_in_activity_without_recommendation_feedback(browser_page)
     )
 
 
-def test_failed_sync_stays_in_dig_panel_without_dismissible_notification(browser_page):
+def test_failed_sync_keeps_progress_and_announces_one_error_toast(browser_page):
     page = browser_page
     page.clock.install()
     open_app(page, run_status="failed", run_error="RuntimeError: Library folder missing")
@@ -340,14 +342,17 @@ def test_failed_sync_stays_in_dig_panel_without_dismissible_notification(browser
     page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
     page.clock.fast_forward(1300)
-    expect(page.locator("#run")).to_contain_text("Library folder missing")
+    expect(page.locator("#run")).to_contain_text("Dig failed")
+    notification = page.locator('[data-slot="toast"][data-type="error"]')
+    expect(notification).to_have_count(1)
+    expect(notification).to_contain_text("Library folder missing")
     page.clock.fast_forward(15000)
     expect(page.locator("#run")).to_be_visible()
     expect(page.get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(page.locator("#run")).to_have_count(0)
     page.get_by_role("button", name="New Dig", exact=True).click()
-    expect(page.locator("#run")).to_contain_text("Library folder missing")
+    expect(page.locator("#run")).to_contain_text("Dig failed")
 
 
 def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
@@ -624,14 +629,14 @@ def test_recommendations_load_on_scroll_and_retry_without_losing_tracks(
     assert requests == [0]
     page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
     if fail_once:
-        expect(page.locator('[data-slot="alert"]')).to_contain_text(
-            "The request could not be completed"
+        expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+            "Request failed."
         )
         expect(page.locator(".track-row")).to_have_count(50)
         paused_requests = requests.copy()
         page.wait_for_timeout(250)
         assert requests == paused_requests
-        page.get_by_role("button", name="Try again", exact=True).click()
+        page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-action"]').click()
     expect(page.locator(".track-row")).to_have_count(100)
     assert page.locator("main").evaluate("element => element.scrollTop") > 0
     expect(page.locator("#playing strong")).to_have_text("Track 1")
@@ -734,7 +739,7 @@ def test_failed_screen_keeps_navigation_player_and_expandable_details(browser_pa
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Genres", exact=True).click()
     recovery = page.get_by_role("region", name="Error recovery")
-    expect(recovery.get_by_role("heading")).to_have_text("Couldn’t display this page")
+    expect(recovery.get_by_role("heading")).to_have_text("Something went wrong")
     expect(page.get_by_role("button", name="Recommendations", exact=True)).to_be_visible()
     expect(page.locator(".player")).to_be_visible()
     expect(recovery.locator("pre")).not_to_be_visible()
@@ -757,9 +762,9 @@ def test_app_crash_has_branded_recovery_and_bounded_diagnostics(browser_page, wi
     page.route("**/api/queue?*", lambda route: route.fulfill(json={"items": [None]}))
     page.reload()
     recovery = page.get_by_role("region", name="Error recovery")
-    expect(recovery.get_by_role("heading", level=1)).to_have_text("Couldn’t open Crate Digger")
+    expect(recovery.get_by_role("heading", level=1)).to_have_text("Crate Digger")
     expect(recovery.get_by_role("link", name="Crate Digger")).to_be_visible()
-    expect(recovery.get_by_role("button", name="Reload app")).to_be_visible()
+    expect(recovery.get_by_role("button", name="Reload")).to_be_visible()
     expect(recovery.locator("pre")).not_to_be_visible()
     bounds = recovery.bounding_box()
     assert bounds["x"] >= 24
@@ -769,6 +774,6 @@ def test_app_crash_has_branded_recovery_and_bounded_diagnostics(browser_page, wi
     assert page.locator("body").evaluate("el => el.scrollWidth") <= width
     expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
     page.unroute("**/api/queue?*")
-    recovery.get_by_role("button", name="Reload app").click()
+    recovery.get_by_role("button", name="Reload").click()
     expect(page.locator(".track-row")).to_have_count(1)
     expect(recovery).to_have_count(0)

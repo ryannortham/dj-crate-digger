@@ -8,7 +8,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { Toaster, toast } from "./ui/toast";
 import { Failure, SaveFeedback } from "./shared";
-import { useErrorToast } from "./error-toast";
+import { showErrorToast, useErrorToast } from "./error-toast";
 
 afterEach(() => {
   cleanup();
@@ -17,6 +17,7 @@ afterEach(() => {
 });
 
 it("announces one error toast across rerenders, retries the latest action and clears on recovery", async () => {
+  const report = vi.spyOn(console, "error").mockImplementation(() => {});
   const first = vi.fn(),
     latest = vi.fn();
   function Notification({
@@ -39,13 +40,13 @@ it("announces one error toast across rerenders, retries the latest action and cl
   const add = vi.spyOn(toast, "add");
   rerender(view("Please try again."));
   const notification = await screen.findByRole("alertdialog", { hidden: true });
-  expect(notification).toHaveTextContent("Couldn’t save");
   expect(notification).toHaveTextContent("Please try again.");
   rerender(view("Please try again.", latest));
   expect(add).toHaveBeenCalledOnce();
   fireEvent.click(notification.querySelector('[data-slot="toast-action"]')!);
   expect(latest).toHaveBeenCalledOnce();
   expect(first).not.toHaveBeenCalled();
+  expect(report).not.toHaveBeenCalled();
   rerender(view(""));
   await waitFor(() =>
     expect(
@@ -54,29 +55,65 @@ it("announces one error toast across rerenders, retries the latest action and cl
   );
 });
 
-it("keeps load errors and their retry beside the content without a duplicate toast", () => {
+it("shows one load-error toast with recovery and no inline error panel", async () => {
   const retry = vi.fn();
-  render(
+  const { container } = render(
     <>
       <Toaster />
       <Failure error="Offline" retry={retry} />
     </>,
   );
-  expect(screen.getByRole("alert")).toHaveTextContent("Offline");
-  expect(document.querySelector('[data-slot="toast"]')).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  const notification = await screen.findByRole("alertdialog", { hidden: true });
+  expect(notification).toHaveTextContent("Offline");
+  expect(notification.querySelector('[data-slot="toast-title"]')).toBeNull();
+  expect(container.querySelector('[data-slot="alert"]')).toBeNull();
+  expect(notification.querySelector("pre")).toBeNull();
+  expect(
+    notification.querySelector('[data-slot="toast-description"]'),
+  ).toHaveTextContent("Offline");
+  expect(
+    notification.querySelector('[data-slot="collapsible-trigger"]'),
+  ).toBeNull();
+  expect(notification.querySelector('[data-slot="toast-icon"]')).not.toBeNull();
+  fireEvent.click(notification.querySelector('[data-slot="toast-action"]')!);
   expect(retry).toHaveBeenCalledOnce();
 });
 
-it("keeps save failures visible until recovery", () => {
+it("keeps a save error in a toast while preserving the draft and clears on recovery", async () => {
   const retry = vi.fn();
-  const { rerender } = render(
-    <SaveFeedback saving={false} error="Offline" retry={retry} />,
+  const view = (error: string) => (
+    <>
+      <Toaster />
+      <input aria-label="Draft" defaultValue="Keep this" />
+      <SaveFeedback saving={false} error={error} retry={retry} />
+    </>
   );
-  expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t save");
-  expect(screen.getByRole("alert")).toHaveTextContent("Offline");
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  const { rerender, container } = render(view("Offline"));
+  const notification = await screen.findByRole("alertdialog", { hidden: true });
+  expect(container.querySelector('[data-slot="alert"]')).toBeNull();
+  expect(screen.getByRole("textbox")).toHaveValue("Keep this");
+  fireEvent.click(notification.querySelector('[data-slot="toast-action"]')!);
   expect(retry).toHaveBeenCalledOnce();
-  rerender(<SaveFeedback saving={false} error="" retry={retry} />);
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  rerender(view(""));
+  await waitFor(() =>
+    expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull(),
+  );
+});
+
+it("shows only the message with a flat recovery icon", async () => {
+  render(<Toaster />);
+  showErrorToast("Task failed", { title: "Task failed" });
+  const notification = await screen.findByRole("alertdialog", { hidden: true });
+  expect(
+    notification.querySelector('[data-slot="toast-description"]'),
+  ).toHaveTextContent("Task failed");
+  expect(
+    notification.querySelector('[data-slot="toast-action"]'),
+  ).toHaveAttribute("aria-label", "Reload");
+  expect(
+    notification.querySelector('[data-slot="toast-action"]'),
+  ).toHaveAttribute("data-variant", "ghost");
+  expect(
+    notification.querySelectorAll('[data-slot="toast-title"]'),
+  ).toHaveLength(0);
 });

@@ -1,30 +1,36 @@
 import { useEffect, useRef } from "react";
 import { toast } from "@/components/ui/toast";
-import { readableMessage } from "@/lib/format";
+import { conciseErrorMessage } from "@/lib/format";
 
 export function showErrorToast(
   error: Error | string,
   {
     title = "Something went wrong",
     retry,
-    retryLabel = "Try again",
+    retryLabel = "Retry",
+    retryAriaLabel,
   }: {
     title?: string;
     retry?: () => void;
     retryLabel?: string;
+    retryAriaLabel?: string;
   } = {},
 ) {
-  const description = readableMessage(
+  const description = conciseErrorMessage(
     typeof error === "string" ? error : error.message,
+    title,
   );
   return toast.add({
     id: `error:${title}:${description}`,
-    title,
     description,
     type: "error",
     priority: "high",
     timeout: 0,
-    ...(retry ? { actionProps: { children: retryLabel, onClick: retry } } : {}),
+    actionProps: {
+      children: retry ? retryLabel : "Reload",
+      onClick: retry ?? (() => location.reload()),
+      "aria-label": retryAriaLabel,
+    },
   });
 }
 
@@ -33,7 +39,7 @@ export function useErrorToast(
   error: Error | string | null | undefined,
   options: Parameters<typeof showErrorToast>[1] = {},
 ) {
-  const { title, retry, retryLabel } = options;
+  const { title, retry, retryLabel, retryAriaLabel } = options;
   const action = useRef(retry);
   useEffect(() => {
     action.current = retry;
@@ -46,7 +52,8 @@ export function useErrorToast(
       title,
       retry: hasRetry ? () => action.current?.() : undefined,
       retryLabel,
+      retryAriaLabel,
     });
     return () => toast.close(id);
-  }, [error, message, title, retryLabel, hasRetry]);
+  }, [message, title, retryLabel, retryAriaLabel, hasRetry]);
 }

@@ -89,7 +89,9 @@ it("a polling failure keeps the lock and allows checking the same task", async (
   fireEvent.click(screen.getByText("Dig"));
   expect(fetch).toHaveBeenCalledTimes(2);
   await act(async () =>
-    fireEvent.click(screen.getByRole("button", { name: "Check again" })),
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry", hidden: true }),
+    ),
   );
   await act(async () => vi.advanceTimersByTimeAsync(1200));
   expect(screen.getByText("Idle")).toBeVisible();

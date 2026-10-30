@@ -108,7 +108,7 @@ it("publishes player reviews for dig snapshots and reconciles a failed save", as
   expect(notify).toHaveBeenCalledWith(
     expect.objectContaining({
       type: "error",
-      title: "Couldn’t save review for Track",
+      description: "Review not saved.",
     }),
   );
 });

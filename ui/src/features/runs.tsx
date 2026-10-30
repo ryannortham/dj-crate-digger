@@ -10,7 +10,14 @@ import {
 import { api, json, queryClient } from "@/lib/api";
 import { streamRun } from "@/lib/run-stream";
 import { RunTrace } from "./run-trace";
-import { readableMessage, runOutcome, runSummary, safeUrl } from "@/lib/format";
+import {
+  readableMessage,
+  runFailureTitle,
+  runToastMessage,
+  runOutcome,
+  runSummary,
+  safeUrl,
+} from "@/lib/format";
 import type { Run } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -121,8 +128,8 @@ export function RunsProvider({
         ["failed", "blocked"].includes(next.status) &&
         !["sync", "digs-start"].includes(next.kind)
       )
-        showErrorToast(runSummary(next, false) || runOutcome(next), {
-          title: runOutcome(next),
+        showErrorToast(runToastMessage(next), {
+          title: runFailureTitle(next),
         });
       lock.current = false;
       setBusy(false);
@@ -188,7 +195,7 @@ export function RunsProvider({
   useErrorToast(error, {
     title: "Task progress unavailable",
     retry: () => void restore(),
-    retryLabel: "Check again",
+    retryLabel: "Retry",
   });
   return (
     <RunsContext.Provider
@@ -219,7 +226,7 @@ export function RunProgress({
   const run = snapshot ?? state.run;
   const busy = !snapshot && state.busy;
   const error = snapshot ? "" : state.error;
-  const { connection, resume } = state;
+  const { connection } = state;
   function liveEvents() {
     const events =
       run?.status === "running"
@@ -247,15 +254,12 @@ export function RunProgress({
         {run?.progress?.state === "queued"
           ? "Waiting for set preparation to finish…"
           : run
-            ? runOutcome(run)
+            ? ["failed", "blocked"].includes(run.status)
+              ? runFailureTitle(run)
+              : runOutcome(run)
             : "Starting task…"}
       </p>
       <div className="flex gap-2">
-        {error && busy && run && (
-          <Button size="sm" variant="outline" onClick={() => void resume(run)}>
-            Check again
-          </Button>
-        )}
         {openActivity && !digOnly && (
           <Button size="sm" variant="ghost" onClick={openActivity}>
             View activity

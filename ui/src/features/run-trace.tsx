@@ -1,4 +1,4 @@
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ErrorDetails } from "@/components/error-details";
 import { useEffect, useState } from "react";
 import { Check, Circle, CircleAlert, LoaderCircle, Minus } from "lucide-react";
 import {
@@ -12,7 +12,6 @@ import {
   TraceTitle,
 } from "@/components/ui/trace";
 import type { Run, RunStage } from "@/lib/types";
-import { readableMessage } from "@/lib/format";
 
 const titles: Record<string, [string, string]> = {
   collection: ["Importing collection", "Imported collection"],
@@ -219,12 +218,7 @@ function StageRow({ stage }: { stage: RunStage }) {
               : "Checking tracks against your taste."}
           </p>
         )}
-      {stage.error && (
-        <Alert variant="destructive" role="note">
-          <CircleAlert aria-hidden="true" />
-          <AlertDescription>{readableMessage(stage.error)}</AlertDescription>
-        </Alert>
-      )}
+      {stage.error && <ErrorDetails compact>{stage.error}</ErrorDetails>}
     </TraceCollapsibleContent>
   );
   return (

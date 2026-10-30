@@ -151,12 +151,12 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
         page.get_by_role("button", name="Back to history").click()
         expect(toggle).to_be_focused()
     cards.last.scroll_into_view_if_needed()
-    expect(page.locator('[data-slot="alert"]')).to_contain_text(
-        "The request could not be completed."
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "Request failed."
     )
     expect(cards).to_have_count(30)
     expect(toggle).to_have_attribute("aria-pressed", "true")
-    page.get_by_role("button", name="Try again", exact=True).click()
+    page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-action"]').click()
     expect(cards).to_have_count(60)
     cards.last.scroll_into_view_if_needed()
     expect(cards).to_have_count(70)
@@ -1072,7 +1072,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     for _ in range(2):
         page.get_by_role("button", name="Recommendations", exact=True).click()
         toast = page.locator('[data-slot="toast"]')
-        expect(toast).to_contain_text("Dig in progress")
+        expect(toast).to_have_attribute("data-type", "loading")
         expect(toast).to_contain_text("Assessing new tracks")
         expect(toast.get_by_role("button", name="View dig", exact=True)).to_have_count(0)
         page.get_by_role("button", name="New Dig", exact=True).click()
@@ -1095,7 +1095,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     assert calls.count(("POST", "/api/digs/prepare")) == preparations
     assert state["submissions"] == 1
     page.get_by_role("button", name="Recommendations", exact=True).click()
-    expect(page.locator('[data-slot="toast"]')).to_contain_text("Dig in progress")
+    expect(page.locator('[data-slot="toast"]')).to_have_attribute("data-type", "loading")
     state["status"] = "done"
     page.clock.fast_forward(1300)
     toast = page.locator('[data-slot="toast"]')

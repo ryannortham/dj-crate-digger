@@ -190,7 +190,9 @@ def test_failed_merge_keeps_inputs_and_saved_names(library_page):
     page.get_by_role("button", name="Add name group", exact=True).click()
     page.get_by_label("Add a variant", exact=True).fill("Other Artist")
     page.get_by_role("option", name="Other Artist", exact=True).click()
-    expect(page.locator('[data-slot="alert"]')).to_contain_text("different producer settings")
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "different producer settings"
+    )
     expect(page.get_by_role("button", name="Variants for Main Artist")).to_be_visible()
     expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Other Artist")
     assert services.names_list()["items"] == []
@@ -265,8 +267,8 @@ def test_failed_group_removal_keeps_group_and_confirmation(library_page):
         ),
     )
     dialog.get_by_role("button", name="Remove", exact=True).click()
-    expect(page.locator('[data-slot="alert"]')).to_contain_text(
-        "The request could not be completed"
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "Request failed."
     )
     assert services.names_list()["items"] == [{"name": "Main Artist", "variants": ["Other Artist"]}]
     dialog.get_by_role("button", name="Cancel").click()

@@ -2,7 +2,6 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Toaster, toast } from "@/components/ui/toast";
 import type { Run } from "@/lib/types";
-import { runOutcome } from "@/lib/format";
 import { DigProgressToast } from "./dig-progress-toast";
 
 afterEach(() => {
@@ -48,10 +47,14 @@ function view(run: Run, onDigScreen = false) {
 
 it("shows one persistent progress toast away from the dig and hides it on return", async () => {
   const { rerender } = render(view(running, true));
-  expect(screen.queryByText("Dig in progress")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Updating recommendations (2/10)"),
+  ).not.toBeInTheDocument();
   const add = vi.spyOn(toast, "add");
   rerender(view(running, false));
-  expect(await screen.findByText("Dig in progress")).toBeVisible();
+  expect(
+    await screen.findByText("Updating recommendations (2/10)"),
+  ).toBeVisible();
   expect(screen.getByText("Updating recommendations (2/10)")).toBeVisible();
   expect(add).toHaveBeenCalledWith(
     expect.objectContaining({ timeout: 0, type: "loading" }),
@@ -73,7 +76,9 @@ it("shows one persistent progress toast away from the dig and hides it on return
   ).not.toBeInTheDocument();
   rerender(view(updated, true));
   await waitFor(() =>
-    expect(screen.queryByText("Dig in progress")).not.toBeInTheDocument(),
+    expect(
+      screen.queryByText("Updating recommendations (6/10)"),
+    ).not.toBeInTheDocument(),
   );
 });
 
@@ -81,14 +86,21 @@ it.each(["done", "blocked", "failed"] as const)(
   "updates the same toast when a dig ends %s",
   async (status) => {
     const { rerender } = render(view(running));
-    await screen.findByText("Dig in progress");
+    await screen.findByText("Updating recommendations (2/10)");
     const update = vi.spyOn(toast, "update");
     const finished = { ...running, status };
     rerender(view(finished));
     expect(
-      await screen.findByText(runOutcome(finished).replace(/\s+/g, " "), {
-        selector: '[data-slot="toast-title"]',
-      }),
+      await screen.findByText(
+        status === "done"
+          ? "Dig complete."
+          : status === "blocked"
+            ? "Dig needs attention."
+            : "Dig failed.",
+        {
+          selector: '[data-slot="toast-description"]',
+        },
+      ),
     ).toBeVisible();
     expect(update).toHaveBeenCalledWith(
       expect.any(String),
@@ -97,7 +109,9 @@ it.each(["done", "blocked", "failed"] as const)(
         type: status === "done" ? "success" : "error",
       }),
     );
-    expect(screen.queryByText("Dig in progress")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Updating recommendations (2/10)"),
+    ).not.toBeInTheDocument();
   },
 );
 
@@ -107,20 +121,20 @@ it("does not announce historical completions or background set preparation", () 
     screen.queryByRole("button", { name: "View dig" }),
   ).not.toBeInTheDocument();
   rerender(view({ ...running, kind: "digs-prepare" }));
-  expect(screen.queryByText("Dig in progress")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Updating recommendations (2/10)"),
+  ).not.toBeInTheDocument();
 });
 
-it("announces a new dig failure on On Deck without replaying historical failures", async () => {
+it("announces a new On Deck failure once without replaying it on navigation", async () => {
   const { rerender } = render(view(running, true));
-  expect(screen.queryByText("Dig in progress")).not.toBeInTheDocument();
+  const add = vi.spyOn(toast, "add");
   const finished = { ...running, status: "failed" as const };
   rerender(view(finished, true));
-  expect(
-    await screen.findByText(runOutcome(finished).replace(/\s+/g, " "), {
-      selector: '[data-slot="toast-title"]',
-    }),
-  ).toBeVisible();
-  expect(
-    document.querySelectorAll('[data-slot="toast"][data-type="error"]'),
-  ).toHaveLength(1);
+  await screen.findByText("Dig failed.", {
+    selector: '[data-slot="toast-description"]',
+  });
+  expect(add).toHaveBeenCalledOnce();
+  rerender(view(finished, false));
+  expect(add).toHaveBeenCalledOnce();
 });

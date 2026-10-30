@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { toast } from "@/components/ui/toast";
-import { readableMessage, runOutcome, runSummary } from "@/lib/format";
+import { readableMessage, runToastMessage } from "@/lib/format";
 import type { Run } from "@/lib/types";
 import { traceStages } from "./run-trace";
 
@@ -18,6 +18,20 @@ function progressDescription(run: Run, error: string, connection: string) {
   const count =
     stage.total === undefined ? "" : ` (${stage.done ?? 0}/${stage.total})`;
   return readableMessage(`${stage.name}${count}`, true);
+}
+
+function completionOptions(run: Run) {
+  return {
+    description: runToastMessage(run),
+    type: run.status === "done" ? "success" : "error",
+    priority: run.status === "done" ? ("low" as const) : ("high" as const),
+    timeout: run.status === "done" ? 5000 : 0,
+    ...(run.status !== "done"
+      ? {
+          actionProps: { children: "Reload", onClick: () => location.reload() },
+        }
+      : {}),
+  };
 }
 
 export function DigProgressToast({
@@ -55,7 +69,6 @@ export function DigProgressToast({
         return;
       }
       const options = {
-        title: "Dig in progress",
         description: progressDescription(run, "", connection),
         type: "loading",
         timeout: 0,
@@ -70,13 +83,7 @@ export function DigProgressToast({
     }
     if (observed.current !== run.id || active.current?.finished) return;
     if (run.status === "done" && !active.current) return;
-    const options = {
-      title: runOutcome(run),
-      description: runSummary(run, false),
-      type: run.status === "done" ? "success" : "error",
-      priority: run.status === "done" ? ("low" as const) : ("high" as const),
-      timeout: run.status === "done" ? 5000 : 0,
-    };
+    const options = completionOptions(run);
     if (active.current) {
       toast.update(active.current.toastId, options);
       active.current.finished = true;

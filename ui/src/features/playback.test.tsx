@@ -54,7 +54,7 @@ it("explains blocked autoplay and remembers when the hint is disabled", async ()
   );
   const { rerender } = render(view(1));
   expect(
-    await screen.findByText("Enable browser autoplay to resume after refresh."),
+    await screen.findByText("Allow autoplay to resume after refresh."),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("checkbox", { name: "Don’t show again" }));
   expect(localStorage.getItem("crate-digger-hide-autoplay-hint")).toBe("true");

@@ -135,6 +135,8 @@ it("names failures and skipped stages explicitly", () => {
   expect(
     screen.getByRole("button", { name: "Failed to update recommendations" }),
   ).toHaveAttribute("aria-expanded", "true");
+  expect(screen.queryByText("Catalogue connection unavailable")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Technical details" }));
   expect(screen.getByText("Catalogue connection unavailable")).toBeVisible();
   expect(
     screen.getByRole("button", {
@@ -247,6 +249,7 @@ it("combines earlier separate provider stages and preserves their errors", () =>
     finished_elapsed: 4,
   });
   render(<RunTrace run={next} />);
+  fireEvent.click(screen.getByRole("button", { name: "Technical details" }));
   expect(screen.getByText("Connection unavailable")).toBeVisible();
 });
 

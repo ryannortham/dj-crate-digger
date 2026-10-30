@@ -277,19 +277,28 @@ def test_tuning_preserves_custom_values_and_reconciles_validation_error(app_page
     field = app_page.locator('[data-setting="popularity_preference"]')
     choice = field.get_by_role("radio", name="Prefer", exact=True)
     choice.click()
-    expect(app_page.locator('[data-slot="alert"]')).to_contain_text("Couldn’t save")
-    expect(app_page.locator('[data-slot="alert"]')).to_contain_text("Please try another preference")
+    expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "Please try another preference"
+    )
     expect(choice).to_be_checked()
-    expect(field.get_by_role("button", name="Retry")).to_be_visible()
+    expect(
+        app_page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-action"]')
+    ).to_be_visible()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
     expect(choice).to_be_checked()
-    expect(app_page.locator('[data-slot="alert"]')).to_contain_text("Couldn’t save")
+    expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "Please try another preference"
+    )
     app_page.unroute("**/api/settings")
     with app_page.expect_response(lambda r: r.request.method == "PATCH"):
-        field.get_by_role("button", name="Retry").click()
+        app_page.locator(
+            '[data-slot="toast"][data-type="error"] [data-slot="toast-action"]'
+        ).click()
     expect(field).to_have_attribute("aria-busy", "false")
-    expect(field.get_by_role("button", name="Retry")).to_have_count(0)
+    expect(
+        app_page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-action"]')
+    ).to_have_count(0)
     assert data["settings"]["popularity_preference"] == 0.5
 
 
@@ -483,7 +492,7 @@ def test_cached_profile_stays_visible_when_background_refresh_fails(app_page):
     app_page.get_by_role("button", name="Back", exact=True).click()
     app_page.clock.fast_forward(31_000)
     app_page.get_by_role("button", name="Both", exact=True).click()
-    expect(app_page.locator('[data-slot="alert"]')).to_be_visible()
+    expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_be_visible()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
     expect(app_page.locator(".profile-sections .profile-section")).to_have_count(3)
 
@@ -1098,20 +1107,24 @@ def test_people_pagination_keeps_loaded_cards_when_next_page_fails(app_page):
             }
         )
 
+    app_page.route(
+        "**/api/people/31**",
+        lambda route: route.fulfill(json={"person_id": 31, "name": "Person 31"}),
+    )
     app_page.route("**/api/people?*", people)
     app_page.get_by_role("button", name="Artists", exact=True).click()
     cards = app_page.locator(".person-row")
     expect(cards).to_have_count(30)
     app_page.locator("main").evaluate("el => el.scrollTop = el.scrollHeight")
-    expect(app_page.locator('[data-slot="alert"]')).to_contain_text(
-        "The request could not be completed"
+    expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "Request failed."
     )
     expect(cards).to_have_count(30)
     assert reads == [0, 30]
     state["fail"] = False
-    app_page.get_by_role("button", name="Try again", exact=True).click()
+    app_page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-action"]').click()
     expect(cards).to_have_count(31)
-    expect(app_page.locator('[data-slot="alert"]')).to_have_count(0)
+    expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
     assert reads == [0, 30, 30]
     expect(cards.last.get_by_role("button", name="Person 31", exact=True)).to_be_visible()
 
@@ -1471,11 +1484,17 @@ def test_dig_explains_old_server_instead_of_showing_path_validation(app_page):
     app_page.route("**/api/people/search?*", lambda r: r.fulfill(status=422, json=failure))
     app_page.get_by_role("button", name="New Dig", exact=True).click()
     app_page.get_by_role("tab", name="History", exact=True).click()
-    expect(app_page.locator('[data-slot="alert"]')).to_contain_text("Restart Crate Digger")
-    expect(app_page.locator('[data-slot="alert"]')).not_to_contain_text("integer")
+    expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "Restart Crate Digger"
+    )
+    expect(app_page.locator('[data-slot="toast"][data-type="error"]')).not_to_contain_text(
+        "integer"
+    )
     app_page.get_by_role("tab", name="On Deck", exact=True).click()
     app_page.get_by_role("combobox", name="Add an artist or DJ").fill("New DJ")
-    expect(app_page.locator('[data-slot="alert"]')).to_contain_text("Restart Crate Digger")
+    expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "Restart Crate Digger"
+    )
     app_page.get_by_role("option", name="Add “New DJ” anyway").click()
     app_page.get_by_role("tab", name="On Deck", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New DJ"])
@@ -2186,7 +2205,9 @@ def test_discovery_choices_preserve_values_and_reconcile_failed_changes(app_page
     assert not [call for call in data["calls"] if call[0] == "PATCH"]
     recency = app_page.get_by_role("radiogroup", name="Track age")
     recency.get_by_text("Slowly", exact=True).click()
-    expect(app_page.locator('[data-slot="alert"]')).to_contain_text("Couldn’t save")
+    expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "Choose a larger value for this fixture"
+    )
     expect(recency.get_by_role("radio", name="Slowly", exact=True)).to_be_checked()
     recency.get_by_text("Steadily", exact=True).click()
     app_page.get_by_role("tab", name="Connections", exact=True).click()

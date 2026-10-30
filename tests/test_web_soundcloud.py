@@ -204,7 +204,10 @@ def test_soundcloud_stream_failure_uses_error_toast_and_can_retry(browser_page, 
     page.locator("audio").evaluate("audio => audio.dispatchEvent(new Event('error'))")
     notification = page.locator('[data-slot="toast"][data-type="error"]')
     expect(notification).to_have_count(1)
-    expect(notification).to_contain_text("Press Play to reconnect")
+    expect(notification).to_contain_text("Playback stopped.")
+    expect(notification.locator('[data-slot="toast-description"]')).to_be_visible()
+    expect(notification.locator('[data-slot="toast-icon"]')).to_be_visible()
+    assert notification.bounding_box()["width"] <= width
     expect(page.locator(".playback-status")).to_have_count(0)
     assert page.locator(".player").bounding_box()["height"] == height
     # The shared toast action reconnects the same selected recording.

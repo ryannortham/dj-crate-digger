@@ -1,6 +1,7 @@
-import { AudioLines, ChevronDown, RotateCcw } from "lucide-react";
+import { AudioLines } from "lucide-react";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button } from "./ui/button";
+import { ErrorDetails } from "./error-details";
 
 type Props = {
   children: ReactNode;
@@ -34,7 +35,6 @@ export class ErrorBoundary extends Component<Props, State> {
     const { error, componentStack } = this.state;
     if (!error) return this.props.children;
     const { scope } = this.props;
-    const Heading = scope ? "h2" : "h1";
     return (
       <div
         className={scope ? "error-recovery" : "app-error"}
@@ -42,54 +42,34 @@ export class ErrorBoundary extends Component<Props, State> {
       >
         <section className="error-recovery-content" aria-label="Error recovery">
           {!scope && (
-            <a
-              href="?view=dig"
-              className="error-brand"
-              aria-label="Crate Digger"
-            >
-              <AudioLines className="size-6 text-primary" aria-hidden="true" />
-              <span>Crate Digger</span>
-            </a>
+            <h1>
+              <a
+                href="?view=dig"
+                className="error-brand"
+                aria-label="Crate Digger"
+              >
+                <AudioLines
+                  className="size-6 text-primary"
+                  aria-hidden="true"
+                />
+                <span>Crate Digger</span>
+              </a>
+            </h1>
           )}
-          <div role="alert" className="space-y-2">
-            <Heading className="text-xl font-semibold tracking-tight">
-              {scope
-                ? `Couldn’t display ${scope}`
-                : "Couldn’t open Crate Digger"}
-            </Heading>
-            <p className="text-sm text-muted-foreground">
-              {scope
-                ? "Try this section again, or use the navigation to continue elsewhere."
-                : "The app encountered an unexpected error. Reload to try again."}
-            </p>
+          {scope && (
+            <div role="alert">
+              <h2 className="text-xl font-semibold tracking-tight">
+                Something went wrong
+              </h2>
+            </div>
+          )}
+          <div>
+            <Button onClick={() => location.reload()}>Reload</Button>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {scope && (
-              <Button variant="outline" onClick={this.retry}>
-                <RotateCcw aria-hidden="true" />
-                Try again
-              </Button>
-            )}
-            <Button
-              variant={scope ? "ghost" : "default"}
-              onClick={() => location.reload()}
-            >
-              Reload app
-            </Button>
-          </div>
-          <details className="error-details group">
-            <summary className="flex cursor-pointer items-center gap-2 rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-              <ChevronDown
-                className="size-4 transition-transform duration-(--motion-content) group-open:rotate-180 motion-reduce:transition-none"
-                aria-hidden="true"
-              />
-              Technical details
-            </summary>
-            <pre className="error-details-log">
-              {error.stack || `${error.name}: ${error.message}`}
-              {componentStack ? `\n\nComponent trace${componentStack}` : ""}
-            </pre>
-          </details>
+          <ErrorDetails>
+            {error.stack || `${error.name}: ${error.message}`}
+            {componentStack ? `\n\nComponent trace${componentStack}` : ""}
+          </ErrorDetails>
         </section>
       </div>
     );

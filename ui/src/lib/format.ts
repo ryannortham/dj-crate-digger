@@ -39,6 +39,9 @@ const names: Record<string, string> = {
   "model-eval": "Check recommendations",
 };
 export const runLabel = (kind: string) => names[kind] || "Library task";
+export function runFailureTitle(run: Run) {
+  return `${runLabel(run.kind)} ${run.status === "blocked" ? "needs attention" : "failed"}`;
+}
 export function sourceCheckMessage(status: string, error?: string | null) {
   if (status !== "blocked") return "Couldn’t check sets. Please try again.";
   if (/due to overuse/i.test(error || ""))
@@ -69,6 +72,48 @@ export function readableMessage(value?: string | null, progress = false) {
     .replace(/\bweights?\b/gi, "preference strength")
     .replace(/\bprobability\b/gi, "likelihood");
 }
+const shortErrors: Record<string, string> = {
+  "Another task is running. Wait for it to finish, then try again.":
+    "Another task is running.",
+  "Could not connect to your library. Allow cookies, then try again.":
+    "Can’t connect. Allow cookies and reload.",
+  "Could not check this task. It may still be running. Check again before starting another.":
+    "Progress unavailable. The task may still be running.",
+  "Could not restore task progress. Check Settings → Activity.":
+    "Can’t restore progress. Check Activity.",
+  "Playback stopped. Press Play to reconnect or open the provider link.":
+    "Playback stopped.",
+  "The listening service is temporarily unavailable.":
+    "Listening service unavailable.",
+  "This track is temporarily unavailable.": "Track unavailable.",
+  "Your review was not saved. Please try again.": "Review not saved.",
+  "Could not confirm your review. Reload to check the saved verdict before trying again.":
+    "Review status unknown. Reload to check.",
+  "Failed to fetch": "Connection failed.",
+};
+
+export function conciseErrorMessage(
+  value: string,
+  context = "Something went wrong",
+) {
+  const message = readableMessage(value).trim();
+  if (
+    message ===
+    "The request could not be completed. Try again or check Settings → Activity."
+  )
+    return context === "Something went wrong"
+      ? "Request failed."
+      : `${context.replace(/[.!?]$/, "")}.`;
+  return shortErrors[message] || message || "Request failed.";
+}
+
+export function runToastMessage(run: Run) {
+  if (run.status === "done") return `${runLabel(run.kind)} complete.`;
+  return conciseErrorMessage(
+    run.result?.error || run.error || `${runFailureTitle(run)}.`,
+  );
+}
+
 export function runOutcome(run: Run) {
   const name = run.params?.prepare_only ? "Suggestions" : runLabel(run.kind);
   const assessment = run.result?.queue?.assessment;
