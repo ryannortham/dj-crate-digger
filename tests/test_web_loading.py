@@ -52,7 +52,7 @@ def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
     }
     selectors = {
         "discovery": ".discovery-settings .setting-choices",
-        "connections": ".connection-group",
+        "connections": ".connection-section",
         "names": ".name-section",
         "activity": ".activity-day",
         "dig": ".dig-selectors",

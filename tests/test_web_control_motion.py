@@ -63,6 +63,7 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
     shared_timing(settings_tabs.get_by_role("tab"))
     shared_timing(settings_tabs.get_by_role("tab"), "::after")
     expect(page.locator('[data-slot="button-group"]').first).to_be_visible()
+    expect(page.get_by_role("radiogroup", name="Explore", exact=True)).to_be_visible()
     shared_timing(page.locator(".setting-choice"))
     page.route(
         "**/api/settings",

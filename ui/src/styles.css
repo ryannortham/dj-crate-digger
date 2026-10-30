@@ -1761,6 +1761,8 @@ main:has(#workspace[data-view="dig"]) {
 }
 .player-artist {
   color: var(--muted-foreground);
+}
+.playing .player-artist {
   margin-top: 3px;
 }
 .playing a,

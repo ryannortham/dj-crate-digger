@@ -524,7 +524,7 @@ def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page, wi
     assert browses == []
     trigger = page.get_by_role("button", name="Browse database folder", exact=True)
     trigger.click()
-    dialog = page.get_by_role("dialog", name="Select database folder", exact=True)
+    dialog = page.get_by_role("dialog", name="Select Database Folder", exact=True)
     expect(dialog.get_by_role("button", name="Open Backups", exact=True)).to_be_visible()
     expect(dialog.get_by_label("Filter folders", exact=True)).to_have_count(0)
     expect(dialog.get_by_role("button", name="Parent folder", exact=True)).to_have_count(0)
@@ -539,17 +539,18 @@ def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page, wi
     ).click()
     dialog.get_by_role("button", name="Open Private", exact=True).click()
     expect(dialog.get_by_role("alert")).to_contain_text("Permission denied")
-    expect(dialog.get_by_role("button", name="Select folder", exact=True)).to_be_disabled()
-    dialog.get_by_role("button", name="Go back", exact=True).click()
+    expect(dialog.get_by_role("button", name="Select Folder", exact=True)).to_be_disabled()
+    dialog.get_by_role("button", name="Go Back", exact=True).click()
     expect(dialog.get_by_role("button", name="Open Backups", exact=True)).to_be_visible()
-    dialog.get_by_role("button", name="Cancel", exact=True).click()
+    expect(dialog.get_by_role("button", name="Cancel", exact=True)).to_have_count(0)
+    dialog.get_by_role("button", name="Close", exact=True).click()
     expect(dialog).to_be_hidden()
     expect(trigger).to_be_focused()
     assert writes == []
     trigger.click()
     dialog.get_by_role("button", name="Open New library", exact=True).click()
     expect(dialog.get_by_text("No subfolders.", exact=True)).to_be_visible()
-    dialog.get_by_role("button", name="Select folder", exact=True).click()
+    dialog.get_by_role("button", name="Select Folder", exact=True).click()
     expect(dialog).to_be_hidden()
     expect(page.get_by_label("Database folder", exact=True)).to_have_value(
         "/music/rekordbox/New library"

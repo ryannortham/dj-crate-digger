@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -76,18 +75,19 @@ export function FolderPicker({
           size="icon"
           disabled={field.readonly}
           aria-label={`Browse ${field.label.toLocaleLowerCase()}`}
-          tooltip="Browse folders"
+          tooltip="Browse Folders"
         >
           <FolderOpen className="size-4" />
         </Button>
       </DialogTrigger>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 font-sans text-sm"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 font-sans text-sm sm:max-w-3xl"
         aria-describedby={undefined}
       >
         <DialogHeader className="text-left">
           <DialogTitle className="text-base font-semibold leading-normal">
-            Select {field.label.toLocaleLowerCase()}
+            Select{" "}
+            {field.label.replace(/\b\w/g, (letter) => letter.toUpperCase())}
           </DialogTitle>
         </DialogHeader>
         <FolderNavigation
@@ -95,7 +95,10 @@ export function FolderPicker({
           onNavigate={navigate}
           busy={query.isFetching}
         />
-        <ScrollArea className="h-64" aria-busy={query.isFetching}>
+        <ScrollArea
+          className="h-[min(55dvh,28rem)] rounded-md bg-muted/50 p-2"
+          aria-busy={query.isFetching}
+        >
           <FolderContents
             listing={query.data}
             loading={query.isFetching}
@@ -107,7 +110,7 @@ export function FolderPicker({
           <div className="flex gap-2">
             {back && (
               <Button variant="ghost" onClick={() => navigate(back)}>
-                Go back
+                Go Back
               </Button>
             )}
             <Button variant="ghost" onClick={() => void query.refetch()}>
@@ -116,9 +119,6 @@ export function FolderPicker({
           </div>
         )}
         <DialogFooter>
-          <DialogClose asChild>
-            <Button>Cancel</Button>
-          </DialogClose>
           <Button
             disabled={!query.data || query.isFetching || query.isError}
             onClick={() => {
@@ -127,7 +127,7 @@ export function FolderPicker({
               setOpen(false);
             }}
           >
-            Select folder
+            Select Folder
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -146,13 +146,13 @@ function FolderNavigation({
 }) {
   return (
     <nav aria-label="Folder path" className="max-h-24 min-w-0 overflow-y-auto">
-      <ol className="flex flex-wrap items-center gap-1">
+      <ol className="flex flex-wrap items-center gap-0.5">
         {listing?.breadcrumbs.map((folder) => (
-          <li key={folder.path} className="flex min-w-0 items-center gap-1">
+          <li key={folder.path} className="flex min-w-0 items-center gap-0.5">
             {folder.path === listing.path ? (
               <span
                 aria-current="location"
-                className="min-w-0 break-all px-2 py-1 text-foreground"
+                className="min-w-0 break-all px-1 py-1 text-foreground"
               >
                 {folder.name}
               </span>
@@ -161,7 +161,7 @@ function FolderNavigation({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-auto max-w-full whitespace-normal break-all px-2 py-1 font-normal text-muted-foreground"
+                  className="h-auto max-w-full whitespace-normal break-all px-1 py-1 font-normal text-muted-foreground"
                   disabled={busy}
                   onClick={() => onNavigate(folder.path)}
                 >
