@@ -113,6 +113,9 @@ it("shows only the message with a flat recovery icon", async () => {
   expect(
     notification.querySelector('[data-slot="toast-action"]'),
   ).toHaveAttribute("data-variant", "ghost");
+  const action = notification.querySelector('[data-slot="toast-action"]')!;
+  expect(action.textContent).toBe("");
+  expect(action.querySelector("svg")).not.toBeNull();
   expect(
     notification.querySelectorAll('[data-slot="toast-title"]'),
   ).toHaveLength(0);

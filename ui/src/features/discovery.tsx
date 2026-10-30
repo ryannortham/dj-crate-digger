@@ -2,11 +2,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { api, json } from "@/lib/api";
 import { flushDrafts } from "@/lib/autosave";
-import type { Settings, SettingValue } from "@/lib/types";
-import { settingFields, type SettingSpec } from "@/lib/settings";
+import type { Integration, Settings, SettingValue } from "@/lib/types";
+import {
+  settingFields,
+  setsPerSearchSetting,
+  type SettingSpec,
+} from "@/lib/settings";
+import { saveConnectionField } from "@/lib/connections";
 import { useAutosave } from "@/hooks/use-autosave";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Field, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Field, FieldGroup } from "@/components/ui/field";
 import { Failure, Loading, SaveFeedback } from "@/components/shared";
 async function save(key: string, value: SettingValue) {
   try {
@@ -21,16 +28,16 @@ async function save(key: string, value: SettingValue) {
 }
 function PreferenceSetting({
   spec,
-  settings,
+  value,
+  saveValue,
+  draftKey = `setting/${spec.key}`,
 }: {
   spec: SettingSpec;
-  settings: Settings;
+  value: SettingValue;
+  saveValue: (value: SettingValue) => Promise<SettingValue>;
+  draftKey?: string;
 }) {
-  const draft = useAutosave(
-    `setting/${spec.key}`,
-    settings[spec.key] ?? spec.default,
-    (value) => save(spec.key, value),
-  );
+  const draft = useAutosave(draftKey, value, saveValue);
   const choices =
     spec.zeroIsOff && Number(draft.value) > 0
       ? spec.options.filter(([amount]) => amount > 0)
@@ -42,13 +49,14 @@ function PreferenceSetting({
       : best,
   );
   return (
-    <div
+    <Field
       className="discovery-group"
       data-setting={spec.key}
       aria-busy={draft.saving}
     >
       <h3 id={`label-${spec.key}`}>{spec.label}</h3>
-      <RadioGroup
+      <RadioGroupPrimitive.Root
+        asChild
         orientation="horizontal"
         aria-labelledby={`label-${spec.key}`}
         aria-describedby={`effect-${spec.key}`}
@@ -57,49 +65,27 @@ function PreferenceSetting({
           draft.edit(Number(value));
           void draft.flush();
         }}
-        className="setting-choices mt-4 grid grid-cols-5 gap-2"
       >
-        {spec.options.map(([value, label]) => (
-          <FieldLabel
-            key={value}
-            htmlFor={`${spec.key}-${value}`}
-            className="setting-choice min-w-0 cursor-pointer [&>[data-slot=field]]:p-2"
-          >
-            <Field className="min-h-16 items-center justify-center gap-2 [&>*]:w-auto">
-              <RadioGroupItem
-                id={`${spec.key}-${value}`}
-                value={String(value)}
-                aria-label={label}
+        <ButtonGroup role="radiogroup" className="setting-choices">
+          {spec.options.map(([value, label]) => (
+            <RadioGroupPrimitive.Item key={value} value={String(value)} asChild>
+              <Button
+                variant="outline"
+                className="setting-choice"
                 onClick={() => {
                   if (Number(draft.value) !== value) {
                     draft.edit(value);
                     void draft.flush();
                   }
                 }}
-              />
-              <FieldTitle className="text-center text-[0.75rem] sm:text-sm">
+              >
                 {label}
-              </FieldTitle>
-            </Field>
-          </FieldLabel>
-        ))}
-      </RadioGroup>
-      <div
-        id={`effect-${spec.key}`}
-        className="setting-effects mt-3 text-sm text-muted-foreground"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        {spec.options.map(([value, , description]) => (
-          <span
-            key={value}
-            className={value === nearest[0] ? "setting-effect" : undefined}
-            aria-hidden={value !== nearest[0]}
-          >
-            {description}
-          </span>
-        ))}
-      </div>
+              </Button>
+            </RadioGroupPrimitive.Item>
+          ))}
+        </ButtonGroup>
+      </RadioGroupPrimitive.Root>
+      <SettingDescription spec={spec} selected={nearest[0]} />
       {draft.error && (
         <SaveFeedback
           {...draft}
@@ -107,6 +93,32 @@ function PreferenceSetting({
           retry={() => void draft.flush()}
         />
       )}
+    </Field>
+  );
+}
+function SettingDescription({
+  spec,
+  selected,
+}: {
+  spec: SettingSpec;
+  selected?: number;
+}) {
+  return (
+    <div
+      id={`effect-${spec.key}`}
+      className="setting-effects text-sm text-muted-foreground"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      {spec.options.map(([value, , description]) => (
+        <span
+          key={value}
+          className={value === selected ? "setting-effect" : undefined}
+          aria-hidden={value !== selected}
+        >
+          {description}
+        </span>
+      ))}
     </div>
   );
 }
@@ -119,39 +131,93 @@ export function Discovery() {
     },
     staleTime: 0,
   });
-  if (settings.isPending)
+  const integrations = useQuery({
+    queryKey: ["integrations"],
+    queryFn: async () => {
+      await flushDrafts("connection/");
+      return api<Integration[]>("/api/integrations");
+    },
+    staleTime: 0,
+  });
+  const searchSettings = (integrations.data ?? []).flatMap((integration) => {
+    const field =
+      integration.kind === "source"
+        ? integration.fields?.find(
+            (field) => field.key === setsPerSearchSetting.key,
+          )
+        : undefined;
+    return field ? [{ integration, field }] : [];
+  });
+  if (settings.isPending || integrations.isPending)
     return (
       <Loading text="Loading settings…">
         <section className="discovery-settings">
-          {settingFields.map((spec) => (
-            <div className="discovery-group" key={spec.key}>
-              <h3>{spec.label}</h3>
-              <div className="setting-choices mt-4 grid grid-cols-5 gap-2">
-                {spec.options.map(([value]) => (
-                  <Skeleton key={value} className="h-16 w-full" />
-                ))}
-              </div>
-              <div className="setting-effects mt-3 text-sm">
-                <Skeleton className="h-[1lh] w-4/5" />
-              </div>
-            </div>
-          ))}
+          <FieldGroup>
+            {[
+              ...(integrations.isPending
+                ? [setsPerSearchSetting]
+                : searchSettings.map(({ integration }) => ({
+                    ...setsPerSearchSetting,
+                    key: `${integration.name}-${setsPerSearchSetting.key}`,
+                  }))),
+              ...settingFields,
+            ].map((spec) => (
+              <Field className="discovery-group" key={spec.key}>
+                <h3>{spec.label}</h3>
+                <ButtonGroup className="setting-choices setting-choices-loading">
+                  {spec.options.map(([value, label]) => (
+                    <Skeleton
+                      key={value}
+                      className="setting-choice inline-flex items-center justify-center border border-transparent font-medium"
+                    >
+                      <span className="invisible">{label}</span>
+                    </Skeleton>
+                  ))}
+                </ButtonGroup>
+                <SettingDescription spec={spec} />
+              </Field>
+            ))}
+          </FieldGroup>
         </section>
       </Loading>
     );
-  if (settings.error)
+  const error = settings.error || integrations.error;
+  if (error)
     return (
-      <Failure error={settings.error} retry={() => void settings.refetch()} />
+      <Failure
+        error={error}
+        retry={() => {
+          void settings.refetch();
+          void integrations.refetch();
+        }}
+      />
     );
   return (
     <section className="discovery-settings" aria-label="Discovery preferences">
-      {settingFields.map((spec) => (
-        <PreferenceSetting
-          key={spec.key}
-          spec={spec}
-          settings={settings.data}
-        />
-      ))}
+      <FieldGroup>
+        {searchSettings.map(({ integration, field }) => (
+          <PreferenceSetting
+            key={`${integration.name}/${field.key}`}
+            spec={{
+              ...setsPerSearchSetting,
+              key: `${integration.name}-${field.key}`,
+            }}
+            value={field.value}
+            draftKey={`connection/${integration.kind}/${integration.name}/${field.key}`}
+            saveValue={(value) =>
+              saveConnectionField(integration, field, value)
+            }
+          />
+        ))}
+        {settingFields.map((spec) => (
+          <PreferenceSetting
+            key={spec.key}
+            spec={spec}
+            value={settings.data?.[spec.key] ?? spec.default}
+            saveValue={(value) => save(spec.key, value)}
+          />
+        ))}
+      </FieldGroup>
     </section>
   );
 }

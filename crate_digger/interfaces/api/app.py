@@ -532,16 +532,16 @@ class TrackGenreBody(BaseModel):
 
 def _register_genres(app: FastAPI, services: Services) -> None:
     @app.get("/api/genres")
-    def genres_list():
-        return services.genres_list()
+    def genres_list(details: bool = True):
+        return services.genres_list(details=details)
 
     @app.patch("/api/genres")
-    def genres_set(body: GenreBody):
-        return services.genres_set(body.resource, body.values)
+    def genres_set(body: GenreBody, details: bool = True):
+        return services.genres_set(body.resource, body.values, details=details)
 
     @app.delete("/api/genres")
-    def genres_remove(body: GenreBody):
-        return services.genres_remove(body.resource, body.values)
+    def genres_remove(body: GenreBody, details: bool = True):
+        return services.genres_remove(body.resource, body.values, details=details)
 
     @app.post("/api/genres/import")
     def genres_import(profile: dict):

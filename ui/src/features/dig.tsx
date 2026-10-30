@@ -40,6 +40,7 @@ import type {
   Track,
   Verdict,
 } from "@/lib/types";
+import { ArtistSearch } from "@/components/artist-search";
 import { useDebounced } from "@/hooks/use-debounced";
 import { Portrait } from "@/components/artwork";
 import { DigMural } from "@/components/dig-mural";
@@ -55,13 +56,6 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Command,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
 import {
   Sheet,
   SheetContent,
@@ -87,168 +81,6 @@ function historyDate(value?: string | null) {
     year:
       date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
   });
-}
-function SearchPeople({
-  add,
-  selected,
-  disabled,
-  text,
-  onTextChange,
-}: {
-  add: (person: Person, refresh?: boolean) => Promise<boolean>;
-  selected: Person[];
-  disabled: boolean;
-  text: string;
-  onTextChange: (value: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const search = text.trim();
-  const query = useDebounced(search);
-  const stored = useQuery({
-    queryKey: ["search-people", search, "stored"],
-    queryFn: () =>
-      api<Page<Person>>(
-        `/api/people/search?${new URLSearchParams({ query: search, limit: "10", catalogue: "false" })}`,
-      ),
-    enabled: !!search && open,
-  });
-  const found = useQuery({
-    queryKey: ["search-people", query],
-    queryFn: () =>
-      api<Page<Person> & { errors?: { message: string }[] }>(
-        `/api/people/search?${new URLSearchParams({ query, limit: "10" })}`,
-      ),
-    enabled: !!query && query === search && open,
-  });
-  const catalogue = query === search ? found.data?.items || [] : [];
-  const local = (stored.data?.items || []).filter(
-    (person) => person.person_id != null,
-  );
-  const database = local.length
-    ? local
-    : catalogue.filter((person) => person.person_id != null);
-  const names = new Set(database.map(personKey));
-  const matches = [
-    ...database,
-    ...catalogue
-      .filter(
-        (person) => person.person_id == null && !names.has(personKey(person)),
-      )
-      .slice(0, 3),
-  ];
-  const firstMatch = matches.length ? `0:${matches[0].name}` : "";
-  useEffect(() => {
-    setActive(firstMatch || `manual:${search}`);
-  }, [search, firstMatch]);
-  const fetching =
-    submitting || stored.isFetching || query !== search || found.isFetching;
-  const error = stored.error || (query === search ? found.error : null);
-  const choose = async (person: Person) => {
-    if (submitting || disabled) return;
-    setSubmitting(true);
-    try {
-      const saved = await add(
-        person,
-        selected.some((item) => personKey(item) === personKey(person)),
-      );
-      if (saved) {
-        onTextChange("");
-        setOpen(false);
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  };
-  const manual = !matches.some(
-    (person) =>
-      person.person_id != null &&
-      personKey(person) === personKey({ name: text }),
-  );
-  const renderSearchMatches = () => (
-    <CommandList
-      hidden={!open}
-      className="dig-matches mt-2 rounded-md bg-popover shadow-md"
-      aria-busy={fetching}
-      aria-label="Matching artists"
-    >
-      <CommandGroup>
-        {matches.map((person, index) => (
-          <CommandItem
-            key={`${person.name}:${profileUrl(person)}:${index}`}
-            disabled={disabled || submitting}
-            value={`${index}:${person.name}`}
-            onSelect={() => void choose(person)}
-            aria-label={`Add ${person.name} to this dig`}
-          >
-            <Portrait person={person} />
-            <span className="min-w-0">
-              <span className="block truncate">{person.name}</span>
-              {person.provider_label && (
-                <small className="block text-muted-foreground">
-                  {person.provider_label}
-                </small>
-              )}
-            </span>
-          </CommandItem>
-        ))}
-        {manual && (
-          <CommandItem
-            value={`manual:${text}`}
-            onSelect={() => void choose({ name: text.trim() })}
-            disabled={disabled || submitting}
-            aria-label={`Add “${text.trim()}” anyway`}
-          >
-            Add “{text.trim()}” anyway
-          </CommandItem>
-        )}
-        {fetching && (
-          <p
-            className="dig-search-status px-3 py-2 text-sm text-muted-foreground"
-            role="status"
-          >
-            {submitting ? "Adding artist…" : "Searching…"}
-          </p>
-        )}
-        {error && <Failure error={error} />}
-      </CommandGroup>
-    </CommandList>
-  );
-  return (
-    <Command
-      label="Add an artist or DJ"
-      shouldFilter={false}
-      value={active}
-      onValueChange={setActive}
-      className="dig-add h-auto overflow-visible bg-transparent"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") setOpen(false);
-        if (event.key === "Enter" && !open) event.preventDefault();
-        if (event.key === "ArrowDown" && text.trim()) setOpen(true);
-      }}
-    >
-      <CommandInput
-        variant="search"
-        className="rounded-lg border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
-        placeholder="Add an artist..."
-        aria-label="Add an artist or DJ"
-        aria-expanded={open}
-        value={text}
-        disabled={disabled}
-        readOnly={submitting}
-        onValueChange={(value) => {
-          onTextChange(value);
-          setOpen(!!value.trim());
-        }}
-        onFocus={() => setOpen(!!text.trim())}
-      />
-      {renderSearchMatches()}
-    </Command>
-  );
 }
 function PersonLink({
   person,
@@ -1203,7 +1035,7 @@ export function Dig({
           !item.removed,
       );
       if (!saved)
-        throw new Error("The artist was not added to New Dig. Try again.");
+        throw new Error(`Couldn’t add ${person.name} to On Deck. Try again.`);
       addedPerson.current = saved.person_id;
       cacheDig(next);
       setTab("next");
@@ -1554,7 +1386,8 @@ export function Dig({
         {tab === "history" ? (
           renderHistorySearch()
         ) : (
-          <SearchPeople
+          <ArtistSearch
+            optionLabel={(person) => `Add ${person.name} to this dig`}
             selected={selected}
             add={add}
             disabled={frozen}

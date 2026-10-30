@@ -8,6 +8,235 @@ from test_web_browser import open_app
 from test_web_roundtrip import library_page as library_page
 
 
+def test_genres_share_the_compact_catalogue_and_do_not_poll(library_page):
+    page, _ = library_page
+    page.clock.install()
+    requests = []
+    page.on(
+        "request",
+        lambda request: (
+            requests.append(request.url)
+            if request.method == "GET" and "/api/genres" in request.url
+            else None
+        ),
+    )
+    page.reload()
+    expect(page.get_by_role("combobox", name="Filter by genre")).to_be_visible()
+    page.get_by_role("button", name="Settings", exact=True).click()
+    with page.expect_response(lambda response: response.url.endswith("/api/genres?details=false")):
+        page.get_by_role("tab", name="Genres", exact=True).click()
+    expect(page.get_by_role("heading", name="Approved genres", exact=True)).to_be_visible()
+    assert requests and all(url.endswith("/api/genres?details=false") for url in requests)
+    count = len(requests)
+    page.clock.fast_forward(16000)
+    expect(page.get_by_role("heading", name="Approved genres", exact=True)).to_be_visible()
+    assert len(requests) == count
+    page.get_by_role("tab", name="Discovery", exact=True).click()
+    with page.expect_response(lambda response: response.url.endswith("/api/genres?details=false")):
+        page.get_by_role("tab", name="Genres", exact=True).click()
+    expect(page.get_by_role("heading", name="Approved genres", exact=True)).to_be_visible()
+    assert len(requests) == count + 1
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_pending_genre_creation_accepts_variants_and_rename_across_navigation(library_page, width):
+    page, services = library_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Genres", exact=True).click()
+    held = []
+    page.route(
+        "**/api/genres?*",
+        lambda route: held.append(route) if route.request.method == "PATCH" else route.fallback(),
+    )
+    page.get_by_label("New genre", exact=True).fill("Dance")
+    page.get_by_role("button", name="Add genre", exact=True).click()
+    page.get_by_label("Add a variant", exact=True).fill("Dance music")
+    page.get_by_role("button", name="Add variant to Dance", exact=True).click()
+    page.get_by_role("button", name="Rename genre Dance", exact=True).click()
+    page.get_by_label("Genre name", exact=True).fill("Dancefloor")
+    page.get_by_role("button", name="Save genre name", exact=True).click()
+    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
+    assert len(held) == 1
+    page.get_by_role("tab", name="Discovery", exact=True).click()
+    page.get_by_role("tab", name="Genres", exact=True).click()
+    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
+    with page.expect_request(lambda request: request.method == "PATCH"):
+        held[0].fallback()
+    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
+    assert held[1].request.post_data_json["values"]["bucket_id"] > 0
+    with page.expect_request(lambda request: request.method == "PATCH"):
+        held[1].fallback()
+    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
+    with page.expect_response(lambda response: response.request.method == "PATCH"):
+        held[2].fallback()
+    page.get_by_role("button", name="Variants for Dancefloor", exact=True).click()
+    expect(page.get_by_role("list", name="Variants mapped to Dancefloor")).to_contain_text(
+        "Dance music"
+    )
+    assert services.genres_list()["buckets"][0]["name"] == "Dancefloor"
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("variant", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+def test_genre_add_updates_immediately_and_rolls_back_failed_changes(
+    library_page, width, variant, fails
+):
+    page, services = library_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    with services.db.connect() as conn:
+        services.db.genres.bucket(conn, None, {"name": "House"})
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Genres", exact=True).click()
+    if variant:
+        page.get_by_role("button", name="Variants for House", exact=True).click()
+    held = []
+    page.route(
+        "**/api/genres?*",
+        lambda route: held.append(route) if route.request.method == "PATCH" else route.fallback(),
+    )
+    field = page.get_by_label("Add a variant" if variant else "New genre", exact=True)
+    action = page.get_by_role(
+        "button", name="Add variant to House" if variant else "Add genre", exact=True
+    )
+    field.fill("Deep House")
+    action.click()
+    expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
+    expect(field).to_have_value("")
+    expect(field).to_be_enabled()
+    if variant:
+        expect(page.get_by_role("list", name="Variants mapped to House")).to_contain_text(
+            "Deep House"
+        )
+    else:
+        expect(
+            page.get_by_role("button", name="Variants for Deep House", exact=True)
+        ).to_be_visible()
+    if fails:
+        held[0].fulfill(status=500, json={"detail": "Couldn’t add genre"})
+        expect(field).to_be_enabled()
+        expect(field).to_have_value("Deep House")
+        expect(action).to_be_enabled()
+        if variant:
+            expect(page.get_by_role("list", name="Variants mapped to House")).to_have_count(0)
+        else:
+            expect(
+                page.get_by_role("button", name="Variants for Deep House", exact=True)
+            ).to_have_count(0)
+    else:
+        held[0].fallback()
+        expect(field).to_have_value("")
+        if variant:
+            expect(page.get_by_role("list", name="Variants mapped to House")).to_contain_text(
+                "Deep House"
+            )
+        else:
+            expect(
+                page.get_by_role("button", name="Variants for Deep House", exact=True)
+            ).to_be_visible()
+    expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("variant", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+def test_genre_removal_offers_immediate_undo_and_queues_it_after_deletion(
+    library_page, width, variant, fails
+):
+    page, services = library_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    with services.db.connect() as conn:
+        repo = services.db.genres
+        house = repo.bucket(conn, None, {"name": "House"})
+        repo.group(conn, repo.concept(conn, "Deep House"), house)
+    page.locator(".track-row").first.click()
+    if width == 390:
+        expect(page.locator("#detail")).to_be_visible()
+        page.keyboard.press("Escape")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Genres", exact=True).click()
+    if variant:
+        page.get_by_role("button", name="Variants for House", exact=True).click()
+    held = []
+    page.route("**/api/tracks/*", lambda route: held.append(route))
+    deleting = []
+    restoring = []
+    page.route(
+        "**/api/genres?*",
+        lambda route: (
+            deleting.append(route)
+            if route.request.method == "DELETE"
+            else restoring.append(route)
+            if route.request.method == "PATCH"
+            else route.fallback()
+        ),
+    )
+    name = "Deep House" if variant else "House"
+    kind = "variant" if variant else "genre"
+    page.get_by_role("button", name=f"Remove {kind} {name}", exact=True).click()
+    expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
+    expect(page.get_by_role("button", name=f"Remove {kind} {name}", exact=True)).to_have_count(0)
+    expect(page.get_by_text(f"{name} removed", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Undo", exact=True)).to_be_enabled()
+    page.get_by_role("button", name="Undo", exact=True).click()
+    page.get_by_role("button", name="Undo", exact=True).click()
+    assert not restoring
+    expect(page.get_by_role("button", name=f"Remove {kind} {name}", exact=True)).to_be_enabled()
+    if fails:
+        deleting[0].fulfill(status=500, json={"detail": "Couldn’t remove genre"})
+        expect(page.get_by_role("button", name=f"Remove {kind} {name}", exact=True)).to_be_enabled()
+        expect(page.get_by_text(f"{name} removed", exact=True)).to_have_count(0)
+        expect(page.locator('[data-slot="toast"][data-type="error"]')).to_be_visible()
+        assert not restoring
+        return
+    with page.expect_request(lambda request: request.method == "PATCH"):
+        deleting[0].fallback()
+    expect(page.get_by_role("button", name=f"Remove {kind} {name}", exact=True)).to_be_visible()
+    assert len(restoring) == 1
+    with page.expect_request(lambda request: "/api/tracks/" in request.url):
+        restoring[0].fallback()
+    if variant:
+        expect(page.get_by_role("list", name="Variants mapped to House")).to_contain_text(name)
+    else:
+        expect(page.get_by_role("button", name="Variants for House", exact=True)).to_be_visible()
+    expect(page.get_by_text(f"{name} removed", exact=True)).to_have_count(0)
+    assert held
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("fails", [False, True])
+def test_genre_rename_updates_immediately_and_rolls_back_on_error(library_page, width, fails):
+    page, services = library_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    with services.db.connect() as conn:
+        services.db.genres.bucket(conn, None, {"name": "House"})
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Genres", exact=True).click()
+    held = []
+    page.route(
+        "**/api/genres?*",
+        lambda route: held.append(route) if route.request.method == "PATCH" else route.fallback(),
+    )
+    page.get_by_role("button", name="Rename genre House", exact=True).click()
+    page.get_by_label("Genre name", exact=True).fill("Deep House")
+    page.get_by_role("button", name="Save genre name", exact=True).click()
+    expect(page.get_by_role("button", name="Variants for Deep House", exact=True)).to_be_visible()
+    expect(page.get_by_label("Genre name", exact=True)).to_have_count(0)
+    expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
+    if fails:
+        held[0].fulfill(status=500, json={"detail": "Couldn’t save genre"})
+        expect(page.get_by_role("button", name="Variants for House", exact=True)).to_be_visible()
+        expect(
+            page.get_by_role("button", name="Variants for Deep House", exact=True)
+        ).to_have_count(0)
+    else:
+        held[0].fallback()
+        expect(
+            page.get_by_role("button", name="Variants for Deep House", exact=True)
+        ).to_be_visible()
+
+
 @pytest.mark.parametrize("width", [390, 1440])
 def test_genre_filter_reads_saved_tags_and_survives_navigation_without_replacing_audio(
     library_page, width
@@ -66,12 +295,18 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page,
     page.get_by_role("button", name="Add variant to Dance", exact=True).click()
     expect(page.get_by_role("list", name="Variants mapped to Dance")).to_contain_text("Dance music")
     expect(page.get_by_role("button", name="Variants for Dance", exact=True)).to_contain_text(
-        "1 variant"
+        "Variants: 1"
     )
     expect(page.get_by_label("Search genres and variants")).to_have_count(0)
     expect(page.get_by_label("Meaning for you", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Rename genre Dance", exact=True).click()
+    page.get_by_label("Genre name", exact=True).fill("Cancelled name")
+    page.get_by_label("Genre name", exact=True).press("Escape")
+    expect(page.get_by_role("button", name="Variants for Dance", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Rename genre Dance", exact=True).click()
+    expect(page.get_by_label("Genre name", exact=True)).to_have_value("Dance")
     page.get_by_label("Genre name", exact=True).fill("Dancefloor")
-    page.get_by_label("Genre name", exact=True).press("Tab")
+    page.get_by_label("Genre name", exact=True).press("Enter")
     expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Enrichment settings", exact=True)).to_have_count(0)
     expect(page.get_by_label("Minimum verified recordings", exact=True)).to_have_count(0)
@@ -145,7 +380,7 @@ def test_genre_variants_show_only_effective_mappings(library_page, width):
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Genres", exact=True).click()
     trigger = page.get_by_role("button", name="Variants for House", exact=True)
-    expect(trigger).to_contain_text("3 variants")
+    expect(trigger).to_contain_text("Variants: 3")
     trigger.click()
     expect(page.get_by_role("group", name="Actions for House", exact=True)).to_be_visible()
     mappings = page.get_by_role("list", name="Variants mapped to House")
@@ -160,7 +395,7 @@ def test_genre_variants_show_only_effective_mappings(library_page, width):
     page.get_by_role("button", name="Remove variant house music", exact=True).click()
     expect(mappings).not_to_contain_text("house music")
     page.get_by_role("button", name="Remove variant Deep House", exact=True).click()
-    expect(trigger).to_contain_text("0 variants")
+    expect(trigger).to_contain_text("Variants: 0")
     assert not services.genres_list()["concepts"][0]["bucket_id"]
 
 

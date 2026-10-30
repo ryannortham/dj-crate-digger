@@ -21,6 +21,27 @@ def credits(db, tid):
         return {r["name"] for r in db.tracks.credits(conn, tid)}
 
 
+def test_name_track_counts_are_local_and_count_equivalent_recordings_once(db):
+    svc = service(db)
+    svc.names_set("Main Artist", ["Variant Artist"], False)
+    svc.names_set("Unused Artist", ["Unused Variant"], False)
+    with db.connect() as conn:
+        db.tracks.upsert(conn, "Variant Artist", "Song (Original Mix)")
+        db.tracks.upsert(conn, "Variant Artist", "Song")
+        db.tracks.upsert(conn, "Other Artist", "Another (Variant Artist Remix)")
+        db.tracks.upsert(conn, "Main Artist & Variant Artist", "Collaboration")
+    before = db.path.read_bytes()
+    result = svc.names_list()
+    assert result["track_counts"]["Main Artist"] == 3
+    assert result["track_counts"]["Other Artist"] == 1
+    assert result["track_counts"].get("Unused Artist", 0) == 0
+    assert "Variant Artist" not in result["track_counts"]
+    assert db.path.read_bytes() == before
+    with TestClient(create_app(svc, token="fixture")) as client:
+        response = client.get("/api/names", headers={"Authorization": "Bearer fixture"})
+        assert response.json()["track_counts"] == result["track_counts"]
+
+
 def test_keep_composite_reparses_only_its_credits_and_survives_restart(db):
     svc = service(db)
     with db.connect() as conn:

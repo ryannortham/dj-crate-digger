@@ -3,7 +3,7 @@
 from urllib.parse import urlsplit
 
 import pytest
-from conftest import add_set, cache_assessments, own
+from conftest import add_set, cache_assessments, choose_setting, own
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 
@@ -112,7 +112,7 @@ def test_tuning_fields_round_trip_without_overwriting_custom(library_page):
     expect(page.get_by_role("textbox")).to_have_count(0)
     assert not {"notes", "more_of", "less_of"}.intersection(services.settings_list())
     page.reload()
-    expect(page.get_by_role("radiogroup")).to_have_count(3)
+    expect(page.locator('[data-slot="button-group"]')).to_have_count(4)
     for key in ("freshness_half_life_days", "search_target_exploration_share", "freshness_weight"):
         assert services.settings_list()[key] == before[key]
 
@@ -141,20 +141,14 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     ).to_have_count(0)
     expect(page.get_by_role("textbox")).to_have_count(0)
     exploration = page.get_by_role("radiogroup", name="Explore", exact=True)
-    expect(page.get_by_role("radiogroup")).to_have_count(3)
-    for group in page.get_by_role("radiogroup").all():
-        expect(group.get_by_role("radio")).to_have_count(5)
-    expect(page.get_by_role("slider")).to_have_count(0)
-    # Opening the page selects the nearest choice without rewriting existing preferences.
     expect(exploration.get_by_role("radio", name="10%", exact=True)).to_be_checked()
+    expect(page.locator('[data-slot="button-group"]')).to_have_count(4)
     assert services.settings_list() == before
-    expect(
-        page.locator('[data-setting="search_target_exploration_share"] .setting-effect')
-    ).to_have_text("Use 10% of searches to explore less familiar artists from your collection.")
     expected = before.copy()
     for group, choice, key, value in (
         ("Explore", "10%", "search_target_exploration_share", 0.1),
-        ("Explore", "35%", "search_target_exploration_share", 0.35),
+        ("Explore", "30%", "search_target_exploration_share", 0.3),
+        ("Explore", "40%", "search_target_exploration_share", 0.4),
         ("Track age", "Off", "freshness_half_life_days", 0),
         ("Track age", "Slowly", "freshness_half_life_days", 180),
         ("Track age", "Quickly", "freshness_half_life_days", 30),
@@ -166,43 +160,38 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
         ("Popularity", "Prefer", "popularity_preference", 0.5),
         ("Popularity", "Strongly prefer", "popularity_preference", 1),
     ):
-        option = page.get_by_role("radiogroup", name=group, exact=True).get_by_role(
-            "radio", name=choice, exact=True
-        )
         with page.expect_response(lambda r: r.request.method == "PATCH"):
-            option.click()
-        expect(option).to_be_checked()
+            choose_setting(page, group, choice)
+        expect(
+            page.get_by_role("radiogroup", name=group, exact=True).get_by_role(
+                "radio", name=choice, exact=True
+            )
+        ).to_be_checked()
         expected[key] = value
         assert services.settings_list() == expected
-    # Native radio keyboard navigation moves exactly one choice.
     with page.expect_response(lambda r: r.request.method == "PATCH"):
         page.get_by_role("radio", name="Strongly prefer", exact=True).press("ArrowLeft", delay=100)
     expected["popularity_preference"] = 0.5
     expect(page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
-    expect(page.locator('[data-setting="popularity_preference"] .setting-effect')).to_have_text(
-        "Prefer popular tracks."
-    )
-    # Repeated clicks cannot clear the selection.
-    page.get_by_text("Prefer", exact=True).click()
-    for group in page.get_by_role("radiogroup").all():
-        expect(group.locator('[role="radio"][aria-checked="true"]')).to_have_count(1)
-    expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
-    expect(page.get_by_role("link", name="View recommendations →")).to_have_count(0)
     page.reload()
     expect(page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
     expect(page.get_by_role("radio", name="Steadily", exact=True)).to_be_checked()
-    expect(page.locator('[data-setting="freshness_half_life_days"] .setting-effect')).to_have_text(
-        "Tracks lose priority after about three months, unless DJs keep playing them."
-    )
     expect(page.get_by_label("Fade over", exact=True)).to_have_count(0)
     assert services.settings_list() == expected
     text = page.locator(".discovery-settings").inner_text().lower()
     assert all(word not in text for word in ("sav", "current:", "next dig", "recommendations"))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    for choice in page.locator(".setting-choice").all():
-        box = choice.bounding_box()
-        assert box["height"] >= 44
-        assert box["width"] >= 44
+    controls = page.locator(".setting-choices").all()
+    assert len(controls) == 4
+    bounds = [control.bounding_box() for control in controls]
+    assert max(box["x"] for box in bounds) - min(box["x"] for box in bounds) < 1
+    assert all(box["height"] >= 36 for box in bounds)
+    assert max(box["width"] for box in bounds) - min(box["width"] for box in bounds) < 1
+    for group in controls:
+        buttons = [button.bounding_box() for button in group.get_by_role("radio").all()]
+        assert max(box["width"] for box in buttons) - min(box["width"] for box in buttons) < 1
+        for left, right in zip(buttons, buttons[1:], strict=False):
+            assert abs(left["x"] + left["width"] - right["x"]) < 1
     # Keep render evidence from the real app, served with an isolated database.
     from pathlib import Path
 

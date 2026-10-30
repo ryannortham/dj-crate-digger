@@ -237,7 +237,9 @@ function ToastIcon({ type }: { type: string | undefined }) {
   }
 
   if (type === "warning") {
-    icon = <TriangleAlertIcon aria-hidden="true" />;
+    icon = (
+      <TriangleAlertIcon className="text-destructive" aria-hidden="true" />
+    );
   }
 
   if (type === "error") {
@@ -283,22 +285,23 @@ function ToastList() {
               <TooltipTrigger asChild data-slot="toast-action">
                 <ToastAction
                   aria-label={actionLabel}
-                  render={
+                  render={(props) => (
                     <Button
+                      {...props}
                       variant="ghost"
                       size="icon-sm"
                       aria-label={actionLabel}
-                    />
-                  }
-                >
-                  <RotateCwIcon aria-hidden="true" />
-                </ToastAction>
+                    >
+                      <RotateCwIcon aria-hidden="true" />
+                    </Button>
+                  )}
+                />
               </TooltipTrigger>
               <TooltipContent>{actionLabel}</TooltipContent>
             </Tooltip>
-          ) : (
+          ) : toastItem.actionProps ? (
             <ToastAction />
-          )}
+          ) : null}
           <ToastClose />
         </ToastContent>
       </Toast>

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { loadGenres } from "@/lib/genres";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
@@ -19,10 +19,7 @@ export function GenreFilter({
 }) {
   const query = useQuery({
     queryKey: ["genres"],
-    queryFn: () =>
-      api<{ buckets: { id: number; name: string; state: string }[] }>(
-        "/api/genres",
-      ),
+    queryFn: ({ signal }) => loadGenres(signal),
   });
   const buckets =
     query.data?.buckets?.filter((bucket) => bucket.state === "active") ?? [];

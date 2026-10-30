@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from conftest import choose_setting
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from test_web_browser import open_app
@@ -128,7 +129,7 @@ def integrations():
 def open_connections(page):
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Connections", exact=True).click()
-    expect(page.locator(".connection-editor")).to_have_count(5)
+    expect(page.locator(".connection-editor")).to_have_count(4)
     expect(page.locator('[data-slot="accordion-trigger"]')).to_have_count(0)
     expect(page.get_by_role("heading", name="Tracklist discovery", exact=True)).to_have_count(0)
     expect(page.get_by_label("Configure 1001tracklists", exact=True)).to_have_count(0)
@@ -316,6 +317,34 @@ def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, 
         browser_page.reload()
 
         expect(tracks).to_have_value("25")
+
+        source_before = (
+            load_config()
+            .sources["1001tracklists"]
+            .model_dump(exclude={"max_tracklists_per_search"})
+        )
+        browser_page.get_by_role("tab", name="Discovery", exact=True).click()
+        group = browser_page.get_by_role("radiogroup", name="Sets per artist", exact=True)
+        expect(browser_page.locator('[data-slot="button-group"]').first).to_have_accessible_name(
+            "Sets per artist"
+        )
+        expect(group.get_by_role("radio", name="2", exact=True)).to_be_checked()
+        for value in (1, 2, 3, 4, 5):
+            with browser_page.expect_response(lambda response: response.request.method == "PATCH"):
+                choose_setting(browser_page, "Sets per artist", str(value))
+            expect(group.get_by_role("radio", name=str(value), exact=True)).to_be_checked()
+            assert load_config().sources["1001tracklists"].max_tracklists_per_search == value
+            expect(browser_page.locator(".setting-effect").first).to_have_text(
+                f"Search the latest {value} {'set' if value == 1 else 'sets'} per artist."
+            )
+        browser_page.reload()
+        expect(group.get_by_role("radio", name="5", exact=True)).to_be_checked()
+        assert (
+            load_config()
+            .sources["1001tracklists"]
+            .model_dump(exclude={"max_tracklists_per_search"})
+            == source_before
+        )
 
 
 def test_testing_saves_latest_edit_first_and_clears_result_when_changed(browser_page):

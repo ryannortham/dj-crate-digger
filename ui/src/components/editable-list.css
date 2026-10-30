@@ -74,6 +74,13 @@
   overflow: hidden;
   border-radius: 0 0 calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px);
 }
+.editable-list > .editable-list-add-row:first-child .editable-list-add-group,
+.editable-list
+  > .editable-list-groups:empty
+  + .editable-list-add-row
+  .editable-list-add-group {
+  border-radius: calc(var(--radius-md) - 1px);
+}
 .editable-list-add-group > input,
 .list-action-button {
   border: 0;
@@ -87,6 +94,10 @@
   flex-shrink: 0;
   color: var(--muted-foreground);
 }
+.editable-list-add-group > .list-action-button {
+  border-start-end-radius: inherit;
+  border-end-end-radius: inherit;
+}
 .list-action-button:not(:disabled):hover {
   background: var(--accent);
 }
@@ -94,10 +105,23 @@
 .list-action-button:focus-visible {
   box-shadow: inset 0 0 0 2px var(--ring);
 }
+.list-action-button[aria-invalid="true"] {
+  color: var(--destructive);
+  background: color-mix(in oklab, var(--destructive) 10%, transparent);
+  box-shadow: inset 0 0 0 1px var(--destructive);
+}
+.list-action-button[aria-invalid="true"]:hover,
+.list-action-button[aria-invalid="true"]:focus-visible {
+  background: color-mix(in oklab, var(--destructive) 20%, transparent);
+  box-shadow: inset 0 0 0 2px var(--destructive);
+}
 .editable-list-add-group > input {
   min-width: 0;
   height: --spacing(12);
   padding-inline: --spacing(4);
+}
+.editable-list-add-row > .dig-add {
+  max-width: none;
 }
 .editable-list-search {
   height: auto;
@@ -145,12 +169,33 @@
   box-shadow: inset 0 0 0 2px var(--ring);
 }
 .editable-list-heading {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.5rem 6.5rem;
   align-items: center;
   gap: --spacing(2) --spacing(3);
+  width: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.editable-list-heading > :first-child {
+  justify-self: start;
+}
+.editable-list-stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: --spacing(2);
+  white-space: nowrap;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+@media (max-width: 640px) {
+  .editable-list-heading {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .editable-list-heading > :first-child {
+    grid-column: 1 / -1;
+  }
 }
 .editable-list-content {
   padding-bottom: 0;

@@ -5,6 +5,72 @@ from playwright.sync_api import expect
 from test_web_roundtrip import library_page as library_page
 
 
+def seed_name_rule(services, name, variants):
+    with services.db.connect() as conn:
+        services.db.settings.put(conn, "artist_name_rules", [{"name": name, "variants": variants}])
+
+
+def test_artist_groups_tolerate_backend_without_track_counts(library_page):
+    page, services = library_page
+    seed_name_rule(services, "Main Artist", ["Variant Artist"])
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def legacy_response(route):
+        data = services.names_list()
+        data.pop("track_counts", None)
+        route.fulfill(json=data)
+
+    page.route("**/api/names", legacy_response)
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Artists", exact=True).click()
+    trigger = page.get_by_role("button", name="Variants for Main Artist", exact=True)
+    expect(trigger).to_contain_text("Variants: 1")
+    expect(trigger).to_contain_text("Tracks: —")
+    trigger.click()
+    expect(page.get_by_text("Variant Artist", exact=True)).to_be_visible()
+    assert errors == []
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("screen", ["Artists", "Genres"])
+def test_group_statistics_align_across_short_and_long_names(library_page, width, screen):
+    page, services = library_page
+    names = ["Short", "A much longer group name that wraps across several lines on a phone"]
+    with services.db.connect() as conn:
+        services.db.settings.put(
+            conn,
+            "artist_name_rules",
+            [{"name": name, "variants": [f"Variant {i}"]} for i, name in enumerate(names)],
+        )
+        for name in names:
+            services.db.genres.bucket(conn, None, {"name": name})
+    page.set_viewport_size({"width": width, "height": 1000})
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name=screen, exact=True).click()
+    positions = []
+    for name in names:
+        trigger = page.get_by_role("button", name=f"Variants for {name}", exact=True)
+        expect(trigger).to_be_visible()
+        positions.append(
+            trigger.locator(".editable-list-stat").evaluate_all("""stats => stats.map(stat => {
+                const label = stat.firstElementChild.getBoundingClientRect();
+                const value = stat.lastElementChild.getBoundingClientRect();
+                return {labelLeft: label.left, labelRight: label.right,
+                    valueLeft: value.left, valueRight: value.right};
+            })""")
+        )
+    for first, second in zip(*positions, strict=True):
+        assert abs(first["labelLeft"] - second["labelLeft"]) < 1
+        assert abs(first["valueRight"] - second["valueRight"]) < 1
+        assert first["labelRight"] < first["valueLeft"]
+        assert second["labelRight"] < second["valueLeft"]
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    evidence = Path(__file__).parents[1] / ".local" / "artist-group-counts"
+    evidence.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(evidence / f"aligned-{screen.lower()}-{width}.png"), full_page=True)
+
+
 @pytest.mark.parametrize("width", [390, 1440])
 def test_artist_names_save_directly_and_variants_start_collapsed(library_page, width):
     page, services = library_page
@@ -72,6 +138,8 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
     page.get_by_label("Primary name", exact=True).press("Enter")
     trigger = page.get_by_role("button", name="Variants for Hyperbeam", exact=True)
     expect(trigger).to_have_attribute("aria-expanded", "true")
+    expect(trigger).to_contain_text("Variants: 0")
+    expect(trigger).to_contain_text("Tracks: 0")
     cell = trigger.evaluate("""el => {
         const row = el.closest('[data-slot="button-group"]');
         const bounds = el.getBoundingClientRect();
@@ -110,15 +178,17 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
     page.get_by_label("Add a variant", exact=True).fill("Hyperbeam alternate")
     page.get_by_label("Add a variant", exact=True).press("Enter")
     expect(saved_variants.get_by_text("Hyperbeam alternate", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Remove variant Hyperbeam alternate", exact=True).click()
-    page.get_by_role("alertdialog").get_by_role("button", name="Remove", exact=True).click()
+    with page.expect_response(lambda response: response.request.method == "DELETE"):
+        page.get_by_role("button", name="Remove variant Hyperbeam alternate", exact=True).click()
     expect(saved_variants.get_by_text("Hyperbeam alternate", exact=True)).to_have_count(0)
     assert next(rule for rule in services.names_list()["items"] if rule["name"] == "Hyperbeam")[
         "variants"
     ] == ["OMNOM pres. HYPERBEAM", "OMNOM (Hyperbeam)"]
+    expect(trigger).to_contain_text("Variants: 2")
+    expect(trigger).to_contain_text("Tracks: 2")
     for label in ("Review", "Cancel", "Save", "Back", "Recovery backup"):
         expect(page.get_by_role("button", name=label, exact=True)).to_have_count(0)
-    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.locator('[data-slot="dialog-content"]')).to_have_count(0)
     evidence = Path(__file__).parents[1] / ".local" / "artists-ui-review"
     evidence.mkdir(parents=True, exist_ok=True)
     page.screenshot(
@@ -134,6 +204,8 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
     )
     page.reload()
     expect(trigger).to_have_attribute("aria-expanded", "false")
+    expect(trigger).to_contain_text("Variants: 2")
+    expect(trigger).to_contain_text("Tracks: 2")
     expect(saved_variants.get_by_text("OMNOM (Hyperbeam)", exact=True)).not_to_be_visible()
     expect(composite).to_contain_text("Truth x Lies")
     assert [
@@ -147,7 +219,7 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
     )
 
 
-def test_composite_removal_requires_confirmation(library_page):
+def test_composite_removal_is_immediate_and_offers_undo(library_page):
     page, services = library_page
     with services.db.connect() as conn:
         services.db.settings.put(
@@ -157,8 +229,7 @@ def test_composite_removal_requires_confirmation(library_page):
     page.get_by_role("tab", name="Artists", exact=True).click()
     with page.expect_response(lambda r: r.request.method == "DELETE") as saved:
         page.get_by_role("button", name="Remove Truth x Lies", exact=True).click()
-        page.get_by_role("alertdialog").get_by_role("button", name="Remove", exact=True).click()
-    assert "dry_run=false" in saved.value.url
+        assert "dry_run=false" in saved.value.url
     expect(page.get_by_role("button", name="Remove Truth x Lies", exact=True)).to_have_count(0)
     assert services.names_list()["items"] == []
 
@@ -180,14 +251,10 @@ def test_composite_save_preserves_the_merge_draft(library_page):
     expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Another spelling")
 
 
-def test_saved_variant_and_whole_merge_removal_require_confirmation(library_page):
+def test_saved_variant_and_whole_merge_removal_offer_undo(library_page):
     page, services = library_page
+    seed_name_rule(services, "Main Artist", ["Variant One", "Variant Two"])
     with services.db.connect() as conn:
-        services.db.settings.put(
-            conn,
-            "artist_name_rules",
-            [{"name": "Main Artist", "variants": ["Variant One", "Variant Two"]}],
-        )
         first = services.db.tracks.upsert(conn, "Variant One", "First")
         second = services.db.tracks.upsert(conn, "Variant Two", "Second")
     page.get_by_role("button", name="Settings", exact=True).click()
@@ -195,33 +262,27 @@ def test_saved_variant_and_whole_merge_removal_require_confirmation(library_page
     trigger = page.get_by_role("button", name="Variants for Main Artist", exact=True)
     trigger.click()
     remove = page.get_by_role("button", name="Remove variant Variant One", exact=True)
-    expect(remove).to_have_attribute("data-variant", "outline")
-    remove.click()
-    dialog = page.get_by_role("alertdialog")
-    expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
-    assert services.names_list()["items"][0]["variants"] == ["Variant One", "Variant Two"]
-    dialog.get_by_role("button", name="Cancel").click()
-    expect(remove).to_be_visible()
-    remove.click()
-    page.get_by_role("alertdialog").get_by_role("button", name="Remove", exact=True).click()
+    with page.expect_response(lambda response: response.request.method == "DELETE"):
+        remove.click()
+    expect(page.locator('[data-slot="alert-dialog-content"]')).to_have_count(0)
     expect(remove).to_have_count(0)
-    expect(trigger).to_have_attribute("aria-expanded", "true")
     assert services.names_list()["items"] == [{"name": "Main Artist", "variants": ["Variant Two"]}]
+    with page.expect_response(lambda response: response.request.method == "PUT"):
+        page.get_by_role("button", name="Undo", exact=True).click()
+    expect(remove).to_be_visible()
     with services.db.read() as conn:
-        assert [row["name"] for row in services.db.tracks.credits(conn, first)] == ["Variant One"]
+        assert [row["name"] for row in services.db.tracks.credits(conn, first)] == ["Main Artist"]
         assert [row["name"] for row in services.db.tracks.credits(conn, second)] == ["Main Artist"]
-    page.evaluate(
-        "localStorage.setItem('artist-name-groups-draft', JSON.stringify(['Main Artist']))"
-    )
-    page.reload()
-    page.get_by_role("button", name="Remove name group Main Artist", exact=True).click()
-    page.get_by_role("alertdialog").get_by_role("button", name="Remove", exact=True).click()
-    expect(page.get_by_role("alertdialog")).to_have_count(0)
+    with page.expect_response(lambda response: response.request.method == "DELETE"):
+        page.get_by_role("button", name="Remove name group Main Artist", exact=True).click()
     expect(trigger).to_have_count(0)
     assert services.names_list()["items"] == []
-    page.reload()
-    expect(trigger).to_have_count(0)
-    assert page.evaluate("JSON.parse(localStorage.getItem('artist-name-groups-draft'))") == []
+    with page.expect_response(lambda response: response.request.method == "PUT"):
+        page.get_by_role("button", name="Undo", exact=True).click()
+    expect(trigger).to_be_visible()
+    assert services.names_list()["items"] == [
+        {"name": "Main Artist", "variants": ["Variant Two", "Variant One"]}
+    ]
 
 
 def test_failed_merge_keeps_inputs_and_saved_names(library_page):
@@ -285,38 +346,26 @@ def test_name_inputs_support_enter_suggestions_and_draft_removal(library_page):
     main.fill("Unfinished Artist")
     page.get_by_role("button", name="Add name group", exact=True).click()
     page.get_by_role("button", name="Remove name group Unfinished Artist", exact=True).click()
-    page.get_by_role("alertdialog").get_by_role("button", name="Remove", exact=True).click()
     page.reload()
     expect(page.get_by_role("button", name="Variants for Unfinished Artist")).to_have_count(0)
     assert not any(rule["name"] == "Unfinished Artist" for rule in services.names_list()["items"])
 
 
-def test_failed_group_removal_keeps_group_and_confirmation(library_page):
+def test_failed_group_removal_restores_group_without_confirmation(library_page):
     page, services = library_page
-    with services.db.connect() as conn:
-        services.db.settings.put(
-            conn,
-            "artist_name_rules",
-            [{"name": "Main Artist", "variants": ["Other Artist"]}],
-        )
+    seed_name_rule(services, "Main Artist", ["Other Artist"])
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Artists", exact=True).click()
-    page.get_by_role("button", name="Remove name group Main Artist", exact=True).click()
-    dialog = page.get_by_role("alertdialog")
-    expect(dialog).to_contain_text("primary name and all its variant mappings")
     page.route(
         "**/api/names?**",
-        lambda route: route.fulfill(
-            status=500, content_type="application/json", body='{"detail":"Removal failed"}'
-        ),
+        lambda route: route.fulfill(status=500, json={"detail": "Removal failed"}),
     )
-    dialog.get_by_role("button", name="Remove", exact=True).click()
-    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
-        "Request failed."
-    )
-    assert services.names_list()["items"] == [{"name": "Main Artist", "variants": ["Other Artist"]}]
-    dialog.get_by_role("button", name="Cancel").click()
+    page.get_by_role("button", name="Remove name group Main Artist", exact=True).click()
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_be_visible()
+    expect(page.locator('[data-slot="alert-dialog-content"]')).to_have_count(0)
     expect(page.get_by_role("button", name="Variants for Main Artist")).to_be_visible()
+    expect(page.get_by_text("Main Artist removed", exact=True)).to_have_count(0)
+    assert services.names_list()["items"] == [{"name": "Main Artist", "variants": ["Other Artist"]}]
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -331,10 +380,35 @@ def test_artist_fields_block_controls_and_render_markup_as_literal_text(library_
     )
     field = page.get_by_label("Artist name", exact=True)
     field.fill("Hidden\u202ename")
-    page.get_by_role("button", name="Add artist", exact=True).click()
+    add = page.get_by_role("button", name="Add artist", exact=True)
+    add.click()
     expect(field).to_have_value("Hidden\u202ename")
+    warning = page.locator('[data-slot="toast"][data-type="warning"]')
+    expect(warning).to_contain_text(
+        "Artist name cannot contain control or hidden formatting characters."
+    )
+    expect(warning.locator('[data-slot="toast-action"]')).to_have_count(0)
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
+    expect(add).to_have_attribute("aria-invalid", "true")
+    assert add.evaluate("el => getComputedStyle(el).boxShadow") != "none"
+    assert add.evaluate("el => parseFloat(getComputedStyle(el).borderTopRightRadius)") > 0
+    assert add.evaluate("el => parseFloat(getComputedStyle(el).borderBottomRightRadius)") > 0
+    expect(warning.locator('[data-slot="toast-icon"] svg')).to_have_css(
+        "color", add.evaluate("el => getComputedStyle(el).color")
+    )
+    evidence = Path(__file__).parents[1] / ".local" / "artists-ui-review"
+    evidence.mkdir(parents=True, exist_ok=True)
+    page.mouse.move(0, 0)
+    page.screenshot(
+        path=str(evidence / f"group-validation-warning-{width}.png"),
+        full_page=True,
+        animations="disabled",
+    )
     assert writes == []
     assert services.names_list()["items"] == []
+    field.fill("Chase & Status")
+    expect(add).not_to_have_attribute("aria-invalid", "true")
+    expect(warning).to_have_count(0)
     primary = page.get_by_label("Primary name", exact=True)
     primary.fill("Hidden\u200bname")
     primary.press("Enter")
@@ -347,3 +421,185 @@ def test_artist_fields_block_controls_and_render_markup_as_literal_text(library_
     expect(page.locator(".editable-list-rows")).to_contain_text(literal)
     expect(page.locator(".editable-list-rows img")).to_have_count(0)
     assert page.evaluate("window.nameExecuted === undefined")
+
+
+def test_primary_artist_suggestions_exclude_raw_combined_credits(library_page):
+    page, services = library_page
+    with services.db.connect() as conn:
+        services.db.tracks.upsert(conn, "Parsed Alpha & Parsed Beta", "Collaboration")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Artists", exact=True).click()
+    primary = page.get_by_label("Primary name", exact=True)
+    field_bounds = primary.bounding_box()
+    action_bounds = page.get_by_role("button", name="Add name group", exact=True).bounding_box()
+    assert field_bounds and action_bounds
+    assert abs(field_bounds["x"] + field_bounds["width"] - action_bounds["x"]) < 1
+    assert field_bounds["height"] == action_bounds["height"]
+    primary.fill("Parsed")
+    alpha = page.get_by_role("option", name="Parsed Alpha", exact=True)
+    expect(alpha).to_be_visible()
+    expect(alpha.locator(".artwork.portrait")).to_have_count(1)
+    expect(page.get_by_role("option", name="Parsed Beta", exact=True)).to_be_visible()
+    expect(page.get_by_role("option", name="Parsed Alpha & Parsed Beta", exact=True)).to_have_count(
+        0
+    )
+    page.get_by_role("option", name="Parsed Alpha", exact=True).click()
+    variant = page.get_by_label("Add a variant", exact=True)
+    variant.fill("Parsed")
+    expect(
+        page.get_by_role("option", name="Parsed Alpha & Parsed Beta", exact=True)
+    ).to_be_visible()
+
+
+def test_primary_artist_search_reuses_catalogue_portraits_and_keyboard_selection(library_page):
+    page, _ = library_page
+    portrait = "https://resources.tidal.com/images/artist/320x320.jpg"
+    page.route(
+        "https://resources.tidal.com/**",
+        lambda route: route.fulfill(
+            content_type="image/svg+xml",
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>',
+        ),
+    )
+    page.route(
+        "**/api/people/search?*",
+        lambda route: route.fulfill(
+            json={
+                "items": [
+                    {
+                        "name": "Alice Artist",
+                        "provider_label": "Catalogue",
+                        "artwork": [{"provider": "tidal", "url": portrait}],
+                    }
+                ],
+                "errors": [],
+            }
+            if "catalogue=false" not in route.request.url
+            else {"items": [], "errors": []}
+        ),
+    )
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Artists", exact=True).click()
+    field = page.get_by_label("Primary name", exact=True)
+    field.fill("Alice")
+    option = page.get_by_role("option", name="Alice Artist", exact=True)
+    expect(option).to_be_visible()
+    expect(option.locator(".portrait img")).to_have_attribute("src", portrait)
+    expect(option).to_contain_text("Catalogue")
+    field.press("Enter")
+    expect(page.get_by_role("button", name="Variants for Alice Artist", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Variants for Alice", exact=True)).to_have_count(0)
+    expect(field).to_have_value("")
+
+
+@pytest.mark.parametrize("variant", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+def test_artist_removal_undo_is_immediate_and_waits_for_pending_delete(
+    library_page, variant, fails
+):
+    page, services = library_page
+    seed_name_rule(services, "Main Artist", ["Variant One"])
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Artists", exact=True).click()
+    if variant:
+        page.get_by_role("button", name="Variants for Main Artist", exact=True).click()
+    deleting, restoring = [], []
+    page.route("**/api/names?**", lambda route: deleting.append(route))
+
+    def record_restore(route):
+        if route.request.method == "PUT":
+            restoring.append(route)
+        route.fallback()
+
+    page.route("**/api/names", record_restore)
+    label = "Remove variant Variant One" if variant else "Remove name group Main Artist"
+    name = "Variant One" if variant else "Main Artist"
+    remove = page.get_by_role("button", name=label, exact=True)
+    remove.click()
+    expect(remove).to_have_count(0)
+    expect(page.locator('[data-slot="alert-dialog-content"]')).to_have_count(0)
+    undo = page.get_by_role("button", name="Undo", exact=True)
+    expect(undo).to_be_enabled()
+    undo.click()
+    undo.click()
+    expect(remove).to_be_enabled()
+    assert deleting and not restoring
+    if fails:
+        deleting[0].fulfill(status=500, json={"detail": "Removal failed"})
+        expect(page.locator('[data-slot="toast"][data-type="error"]')).to_be_visible()
+        expect(page.get_by_text(f"{name} removed", exact=True)).to_have_count(0)
+        assert not restoring
+    else:
+        with page.expect_response(lambda response: response.request.method == "PUT"):
+            deleting[0].fallback()
+        assert len(restoring) == 1
+        expect(page.get_by_text(f"{name} removed", exact=True)).to_have_count(0)
+    expect(remove).to_be_enabled()
+    assert services.names_list()["items"] == [{"name": "Main Artist", "variants": ["Variant One"]}]
+
+
+def test_draft_artist_group_undo_restores_unsaved_variant(library_page):
+    page, services = library_page
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Artists", exact=True).click()
+    page.get_by_label("Primary name", exact=True).fill("Draft Artist")
+    page.get_by_role("button", name="Add name group", exact=True).click()
+    page.get_by_label("Add a variant", exact=True).fill("Unfinished variant")
+    page.get_by_role("button", name="Remove name group Draft Artist", exact=True).click()
+    expect(page.get_by_role("button", name="Variants for Draft Artist", exact=True)).to_have_count(
+        0
+    )
+    page.get_by_role("button", name="Undo", exact=True).click()
+    expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Unfinished variant")
+    page.reload()
+    expect(page.get_by_role("button", name="Variants for Draft Artist", exact=True)).to_be_visible()
+    expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Unfinished variant")
+    assert services.names_list()["items"] == []
+
+
+def test_artist_undo_failure_can_be_retried(library_page):
+    page, services = library_page
+    seed_name_rule(services, "Main Artist", ["Other Artist"])
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Artists", exact=True).click()
+    with page.expect_response(lambda response: response.request.method == "DELETE"):
+        page.get_by_role("button", name="Remove name group Main Artist", exact=True).click()
+    failing = [True]
+    page.route(
+        "**/api/names",
+        lambda route: (
+            route.fulfill(status=500, json={"detail": "Restore failed"})
+            if failing[0] and route.request.method == "PUT"
+            else route.fallback()
+        ),
+    )
+    page.get_by_role("button", name="Undo", exact=True).click()
+    error = page.locator('[data-slot="toast"][data-type="error"]')
+    expect(error).to_be_visible()
+    expect(
+        error.get_by_role("button", name="Retry", exact=True, include_hidden=True)
+    ).to_be_enabled()
+    assert services.names_list()["items"] == []
+    failing[0] = False
+    with page.expect_response(lambda response: response.request.method == "PUT"):
+        error.get_by_role("button", name="Retry", exact=True, include_hidden=True).click()
+    expect(page.get_by_role("button", name="Variants for Main Artist", exact=True)).to_be_visible()
+    expect(error).to_have_count(0)
+    assert services.names_list()["items"] == [{"name": "Main Artist", "variants": ["Other Artist"]}]
+
+
+def test_artist_draft_undo_survives_navigation(library_page):
+    page, _ = library_page
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Artists", exact=True).click()
+    page.get_by_label("Primary name", exact=True).fill("Draft Artist")
+    page.get_by_role("button", name="Add name group", exact=True).click()
+    page.get_by_label("Add a variant", exact=True).fill("Unfinished variant")
+    page.get_by_role("button", name="Remove name group Draft Artist", exact=True).click()
+    page.get_by_role("tab", name="Discovery", exact=True).click()
+    page.get_by_role("tab", name="Artists", exact=True).click()
+    page.get_by_role("button", name="Undo", exact=True).click()
+    trigger = page.get_by_role("button", name="Variants for Draft Artist", exact=True)
+    expect(trigger).to_be_visible()
+    trigger.click()
+    expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Unfinished variant")

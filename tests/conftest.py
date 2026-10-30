@@ -301,3 +301,9 @@ def legacy_track(conn, artist: str, title: str, **metadata) -> int:
         f"INSERT INTO tracks ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})",
         tuple(values.values()),
     ).lastrowid
+
+
+def choose_setting(page, label, choice):
+    page.get_by_role("radiogroup", name=label, exact=True).get_by_role(
+        "radio", name=choice, exact=True
+    ).click()

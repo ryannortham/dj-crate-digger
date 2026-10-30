@@ -711,6 +711,7 @@ export function TrackList({
       <span className="sr-only">Preparing your tracks…</span>
       <div className="list-heading" aria-hidden="true">
         <span className="column-track">Track</span>
+        <span className="column-genre">Genre</span>
         <span className="column-djs">Played by</span>
         <span className="column-set">Latest sets</span>
         <span id="date-heading">{reviewed ? "Reviewed" : "Last played"}</span>
@@ -734,6 +735,9 @@ export function TrackList({
                 <Skeleton className="h-3 w-1/3" />
               </div>
             </div>
+          </div>
+          <div className="track-genre">
+            <Skeleton className="h-[1.625rem] w-20 max-w-full rounded-full" />
           </div>
           <div className="track-facts">
             {[0, 1, 2].map((person) => (
@@ -795,6 +799,7 @@ export function TrackList({
         <>
           <div className="list-heading">
             <span className="column-track">Track</span>
+            <span className="column-genre">Genre</span>
             <span className="column-djs">Played by</span>
             <span className="column-set">Latest sets</span>
             <span id="date-heading">
@@ -821,6 +826,20 @@ export function TrackList({
               latestSets.length === 3
                 ? Math.max(0, (track.facts?.sets || 0) - 3)
                 : 0;
+            const renderGenre = () => (
+              <div className="track-genre">
+                {track.primary_genre ? (
+                  <Badge
+                    variant="secondary"
+                    className="max-w-full whitespace-normal break-words"
+                  >
+                    {track.primary_genre.label}
+                  </Badge>
+                ) : (
+                  "—"
+                )}
+              </div>
+            );
             const renderSelectorFacts = () => (
               <div className="track-facts">
                 {people.slice(0, 5).map((person) => (
@@ -969,6 +988,7 @@ export function TrackList({
                 }}
               >
                 {renderTrackEntry()}
+                {renderGenre()}
                 {renderSelectorFacts()}
                 {renderLatestSets()}
                 <time className="last-seen">
@@ -1072,6 +1092,7 @@ function DetailHeadingSkeleton() {
         <p>
           <Skeleton className="h-[1lh] w-1/2" />
         </p>
+        <Skeleton className="detail-genre-skeleton h-[1.625rem] w-20 max-w-full rounded-full" />
       </div>
     </div>
   );

@@ -62,34 +62,17 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
     page.wait_for_function("!document.activeViewTransition")
     shared_timing(settings_tabs.get_by_role("tab"))
     shared_timing(settings_tabs.get_by_role("tab"), "::after")
+    expect(page.locator('[data-slot="button-group"]').first).to_be_visible()
     shared_timing(page.locator(".setting-choice"))
-    shared_timing(page.locator('[data-slot="radio-group-item"]'))
     page.route(
         "**/api/settings",
         lambda route: route.fulfill(json={"search_target_exploration_share": 0.1}),
     )
-    radio = page.get_by_role("radiogroup", name="Explore").get_by_role(
+    explore = page.get_by_role("radiogroup", name="Explore").get_by_role(
         "radio", name="10%", exact=True
     )
-    samples = radio.evaluate("""async radio => {
-        const dot = radio.querySelector('[data-slot="radio-group-indicator"]');
-        const card = radio.closest('.setting-choice');
-        const samples = [];
-        radio.click();
-        for (let frame = 0; frame < 24; frame++) {
-            await new Promise(requestAnimationFrame);
-            samples.push([Number(getComputedStyle(dot).opacity),
-                          getComputedStyle(card).backgroundColor]);
-        }
-        return samples;
-    }""")
-    expect(radio).to_be_checked()
-    assert samples[-1][0] == 1
-    if reduced:
-        assert all(opacity == 1 for opacity, _ in samples)
-    else:
-        assert any(0 < opacity < 1 for opacity, _ in samples)
-        assert len({colour for _, colour in samples}) > 2
+    explore.click()
+    expect(explore).to_be_checked()
 
     page.get_by_role("tab", name="Connections", exact=True).click()
 

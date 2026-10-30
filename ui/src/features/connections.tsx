@@ -432,7 +432,7 @@ function ConnectionForm({
     </FieldSet>
   );
 }
-const kinds = ["collection", "judge", "source", "provider"];
+const kinds = ["collection", "judge", "provider"];
 export function Connections() {
   const query = useQuery({
     queryKey: ["integrations"],
@@ -470,7 +470,9 @@ export function Connections() {
         <Failure error={query.error} retry={() => void query.refetch()} />
       ) : (
         <>
-          {query.data.some((item) => !item.fields) && (
+          {query.data.some(
+            (item) => item.kind !== "source" && !item.fields,
+          ) && (
             <Failure error="Connection settings are unavailable. Restart the Crate Digger server, then refresh this page." />
           )}
           {kinds.flatMap((kind) =>

@@ -69,6 +69,88 @@ def bucket(services, name):
     return next(b["id"] for b in services.genres_list()["buckets"] if b["name"] == name)
 
 
+def test_compact_catalogue_preserves_recording_counts_without_ranking_or_evidence(
+    setup, monkeypatch
+):
+    services, _, tid = setup
+    bid = bucket(services, "Dance")
+    other = track_id(services.db, "Other - Another")
+    with services.db.connect() as conn:
+        duplicate = legacy_track(conn, "Maker", "Tune (Original Mix)")
+        services.db.genres.assign(conn, [tid, duplicate], bid, "exact_provider_bucket", {})
+        conn.execute(
+            "INSERT INTO genre_assignments VALUES (?,?,?,?,0,'2026-10-29')",
+            (other, bid, "contextual_inference", json.dumps({"confidence": 0.09})),
+        )
+        cid = services.db.genres.concept(conn, "Deep Dance")
+        services.db.genres.group(conn, cid, bid)
+        services.db.genres.alias(conn, "Dance music", cid, "store")
+    full = services.genres_list()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Compact catalogue reads must not rank, analyse evidence or write")
+
+    monkeypatch.setattr("crate_digger.genres.selection.recommended_ids", unexpected)
+    monkeypatch.setattr("crate_digger.genres.learning.support", unexpected)
+    monkeypatch.setattr(services, "providers", unexpected)
+    monkeypatch.setattr(services.db, "connect", unexpected)
+    compact = services.genres_list(details=False)
+    assert compact.keys() == {"buckets", "concepts", "aliases", "parents", "revision"}
+    assert compact["buckets"] == full["buckets"]
+    assert compact["buckets"][0]["tracks"] == 1
+    assert compact["aliases"] == full["aliases"]
+    assert compact["parents"] == full["parents"]
+    statistics = {"recordings", "artists", "taxonomy_supported", "ready"}
+    assert compact["concepts"] == [
+        {k: v for k, v in concept.items() if k not in statistics} for concept in full["concepts"]
+    ]
+
+
+def test_compact_mutation_responses_skip_unused_statistics_and_keep_local_recomputation(
+    setup, monkeypatch
+):
+    services, store, tid = setup
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Compact responses must not rank or analyse vocabulary evidence")
+
+    monkeypatch.setattr("crate_digger.genres.selection.recommended_ids", unexpected)
+    monkeypatch.setattr("crate_digger.genres.learning.support", unexpected)
+    with TestClient(create_app(services, token="secret")) as client:
+        headers = {"Authorization": "Bearer secret"}
+        assert client.get("/api/genres?details=false").status_code == 401
+        listing = client.get("/api/genres?details=false", headers=headers)
+        assert listing.status_code == 200
+        assert listing.json().keys() == {"buckets", "concepts", "aliases", "parents", "revision"}
+        result = client.patch(
+            "/api/genres?details=false",
+            headers=headers,
+            json={"resource": "bucket", "values": {"name": "Dance"}},
+        )
+        assert result.status_code == 200
+        bid = result.json()["buckets"][0]["id"]
+        assert "coverage" not in result.json()
+        observe(services, tid, names=("Dance",))
+        renamed = client.patch(
+            "/api/genres?details=false",
+            headers=headers,
+            json={"resource": "bucket", "values": {"id": bid, "name": "Dancefloor"}},
+        )
+        assert renamed.status_code == 200
+        assert detail(services, tid)["label"] == "Dancefloor"
+        removed = client.request(
+            "DELETE",
+            "/api/genres?details=false",
+            headers=headers,
+            json={"resource": "bucket", "values": {"id": bid}},
+        )
+        assert removed.status_code == 200
+        assert removed.json()["buckets"][0]["state"] == "retired"
+        assert "coverage" not in removed.json()
+        assert detail(services, tid) is None
+    assert store.calls == []
+
+
 def observe(services, tid, provider="store", names=("Dance",), priority=100, verified=True):
     db = services.db
     with db.connect() as conn:

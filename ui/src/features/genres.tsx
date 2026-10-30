@@ -13,90 +13,49 @@ import {
   ListActionButton,
 } from "@/components/editable-list";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, json, queryClient, readStorage, writeStorage } from "@/lib/api";
-import { useAutosave } from "@/hooks/use-autosave";
+import { Check, Pencil, X } from "lucide-react";
+import { queryClient, readStorage, writeStorage } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
-import { validateName } from "@/lib/name-validation";
+import {
+  editGenres,
+  loadGenres,
+  genreKey,
+  type Bucket,
+  type Catalogue,
+  type GenreResource,
+  type GenreValues,
+} from "@/lib/genres";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { toast } from "@/components/ui/toast";
+import { showRemovalToast } from "@/components/removal-toast";
 import { showErrorToast } from "@/components/error-toast";
-import { Failure, Loading, SaveFeedback } from "@/components/shared";
-
-interface Bucket {
-  id: number;
-  name: string;
-  state: string;
-  kind: string;
-  tracks: number;
-}
-interface Concept {
-  id: number;
-  name: string;
-  bucket_id: number | null;
-  excluded: boolean;
-  recordings: number;
-  artists: number;
-  ready: boolean;
-}
-interface Catalogue {
-  buckets: Bucket[];
-  concepts: Concept[];
-  aliases: { alias_key: string; scope: string; concept_id: number }[];
-  parents: { child_id: number; parent_id: number }[];
-}
-const catalogue = () => api<Catalogue>("/api/genres");
-async function edit(resource: string, values: object, remove = false) {
-  if ("name" in values) {
-    if (typeof values.name !== "string")
-      throw new Error("Genre name must be text.");
-    values = { ...values, name: validateName(values.name, 120, "Genre name") };
-  }
-  const result = await api<Catalogue>(
-    "/api/genres",
-    json(remove ? "DELETE" : "PATCH", { resource, values }),
-  );
-  queryClient.setQueryData(["genres"], result);
-  await queryClient.invalidateQueries({ queryKey: ["track"] });
-}
-function TextSetting({
-  id,
-  label,
-  initial,
-  save,
-}: {
-  id: string;
-  label: string;
-  initial: string;
-  save: (value: string) => Promise<void>;
-}) {
-  const draft = useAutosave(`genre/${id}`, initial, async (value) => {
-    await save(String(value));
-    return value;
-  });
-  const props = {
-    id,
-    value: String(draft.value),
-    onBlur: () => void draft.flush(),
-    onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
-      draft.edit(event.target.value),
-  };
-  return (
-    <div className="genre-field">
-      <Label htmlFor={id}>{label}</Label>
-      <Input {...props} type="text" maxLength={120} />
-      <SaveFeedback {...draft} retry={() => void draft.flush()} />
-    </div>
-  );
-}
+import { Failure, Loading } from "@/components/shared";
 
 type Change = (
-  resource: string,
-  values: object,
+  resource: GenreResource,
+  values: GenreValues,
   remove?: boolean,
 ) => Promise<boolean>;
+async function change(
+  resource: GenreResource,
+  values: GenreValues,
+  remove = false,
+) {
+  try {
+    await editGenres(resource, values, remove);
+    return true;
+  } catch (error) {
+    showErrorToast(error instanceof Error ? error : String(error), {
+      title: "Couldn’t save genre changes",
+      retry: () => void change(resource, values, remove),
+    });
+    return false;
+  }
+}
 const normalise = (name: string) => name.trim().toLocaleLowerCase();
 const compare = new Intl.Collator("en", { sensitivity: "base", numeric: true })
   .compare;
@@ -134,53 +93,51 @@ function AddForm({
   id,
   label,
   action,
-  busy,
   submit,
   placeholder,
 }: {
   id: string;
   label: string;
   action: string;
-  busy: boolean;
   submit: (value: string) => Promise<boolean>;
   placeholder?: string;
 }) {
   const [value, setValue] = useState(() => readStorage(id));
-  const pending = useRef(false);
+  const version = useRef(0);
   return (
     <EditableListAddRow
       onSubmit={(event) => {
         event.preventDefault();
-        if (busy || pending.current || !value.trim()) return;
-        pending.current = true;
-        void submit(value.trim())
-          .then((saved) => {
-            if (saved) {
-              setValue("");
-              writeStorage(id, "");
-            }
-          })
-          .finally(() => {
-            pending.current = false;
-          });
+        const submitted = value.trim();
+        if (!submitted) return;
+        const submittedVersion = ++version.current;
+        setValue("");
+        writeStorage(id, "");
+        void submit(submitted).then((saved) => {
+          if (
+            !saved &&
+            version.current === submittedVersion &&
+            !readStorage(id)
+          ) {
+            setValue(submitted);
+            writeStorage(id, submitted);
+          }
+        });
       }}
     >
       <Label htmlFor={id}>{label}</Label>
-      <EditableListAddField
-        actionLabel={action}
-        disabled={busy || !value.trim()}
-      >
+      <EditableListAddField actionLabel={action} disabled={!value.trim()}>
         <Input
           id={id}
           value={value}
           maxLength={120}
-          disabled={busy}
           placeholder={placeholder}
           onKeyDown={(event) => {
             if (event.key === "Enter" && event.nativeEvent.isComposing)
               event.preventDefault();
           }}
           onChange={(event) => {
+            version.current++;
             setValue(event.target.value);
             writeStorage(id, event.target.value);
           }}
@@ -189,86 +146,150 @@ function AddForm({
     </EditableListAddRow>
   );
 }
-function removalToast(title: string, resource: string, values: object) {
-  let pending = false;
-  let errorId: string | undefined;
-  const id = toast.add({
-    description: title,
-    type: "success",
-    timeout: 10000,
-    actionProps: {
-      children: "Undo",
-      onClick: () => void undo(),
-    },
-  });
-  async function undo() {
-    if (pending) return;
-    pending = true;
-    try {
-      await edit(resource, values);
-      toast.close(id);
-      if (errorId) toast.close(errorId);
-    } catch (failure) {
-      errorId = showErrorToast(
-        failure instanceof Error ? failure : String(failure),
-        {
-          title: "Couldn’t undo removal",
-          retry: () => void undo(),
-        },
-      );
-    } finally {
-      pending = false;
-    }
-  }
+function removalToast(
+  title: string,
+  resource: GenreResource,
+  values: GenreValues,
+  removal: Promise<boolean>,
+) {
+  showRemovalToast(title, removal, (after) =>
+    editGenres(resource, values, false, after),
+  );
 }
 function GenreRow({
   bucket,
   data,
-  busy,
   change,
 }: {
   bucket: Bucket;
   data: Catalogue;
-  busy: boolean;
   change: Change;
 }) {
   const variants = variantsFor(data, bucket);
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(bucket.name);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (renaming) {
+      nameInput.current?.focus();
+      nameInput.current?.select();
+    }
+  }, [renaming]);
+  function finishRename() {
+    setRenaming(false);
+    requestAnimationFrame(() => editButton.current?.focus());
+  }
   return (
-    <EditableListGroup value={String(bucket.id)} className="genre-bucket">
-      <EditableListRow
-        aria-label={`Actions for ${bucket.name}`}
-        action={
-          <ListActionButton
-            kind="remove"
-            disabled={busy}
-            aria-label={`Remove genre ${bucket.name}`}
-            onClick={() => {
-              void change("bucket", { id: bucket.id }, true).then((saved) => {
-                if (saved)
-                  removalToast(`${bucket.name} removed`, "bucket", {
-                    id: bucket.id,
-                    state: "active",
-                  });
-              });
-            }}
-          />
-        }
-      >
-        <div className="min-w-0 flex-1">
-          <EditableListTrigger aria-label={`Variants for ${bucket.name}`}>
-            <span className="editable-list-heading">
-              <strong>{bucket.name}</strong>
-              <Badge variant="secondary">
-                {variants.length}{" "}
-                {variants.length === 1 ? "variant" : "variants"}
-              </Badge>
-              <span className="text-sm text-muted-foreground">
-                {bucket.tracks} {bucket.tracks === 1 ? "track" : "tracks"}
+    <EditableListGroup
+      value={String(genreKey(bucket.id))}
+      className="genre-bucket"
+    >
+      {renaming ? (
+        <form
+          className="editable-list-form"
+          aria-label={`Rename genre ${bucket.name}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!name.trim()) return;
+            void change("bucket", { id: bucket.id, name });
+            finishRename();
+          }}
+        >
+          <ButtonGroup className="editable-list-add-group">
+            <Input
+              ref={nameInput}
+              aria-label="Genre name"
+              maxLength={120}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && event.nativeEvent.isComposing)
+                  event.preventDefault();
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  finishRename();
+                }
+              }}
+            />
+            <Button
+              type="submit"
+              variant="ghost"
+              size="icon"
+              className="list-action-button"
+              aria-label="Save genre name"
+              disabled={!name.trim()}
+            >
+              <Check />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="list-action-button"
+              aria-label="Cancel rename"
+              onClick={finishRename}
+            >
+              <X />
+            </Button>
+          </ButtonGroup>
+        </form>
+      ) : (
+        <EditableListRow
+          aria-label={`Actions for ${bucket.name}`}
+          action={
+            <>
+              <Button
+                ref={editButton}
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="list-action-button"
+                aria-label={`Rename genre ${bucket.name}`}
+                onClick={() => {
+                  setName(bucket.name);
+                  setRenaming(true);
+                }}
+              >
+                <Pencil />
+              </Button>
+              <ListActionButton
+                kind="remove"
+                aria-label={`Remove genre ${bucket.name}`}
+                onClick={() => {
+                  removalToast(
+                    `${bucket.name} removed`,
+                    "bucket",
+                    { id: bucket.id, state: "active" },
+                    change("bucket", { id: bucket.id }, true),
+                  );
+                }}
+              />
+            </>
+          }
+        >
+          <div className="min-w-0 flex-1">
+            <EditableListTrigger aria-label={`Variants for ${bucket.name}`}>
+              <span className="editable-list-heading">
+                <Badge
+                  variant="secondary"
+                  className="max-w-full whitespace-normal break-words"
+                >
+                  {bucket.name}
+                </Badge>
+                <span className="editable-list-stat">
+                  <span className="text-muted-foreground">Variants:</span>{" "}
+                  <span className="tabular-nums">{variants.length}</span>
+                </span>
+                <span className="editable-list-stat">
+                  <span className="text-muted-foreground">Tracks:</span>{" "}
+                  <span className="tabular-nums">{bucket.tracks}</span>
+                </span>
               </span>
-            </span>
-          </EditableListTrigger>
-        </div>
-      </EditableListRow>
+            </EditableListTrigger>
+          </div>
+        </EditableListRow>
+      )}
       <EditableListContent>
         {!!variants.length && (
           <EditableListTree aria-label={`Variants mapped to ${bucket.name}`}>
@@ -281,22 +302,23 @@ function GenreRow({
                   action={
                     <ListActionButton
                       kind="remove"
-                      disabled={busy}
                       aria-label={`Remove variant ${v.name}`}
                       onClick={() => {
                         const resource = v.alias ? "alias" : "group";
                         const values = v.alias
                           ? { name: v.name, scope: v.scope || "" }
                           : { concept_id: v.conceptId };
-                        void change(resource, values, true).then((saved) => {
-                          if (saved)
-                            removalToast(`${v.name} removed`, resource, {
-                              ...values,
-                              ...(v.alias
-                                ? { concept_id: v.conceptId }
-                                : { bucket_id: bucket.id }),
-                            });
-                        });
+                        removalToast(
+                          `${v.name} removed`,
+                          resource,
+                          {
+                            ...values,
+                            ...(v.alias
+                              ? { concept_id: v.conceptId }
+                              : { bucket_id: bucket.id }),
+                          },
+                          change(resource, values, true),
+                        );
                       }}
                     />
                   }
@@ -322,29 +344,13 @@ function GenreRow({
         )}
         <EditableListTreeAdd>
           <AddForm
-            id={`genre-variant-${bucket.id}`}
+            id={`genre-variant-${genreKey(bucket.id)}`}
             label="Add a variant"
             action={`Add variant to ${bucket.name}`}
             placeholder="Add a variant…"
-            busy={busy}
             submit={(name) => change("group", { name, bucket_id: bucket.id })}
           />
         </EditableListTreeAdd>
-        <div className="name-group-form genre-editor">
-          {!variants.length && (
-            <p className="text-muted-foreground">No variants yet.</p>
-          )}
-
-          <p className="text-sm text-muted-foreground">
-            Adding an existing genre combines its tracks and variants here.
-          </p>
-          <TextSetting
-            id={`bucket-${bucket.id}-name`}
-            label="Genre name"
-            initial={bucket.name}
-            save={(name) => edit("bucket", { id: bucket.id, name })}
-          />
-        </div>
       </EditableListContent>
     </EditableListGroup>
   );
@@ -352,30 +358,10 @@ function GenreRow({
 export function Genres() {
   const query = useQuery({
     queryKey: ["genres"],
-    queryFn: catalogue,
+    queryFn: ({ signal }) => loadGenres(signal),
     refetchOnMount: "always",
-    refetchInterval: 5000,
   });
   const [expanded, setExpanded] = useState("");
-  const [busy, setBusy] = useState(false);
-  const changing = useRef(false);
-  const [error, setError] = useState<Error>();
-  async function change(resource: string, values: object, remove = false) {
-    if (changing.current) return false;
-    changing.current = true;
-    setBusy(true);
-    setError(undefined);
-    try {
-      await edit(resource, values, remove);
-      return true;
-    } catch (failure) {
-      setError(failure instanceof Error ? failure : new Error(String(failure)));
-      return false;
-    } finally {
-      changing.current = false;
-      setBusy(false);
-    }
-  }
   if (query.isPending)
     return (
       <Loading text="Loading genres…">
@@ -427,10 +413,9 @@ export function Genres() {
           >
             {active.map((bucket) => (
               <GenreRow
-                key={bucket.id}
+                key={genreKey(bucket.id)}
                 bucket={bucket}
                 data={data}
-                busy={busy}
                 change={change}
               />
             ))}
@@ -440,25 +425,19 @@ export function Genres() {
             label="New genre"
             action="Add genre"
             placeholder="Add a genre…"
-            busy={busy}
-            submit={async (name) => {
-              const saved = await change("bucket", { name });
-              if (saved) {
-                const updated = queryClient.getQueryData<Catalogue>(["genres"]);
-                setExpanded(
-                  String(
-                    updated?.buckets.find(
-                      (b) => normalise(b.name) === normalise(name),
-                    )?.id || "",
-                  ),
-                );
-              }
+            submit={(name) => {
+              const saved = change("bucket", { name });
+              const updated = queryClient.getQueryData<Catalogue>(["genres"]);
+              const bucket = updated?.buckets.find(
+                (b) =>
+                  b.state === "active" && normalise(b.name) === normalise(name),
+              );
+              if (bucket) setExpanded(String(genreKey(bucket.id)));
               return saved;
             }}
           />
         </EditableList>
       </section>
-      {error && <Failure error={error} />}
     </div>
   );
 }

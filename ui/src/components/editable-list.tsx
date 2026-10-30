@@ -70,10 +70,12 @@ export function EditableListAddField({
   children,
   actionLabel,
   disabled,
+  invalid,
   ...props
 }: Omit<ComponentProps<typeof ButtonGroup>, "aria-label"> & {
   actionLabel: string;
   disabled?: boolean;
+  invalid?: boolean;
 }) {
   return (
     <ButtonGroup
@@ -87,6 +89,7 @@ export function EditableListAddField({
         type="submit"
         aria-label={actionLabel}
         disabled={disabled}
+        aria-invalid={invalid || undefined}
       />
     </ButtonGroup>
   );

@@ -6,7 +6,7 @@ export function TrackGenre({ genre }: { genre: Track["primary_genre"] }) {
   return (
     <Collapsible open={!!genre} className="track-primary-genre">
       <CollapsibleContent className="overflow-hidden data-[state=open]:animate-collapsible-down data-[state=closed]:animate-collapsible-up">
-        <div className="pt-2">
+        <div>
           {genre && (
             <Badge
               variant="secondary"

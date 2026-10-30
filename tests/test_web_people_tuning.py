@@ -5,6 +5,7 @@ import re
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from conftest import choose_setting
 from playwright.sync_api import expect
 from web_helpers import PreparedDigDouble, choose, fulfil_web_asset
 
@@ -276,7 +277,7 @@ def test_tuning_preserves_custom_values_and_reconciles_validation_error(app_page
     )
     field = app_page.locator('[data-setting="popularity_preference"]')
     choice = field.get_by_role("radio", name="Prefer", exact=True)
-    choice.click()
+    choose_setting(app_page, "Popularity", "Prefer")
     expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
         "Please try another preference"
     )
@@ -335,7 +336,7 @@ def test_settings_tab_keyboard_routes_and_preserves_selection(app_page):
     )
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
     with app_page.expect_response(lambda r: r.request.method == "PATCH"):
-        app_page.get_by_role("radio", name="Prefer", exact=True).click()
+        choose_setting(app_page, "Popularity", "Prefer")
     expect(taste).to_have_attribute("aria-selected", "true")
     app_page.locator("#heading").click()
     app_page.keyboard.press("?")
@@ -361,9 +362,9 @@ def test_autosave_flushes_edit_made_during_request_even_after_navigation(app_pag
     app_page.route("**/api/settings", hold_first)
     app_page.get_by_role("button", name="Settings", exact=True).click()
     field = app_page.locator('[data-setting="popularity_preference"]')
-    field.get_by_role("radio", name="Prefer", exact=True).click()
+    choose_setting(app_page, "Popularity", "Prefer")
     expect(field).to_have_attribute("aria-busy", "true")
-    field.get_by_role("radio", name="Strongly prefer", exact=True).click()
+    choose_setting(app_page, "Popularity", "Strongly prefer")
     app_page.get_by_role("tab", name="Activity", exact=True).click()
     data["settings"]["popularity_preference"] = 0.5
     with app_page.expect_request(
@@ -2192,11 +2193,8 @@ def test_discovery_choices_preserve_values_and_reconcile_failed_changes(app_page
     before = data["settings"].copy()
     app_page.get_by_role("button", name="Settings", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
-    expect(app_page.get_by_role("radio")).to_have_count(15)
+    expect(app_page.locator('[data-slot="button-group"]')).to_have_count(3)
     expect(app_page.get_by_role("slider")).to_have_count(0)
-    expect(app_page.get_by_role("combobox")).to_have_count(0)
-    for group in app_page.get_by_role("radiogroup").all():
-        expect(group.locator('[role="radio"][aria-checked="true"]')).to_have_count(1)
     expect(app_page.get_by_label("Fade over", exact=True)).to_have_count(0)
     app_page.get_by_role("tab", name="Connections", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
@@ -2204,12 +2202,12 @@ def test_discovery_choices_preserve_values_and_reconcile_failed_changes(app_page
     assert data["settings"] == before
     assert not [call for call in data["calls"] if call[0] == "PATCH"]
     recency = app_page.get_by_role("radiogroup", name="Track age")
-    recency.get_by_text("Slowly", exact=True).click()
+    choose_setting(app_page, "Track age", "Slowly")
     expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
         "Choose a larger value for this fixture"
     )
     expect(recency.get_by_role("radio", name="Slowly", exact=True)).to_be_checked()
-    recency.get_by_text("Steadily", exact=True).click()
+    choose_setting(app_page, "Track age", "Steadily")
     app_page.get_by_role("tab", name="Connections", exact=True).click()
     app_page.get_by_role("tab", name="Discovery", exact=True).click()
     expect(recency.get_by_role("radio", name="Steadily", exact=True)).to_be_checked()

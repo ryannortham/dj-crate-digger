@@ -1,3 +1,5 @@
+import { ArtistSearch } from "@/components/artist-search";
+import type { Person } from "@/lib/types";
 import {
   EditableList,
   EditableListRows,
@@ -17,18 +19,14 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useId, useRef, useState, Fragment, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, json, queryClient, readStorage, writeStorage } from "@/lib/api";
+import { queryClient, readStorage, writeStorage } from "@/lib/api";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+  editNames,
+  loadNames,
+  type NameRule,
+  type NamesData,
+} from "@/lib/names";
+import { showRemovalToast } from "@/components/removal-toast";
 import {
   Command,
   CommandEmpty,
@@ -41,17 +39,10 @@ import { Input } from "@/components/ui/input";
 import { ItemSeparator } from "@/components/ui/item";
 import { validateName } from "@/lib/name-validation";
 import { showErrorToast } from "@/components/error-toast";
+import { toast } from "@/components/ui/toast";
 import { Label } from "@/components/ui/label";
 import { Failure, Loading } from "@/components/shared";
 
-interface NameRule {
-  name: string;
-  variants: string[];
-}
-interface Names {
-  items: NameRule[];
-  people: { name: string }[];
-}
 interface Draft {
   name: string;
   variant: string;
@@ -108,62 +99,27 @@ function NameRow({
   busy,
   remove,
   label = `Remove ${name}`,
-  description = "This name will no longer be kept together as a single artist. Your tracks will remain in your library.",
-  error,
   children,
   listItem = false,
 }: {
   name: string;
   busy: boolean;
-  remove: () => Promise<boolean>;
+  remove: () => void;
   label?: string;
-  description?: string;
-  error?: Error;
   children?: ReactNode;
   listItem?: boolean;
 }) {
-  const [confirming, setConfirming] = useState(false);
   return (
     <EditableListItem role={listItem ? "listitem" : undefined}>
       <EditableListRow
         aria-label={`Actions for ${name}`}
         action={
-          <AlertDialog
-            open={confirming}
-            onOpenChange={(value) => {
-              if (!busy) setConfirming(value);
-            }}
-          >
-            <AlertDialogTrigger asChild>
-              <ListActionButton
-                kind="remove"
-                disabled={busy}
-                aria-label={label}
-              />
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>{label}?</AlertDialogTitle>
-                <AlertDialogDescription>{description}</AlertDialogDescription>
-              </AlertDialogHeader>
-              {error && <Failure error={error} />}
-              <AlertDialogFooter>
-                <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-                <AlertDialogAction
-                  variant="destructive"
-                  disabled={busy}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    void remove().then((removed) => {
-                      if (removed) setConfirming(false);
-                    });
-                  }}
-                >
-                  {busy ? "Removing…" : "Remove"}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+          <ListActionButton
+            kind="remove"
+            disabled={busy}
+            aria-label={label}
+            onClick={remove}
+          />
         }
       >
         {children || name}
@@ -172,7 +128,7 @@ function NameRow({
   );
 }
 
-function NameSearch({
+function VariantSearch({
   label,
   action,
   value,
@@ -185,7 +141,7 @@ function NameSearch({
   action: string;
   value: string;
   edit: (value: string) => void;
-  people: Names["people"];
+  people: NamesData["people"];
   busy: boolean;
   add: (value: string) => Promise<boolean>;
 }) {
@@ -252,11 +208,7 @@ function NameSearch({
             variant="plain"
             value={value}
             maxLength={200}
-            placeholder={
-              label === "Primary name"
-                ? "Add a primary artist…"
-                : "Add a variant…"
-            }
+            placeholder="Add a variant…"
             readOnly={busy}
             onFocus={() => setSuggesting(!!value.trim())}
             aria-expanded={hasSuggestions}
@@ -317,7 +269,7 @@ function VariantForm({
   add,
 }: {
   rule: NameRule;
-  people: Names["people"];
+  people: NamesData["people"];
   busy: boolean;
   add: (name: string, variant: string) => Promise<boolean>;
 }) {
@@ -330,7 +282,7 @@ function VariantForm({
         : "",
   );
   return (
-    <NameSearch
+    <VariantSearch
       label="Add a variant"
       action={`Add variant to ${rule.name}`}
       value={variant}
@@ -355,19 +307,26 @@ function VariantForm({
 }
 
 export function Names() {
+  const mainId = useId();
   const names = useQuery({
     queryKey: ["names"],
-    queryFn: () => api<Names>("/api/names"),
+    queryFn: ({ signal }) => loadNames(signal),
   });
   const [composite, setComposite] = useState(() => readStorage(compositeKey));
+  const [compositeInvalid, setCompositeInvalid] = useState(false);
   const [main, setMain] = useState(() => readStorage(mainKey));
-  const [groups, setGroups] = useState(readGroups);
+  const { data: groups } = useQuery({
+    queryKey: [groupsKey],
+    queryFn: readGroups,
+    initialData: readGroups,
+    enabled: false,
+  });
   const [expanded, setExpanded] = useState(() => readGroups()[0] || "");
   const [busy, setBusy] = useState(false);
   const changing = useRef(false);
   const [error, setError] = useState<Error>();
   function saveGroups(next: string[]) {
-    setGroups(next);
+    queryClient.setQueryData([groupsKey], next);
     writeStorage(groupsKey, JSON.stringify(next));
     writeStorage(storageKey, "");
   }
@@ -376,30 +335,13 @@ export function Names() {
     writeStorage(`${storageKey}/${name}`, "");
     if (sameName(expanded, name)) setExpanded("");
   }
-  async function change(rule: NameRule, remove = false, variant?: string) {
+  async function change(rule: NameRule) {
     if (changing.current || !rule.name.trim()) return false;
     changing.current = true;
     setBusy(true);
     setError(undefined);
     try {
-      rule = {
-        name: validateName(rule.name, 200, "Artist name"),
-        variants: rule.variants.map((value) =>
-          validateName(value, 200, "Artist variant"),
-        ),
-      };
-      if (variant !== undefined)
-        variant = validateName(variant, 200, "Artist variant");
-      if (remove) {
-        await api(
-          `/api/names?${new URLSearchParams({ name: rule.name, dry_run: "false", ...(variant ? { variant } : {}) })}`,
-          { method: "DELETE" },
-        );
-        if (!variant) clearGroupDraft(rule.name);
-      } else {
-        await api("/api/names", json("PUT", { ...rule, dry_run: false }));
-      }
-      await queryClient.invalidateQueries();
+      await editNames(rule);
       return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure : new Error(String(failure)));
@@ -408,6 +350,52 @@ export function Names() {
       changing.current = false;
       setBusy(false);
     }
+  }
+  function removeName(rule: NameRule, variant?: string, draftOnly = false) {
+    const key = `${storageKey}/${rule.name}`;
+    const draft = readStorage(key);
+    const wasDraft = groups.some((name) => sameName(name, rule.name));
+    const wasExpanded = sameName(expanded, rule.name);
+    function restoreDraft() {
+      if (draft && !readStorage(key)) writeStorage(key, draft);
+      if (wasDraft || draftOnly) {
+        const current = readGroups();
+        saveGroups(
+          current.some((name) => sameName(name, rule.name))
+            ? current
+            : [...current, rule.name],
+        );
+      }
+      if (wasExpanded) setExpanded(rule.name);
+    }
+    if (!variant) clearGroupDraft(rule.name);
+    const removal = draftOnly
+      ? Promise.resolve(true)
+      : editNames(rule, true, variant).then(
+          () => true,
+          (failure: unknown) => {
+            restoreDraft();
+            showErrorToast(
+              failure instanceof Error ? failure : String(failure),
+              {
+                title: "Couldn’t remove artist name",
+                retry: () => removeName(rule, variant),
+              },
+            );
+            return false;
+          },
+        );
+    showRemovalToast(`${variant || rule.name} removed`, removal, (after) => {
+      restoreDraft();
+      return draftOnly
+        ? Promise.resolve()
+        : editNames(
+            variant ? { name: rule.name, variants: [variant] } : rule,
+            false,
+            undefined,
+            after,
+          );
+    });
   }
   if (names.isPending)
     return (
@@ -455,6 +443,23 @@ export function Names() {
       .filter((name) => !merged.some((rule) => sameName(rule.name, name)))
       .map((name) => ({ name, variants: [] })),
   ].sort((a, b) => compareNames(a.name, b.name));
+  function addPrimary(person: Person) {
+    if (busy || !person.name.trim()) return false;
+    try {
+      const name = validateName(person.name, 200, "Artist name");
+      const existing = displayedGroups.find((rule) =>
+        sameName(rule.name, name),
+      );
+      if (!existing) saveGroups([...groups, name]);
+      setExpanded(existing?.name || name);
+      setMain("");
+      writeStorage(mainKey, "");
+      return true;
+    } catch (failure) {
+      showErrorToast(failure instanceof Error ? failure : String(failure));
+      return false;
+    }
+  }
   return (
     <div className="artist-names">
       <section
@@ -478,8 +483,7 @@ export function Names() {
                     listItem
                     name={rule.name}
                     busy={busy}
-                    error={error}
-                    remove={() => change(rule, true)}
+                    remove={() => removeName(rule)}
                   />
                 </Fragment>
               ))}
@@ -488,24 +492,40 @@ export function Names() {
           <EditableListAddRow
             onSubmit={(event) => {
               event.preventDefault();
-              void change({ name: composite.trim(), variants: [] }).then(
-                (changed) => {
-                  if (changed) {
-                    setComposite("");
-                    writeStorage(compositeKey, "");
-                  }
-                },
-              );
+              if (busy || !composite.trim()) return;
+              let name: string;
+              try {
+                name = validateName(composite, 200, "Artist name");
+              } catch (failure) {
+                setCompositeInvalid(true);
+                toast.add({
+                  id: "composite-name-validation",
+                  description:
+                    failure instanceof Error
+                      ? failure.message
+                      : String(failure),
+                  type: "warning",
+                });
+                return;
+              }
+              void change({ name, variants: [] }).then((changed) => {
+                if (changed) {
+                  setComposite("");
+                  writeStorage(compositeKey, "");
+                }
+              });
             }}
           >
             <Label htmlFor="artist-composite-name">Artist name</Label>
             <EditableListAddField
               actionLabel="Add artist"
               disabled={busy || !composite.trim()}
+              invalid={compositeInvalid}
             >
               <Input
                 id="artist-composite-name"
                 value={composite}
+                aria-invalid={compositeInvalid || undefined}
                 maxLength={200}
                 disabled={busy}
                 placeholder="Add a group or duo…"
@@ -514,6 +534,8 @@ export function Names() {
                     event.preventDefault();
                 }}
                 onChange={(event) => {
+                  setCompositeInvalid(false);
+                  toast.close("composite-name-validation");
                   setComposite(event.target.value);
                   writeStorage(compositeKey, event.target.value);
                 }}
@@ -542,13 +564,9 @@ export function Names() {
                   name={rule.name}
                   busy={busy}
                   label={`Remove name group ${rule.name}`}
-                  description="This removes the primary name and all its variant mappings from these settings. Your tracks will remain in your library."
-                  error={error}
-                  remove={async () => {
-                    if (rule.variants.length) return change(rule, true);
-                    clearGroupDraft(rule.name);
-                    return true;
-                  }}
+                  remove={() =>
+                    removeName(rule, undefined, !rule.variants.length)
+                  }
                 >
                   <div className="min-w-0 flex-1">
                     <EditableListTrigger
@@ -558,6 +576,22 @@ export function Names() {
                     >
                       <span className="editable-list-heading">
                         <strong>{rule.name}</strong>
+                        <span className="editable-list-stat">
+                          <span className="text-muted-foreground">
+                            Variants:
+                          </span>{" "}
+                          <span className="tabular-nums">
+                            {rule.variants.length}
+                          </span>
+                        </span>
+                        <span className="editable-list-stat">
+                          <span className="text-muted-foreground">Tracks:</span>{" "}
+                          <span className="tabular-nums">
+                            {names.data.track_counts
+                              ? (names.data.track_counts[rule.name] ?? 0)
+                              : "—"}
+                          </span>
+                        </span>
                       </span>
                     </EditableListTrigger>
                   </div>
@@ -571,9 +605,7 @@ export function Names() {
                             name={variant}
                             busy={busy}
                             label={`Remove variant ${variant}`}
-                            description={`“${variant}” will no longer resolve to “${rule.name}”. Your tracks will remain in your library.`}
-                            error={error}
-                            remove={() => change(rule, true, variant)}
+                            remove={() => removeName(rule, variant)}
                           />
                         </EditableListBranch>
                       ))}
@@ -606,30 +638,37 @@ export function Names() {
               </EditableListGroup>
             ))}
           </EditableListGroups>
-          <NameSearch
-            label="Primary name"
-            action="Add name group"
-            value={main}
-            busy={busy}
-            edit={(value) => {
-              setMain(value);
-              writeStorage(mainKey, value);
+          <EditableListAddRow
+            onSubmit={(event) => {
+              event.preventDefault();
+              void addPrimary({ name: main });
             }}
-            people={names.data.people.filter(
-              (person) =>
-                !displayedGroups.some((rule) =>
-                  sameName(rule.name, person.name),
-                ),
-            )}
-            add={(name) => {
-              const existing = displayedGroups.find((rule) =>
-                sameName(rule.name, name),
-              );
-              if (!existing) saveGroups([...groups, name]);
-              setExpanded(existing?.name || name);
-              return Promise.resolve(true);
-            }}
-          />
+          >
+            <Label htmlFor={mainId}>Primary name</Label>
+            <ArtistSearch
+              id={mainId}
+              inputVariant="plain"
+              label="Primary name"
+              placeholder="Add a primary artist…"
+              text={main}
+              onTextChange={(value) => {
+                setMain(value);
+                writeStorage(mainKey, value);
+              }}
+              disabled={busy}
+              selected={[]}
+              exclude={displayedGroups.map((rule) => rule.name)}
+              add={addPrimary}
+              inputWrapper={(input) => (
+                <EditableListAddField
+                  actionLabel="Add name group"
+                  disabled={busy || !main.trim()}
+                >
+                  {input}
+                </EditableListAddField>
+              )}
+            />
+          </EditableListAddRow>
         </EditableList>
       </section>
       {error && <Failure error={error} />}

@@ -10,10 +10,10 @@ from crate_digger.genres.models import GenrePolicy, accepted_assignment, key
 from crate_digger.text.validation import display_name
 
 
-def read(services) -> dict:
+def read(services, *, details: bool = True) -> dict:
     from crate_digger.genres.selection import recommended_ids
 
-    recommended = set(recommended_ids(services))
+    recommended = set(recommended_ids(services)) if details else set()
     with services.db.read() as conn:
         repo = services.db.genres
         buckets = [dict(r) for r in conn.execute("SELECT * FROM genre_buckets ORDER BY name_key")]
@@ -33,6 +33,20 @@ def read(services) -> dict:
                 "SELECT c.*, m.bucket_id, m.origin AS grouping_origin, e.concept_id IS NOT NULL AS excluded FROM genre_concepts c LEFT JOIN genre_memberships m ON m.concept_id=c.id LEFT JOIN genre_exclusions e ON e.concept_id=c.id ORDER BY c.name_key"
             )
         ]
+        aliases = [dict(r) for r in conn.execute("SELECT * FROM genre_aliases ORDER BY alias_key")]
+        parents = [
+            dict(r) for r in conn.execute("SELECT * FROM genre_parents WHERE origin!='removed'")
+        ]
+        result = {
+            "buckets": buckets,
+            "concepts": concepts,
+            "aliases": aliases,
+            "parents": parents,
+            "revision": repo.revision(conn),
+        }
+        if not details:
+            return result
+
         from crate_digger.genres.learning import support
 
         evidence = support(services, conn)
@@ -49,10 +63,6 @@ def read(services) -> dict:
                 and row["artists"] >= policy.minimum_artists
                 and row["taxonomy_supported"]
             )
-        aliases = [dict(r) for r in conn.execute("SELECT * FROM genre_aliases ORDER BY alias_key")]
-        parents = [
-            dict(r) for r in conn.execute("SELECT * FROM genre_parents WHERE origin!='removed'")
-        ]
         manifest = conn.execute(
             "SELECT id FROM genre_backfills ORDER BY id DESC LIMIT 1"
         ).fetchone()
@@ -68,13 +78,8 @@ def read(services) -> dict:
                     )
                 },
             }
-        return {
-            "buckets": buckets,
-            "concepts": concepts,
-            "aliases": aliases,
-            "parents": parents,
+        return result | {
             "policy": policy.model_dump(),
-            "revision": repo.revision(conn),
             "backfill": backfill,
             "coverage": {
                 "recordings": len(identity.groups),
@@ -95,7 +100,7 @@ def read(services) -> dict:
         }
 
 
-def set_value(services, resource: str, values: dict, *, remove=False) -> dict:
+def set_value(services, resource: str, values: dict, *, remove=False, details: bool = True) -> dict:
     from crate_digger.app.connections import BusyError
 
     if not services.operation_lock.acquire(blocking=False):
@@ -112,7 +117,7 @@ def set_value(services, resource: str, values: dict, *, remove=False) -> dict:
         from crate_digger.genres.engine import recompute
 
         recompute(services)
-        return read(services)
+        return read(services, details=details)
     finally:
         services.operation_lock.release()
 

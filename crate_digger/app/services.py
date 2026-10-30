@@ -79,13 +79,22 @@ class Services:
         return result | {"backup": str(backup)}
 
     def names_list(self) -> dict:
+        from crate_digger.db.identity import TrackIdentity
         from crate_digger.db.names import aliases, rules
 
         with self.db.read() as conn:
             saved = rules(conn)
             mapping = aliases(conn)
+            identity = TrackIdentity.load(conn)
+            tracks_by_name: dict[str, set[int]] = {}
+            for row in conn.execute(
+                "SELECT p.name, c.track_id FROM track_credits c JOIN people p ON p.id=c.person_id"
+            ):
+                name = mapping.get(self.db.people.canonical(row["name"]), row["name"])
+                tracks_by_name.setdefault(name, set()).add(identity.representative[row["track_id"]])
             return {
                 "items": saved,
+                "track_counts": {name: len(tracks) for name, tracks in tracks_by_name.items()},
                 "people": [
                     {"name": name}
                     for name in sorted(
@@ -1273,21 +1282,21 @@ class Services:
                     item["primary_genre"] = self.db.genres.assignment(conn, identity.members(tid))
         return result
 
-    def genres_list(self) -> dict:
-        """Read personal genre configuration and cached coverage without network calls."""
+    def genres_list(self, *, details: bool = True) -> dict:
+        """Read personal genre configuration, optionally with cached evidence and coverage."""
         from crate_digger.genres.catalogue import read
 
-        return read(self)
+        return read(self, details=details)
 
-    def genres_set(self, resource: str, values: dict) -> dict:
+    def genres_set(self, resource: str, values: dict, *, details: bool = True) -> dict:
         from crate_digger.genres.catalogue import set_value
 
-        return set_value(self, resource, values)
+        return set_value(self, resource, values, details=details)
 
-    def genres_remove(self, resource: str, values: dict) -> dict:
+    def genres_remove(self, resource: str, values: dict, *, details: bool = True) -> dict:
         from crate_digger.genres.catalogue import set_value
 
-        return set_value(self, resource, values, remove=True)
+        return set_value(self, resource, values, remove=True, details=details)
 
     def genres_import(self, profile: dict) -> dict:
         from crate_digger.genres.catalogue import import_profile
