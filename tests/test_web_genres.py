@@ -85,9 +85,17 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page,
         == data["buckets"][0]["id"]
     )
     page.get_by_role("button", name="Remove genre Dancefloor", exact=True).click()
-    page.get_by_role("button", name="Remove", exact=True).click()
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
+    expect(page.get_by_text("Dancefloor removed", exact=True)).to_be_visible()
+    page.get_by_role("tab", name="Discovery", exact=True).click()
+    page.get_by_role("button", name="Undo", exact=True).click()
+    page.get_by_role("tab", name="Genres", exact=True).click()
+    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Remove genre Dancefloor", exact=True).click()
     expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_have_count(0)
     expect(page.get_by_role("button", name="Removed genres (1)", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Dancefloor removed", exact=True)).to_be_visible()
+    page.locator("[data-slot=toast-close]").click()
     page.get_by_label("New genre", exact=True).fill("Dancefloor")
     page.get_by_role("button", name="Add genre", exact=True).click()
     expect(page.get_by_role("list", name="Variants mapped to Dancefloor")).to_contain_text(
@@ -95,6 +103,10 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page,
     )
     page.get_by_role("button", name="Remove variant Dance music", exact=True).click()
     expect(page.get_by_role("list", name="Variants mapped to Dancefloor")).not_to_contain_text(
+        "Dance music"
+    )
+    page.get_by_role("button", name="Undo", exact=True).click()
+    expect(page.get_by_role("list", name="Variants mapped to Dancefloor")).to_contain_text(
         "Dance music"
     )
     evidence = Path(__file__).parents[1] / ".local" / "genre-app-implementation"
@@ -135,6 +147,7 @@ def test_genre_variants_show_only_effective_mappings(library_page, width):
     trigger = page.get_by_role("button", name="Variants for House", exact=True)
     expect(trigger).to_contain_text("3 variants")
     trigger.click()
+    expect(page.get_by_role("group", name="Actions for House", exact=True)).to_be_visible()
     mappings = page.get_by_role("list", name="Variants mapped to House")
     expect(mappings).to_contain_text("Deep House")
     expect(mappings).to_contain_text("deep-house")

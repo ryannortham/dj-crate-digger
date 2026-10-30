@@ -73,9 +73,22 @@ function CommandInput({
   addon,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input> & {
-  variant?: "default" | "search";
+  variant?: "default" | "search" | "plain";
   addon?: React.ReactNode;
 }) {
+  /* oxlint-disable jsx-a11y/role-supports-aria-props -- cmdk supplies the combobox role through asChild. */
+  if (variant === "plain") {
+    return (
+      <CommandPrimitive.Input {...props} asChild>
+        <Input
+          aria-expanded={props["aria-expanded"]}
+          aria-labelledby={props["aria-labelledby"]}
+          className={className}
+        />
+      </CommandPrimitive.Input>
+    );
+  }
+  /* oxlint-enable jsx-a11y/role-supports-aria-props */
   if (variant === "search" && addon) {
     return (
       <InputGroup>

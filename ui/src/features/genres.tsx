@@ -1,36 +1,28 @@
+import {
+  EditableList,
+  EditableListRow,
+  EditableListAddRow,
+  EditableListAddField,
+  EditableListTree,
+  EditableListBranch,
+  EditableListTreeAdd,
+  EditableListGroups,
+  EditableListGroup,
+  EditableListTrigger,
+  EditableListContent,
+  ListActionButton,
+} from "@/components/editable-list";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, X } from "lucide-react";
 import { api, json, queryClient, readStorage, writeStorage } from "@/lib/api";
 import { useAutosave } from "@/hooks/use-autosave";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { validateName } from "@/lib/name-validation";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import {
-  Accordion,
-  AccordionItem,
-  AccordionTrigger,
-  AccordionContent,
-} from "@/components/ui/accordion";
-import {
-  AlertDialog,
-  AlertDialogTrigger,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogCancel,
-  AlertDialogAction,
-} from "@/components/ui/alert-dialog";
+import { toast } from "@/components/ui/toast";
+import { showErrorToast } from "@/components/error-toast";
 import { Failure, Loading, SaveFeedback } from "@/components/shared";
 
 interface Bucket {
@@ -57,6 +49,11 @@ interface Catalogue {
 }
 const catalogue = () => api<Catalogue>("/api/genres");
 async function edit(resource: string, values: object, remove = false) {
+  if ("name" in values) {
+    if (typeof values.name !== "string")
+      throw new Error("Genre name must be text.");
+    values = { ...values, name: validateName(values.name, 120, "Genre name") };
+  }
   const result = await api<Catalogue>(
     "/api/genres",
     json(remove ? "DELETE" : "PATCH", { resource, values }),
@@ -89,7 +86,7 @@ function TextSetting({
   return (
     <div className="genre-field">
       <Label htmlFor={id}>{label}</Label>
-      <Input {...props} type="text" />
+      <Input {...props} type="text" maxLength={120} />
       <SaveFeedback {...draft} retry={() => void draft.flush()} />
     </div>
   );
@@ -151,8 +148,7 @@ function AddForm({
   const [value, setValue] = useState(() => readStorage(id));
   const pending = useRef(false);
   return (
-    <form
-      className="name-form"
+    <EditableListAddRow
       onSubmit={(event) => {
         event.preventDefault();
         if (busy || pending.current || !value.trim()) return;
@@ -170,8 +166,11 @@ function AddForm({
       }}
     >
       <Label htmlFor={id}>{label}</Label>
-      <InputGroup>
-        <InputGroupInput
+      <EditableListAddField
+        actionLabel={action}
+        disabled={busy || !value.trim()}
+      >
+        <Input
           id={id}
           value={value}
           maxLength={120}
@@ -186,104 +185,78 @@ function AddForm({
             writeStorage(id, event.target.value);
           }}
         />
-        <InputGroupAddon align="inline-end" className="name-add-action">
-          <InputGroupButton
-            type="submit"
-            size="icon-sm"
-            aria-label={action}
-            title={action}
-            disabled={busy || !value.trim()}
-          >
-            <Plus />
-          </InputGroupButton>
-        </InputGroupAddon>
-      </InputGroup>
-    </form>
+      </EditableListAddField>
+    </EditableListAddRow>
   );
 }
-function RemoveGenre({
-  bucket,
-  busy,
-  change,
-  error,
-}: {
-  bucket: Bucket;
-  busy: boolean;
-  change: Change;
-  error?: Error;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!busy) setOpen(value);
-      }}
-    >
-      <AlertDialogTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          disabled={busy}
-          aria-label={`Remove genre ${bucket.name}`}
-          title={`Remove genre ${bucket.name}`}
-        >
-          <X />
-        </Button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Remove {bucket.name}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This genre will stop being used for track tags.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {error && <Failure error={error} />}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={busy}
-            onClick={(event) => {
-              event.preventDefault();
-              void change("bucket", { id: bucket.id }, true).then((saved) => {
-                if (saved) setOpen(false);
-              });
-            }}
-          >
-            Remove
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
+function removalToast(title: string, resource: string, values: object) {
+  let pending = false;
+  let errorId: string | undefined;
+  const id = toast.add({
+    description: title,
+    type: "success",
+    timeout: 10000,
+    actionProps: {
+      children: "Undo",
+      onClick: () => void undo(),
+    },
+  });
+  async function undo() {
+    if (pending) return;
+    pending = true;
+    try {
+      await edit(resource, values);
+      toast.close(id);
+      if (errorId) toast.close(errorId);
+    } catch (failure) {
+      errorId = showErrorToast(
+        failure instanceof Error ? failure : String(failure),
+        {
+          title: "Couldn’t undo removal",
+          retry: () => void undo(),
+        },
+      );
+    } finally {
+      pending = false;
+    }
+  }
 }
 function GenreRow({
   bucket,
   data,
   busy,
   change,
-  error,
 }: {
   bucket: Bucket;
   data: Catalogue;
   busy: boolean;
   change: Change;
-  error?: Error;
 }) {
   const variants = variantsFor(data, bucket);
   return (
-    <AccordionItem
-      value={String(bucket.id)}
-      className="name-group genre-bucket"
-    >
-      <div className="name-row">
+    <EditableListGroup value={String(bucket.id)} className="genre-bucket">
+      <EditableListRow
+        aria-label={`Actions for ${bucket.name}`}
+        action={
+          <ListActionButton
+            kind="remove"
+            disabled={busy}
+            aria-label={`Remove genre ${bucket.name}`}
+            onClick={() => {
+              void change("bucket", { id: bucket.id }, true).then((saved) => {
+                if (saved)
+                  removalToast(`${bucket.name} removed`, "bucket", {
+                    id: bucket.id,
+                    state: "active",
+                  });
+              });
+            }}
+          />
+        }
+      >
         <div className="min-w-0 flex-1">
-          <AccordionTrigger
-            className="name-group-trigger"
-            aria-label={`Variants for ${bucket.name}`}
-          >
-            <span className="name-group-heading">
+          <EditableListTrigger aria-label={`Variants for ${bucket.name}`}>
+            <span className="editable-list-heading">
               <strong>{bucket.name}</strong>
               <Badge variant="secondary">
                 {variants.length}{" "}
@@ -293,24 +266,41 @@ function GenreRow({
                 {bucket.tracks} {bucket.tracks === 1 ? "track" : "tracks"}
               </span>
             </span>
-          </AccordionTrigger>
+          </EditableListTrigger>
         </div>
-        <RemoveGenre
-          bucket={bucket}
-          busy={busy}
-          change={change}
-          error={error}
-        />
-      </div>
-      <AccordionContent className="name-group-content">
+      </EditableListRow>
+      <EditableListContent>
         {!!variants.length && (
-          <ul
-            className="name-variants"
-            aria-label={`Variants mapped to ${bucket.name}`}
-          >
+          <EditableListTree aria-label={`Variants mapped to ${bucket.name}`}>
             {variants.map((v) => (
-              <li key={`${v.alias}/${v.conceptId}/${v.scope}/${v.name}`}>
-                <div className="name-row">
+              <EditableListBranch
+                key={`${v.alias}/${v.conceptId}/${v.scope}/${v.name}`}
+              >
+                <EditableListRow
+                  aria-label={`Actions for ${v.name}`}
+                  action={
+                    <ListActionButton
+                      kind="remove"
+                      disabled={busy}
+                      aria-label={`Remove variant ${v.name}`}
+                      onClick={() => {
+                        const resource = v.alias ? "alias" : "group";
+                        const values = v.alias
+                          ? { name: v.name, scope: v.scope || "" }
+                          : { concept_id: v.conceptId };
+                        void change(resource, values, true).then((saved) => {
+                          if (saved)
+                            removalToast(`${v.name} removed`, resource, {
+                              ...values,
+                              ...(v.alias
+                                ? { concept_id: v.conceptId }
+                                : { bucket_id: bucket.id }),
+                            });
+                        });
+                      }}
+                    />
+                  }
+                >
                   <span className="min-w-0 break-words">
                     {v.name}
                     {v.scope && (
@@ -319,47 +309,32 @@ function GenreRow({
                       </span>
                     )}
                   </span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    disabled={busy}
-                    aria-label={`Remove variant ${v.name}`}
-                    title={`Remove variant ${v.name}`}
-                    onClick={() =>
-                      void change(
-                        v.alias ? "alias" : "group",
-                        v.alias
-                          ? { name: v.name, scope: v.scope || "" }
-                          : { concept_id: v.conceptId },
-                        true,
-                      )
-                    }
-                  >
-                    <X />
-                  </Button>
-                </div>
+                </EditableListRow>
                 {!v.alias &&
                   data.aliases.some((a) => a.concept_id === v.conceptId) && (
                     <p className="genre-variant-note">
                       Removing this mapping also unmaps its spelling variants.
                     </p>
                   )}
-              </li>
+              </EditableListBranch>
             ))}
-          </ul>
+          </EditableListTree>
         )}
-        <div className="name-group-form genre-editor">
-          {!variants.length && (
-            <p className="text-muted-foreground">No variants yet.</p>
-          )}
+        <EditableListTreeAdd>
           <AddForm
             id={`genre-variant-${bucket.id}`}
             label="Add a variant"
             action={`Add variant to ${bucket.name}`}
-            placeholder="e.g. a provider spelling or subgenre"
+            placeholder="Add a variant…"
             busy={busy}
             submit={(name) => change("group", { name, bucket_id: bucket.id })}
           />
+        </EditableListTreeAdd>
+        <div className="name-group-form genre-editor">
+          {!variants.length && (
+            <p className="text-muted-foreground">No variants yet.</p>
+          )}
+
           <p className="text-sm text-muted-foreground">
             Adding an existing genre combines its tracks and variants here.
           </p>
@@ -370,8 +345,8 @@ function GenreRow({
             save={(name) => edit("bucket", { id: bucket.id, name })}
           />
         </div>
-      </AccordionContent>
-    </AccordionItem>
+      </EditableListContent>
+    </EditableListGroup>
   );
 }
 export function Genres() {
@@ -436,51 +411,52 @@ export function Genres() {
           <h2 id="approved-genres-heading">Approved genres</h2>
           <p>Variants resolve to the approved genre shown on your tracks.</p>
         </header>
-        <AddForm
-          id="genre-new-name"
-          label="New genre"
-          action="Add genre"
-          placeholder="e.g. House"
-          busy={busy}
-          submit={async (name) => {
-            const saved = await change("bucket", { name });
-            if (saved) {
-              const updated = queryClient.getQueryData<Catalogue>(["genres"]);
-              setExpanded(
-                String(
-                  updated?.buckets.find(
-                    (b) => normalise(b.name) === normalise(name),
-                  )?.id || "",
-                ),
-              );
-            }
-            return saved;
-          }}
-        />
+
         {!active.length && (
           <p className="text-muted-foreground">
             Add your first approved genre, then add the variants that should
             resolve to it.
           </p>
         )}
-        <Accordion
-          type="single"
-          collapsible
-          value={expanded}
-          onValueChange={setExpanded}
-          className="name-groups"
-        >
-          {active.map((bucket) => (
-            <GenreRow
-              key={bucket.id}
-              bucket={bucket}
-              data={data}
-              busy={busy}
-              change={change}
-              error={error}
-            />
-          ))}
-        </Accordion>
+        <EditableList>
+          <EditableListGroups
+            type="single"
+            collapsible
+            value={expanded}
+            onValueChange={setExpanded}
+          >
+            {active.map((bucket) => (
+              <GenreRow
+                key={bucket.id}
+                bucket={bucket}
+                data={data}
+                busy={busy}
+                change={change}
+              />
+            ))}
+          </EditableListGroups>
+          <AddForm
+            id="genre-new-name"
+            label="New genre"
+            action="Add genre"
+            placeholder="Add a genre…"
+            busy={busy}
+            submit={async (name) => {
+              const saved = await change("bucket", { name });
+              if (saved) {
+                const updated = queryClient.getQueryData<Catalogue>(["genres"]);
+                setExpanded(
+                  String(
+                    updated?.buckets.find(
+                      (b) => normalise(b.name) === normalise(name),
+                    )?.id || "",
+                  ),
+                );
+              }
+              return saved;
+            }}
+          />
+        </EditableList>
       </section>
       {error && <Failure error={error} />}
     </div>

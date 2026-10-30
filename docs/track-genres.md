@@ -174,7 +174,8 @@ successful observations. Model questions have a separate allowance, default 200 
 
 Settings → Genres lists approved genres with their mapped variants, using the same expandable
 rows as Artists → Name variants. Create genres, edit names, add/remove variants,
-and remove genres in place. Enrichment budgets,
+and remove genres in place. Genre and variant removals apply immediately with a ten-second Undo
+toast; undo remains available when navigating between screens. Enrichment budgets,
 thresholds and manual maintenance actions stay in CLI/MCP, outside the web UI.
 Adding an existing approved genre as a variant combines its
 mappings, track tags and overrides into the selected genre in one transaction. A mapped variant

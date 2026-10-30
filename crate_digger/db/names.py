@@ -8,6 +8,7 @@ from crate_digger.db.settings import SettingsRepository
 from crate_digger.db.tracks import parse_credits
 from crate_digger.text.normalise import clean_token
 from crate_digger.text.set_titles import djs_from_title
+from crate_digger.text.validation import display_name
 
 KEY = "artist_name_rules"
 
@@ -39,11 +40,12 @@ def protected_names(conn) -> tuple[str, ...]:
 
 
 def validate(conn, name: str, variants: list[str]) -> dict:
-    name = name.strip()
-    if not clean_token(name) or len(name) > 200:
-        raise ValueError("Enter an artist name between 1 and 200 characters")
-    if len(variants) > 50 or any(not clean_token(v) or len(v) > 200 for v in variants):
+    name = display_name(name, limit=200, label="Artist name")
+    if not isinstance(variants, list) or len(variants) > 50:
         raise ValueError("Use at most 50 variants, each between 1 and 200 characters")
+    variants = [display_name(v, limit=200, label="Artist variant") for v in variants]
+    if not clean_token(name) or any(not clean_token(v) for v in variants):
+        raise ValueError("Enter an artist name with visible characters")
     key = clean_token(name)
     mapping = aliases(conn)
     if key in mapping:
@@ -127,6 +129,8 @@ def change(
     conn, db, name: str, variants: list[str], *, remove=False, variant: str | None = None
 ) -> dict:
     """Apply inside the caller's transaction (or an in-memory preview copy)."""
+    if variant is not None:
+        variant = display_name(variant, limit=200, label="Artist variant")
     rule = validate(conn, name, variants)
     previous = rules(conn)
     before_names = protected_names(conn)

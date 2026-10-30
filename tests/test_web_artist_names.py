@@ -28,25 +28,69 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
         services.db.tracks.upsert(conn, "OMNOM (Hyperbeam)", "Third")
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Artists", exact=True).click()
-    composite = page.get_by_role("region", name="Composite names", exact=True)
+    composite = page.get_by_role("region", name="Groups and duos", exact=True)
     variants = page.get_by_role("region", name="Name variants", exact=True)
-    saved_variants = variants.locator(".name-variants")
+    saved_variants = variants.locator(".editable-list-tree")
+    artist_input = page.get_by_label("Artist name", exact=True)
+    add_artist = composite.get_by_role("button", name="Add artist", exact=True)
+    expect(add_artist.locator("svg")).to_have_count(1)
+    expect(composite.get_by_role("group", name="Add artist", exact=True)).to_be_visible()
+    expect(composite.locator('[data-slot="input-group"]')).to_have_count(0)
+    expect(composite.get_by_role("listitem")).to_have_count(4)
+    expect(composite.locator('[data-slot="button-group"].editable-list-row')).to_have_count(4)
+    field_bounds = artist_input.bounding_box()
+    button_bounds = add_artist.bounding_box()
+    assert field_bounds and button_bounds
+    assert abs(button_bounds["x"] - field_bounds["x"] - field_bounds["width"]) < 1
+    assert abs(button_bounds["y"] - field_bounds["y"]) < 1
+    assert abs(button_bounds["height"] - field_bounds["height"]) < 1
+    remove_artist = composite.get_by_role("button", name="Remove Amyl & The Sniffers", exact=True)
+    remove_bounds = remove_artist.bounding_box()
+    assert remove_bounds
+    assert remove_bounds["width"] == button_bounds["width"]
+    assert remove_bounds["height"] == button_bounds["height"]
+    assert remove_bounds["x"] == button_bounds["x"]
     page.get_by_label("Artist name", exact=True).fill("Truth x Lies")
+    add_artist.hover()
+    hover_colour = add_artist.evaluate(
+        "el => { el.getAnimations().forEach(a => a.finish()); return getComputedStyle(el).backgroundColor; }"
+    )
+    remove_artist.hover()
+    expect(remove_artist).to_have_css("background-color", hover_colour)
     page.get_by_role("tab", name="Discovery", exact=True).click()
     page.get_by_role("tab", name="Artists", exact=True).click()
     expect(page.get_by_label("Artist name", exact=True)).to_have_value("Truth x Lies")
     with page.expect_response(lambda r: r.request.method == "PUT") as saved:
-        composite.get_by_role("button", name="Add name", exact=True).click()
+        composite.get_by_role("button", name="Add artist", exact=True).click()
     assert saved.value.request.post_data_json["dry_run"] is False
     expect(page.get_by_label("Artist name", exact=True)).to_have_value("")
     expect(composite).to_contain_text("Truth x Lies")
     with services.db.read() as conn:
         assert [row["name"] for row in services.db.tracks.credits(conn, tid)] == ["Truth x Lies"]
 
-    page.get_by_label("Main name", exact=True).fill("Hyperbeam")
-    page.get_by_label("Main name", exact=True).press("Enter")
+    page.get_by_label("Primary name", exact=True).fill("Hyperbeam")
+    page.get_by_label("Primary name", exact=True).press("Enter")
     trigger = page.get_by_role("button", name="Variants for Hyperbeam", exact=True)
     expect(trigger).to_have_attribute("aria-expanded", "true")
+    cell = trigger.evaluate("""el => {
+        const row = el.closest('[data-slot="button-group"]');
+        const bounds = el.getBoundingClientRect();
+        const outer = row.getBoundingClientRect();
+        const action = row.querySelector('.list-action-button').getBoundingClientRect();
+        return {left: bounds.left - outer.left, top: bounds.top - outer.top,
+            height: bounds.height, rowHeight: outer.height, right: bounds.right,
+            actionLeft: action.left, radius: getComputedStyle(el).borderRadius};
+    }""")
+    assert cell["left"] == cell["top"] == 0
+    assert cell["height"] == cell["rowHeight"]
+    assert cell["right"] == cell["actionLeft"]
+    assert cell["radius"] == "0px"
+    trigger.hover()
+    hover_evidence = Path(__file__).parents[1] / ".local" / "artists-ui-review"
+    hover_evidence.mkdir(parents=True, exist_ok=True)
+    trigger.locator("xpath=ancestor::*[@data-slot='button-group'][1]").screenshot(
+        path=str(hover_evidence / f"whole-cell-hover-{width}.png"), animations="disabled"
+    )
     assert not any(rule["name"] == "Hyperbeam" for rule in services.names_list()["items"])
     page.get_by_label("Add a variant", exact=True).fill("hyper")
     page.get_by_role("tab", name="Discovery", exact=True).click()
@@ -82,7 +126,7 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
         full_page=True,
         animations="disabled",
     )
-    page.get_by_label("Main name", exact=True).scroll_into_view_if_needed()
+    page.get_by_label("Primary name", exact=True).scroll_into_view_if_needed()
     page.screenshot(
         path=str(evidence / f"simple-artists-inputs-{width}.png"),
         full_page=True,
@@ -123,12 +167,12 @@ def test_composite_save_preserves_the_merge_draft(library_page):
     page, _ = library_page
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Artists", exact=True).click()
-    page.get_by_label("Main name", exact=True).fill("Hyperbeam")
+    page.get_by_label("Primary name", exact=True).fill("Hyperbeam")
     page.get_by_role("button", name="Add name group", exact=True).click()
     page.get_by_label("Add a variant", exact=True).fill("Another spelling")
     page.get_by_label("Artist name", exact=True).fill("Truth x Lies")
-    composite = page.get_by_role("region", name="Composite names", exact=True)
-    composite.get_by_role("button", name="Add name", exact=True).click()
+    composite = page.get_by_role("region", name="Groups and duos", exact=True)
+    composite.get_by_role("button", name="Add artist", exact=True).click()
     expect(page.get_by_label("Artist name", exact=True)).to_have_value("")
     expect(page.get_by_role("button", name="Variants for Hyperbeam")).to_be_visible()
     page.reload()
@@ -151,7 +195,7 @@ def test_saved_variant_and_whole_merge_removal_require_confirmation(library_page
     trigger = page.get_by_role("button", name="Variants for Main Artist", exact=True)
     trigger.click()
     remove = page.get_by_role("button", name="Remove variant Variant One", exact=True)
-    expect(remove).to_have_attribute("data-variant", "ghost")
+    expect(remove).to_have_attribute("data-variant", "outline")
     remove.click()
     dialog = page.get_by_role("alertdialog")
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
@@ -186,7 +230,7 @@ def test_failed_merge_keeps_inputs_and_saved_names(library_page):
     services.prefs_set("Other Artist", "producer", "block")
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Artists", exact=True).click()
-    page.get_by_label("Main name", exact=True).fill("Main Artist")
+    page.get_by_label("Primary name", exact=True).fill("Main Artist")
     page.get_by_role("button", name="Add name group", exact=True).click()
     page.get_by_label("Add a variant", exact=True).fill("Other Artist")
     page.get_by_role("option", name="Other Artist", exact=True).click()
@@ -203,9 +247,9 @@ def test_name_inputs_support_enter_suggestions_and_draft_removal(library_page):
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Artists", exact=True).click()
     artist = page.get_by_label("Artist name", exact=True)
-    expect(artist).to_have_attribute("placeholder", "e.g. Chase & Status")
+    expect(artist).to_have_attribute("placeholder", "Add a group or duo…")
     artist.fill("   ")
-    expect(page.get_by_role("button", name="Add name", exact=True)).to_be_disabled()
+    expect(page.get_by_role("button", name="Add artist", exact=True)).to_be_disabled()
     artist.press("Enter")
     assert services.names_list()["items"] == []
     artist.fill("Chase & Status")
@@ -213,7 +257,7 @@ def test_name_inputs_support_enter_suggestions_and_draft_removal(library_page):
     expect(artist).to_have_value("")
     assert services.names_list()["items"] == [{"name": "Chase & Status", "variants": []}]
 
-    main = page.get_by_label("Main name", exact=True)
+    main = page.get_by_label("Primary name", exact=True)
     for character in "Main Artist":
         main.press_sequentially(character)
         expect(main).to_be_focused()
@@ -259,7 +303,7 @@ def test_failed_group_removal_keeps_group_and_confirmation(library_page):
     page.get_by_role("tab", name="Artists", exact=True).click()
     page.get_by_role("button", name="Remove name group Main Artist", exact=True).click()
     dialog = page.get_by_role("alertdialog")
-    expect(dialog).to_contain_text("main name and all its variant mappings")
+    expect(dialog).to_contain_text("primary name and all its variant mappings")
     page.route(
         "**/api/names?**",
         lambda route: route.fulfill(
@@ -273,3 +317,33 @@ def test_failed_group_removal_keeps_group_and_confirmation(library_page):
     assert services.names_list()["items"] == [{"name": "Main Artist", "variants": ["Other Artist"]}]
     dialog.get_by_role("button", name="Cancel").click()
     expect(page.get_by_role("button", name="Variants for Main Artist")).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_artist_fields_block_controls_and_render_markup_as_literal_text(library_page, width):
+    page, services = library_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Artists", exact=True).click()
+    writes = []
+    page.on(
+        "request", lambda request: writes.append(request.url) if request.method == "PUT" else None
+    )
+    field = page.get_by_label("Artist name", exact=True)
+    field.fill("Hidden\u202ename")
+    page.get_by_role("button", name="Add artist", exact=True).click()
+    expect(field).to_have_value("Hidden\u202ename")
+    assert writes == []
+    assert services.names_list()["items"] == []
+    primary = page.get_by_label("Primary name", exact=True)
+    primary.fill("Hidden\u200bname")
+    primary.press("Enter")
+    expect(primary).to_have_value("Hidden\u200bname")
+    expect(page.get_by_role("button", name="Variants for Hidden\u200bname")).to_have_count(0)
+    literal = '<img src=x onerror="window.nameExecuted=true">'
+    field.fill(literal)
+    field.press("Enter")
+    expect(field).to_have_value("")
+    expect(page.locator(".editable-list-rows")).to_contain_text(literal)
+    expect(page.locator(".editable-list-rows img")).to_have_count(0)
+    assert page.evaluate("window.nameExecuted === undefined")

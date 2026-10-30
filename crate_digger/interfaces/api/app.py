@@ -13,7 +13,7 @@ import anyio
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from crate_digger.app.runner import BusyError, Runner
 from crate_digger.app.services import Services
@@ -72,8 +72,8 @@ class FeedBody(BaseModel):
 
 
 class NameBody(BaseModel):
-    name: str
-    variants: list[str] = []
+    name: str = Field(min_length=1, max_length=200)
+    variants: list[str] = Field(default_factory=list, max_length=50)
     dry_run: bool = True
 
 

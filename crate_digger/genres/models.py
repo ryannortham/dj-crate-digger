@@ -8,7 +8,9 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from crate_digger.text.validation import display_name
 
 MIN_TRACK_CONFIDENCE = 0.09
 
@@ -58,3 +60,8 @@ class BucketInput(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     state: Literal["active", "retired"] = "active"
     kind: Literal["musical", "organisational"] = "musical"
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def validate_name(cls, value: object) -> str:
+        return display_name(value, limit=120, label="Genre name")

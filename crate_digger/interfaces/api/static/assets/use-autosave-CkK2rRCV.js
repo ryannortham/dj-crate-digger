@@ -1,0 +1,1 @@
+import{a as e}from"./rolldown-runtime-BWaJ3C7D.js";import{i as t}from"./react-DzZVY4zA.js";import{Tt as n}from"./index-C3y2N4Tl.js";var r=e(t(),1);function i(e,t,i){let[a]=(0,r.useState)(()=>n(e,t,i)),o=(0,r.useSyncExternalStore)(a.subscribe,a.getSnapshot);return(0,r.useEffect)(()=>()=>{a.flush()},[a]),{...o,edit:a.edit.bind(a),flush:a.flush}}export{i as t};

@@ -7,6 +7,7 @@ import sqlite3
 
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.genres.models import GenrePolicy, accepted_assignment, key
+from crate_digger.text.validation import display_name
 
 
 def read(services) -> dict:
@@ -117,6 +118,8 @@ def set_value(services, resource: str, values: dict, *, remove=False) -> dict:
 
 
 def mutate(repo, conn, resource, values, remove):
+    if "name" in values:
+        values = values | {"name": display_name(values["name"], limit=120, label="Genre name")}
     if resource == "bucket":
         if remove:
             repo.bucket(conn, int(values["id"]), {"state": "retired"})
