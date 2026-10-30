@@ -13,7 +13,6 @@ collections:
     enabled: true
     db_dir: /rekordbox
     copy_dir: /data/rekordbox # databases are copied here; only the copy is opened
-    skip_sampler: true        # rekordbox's bundled Loopmasters loops
 
 database:
   path: /data/crate_digger.db

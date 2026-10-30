@@ -197,7 +197,7 @@ def test_activity_displays_device_login(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Settings", exact=True).click()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
-    app_page.get_by_label("Configure Tidal", exact=True).click()
+
     app_page.get_by_role("button", name="Sign in to Tidal").click()
     expect(app_page.locator("#run")).to_contain_text("ABCD")
     expect(app_page.get_by_role("link", name="Open account connection")).to_have_attribute(
@@ -1163,7 +1163,7 @@ def test_secondary_navigation_and_layout(app_page, width):
     expect(app_page.get_by_role("heading", name="Connections", exact=True, level=2)).to_have_count(
         0
     )
-    app_page.get_by_label("Configure Tidal", exact=True).click()
+
     expect(app_page.get_by_role("button", name="Sign in to Tidal")).to_be_visible()
     assert app_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert not any(method != "GET" for method, _, _ in data["calls"])

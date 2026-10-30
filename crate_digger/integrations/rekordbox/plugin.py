@@ -23,9 +23,13 @@ SAMPLER_GENRES = {"loop samples"}
 
 
 class RekordboxConfig(PluginConfig):
-    db_dir: Path = Field(default_factory=lambda: Path.home() / "Library" / "Pioneer" / "rekordbox")
+    db_dir: Path = Field(
+        default_factory=lambda: Path.home() / "Library" / "Pioneer" / "rekordbox",
+        json_schema_extra={"format": "directory"},
+    )
     # Databases are copied here before opening, so the originals are never opened.
     copy_dir: Path = LOCAL / "rekordbox"
+    # Accept existing configuration files; bundled samples are always excluded.
     skip_sampler: bool = True
 
 
@@ -43,9 +47,8 @@ class Rekordbox(CollectionSource):
     setup_fields = {
         "db_dir": (
             "Database folder",
-            "The rekordbox folder containing master.db. The newest healthy database is copied before reading.",
+            "Folder containing master.db.",
         ),
-        "skip_sampler": ("Ignore bundled sampler tracks", "Skip the included Loopmasters samples."),
     }
     capabilities = ("genre", "bpm", "key", "year", "date_added", "play_count", "rating", "history")
     config_model = RekordboxConfig
@@ -71,8 +74,7 @@ class Rekordbox(CollectionSource):
     def read(self) -> CollectionRead:
         readable, original = select_rekordbox_source(self.config)
         tracks = parse_master_db(readable)
-        if self.config.skip_sampler:
-            tracks = [track for track in tracks if not _is_sampler(track)]
+        tracks = [track for track in tracks if not _is_sampler(track)]
         return CollectionRead(
             [
                 OwnedTrack(

@@ -249,6 +249,10 @@ def _register_integrations(app: FastAPI, services: Services, runner: Runner) -> 
     def integrations_list() -> list[dict]:
         return services.integrations_list()
 
+    @app.get("/api/integrations/{kind}/{name}/folders")
+    def integrations_folders(kind: str, name: str, field: str, path: str | None = None) -> dict:
+        return services.integrations_folders(kind, name, field, path)
+
     @app.patch("/api/integrations/{kind}/{name}")
     def integrations_configure(kind: str, name: str, body: ConnectionBody) -> dict:
         return services.integrations_configure(kind, name, body.field, body.value)

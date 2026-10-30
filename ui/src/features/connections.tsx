@@ -1,15 +1,11 @@
-import { useErrorToast } from "@/components/error-toast";
+import { FolderPicker } from "@/components/folder-picker";
+import { ConnectionLogo } from "@/components/connection-logo";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  AudioLines,
-  Disc3,
-  Headphones,
-  Radio,
-  CheckCircle2,
-} from "lucide-react";
-import { api, json, queryClient } from "@/lib/api";
+import { Check as CheckIcon, CircleX, LoaderCircle, Plug } from "lucide-react";
+import { api, queryClient } from "@/lib/api";
+import { saveConnectionField } from "@/lib/connections";
 import { flushDrafts, serialise } from "@/lib/autosave";
 import type {
   Check,
@@ -18,16 +14,12 @@ import type {
   SettingValue,
 } from "@/lib/types";
 import { useAutosave } from "@/hooks/use-autosave";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Field,
+  FieldGroup,
+  FieldSet,
   FieldContent,
   FieldLabel,
   FieldDescription,
@@ -37,43 +29,20 @@ import { Choice, Failure, Loading, SaveFeedback } from "@/components/shared";
 import { RunProgress, useRuns } from "./runs";
 
 const keyOf = (item: Integration) => `${item.kind}/${item.name}`;
-async function saveField(
-  integration: Integration,
-  field: ConnectionField,
-  value: SettingValue,
-) {
-  if (field.type === "password" && !String(value).trim()) return "";
-  let saved: Integration;
-  try {
-    saved = await api<Integration>(
-      `/api/integrations/${keyOf(integration)}`,
-      json("PATCH", { field: field.key, value }),
-    );
-  } catch (error) {
-    if (field.type === "password") throw error;
-    const rows = await api<Integration[]>("/api/integrations").catch(() => []);
-    const row = rows.find((item) => keyOf(item) === keyOf(integration));
-    if (row?.fields?.find((item) => item.key === field.key)?.value !== value)
-      throw error;
-    saved = row;
-  }
-  queryClient.setQueryData<Integration[]>(["integrations"], (rows) =>
-    rows?.map((row) => (keyOf(row) === keyOf(saved) ? saved : row)),
-  );
-  if (field.key === "enabled" && integration.kind === "provider") {
-    for (const key of ["library", "track", "people", "artwork-people"])
-      void queryClient.invalidateQueries({ queryKey: [key] });
-  }
-  return saved.fields?.find((item) => item.key === field.key)?.value ?? value;
-}
 function ConnectionControl({
   integration,
   field,
   invalidate,
+  header = false,
+  action,
+  feedback,
 }: {
   integration: Integration;
   field: ConnectionField;
   invalidate: () => void;
+  header?: boolean;
+  action?: ReactNode;
+  feedback?: ReactNode;
 }) {
   const id = `connection-${keyOf(integration)}-${field.key}`.replaceAll(
     /[/.]/g,
@@ -82,7 +51,7 @@ function ConnectionControl({
   const draft = useAutosave(
     `connection/${keyOf(integration)}/${field.key}`,
     field.value,
-    (value) => saveField(integration, field, value),
+    (value) => saveConnectionField(integration, field, value),
   );
   const edit = (value: SettingValue, immediate = false) => {
     invalidate();
@@ -90,23 +59,27 @@ function ConnectionControl({
     if (immediate) void draft.flush();
   };
   const toggle = field.type === "boolean";
-  const description = field.help ? `${id}-help` : undefined;
+  const help = field.readonly ? field.help : undefined;
+  const description = help ? `${id}-help` : undefined;
   return (
     <Field
       orientation={toggle ? "horizontal" : "vertical"}
-      className={`connection-field ${toggle ? "connection-field-toggle" : ""}`}
+      className={`connection-field ${header ? "connection-field-header" : toggle ? "connection-field-toggle" : ""}`}
       aria-busy={draft.saving}
       data-disabled={field.readonly}
     >
-      <FieldContent className="gap-1">
-        <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
-        {field.help && (
-          <FieldDescription id={`${id}-help`}>{field.help}</FieldDescription>
-        )}
-      </FieldContent>
+      {!header && (
+        <FieldContent className="gap-1">
+          <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
+          {help && (
+            <FieldDescription id={`${id}-help`}>{help}</FieldDescription>
+          )}
+        </FieldContent>
+      )}
       {toggle ? (
         <Switch
           id={id}
+          aria-label={header ? `Enable ${integration.label}` : undefined}
           checked={!!draft.value}
           onCheckedChange={(value) => edit(value, true)}
           disabled={field.readonly}
@@ -125,45 +98,58 @@ function ConnectionControl({
           aria-invalid={!!draft.error}
         />
       ) : (
-        <Input
-          id={id}
-          aria-describedby={description}
-          type={
-            field.type === "password"
-              ? "password"
-              : ["integer", "number"].includes(field.type)
-                ? "number"
-                : "text"
-          }
-          step={field.type === "integer" ? 1 : "any"}
-          min={field.minimum}
-          max={field.maximum}
-          required={field.type !== "password"}
-          disabled={field.readonly}
-          autoComplete={field.type === "password" ? "new-password" : undefined}
-          placeholder={
-            field.type === "password"
-              ? field.configured
-                ? "Credential saved · enter a replacement"
-                : `Enter ${field.label.toLocaleLowerCase()}`
-              : undefined
-          }
-          value={String(draft.value)}
-          aria-invalid={!!draft.error}
-          onChange={(event) =>
-            edit(
-              ["integer", "number"].includes(field.type) &&
-                event.target.value !== ""
-                ? Number(event.target.value)
-                : event.target.value,
-            )
-          }
-          onBlur={() => void draft.flush()}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") void draft.flush();
-          }}
-        />
+        <div className="flex items-center gap-2">
+          <Input
+            id={id}
+            aria-describedby={description}
+            type={
+              field.type === "password"
+                ? "password"
+                : ["integer", "number"].includes(field.type)
+                  ? "number"
+                  : "text"
+            }
+            step={field.type === "integer" ? 1 : "any"}
+            min={field.minimum}
+            max={field.maximum}
+            required={field.type !== "password"}
+            disabled={field.readonly}
+            autoComplete={
+              field.type === "password" ? "new-password" : undefined
+            }
+            placeholder={
+              field.type === "password"
+                ? field.configured
+                  ? "Credential saved · enter a replacement"
+                  : `Enter ${field.label.toLocaleLowerCase()}`
+                : undefined
+            }
+            value={String(draft.value)}
+            aria-invalid={!!draft.error}
+            onChange={(event) =>
+              edit(
+                ["integer", "number"].includes(field.type) &&
+                  event.target.value !== ""
+                  ? Number(event.target.value)
+                  : event.target.value,
+              )
+            }
+            onBlur={() => void draft.flush()}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") void draft.flush();
+            }}
+          />
+          {field.directory && (
+            <FolderPicker
+              integration={integration}
+              field={field}
+              onSelect={(path) => edit(path, true)}
+            />
+          )}
+          {action}
+        </div>
       )}
+      {feedback}
       <SaveFeedback
         saving={draft.saving}
         error={draft.error}
@@ -191,9 +177,10 @@ function Connection({ integration }: { integration: Integration }) {
     if (testing) return;
     setTesting(true);
     setResult(null);
+    let version = revision.current;
     try {
       if (!(await flushDrafts(`connection/${keyOf(integration)}/`))) return;
-      const version = revision.current;
+      version = revision.current;
       const value = await serialise(() =>
         api<Check>(`/api/integrations/${keyOf(integration)}/check`, {
           method: "POST",
@@ -204,23 +191,12 @@ function Connection({ integration }: { integration: Integration }) {
         void queryClient.invalidateQueries({ queryKey: ["integrations"] });
       }
     } catch (error) {
-      setResult({ status: "failed", message: (error as Error).message });
+      if (version === revision.current)
+        setResult({ status: "failed", message: (error as Error).message });
     } finally {
       setTesting(false);
     }
   }
-  useErrorToast(result?.status === "failed" ? result.message : "", {
-    title: `${integration.label} connection failed`,
-    retry: () => void check(),
-    retryLabel: "Retry",
-  });
-  const Icon =
-    {
-      collection: Disc3,
-      judge: AudioLines,
-      source: Radio,
-      provider: Headphones,
-    }[integration.kind] || Headphones;
   const renderCapabilities = () =>
     integration.connection?.features && (
       <div
@@ -244,11 +220,6 @@ function Connection({ integration }: { integration: Integration }) {
                   : feature.status === "unsupported"
                     ? "Not supported"
                     : "Access unverified"}
-                {feature.detail && (
-                  <span className="block max-w-sm text-xs">
-                    {feature.detail}
-                  </span>
-                )}
               </dd>
             </div>
           ))}
@@ -256,7 +227,7 @@ function Connection({ integration }: { integration: Integration }) {
       </div>
     );
   const renderConnectionActions = () => (
-    <div className="space-y-3 pt-5">
+    <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
         {integration.capabilities?.includes("login") && integration.enabled && (
           <Button
@@ -281,94 +252,187 @@ function Connection({ integration }: { integration: Integration }) {
               : `Sign in to ${integration.label}`}
           </Button>
         )}
-        <Button
-          variant="outline"
-          disabled={!integration.enabled || testing || busy}
-          aria-label={`Test ${integration.label} connection`}
-          onClick={() => void check()}
-        >
-          {testing ? "Testing…" : "Test connection"}
-        </Button>
       </div>
-      <p className="text-sm text-muted-foreground">
-        {integration.check_description ||
-          "Checks access using your saved settings."}
-      </p>
       {loginHere && busy && !error && <RunProgress />}
-      {result?.status === "done" && (
-        <div
-          className="connection-result flex gap-3 rounded-md border border-emerald-600/30 p-3"
-          role="status"
-        >
-          <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-          <div>
-            <strong>Test passed</strong>
-            <p className="mt-1 text-muted-foreground">{result.message}</p>
-          </div>
-        </div>
-      )}
     </div>
   );
   return (
-    <AccordionItem value={keyOf(integration)} className="connection-editor">
-      <AccordionTrigger
-        aria-label={`Configure ${integration.label}`}
-        className="px-5 hover:no-underline"
-      >
-        <span className="flex items-center gap-4 text-left">
-          <span className="rounded-lg bg-muted p-2.5 text-primary">
-            <Icon className="size-5" />
-          </span>
-          <span className="space-y-1">
-            <strong className="block font-medium">{integration.label}</strong>
-            <span className="hidden text-sm font-normal text-muted-foreground sm:block">
-              {integration.description}
-            </span>
-          </span>
-        </span>
-      </AccordionTrigger>
-      <AccordionContent className="px-5">
-        <div className="space-y-6 pt-5">
-          {integration.connection?.features && renderCapabilities()}
-          {!!integration.hints?.length && (
-            <div
-              className="space-y-2 text-sm text-muted-foreground"
-              role="status"
-            >
-              {integration.hints.map((hint) => (
-                <p key={hint}>{hint}</p>
-              ))}
-            </div>
-          )}
-          {integration.fields?.map((field) => (
-            <ConnectionControl
-              key={field.key}
-              integration={integration}
-              field={field}
-              invalidate={invalidate}
-            />
-          ))}
-          {renderConnectionActions()}
-        </div>
-      </AccordionContent>
-    </AccordionItem>
+    <ConnectionForm
+      integration={integration}
+      result={result}
+      testing={testing}
+      disabled={!integration.enabled || testing || busy}
+      invalidate={invalidate}
+      onTest={() => void check()}
+      capabilities={renderCapabilities()}
+      actions={
+        ((integration.capabilities?.includes("login") && integration.enabled) ||
+          (loginHere && busy && !error)) &&
+        renderConnectionActions()
+      }
+    />
   );
 }
-const groups = [
-  [
-    "collection",
-    "Your collection",
-    "The rekordbox database that records the tracks you own.",
-  ],
-  ["judge", "Music assessment", "Match discoveries to your taste."],
-  [
-    "source",
-    "Tracklist discovery",
-    "Choose where to find what DJs are playing.",
-  ],
-  ["provider", "Listening", "Connect the services you listen with."],
-];
-const expanded = new Set<string>();
+function ConnectionTestButton({
+  integration,
+  result,
+  testing,
+  disabled,
+  testStatusId,
+  onTest,
+}: {
+  integration: Integration;
+  result: Check | null;
+  testing: boolean;
+  disabled: boolean;
+  testStatusId: string;
+  onTest: () => void;
+}) {
+  return (
+    <Button
+      tooltip={
+        testing
+          ? "Testing connection…"
+          : result?.status === "done"
+            ? `${result.message} Test again.`
+            : "Test connection"
+      }
+
+      variant="ghost"
+      size="icon"
+      className="shrink-0"
+      disabled={disabled}
+      aria-label={`Test ${integration.label} connection`}
+      aria-busy={testing}
+      aria-describedby={result ? testStatusId : undefined}
+      data-test-status={testing ? "testing" : result?.status || "idle"}
+      onClick={onTest}
+    >
+      {testing ? (
+        <LoaderCircle className="size-4 motion-safe:animate-spin" />
+      ) : result?.status === "done" ? (
+        <CheckIcon className="size-4 text-emerald-500" />
+      ) : result?.status === "failed" ? (
+        <CircleX className="size-4 text-destructive" />
+      ) : (
+        <Plug className="size-4" />
+      )}
+    </Button>
+  );
+}
+function ConnectionTestStatus({
+  result,
+  testing,
+  testStatusId,
+}: {
+  result: Check | null;
+  testing: boolean;
+  testStatusId: string;
+}) {
+  return (
+    <span
+      id={result?.status === "done" ? testStatusId : undefined}
+      className="sr-only"
+      role="status"
+    >
+      {testing
+        ? "Testing connection…"
+        : result?.status === "done"
+          ? result.message
+          : ""}
+    </span>
+  );
+}
+function ConnectionForm({
+  integration,
+  result,
+  testing,
+  disabled,
+  invalidate,
+  onTest,
+  capabilities,
+  actions,
+}: {
+  integration: Integration;
+  result: Check | null;
+  testing: boolean;
+  disabled: boolean;
+  invalidate: () => void;
+  onTest: () => void;
+  capabilities: ReactNode;
+  actions: ReactNode;
+}) {
+  const headingId = `connection-heading-${integration.kind}-${integration.name}`;
+  const enabled = integration.fields?.find((field) => field.key === "enabled");
+  const fields =
+    integration.fields?.filter((field) => field.key !== "enabled") || [];
+  const inlineTest = integration.kind === "collection" && fields.length === 1;
+  const testStatusId = `${headingId}-test-status`;
+  const testButton = (
+    <ConnectionTestButton
+      integration={integration}
+      result={result}
+      testing={testing}
+      disabled={disabled}
+      testStatusId={testStatusId}
+      onTest={onTest}
+    />
+  );
+  const failure = result?.status === "failed" && (
+    <p
+      id={testStatusId}
+      className="connection-result text-sm text-destructive"
+      role="alert"
+    >
+      {result.message}
+    </p>
+  );
+  return (
+    <FieldSet className="connection-editor" aria-labelledby={headingId}>
+      <div className="flex items-center justify-between gap-4">
+        <h3
+          id={headingId}
+          className="flex min-w-0 items-center gap-3 text-lg font-semibold"
+        >
+          <ConnectionLogo name={integration.name} />
+          {integration.label}
+        </h3>
+        <div className="flex shrink-0 items-center gap-3">
+          {!inlineTest && testButton}
+          {enabled && (
+            <ConnectionControl
+              integration={integration}
+              field={enabled}
+              invalidate={invalidate}
+              header
+            />
+          )}
+        </div>
+      </div>
+      <FieldGroup>
+        {!inlineTest && failure}
+        {capabilities}
+        {fields.map((field) => (
+          <ConnectionControl
+            key={field.key}
+            integration={integration}
+            field={field}
+            invalidate={invalidate}
+            action={inlineTest ? testButton : undefined}
+            feedback={inlineTest ? failure : undefined}
+          />
+        ))}
+        {actions}
+      </FieldGroup>
+      <ConnectionTestStatus
+        result={result}
+        testing={testing}
+        testStatusId={testStatusId}
+      />
+    </FieldSet>
+  );
+}
+const kinds = ["collection", "judge", "source", "provider"];
 export function Connections() {
   const query = useQuery({
     queryKey: ["integrations"],
@@ -382,23 +446,24 @@ export function Connections() {
     <div className="connections-list">
       {query.isPending ? (
         <Loading text="Loading connections…">
-          {groups.map(([kind, title, help]) => (
-            <section key={kind} className="connection-group">
-              <div>
-                <h3>{title}</h3>
-                <p className="mt-2 text-sm text-muted-foreground">{help}</p>
-              </div>
-              <div className="rounded-xl border bg-card">
-                <div className="connection-editor flex items-center gap-4 px-5 py-4">
-                  <Skeleton className="size-10 shrink-0 rounded-lg" />
-                  <div className="flex-1 space-y-2 min-w-0">
-                    <Skeleton className="h-5 w-32 max-w-full" />
-                    <Skeleton className="hidden h-5 w-2/3 sm:block" />
-                  </div>
-                  <Skeleton className="size-4" />
+          {kinds.map((kind) => (
+            <div
+              key={kind}
+              className="connection-section space-y-7"
+              aria-hidden="true"
+            >
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <Skeleton className="size-6" />
+                  <Skeleton className="h-7 w-32" />
                 </div>
+                <Skeleton className="h-5 w-8 rounded-full" />
               </div>
-            </section>
+              <div className="space-y-3">
+                <Skeleton className="h-5 w-32" />
+                <Skeleton className="h-9 w-full" />
+              </div>
+            </div>
           ))}
         </Loading>
       ) : query.error ? (
@@ -408,33 +473,18 @@ export function Connections() {
           {query.data.some((item) => !item.fields) && (
             <Failure error="Connection settings are unavailable. Restart the Crate Digger server, then refresh this page." />
           )}
-          {groups.map(([kind, title, help]) => {
-            const rows = query.data.filter(
-              (item) =>
-                item.kind === kind || (!item.kind && kind === "provider"),
-            );
-            return rows.length ? (
-              <section key={kind} className="connection-group">
-                <div>
-                  <h3>{title}</h3>
-                  <p className="mt-2 text-sm text-muted-foreground">{help}</p>
+          {kinds.flatMap((kind) =>
+            query.data
+              .filter(
+                (item) =>
+                  item.kind === kind || (!item.kind && kind === "provider"),
+              )
+              .map((item) => (
+                <div className="connection-section" key={keyOf(item)}>
+                  <Connection integration={item} />
                 </div>
-                <Accordion
-                  type="multiple"
-                  defaultValue={[...expanded]}
-                  onValueChange={(values) => {
-                    for (const row of rows) expanded.delete(keyOf(row));
-                    values.forEach((value) => expanded.add(value));
-                  }}
-                  className="rounded-xl border bg-card"
-                >
-                  {rows.map((item) => (
-                    <Connection key={keyOf(item)} integration={item} />
-                  ))}
-                </Accordion>
-              </section>
-            ) : null;
-          })}
+              )),
+          )}
         </>
       )}
     </div>

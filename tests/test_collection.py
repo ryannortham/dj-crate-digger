@@ -275,14 +275,14 @@ def test_successful_collection_genre_changes_survive_another_source_failure(tmp_
         assert app.db.genres.assignment(conn, [tid])["label"] == "New style"
 
 
-def test_sampler_setting_filters_database_tracks(tmp_path, rekordbox_database) -> None:
+def test_bundled_samples_are_always_filtered(tmp_path, rekordbox_database) -> None:
     rekordbox_database.contents[0].ArtistName = "Loopmasters"
     app = services(tmp_path)
 
     assert app.collection_sync()["owned_tracks"] == 2
     app.config.collections["rekordbox"].skip_sampler = False
-    assert app.collection_sync()["owned_tracks"] == 3
-    assert "Loopmasters - Late Tune" in owned(app.db)
+    assert app.collection_sync()["owned_tracks"] == 2
+    assert "Loopmasters - Late Tune" not in owned(app.db)
 
 
 def test_unreadable_database_preserves_previous_ownership(tmp_path) -> None:

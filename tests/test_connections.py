@@ -256,7 +256,6 @@ def test_only_rekordbox_database_settings_are_exposed(configured):
     assert [field["key"] for field in collections[0]["fields"]] == [
         "enabled",
         "db_dir",
-        "skip_sampler",
     ]
 
 
@@ -396,3 +395,57 @@ def test_cli_configures_loaded_file_and_reads_key_from_stdin(configured):
     assert result.exit_code == 0, result.output
     assert "fixture-stdin-key" not in result.output
     assert load_config(path).judge.active.api_key.read() == "fixture-stdin-key"
+
+
+def test_folder_browser_is_authenticated_read_only_and_lists_only_directories(configured, tmp_path):
+    services, config_path = configured
+    root = tmp_path / "folders"
+    root.mkdir()
+    for name in ("zeta", "Alpha", ".hidden"):
+        (root / name).mkdir()
+    (root / "master.db").write_text("private database contents")
+    services.config.collections["rekordbox"].db_dir = root
+    before = config_path.read_bytes()
+    url = "/api/integrations/collection/rekordbox/folders"
+    with TestClient(create_app(services, token="fixture")) as client:
+        assert client.get(url, params={"field": "db_dir"}).status_code == 401
+        response = client.get(url, params={"field": "db_dir"}, headers=AUTH)
+        assert response.status_code == 200
+        data = response.json()
+        assert data["path"] == str(root.resolve())
+        assert [entry["name"] for entry in data["directories"]] == ["Alpha", "zeta"]
+        assert data["parent"] == str(root.parent.resolve())
+        assert data["breadcrumbs"][-1] == {"name": "folders", "path": str(root.resolve())}
+        assert "private database contents" not in response.text
+        assert client.get(url, params={"field": "enabled"}, headers=AUTH).status_code == 422
+        assert client.get(url, params={"field": "copy_dir"}, headers=AUTH).status_code == 422
+        result = client.get(
+            url, params={"field": "db_dir", "path": str(root / "master.db")}, headers=AUTH
+        )
+        assert result.status_code == 422 and "Folder not found" in result.json()["detail"]
+    assert config_path.read_bytes() == before
+    assert services.config.collections["rekordbox"].db_dir == root
+
+
+def test_folder_browser_opens_nearest_existing_parent_and_reports_permissions(
+    configured, tmp_path, monkeypatch
+):
+    services, _ = configured
+    services.config.collections["rekordbox"].db_dir = tmp_path / "missing" / "library"
+    result = services.integrations_folders("collection", "rekordbox", "db_dir")
+    assert result["path"] == str(tmp_path.resolve())
+    with pytest.raises(ValueError, match="Folder not found"):
+        services.integrations_folders(
+            "collection", "rekordbox", "db_dir", str(tmp_path / "missing")
+        )
+    original = Path.iterdir
+
+    def denied(self):
+        if self == tmp_path.resolve():
+            raise PermissionError("private system detail")
+        return original(self)
+
+    monkeypatch.setattr(Path, "iterdir", denied)
+    with pytest.raises(ValueError, match="Permission denied") as error:
+        services.integrations_folders("collection", "rekordbox", "db_dir", str(tmp_path))
+    assert "private system detail" not in str(error.value)

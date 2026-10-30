@@ -441,25 +441,41 @@ main {
     opacity var(--motion-panel) var(--ease-standard) var(--motion-fast),
     visibility 0s;
 }
-.connection-group {
-  display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
-  gap: 28px;
-  padding: 24px 0;
+.connections-list {
+  max-width: 48rem;
 }
 .connection-editor {
-  border-bottom: 0;
+  /* Keep absolute live regions inside the settings scroll container. */
+  position: relative;
+  min-width: 0;
+}
+.connection-section + .connection-section {
+  margin-top: 32px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border);
 }
 .connection-field {
+  position: relative;
   display: grid;
   gap: 10px;
+}
+.connection-field-header {
+  width: auto;
+  flex-shrink: 0;
+}
+.connection-field-header > .save-status {
+  right: 0;
+  width: max-content;
+  text-align: right;
 }
 .connection-field-toggle {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
-.connection-field-toggle .save-status {
-  grid-column: 1 / -1;
+.connection-field > .save-status {
+  position: absolute;
+  top: 100%;
+  margin-top: 4px;
 }
 
 .save-status {
@@ -2040,10 +2056,6 @@ main:has(#workspace[data-view="dig"]) {
   }
 }
 @media (max-width: 1100px) {
-  .connection-group {
-    grid-template-columns: 1fr;
-    gap: 14px;
-  }
   .player-content {
     grid-template-columns: minmax(80px, 1fr) auto;
   }
@@ -2236,9 +2248,6 @@ main:has(#workspace[data-view="dig"]) {
   }
   .dig-footer {
     gap: 8px;
-  }
-  .connection-group {
-    padding-block: 20px;
   }
   .setting-choices {
     gap: 5px;

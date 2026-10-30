@@ -101,10 +101,8 @@ def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
         page.route("**/*", route)
         try:
             page.goto("http://fixture.test/?view=connections")
-            page.get_by_label("Configure SoundCloud", exact=True).click()
-            row = page.locator(".connection-editor").filter(
-                has=page.get_by_label("Configure SoundCloud", exact=True)
-            )
+
+            row = page.get_by_role("group", name="SoundCloud", exact=True)
             expect(row.get_by_label("Account session token", exact=True)).to_have_count(0)
             row.get_by_role("button", name="Sign in to SoundCloud", exact=True).click()
             link = row.get_by_role("link", name="Open account connection", exact=True)

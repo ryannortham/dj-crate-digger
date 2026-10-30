@@ -241,10 +241,8 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
     page.route("**/api/integrations/provider/beatport", save)
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Connections", exact=True).click()
-    page.get_by_label("Configure Beatport", exact=True).click()
-    card = page.locator(".connection-editor").filter(
-        has=page.get_by_label("Configure Beatport", exact=True)
-    )
+
+    card = page.get_by_role("group", name="Beatport", exact=True)
     expect(card.get_by_text("Not connected", exact=True)).to_be_visible()
     expect(card.get_by_text("Access unverified", exact=True)).to_have_count(4)
     expect(card.get_by_text("Not supported", exact=False)).to_have_count(1)
@@ -253,7 +251,7 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
     expect(card.get_by_role("button", name="Connect Beatport previews", exact=True)).to_have_count(
         0
     )
-    card.get_by_label("Use this connection", exact=True).click()
+    card.get_by_label("Enable Beatport", exact=True).click()
     expect(card.get_by_role("button", name="Connect Beatport previews", exact=True)).to_be_visible()
     limit = card.get_by_label("Tracks to match", exact=True)
     limit.fill("17")
@@ -274,7 +272,7 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
     page.get_by_role("tab", name="Connections", exact=True).click()
     expect(card.get_by_label("Prefer other playback sources", exact=True)).not_to_be_checked()
     expect(card.get_by_label("Tracks to match", exact=True)).to_have_value("17")
-    card.get_by_label("Use this connection", exact=True).click()
+    card.get_by_label("Enable Beatport", exact=True).click()
     expect(card.get_by_role("button", name="Connect Beatport previews", exact=True)).to_have_count(
         0
     )
@@ -319,7 +317,7 @@ def test_settings_connect_reconnect_and_failed_capability_check(browser_page, tm
     )
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Connections", exact=True).click()
-    page.get_by_label("Configure Beatport", exact=True).click()
+
     page.get_by_role(
         "button",
         name="Reconnect Beatport" if connected else "Connect Beatport previews",
@@ -332,7 +330,7 @@ def test_settings_connect_reconnect_and_failed_capability_check(browser_page, tm
         page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-title"]')
     ).to_have_count(0)
     expect(
-        page.locator('[data-slot="toast-description"]').filter(
+        page.get_by_role("alert").filter(
             has_text="Beatport has not granted application catalogue access."
         )
     ).to_be_visible()

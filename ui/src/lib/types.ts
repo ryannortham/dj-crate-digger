@@ -199,6 +199,7 @@ export interface PreparedDig {
 export type SettingValue = string | number | boolean;
 export type Settings = Record<string, SettingValue>;
 export interface ConnectionField {
+  directory?: boolean;
   key: string;
   label: string;
   help?: string;

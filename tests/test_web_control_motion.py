@@ -92,16 +92,15 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
         assert len({colour for _, colour in samples}) > 2
 
     page.get_by_role("tab", name="Connections", exact=True).click()
-    page.get_by_label("Configure rekordbox", exact=True).click()
-    shared_timing(page.locator('[data-slot="accordion-trigger"] > svg'))
+
     shared_timing(page.locator('[data-slot="input"]'))
     shared_timing(page.locator('[data-slot="switch"]'))
     shared_timing(page.locator('[data-slot="switch-thumb"]'))
-    data[0]["fields"][2]["value"] = False
+    data[0]["fields"][0]["value"] = False
     page.route(
         "**/api/integrations/collection/rekordbox", lambda route: route.fulfill(json=data[0])
     )
-    switch = page.get_by_label("Ignore bundled sampler tracks", exact=True)
+    switch = page.get_by_label("Enable rekordbox", exact=True)
     positions = switch.evaluate("""async control => {
         const thumb = control.querySelector('[data-slot="switch-thumb"]');
         const positions = [];

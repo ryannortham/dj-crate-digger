@@ -1,0 +1,238 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronRight, Folder, FolderOpen, LoaderCircle } from "lucide-react";
+import { api } from "@/lib/api";
+import type { ConnectionField, Integration } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+
+type Directory = { name: string; path: string };
+interface FolderListing {
+  path: string;
+  parent: string | null;
+  breadcrumbs: Directory[];
+  directories: Directory[];
+}
+
+export function FolderPicker({
+  integration,
+  field,
+  onSelect,
+}: {
+  integration: Integration;
+  field: ConnectionField;
+  onSelect: (path: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [path, setPath] = useState<string>();
+  const [back, setBack] = useState<string>();
+  const query = useQuery({
+    queryKey: [
+      "connection-folders",
+      integration.kind,
+      integration.name,
+      field.key,
+      path,
+    ],
+    queryFn: () => {
+      const params = new URLSearchParams({ field: field.key });
+      if (path !== undefined) params.set("path", path);
+      return api<FolderListing>(
+        `/api/integrations/${integration.kind}/${integration.name}/folders?${params}`,
+      );
+    },
+    enabled: open,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const navigate = (next: string) => {
+    setBack(query.data?.path);
+    setPath(next);
+  };
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        setOpen(value);
+        if (value) {
+          setPath(undefined);
+          setBack(undefined);
+        }
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          disabled={field.readonly}
+          aria-label={`Browse ${field.label.toLocaleLowerCase()}`}
+          tooltip="Browse folders"
+        >
+          <FolderOpen className="size-4" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 font-sans text-sm"
+        aria-describedby={undefined}
+      >
+        <DialogHeader className="text-left">
+          <DialogTitle className="text-base font-semibold leading-normal">
+            Select {field.label.toLocaleLowerCase()}
+          </DialogTitle>
+        </DialogHeader>
+        <FolderNavigation
+          listing={query.data}
+          onNavigate={navigate}
+          busy={query.isFetching}
+        />
+        <ScrollArea className="h-64" aria-busy={query.isFetching}>
+          <FolderContents
+            listing={query.data}
+            loading={query.isFetching}
+            error={query.error}
+            onNavigate={navigate}
+          />
+        </ScrollArea>
+        {query.error && (
+          <div className="flex gap-2">
+            {back && (
+              <Button variant="ghost" onClick={() => navigate(back)}>
+                Go back
+              </Button>
+            )}
+            <Button variant="ghost" onClick={() => void query.refetch()}>
+              Retry
+            </Button>
+          </div>
+        )}
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button>Cancel</Button>
+          </DialogClose>
+          <Button
+            disabled={!query.data || query.isFetching || query.isError}
+            onClick={() => {
+              if (!query.data) return;
+              onSelect(query.data.path);
+              setOpen(false);
+            }}
+          >
+            Select folder
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function FolderNavigation({
+  listing,
+  busy,
+  onNavigate,
+}: {
+  listing?: FolderListing;
+  busy: boolean;
+  onNavigate: (path: string) => void;
+}) {
+  return (
+    <nav aria-label="Folder path" className="max-h-24 min-w-0 overflow-y-auto">
+      <ol className="flex flex-wrap items-center gap-1">
+        {listing?.breadcrumbs.map((folder) => (
+          <li key={folder.path} className="flex min-w-0 items-center gap-1">
+            {folder.path === listing.path ? (
+              <span
+                aria-current="location"
+                className="min-w-0 break-all px-2 py-1 text-foreground"
+              >
+                {folder.name}
+              </span>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto max-w-full whitespace-normal break-all px-2 py-1 font-normal text-muted-foreground"
+                  disabled={busy}
+                  onClick={() => onNavigate(folder.path)}
+                >
+                  {folder.name}
+                </Button>
+                <ChevronRight
+                  className="size-3 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              </>
+            )}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+function FolderContents({
+  listing,
+  loading,
+  error,
+  onNavigate,
+}: {
+  listing?: FolderListing;
+  loading: boolean;
+  error: Error | null;
+  onNavigate: (path: string) => void;
+}) {
+  if (loading)
+    return (
+      <p
+        className="flex items-center gap-2 px-2 py-4 text-sm text-muted-foreground"
+        role="status"
+      >
+        <LoaderCircle className="size-4 motion-safe:animate-spin" />
+        Loading folders…
+      </p>
+    );
+  if (error)
+    return (
+      <p role="alert" className="px-2 py-4 text-sm text-destructive">
+        {error.message}
+      </p>
+    );
+  const folders = listing?.directories || [];
+  if (!folders.length)
+    return (
+      <p className="px-2 py-4 text-sm text-muted-foreground">No subfolders.</p>
+    );
+  return (
+    <ul aria-label="Folders">
+      {folders.map((folder) => (
+        <li key={folder.path}>
+          <Button
+            variant="ghost"
+            className="h-auto min-h-10 w-full justify-start px-2 py-2 text-left text-sm font-normal"
+            aria-label={`Open ${folder.name}`}
+            onClick={() => onNavigate(folder.path)}
+          >
+            <Folder className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 whitespace-normal break-all">
+              {folder.name}
+            </span>
+            <ChevronRight
+              className="size-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}

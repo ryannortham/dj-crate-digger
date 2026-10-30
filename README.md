@@ -455,8 +455,8 @@ naming where it moved.
   database directory's `backups/` folder. Read-only commands leave both files untouched.
 - `collections.rekordbox` configures the rekordbox database connection: `enabled`, `db_dir`,
   `copy_dir` (the newest healthy `master.db` or `master.backup*.db` is copied there before
-  opening, along with `masterPlaylists6.xml`) and `skip_sampler` (rekordbox's bundled
-  Loopmasters loops). Run `collection sync` to refresh ownership; a full `sync` also does this.
+  opening, along with `masterPlaylists6.xml`). Bundled Loopmasters samples are always
+  excluded. Run `collection sync` to refresh ownership; a full `sync` also does this.
   Ownership comes from the database regardless of audio file location. The app does not scan
   audio folders or import XML exports.
 - A collection that cannot be read keeps the tracks it last reported while the others save, and
@@ -539,7 +539,9 @@ with statuses `running`, `done`, `blocked` and `failed`; `--headed` is CLI-only.
 and provider options. Changes save automatically, one field at a time. Use **Test connection** to check real access;
 the result describes what was verified. The assessment test sends one small, billable request. Changes apply
 to subsequent tasks and persist in the loaded config file; they do not start a sync. Paths are
-on the server. API keys are write-only and saved with private file permissions. Environment
+on the server. The folder icon beside **Database folder** opens a read-only folder browser;
+**Select folder** saves the location and **Cancel** leaves it unchanged. In Docker, browse using
+container paths to mounted folders. API keys are write-only and saved with private file permissions. Environment
 variables and mounted secrets remain managed on the server. `PATCH /api/integrations/{kind}/{name}`
 accepts `{"field": "enabled", "value": true}`; `GET /api/integrations` lists editable fields.
 

@@ -31,16 +31,11 @@ def integrations():
                 },
                 {
                     "key": "db_dir",
+                    "directory": True,
                     "label": "Database folder",
                     "type": "text",
                     "value": "/music/rekordbox",
                     "help": "The folder on your server.",
-                },
-                {
-                    "key": "skip_sampler",
-                    "label": "Ignore bundled sampler tracks",
-                    "type": "boolean",
-                    "value": True,
                 },
             ],
         },
@@ -134,6 +129,9 @@ def open_connections(page):
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Connections", exact=True).click()
     expect(page.locator(".connection-editor")).to_have_count(5)
+    expect(page.locator('[data-slot="accordion-trigger"]')).to_have_count(0)
+    expect(page.get_by_role("heading", name="Tracklist discovery", exact=True)).to_have_count(0)
+    expect(page.get_by_label("Configure 1001tracklists", exact=True)).to_have_count(0)
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -153,18 +151,27 @@ def test_connections_autosave_fields_without_save_buttons_or_status_badges(brows
 
     page.route("**/api/integrations/collection/rekordbox", save)
     open_connections(page)
-    page.get_by_label("Configure rekordbox", exact=True).click()
-    row = page.locator(".connection-editor").filter(
-        has=page.get_by_label("Configure rekordbox", exact=True)
+
+    row = page.get_by_role("group", name="rekordbox", exact=True)
+    heading = row.get_by_role("heading", name="rekordbox", level=3, exact=True)
+    expect(heading).to_be_visible()
+    expect(heading.locator('[data-connection-logo="rekordbox"]')).to_be_visible()
+    expect(row.get_by_text("Use this connection", exact=True)).to_have_count(0)
+    title_box = heading.bounding_box()
+    toggle_box = row.get_by_role("switch", name="Enable rekordbox", exact=True).bounding_box()
+    assert (
+        abs(title_box["y"] + title_box["height"] / 2 - toggle_box["y"] - toggle_box["height"] / 2)
+        < 1
     )
+    assert toggle_box["x"] > title_box["x"] + title_box["width"]
     row.get_by_label("Database folder", exact=True).fill("/new/database")
-    row.get_by_label("Ignore bundled sampler tracks", exact=True).click()
+    row.get_by_label("Enable rekordbox", exact=True).click()
     expect(row.locator(".connection-field[aria-busy=true]")).to_have_count(0)
-    expect(row.get_by_label("Ignore bundled sampler tracks", exact=True)).not_to_be_checked()
+    expect(row.get_by_label("Enable rekordbox", exact=True)).not_to_be_checked()
     page.wait_for_function("!document.querySelector('.connection-field[aria-busy=true]')")
     assert writes == [
         {"field": "db_dir", "value": "/new/database"},
-        {"field": "skip_sampler", "value": False},
+        {"field": "enabled", "value": False},
     ]
     expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
     expect(page.locator(".connection-badge")).to_have_count(0)
@@ -190,7 +197,7 @@ def test_connection_error_preserves_entered_secret_and_allows_retry(browser_page
 
     page.route("**/api/integrations/judge/openai_decisions", save)
     open_connections(page)
-    page.get_by_label("Configure OpenAI Decisions", exact=True).click()
+
     key = page.get_by_label("API key", exact=True)
     expect(key).to_have_value("")
     key.fill("fixture-private-key")
@@ -222,12 +229,10 @@ def test_enabling_provider_makes_sign_in_available_immediately(browser_page):
 
     page.route("**/api/integrations/provider/tidal", save)
     open_connections(page)
-    page.get_by_label("Configure Tidal", exact=True).click()
-    row = page.locator(".connection-editor").filter(
-        has=page.get_by_label("Configure Tidal", exact=True)
-    )
+
+    row = page.get_by_role("group", name="Tidal", exact=True)
     expect(row.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_hidden()
-    row.get_by_label("Use this connection", exact=True).click()
+    row.get_by_label("Enable Tidal", exact=True).click()
     expect(row.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_visible()
     expect(row.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_enabled()
 
@@ -283,21 +288,23 @@ def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, 
 
         browser_page.route("**/*", route)
         browser_page.goto("http://fixture.test/?view=connections")
-        browser_page.get_by_label("Configure rekordbox", exact=True).click()
-        collection = browser_page.locator(".connection-editor").filter(
-            has=browser_page.get_by_label("Configure rekordbox", exact=True)
-        )
-        expect(collection.locator(".connection-field")).to_have_count(3)
+
+        collection = browser_page.get_by_role("group", name="rekordbox", exact=True)
+        expect(collection.locator(".connection-field")).to_have_count(2)
         expect(collection.get_by_label("Database folder", exact=True)).to_be_visible()
-        expect(collection.get_by_label("Ignore bundled sampler tracks", exact=True)).to_be_visible()
+        expect(collection.get_by_label("Ignore bundled sampler tracks", exact=True)).to_have_count(
+            0
+        )
         expect(browser_page.get_by_label("Configure Collection folder", exact=True)).to_have_count(
             0
         )
         expect(browser_page.get_by_label("Library format", exact=True)).to_have_count(0)
         expect(browser_page.get_by_label("XML export", exact=True)).to_have_count(0)
         expect(browser_page.get_by_label("Music folder", exact=True)).to_have_count(0)
-        browser_page.get_by_label("Configure Tidal", exact=True).click()
-        tracks = browser_page.get_by_label("Tracks to match", exact=True)
+
+        tracks = browser_page.get_by_role("group", name="Tidal", exact=True).get_by_label(
+            "Tracks to match", exact=True
+        )
         expect(tracks).to_have_value("50")
         tracks.fill("25")
         with browser_page.expect_response(lambda response: response.request.method == "PATCH"):
@@ -307,9 +314,8 @@ def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, 
         ).not_to_have_attribute("aria-busy", "true")
         assert load_config().providers["tidal"].queue_tracks == 25
         browser_page.reload()
-        browser_page.get_by_label("Configure Tidal", exact=True).click()
-        expect(browser_page.get_by_label("Tracks to match", exact=True)).to_have_value("25")
 
+        expect(tracks).to_have_value("25")
 
 
 def test_testing_saves_latest_edit_first_and_clears_result_when_changed(browser_page):
@@ -317,6 +323,7 @@ def test_testing_saves_latest_edit_first_and_clears_result_when_changed(browser_
     data = integrations()
     open_app(page, integrations=data)
     events = []
+    checks = []
 
     def save(route):
         body = json.loads(route.request.post_data)
@@ -326,19 +333,32 @@ def test_testing_saves_latest_edit_first_and_clears_result_when_changed(browser_
 
     def check(route):
         events.append(("check", data[0]["fields"][1]["value"]))
-        route.fulfill(json={"status": "done", "message": "Database readable. Found 4 tracks."})
+        checks.append(route)
 
     page.route("**/api/integrations/collection/rekordbox", save)
     page.route("**/api/integrations/collection/rekordbox/check", check)
     open_connections(page)
-    page.get_by_label("Configure rekordbox", exact=True).click()
+
     path = page.get_by_label("Database folder", exact=True)
     path.fill("/latest/database")
-    page.get_by_role("button", name="Test rekordbox connection", exact=True).click()
-    expect(page.get_by_text("Database readable. Found 4 tracks.", exact=True)).to_be_visible()
+    test = page.get_by_role("button", name="Test rekordbox connection", exact=True)
+    test.hover()
+    expect(page.get_by_role("tooltip")).to_contain_text("Test connection")
+    path_box, test_box = path.bounding_box(), test.bounding_box()
+    assert test_box["x"] >= path_box["x"] + path_box["width"]
+    assert abs(test_box["y"] - path_box["y"]) < 1
+    test.click()
+    expect(test).to_have_attribute("data-test-status", "testing")
+    expect(test).to_be_disabled()
+    checks[0].fulfill(json={"status": "done", "message": "Database readable. Found 4 tracks."})
+    expect(test).to_have_attribute("data-test-status", "done")
+    expect(test).to_be_enabled()
+    expect(
+        page.get_by_role("group", name="rekordbox", exact=True).get_by_role("status").last
+    ).to_have_text("Database readable. Found 4 tracks.")
     assert events == [("save", "/latest/database"), ("check", "/latest/database")]
     path.fill("/changed/database")
-    expect(page.locator(".connection-result").filter(has_text="Test passed")).to_have_count(0)
+    expect(test).to_have_attribute("data-test-status", "idle")
 
 
 def test_autosave_preserves_edits_made_during_an_inflight_write(browser_page):
@@ -359,7 +379,7 @@ def test_autosave_preserves_edits_made_during_an_inflight_write(browser_page):
 
     page.route("**/api/integrations/collection/rekordbox", save)
     open_connections(page)
-    page.get_by_label("Configure rekordbox", exact=True).click()
+
     path = page.get_by_label("Database folder", exact=True)
     with page.expect_request(lambda request: request.method == "PATCH"):
         path.fill("/first")
@@ -390,7 +410,7 @@ def test_navigation_flushes_pending_autosave(browser_page):
 
     page.route("**/api/integrations/collection/rekordbox", save)
     open_connections(page)
-    page.get_by_label("Configure rekordbox", exact=True).click()
+
     with page.expect_response(lambda response: response.request.method == "PATCH"):
         page.get_by_label("Database folder", exact=True).fill("/before-navigation")
         page.get_by_role("tab", name="Activity", exact=True).click()
@@ -409,14 +429,165 @@ def test_failed_connection_check_shows_reason_without_success_indicator(browser_
         ),
     )
     open_connections(page)
-    page.get_by_label("Configure rekordbox", exact=True).click()
+
     page.get_by_role("button", name="Test rekordbox connection", exact=True).click()
     expect(
         page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-title"]')
     ).to_have_count(0)
     expect(
-        page.locator('[data-slot="toast-description"]').filter(
-            has_text="No readable rekordbox database in /missing"
-        )
+        page.get_by_role("alert").filter(has_text="No readable rekordbox database in /missing")
     ).to_be_visible()
     expect(page.get_by_text("Test passed", exact=True)).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page, width):
+    from urllib.parse import parse_qs, urlsplit
+
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    data = integrations()
+    calls = open_app(page, integrations=data, queue={"items": []})
+    browses, writes = [], []
+
+    def browse(route):
+        params = parse_qs(urlsplit(route.request.url).query)
+        assert params["field"] == ["db_dir"]
+        path = params.get("path", [data[0]["fields"][1]["value"]])[0]
+        browses.append(path)
+        directories = (
+            [
+                {"name": name, "path": f"/music/rekordbox/{name}"}
+                for name in ("Backups", "New library", "Private")
+            ]
+            if path == "/music/rekordbox"
+            else []
+        )
+        if path.endswith("/Private"):
+            route.fulfill(
+                status=422,
+                json={"detail": "Permission denied. Choose a folder the server can read."},
+            )
+            return
+        route.fulfill(
+            json={
+                "path": path,
+                "parent": path.rsplit("/", 1)[0],
+                "breadcrumbs": [
+                    {"name": "rekordbox", "path": "/music/rekordbox"},
+                    {"name": path.rsplit("/", 1)[-1], "path": path},
+                ]
+                if path != "/music/rekordbox"
+                else [{"name": "rekordbox", "path": path}],
+                "directories": directories,
+            }
+        )
+
+    def save(route):
+        body = json.loads(route.request.post_data)
+        writes.append(body)
+        data[0]["fields"][1]["value"] = body["value"]
+        route.fulfill(json=data[0])
+
+    page.route("**/api/integrations/collection/rekordbox/folders?*", browse)
+    page.route("**/api/integrations/collection/rekordbox", save)
+    open_connections(page)
+    assert browses == []
+    trigger = page.get_by_role("button", name="Browse database folder", exact=True)
+    trigger.click()
+    dialog = page.get_by_role("dialog", name="Select database folder", exact=True)
+    expect(dialog.get_by_role("button", name="Open Backups", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Filter folders", exact=True)).to_have_count(0)
+    expect(dialog.get_by_role("button", name="Parent folder", exact=True)).to_have_count(0)
+    expect(
+        dialog.get_by_text("Folders available to the Crate Digger server.", exact=True)
+    ).to_have_count(0)
+    dialog.get_by_role("button", name="Open New library", exact=True).click()
+    expect(dialog.get_by_text("No subfolders.", exact=True)).to_be_visible()
+    assert writes == []
+    dialog.get_by_role("navigation", name="Folder path").get_by_role(
+        "button", name="rekordbox", exact=True
+    ).click()
+    dialog.get_by_role("button", name="Open Private", exact=True).click()
+    expect(dialog.get_by_role("alert")).to_contain_text("Permission denied")
+    expect(dialog.get_by_role("button", name="Select folder", exact=True)).to_be_disabled()
+    dialog.get_by_role("button", name="Go back", exact=True).click()
+    expect(dialog.get_by_role("button", name="Open Backups", exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Cancel", exact=True).click()
+    expect(dialog).to_be_hidden()
+    expect(trigger).to_be_focused()
+    assert writes == []
+    trigger.click()
+    dialog.get_by_role("button", name="Open New library", exact=True).click()
+    expect(dialog.get_by_text("No subfolders.", exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Select folder", exact=True).click()
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_label("Database folder", exact=True)).to_have_value(
+        "/music/rekordbox/New library"
+    )
+    expect(page.locator(".connection-field[aria-busy=true]")).to_have_count(0)
+    assert writes == [{"field": "db_dir", "value": "/music/rekordbox/New library"}]
+    assert not any(
+        method == "POST" and (path.endswith("/check") or path == "/api/runs")
+        for method, path in calls
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("engine", ["chromium", "firefox"])
+@pytest.mark.parametrize("width", [2048, 390])
+def test_long_connections_scroll_only_inside_workspace(web_playwright, engine, width):
+    browser = getattr(web_playwright, engine).launch()
+    try:
+        page = browser.new_page(viewport={"width": width, "height": 900})
+        page.emulate_media(reduced_motion="reduce")
+        data = integrations()
+        for row in (data[1], data[4]):
+            row["fields"].extend(
+                {
+                    "key": f"extra_{index}",
+                    "label": f"Connection setting {index}",
+                    "type": "text",
+                    "value": "saved",
+                }
+                for index in range(8)
+            )
+        open_app(
+            page,
+            integrations=data,
+            queue={
+                "items": [
+                    {
+                        "track_id": 1,
+                        "title": "Discovery",
+                        "artist": "Producer",
+                        "facts": {},
+                        "links": [{"provider": "tidal", "url": "https://tidal.com/track/1"}],
+                    }
+                ]
+            },
+        )
+        expect(page.locator(".player-slot")).to_have_attribute("data-open", "true")
+        open_connections(page)
+        geometry = """() => {
+            const rect = selector => {
+                const r = document.querySelector(selector).getBoundingClientRect();
+                return [r.x, r.y, r.width, r.height];
+            };
+            return {
+                header: rect('.workspace-header'),
+                navigation: rect(document.querySelector('.sidebar') ? '.sidebar' : '.topbar'),
+                player: rect('.player-slot'),
+            };
+        }"""
+        before = page.evaluate(geometry)
+        assert page.locator("main").evaluate("node => node.scrollHeight > node.clientHeight")
+        assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+        page.locator("main").evaluate("node => { node.scrollTop = node.scrollHeight; }")
+        assert page.locator("main").evaluate("node => node.scrollTop > 0")
+        page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+        assert page.evaluate("window.scrollY") == 0
+        assert page.evaluate(geometry) == before
+        assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    finally:
+        browser.close()

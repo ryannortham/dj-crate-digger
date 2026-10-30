@@ -81,6 +81,7 @@ def fields(config: AppConfig, kind: str, name: str, plugin: type[Plugin]) -> lis
                 "type": field_type,
                 "choices": choices,
                 "value": model.model_dump(mode="json")[attribute],
+                **({"directory": True} if schema.get("format") == "directory" else {}),
                 **{key: schema[key] for key in ("minimum", "maximum") if key in schema},
             }
         )
@@ -166,3 +167,42 @@ def configure(config: AppConfig, kind: str, name: str, key: str, value: Any) -> 
         ) from None
     updated._path = path
     return updated
+
+
+def folders(config: AppConfig, kind: str, name: str, field: str, path: str | None) -> dict:
+    """List directories for an exposed folder setting without reading file contents or writing."""
+    from crate_digger.integrations import REGISTRY
+
+    plugin = REGISTRY.get(kind, name)
+    editable = {item["key"]: item for item in fields(config, kind, name, plugin)}
+    if not editable.get(field, {}).get("directory"):
+        raise ValueError("This setting does not support folder browsing")
+    folder = Path(path if path is not None else editable[field]["value"]).expanduser()
+    try:
+        folder = folder.resolve()
+        if path is None:
+            while not folder.is_dir() and folder.parent != folder:
+                folder = folder.parent
+        children = sorted(
+            (
+                child
+                for child in folder.iterdir()
+                if not child.name.startswith(".") and child.is_dir()
+            ),
+            key=lambda child: (child.name.casefold(), child.name),
+        )
+    except PermissionError:
+        raise ValueError("Permission denied. Choose a folder the server can read.") from None
+    except (FileNotFoundError, NotADirectoryError):
+        raise ValueError("Folder not found. Choose another location.") from None
+    except OSError:
+        raise ValueError("Could not read this folder. Check its path and permissions.") from None
+    return {
+        "path": str(folder),
+        "parent": str(folder.parent) if folder.parent != folder else None,
+        "breadcrumbs": [
+            {"name": parent.name or str(parent), "path": str(parent)}
+            for parent in [*reversed(folder.parents), folder]
+        ],
+        "directories": [{"name": child.name, "path": str(child)} for child in children],
+    }

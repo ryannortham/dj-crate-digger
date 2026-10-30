@@ -82,13 +82,11 @@ def test_form_controls_have_real_help_targets_and_labels(browser_page):
         "Use 20% of searches to explore less familiar artists from your collection."
     )
     open_connections(page)
-    page.get_by_label("Configure rekordbox", exact=True).click()
-    expect(page.get_by_label("Database folder", exact=True)).to_have_accessible_description(
-        "The folder on your server."
-    )
-    expect(page.get_by_role("combobox", name="Reading mode")).to_have_accessible_description(
-        "Choose how much to read."
-    )
+
+    expect(page.get_by_label("Database folder", exact=True)).to_have_accessible_description("")
+    expect(page.get_by_role("combobox", name="Reading mode")).to_have_accessible_description("")
+    expect(page.get_by_text("The folder on your server.", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Choose how much to read.", exact=True)).to_have_count(0)
     assert page.locator("[aria-describedby]").evaluate_all(r"""nodes => nodes.every(node =>
         node.getAttribute('aria-describedby').split(/\s+/).every(id => document.getElementById(id))
     )""")

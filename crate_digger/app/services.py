@@ -242,6 +242,12 @@ class Services:
             )
         return rows
 
+    def integrations_folders(
+        self, kind: str, name: str, field: str, path: str | None = None
+    ) -> dict:
+        """Browse backend folders for one exposed directory setting; no configuration changes."""
+        return connections.folders(self.config, kind, name, field, path)
+
     def integrations_configure(self, kind: str, name: str, field: str, value: Any) -> dict:
         """Save one connection setting, applying it to subsequent operations immediately."""
         if not self.operation_lock.acquire(blocking=False):
