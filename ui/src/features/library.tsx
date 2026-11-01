@@ -1,3 +1,4 @@
+import { MediaCard } from "@/components/media-card";
 import { TrackGenre } from "@/components/track-genre";
 import { showErrorToast } from "@/components/error-toast";
 import { ArtistLinks } from "@/components/artist-links";
@@ -1063,12 +1064,12 @@ function DetailSkeleton() {
       <InspectorSection title="Related tracks" className="related-tracks">
         <ul className="related-track-cards">
           {[0, 1, 2].map((row) => (
-            <li
-              className="related-track song-card profile-recommendation"
+            <MediaCard
+              layout="compact"
+              className="related-track"
               key={row}
-            >
-              <Skeleton className="h-14 w-full" />
-            </li>
+              loading
+            />
           ))}
         </ul>
       </InspectorSection>
@@ -1290,6 +1291,8 @@ export function Inspector({
         </p>
         <TrackGenre
           key={track.track_id}
+          trackId={track.track_id}
+          owned={!!(track.owned || detail?.owned)}
           genre={detail ? detail.primary_genre : track.primary_genre}
         />
       </div>
@@ -1339,19 +1342,21 @@ export function Inspector({
               >
                 <ul className="related-track-cards">
                   {detail.related_tracks.map((related) => (
-                    <li
-                      className="related-track song-card profile-recommendation"
+                    <MediaCard
+                      layout="compact"
+                      className="related-track"
                       key={related.track_id}
-                    >
-                      <TrackPlaybackButton
-                        track={related}
-                        position={0}
-                        artwork
-                        onPlay={() => play(related, detail.related_tracks!)}
-                      >
-                        <TrackTitle track={related} />
-                      </TrackPlaybackButton>
-                    </li>
+                      identity={
+                        <TrackPlaybackButton
+                          track={related}
+                          position={0}
+                          artwork
+                          onPlay={() => play(related, detail.related_tracks!)}
+                        >
+                          <TrackTitle track={related} />
+                        </TrackPlaybackButton>
+                      }
+                    />
                   ))}
                 </ul>
               </InspectorSection>

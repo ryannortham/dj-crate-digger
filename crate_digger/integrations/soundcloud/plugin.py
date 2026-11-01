@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -12,15 +11,14 @@ from pydantic import Field
 
 from crate_digger.genres.models import GenreTerm
 from crate_digger.integrations.soundcloud.account import AccountSession
-from crate_digger.integrations.soundcloud.auth import ApplicationSession
 from crate_digger.integrations.soundcloud.matching import artwork_url
 from crate_digger.integrations.soundcloud.parsing import ParsingConfig
-from crate_digger.integrations.soundcloud.playback import api_json, playback
+from crate_digger.integrations.soundcloud.playback import playback
 from crate_digger.integrations.soundcloud.search import UploadSearch
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import LOCAL, SecretRef, secret
 from crate_digger.providers.matching import version_credits_match
-from crate_digger.providers.playback import HLSPlaybackSource, PlaybackResponse, PlaybackUnavailable
+from crate_digger.providers.playback import HLSPlaybackSource, PlaybackResponse
 from crate_digger.providers.provider import (
     Candidate,
     GenreProvider,
@@ -40,16 +38,7 @@ class SoundCloudConfig(ProviderConfig):
     enabled: bool = False
     fallback_only: bool = True
     timeout_seconds: float = Field(default=20, gt=0, le=60)
-    client_id: SecretRef = Field(
-        default_factory=lambda: secret("CRATE_DIGGER_SOUNDCLOUD_CLIENT_ID", "soundcloud_client_id")
-    )
-    client_secret: SecretRef = Field(
-        default_factory=lambda: secret(
-            "CRATE_DIGGER_SOUNDCLOUD_CLIENT_SECRET", "soundcloud_client_secret"
-        )
-    )
     session_path: Path = LOCAL / "soundcloud-session.json"
-    auth_mode: Literal["application", "account"] = "application"
     account_token: SecretRef = Field(
         default_factory=lambda: secret(
             "CRATE_DIGGER_SOUNDCLOUD_ACCOUNT_TOKEN", "soundcloud_account_token"
@@ -66,36 +55,12 @@ class SoundCloud(
 ):
     name = "soundcloud"
     label = "SoundCloud"
-    setup_description = "Find SoundCloud uploads and play tracks using an account session or application credentials."
+    setup_description = "Find SoundCloud uploads and play tracks using an account session."
     search_without_references = True
     check_description = (
-        "Verifies the selected account session or application credentials with SoundCloud. "
+        "Verifies the saved account session with SoundCloud. "
         "Full playback availability is checked per track."
     )
-    setup_fields = {
-        "parsing.api_key": (
-            "Upload parsing OpenAI API key",
-            "Responses Structured Outputs parses new upload metadata; saved parses are reused.",
-        ),
-        "auth_mode": (
-            "Login mode",
-            "Account uses your browser session without Artist Pro (unofficial). "
-            "Application uses registered API credentials.",
-        ),
-        "client_id": (
-            "Application client ID",
-            "From a registered SoundCloud application. Required for in-app playback only.",
-        ),
-        "client_secret": (
-            "Application client secret",
-            "From the same SoundCloud application. Stored privately on the server.",
-        ),
-        "fallback_only": (
-            "Prefer other playback sources",
-            "Try other saved sources before this provider during automatic playback.",
-        ),
-        "queue_tracks": ("Tracks to match", "Number of current recommendations to look up."),
-    }
     capabilities = ("links", "references", "playback", "login", "artwork", "genres")
     login_label = "Sign in to SoundCloud"
     config_model = SoundCloudConfig
@@ -105,59 +70,34 @@ class SoundCloud(
         super().__init__(config)
         self.transport = transport
         self.uploads = UploadSearch(config, transport)
-        self.auth = (
-            AccountSession(config, transport)
-            if config.auth_mode == "account"
-            else ApplicationSession(config, transport)
-        )
+        self.auth = AccountSession(config, transport)
 
     def health(self) -> list[str]:
         parsing_hints = (
             []
-            if self.config.parsing.api_key.read()
+            if self.uploads.parser.api_key.read()
             else [
-                "SoundCloud upload-name parsing needs an OpenAI API key in parsing.api_key "
-                "(defaults to CRATE_DIGGER_OPENAI_API_KEY or the openai_api_key secret file)."
+                "SoundCloud upload-name parsing needs the shared OpenAI API key "
+                "(CRATE_DIGGER_OPENAI_API_KEY or the openai_api_key secret file)."
             ]
         )
-        if isinstance(self.auth, AccountSession):
-            return parsing_hints + (
-                []
-                if self.auth.session.status()["connected"]
-                else [
-                    "Choose Sign in to SoundCloud in Settings → Connections and approve the browser link. "
-                    "No Artist Pro or app key is needed."
-                ]
-            )
-        return [
-            *parsing_hints,
-            "SoundCloud checks source references first, then searches public uploads; run `links match --provider soundcloud` to fill missing links.",
-            *(
-                [
-                    "Save a registered SoundCloud application's client ID and secret in Settings for in-app playback. External links need no credentials."
-                ]
-                if not (self.config.client_id.read() and self.config.client_secret.read())
-                else []
-            ),
-        ]
+        return parsing_hints + (
+            []
+            if self.auth.session.status()["connected"]
+            else [
+                "Choose Sign in to SoundCloud in Settings → Connections and approve the browser link. "
+                "No Artist Pro or app key is needed."
+            ]
+        )
 
     def check(self) -> str:
-        if isinstance(self.auth, AccountSession):
-            return self.auth.check()
-        # An authenticated read also validates cached tokens against SoundCloud rather than
-        # mistaking a reachable website or an unexpired local token for a working connection.
-        result = api_json(self, "/tracks?q=music&limit=1&linked_partitioning=true")
-        if not isinstance(result.get("collection"), list):
-            raise PlaybackUnavailable("SoundCloud returned an invalid API connection response.")
-        return "SoundCloud application API access verified. Full playback depends on each track's off-platform availability."
+        return self.auth.check()
 
     def connection_status(self) -> dict:
-        return self.auth.session.status() if isinstance(self.auth, AccountSession) else {}
+        return self.auth.session.status()
 
     def login(self, notify: Callable[[str], None]) -> dict:
-        if isinstance(self.auth, AccountSession):
-            return self.auth.login(notify)
-        return {"logged_in": True, "message": self.check()}
+        return self.auth.login(notify)
 
     def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
         return playback(self, external_id, byte_range)

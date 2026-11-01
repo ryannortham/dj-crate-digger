@@ -1,10 +1,9 @@
-"""Beatport application catalogue access and previews; no account-streaming entitlement assumed."""
+"""Beatport account catalogue access and previews; no account-streaming entitlement assumed."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -12,7 +11,7 @@ from pydantic import Field
 
 from crate_digger.genres.models import GenreTerm
 from crate_digger.integrations.beatport.auth import (
-    ApplicationSession,
+    AccountSession,
     BeatportError,
     read_session,
 )
@@ -48,20 +47,11 @@ class BeatportConfig(ProviderConfig):
     fallback_only: bool = True
     # Accepted for existing configs; independent matches now carry their own covers.
     artwork_fallback: bool = True
-    auth_mode: Literal["application", "account"] = "application"
     username: SecretRef = Field(
         default_factory=lambda: secret("CRATE_DIGGER_BEATPORT_USERNAME", "beatport_username")
     )
     password: SecretRef = Field(
         default_factory=lambda: secret("CRATE_DIGGER_BEATPORT_PASSWORD", "beatport_password")
-    )
-    client_id: SecretRef = Field(
-        default_factory=lambda: secret("CRATE_DIGGER_BEATPORT_CLIENT_ID", "beatport_client_id")
-    )
-    client_secret: SecretRef = Field(
-        default_factory=lambda: secret(
-            "CRATE_DIGGER_BEATPORT_CLIENT_SECRET", "beatport_client_secret"
-        )
     )
     session_path: Path = LOCAL / "beatport-session.json"
     timeout_seconds: float = Field(default=20, gt=0, le=60)
@@ -209,40 +199,17 @@ class Beatport(
     playback_mode = "preview"
     biography_fallback = True
     setup_description = "Purchase links, artist photos and labelled previews."
-    check_description = (
-        "Tests catalogue, artist search, biographies and preview delivery with the selected login mode. "
-        "Full playback is not implemented."
-    )
+    check_description = "Tests catalogue, artist search, biographies and preview delivery with your Beatport account."
     login_label = "Connect Beatport previews"
     setup_fields = {
-        "auth_mode": (
-            "Login mode",
-            "Account uses the developer portal login flow; application uses issued credentials.",
-        ),
-        "username": ("Beatport username", "Account mode only; stored privately."),
-        "password": ("Beatport password", "Account mode only; never returned to the browser."),
-        "client_id": (
-            "Application client ID",
-            "Application mode: issued ID. Account mode: optional override of the public docs client.",
-        ),
-        "client_secret": (
-            "Application client secret",
-            "Issued by Beatport; never returned to the browser.",
-        ),
-        "fallback_only": (
-            "Prefer other playback sources",
-            "Try other saved sources before this provider during automatic playback.",
-        ),
-        "queue_tracks": (
-            "Tracks to match",
-            "Number of current recommendations to cover in explicit matching.",
-        ),
+        "username": ("Beatport username", "Stored privately."),
+        "password": ("Beatport password", "Never returned to the browser."),
     }
 
     def __init__(self, config: BeatportConfig, *, transport: httpx.BaseTransport | None = None):
         super().__init__(config)
         self.transport = transport
-        self.auth = ApplicationSession(config, transport)
+        self.auth = AccountSession(config, transport)
 
     def health(self) -> list[str]:
         try:
@@ -275,13 +242,6 @@ class Beatport(
                     ("artists", "Artist metadata"),
                     ("biographies", "Biographies"),
                 )
-            ]
-            + [
-                {
-                    "label": "Full playback",
-                    "status": "unsupported",
-                    "detail": "Not implemented; application entitlement unverified.",
-                },
             ],
         }
 
@@ -320,8 +280,8 @@ class Beatport(
                             "Beatport recording is unavailable in your territory."
                         )
                 message = {
-                    401: "Beatport session was rejected. Reconnect the application.",
-                    403: "Beatport has not granted this application access to this catalogue route.",
+                    401: "Beatport session was rejected. Reconnect your account.",
+                    403: "Beatport has not granted this account access to this catalogue route.",
                     404: "Beatport could not find this catalogue resource. Recheck the saved match.",
                     429: "Beatport rate limit reached. Retry after the provider cooldown.",
                 }.get(
@@ -337,7 +297,7 @@ class Beatport(
                 raise BeatportError(
                     "Beatport returned invalid catalogue data. Retry later."
                 ) from None
-        raise BeatportError("Beatport session is unavailable. Reconnect the application.")
+        raise BeatportError("Beatport session is unavailable. Reconnect your account.")
 
     def search(self, track: TrackRef) -> list[Candidate]:
         return self._search(track)
@@ -499,14 +459,10 @@ class Beatport(
         finally:
             if verified:
                 self.auth.verified(verified)
-        return (
-            "Beatport catalogue and artist access verified. "
-            + (
-                "Preview delivery verified."
-                if verified.get("previews") == "verified"
-                else "Preview delivery remains unverified."
-            )
-            + " Full playback is not implemented or verified."
+        return "Beatport catalogue and artist access verified. " + (
+            "Preview delivery verified."
+            if verified.get("previews") == "verified"
+            else "Preview delivery remains unverified."
         )
 
     def login(self, notify: Callable[[str], None]) -> dict:

@@ -1,3 +1,4 @@
+import { useAlignedMediaCards } from "@/hooks/use-aligned-media-cards";
 import {
   readLibraryLocation,
   saveLibraryLocation,
@@ -9,6 +10,7 @@ import {
 } from "@/components/artist-affinities";
 import { ProviderIcon } from "@/components/provider-icon";
 import { requestArtwork } from "@/features/artwork-loader";
+import { MediaCard, type CardFact } from "@/components/media-card";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import "./people-loading.css";
@@ -27,7 +29,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
 } from "react";
 import {
@@ -153,38 +154,123 @@ function GenreTagsSkeleton() {
     </ul>
   );
 }
+function artistFacts(person?: Person): CardFact[] {
+  return [
+    { label: "Collection", value: person?.collection_tracks ?? 0 },
+    { label: "Sets", value: person?.tracklists ?? 0 },
+    { label: "Liked", value: person?.liked_tracks ?? 0 },
+    ...(person
+      ? (person.search_waits ?? []).map((wait) => ({
+          label: "Cooldown until",
+          className: "person-search",
+          value: (
+            <time
+              dateTime={wait.until}
+              title={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
+            >
+              {new Date(wait.until).toLocaleDateString("en-GB", {
+                day: "numeric",
+                month: "short",
+              })}
+            </time>
+          ),
+        }))
+      : [{ label: "Cooldown until" }]),
+  ];
+}
+function artistSupplementary(person?: Person) {
+  return {
+    content: person && (
+      <>
+        <ArtistAffinities
+          personId={person.person_id!}
+          initial={person.affinities}
+        />
+        {!!person.genre_tags?.length && (
+          <ArtistGenreTags genres={person.genre_tags} />
+        )}
+      </>
+    ),
+    skeleton: (
+      <>
+        <ArtistAffinitiesSkeleton />
+        <div className="person-genres" aria-hidden="true">
+          <Skeleton className="h-3 w-12" />
+          <div className="person-genre-overflow">
+            <GenreTagsSkeleton />
+          </div>
+        </div>
+      </>
+    ),
+  };
+}
+function profileTrackFacts(
+  section: "recommendations" | "collection",
+  item?: Track,
+) {
+  const facts: CardFact[] =
+    section === "recommendations"
+      ? [
+          {
+            label: "Recommended",
+            value: item?.recommended_at && (
+              <time dateTime={item.recommended_at}>
+                {dateLabel(item.recommended_at)}
+              </time>
+            ),
+          },
+          {
+            label: "Reviewed",
+            className: "profile-reviewed-date",
+            value: item?.reviewed_at && (
+              <time dateTime={item.reviewed_at}>
+                {dateLabel(item.reviewed_at)}
+              </time>
+            ),
+          },
+        ]
+      : [
+          { label: "Plays", value: item?.play_count },
+          {
+            label: "Last played",
+            value: item?.last_played && dateLabel(item.last_played),
+          },
+          {
+            label: "Added",
+            value: item?.date_added && dateLabel(item.date_added),
+          },
+        ];
+  const metadata: CardFact[] = [
+    {
+      label: "Genre",
+      value: item?.genre && (
+        <ul className="profile-genre-tags" aria-label="Genre">
+          <Badge variant="secondary" asChild>
+            <li>{item.genre}</li>
+          </Badge>
+        </ul>
+      ),
+    },
+    { label: "BPM", value: item?.bpm || null },
+    { label: "Key", value: item?.musical_key },
+  ];
+  const visible = (row: CardFact) =>
+    !item || (row.value != null && row.value !== "");
+  return { facts: facts.filter(visible), metadata: metadata.filter(visible) };
+}
 function PeopleSkeleton() {
   return (
     <div role="status" aria-label="Loading artists" className="people-loading">
       <span className="sr-only">Loading artists…</span>
       <div className="people-grid" aria-hidden="true">
         {Array.from({ length: 6 }, (_, index) => (
-          <Card className="person-row person-affinity-card" key={index}>
-            <Skeleton className="person-portrait person-card-image" />
-            <div className="person-name w-full py-1">
-              <Skeleton className="h-4 w-2/3 max-w-48" />
-            </div>
-            <Skeleton className="person-add size-8" />
-            <div className="person-identity">
-              <div className="profile-metadata person-metadata">
-                {[0, 1, 2, 3].map((item) => (
-                  <div key={item}>
-                    <Skeleton className="my-1 h-3 w-20" />
-                    <Skeleton className="my-1 h-3 w-8" />
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="person-preference">
-              <ArtistAffinitiesSkeleton />
-              <div className="person-genres" aria-hidden="true">
-                <Skeleton className="h-3 w-12" />
-                <div className="person-genre-overflow">
-                  <GenreTagsSkeleton />
-                </div>
-              </div>
-            </div>
-          </Card>
+          <MediaCard
+            layout="artist"
+            key={index}
+            loading
+            facts={artistFacts()}
+            supplementary={artistSupplementary()}
+          />
         ))}
       </div>
     </div>
@@ -197,6 +283,7 @@ function ProfileSkeleton({
   onBack: () => void;
   person?: Person;
 }) {
+  const alignCards = useAlignedMediaCards();
   return (
     <>
       <header className="profile-heading profile-loading">
@@ -274,6 +361,7 @@ function ProfileSkeleton({
       <div
         role="status"
         aria-label="Loading artist profile"
+        ref={alignCards}
         className="profile-sections"
       >
         <span className="sr-only">Loading artist profile…</span>
@@ -287,41 +375,25 @@ function ProfileSkeleton({
               <Skeleton className="h-6 w-40" />
             </div>
             <div className="profile-rows">
-              {[0, 1].map((row) => (
-                <Card
-                  key={row}
-                  className={`profile-item-card ${section === "tracklists" ? "" : `profile-track profile-${section === "recommendations" ? "recommendation" : "collection"}`}`}
-                >
-                  {section === "tracklists" ? (
-                    <>
-                      <Skeleton className="h-4 w-2/3" />
-                      <Skeleton className="h-3 w-1/3" />
-                    </>
-                  ) : (
-                    <>
-                      <div className="profile-track-select">
-                        <Skeleton className="size-16" />
-                        <div className="space-y-2">
-                          <Skeleton className="h-4 w-2/3" />
-                          <Skeleton className="h-3 w-1/3" />
-                        </div>
-                      </div>
-                      {section === "recommendations" && (
-                        <>
-                          <div className="review-actions flex shrink-0 gap-1">
-                            {[0, 1, 2].map((action) => (
-                              <Skeleton className="size-8" key={action} />
-                            ))}
-                          </div>
-                          <div className="profile-dates profile-recommendation-dates">
-                            <Skeleton className="h-3 w-32" />
-                          </div>
-                        </>
-                      )}
-                    </>
-                  )}
-                </Card>
-              ))}
+              {[0, 1].map((row) =>
+                section === "tracklists" ? (
+                  <Card key={row} className="profile-item-card">
+                    <Skeleton className="h-4 w-2/3" />
+                    <Skeleton className="h-3 w-1/3" />
+                  </Card>
+                ) : (
+                  <MediaCard
+                    key={row}
+                    loading
+                    layout={
+                      section === "recommendations"
+                        ? "recommendation"
+                        : "collection"
+                    }
+                    {...profileTrackFacts(section)}
+                  />
+                ),
+              )}
             </div>
           </div>
         ))}
@@ -348,7 +420,6 @@ function ProfileRows({
   initial,
   play,
   library,
-  onRowHeight,
 }: {
   id: number;
   role: Role;
@@ -356,7 +427,6 @@ function ProfileRows({
   initial: PersonProfile;
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
-  onRowHeight?: (height: number) => void;
 }) {
   const query = useInfiniteQuery({
     queryKey: ["people", id, role, section],
@@ -380,45 +450,6 @@ function ProfileRows({
   useEffect(() => {
     if (tracks.length) void requestArtwork(tracks);
   }, [tracks]);
-  useLayoutEffect(() => {
-    if (!scroll.current || !onRowHeight) return;
-    const cards = Array.from(
-      scroll.current.querySelectorAll<HTMLElement>(".profile-track"),
-    );
-    // Measure content so the shared minimum can shrink again after a resize.
-    const measure = () => {
-      const heights = cards.map((card) => {
-        const style = getComputedStyle(card);
-        const height = (selector: string) =>
-          card.querySelector(selector)?.getBoundingClientRect().height ?? 0;
-        const content =
-          section === "collection"
-            ? height(".profile-collection-track")
-            : Math.max(
-                height(".profile-track-select"),
-                height(".review-actions"),
-              ) +
-              height(".profile-recommendation-dates") +
-              parseFloat(style.rowGap);
-        return (
-          content +
-          parseFloat(style.paddingTop) +
-          parseFloat(style.paddingBottom)
-        );
-      });
-      onRowHeight(Math.max(0, ...heights));
-    };
-    const observer = new ResizeObserver(measure);
-    cards.forEach((card) =>
-      card
-        .querySelectorAll(
-          ".profile-collection-track, .profile-track-select, .profile-recommendation-dates, .review-actions",
-        )
-        .forEach((content) => observer.observe(content)),
-    );
-    measure();
-    return () => observer.disconnect();
-  }, [query.data, section, onRowHeight]);
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
   useEffect(() => {
     if (!hasNextPage || isFetching || isError || !sentinel.current) return;
@@ -502,115 +533,33 @@ function ProfileRows({
       ));
   } else {
     rows = tracks.map((item) => (
-      <Card
+      <MediaCard
         key={item.track_id}
-        className={`profile-item-card profile-track ${section === "recommendations" ? "profile-recommendation" : "profile-collection"}`}
-      >
-        {section === "recommendations" ? (
+        layout={section === "recommendations" ? "recommendation" : "collection"}
+        {...profileTrackFacts(section, item)}
+        identity={
           <TrackPlaybackButton
             track={item}
             position={0}
             artwork
+            showTooltip={false}
             onPlay={() => play(item, tracks)}
           >
             <TrackTitle track={item} />
           </TrackPlaybackButton>
-        ) : (
-          <div className="profile-collection-track">
-            <div className="profile-collection-details">
-              <TrackPlaybackButton
-                track={item}
-                position={0}
-                artwork
-                onPlay={() => play(item, tracks)}
-              >
-                <TrackTitle track={item} />
-              </TrackPlaybackButton>
-              <dl className="profile-dates profile-collection-activity">
-                {item.play_count != null && (
-                  <div>
-                    <dt>Plays:</dt>
-                    <dd>{item.play_count}</dd>
-                  </div>
-                )}
-                {item.last_played && (
-                  <div>
-                    <dt>Last played:</dt>
-                    <dd>{dateLabel(item.last_played)}</dd>
-                  </div>
-                )}
-                {item.date_added && (
-                  <div>
-                    <dt>Added:</dt>
-                    <dd>{dateLabel(item.date_added)}</dd>
-                  </div>
-                )}
-              </dl>
-            </div>
-            <dl className="profile-metadata profile-collection-metadata">
-              {(
-                [
-                  ["Genre", item.genre],
-                  ["BPM", item.bpm || null],
-                  ["Key", item.musical_key],
-                ] as const
-              )
-                .filter(
-                  ([, value]) =>
-                    value !== null && value !== undefined && value !== "",
-                )
-                .map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}:</dt>
-                    <dd>
-                      {label === "Genre" ? (
-                        <ul className="profile-genre-tags" aria-label="Genre">
-                          <Badge variant="secondary" asChild>
-                            <li>{value}</li>
-                          </Badge>
-                        </ul>
-                      ) : (
-                        value
-                      )}
-                    </dd>
-                  </div>
-                ))}
-            </dl>
-          </div>
-        )}
-        {section === "recommendations" && (
-          <>
-            <dl className="profile-dates profile-recommendation-dates">
-              {[
-                ["Recommended", item.recommended_at],
-                ["Reviewed", item.reviewed_at],
-              ]
-                .filter(([, value]) => value)
-                .map(([label, value]) => (
-                  <div
-                    key={label}
-                    className={
-                      label === "Reviewed" ? "profile-reviewed-date" : undefined
-                    }
-                  >
-                    <dt>{label}:</dt>
-                    <dd>
-                      {value ? (
-                        <time dateTime={value}>{dateLabel(value)}</time>
-                      ) : (
-                        "—"
-                      )}
-                    </dd>
-                  </div>
-                ))}
-            </dl>
+        }
+        actions={() =>
+          section === "recommendations" && (
             <ReviewActions track={item} library={library} />
-            {item.verdict && (
-              <span className="sr-only">{labels[item.verdict]}</span>
-            )}
-          </>
-        )}
-      </Card>
+          )
+        }
+        footer={
+          section === "recommendations" &&
+          item.verdict && (
+            <span className="sr-only">{labels[item.verdict]}</span>
+          )
+        }
+      />
     ));
   }
   return (
@@ -671,6 +620,7 @@ function Profile({
   library: LibraryState;
   digSelection: ReturnType<typeof useDigSelection>;
 }) {
+  const alignCards = useAlignedMediaCards();
   const query = useQuery({
     queryKey: ["people", id],
     queryFn: () => getProfile(id),
@@ -740,8 +690,6 @@ function Profile({
     };
   }, [id]);
   const person = query.data;
-  const [recommendationHeight, setRecommendationHeight] = useState(0);
-  const [collectionHeight, setCollectionHeight] = useState(0);
   useEffect(() => {
     if (person?.biography_pending)
       void requestArtwork(
@@ -936,12 +884,8 @@ function Profile({
             </header>
             <DigSelectionError selection={digSelection} />
             <Accordion
+              ref={alignCards}
               className="profile-sections"
-              style={
-                {
-                  "--profile-track-height": `${Math.max(recommendationHeight, collectionHeight)}px`,
-                } as CSSProperties
-              }
               type="multiple"
               value={expanded}
               onValueChange={(sections) => {
@@ -971,13 +915,6 @@ function Profile({
                       initial={person}
                       play={play}
                       library={library}
-                      onRowHeight={
-                        section === "recommendations"
-                          ? setRecommendationHeight
-                          : section === "collection"
-                            ? setCollectionHeight
-                            : undefined
-                      }
                     />
                   </AccordionContent>
                 </AccordionItem>
@@ -1148,69 +1085,34 @@ export function People({
           )}
           <div className="people-grid" aria-label="Artists">
             {people.map((person) => (
-              <Card
+              <MediaCard
+                layout="artist"
                 role="article"
                 key={person.person_id || person.name}
-                className={"person-row person-affinity-card"}
-              >
-                <Portrait
-                  person={person}
-                  className="person-portrait person-card-image"
-                />
-                <Button
-                  variant="link"
-                  className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
-                  onClick={() => onProfile(person.person_id)}
-                  onPointerEnter={() => prefetchProfile(person.person_id)}
-                  onFocus={() => prefetchProfile(person.person_id)}
-                >
-                  {person.name}
-                </Button>
-                <DigToggle
-                  person={person}
-                  selection={digSelection}
-                  className="person-add"
-                />
-                <div className="person-identity">
-                  <dl className="profile-metadata person-metadata">
-                    {[
-                      ["Collection", person.collection_tracks ?? 0],
-                      ["Sets", person.tracklists ?? 0],
-                      ["Liked", person.liked_tracks ?? 0],
-                    ].map(([label, value]) => (
-                      <div key={label}>
-                        <dt>{label}:</dt>
-                        <dd>{value}</dd>
-                      </div>
-                    ))}
-                    {person.search_waits?.map((wait) => (
-                      <div className="person-search" key={wait.source}>
-                        <dt>Cooldown until:</dt>
-                        <dd>
-                          <time
-                            dateTime={wait.until}
-                            title={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
-                          >
-                            {new Date(wait.until).toLocaleDateString("en-GB", {
-                              day: "numeric",
-                              month: "short",
-                            })}
-                          </time>
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-                <div className="person-preference">
-                  <ArtistAffinities
-                    personId={person.person_id!}
-                    initial={person.affinities}
+                artwork={(className) => (
+                  <Portrait person={person} className={className} />
+                )}
+                identity={
+                  <Button
+                    variant="link"
+                    className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
+                    onClick={() => onProfile(person.person_id)}
+                    onPointerEnter={() => prefetchProfile(person.person_id)}
+                    onFocus={() => prefetchProfile(person.person_id)}
+                  >
+                    {person.name}
+                  </Button>
+                }
+                facts={artistFacts(person)}
+                actions={(className) => (
+                  <DigToggle
+                    className={className}
+                    person={person}
+                    selection={digSelection}
                   />
-                  {!!person.genre_tags?.length && (
-                    <ArtistGenreTags genres={person.genre_tags} />
-                  )}
-                </div>
-              </Card>
+                )}
+                supplementary={artistSupplementary(person)}
+              />
             ))}
           </div>
           {query.error && (

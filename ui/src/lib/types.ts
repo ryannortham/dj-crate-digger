@@ -297,6 +297,7 @@ export interface Run {
   events_truncated?: boolean;
   events?: RunEvent[];
   result?: {
+    items?: Pick<Track, "track_id" | "primary_genre">[];
     status?: string;
     error?: string;
     message?: string;

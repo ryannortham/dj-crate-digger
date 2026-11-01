@@ -1,10 +1,12 @@
 """Reviewed external protocol/serialisation contracts that are accessed dynamically."""
 
 from sqlite3 import Connection
+from types import SimpleNamespace
 
 from crate_digger.app.services import Services
 from crate_digger.db.settings import TasteSettings
 from crate_digger.integrations.beatport.plugin import BeatportConfig
+from crate_digger.integrations.rekordbox.plugin import RekordboxConfig
 from crate_digger.integrations.soundcloud.account import QuietLog
 from crate_digger.interfaces.cli import commands
 from crate_digger.models.owned import ListeningEntry
@@ -39,16 +41,26 @@ _ = (
     Services.digs_start,
     Services.assessments_retry,
     Services.artwork_enrich,
+    Services.genres_enrich,
+    Services.genres_recompute,
     QuietLog.debug,
     QuietLog.warning,
 )
 _ = BeatportConfig().artwork_fallback
+# Retained so existing configuration files continue to validate.
+_ = RekordboxConfig().skip_sampler
 # Typer's groups[...].command decorators are dynamic.
 _ = (
     commands.integrations_check,
     commands.digs_start,
     commands.artwork_enrich,
     commands.assessments_retry,
+    commands.genres_enrich,
+    commands.genres_recompute,
 )
 _entry = ListeningEntry("", "", "", 0)
 _ = (_entry.entry_id, _entry.session_id, _entry.date_precision)
+
+# TypedDict fields are read by string keys, including dynamically selected outcomes.
+_genre_fields = SimpleNamespace()
+_ = (_genre_fields.missed, _genre_fields.skipped_below_threshold, _genre_fields.taxonomy)

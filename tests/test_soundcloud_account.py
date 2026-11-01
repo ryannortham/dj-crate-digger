@@ -17,10 +17,7 @@ HOST = "https://playback.media-streaming.soundcloud.cloud"
 def account(tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_SC_ACCOUNT_TOKEN", "private-session")
     config = SoundCloudConfig(
-        auth_mode="account",
         account_token=SecretRef(env="TEST_SC_ACCOUNT_TOKEN"),
-        client_id=SecretRef(env="TEST_SC_NO_APP_ID"),
-        client_secret=SecretRef(env="TEST_SC_NO_APP_SECRET"),
         session_path=tmp_path / "session.json",
     )
     state = SimpleNamespace(

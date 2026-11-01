@@ -1316,11 +1316,26 @@ class Services:
         restart: bool = False,
         force: bool = False,
         progress: Progress | None = None,
+        visible: bool = False,
     ) -> dict:
         """Bounded enrichment or resume the durable recommendations genre manifest."""
         from crate_digger.genres.enrichment import enrich
 
-        return enrich(self, track_ids, limit, restart, force, progress)
+        result = enrich(self, track_ids, limit, restart, force, progress, visible=visible)
+        if visible:
+            from crate_digger.db.identity import TrackIdentity
+
+            with self.db.read() as conn:
+                identity = TrackIdentity.load(conn)
+                result["items"] = [
+                    {
+                        "track_id": member,
+                        "primary_genre": self.db.genres.assignment(conn, identity.members(tid)),
+                    }
+                    for tid in dict.fromkeys(identity.representative[t] for t in track_ids or [])
+                    for member in identity.members(tid)
+                ]
+        return result
 
     def tracks_genre(self, track_id: int, bucket_id: int | None) -> dict:
         from crate_digger.app.connections import BusyError

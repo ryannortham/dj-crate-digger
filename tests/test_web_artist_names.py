@@ -10,6 +10,36 @@ def seed_name_rule(services, name, variants):
         services.db.settings.put(conn, "artist_name_rules", [{"name": name, "variants": variants}])
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_long_artist_config_scrolls_only_inside_workspace(library_page, width):
+    page, services = library_page
+    with services.db.connect() as conn:
+        services.db.settings.put(
+            conn,
+            "artist_name_rules",
+            [{"name": f"Artist {i:02}", "variants": [f"Variant {i}"]} for i in range(40)],
+        )
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(reduced_motion="reduce")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Artists", exact=True).click()
+    expect(page.get_by_role("button", name="Variants for Artist 00", exact=True)).to_be_visible()
+    main = page.locator("main")
+    assert main.evaluate("node => node.scrollHeight > node.clientHeight")
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    main.evaluate("node => { node.scrollTop = node.scrollHeight; }")
+    expect(page.get_by_label("Primary name", exact=True)).to_be_in_viewport()
+    page.get_by_role("button", name="Variants for Artist 39", exact=True).click()
+    main.evaluate("node => { node.scrollTop = node.scrollHeight; }")
+    expect(page.get_by_label("Add a variant", exact=True)).to_be_in_viewport()
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    assert page.evaluate("window.scrollY") == 0
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    evidence = Path(__file__).parents[1] / ".local" / "artist-scroll"
+    evidence.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(evidence / f"artists-{width}.png"))
+
+
 def test_artist_groups_tolerate_backend_without_track_counts(library_page):
     page, services = library_page
     seed_name_rule(services, "Main Artist", ["Variant Artist"])
@@ -36,7 +66,12 @@ def test_artist_groups_tolerate_backend_without_track_counts(library_page):
 @pytest.mark.parametrize("screen", ["Artists", "Genres"])
 def test_group_statistics_align_across_short_and_long_names(library_page, width, screen):
     page, services = library_page
-    names = ["Short", "A much longer group name that wraps across several lines on a phone"]
+    names = [
+        "Short",
+        "A moderately longer group"
+        if width == 1440
+        else "A much longer group name that wraps across several lines on a phone",
+    ]
     with services.db.connect() as conn:
         services.db.settings.put(
             conn,
@@ -56,8 +91,10 @@ def test_group_statistics_align_across_short_and_long_names(library_page, width,
             trigger.locator(".editable-list-stat").evaluate_all("""stats => stats.map(stat => {
                 const label = stat.firstElementChild.getBoundingClientRect();
                 const value = stat.lastElementChild.getBoundingClientRect();
+                const heading = stat.parentElement.getBoundingClientRect();
                 return {labelLeft: label.left, labelRight: label.right,
-                    valueLeft: value.left, valueRight: value.right};
+                    valueLeft: value.left, valueRight: value.right,
+                    headingLeft: heading.left};
             })""")
         )
     for first, second in zip(*positions, strict=True):
@@ -65,10 +102,34 @@ def test_group_statistics_align_across_short_and_long_names(library_page, width,
         assert abs(first["valueRight"] - second["valueRight"]) < 1
         assert first["labelRight"] < first["valueLeft"]
         assert second["labelRight"] < second["valueLeft"]
+        assert first["valueLeft"] - first["labelRight"] <= 5
+        assert second["valueLeft"] - second["labelRight"] <= 5
+    if width == 1440:
+        longest = page.get_by_role("button", name=f"Variants for {names[1]}", exact=True)
+        name_right = longest.locator(
+            ".editable-list-heading > span:first-child > :first-child"
+        ).evaluate("node => node.getBoundingClientRect().right")
+        assert 11 <= positions[0][0]["labelLeft"] - name_right <= 13
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     evidence = Path(__file__).parents[1] / ".local" / "artist-group-counts"
     evidence.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(evidence / f"aligned-{screen.lower()}-{width}.png"), full_page=True)
+    if width == 1440:
+        label = (
+            f"Remove name group {names[1]}" if screen == "Artists" else f"Remove genre {names[1]}"
+        )
+        page.get_by_role("button", name=label, exact=True).click()
+        expect(
+            page.get_by_role("button", name=f"Variants for {names[1]}", exact=True)
+        ).to_have_count(0)
+        short = page.get_by_role("button", name="Variants for Short", exact=True)
+        expect(short).to_be_visible()
+        assert short.evaluate("""node => {
+            const name = node.querySelector('.editable-list-heading > span:first-child > :first-child');
+            const stat = node.querySelector('.editable-list-stat');
+            const gap = stat.getBoundingClientRect().left - name.getBoundingClientRect().right;
+            return gap >= 11 && gap <= 13;
+        }""")
 
 
 @pytest.mark.parametrize("width", [390, 1440])

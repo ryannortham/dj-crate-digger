@@ -8,13 +8,14 @@ import pytest
 from conftest import add_set
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
-from test_soundcloud_playback import upstream
+from test_soundcloud_playback import account_stream
 from test_web_browser import open_app
 from test_web_playback import item, local_audio
 from test_web_soundcloud import FIXTURES, force_hlsjs, soundcloud_track
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
+from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.plugin import SoundCloud
 from crate_digger.interfaces.api.app import create_app
 
@@ -36,8 +37,8 @@ def hls_page(web_playwright, request):
 
 @pytest.fixture
 def relay(tmp_path, monkeypatch):
-    monkeypatch.setenv("CRATE_DIGGER_SOUNDCLOUD_CLIENT_ID", "application")
-    monkeypatch.setenv("CRATE_DIGGER_SOUNDCLOUD_CLIENT_SECRET", "application-secret")
+    monkeypatch.setenv("CRATE_DIGGER_SOUNDCLOUD_ACCOUNT_TOKEN", "private-token")
+    monkeypatch.setattr(AccountSession, "stream", lambda self, external_id: account_stream())
     requests = Counter()
 
     def respond(request):
@@ -51,7 +52,7 @@ def relay(tmp_path, monkeypatch):
                 )
             body = (FIXTURES / request.url.path.rsplit("/", 1)[-1]).read_bytes()
             return httpx.Response(200, content=body, headers={"Content-Type": "audio/mp4"})
-        return upstream(request)
+        pytest.fail(f"Unexpected upstream request: {request.url.host}")
 
     initialise = SoundCloud.__init__
     monkeypatch.setattr(

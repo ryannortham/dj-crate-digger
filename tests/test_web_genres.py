@@ -8,6 +8,71 @@ from test_web_browser import open_app
 from test_web_roundtrip import library_page as library_page
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_visible_reviewed_rows_request_missing_genres_and_update_in_place(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 700})
+    open_app(page)
+    tracks = [
+        {
+            "track_id": tid,
+            "artist": "Producer",
+            "title": f"Song {tid}",
+            "verdict": "down" if tid % 2 else "dismiss",
+        }
+        for tid in range(1, 41)
+    ]
+    requests = []
+    tags = {}
+    page.route(
+        "**/api/genres?*",
+        lambda route: route.fulfill(
+            json={"buckets": [{"id": 1, "name": "House", "state": "active"}]}
+        ),
+    )
+    page.route(
+        "**/api/tracks/reviewed?*", lambda route: route.fulfill(json={"items": tracks, "total": 40})
+    )
+    page.route(
+        "**/api/tracks/1",
+        lambda route: route.fulfill(json={**tracks[0], "primary_genre": tags.get(1)}),
+    )
+
+    def run(route):
+        body = route.request.post_data_json
+        if route.request.method != "POST" or body.get("kind") != "genres-enrich":
+            return route.fallback()
+        assert body["params"]["visible"] is True
+        ids = body["params"]["track_ids"]
+        requests.extend(ids)
+        for tid in ids:
+            tags[tid] = {"id": 1, "label": "House", "basis": "contextual_inference"}
+        route.fulfill(
+            json={
+                "id": 5,
+                "kind": "genres-enrich",
+                "status": "done",
+                "result": {"items": [{"track_id": tid, "primary_genre": tags[tid]} for tid in ids]},
+            }
+        )
+
+    page.route("**/api/runs", run)
+    page.goto("http://crate.test/?view=reviewed#token=fixture")
+    expect(page.locator(".track-row")).to_have_count(40)
+    page.evaluate("window.genreAudio = document.querySelector('audio')")
+    expect(page.locator(".track-row").first.locator(".track-genre")).to_have_text("House")
+    assert requests and 40 not in requests
+    initial = set(requests)
+    page.locator(".track-row").last.scroll_into_view_if_needed()
+    expect(page.locator(".track-row").last.locator(".track-genre")).to_have_text("House")
+    assert 40 in requests and set(requests) != initial
+    assert len(requests) == len(set(requests))
+    assert page.evaluate("document.querySelector('audio') === window.genreAudio")
+    assert page.locator(".track-row .track-title strong").all_text_contents() == [
+        t["title"] for t in tracks
+    ]
+
+
 def test_genres_share_the_compact_catalogue_and_do_not_poll(library_page):
     page, _ = library_page
     page.clock.install()
@@ -292,7 +357,15 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page,
     page.get_by_role("tab", name="Genres", exact=True).click()
     page.get_by_role("button", name="Variants for Dance", exact=True).click()
     expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Dance music")
-    page.get_by_role("button", name="Add variant to Dance", exact=True).click()
+    with page.expect_response(
+        lambda response: (
+            response.request.method == "PATCH"
+            and "/api/genres" in response.url
+            and response.status == 200
+            and response.request.post_data_json.get("resource") == "group"
+        )
+    ):
+        page.get_by_role("button", name="Add variant to Dance", exact=True).click()
     expect(page.get_by_role("list", name="Variants mapped to Dance")).to_contain_text("Dance music")
     expect(page.get_by_role("button", name="Variants for Dance", exact=True)).to_contain_text(
         "Variants: 1"
@@ -402,7 +475,9 @@ def test_genre_variants_show_only_effective_mappings(library_page, width):
 @pytest.mark.parametrize("width", [390, 1440])
 @pytest.mark.parametrize("reduced", [False, True])
 @pytest.mark.parametrize("tagged", [False, True])
-def test_sidebar_tags_are_display_only_with_shared_skeletons(browser_page, width, reduced, tagged):
+def test_owned_sidebar_tags_are_display_only_with_shared_skeletons(
+    browser_page, width, reduced, tagged
+):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
@@ -410,6 +485,7 @@ def test_sidebar_tags_are_display_only_with_shared_skeletons(browser_page, width
         "track_id": 1,
         "title": "Discovery",
         "artist": "Producer",
+        "owned": True,
         "primary_genre": {"id": 1, "label": "House", "basis": "contextual_inference"},
         "facts": {
             "genres": ["House", "Techno"],
@@ -459,6 +535,117 @@ def test_sidebar_tags_are_display_only_with_shared_skeletons(browser_page, width
     page.screenshot(path=str(evidence / f"sidebar-ready-{width}.png"), animations="disabled")
     assert not genre_requests
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_sidebar_genre_replacement_round_trip(library_page, width):
+    page, services = library_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    page.route(
+        "**/api/runs", lambda route: route.fulfill(json={"id": 99, "status": "done", "result": {}})
+    )
+    assert services.operation_lock.acquire(timeout=10)
+    services.operation_lock.release()
+    house = services.genres_set("bucket", {"name": "House"})["buckets"][0]["id"]
+    data = services.genres_set("bucket", {"name": "Techno"})
+    techno = next(b["id"] for b in data["buckets"] if b["name"] == "Techno")
+    with services.db.read() as conn:
+        tid = conn.execute("SELECT id FROM tracks ORDER BY id LIMIT 1").fetchone()[0]
+    services.tracks_genre(tid, house)
+    before = services.queue_list(100, offline=True)
+    page.reload()
+    page.locator(f'[data-track-id="{tid}"]').click()
+    badge = page.locator("#detail").get_by_role("combobox", name="Edit genre: House")
+    expect(badge).to_be_visible()
+    expect(page.locator(".track-row").get_by_role("combobox")).to_have_count(0)
+    badge.click()
+    expect(page.get_by_role("listbox", name="Approved genres")).to_be_visible()
+    expect(
+        page.get_by_role("option", name="Techno", exact=True).locator("[data-slot=badge]")
+    ).to_have_text("Techno")
+    expect(page.get_by_role("option", name="House", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    evidence = Path(__file__).parents[1] / ".local" / "genre-tag-editing"
+    evidence.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(evidence / f"picker-{width}.png"), animations="disabled")
+    page.get_by_role("option", name="Techno", exact=True).click()
+    expect(
+        page.locator("#detail").get_by_role("combobox", name="Edit genre: Techno")
+    ).to_be_enabled()
+    expect(
+        page.locator(".track-row")
+        .filter(has=page.locator(f'[data-track-id="{tid}"]'))
+        .locator(".track-genre")
+    ).to_have_text("Techno")
+    page.reload()
+    expect(
+        page.locator("#detail").get_by_role("combobox", name="Edit genre: Techno")
+    ).to_be_visible()
+    after = services.queue_list(100, offline=True)
+    assert [(t["track_id"], t["score"]) for t in before["items"]] == [
+        (t["track_id"], t["score"]) for t in after["items"]
+    ]
+    with services.db.read() as conn:
+        assert conn.execute("SELECT count(*) FROM genre_answers").fetchone()[0] == 0
+    assert services.tracks_show(tid)["primary_genre"]["id"] == techno
+    if width == 390:
+        page.get_by_role("button", name="Back to tracks", exact=True).click()
+    page.get_by_role("combobox", name="Filter by genre").click()
+    page.get_by_role("option", name="Techno", exact=True).click()
+    expect(page.locator(".track-row")).to_have_count(1)
+    page.locator(f'[data-track-id="{tid}"]').click()
+    page.locator("#detail").get_by_role("combobox", name="Edit genre: Techno").click()
+    page.get_by_role("option", name="House", exact=True).click()
+    if width == 390:
+        page.get_by_role("button", name="Back to tracks", exact=True).click()
+    expect(page.locator(".track-row")).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_sidebar_genre_failed_save_keeps_current_tag(browser_page):
+    page = browser_page
+    track = {
+        "track_id": 1,
+        "title": "Discovery",
+        "artist": "Producer",
+        "primary_genre": {"id": 1, "label": "House", "basis": "contextual_inference"},
+    }
+    open_app(page, queue={"items": [track]})
+    page.route("**/api/tracks/1", lambda route: route.fulfill(json=track))
+    page.route(
+        "**/api/genres?details=false",
+        lambda route: route.fulfill(
+            json={
+                "buckets": [
+                    {"id": i, "name": name, "state": state}
+                    for i, name, state in [
+                        (1, "House", "active"),
+                        (2, "Techno", "active"),
+                        (3, "Retired", "retired"),
+                    ]
+                ],
+                "concepts": [],
+                "aliases": [],
+                "parents": [],
+            }
+        ),
+    )
+    page.route(
+        "**/api/tracks/1/genre",
+        lambda route: route.fulfill(status=409, json={"detail": "Wait for the current operation"}),
+    )
+    page.reload()
+    badge = page.locator("#detail").get_by_role("combobox", name="Edit genre: House")
+    badge.click()
+    expect(page.get_by_role("option", name="Retired", exact=True)).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(badge).to_be_focused()
+    badge.press("Enter")
+    page.get_by_role("option", name="Techno", exact=True).click()
+    expect(page.get_by_role("alert")).to_contain_text("Another task is running")
+    expect(badge).to_be_enabled()
+    expect(page.locator("#detail .track-primary-genre [data-slot=badge]")).to_have_text("House")
 
 
 @pytest.mark.parametrize("reduced", [False, True])

@@ -1,4 +1,4 @@
-import { api, json, queryClient } from "@/lib/api";
+import { api, ApiError, json, queryClient } from "@/lib/api";
 import { validateName } from "@/lib/name-validation";
 
 export interface Bucket {
@@ -216,13 +216,22 @@ async function save(edit: Edit) {
       throw new Error("The genre this change depends on could not be saved.");
   }
   const previous = confirmed;
-  confirmed = await api<Catalogue>(
-    "/api/genres?details=false",
-    json(edit.remove ? "DELETE" : "PATCH", {
-      resource: edit.resource,
-      values,
-    }),
-  );
+  for (;;) {
+    try {
+      confirmed = await api<Catalogue>(
+        "/api/genres?details=false",
+        json(edit.remove ? "DELETE" : "PATCH", {
+          resource: edit.resource,
+          values,
+        }),
+      );
+      break;
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 409) throw error;
+      // Keep the optimistic draft queued while background enrichment owns the runner.
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+  }
   if (values.name != null) {
     const bucket = confirmed.buckets.find(
       (b) => key(b.name) === key(values.name!),

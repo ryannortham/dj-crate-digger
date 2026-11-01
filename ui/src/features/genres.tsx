@@ -18,7 +18,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, Pencil, X } from "lucide-react";
 import { queryClient, readStorage, writeStorage } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
+import { TextInputGroup } from "@/components/text-input-group";
 import { Input } from "@/components/ui/input";
 import {
   editGenres,
@@ -196,7 +196,7 @@ function GenreRow({
             finishRename();
           }}
         >
-          <ButtonGroup className="editable-list-add-group">
+          <TextInputGroup className="editable-list-add-group">
             <Input
               ref={nameInput}
               aria-label="Genre name"
@@ -232,7 +232,7 @@ function GenreRow({
             >
               <X />
             </Button>
-          </ButtonGroup>
+          </TextInputGroup>
         </form>
       ) : (
         <EditableListRow
@@ -271,12 +271,14 @@ function GenreRow({
           <div className="min-w-0 flex-1">
             <EditableListTrigger aria-label={`Variants for ${bucket.name}`}>
               <span className="editable-list-heading">
-                <Badge
-                  variant="secondary"
-                  className="max-w-full whitespace-normal break-words"
-                >
-                  {bucket.name}
-                </Badge>
+                <span>
+                  <Badge
+                    variant="secondary"
+                    className="max-w-full whitespace-normal break-words"
+                  >
+                    {bucket.name}
+                  </Badge>
+                </span>
                 <span className="editable-list-stat">
                   <span className="text-muted-foreground">Variants:</span>{" "}
                   <span className="tabular-nums">{variants.length}</span>

@@ -4,32 +4,24 @@ Beatport is an optional provider for catalogue matching, purchase links, release
 artist search/photos, fallback biographies and labelled previews. It is disabled by default.
 Full-track Beatport streaming is not implemented.
 
-## Login modes
+## Account login
 
-`providers.beatport.auth_mode` selects `application` (the backwards-compatible default)
-or `account`. Beatport remains disabled by default.
-
-Account mode uses your existing Beatport username and password, following
+Beatport uses your existing Beatport username and password, following
 [beets-beatport4](https://github.com/Samik081/beets-beatport4)'s authorisation-code flow.
 It discovers the public client ID from same-origin developer-documentation scripts, logs in
 at `https://api.beatport.com/v4/auth/login/`, obtains a code for the fixed developer-portal
 redirect, and exchanges it at `/v4/auth/o/token/`. No client secret is needed.
-An optional `client_id` overrides discovery. This is an unofficial frontend integration,
+This is an unofficial frontend integration,
 not an independently registered application; upstream changes can require maintenance.
 Returned JavaScript is read for the public identifier, never executed. Redirects are
 validated and never followed with credentials.
 
-Application mode uses issued `client_id` and `client_secret` with
-`grant_type=client_credentials` at `https://account.beatport.com/o/token/`.
-Beatport's [preview guide](https://partnerportal.beatport.com/hc/en-us/articles/13076939057812-How-to-receive-an-anon-token-for-Preview-Mode-and-an-access-token-for-signed-in-users)
-describes this anonymous preview flow.
-
-Neither mode implements full streaming or establishes streaming entitlement.
+Full streaming is not implemented and streaming entitlement is not established.
 Biographies use the catalogue artist endpoint for an already verified artist ID.
 
 ## Setup
 
-In **Settings → Connections → Beatport**, choose the login mode, save its credentials,
+In **Settings → Connections → Beatport**, save your username and password,
 enable the provider and connect previews. **Test connection** checks one catalogue page,
 one artist search, one artist biography lookup, one track lookup and a byte-range sample request.
 Capability status is saved only after the relevant requests succeed.
@@ -40,16 +32,12 @@ Credentials use environment variables first, then the first existing secret file
 | --- | --- | --- | --- |
 | Username | `CRATE_DIGGER_BEATPORT_USERNAME` | `/run/secrets/beatport_username` | `.local/secrets/beatport_username` |
 | Password | `CRATE_DIGGER_BEATPORT_PASSWORD` | `/run/secrets/beatport_password` | `.local/secrets/beatport_password` |
-| Client ID | `CRATE_DIGGER_BEATPORT_CLIENT_ID` | `/run/secrets/beatport_client_id` | `.local/secrets/beatport_client_id` |
-| Client secret | `CRATE_DIGGER_BEATPORT_CLIENT_SECRET` | `/run/secrets/beatport_client_secret` | `.local/secrets/beatport_client_secret` |
 
 Keep the account password in your credential manager. Use
 `integrations configure provider beatport password -` to pass it through stdin rather
 than a command argument; the same applies to the other credential fields.
-For account mode:
 
 ```bash
-rtk uv run crate-digger integrations configure provider beatport auth_mode account
 rtk uv run crate-digger integrations configure provider beatport enabled true
 rtk uv run crate-digger integrations login beatport
 rtk uv run crate-digger integrations check provider beatport
@@ -59,7 +47,7 @@ Sessions use a mode-0600 file, a ten-minute maximum cached access-token lifetime
 process-safe locking. Refresh uses the client ID saved with that session, without fetching
 documentation again. Single-use refresh tokens are removed durably before refresh requests;
 a timeout cannot cause reuse. A subsequent attempt can log in again using the saved
-credentials. Changed credentials or login mode invalidate saved session and capability evidence.
+credentials. Changed credentials invalidate saved session and capability evidence.
 Account cookies and authorisation codes are transient; passwords never enter the session file.
 Tokens, passwords, response bodies and preview URLs stay out of run events.
 Ordinary reads never log in or contact Beatport.
@@ -96,7 +84,7 @@ Tyla's Water completed with zero errors. Beatport lists James Hype's Water as an
 the collection requests a Remix. The subsequent shared matching policy treats remix/edit as
 equivalent when the credited version creator agrees.
 
-Automated tests cover both login modes, refresh, credential changes, redirect validation
+Automated tests cover account login, refresh, credential changes, redirect validation
 and write-only secret settings. Acceptance files live in git-ignored
 `.local/beatport-acceptance/`; credentials stay in Vaultwarden and private local secret files.
 
@@ -151,6 +139,5 @@ the API and saved link evidence retain the preview mode. Beatport's icon comes f
 The live account audit above covers desktop previews and token renewal. Physical-phone playback
 and a larger sample of Tidal misses remain to be checked. Use an isolated database and rekordbox
 copy directory to measure match precision, incremental preview/photo coverage, request counts
-and latency. Application-credential access and full streaming require separate
-verification before extending capability claims. Do not enable background lookups or migrate
-the live database merely to run this audit.
+and latency. Full streaming requires separate verification before extending capability claims.
+Do not enable background lookups or migrate the live database merely to run this audit.

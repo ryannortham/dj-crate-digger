@@ -1172,6 +1172,76 @@ def test_backfill_is_recommendations_only_and_rechecks_a_frozen_scopes_gate(tmp_
         )
 
 
+@pytest.mark.parametrize("verdict", ["up", "down", "dismiss"])
+def test_visible_untagged_reviews_allow_provider_and_model_work(tmp_path, monkeypatch, verdict):
+    services, store, ids = threshold_library(tmp_path, monkeypatch)
+    tid = ids["Positive"]
+    bucket(services, "House")
+    services.tracks_review(tid, verdict)
+    backend = Model()
+    # Broad single-provider evidence needs inference, even after a successful lookup.
+    store.result = [GenreTerm("Broad label")]
+    with services.db.connect() as conn:
+        conn.execute("DELETE FROM genre_observations WHERE track_id=?", (tid,))
+        conn.execute("DELETE FROM genre_assignments WHERE track_id=?", (tid,))
+    assert services.genres_enrich(track_ids=[tid])["recordings"] == 0
+    assert not store.calls and not backend.calls
+    monkeypatch.setattr(services, "judge_backend", lambda: backend)
+    result = services.genres_enrich(track_ids=[tid], visible=True)
+    assert result["assigned"] == 1
+    assert store.calls == [str(tid)] and len(backend.calls) == 1
+    assert result["items"][0]["primary_genre"]["label"] == "Dance"
+    with services.db.read() as conn:
+        assert (
+            conn.execute("SELECT verdict FROM reviews WHERE track_id=?", (tid,)).fetchone()[0]
+            == verdict
+        )
+    repeated = services.genres_enrich(track_ids=[tid], visible=True)
+    assert repeated["recordings"] == 0
+    assert repeated["items"][0]["primary_genre"]["label"] == "Dance"
+    assert store.calls == [str(tid)] and len(backend.calls) == 1
+
+
+def test_visible_genres_keep_confidence_retry_and_recording_deduplication(tmp_path, monkeypatch):
+    services, store, ids = threshold_library(tmp_path, monkeypatch)
+    tid = ids["Positive"]
+    bucket(services, "House")
+    services.tracks_review(tid, "down")
+    backend = Model()
+    backend.confidence = 0.09
+    monkeypatch.setattr(services, "judge_backend", lambda: backend)
+    with services.db.connect() as conn:
+        duplicate = legacy_track(conn, "Positive", "Yes (Original Mix)")
+        conn.execute("DELETE FROM genre_observations WHERE track_id=?", (tid,))
+        conn.execute("DELETE FROM genre_assignments WHERE track_id=?", (tid,))
+    store.result = [GenreTerm("Broad label")]
+    first = services.genres_enrich(track_ids=[tid, duplicate], visible=True)
+    assert first["recordings"] == 1 and first["withheld"] == 1
+    assert {item["track_id"] for item in first["items"]} == {tid, duplicate}
+    assert all(item["primary_genre"] is None for item in first["items"])
+    second = services.genres_enrich(track_ids=[duplicate], visible=True)
+    assert second["withheld"] == 1
+    assert store.calls == [str(tid)] and len(backend.calls) == 1
+    with services.db.read() as conn:
+        assert conn.execute("SELECT count(*) FROM genre_backfills").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"track_ids": []},
+        {"track_ids": [1], "force": True},
+        {"track_ids": [1], "restart": True},
+        {"track_ids": list(range(1, 52))},
+    ],
+)
+def test_visible_genre_requests_require_small_explicit_scopes(setup, params):
+    services, _, _ = setup
+    with pytest.raises(ValueError, match="1–50"):
+        services.genres_enrich(**params, visible=True)
+
+
 def test_shared_provider_enrichment_does_not_fetch_or_infer_genres_below_threshold(
     tmp_path, monkeypatch
 ):

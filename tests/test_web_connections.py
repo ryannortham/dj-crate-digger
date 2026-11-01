@@ -97,13 +97,6 @@ def integrations():
                     "type": "boolean",
                     "value": False,
                 },
-                {
-                    "key": "queue_tracks",
-                    "label": "Tracks to match",
-                    "type": "integer",
-                    "value": 50,
-                    "help": "Number of current recommendations to match for listening.",
-                },
             ],
         },
         {
@@ -303,20 +296,16 @@ def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, 
         expect(browser_page.get_by_label("XML export", exact=True)).to_have_count(0)
         expect(browser_page.get_by_label("Music folder", exact=True)).to_have_count(0)
 
-        tracks = browser_page.get_by_role("group", name="Tidal", exact=True).get_by_label(
-            "Tracks to match", exact=True
-        )
-        expect(tracks).to_have_value("50")
-        tracks.fill("25")
+        expect(browser_page.get_by_label("Tracks to match", exact=True)).to_have_count(0)
+        tidal = browser_page.get_by_role("group", name="Tidal", exact=True)
+        enabled = tidal.get_by_label("Enable Tidal", exact=True)
+        expect(enabled).to_be_checked()
         with browser_page.expect_response(lambda response: response.request.method == "PATCH"):
-            tracks.press("Tab")
-        expect(
-            tracks.locator('xpath=ancestor::*[contains(@class,"connection-field")]')
-        ).not_to_have_attribute("aria-busy", "true")
-        assert load_config().providers["tidal"].queue_tracks == 25
+            enabled.click()
+        expect(enabled).not_to_be_checked()
+        assert not load_config().providers["tidal"].enabled
         browser_page.reload()
-
-        expect(tracks).to_have_value("25")
+        expect(enabled).not_to_be_checked()
 
         source_before = (
             load_config()
@@ -375,7 +364,7 @@ def test_testing_saves_latest_edit_first_and_clears_result_when_changed(browser_
     expect(page.get_by_role("tooltip")).to_contain_text("Test connection")
     path_box, test_box = path.bounding_box(), test.bounding_box()
     assert test_box["x"] >= path_box["x"] + path_box["width"]
-    assert abs(test_box["y"] - path_box["y"]) < 1
+    assert abs(test_box["y"] + test_box["height"] / 2 - path_box["y"] - path_box["height"] / 2) < 1
     test.click()
     expect(test).to_have_attribute("data-test-status", "testing")
     expect(test).to_be_disabled()
@@ -383,11 +372,12 @@ def test_testing_saves_latest_edit_first_and_clears_result_when_changed(browser_
     expect(test).to_have_attribute("data-test-status", "done")
     expect(test).to_be_enabled()
     expect(
-        page.get_by_role("group", name="rekordbox", exact=True).get_by_role("status").last
-    ).to_have_text("Database readable. Found 4 tracks.")
+        page.locator('[data-slot="toast"][data-type="success"] [data-slot="toast-description"]')
+    ).to_have_text("rekordbox: Database readable. Found 4 tracks.")
     assert events == [("save", "/latest/database"), ("check", "/latest/database")]
     path.fill("/changed/database")
     expect(test).to_have_attribute("data-test-status", "idle")
+    expect(page.locator('[data-slot="toast"][data-type="success"]')).to_have_count(0)
 
 
 def test_autosave_preserves_edits_made_during_an_inflight_write(browser_page):
@@ -448,24 +438,31 @@ def test_navigation_flushes_pending_autosave(browser_page):
     expect(page.get_by_label("Database folder", exact=True)).to_have_value("/before-navigation")
 
 
-def test_failed_connection_check_shows_reason_without_success_indicator(browser_page):
+@pytest.mark.parametrize("http_error", [False, True])
+def test_failed_connection_check_shows_error_toast(browser_page, http_error):
     page = browser_page
     open_app(page, integrations=integrations())
     page.route(
         "**/api/integrations/collection/rekordbox/check",
         lambda route: route.fulfill(
-            json={"status": "failed", "message": "No readable rekordbox database in /missing"}
+            status=500 if http_error else 200,
+            json={"detail": "No readable rekordbox database in /missing"}
+            if http_error
+            else {"status": "failed", "message": "No readable rekordbox database in /missing"},
         ),
     )
     open_connections(page)
 
     page.get_by_role("button", name="Test rekordbox connection", exact=True).click()
     expect(
-        page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-title"]')
-    ).to_have_count(0)
-    expect(
-        page.get_by_role("alert").filter(has_text="No readable rekordbox database in /missing")
-    ).to_be_visible()
+        page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-description"]')
+    ).to_contain_text(
+        "The request could not be completed. Try again or check Settings → Activity."
+        if http_error
+        else "No readable rekordbox database in /missing"
+    )
+    expect(page.locator(".connection-result")).to_have_count(0)
+    expect(page.locator('[data-slot="toast"][data-type="success"]')).to_have_count(0)
     expect(page.get_by_text("Test passed", exact=True)).to_have_count(0)
 
 
@@ -523,9 +520,15 @@ def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page, wi
     open_connections(page)
     assert browses == []
     trigger = page.get_by_role("button", name="Browse database folder", exact=True)
+    trigger.hover()
+    expect(page.get_by_role("tooltip", name="Browse Folders", exact=True)).to_be_visible()
     trigger.click()
     dialog = page.get_by_role("dialog", name="Select Database Folder", exact=True)
     expect(dialog.get_by_role("button", name="Open Backups", exact=True)).to_be_visible()
+    expect(dialog.get_by_role("heading", name="Select Database Folder")).to_be_focused()
+    expect(page.get_by_role("tooltip")).to_have_count(0)
+    dialog.get_by_role("button", name="Close", exact=True).hover()
+    expect(page.get_by_role("tooltip")).to_have_text("Close")
     expect(dialog.get_by_label("Filter folders", exact=True)).to_have_count(0)
     expect(dialog.get_by_role("button", name="Parent folder", exact=True)).to_have_count(0)
     expect(
@@ -546,6 +549,11 @@ def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page, wi
     dialog.get_by_role("button", name="Close", exact=True).click()
     expect(dialog).to_be_hidden()
     expect(trigger).to_be_focused()
+    expect(page.get_by_role("tooltip")).to_have_count(0)
+    page.keyboard.press("Tab")
+    page.keyboard.press("Shift+Tab")
+    expect(trigger).to_be_focused()
+    expect(page.get_by_role("tooltip", name="Browse Folders", exact=True)).to_be_visible()
     assert writes == []
     trigger.click()
     dialog.get_by_role("button", name="Open New library", exact=True).click()
@@ -621,3 +629,101 @@ def test_long_connections_scroll_only_inside_workspace(web_playwright, engine, w
         assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
     finally:
         browser.close()
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_judge_key_mask_inline_test_and_enable_toggle(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    open_app(page, integrations=integrations())
+    settings = {"judge_enabled": True}
+    writes = []
+
+    def settings_route(route):
+        if route.request.method == "PATCH":
+            body = json.loads(route.request.post_data)
+            writes.append(body)
+            settings.update(body)
+        route.fulfill(json=settings)
+
+    page.route("**/api/settings", settings_route)
+    open_connections(page)
+    row = page.get_by_role("group", name="OpenAI Decisions", exact=True)
+    key = row.get_by_label("API key", exact=True)
+    expect(key).to_have_attribute("placeholder", "••••••••")
+    expect(key).to_have_value("")
+    expect(row.locator("input")).to_have_count(1)
+    test = row.get_by_role("button", name="Test OpenAI Decisions connection", exact=True)
+    key_box, test_box = key.bounding_box(), test.bounding_box()
+    assert test_box["x"] >= key_box["x"] + key_box["width"]
+    assert abs(test_box["y"] + test_box["height"] / 2 - key_box["y"] - key_box["height"] / 2) < 1
+    toggle = row.get_by_role("switch", name="Enable OpenAI Decisions", exact=True)
+    expect(toggle).to_be_checked()
+    toggle.click()
+    expect(toggle).not_to_be_checked()
+    expect(test).to_be_disabled()
+    assert writes == [{"judge_enabled": False}]
+    page.reload()
+    expect(toggle).not_to_be_checked()
+    toggle.click()
+    expect(test).to_be_enabled()
+    assert writes[-1] == {"judge_enabled": True}
+
+
+@pytest.mark.parametrize(
+    "name,label", [("tidal", "Tidal"), ("soundcloud", "SoundCloud"), ("beatport", "Beatport")]
+)
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("status", ["done", "failed"])
+def test_provider_actions_group_tests_with_reconnect_and_toast_diagnostics(
+    browser_page, tmp_path, name, label, width, status
+):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    services = Services(AppConfig(database={"path": tmp_path / "db"}))
+    row = next(item for item in services.integrations_list() if item["name"] == name)
+    row["enabled"] = True
+    next(field for field in row["fields"] if field["key"] == "enabled")["value"] = True
+    row["login_label"] = f"Sign in to {label}"
+    row["connection"] = {
+        "connected": True,
+        "features": [{"label": "Catalogue", "status": "verified"}],
+    }
+    open_app(page, integrations=[row])
+    message = "Catalogue and previews verified." if status == "done" else "Connection was rejected."
+    page.route(
+        f"**/api/integrations/provider/{name}/check",
+        lambda route: route.fulfill(json={"status": status, "message": message}),
+    )
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Connections", exact=True).click()
+    card = page.get_by_role("group", name=label, exact=True)
+    expect(card.get_by_label("Prefer other playback sources", exact=True)).to_have_count(0)
+    for text in ("Connected", "Not connected", "Catalogue", "Verified", "Access unverified"):
+        expect(card.get_by_text(text, exact=True)).to_have_count(0)
+    reconnect = card.get_by_role("button", name=f"Reconnect {label}", exact=True)
+    test = card.get_by_role("button", name=f"Test {label} connection", exact=True)
+    assert test.evaluate(
+        "node => [...node.parentElement.querySelectorAll('button')].some(button => button.textContent.includes('Reconnect'))"
+    )
+    reconnect_box, test_box = reconnect.bounding_box(), test.bounding_box()
+    assert test_box["x"] >= reconnect_box["x"] + reconnect_box["width"]
+    assert (
+        abs(
+            test_box["y"]
+            + test_box["height"] / 2
+            - reconnect_box["y"]
+            - reconnect_box["height"] / 2
+        )
+        < 1
+    )
+    test.click()
+    toast_type = "success" if status == "done" else "error"
+    expect(
+        page.locator(
+            f'[data-slot="toast"][data-type="{toast_type}"] [data-slot="toast-description"]'
+        )
+    ).to_have_text(f"{label}: {message}")
+    expect(card.get_by_text(message, exact=False)).to_have_count(0)
+    expect(test).to_have_attribute("data-test-status", status)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

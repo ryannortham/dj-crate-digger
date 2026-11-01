@@ -40,8 +40,9 @@ mappings while retaining raw names as provider provenance.
 
 
 class GenreModel:
-    def __init__(self, services, limit):
+    def __init__(self, services, limit, *, visible=False):
         self.services = services
+        self.visible = visible
         self.backend = services.judge_backend()
         self.remaining = limit
         self.usage = {
@@ -105,7 +106,11 @@ class GenreModel:
                     identity.representative[r[0]]
                     for r in conn.execute("SELECT track_id FROM reviews")
                 }
-                batch = [q for q in batch if not q.name.isdigit() or int(q.name) not in reviewed]
+                batch = [
+                    q
+                    for q in batch
+                    if self.visible or not q.name.isdigit() or int(q.name) not in reviewed
+                ]
                 for q in batch:
                     if q.name in retry_attempts:
                         retries.save(conn, int(q.name), keys[q.name], retry_attempts[q.name] + 1)

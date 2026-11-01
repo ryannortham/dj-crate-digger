@@ -5,7 +5,6 @@ import pytest
 
 from crate_digger.integrations.soundcloud import parsing
 from crate_digger.integrations.soundcloud.parsing import ParsingConfig, UploadParser
-from crate_digger.plugins import SecretRef
 from crate_digger.providers.provider import LookupBudget, LookupDeferred
 
 METADATA = {"title": "Song - Artist ID.wav", "uploader": "Label", "duration_ms": 240000}
@@ -34,15 +33,16 @@ def reply(text=None, status="completed"):
 
 @pytest.fixture
 def config(tmp_path, monkeypatch):
-    monkeypatch.setenv("PARSING_TEST_KEY", "test")
-    return ParsingConfig(cache_dir=tmp_path / "parses", api_key=SecretRef(env="PARSING_TEST_KEY"))
+    monkeypatch.setenv("CRATE_DIGGER_OPENAI_API_KEY", "test")
+    return ParsingConfig(cache_dir=tmp_path / "parses")
 
 
-def test_wire_contract_target_independent_durable_cache_and_rendering(config):
+def test_wire_contract_target_independent_durable_cache_and_rendering(config, monkeypatch):
     requests = []
 
     def respond(request):
         requests.append(request)
+        assert request.headers["authorization"] == "Bearer test"
         assert str(request.url) == "https://api.openai.com/v1/responses"
         body = json.loads(request.content)
         assert body["model"] == "gpt-6-luna" and body["reasoning"] == {"effort": "none"}
@@ -57,7 +57,7 @@ def test_wire_contract_target_independent_durable_cache_and_rendering(config):
     assert p.parse(METADATA, budget).title() == "Song (One & Two Remix)"
     assert budget.used == 1
     # A new process/parser can reuse the cache without a key or lookup allowance.
-    config.api_key = SecretRef(env="MISSING_TEST_KEY")
+    monkeypatch.delenv("CRATE_DIGGER_OPENAI_API_KEY")
     assert UploadParser(config).parse(METADATA, LookupBudget(0)).base_title == "Song"
     assert len(requests) == 1
 
@@ -143,7 +143,7 @@ def test_retry_obeys_budget_and_failed_parse_is_not_cached(config):
     assert len(calls) == 1 and not list(config.cache_dir.glob("*.json"))
 
 
-def test_missing_key_never_calls_api(config):
-    config.api_key = SecretRef(env="MISSING_TEST_KEY")
+def test_missing_key_never_calls_api(config, monkeypatch):
+    monkeypatch.delenv("CRATE_DIGGER_OPENAI_API_KEY")
     with pytest.raises(RuntimeError, match="requires an OpenAI"):
         UploadParser(config).parse(METADATA)

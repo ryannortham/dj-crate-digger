@@ -15,7 +15,13 @@ owner cuts over. `main` in `~/Code/dj-crate-digger` is the frozen v1: do not com
 
 ## Commands
 
-- `make init` / `make test` / `make lint` / `make format` (run test, lint and format after changes)
+- `make init` installs dependencies and browsers. For changes, use
+  `make check-change FILES="path/to/changed.py ..." CHECK_ARGS="--format"` with this task's files;
+  preview with `CHECK_ARGS="--plan"`. Read the selected scope and add affected callers using
+  `--test tests/test_example.py` (repeatable). See [focused verification](docs/verification.md)
+  for selection rules, browser coverage, deleted files and full-check triggers.
+- Run `make verify` for integration checkpoints, widespread changes or explicitly requested full
+  verification. Report checks run and material omissions; expand scope when impact is uncertain.
 - `make build` builds the container image; `make serve` runs API, page and MCP on :8000
 
 ## How it works
@@ -121,7 +127,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   - `browser.py` – the shared Playwright launch helper and `BrowserConfig`
   - `openai_decisions/` – the Decisions API as the judge backend; `tidal/` – the Tidal
     provider (search, device login)
-  - `beatport/` – issued application credentials, catalogue search and labelled MP3 previews;
+  - `beatport/` – account login, catalogue search and labelled MP3 previews;
     read `docs/beatport.md` for capability evidence and live acceptance requirements
 - `text/` – `normalise.py` (artist and title keys and credit parsing), `set_titles.py` ('DJ @
   Venue, Event 2026-04-09' titles, used by 1001tracklists and hand-added sets) and `timeutil.py`
@@ -220,7 +226,8 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - Web app source lives in `ui/`: React and TypeScript, built with Vite and Tailwind CSS.
   Use shared shadcn/ui components for controls and `styles.css` for layout and theme tokens. Install dependencies
   with `npm --prefix ui ci`. Edit the source, then rebuild the tracked `api/static/` assets;
-  the container builds them too. `make test`, `make lint` and `make format` include the frontend.
+  the container builds them too. Focused checks rebuild assets once when needed; `make format`
+  only formats. `make test` and `make verify` include frontend verification and asset builds.
 - Motion uses the shared `--motion-*` and `--ease-standard` tokens in `styles.css`.
   Use `ScreenTransition` for route changes, `TrackTransition` for track content and
   `usePanelMotion` for panel toggles. Capture the stable workspace across layout changes;
@@ -268,7 +275,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   and geo-media.beatport.com. One native audio element follows selection across desktop and phone.
   The authenticated relay pins ranges to the prepared provider; Beatport samples use only
   geo-samples.beatport.com. Label previews, and keep account tokens and media locations server-side.
-- Beatport is disabled by default. Its application connection uses client credentials for previews;
+- Beatport is disabled by default. Its account connection supports previews;
   full streaming remains unverified and unimplemented. Biographies use verified artist IDs and
   the provider's remaining budget. Historical supplementary covers remain in
   track_artwork. Every enabled provider matches independently; `fallback_only` affects automatic

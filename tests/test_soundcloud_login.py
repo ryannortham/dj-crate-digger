@@ -25,7 +25,6 @@ from crate_digger.providers.playback import PlaybackUnavailable
 def config(tmp_path, monkeypatch):
     monkeypatch.delenv("TEST_SC_DEVICE_LEGACY", raising=False)
     return SoundCloudConfig(
-        auth_mode="account",
         enabled=True,
         account_token=SecretRef(env="TEST_SC_DEVICE_LEGACY"),
         session_path=tmp_path / "persistent-data" / "soundcloud-session.json",

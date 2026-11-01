@@ -1,7 +1,15 @@
-.PHONY: init check lock-check test test-unit test-browser lint typecheck deadcode duplicates security format build serve web
+.PHONY: init check check-change verify lock-check test test-unit test-browser lint typecheck deadcode duplicates security format build serve web
+.DEFAULT_GOAL := init
 
 # Keep the existing web-test browser without overriding Camoufox's runtime dependency.
 WEB_PLAYWRIGHT = playwright==1.63.0
+
+# Supply task files explicitly; CHECK_ARGS supports --plan, --format and --test.
+check-change:
+	uv run --frozen python scripts/check_change.py $(FILES) $(CHECK_ARGS)
+
+# One full integration checkpoint: unit tests, browser tests and one web build.
+verify: check test-browser
 
 init:
 	npm --prefix ui ci
@@ -54,7 +62,6 @@ security:
 format:
 	uv run ruff format .
 	npm --prefix ui run format
-	npm --prefix ui run build
 
 web:
 	npm --prefix ui run build

@@ -17,7 +17,7 @@ from crate_digger.app.runner import Runner
 from crate_digger.app.services import Services
 from crate_digger.integrations.openai_decisions.plugin import OpenAIDecisions, OpenAIDecisionsConfig
 from crate_digger.integrations.rekordbox.plugin import Rekordbox
-from crate_digger.integrations.soundcloud.plugin import SoundCloud, SoundCloudConfig
+from crate_digger.integrations.soundcloud.plugin import SoundCloudConfig
 from crate_digger.integrations.tidal.plugin import Tidal, TidalConfig
 from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001, Tracklists1001Config
 from crate_digger.interfaces.api.app import create_app
@@ -103,43 +103,25 @@ def test_tidal_check_verifies_saved_session_with_service(monkeypatch, valid):
             provider.check()
 
 
-@pytest.mark.parametrize("missing", ["both", "client_id", "client_secret"])
-def test_soundcloud_check_requires_both_application_credentials(monkeypatch, missing):
-    from crate_digger.plugins import SecretRef
-    from crate_digger.providers.playback import PlaybackUnavailable
-
-    for name in ("client_id", "client_secret"):
-        variable = f"TEST_SOUNDCLOUD_{name.upper()}"
-        if missing in ("both", name):
-            monkeypatch.delenv(variable, raising=False)
-        else:
-            monkeypatch.setenv(variable, "configured")
-    config = SoundCloudConfig(
-        client_id=SecretRef(env="TEST_SOUNDCLOUD_CLIENT_ID"),
-        client_secret=SecretRef(env="TEST_SOUNDCLOUD_CLIENT_SECRET"),
-    )
-    provider = SoundCloud(
-        config, httpx.MockTransport(lambda request: pytest.fail("Network called"))
-    )
-    with pytest.raises(PlaybackUnavailable, match="client ID and secret"):
-        provider.check()
+def test_soundcloud_settings_expose_only_account_connection_fields(configured):
+    services, _ = configured
+    fields = {field["key"] for field in connection(services, "soundcloud")["fields"]}
+    assert fields == {"enabled"}
 
 
-def test_soundcloud_settings_check_cannot_pass_without_registration(configured, monkeypatch):
+def test_soundcloud_settings_check_requires_account_sign_in(configured, monkeypatch):
     from crate_digger.plugins import SecretRef
 
     services, _ = configured
-    monkeypatch.delenv("TEST_SOUNDCLOUD_CLIENT_ID", raising=False)
-    monkeypatch.delenv("TEST_SOUNDCLOUD_CLIENT_SECRET", raising=False)
+    monkeypatch.delenv("TEST_SOUNDCLOUD_ACCOUNT", raising=False)
     services.config.providers["soundcloud"] = SoundCloudConfig(
         enabled=True,
-        client_id=SecretRef(env="TEST_SOUNDCLOUD_CLIENT_ID"),
-        client_secret=SecretRef(env="TEST_SOUNDCLOUD_CLIENT_SECRET"),
+        account_token=SecretRef(env="TEST_SOUNDCLOUD_ACCOUNT"),
     )
     with TestClient(create_app(services, token="fixture")) as client:
         response = client.post("/api/integrations/provider/soundcloud/check", headers=AUTH)
     assert response.json()["status"] == "failed"
-    assert "client ID and secret" in response.json()["message"]
+    assert "Sign in to SoundCloud" in response.json()["message"]
 
 
 def test_source_check_uses_headless_browser_without_searching(monkeypatch):
@@ -235,6 +217,11 @@ def test_configuration_persists_to_loaded_file_and_preserves_other_settings(conf
         ("provider", "tidal", "session_path", "/do/not/change"),
         ("provider", "unknown", "enabled", True),
         ("provider", "tidal", "queue_tracks", -1),
+        ("provider", "tidal", "queue_tracks", 25),
+        ("provider", "soundcloud", "queue_tracks", 25),
+        ("provider", "beatport", "queue_tracks", 25),
+        ("provider", "soundcloud", "fallback_only", False),
+        ("provider", "beatport", "fallback_only", False),
         ("provider", "tidal", "playlist_name", "  "),
         ("source", "1001tracklists", "max_tracklists_per_search", 0),
     ],
@@ -318,7 +305,8 @@ def test_failed_file_write_keeps_active_configuration(configured, monkeypatch):
 
     monkeypatch.setattr("crate_digger.app.connections._atomic_write", fail)
     with pytest.raises(ValueError, match="permissions"):
-        services.integrations_configure("provider", "tidal", "queue_tracks", 30)
+        services.integrations_configure("provider", "tidal", "enabled", False)
+    assert services.config.providers["tidal"].enabled
     assert services.config.providers["tidal"].queue_tracks == 23
     assert path.read_bytes() == original
 
@@ -339,12 +327,12 @@ def test_configuration_and_runs_share_one_operation_lock(configured):
 def test_api_auth_validation_and_busy_state(configured):
     services, _ = configured
     url = "/api/integrations/provider/tidal"
-    body = {"field": "queue_tracks", "value": 30}
+    body = {"field": "enabled", "value": False}
     with TestClient(create_app(services, token="fixture")) as client:
         assert client.patch(url, json=body).status_code == 401
         result = client.patch(url, headers=AUTH, json=body)
         assert result.status_code == 200
-        assert services.config.providers["tidal"].queue_tracks == 30
+        assert not services.config.providers["tidal"].enabled
         assert (
             client.patch(
                 url, headers=AUTH, json={"field": "session_path", "value": "bad"}

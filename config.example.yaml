@@ -52,37 +52,23 @@ providers:
     match_threshold: 85
     session_path: /config/tidal-session.json
   soundcloud:
-    enabled: false           # Source-backed links; account or application mode adds native playback
+    enabled: false           # Source-backed links and account sign-in for native playback
     fallback_only: true
-    auth_mode: account       # Approve the browser sign-in link; no Artist Pro is needed
     session_path: /data/soundcloud-session.json  # Keep this on the persistent writable data mount
     parsing:
       model: gpt-6-luna
       cache_dir: /data/soundcloud-parses  # Reuse metadata parses across container restarts
-    client_id:
-      env: CRATE_DIGGER_SOUNDCLOUD_CLIENT_ID
-      files: [/run/secrets/soundcloud_client_id]
-    client_secret:
-      env: CRATE_DIGGER_SOUNDCLOUD_CLIENT_SECRET
-      files: [/run/secrets/soundcloud_client_secret]
   beatport:
-    enabled: false           # Choose account login or issued application credentials
+    enabled: false           # Uses your Beatport account login
     fallback_only: true      # Prefer other saved sources during automatic playback
     queue_tracks: 50
     session_path: /config/beatport-session.json
-    auth_mode: application   # account uses your existing Beatport login (public docs OAuth flow)
     username:
       env: CRATE_DIGGER_BEATPORT_USERNAME
       files: [/run/secrets/beatport_username]
     password:
       env: CRATE_DIGGER_BEATPORT_PASSWORD
       files: [/run/secrets/beatport_password]
-    client_id:
-      env: CRATE_DIGGER_BEATPORT_CLIENT_ID
-      files: [/run/secrets/beatport_client_id]
-    client_secret:
-      env: CRATE_DIGGER_BEATPORT_CLIENT_SECRET
-      files: [/run/secrets/beatport_client_secret]
 
 api:
   host: 0.0.0.0

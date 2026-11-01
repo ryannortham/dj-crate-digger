@@ -2356,7 +2356,9 @@ def test_artist_collection_lookup_updates_covers_and_plays_in_shared_player(app_
 
 
 @pytest.mark.parametrize("width", [2135, 1440, 390])
-@pytest.mark.parametrize("genre", ["Tech House", "Progressive House / Melodic House & Techno"])
+@pytest.mark.parametrize(
+    "genre", ["Tech House", "Drum & Bass", "Progressive House / Melodic House & Techno"]
+)
 def test_collection_song_genre_tags_keep_card_metadata_balanced(app_page, width, genre):
     app_page.set_viewport_size({"width": width, "height": 900})
     mock_app(app_page)
@@ -2397,20 +2399,20 @@ def test_collection_song_genre_tags_keep_card_metadata_balanced(app_page, width,
     for row in metadata.locator(":scope > div").all():
         key, value = row.locator("dt").bounding_box(), row.locator("dd").bounding_box()
         assert abs(key["y"] + key["height"] / 2 - value["y"] - value["height"] / 2) < 1
-    meta_box, track_box = (
-        metadata.bounding_box(),
-        card.locator(".profile-collection-track").bounding_box(),
-    )
+    if genre in ("Tech House", "Drum & Bass"):
+        genre_box = tag.bounding_box()
+        assert genre_box["height"] < 28
+        rows = metadata.locator("dt")
+        assert abs(rows.nth(1).bounding_box()["y"] - rows.first.bounding_box()["y"] - 30) < 1
+        assert abs(rows.nth(2).bounding_box()["y"] - rows.nth(1).bounding_box()["y"] - 30) < 1
+    meta_box = metadata.bounding_box()
+    details = card.locator(".profile-track-select").bounding_box()
     if width == 390:
-        details = card.locator(".profile-collection-details").bounding_box()
         assert meta_box["y"] >= details["y"] + details["height"]
-        if len(genre) > 20:
-            assert tag.bounding_box()["width"] >= 120
     else:
-        assert (
-            abs(meta_box["y"] + meta_box["height"] / 2 - track_box["y"] - track_box["height"] / 2)
-            < 1
-        )
+        assert meta_box["x"] >= details["x"] + details["width"]
+    if width == 390 and len(genre) > 20:
+        assert tag.bounding_box()["width"] >= 120
     assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
     assert (
         tag.bounding_box()["x"] + tag.bounding_box()["width"]
@@ -2419,7 +2421,7 @@ def test_collection_song_genre_tags_keep_card_metadata_balanced(app_page, width,
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [2135, 1440, 390])
+@pytest.mark.parametrize("width", [2600, 2135, 1800, 1440, 390])
 def test_profile_sections_page_independently_and_use_shared_set_links(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 900})
     mock_app(app_page)
@@ -2434,6 +2436,8 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
     ]
     tracks[0]["verdict"] = "up"
     tracks[0].update(
+        recommended_at="2026-10-01",
+        reviewed_at="2026-10-02",
         genre="Tech House",
         bpm=128,
         musical_key="4A",
@@ -2509,8 +2513,31 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
         for index in range(3):
             recommendation = recommendation_cards.nth(index).bounding_box()
             collected = collection_cards.nth(index).bounding_box()
-            assert abs(recommendation["y"] - collected["y"]) < 1
+            assert recommendation["height"] >= 120
             assert abs(recommendation["height"] - collected["height"]) < 1
+            if collected["width"] >= 512:
+                assert collected["height"] <= 160
+            recommendation_title = (
+                recommendation_cards.nth(index).locator(".track-title").bounding_box()
+            )
+            collection_title = collection_cards.nth(index).locator(".track-title").bounding_box()
+            for title, card in (
+                (recommendation_title, recommendation),
+                (collection_title, collected),
+            ):
+                assert abs(title["y"] + title["height"] - card["y"] - card["height"] + 16) < 1
+        recommended_facts = recommendation_cards.first.locator(
+            ".profile-dates dt"
+        ).first.bounding_box()
+        collected_facts = collection_cards.first.locator(".profile-dates dt").first.bounding_box()
+        recommended_card = recommendation_cards.first.bounding_box()
+        collected_card = collection_cards.first.bounding_box()
+        for facts, card in (
+            (recommended_facts, recommended_card),
+            (collected_facts, collected_card),
+        ):
+            assert facts["x"] > card["x"] and facts["y"] >= card["y"] + 16
+            assert facts["y"] + facts["height"] < card["y"] + card["height"]
         first_box = recommendation_cards.nth(0).bounding_box()
         second_box = recommendation_cards.nth(1).bounding_box()
         assert abs(second_box["y"] - first_box["y"] - first_box["height"] - 12) < 1
@@ -2553,37 +2580,55 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
     expect(metadata.get_by_role("list", name="Genre").get_by_role("listitem")).to_have_text(
         "Tech House"
     )
-    details_box = first.locator(".profile-collection-details").bounding_box()
+    details_box = first.locator(".profile-track-select").bounding_box()
     metadata_box = metadata.bounding_box()
     if width == 390:
         assert metadata_box["y"] > details_box["y"] + details_box["height"]
     else:
-        assert metadata_box["x"] > details_box["x"] + details_box["width"]
-    track_box = first.locator(".profile-collection-track").bounding_box()
-    if width != 390:
-        assert (
-            abs(
-                metadata_box["y"]
-                + metadata_box["height"] / 2
-                - (track_box["y"] + track_box["height"] / 2)
-            )
-            < 1
-        )
+        assert metadata_box["x"] >= details_box["x"] + details_box["width"]
     label_boxes = [label.bounding_box() for label in metadata.locator("dt").all()]
-    if width != 390:
-        assert max(box["x"] for box in label_boxes) - min(box["x"] for box in label_boxes) < 1
     value_boxes = [value.bounding_box() for value in metadata.locator("dd").all()]
-    if width != 390:
-        assert max(box["x"] for box in value_boxes) - min(box["x"] for box in value_boxes) < 1
+    card_box = first.bounding_box()
+    play_box = first.locator(".profile-playback-overlay").bounding_box()
+    assert abs(play_box["x"] - card_box["x"] - 16) < 1
+    assert abs(play_box["y"] - card_box["y"] - 16) < 1
     second_metadata = (
         collection.locator(".profile-item-card").nth(1).locator(".profile-collection-metadata")
     )
     assert abs(second_metadata.locator("dt").first.bounding_box()["x"] - label_boxes[0]["x"]) < 1
     assert abs(second_metadata.locator("dd").first.bounding_box()["x"] - value_boxes[0]["x"]) < 1
-    metadata_rows = [row.bounding_box() for row in metadata.locator("div").all()]
-    assert all(a["y"] <= b["y"] for a, b in zip(metadata_rows, metadata_rows[1:], strict=False))
+    if card_box["width"] > 640:
+        for facts in (activity, metadata):
+            first_label = facts.locator("dt").first.bounding_box()
+            assert abs(first_label["y"] - card_box["y"] - 16) < 4
+        for index in range(3):
+            activity_label = activity.locator("dt").nth(index).bounding_box()
+            metadata_label = metadata.locator("dt").nth(index).bounding_box()
+            assert abs(activity_label["y"] - metadata_label["y"]) < 1
+    for facts in (activity, metadata):
+        keys, values = facts.locator("dt"), facts.locator("dd")
+        label_gap = facts.evaluate("""el => {
+            const labels = [...el.querySelectorAll('dt')];
+            const widest = Math.max(...labels.map(label => {
+                const range = document.createRange();
+                range.selectNodeContents(label);
+                return range.getBoundingClientRect().width;
+            }));
+            return el.querySelector('dd').getBoundingClientRect().left
+                - labels[0].getBoundingClientRect().left - widest;
+        }""")
+        assert 7 <= label_gap <= 9
+        for index in range(keys.count()):
+            key_box, value_box = keys.nth(index).bounding_box(), values.nth(index).bounding_box()
+            assert abs(key_box["x"] - keys.first.bounding_box()["x"]) < 1
+            assert abs(value_box["x"] - values.first.bounding_box()["x"]) < 1
+            if index:
+                previous = keys.nth(index - 1).bounding_box()
+                assert key_box["y"] >= previous["y"] + previous["height"]
     assert first.evaluate("el => el.scrollWidth <= el.clientWidth")
     collection.locator(".profile-item-card").nth(19).scroll_into_view_if_needed()
+    if width > 1000:
+        collection.evaluate("el => { el.scrollTop = el.scrollHeight; }")
     expect(collection.get_by_text("Track 24", exact=True)).to_be_attached()
     expect(profile_view.get_by_role("button", name="Sets 25")).to_have_attribute(
         "aria-expanded", "true"
@@ -2600,10 +2645,11 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
         button = card.get_by_role("button", name=f"Play {long_title}", exact=True)
         button.scroll_into_view_if_needed()
         button.focus()
-        expect(app_page.locator('[role="tooltip"]:not([data-state="closed"])')).to_contain_text(
-            long_title.strip()
-        )
-        app_page.keyboard.press("Escape")
+        expect(button).not_to_have_attribute("data-slot", "tooltip-trigger")
+        for selector, value in [("strong", long_title), ("span", long_artist)]:
+            text = card.locator(f".track-title > {selector}")
+            text.hover()
+            expect(text).to_have_attribute("title", value)
     profile_view.get_by_role("button", name="Back").click()
     expect(
         app_page.get_by_role("button", name="Increase Selector affinity for Both", exact=True)
@@ -2965,10 +3011,8 @@ def test_profile_card_hover_playback_reviews_and_dates(app_page, width):
     )
     playback_padding = overlay_box["x"] - card_box["x"]
     assert abs(playback_padding - 16) < 1
-    assert (
-        abs(overlay_box["y"] + overlay_box["height"] / 2 - card_box["y"] - card_box["height"] / 2)
-        < 1
-    )
+    assert abs(overlay_box["y"] - card_box["y"] - 16) < 1
+    assert overlay_box["width"] == overlay_box["height"] == 32
     icon_box = card.locator(".track-play").bounding_box()
     assert (
         abs(icon_box["x"] + icon_box["width"] / 2 - overlay_box["x"] - overlay_box["width"] / 2) < 1
@@ -2983,33 +3027,29 @@ def test_profile_card_hover_playback_reviews_and_dates(app_page, width):
         artwork_box = row.locator(".row-cover").bounding_box()
         actions_box = row.locator(".review-actions").bounding_box()
         row_box = row.bounding_box()
-        assert artwork_box["width"] == 176
-        assert abs(title_box["x"] - row_box["x"] - (96 if width == 390 else 112)) < 1
-        assert abs(dates_box["x"] - title_box["x"]) < 1
-        assert dates_box["y"] >= title_box["y"] + title_box["height"] + 12
-        assert actions_box["x"] >= title_box["x"] + title_box["width"]
+        assert abs(artwork_box["width"] - min(280, row_box["width"] * 0.55)) < 1
+        assert abs(title_box["x"] - row_box["x"] - 16) < 1
+        assert title_box["y"] >= row_box["y"] + 48
+        if width == 390:
+            assert dates_box["y"] >= title_box["y"] + title_box["height"]
+        else:
+            assert dates_box["x"] >= title_box["x"] + title_box["width"]
+        assert row_box["height"] <= 220
+        assert actions_box["y"] + actions_box["height"] <= title_box["y"]
         assert abs(actions_box["y"] - row_box["y"] - 16) < 1
         assert (
             abs(actions_box["x"] + actions_box["width"] - row_box["x"] - row_box["width"] + 16) < 1
         )
-        if row.locator(".profile-reviewed-date").count():
-            reviewed_box = row.locator(".profile-reviewed-date").bounding_box()
-            assert (
-                abs(
-                    reviewed_box["x"] + reviewed_box["width"] - row_box["x"] - row_box["width"] + 16
-                )
-                < 1
-            )
-            assert (
-                abs(
-                    reviewed_box["y"]
-                    + reviewed_box["height"]
-                    - row_box["y"]
-                    - row_box["height"]
-                    + 16
-                )
-                < 1
-            )
+        date_keys = row.locator(".profile-recommendation-dates dt")
+        date_values = row.locator(".profile-recommendation-dates dd")
+        for index in range(date_keys.count()):
+            key_box = date_keys.nth(index).bounding_box()
+            value_box = date_values.nth(index).bounding_box()
+            assert abs(key_box["x"] - date_keys.first.bounding_box()["x"]) < 1
+            assert abs(value_box["x"] - date_values.first.bounding_box()["x"]) < 1
+            if index:
+                previous = date_keys.nth(index - 1).bounding_box()
+                assert key_box["y"] >= previous["y"] + previous["height"]
         assert row.evaluate("el => el.scrollWidth <= el.clientWidth")
     expect(card.locator(".profile-playback-overlay")).to_have_css("opacity", "1")
     assert card.evaluate("el => getComputedStyle(el).backgroundColor") != background
@@ -3053,10 +3093,8 @@ def test_profile_card_hover_playback_reviews_and_dates(app_page, width):
     overlay_box = card.locator(".profile-playback-overlay").bounding_box()
     card_box = card.bounding_box()
     pause_box = card.locator(".track-play").bounding_box()
-    assert (
-        abs(overlay_box["y"] + overlay_box["height"] / 2 - card_box["y"] - card_box["height"] / 2)
-        < 1
-    )
+    assert abs(overlay_box["y"] - card_box["y"] - 16) < 1
+    assert overlay_box["width"] == overlay_box["height"] == 32
     assert (
         abs(pause_box["y"] + pause_box["height"] / 2 - overlay_box["y"] - overlay_box["height"] / 2)
         < 1
@@ -3238,3 +3276,83 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
     page.reload()
     expect(search).to_have_value("Artist 61")
     expect(cards).to_have_count(1)
+
+
+def test_profile_card_columns_align_and_only_truncated_names_have_hover_text(app_page):
+    app_page.set_viewport_size({"width": 1900, "height": 1000})
+    mock_app(app_page)
+    title = "A very long track title with an extended remix and additional recording details"
+    artist = "A very long artist credit featuring several collaborators and remixers"
+    song = {
+        "track_id": 2,
+        "title": title,
+        "artist": artist,
+        "recommended_at": "2026-10-20",
+        "links": [{"provider": "tidal", "url": "https://tidal.com/track/2"}],
+    }
+    owned = {
+        **song,
+        "track_id": 4,
+        "play_count": 5,
+        "last_played": "2026-10-20",
+        "date_added": "2026-09-01",
+        "genre": "A longer personal genre name that can wrap within its column",
+        "bpm": 128,
+        "musical_key": "4A",
+    }
+    app_page.route(
+        "**/api/people/1?*",
+        lambda route: route.fulfill(
+            json={
+                "person_id": 1,
+                "name": "Both",
+                "recommendations": {
+                    "items": [song, {**song, "track_id": 3, "title": "Short"}],
+                    "total": 2,
+                },
+                "collection": {
+                    "items": [owned, {**owned, "track_id": 5, "genre": "House"}],
+                    "total": 2,
+                },
+                "tracklists": {"items": [], "total": 0},
+            }
+        ),
+    )
+    app_page.get_by_role("button", name="Artists", exact=True).click()
+    app_page.get_by_role("button", name="Both", exact=True).click()
+    cards = app_page.locator(".profile-song-card")
+    expect(cards).to_have_count(4)
+    for width in [1900, 1440, 1700]:
+        app_page.set_viewport_size({"width": width, "height": 1000})
+        app_page.wait_for_function("""() => {
+            const cards = [...document.querySelectorAll('.profile-song-card')];
+            const heights = cards.map(card => card.getBoundingClientRect().height);
+            return heights.length === 4 && Math.max(...heights) - Math.min(...heights) < 1;
+        }""")
+        recommendations = app_page.locator(".profile-recommendation")
+        collection = app_page.locator(".profile-collection")
+        for index in range(2):
+            assert (
+                abs(
+                    recommendations.nth(index).bounding_box()["y"]
+                    - collection.nth(index).bounding_box()["y"]
+                )
+                < 1
+            )
+        assert cards.evaluate_all(
+            "cards => cards.every(card => card.scrollHeight <= card.clientHeight)"
+        )
+    first = app_page.locator(".profile-recommendation").first
+    for selector, value in [("strong", title), ("span", artist)]:
+        text = first.locator(f".track-title > {selector}")
+        text.hover()
+        expect(text).to_have_attribute("title", value)
+    short = app_page.locator(".profile-recommendation").nth(1).locator(".track-title strong")
+    short.hover()
+    expect(short).to_have_attribute("title", "")
+    expect(first.locator(".profile-track-select")).not_to_have_attribute(
+        "data-slot", "tooltip-trigger"
+    )
+    first.get_by_role("button", name=f"Like {title}", exact=True).hover()
+    expect(app_page.get_by_role("tooltip", name="Like", exact=True)).to_be_visible()
+    app_page.screenshot(path="/tmp/crate-profile-aligned-cards.png", full_page=True)

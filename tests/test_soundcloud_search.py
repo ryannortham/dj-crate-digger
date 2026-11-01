@@ -7,10 +7,8 @@ import pytest
 from conftest import add_set, track_id
 
 from crate_digger.integrations.soundcloud.matching import upload_candidate
-from crate_digger.integrations.soundcloud.parsing import ParsingConfig
 from crate_digger.integrations.soundcloud.plugin import SoundCloud, SoundCloudConfig
 from crate_digger.models.tracklist import TrackRef
-from crate_digger.plugins import SecretRef
 from crate_digger.providers import links
 from crate_digger.providers.provider import LookupBudget, LookupDeferred
 
@@ -65,15 +63,13 @@ def provider(items, result=None, requests=None, parse_status=200):
         assert "Authorization" not in request.headers
         return httpx.Response(200, json={"collection": items})
 
-    config = SoundCloudConfig(
-        enabled=True, parsing=ParsingConfig(api_key=SecretRef(env="TEST_PARSE_KEY", files=[]))
-    )
+    config = SoundCloudConfig(enabled=True)
     return SoundCloud(config, httpx.MockTransport(respond))
 
 
 @pytest.fixture(autouse=True)
 def key(monkeypatch):
-    monkeypatch.setenv("TEST_PARSE_KEY", "test-key")
+    monkeypatch.setenv("CRATE_DIGGER_OPENAI_API_KEY", "test-key")
 
 
 def test_search_uses_target_independent_parsed_fields_and_reuses_cache():

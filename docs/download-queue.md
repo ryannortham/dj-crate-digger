@@ -411,8 +411,8 @@ feature behaviour disabled until the queue, verification and recovery stages wor
 - Tests use fakes and generated fixture audio, not real service credentials or live music. Include a
   small real Beets integration suite on a disposable library and pinned bridge contract checks.
 
-For implementation changes, run `make format`, `make lint` and `make test`, rebuilding tracked web
-assets. Add focused Python/React/browser tests alongside their feature slices and a container smoke
+For implementation changes, follow [focused verification](verification.md), rebuilding tracked web
+assets once when needed. Add focused Python/React/browser tests alongside their feature slices and a container smoke
 test for installed binaries, non-root mounts and restart handling. Do not format unrelated work when
 preparing this documentation-only plan.
 

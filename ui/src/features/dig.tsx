@@ -53,7 +53,7 @@ import { Choice, ExternalLink, Failure, Loading } from "@/components/shared";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
+import { MediaCard, type CardFact } from "@/components/media-card";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -146,20 +146,22 @@ function HistoryRecommendations({
                 }[track.verdict]
               : null;
             return (
-              <li
+              <MediaCard
+                layout="compact"
                 key={track.track_id}
-                className="dig-track song-card profile-recommendation"
-              >
-                <TrackPlaybackButton
-                  track={track}
-                  position={0}
-                  artwork
-                  onPlay={() => play(track, currentTracks!)}
-                >
-                  <TrackTitle track={track} />
-                </TrackPlaybackButton>
-                {Icon && (
-                  <div className="dig-track-result">
+                className="dig-track"
+                identity={
+                  <TrackPlaybackButton
+                    track={track}
+                    position={0}
+                    artwork
+                    onPlay={() => play(track, currentTracks!)}
+                  >
+                    <TrackTitle track={track} />
+                  </TrackPlaybackButton>
+                }
+                actions={() =>
+                  Icon && (
                     <Hint content={labels[track.verdict!]}>
                       <span
                         className="dig-review"
@@ -172,16 +174,18 @@ function HistoryRecommendations({
                         <Icon className="size-4" />
                       </span>
                     </Hint>
-                  </div>
-                )}
-                {track.model_fit != null && (
-                  <Progress
-                    className="dig-model-fit"
-                    value={track.model_fit * 100}
-                    aria-label={`Assessment for ${track.title}`}
-                  />
-                )}
-              </li>
+                  )
+                }
+                footer={
+                  track.model_fit != null && (
+                    <Progress
+                      className="dig-model-fit"
+                      value={track.model_fit * 100}
+                      aria-label={`Assessment for ${track.title}`}
+                    />
+                  )
+                }
+              />
             );
           })}
         </ul>
@@ -189,43 +193,59 @@ function HistoryRecommendations({
     </InspectorSection>
   );
 }
-function HistoryFacts({ person }: { person: HistoryPerson }) {
-  const count = person.set_count ?? person.sets?.length;
+function historyFacts(person?: HistoryPerson): CardFact[] {
+  const checked = person?.completed_at ?? person?.checked_at;
+  return [
+    {
+      label: "Last dig",
+      value: (
+        <time dateTime={checked} title={dateLabel(checked)}>
+          {historyDate(checked)}
+        </time>
+      ),
+    },
+    {
+      label: "Sets checked",
+      value: person
+        ? (person.set_count ?? person.sets?.length ?? "Unavailable")
+        : undefined,
+    },
+    { label: "Recommended", value: person?.recommendations?.length ?? 0 },
+    ...(!person || new Date(person.waiting_until || "") > new Date()
+      ? [
+          {
+            label: "Cooldown until",
+            value: (
+              <time
+                dateTime={person?.waiting_until}
+                title={dateLabel(person?.waiting_until)}
+              >
+                {historyDate(person?.waiting_until)}
+              </time>
+            ),
+          },
+        ]
+      : []),
+  ];
+}
+function deckSkeleton() {
   return (
-    <dl className="profile-metadata dig-history-metadata">
-      <div>
-        <dt>Last dig:</dt>
-        <dd>
-          <time
-            dateTime={person.completed_at ?? person.checked_at}
-            title={dateLabel(person.completed_at ?? person.checked_at)}
-          >
-            {historyDate(person.completed_at ?? person.checked_at)}
-          </time>
-        </dd>
+    <>
+      <div className="space-y-2">
+        {[0, 1, 2].map((row) => (
+          <Skeleton key={row} className="h-4 w-4/5" />
+        ))}
       </div>
-      <div>
-        <dt>Sets checked:</dt>
-        <dd>{count ?? "Unavailable"}</dd>
-      </div>
-      <div>
-        <dt>Recommended:</dt>
-        <dd>{person.recommendations?.length ?? 0}</dd>
-      </div>
-      {new Date(person.waiting_until || "") > new Date() && (
-        <div>
-          <dt>Cooldown until:</dt>
-          <dd>
-            <time
-              dateTime={person.waiting_until}
-              title={dateLabel(person.waiting_until)}
-            >
-              {historyDate(person.waiting_until)}
-            </time>
-          </dd>
-        </div>
-      )}
-    </dl>
+      <ul className="profile-genre-tags dig-selector-genres" aria-hidden="true">
+        {["w-12", "w-16", "w-10"].map((width, tag) => (
+          <Badge key={tag} variant="secondary" asChild>
+            <li>
+              <Skeleton className={`h-4 ${width}`} />
+            </li>
+          </Badge>
+        ))}
+      </ul>
+    </>
   );
 }
 function HistoryEntry({
@@ -244,101 +264,52 @@ function HistoryEntry({
   disabled: boolean;
 }) {
   return (
-    <Card
-      className="dig-history-person dig-person-card"
+    <MediaCard
+      layout="history"
       data-selected={selected}
-    >
-      <div className="dig-history-summary">
-        <Portrait
+      artwork={(className) => (
+        <Portrait person={person} className={className} />
+      )}
+      identity={
+        <PersonLink
           person={person}
-          className="dig-hero-image person-card-image"
+          onPerson={onPerson}
+          className="dig-person-name"
         />
-        <div className="dig-history-heading">
-          <strong>
-            <PersonLink
-              person={person}
-              onPerson={onPerson}
-              className="dig-person-name"
-            />
-          </strong>
-          <button
-            type="button"
-            className="dig-history-select"
-            aria-pressed={selected}
-            onClick={onSelect}
-          >
-            <span className="sr-only">View last dig for {person.name}</span>
-          </button>
-        </div>
-        <div className="dig-history-results">
-          <HistoryFacts person={person} />
-        </div>
+      }
+      selection={
+        <button
+          type="button"
+          className="dig-history-select"
+          aria-pressed={selected}
+          onClick={onSelect}
+        >
+          <span className="sr-only">View last dig for {person.name}</span>
+        </button>
+      }
+      facts={historyFacts(person)}
+      actions={(className) => (
         <DigToggle
+          className={className}
           person={person}
           selection={selection}
-          className="dig-history-add"
           disabled={disabled}
         />
-      </div>
-    </Card>
+      )}
+    />
   );
 }
 function DigCardsSkeleton({ history = false }: { history?: boolean }) {
   return (
     <div className={history ? "dig-history-list" : "dig-selectors dig-grid"}>
       {Array.from({ length: 6 }, (_, index) => (
-        <Card
+        <MediaCard
           key={index}
-          className={
-            history
-              ? "dig-history-person-skeleton dig-person-card"
-              : "dig-selector dig-person dig-person-card"
-          }
-        >
-          {history ? (
-            <div className="dig-history-summary">
-              <Skeleton className="dig-hero-image person-card-image" />
-              <div className="dig-history-heading">
-                <Skeleton className="h-5 w-32 max-w-full" />
-              </div>
-              <div className="dig-history-results space-y-2">
-                {[0, 1, 2, 3].map((row) => (
-                  <Skeleton key={row} className="h-4 w-4/5" />
-                ))}
-              </div>
-              <Skeleton className="dig-history-add-skeleton size-8" />
-            </div>
-          ) : (
-            <>
-              <Skeleton className="dig-hero-image person-card-image" />
-              <div className="dig-selector-heading">
-                <strong>
-                  <Skeleton className="h-5 w-32 max-w-full" />
-                </strong>
-                <div className="review-actions flex shrink-0 gap-1">
-                  <Skeleton className="size-8" />
-                </div>
-              </div>
-              <div className="dig-selector-sets space-y-2">
-                {[0, 1, 2].map((row) => (
-                  <Skeleton key={row} className="h-4 w-4/5" />
-                ))}
-                <ul
-                  className="profile-genre-tags dig-selector-genres"
-                  aria-hidden="true"
-                >
-                  {["w-12", "w-16", "w-10"].map((width, tag) => (
-                    <Badge key={tag} variant="secondary" asChild>
-                      <li>
-                        <Skeleton className={`h-4 ${width}`} />
-                      </li>
-                    </Badge>
-                  ))}
-                </ul>
-              </div>
-            </>
-          )}
-        </Card>
+          layout={history ? "history" : "deck"}
+          loading
+          facts={history ? historyFacts() : []}
+          supplementary={{ content: null, skeleton: deckSkeleton() }}
+        />
       ))}
     </div>
   );
@@ -1423,7 +1394,7 @@ export function Dig({
         {!resetting &&
           people.map((person) => {
             const renderSelectorSets = () => (
-              <div className="dig-selector-sets">
+              <>
                 {["queued", "preparing"].includes(person.status) && (
                   <span className="dig-set-spinner" role="status">
                     <LoaderCircle
@@ -1501,18 +1472,25 @@ export function Dig({
                     ))}
                   </ul>
                 )}
-              </div>
+              </>
             );
-            const renderSelectorHeading = () => (
-              <div className="dig-selector-heading">
-                <strong>
+            return (
+              <MediaCard
+                layout="deck"
+                role="article"
+                key={person.person_id}
+                data-person-id={person.person_id}
+                artwork={(className) => (
+                  <Portrait person={person} className={className} />
+                )}
+                identity={
                   <PersonLink
                     person={person}
                     onPerson={onPerson}
                     className="dig-person-name"
                   />
-                </strong>
-                <div className="review-actions flex shrink-0 gap-1">
+                }
+                actions={() => (
                   <Button
                     variant="ghost"
                     size="icon"
@@ -1535,23 +1513,12 @@ export function Dig({
                   >
                     <Pickaxe className="size-4" />
                   </Button>
-                </div>
-              </div>
-            );
-            return (
-              <Card
-                role="article"
-                className="dig-selector dig-person dig-person-card"
-                key={person.person_id}
-                data-person-id={person.person_id}
-              >
-                <Portrait
-                  person={person}
-                  className="dig-hero-image person-card-image"
-                />
-                {renderSelectorHeading()}
-                {renderSelectorSets()}
-              </Card>
+                )}
+                supplementary={{
+                  content: renderSelectorSets(),
+                  skeleton: deckSkeleton(),
+                }}
+              />
             );
           })}
       </div>

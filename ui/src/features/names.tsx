@@ -575,7 +575,9 @@ export function Names() {
                       aria-label={`Variants for ${rule.name}`}
                     >
                       <span className="editable-list-heading">
-                        <strong>{rule.name}</strong>
+                        <span>
+                          <strong>{rule.name}</strong>
+                        </span>
                         <span className="editable-list-stat">
                           <span className="text-muted-foreground">
                             Variants:

@@ -58,7 +58,25 @@ beforeEach(async () => {
 });
 afterEach(() => {
   client.clear();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("keeps genre edits queued while background enrichment is busy", async () => {
+  vi.useFakeTimers();
+  const saving = store.editGenres("bucket", { id: 1, name: "Disco" });
+  requests[0].reply(initial, 409);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(current().buckets[0].name).toBe("Disco");
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(requests).toHaveLength(2);
+  expect(requests[1].body).toEqual(requests[0].body);
+  requests[1].reply({
+    ...initial,
+    buckets: [{ ...initial.buckets[0], name: "Disco" }],
+  });
+  await saving;
+  expect(current().buckets[0].name).toBe("Disco");
 });
 
 it("queues dependent edits using real IDs while keeping new rows stable", async () => {

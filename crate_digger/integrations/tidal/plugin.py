@@ -120,12 +120,6 @@ class Tidal(
     label = "Tidal"
     setup_description = "Match tracks for listening."
     check_description = "Checks your saved sign-in with Tidal."
-    setup_fields = {
-        "queue_tracks": (
-            "Tracks to match",
-            "Number of current recommendations to match for listening.",
-        ),
-    }
     capabilities = ("links", "login", "artwork", "playback", "people", "genres")
     config_model = TidalConfig
     moved_keys = {"tidal": "providers.tidal"}

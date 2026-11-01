@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Folder, FolderOpen, LoaderCircle } from "lucide-react";
 import { api } from "@/lib/api";
@@ -32,6 +32,9 @@ export function FolderPicker({
   onSelect: (path: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const restoringFocus = useRef(false);
   const [path, setPath] = useState<string>();
   const [back, setBack] = useState<string>();
   const query = useQuery({
@@ -71,6 +74,10 @@ export function FolderPicker({
     >
       <DialogTrigger asChild>
         <Button
+          ref={triggerRef}
+          onFocus={(event) => {
+            if (restoringFocus.current) event.preventDefault();
+          }}
           variant="ghost"
           size="icon"
           disabled={field.readonly}
@@ -83,9 +90,23 @@ export function FolderPicker({
       <DialogContent
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 font-sans text-sm sm:max-w-3xl"
         aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          titleRef.current?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          restoringFocus.current = true;
+          triggerRef.current?.focus();
+          restoringFocus.current = false;
+        }}
       >
         <DialogHeader className="text-left">
-          <DialogTitle className="text-base font-semibold leading-normal">
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={-1}
+            className="text-base font-semibold leading-normal outline-none"
+          >
             Select{" "}
             {field.label.replace(/\b\w/g, (letter) => letter.toUpperCase())}
           </DialogTitle>

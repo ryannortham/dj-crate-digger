@@ -8,6 +8,7 @@ import { memo, useState } from "react";
 import type { CSSProperties } from "react";
 import type { Person, Track } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useVisibleGenre } from "@/lib/visible-genres";
 export function artworkUrl(value?: string) {
   try {
     const url = new URL(value || "");
@@ -48,7 +49,9 @@ export const Artwork = memo(function Artwork({
   className,
   pending = false,
   attribution,
+  visibilityRef,
 }: {
+  visibilityRef?: React.Ref<HTMLSpanElement>;
   attribution?: string;
   pending?: boolean;
   name: string;
@@ -71,6 +74,7 @@ export const Artwork = memo(function Artwork({
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   return (
     <span
+      ref={visibilityRef}
       className={cn("artwork", className)}
       aria-hidden="true"
       title={attribution ? `Artwork from ${attribution}` : undefined}
@@ -121,6 +125,7 @@ export function Cover({
   className?: string;
 }) {
   const pending = useArtworkPending(coverKey(track.track_id));
+  const visibilityRef = useVisibleGenre<HTMLSpanElement>(track);
   const links = track.links || track.facts?.links || [];
   const link = links.find((link) => artworkUrl(link.artwork_url));
   const fallback = links
@@ -129,6 +134,7 @@ export function Cover({
   const url = link?.artwork_url || fallback?.url;
   return (
     <Artwork
+      visibilityRef={visibilityRef}
       key={`${track.track_id}:${url}`}
       pending={pending}
       name={track.title}

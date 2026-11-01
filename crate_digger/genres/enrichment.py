@@ -31,7 +31,7 @@ class Counts(TypedDict):
     outcomes: list[dict[str, Any]]
 
 
-def collect(services, provider, track_ids, budget, force=False):
+def collect(services, provider, track_ids, budget, force=False, *, visible=False):
     counts: Counts = dict(
         matched=0,
         missed=0,
@@ -45,7 +45,8 @@ def collect(services, provider, track_ids, budget, force=False):
     if not isinstance(provider, GenreProvider):
         return counts
     requested = list(dict.fromkeys(track_ids))
-    track_ids = selection.recommended_ids(services, requested) if requested else []
+    select = selection.untagged_ids if visible else selection.recommended_ids
+    track_ids = select(services, requested) if requested else []
     counts["skipped_below_threshold"] = len(requested) - len(track_ids)
     if not track_ids:
         return counts
@@ -129,13 +130,12 @@ def collect(services, provider, track_ids, budget, force=False):
     return counts
 
 
-def categorise(services, track_ids, progress=None):
+def categorise(services, track_ids, progress=None, *, visible=False):
     with services.db.read() as conn:
         policy = services.db.genres.policy(conn)
     requested = list(dict.fromkeys(track_ids))
-    track_ids = (
-        selection.recommended_ids(services, requested) if policy.enabled and requested else []
-    )
+    select = selection.untagged_ids if visible else selection.recommended_ids
+    track_ids = select(services, requested) if policy.enabled and requested else []
     skipped = len(requested) - len(track_ids)
     if not policy.enabled or not track_ids:
         return {
@@ -145,9 +145,13 @@ def categorise(services, track_ids, progress=None):
             "skipped_below_threshold": skipped,
             "disabled": not policy.enabled,
         }
-    model = GenreModel(services, policy.model_questions)
+    model = (
+        GenreModel(services, policy.model_questions, visible=True)
+        if visible
+        else GenreModel(services, policy.model_questions)
+    )
     with stage(progress, "genres", "Categorise track genres") as current:
-        growth = grow(services, model)
+        growth = {"admitted": 0, "aliases": 0} if visible else grow(services, model)
         result = classify(services, track_ids, model, current)
         usage = model.report()
         track_usage = usage["tracks"]
@@ -191,9 +195,13 @@ def manifest(services, restart=False, recommended=None):
     return manifest_id
 
 
-def enrich(services, track_ids=None, limit=200, restart=False, force=False, progress=None):
+def enrich(
+    services, track_ids=None, limit=200, restart=False, force=False, progress=None, *, visible=False
+):
     if type(limit) is not int or not 1 <= limit <= 2000:
         raise ValueError("Choose 1–2000 recordings per pass")
+    if visible and (not track_ids or len(track_ids) > 50 or restart or force):
+        raise ValueError("Visible enrichment requires 1–50 track IDs without restart or force")
     db = services.db
     with db.read() as conn:
         if not db.genres.policy(conn).enabled:
@@ -243,7 +251,8 @@ def enrich(services, track_ids=None, limit=200, restart=False, force=False, prog
             if any(t not in identity.representative for t in track_ids):
                 raise KeyError("Track not found")
         requested = list(dict.fromkeys(track_ids))
-        track_ids = selection.recommended_ids(services, requested)
+        select = selection.untagged_ids if visible else selection.recommended_ids
+        track_ids = select(services, requested)
         skipped = len(requested) - len(track_ids)
         track_ids = track_ids[:limit]
     if not track_ids:
@@ -297,14 +306,14 @@ def enrich(services, track_ids=None, limit=200, restart=False, force=False, prog
                 if attempt and attempt[0] == "failed":
                     matched["deferred"] += 1
                     matched["outcomes"].append({"track_id": tid, "outcome": "deferred"})
-        genres = collect(services, provider, track_ids, budget, force)
+        genres = collect(services, provider, track_ids, budget, force, visible=visible)
         providers[provider.name] = {
             "links": matched,
             "genres": genres,
             "used": budget.used,
             "budget": budget.limit,
         }
-    result = categorise(services, track_ids, progress)
+    result = categorise(services, track_ids, progress, visible=visible)
     with db.connect() as conn:
         identity = TrackIdentity.load(conn)
         incomplete = any(

@@ -1,4 +1,5 @@
 import { useErrorToast } from "@/components/error-toast";
+import { useVisibleGenre } from "@/lib/visible-genres";
 import { ArtistLinks } from "@/components/artist-links";
 import {
   createContext,
@@ -620,12 +621,14 @@ export function TrackPlaybackButton({
   position,
   onPlay,
   artwork = false,
+  showTooltip = true,
   children,
 }: {
   track: Track;
   position: number;
   onPlay: (id: number) => void;
   artwork?: boolean;
+  showTooltip?: boolean;
   children?: ReactNode;
 }) {
   const playback = useContext(RowPlaybackContext);
@@ -635,12 +638,13 @@ export function TrackPlaybackButton({
   const className = artwork
     ? "profile-track-select"
     : "track-number text-sm font-normal tabular-nums text-muted-foreground";
-  const tooltip = artwork ? `${track.title} — ${track.artist}` : undefined;
+  const tooltip =
+    artwork && showTooltip ? `${track.title} — ${track.artist}` : undefined;
   if (!isPlayable(track))
     return artwork ? (
       <Hint content={tooltip}>
         {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to the track tooltip. */}
-        <div className={className} tabIndex={0}>
+        <div className={className} tabIndex={tooltip ? 0 : undefined}>
           <Cover track={track} className="row-cover" />
           {children}
         </div>
@@ -974,6 +978,7 @@ export function Player({
 }) {
   const playback = useContext(PlaybackContext);
   const track = library.selected;
+  const genreRef = useVisibleGenre<HTMLDivElement>(track);
   if (!track) return null;
   const activeProvider = playback?.source?.provider;
   const preferred =
@@ -1050,7 +1055,7 @@ export function Player({
           ) : (
             <span className="player-provider-placeholder" aria-hidden="true" />
           )}
-          <div id="playing" className="playing">
+          <div ref={genreRef} id="playing" className="playing">
             <ExternalLink href={preferred?.url}>
               <strong>{track.title}</strong>
             </ExternalLink>

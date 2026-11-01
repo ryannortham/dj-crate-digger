@@ -1,5 +1,11 @@
-import type { ComponentProps, ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { cn } from "@/lib/utils";
+import { TextInputGroup } from "@/components/text-input-group";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Item, ItemContent, ItemGroup } from "@/components/ui/item";
 import {
@@ -78,7 +84,7 @@ export function EditableListAddField({
   invalid?: boolean;
 }) {
   return (
-    <ButtonGroup
+    <TextInputGroup
       className={cn("editable-list-add-group", className)}
       aria-label={actionLabel}
       {...props}
@@ -91,7 +97,7 @@ export function EditableListAddField({
         disabled={disabled}
         aria-invalid={invalid || undefined}
       />
-    </ButtonGroup>
+    </TextInputGroup>
   );
 }
 
@@ -115,10 +121,62 @@ export function EditableListTreeAdd({
 
 export function EditableListGroups({
   className,
+  children,
   ...props
 }: ComponentProps<typeof Accordion>) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const group = ref.current;
+    if (!group) return;
+    function measure() {
+      if (!group?.isConnected) return;
+      const context = document.createElement("canvas").getContext("2d");
+      if (!context) return;
+      let nameWidth = 0;
+      let variantsWidth = 0;
+      for (const heading of group.querySelectorAll(".editable-list-heading")) {
+        const name = heading.firstElementChild?.firstElementChild;
+        if (!name) continue;
+        const style = getComputedStyle(name);
+        context.font = style.font;
+        context.letterSpacing = style.letterSpacing;
+        nameWidth = Math.max(
+          nameWidth,
+          context.measureText(name.textContent ?? "").width +
+            parseFloat(style.paddingLeft) +
+            parseFloat(style.paddingRight) +
+            parseFloat(style.borderLeftWidth) +
+            parseFloat(style.borderRightWidth),
+        );
+        const statistic = heading.querySelector(".editable-list-stat");
+        if (statistic) {
+          const width = Array.from(statistic.children).reduce(
+            (sum, child) => sum + child.getBoundingClientRect().width,
+            parseFloat(getComputedStyle(statistic).columnGap),
+          );
+          variantsWidth = Math.max(variantsWidth, width);
+        }
+      }
+      group.style.setProperty(
+        "--editable-list-name-width",
+        `${Math.ceil(nameWidth)}px`,
+      );
+      group.style.setProperty(
+        "--editable-list-variants-width",
+        `${Math.ceil(variantsWidth)}px`,
+      );
+    }
+    measure();
+    void document.fonts.ready.then(measure);
+  }, [children]);
   return (
-    <Accordion className={cn("editable-list-groups", className)} {...props} />
+    <Accordion
+      ref={ref}
+      className={cn("editable-list-groups", className)}
+      {...props}
+    >
+      {children}
+    </Accordion>
   );
 }
 

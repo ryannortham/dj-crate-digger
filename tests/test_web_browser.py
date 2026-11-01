@@ -88,8 +88,9 @@ def open_app(
             elif path == "/api/runs" and request.request.method == "GET":
                 body = [{"id": 1, "kind": run_state["kind"], "status": run_status}]
             elif path == "/api/runs":
-                if json.loads(request.request.post_data)["kind"] == "artwork-enrich":
-                    request.fulfill(json={"id": 0, "kind": "artwork-enrich", "status": "done"})
+                kind = json.loads(request.request.post_data)["kind"]
+                if kind in {"artwork-enrich", "genres-enrich"}:
+                    request.fulfill(json={"id": 0, "kind": kind, "status": "done"})
                     return
                 run_state["kind"] = json.loads(request.request.post_data)["kind"]
                 status = 409 if run_status == "busy" else 200

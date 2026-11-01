@@ -65,7 +65,6 @@ def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
                 "providers": {
                     "soundcloud": {
                         "enabled": True,
-                        "auth_mode": "account",
                         "session_path": str(tmp_path / "data" / "session.json"),
                     }
                 },
@@ -103,7 +102,14 @@ def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
             page.goto("http://fixture.test/?view=connections")
 
             row = page.get_by_role("group", name="SoundCloud", exact=True)
-            expect(row.get_by_label("Account session token", exact=True)).to_have_count(0)
+            for label in (
+                "Account session token",
+                "Upload parsing OpenAI API key",
+                "Login mode",
+                "Application client ID",
+                "Application client secret",
+            ):
+                expect(row.get_by_label(label, exact=True)).to_have_count(0)
             row.get_by_role("button", name="Sign in to SoundCloud", exact=True).click()
             link = row.get_by_role("link", name="Open account connection", exact=True)
             expect(link).to_have_attribute(

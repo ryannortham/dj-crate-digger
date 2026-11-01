@@ -50,8 +50,8 @@ for a fresh model answer after 1, 2, 4, 8, 16 and then 30 days (capped at 30 day
 persists across restarts; cached reads do not advance it. A failed retry also advances the delay,
 while a confident result clears it. New evidence or changed classification context can produce
 a new answer sooner. Due withheld items re-enter a resumed enrichment pass, subject to its
-ordinary budget and current recommendation gate. Browsing never starts a retry. Skip/dislike
-reviews, including reviews on equivalent recordings, exclude further provider and model work;
+ordinary budget and current recommendation gate. Cache-only reads never start a retry. Skip/dislike
+reviews, including reviews on equivalent recordings, exclude routine provider and model work;
 clearing the review restores ordinary eligibility.
 A failed/refused/malformed refresh retains the prior active tag and records the attempt separately.
 Without a usable vocabulary or model, first assignment remains operationally pending.
@@ -160,8 +160,20 @@ Collection labels are distinct from deliberate track overrides, which take prece
   pending enrichment.
 - Settings changes and `genres recompute` use stored evidence only. Vocabulary changes may need
   explicit enrichment for fresh inference; previously valid active tags remain available.
-- Browsing, track detail, playback, review/undo, taste training, artwork-only enrichment and
-  next-dig preparation never trigger genre requests.
+- Ordinary reads, review/undo, taste training, artwork-only enrichment and next-dig preparation
+  never trigger genre requests.
+
+The web app makes one explicit exception: an untagged track actually visible on screen queues
+background genre enrichment, including liked, skipped, disliked, owned or otherwise ineligible
+recordings. Offscreen and prefetched tracks do not qualify. The app batches at most 50 visible
+IDs, waits for the existing runner, rechecks visibility while waiting and deduplicates requests
+across lists, cards, the inspector and player. Tagged recordings are never refreshed by this
+path. It waits until an active personal vocabulary is available. Provider budgets/cooldowns,
+exact-input answer caching, the confidence gate and delayed
+low-confidence retries still apply. This path uses the existing vocabulary without growing it.
+Completed tags update cached displays without replacing reviews, order or playback. Ordinary
+GET requests remain cache-only; the visibility signal is an explicit `genres-enrich` run with
+`visible=true` and selected `track_ids`, without `force` or `restart`.
 
 Provider budgets remain independent, using `providers.<name>.lookup_budget` or the existing
 `enrichment.lookup_budget` default. Within post-dig/explicit link enrichment, listening matches
@@ -184,8 +196,11 @@ to prevent automatic re-admission; there is no restore-list workflow. An unmappe
 can be added again through New genre, reusing its existing ID. Parent relationships and
 source-only terms remain available through CLI/MCP.
 Renaming recognises the new approved term and keeps the previous name as a variant.
-Text drafts survive navigation and save one field at a time. Track details show cached primary
-tags as display-only badges. Deliberate recording overrides remain available through CLI/MCP.
+Text drafts survive navigation and save one field at a time. The track sidebar shows cached primary
+tags. For tracks outside the collection, the badge includes an edit icon and opens a picker of
+approved genres; choosing a replacement saves a deliberate recording override locally.
+Collection tags remain read-only. List and player tags remain display-only.
+Deliberate recording overrides also remain available through CLI/MCP.
 The sidebar shows only completed assignments, never provisional provider or set labels.
 Missing tags occupy no space and show no placeholder. Cache-only detail refreshes reveal a
 completed background classification with the shared motion tokens, respecting reduced motion.
@@ -209,12 +224,13 @@ crate-digger tracks genre 123 --bucket-id 7
 crate-digger tracks genre 123  # clear override
 ```
 
-Genre enrichment only spends on current recommendations: recordings in the cache-only queue
+Routine genre enrichment only spends on current recommendations: recordings in the cache-only queue
 with a usable assessment and `recommendation_score > 0`, using the app's existing `Scored.recommended`
 rule. Unassessed, zero/negative, reviewed, owned and blocked recordings do not trigger genre
 provider lookups or model inference. Existing tags/evidence are retained; local recomputation
 and genre metadata already included in an otherwise-needed listening match cost no extra requests.
-The gate applies to post-dig work, explicit link refresh, explicit genre IDs and backfill.
+The gate applies to post-dig work, explicit link refresh, ordinary explicit genre IDs and backfill.
+Only the visible, untagged web-app request described above bypasses it.
 
 The first recommendation enrichment freezes a deduplicated manifest of the current recommended
 recordings in score order. Each invocation processes a bounded portion; repeat to resume.

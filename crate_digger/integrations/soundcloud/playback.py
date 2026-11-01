@@ -5,14 +5,13 @@ import secrets
 from collections import OrderedDict
 from threading import Lock
 from time import monotonic
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
 from crate_digger.integrations.media import stream_response
 from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable, validate_range
 
-API = "https://api.soundcloud.com"
 MEDIA_HOST = "playback.media-streaming.soundcloud.cloud"
 PLAYLIST_TYPES = {"application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl"}
 # Only metadata lives in memory. Never cache audio, tokens or returned embed HTML here.
@@ -28,7 +27,7 @@ def safe_url(value: object) -> str:
             parsed = urlsplit(value)
             if (
                 parsed.scheme == "https"
-                and parsed.hostname in ("api.soundcloud.com", MEDIA_HOST)
+                and parsed.hostname == MEDIA_HOST
                 and not parsed.username
                 and not parsed.password
                 and not parsed.port
@@ -94,30 +93,6 @@ def rewrite_playlist(text: str, base: str, identity: str, external_id: str) -> b
     return ("\n".join(lines) + "\n").encode()
 
 
-def api_json(provider, path: str) -> dict:
-    token = provider.auth.token()
-    with httpx.Client(
-        transport=provider.transport,
-        timeout=provider.config.timeout_seconds,
-        follow_redirects=False,
-        trust_env=False,
-    ) as client:
-        for attempt in range(2):
-            response = client.get(API + path, headers={"Authorization": f"OAuth {token}"})
-            if response.status_code == 401 and attempt == 0:
-                token = provider.auth.token(rejected=token)
-                continue
-            if response.status_code != 200:
-                raise PlaybackUnavailable(
-                    "SoundCloud could not open this track. Check the connection or try another source."
-                )
-            payload = response.json()
-            if not isinstance(payload, dict):
-                raise PlaybackUnavailable("SoundCloud returned invalid track metadata.")
-            return payload
-    raise PlaybackUnavailable("SoundCloud rejected the application connection.")
-
-
 def playback(
     provider, external_id: str, byte_range: str | None, resource: str | None = None
 ) -> PlaybackResponse:
@@ -130,19 +105,17 @@ def playback(
         attribution = {}
         if resource:
             url = resource_url(identity, external_id, resource)
-        elif provider.config.auth_mode == "account":
+        else:
             url, attribution = provider.auth.stream(external_id)
             url = safe_url(url)
-        else:
-            url, attribution = application_stream(provider, external_id)
         client = httpx.Client(
             transport=provider.transport,
             timeout=provider.config.timeout_seconds,
             follow_redirects=False,
             trust_env=False,
         )
-        # Each redirect is validated before any request; OAuth never reaches a media host.
-        upstream, url = open_stream(client, provider, url, resource, byte_range)
+        # Each redirect is validated before any request; account tokens never reach media hosts.
+        upstream, url = open_stream(client, url, resource, byte_range)
         if upstream.status_code not in (200, 206, 416):
             raise PlaybackUnavailable(
                 "SoundCloud could not deliver this stream. Press Play to retry."
@@ -195,35 +168,10 @@ def playback(
         ) from None
 
 
-def application_stream(provider, external_id):
-    path = f"/tracks/{quote('soundcloud:tracks:' + external_id, safe='')}"
-    track = api_json(provider, path)
-    if track.get("urn") != f"soundcloud:tracks:{external_id}":
-        raise PlaybackUnavailable("SoundCloud returned a different track identity.")
-    if track.get("access") != "playable" or track.get("streamable") is not True:
-        raise PlaybackUnavailable(
-            "SoundCloud does not permit full playback of this track here. Open its SoundCloud link or try another source."
-        )
-    user = track.get("user") or {}
-    if not isinstance(user, dict) or not isinstance(user.get("username"), str):
-        raise PlaybackUnavailable("SoundCloud did not identify this track's uploader.")
-    attribution = {"uploader": user["username"]}
-    profile = user.get("permalink_url")
-    if isinstance(profile, str):
-        parsed = urlsplit(profile)
-        if parsed.scheme == "https" and parsed.netloc == "soundcloud.com":
-            attribution["uploader_url"] = profile
-    streams = api_json(provider, path + "/streams")
-    url = safe_url(streams.get("hls_aac_160_url") or streams.get("hls_aac_96_url"))
-    return url, attribution
-
-
-def open_stream(client, provider, url, resource, byte_range):
+def open_stream(client, url, resource, byte_range):
     for _ in range(5):
         safe_url(url)
         headers = {"Accept-Encoding": "identity"}
-        if urlsplit(url).hostname == "api.soundcloud.com":
-            headers["Authorization"] = f"OAuth {provider.auth.token()}"
         if resource and byte_range:
             headers["Range"] = byte_range
         upstream = client.send(client.build_request("GET", url, headers=headers), stream=True)

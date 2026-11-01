@@ -486,7 +486,6 @@ main {
 .connection-section + .connection-section {
   margin-top: 32px;
   padding-top: 32px;
-  border-top: 1px solid var(--border);
 }
 .connection-field {
   position: relative;
@@ -644,11 +643,12 @@ main {
   box-shadow: inset 0 0 0 3px
     color-mix(in srgb, var(--primary) 50%, transparent);
 }
-.person-add {
+.person-add,
+.person-add-skeleton {
   position: absolute;
   z-index: 3;
-  top: --spacing(4);
-  right: --spacing(4);
+  top: var(--media-card-inset);
+  right: var(--media-card-inset);
 }
 .dig-membership-toggle[aria-pressed="true"] {
   color: var(--primary);
@@ -895,24 +895,24 @@ main {
   opacity: 1;
   color: var(--primary);
 }
-.row-cover {
+:is(.row-cover, .media-card-cover-skeleton) {
   width: 48px;
   height: 48px;
 }
-.track-title {
+:is(.track-title, .media-card-title-skeleton) {
   min-width: 0;
 }
-.track-title strong,
-.track-title > span {
+:is(.track-title, .media-card-title-skeleton) strong,
+:is(.track-title, .media-card-title-skeleton) > span {
   display: block;
   overflow-wrap: anywhere;
 }
-.track-title strong {
+:is(.track-title, .media-card-title-skeleton) strong {
   font-size: 1rem;
   font-weight: 550;
   line-height: 1.45;
 }
-.track-title > span {
+:is(.track-title, .media-card-title-skeleton) > span {
   color: var(--muted-foreground);
   font-size: 0.875rem;
   margin-top: 3px;
@@ -1305,7 +1305,8 @@ main:has(#workspace[data-view="dig"]) {
   grid-template-columns: min(280px, 30%) minmax(0, 1fr) auto;
 }
 .person-card-image,
-:is(.profile-recommendation, .profile-collection) .row-cover {
+:is(.profile-recommendation, .profile-collection)
+  :is(.row-cover, .media-card-cover-skeleton) {
   position: absolute;
   inset: 0 auto 0 0;
   width: var(--hero-fade-end, min(320px, 75%));
@@ -1347,7 +1348,7 @@ main:has(#workspace[data-view="dig"]) {
 }
 .person-card-image > span:first-child,
 :is(.profile-recommendation, .profile-collection)
-  .row-cover
+  :is(.row-cover, .media-card-cover-skeleton)
   > span:first-child {
   display: none;
 }
@@ -1683,13 +1684,15 @@ main:has(#workspace[data-view="dig"]) {
 .dig-history-select:focus-visible {
   outline: none;
 }
-.dig-history-person .dig-history-metadata {
+:is(.dig-history-person, .dig-history-person-skeleton) .dig-history-metadata {
   display: grid;
   gap: --spacing(1);
   margin-top: 0;
   text-align: left;
 }
-.dig-history-person .dig-history-metadata > div {
+:is(.dig-history-person, .dig-history-person-skeleton)
+  .dig-history-metadata
+  > div {
   display: grid;
   grid-template-columns: --spacing(36) minmax(0, 1fr);
   align-items: baseline;
@@ -2235,7 +2238,7 @@ main:has(#workspace[data-view="dig"]) {
     opacity: 1;
     color: white;
   }
-  .row-cover {
+  :is(.row-cover, .media-card-cover-skeleton) {
     width: 44px;
     height: 44px;
   }
@@ -2541,12 +2544,30 @@ main:has(#workspace[data-view="dig"]) {
   grid-row: 2;
   margin-top: --spacing(5);
 }
+/* MediaCard presets own geometry; feature screens only supply their content. */
+.media-card {
+  --media-card-inset: --spacing(4);
+  --media-card-gap: --spacing(3);
+  --media-card-action-size: --spacing(8);
+}
+.media-card-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: --spacing(1);
+}
+.media-card-value-skeleton {
+  width: 5ch;
+  max-width: 100%;
+  height: 1em;
+}
+.media-card-facts dd {
+  min-width: 0;
+}
 .profile-item-card,
-.dig-person-card,
-.person-row {
+.media-card {
   border: 0;
-  gap: --spacing(3);
-  padding: --spacing(4);
+  gap: var(--media-card-gap, --spacing(3));
+  padding: var(--media-card-inset, --spacing(4));
   box-shadow: none;
   min-width: 0;
 }
@@ -2682,11 +2703,11 @@ main:has(#workspace[data-view="dig"]) {
   white-space: normal;
   font-weight: normal;
 }
-.profile-track-select .track-title {
+.profile-track-select :is(.track-title, .media-card-title-skeleton) {
   grid-column: 2;
 }
-.profile-track-select .track-title strong,
-.profile-track-select .track-title > span {
+.profile-track-select :is(.track-title, .media-card-title-skeleton) strong,
+.profile-track-select :is(.track-title, .media-card-title-skeleton) > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2754,8 +2775,8 @@ button.profile-track-select::after {
   border-radius: inherit;
   display: grid;
   place-items: center;
-  color: white;
-  background: rgb(0 0 0 / 65%);
+  color: var(--foreground);
+  background: transparent;
   opacity: 0;
 }
 .profile-playback-overlay .track-play {
@@ -2796,6 +2817,147 @@ button.profile-track-select::after {
   justify-self: end;
   z-index: 1;
 }
+/* One shared grid for song identity, listening context and metadata. */
+.profile-song-card {
+  --hero-fade-start: 0px;
+  --hero-fade-end: min(280px, 55%);
+  display: block;
+  min-height: max(--spacing(30), var(--profile-track-height, 0px));
+  container-type: inline-size;
+}
+.profile-song-card :is(.row-cover, .media-card-cover-skeleton) {
+  opacity: 0.55;
+}
+.profile-song-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr);
+  min-height: max(
+    --spacing(22),
+    calc(var(--profile-track-height, 0px) - 2 * var(--media-card-inset))
+  );
+  padding-top: --spacing(9);
+  align-items: start;
+  gap: --spacing(3) --spacing(4);
+}
+.profile-song-card .profile-collection-track,
+.profile-song-card .profile-collection-details {
+  display: contents;
+}
+.profile-song-card .profile-track-select {
+  grid-template-columns: minmax(0, 1fr);
+  grid-column: 1;
+  grid-row: 1;
+  align-self: end;
+  padding: 0;
+  gap: 0;
+}
+.profile-song-card .profile-collection-track .profile-track-select {
+  grid-row: 1 / 3;
+}
+.profile-song-card
+  .profile-track-select
+  :is(.track-title, .media-card-title-skeleton) {
+  grid-column: 1;
+}
+.profile-song-card .profile-playback-artwork {
+  width: 0;
+  height: 0;
+}
+.profile-song-card .profile-playback-overlay {
+  top: var(--media-card-inset);
+  left: var(--media-card-inset);
+  transform: none;
+  width: var(--media-card-action-size);
+  height: var(--media-card-action-size);
+  border-radius: var(--radius-md);
+}
+.profile-song-card .profile-track-select .profile-playback-overlay {
+  opacity: 0;
+}
+.profile-song-card:hover .profile-track-select .profile-playback-overlay,
+.profile-song-card:focus-within
+  .profile-track-select
+  .profile-playback-overlay {
+  opacity: 1;
+}
+@media (hover: none) {
+  .profile-song-card .profile-track-select .profile-playback-overlay {
+    opacity: 1;
+  }
+}
+.profile-song-card .profile-playback-overlay .track-play {
+  width: --spacing(4);
+  height: --spacing(4);
+}
+.profile-song-card .review-actions {
+  position: absolute;
+  grid-area: auto;
+  top: var(--media-card-inset);
+  right: var(--media-card-inset);
+}
+.profile-song-card .profile-dates,
+.profile-song-card .profile-collection-metadata {
+  display: grid;
+  grid-column: 2;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-auto-rows: minmax(--spacing(7), auto);
+  align-items: center;
+  align-self: start;
+  gap: --spacing(0.5) --spacing(2);
+  margin: 0;
+  text-align: left;
+}
+.profile-song-card .profile-recommendation-dates,
+.profile-song-card .profile-collection-activity {
+  grid-row: 1;
+}
+.profile-song-card .profile-collection-metadata {
+  grid-row: 2;
+}
+.profile-song-card .profile-dates > div,
+.profile-song-card .profile-collection-metadata > div {
+  display: contents;
+}
+.profile-song-card .profile-reviewed-date {
+  margin-left: 0;
+}
+.profile-song-card .profile-dates dd {
+  white-space: normal;
+}
+@container (min-width: 30rem) {
+  .profile-collection .profile-song-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.1fr);
+    padding-top: 0;
+  }
+  .profile-song-card .profile-collection-track .profile-track-select {
+    grid-row: 1;
+  }
+  .profile-song-card .profile-collection-metadata {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+@container (min-width: 38rem) {
+  .profile-song-layout {
+    grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+    padding-top: 0;
+  }
+}
+@container (max-width: 24rem) {
+  .profile-song-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .profile-song-card .profile-collection-track .profile-track-select,
+  .profile-song-card .profile-track-select {
+    grid-row: 1;
+  }
+  .profile-song-card .profile-dates,
+  .profile-song-card .profile-collection-metadata {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
+
 .dig-recommendations,
 .related-track-cards {
   display: grid;
@@ -2807,7 +2969,7 @@ button.profile-track-select::after {
 .song-card {
   background-color: var(--card);
 }
-.song-card .row-cover {
+.song-card :is(.row-cover, .media-card-cover-skeleton) {
   mask-image: linear-gradient(to right, black 25%, transparent 100%);
 }
 .song-card.profile-recommendation {
@@ -2826,17 +2988,17 @@ button.profile-track-select::after {
   align-self: center;
   gap: --spacing(3);
 }
-.song-card .track-title strong,
-.song-card .track-title > span {
+.song-card :is(.track-title, .media-card-title-skeleton) strong,
+.song-card :is(.track-title, .media-card-title-skeleton) > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.song-card .track-title strong {
+.song-card :is(.track-title, .media-card-title-skeleton) strong {
   font-size: var(--text-sm);
   line-height: 1.35;
 }
-.song-card .track-title > span {
+.song-card :is(.track-title, .media-card-title-skeleton) > span {
   margin-top: 0;
   font-size: var(--text-xs);
   line-height: 1.3;
@@ -3053,6 +3215,8 @@ button.profile-track-select::after {
 }
 
 .artist-names {
+  /* Contain the search's absolute live region within the workspace scroll area. */
+  position: relative;
   display: grid;
   gap: --spacing(8);
   max-width: 48rem;
@@ -3182,4 +3346,10 @@ button.profile-track-select::after {
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Keep text hover targets above the card-wide playback hit area. */
+.profile-track-select .track-title > * {
+  position: relative;
+  z-index: 1;
 }

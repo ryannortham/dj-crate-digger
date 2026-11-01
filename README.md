@@ -156,8 +156,7 @@ using at most two queries with ten results each. Public search uses SoundCloud's
 interface; changes or rate limits can temporarily prevent matching. Every discovery, search and
 reference request consumes the provider's lookup budget. Upload names are extracted with OpenAI
 Responses Structured Outputs (`providers.soundcloud.parsing.model`, default `gpt-6-luna`), using
-`parsing.api_key` (by default the same `CRATE_DIGGER_OPENAI_API_KEY` / `openai_api_key` secret as
-the judge). Each uncached parse request, including its one permitted malformed-output retry, also
+the shared `CRATE_DIGGER_OPENAI_API_KEY` / `openai_api_key` secret. Each uncached parse request, including its one permitted malformed-output retry, also
 consumes that budget. This is metadata extraction, separate from taste assessment: the parser sees
 only public upload metadata, never the target track, collection or reviews. Artist candidates come
 from the title, publisher, uploader and profile links; the shared matcher checks the extracted
@@ -185,26 +184,14 @@ can fill missing covers through the existing bounded artwork job using their sav
 without reloading source tracklists, searching by title, changing matches or judging. Unavailable
 images keep the listening link; artwork failures preserve existing data and respect retry cooldowns.
 
-For in-app SoundCloud playback, choose a login mode in **Settings → Connections → SoundCloud**:
-
-- **Account** uses SoundCloud's browser device-pairing flow and yt-dlp's web integration.
-  Enable the connection, choose **account**, then **Sign in to SoundCloud**. Open the displayed
-  SoundCloud link on your phone or computer, sign in there and approve Crate Digger. The backend
-  receives and verifies the account session; no cookies or passwords need copying. No Artist Pro
-  or registered app is needed for this route. CLI/container users can run
-  `crate-digger integrations login soundcloud` and open its link on another device.
-  The connection test validates the saved account session with SoundCloud; rejected sessions fail
-  rather than silently playing as a guest. This unofficial web interface can change upstream.
-- **Application** uses a registered application's **client ID** and **client secret**. CLI/server installs can use
-`CRATE_DIGGER_SOUNDCLOUD_CLIENT_ID` and `CRATE_DIGGER_SOUNDCLOUD_CLIENT_SECRET`, or private
-`soundcloud_client_id` and `soundcloud_client_secret` files in the usual secret locations.
-Application registration requires **SoundCloud Artist Pro**. In [Your Apps](https://soundcloud.com/you/apps),
-create an application with accurate name, description and website details, accept the terms, then
-copy its Client ID and Client Secret into the connection settings. See
-[SoundCloud's registration guide](https://developers.soundcloud.com/docs/api/register-app).
-In application mode, **Test connection** requires both credentials and makes an authenticated API read, including when
-a cached session exists. Website reachability alone cannot pass it. This verifies application API
-access; each track's off-platform playback availability is checked when you press Play.
+For in-app SoundCloud playback, enable the connection in **Settings → Connections → SoundCloud**,
+then choose **Sign in to SoundCloud**. Open the displayed SoundCloud link on your phone or
+computer, sign in there and approve Crate Digger. The backend receives and verifies the account
+session using SoundCloud's browser device-pairing flow and yt-dlp's web integration; no cookies
+or passwords need copying. No Artist Pro or registered app is needed. CLI/container users can
+run `crate-digger integrations login soundcloud` and open its link on another device.
+The connection test validates the saved account session with SoundCloud; rejected sessions fail
+rather than silently playing as a guest. This unofficial web interface can change upstream.
 Existing saved SoundCloud matches become playable without another link lookup.
 
 SoundCloud uses the same native player, transport controls and authenticated relay as Tidal and
@@ -219,7 +206,7 @@ audio remains buffered, up to one hour. This cache also speeds up restoring the
 current track and position after refreshing the page; nothing is written to disk. A refresh still
 interrupts audio briefly, and browser autoplay rules may require pressing Play to resume.
 Live playlists, incomplete responses and oversized resources are not cached. Session tokens are privately stored at
-`providers.soundcloud.session_path`. Application tokens refresh automatically. Account mode keeps
+`providers.soundcloud.session_path`. The account connection keeps
 the complete device session across backend restarts, including renewal material when supplied.
 It renews before a known expiry or once after a rejected token, using SoundCloud's web refresh
 endpoint. Rotations are serialised and saved atomically; tokens are verified before reuse.
@@ -243,23 +230,21 @@ or importing the rest of a fetched page. `--force` bypasses reference retry cool
 Then run `links match --provider soundcloud` to resolve the references.
 
 Beatport is optional and disabled by default. In **Settings →
-Connections → Beatport**, choose a login mode, save its credentials, enable the connection
-and choose **Connect Beatport previews**, then **Test connection**. Account mode uses your
+Connections → Beatport**, save your username and password, enable the connection
+and choose **Connect Beatport previews**, then **Test connection**. Beatport uses your
 existing Beatport username and password through the public developer-portal OAuth flow,
-as used by beets-beatport4. This unofficial flow may change upstream. Application mode
-uses a client ID and secret issued by Beatport. Credentials are write-only.
+as used by beets-beatport4. This unofficial flow may change upstream. Credentials are write-only.
 
-For account mode, CLI users supply `CRATE_DIGGER_BEATPORT_USERNAME` and
-`CRATE_DIGGER_BEATPORT_PASSWORD`, or private secret files, and set
-`providers.beatport.auth_mode: account`. Then run
+CLI users supply `CRATE_DIGGER_BEATPORT_USERNAME` and
+`CRATE_DIGGER_BEATPORT_PASSWORD`, or private secret files. Then run
 `crate-digger integrations login beatport`.
-See [Beatport setup and capability checks](docs/beatport.md) for both modes.
+See [Beatport setup and capability checks](docs/beatport.md) for details.
 
 Beatport checks listening matches independently of Tidal and saves available release covers with
 its matches. Existing supplementary covers remain available.
 Artist search and photo enrichment preserve verified identities even when a photo is unavailable.
 Beatport supplies fallback biographies when Tidal has none. Full Beatport streaming remains
-unimplemented and application access unverified.
+unimplemented.
 
 HTTP uses `links-backfill` through `/api/runs`; MCP uses `links_backfill`. Both return a run to
 poll. Backfill uses cached judgements only. Ordinary link matching retains normal queue ranking,
@@ -556,7 +541,11 @@ Vite builds the app; Tailwind CSS and shared theme tokens provide light and dark
 Run `npm --prefix ui ci` to install dependencies from the lockfile. Node 24 or later builds the app
 with `make web`; `make serve` rebuilds before
 starting the server. Generated assets are included in the Python package, so `crate-digger serve`
-also works without Node. After editing the frontend, run `make format`, `make lint` and `make test`.
+also works without Node. For an ordinary change, run
+`make check-change FILES="ui/src/features/genres.tsx" CHECK_ARGS="--format"`.
+This checks selected files, runs related tests and builds the web assets once.
+Preview with `CHECK_ARGS="--plan"`; see [focused verification](docs/verification.md)
+for test selection, additional coverage and full-check triggers.
 The container builds the frontend in a separate Node stage.
 
 Run `make check` for non-mutating verification: lockfile validation, Ruff lint/security rules
@@ -564,7 +553,8 @@ and formatting, Python type checking with ty, strict TypeScript and type-aware E
 DOM injection rules, JSX accessibility checks with Oxlint, Vulture/Knip dead-code checks, complexity and nesting limits, duplication detection,
 Python/npm vulnerability audits, backend-focused tests and frontend unit tests.
 The audits require network access. `make test` adds the full browser suite and rebuilds
-the tracked web assets; `make format` applies formatting and rebuilds them too.
+the tracked web assets; `make format` applies formatting without rebuilding.
+`make verify` runs `make check` and the full browser suite, building assets once.
 Run `make init` first to install dependencies and test browsers. Make-driven tests fail
 when Chromium is unavailable rather than silently skipping browser-dependent coverage.
 
@@ -756,7 +746,7 @@ migration. The current verdict still controls learning and queue eligibility.
 [compose.yaml](compose.yaml) runs the image as UID/GID 568 with `/config`, `/data`, read-only
 music and rekordbox mounts, and the two secrets. Put `config.yaml` in `/config`.
 
-For SoundCloud account sign-in on a NAS, set `providers.soundcloud.auth_mode: account` and
+For SoundCloud account sign-in on a NAS, set
 `providers.soundcloud.session_path: /data/soundcloud-session.json`. Keep `/data` on a persistent
 writable NAS mount owned by the container's UID/GID (568 in the example). Approve the sign-in link
 from any browser; the container only makes outbound HTTPS requests, so it needs no GUI, additional

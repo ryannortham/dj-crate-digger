@@ -28,3 +28,17 @@ def recommended_ids(services, track_ids=None):
     if track_ids is None:
         return [row["track_id"] for row in rows]
     return [tid for tid in dict.fromkeys(track_ids) if identity.representative[tid] in allowed]
+
+
+def untagged_ids(services, track_ids):
+    """Select explicit visible recordings, independently of review or recommendation status."""
+    from crate_digger.db.identity import TrackIdentity
+
+    with services.db.read() as conn:
+        identity = TrackIdentity.load(conn)
+        selected = list(dict.fromkeys(identity.representative[tid] for tid in track_ids))
+        return [
+            tid
+            for tid in selected
+            if not services.db.genres.assignment(conn, identity.members(tid))
+        ]

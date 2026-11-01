@@ -30,7 +30,7 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(
     browser_page, tmp_path, monkeypatch, width
 ):
     upstream = []
-    monkeypatch.setenv("PARSING_WEB_KEY", "test-key")
+    monkeypatch.setenv("CRATE_DIGGER_OPENAI_API_KEY", "test-key")
 
     def respond(request):
         upstream.append(request)
@@ -90,8 +90,6 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(
                     "tidal": {"enabled": False},
                     "soundcloud": {
                         "enabled": True,
-                        "auth_mode": "account",
-                        "parsing": {"api_key": {"env": "PARSING_WEB_KEY"}},
                     },
                 },
             }
