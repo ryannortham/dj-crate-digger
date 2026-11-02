@@ -105,19 +105,22 @@ export function ExternalLink({
   href,
   children,
   className,
+  title,
   ...props
 }: React.ComponentProps<"a">) {
   const url = safeUrl(href);
   return url ? (
-    <a
-      {...props}
-      href={url}
-      className={className}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      {children}
-    </a>
+    <Hint content={title}>
+      <a
+        {...props}
+        href={url}
+        className={className}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {children}
+      </a>
+    </Hint>
   ) : (
     <span className={className}>{children}</span>
   );

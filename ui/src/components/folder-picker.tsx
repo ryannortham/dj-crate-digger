@@ -4,6 +4,7 @@ import { ChevronRight, Folder, FolderOpen, LoaderCircle } from "lucide-react";
 import { api } from "@/lib/api";
 import type { ConnectionField, Integration } from "@/lib/types";
 import { Button } from "@/components/ui/button";
+import { FieldActionButton } from "@/components/field-action-button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Dialog,
@@ -73,19 +74,17 @@ export function FolderPicker({
       }}
     >
       <DialogTrigger asChild>
-        <Button
+        <FieldActionButton
           ref={triggerRef}
           onFocus={(event) => {
             if (restoringFocus.current) event.preventDefault();
           }}
-          variant="ghost"
-          size="icon"
           disabled={field.readonly}
           aria-label={`Browse ${field.label.toLocaleLowerCase()}`}
           tooltip="Browse Folders"
         >
           <FolderOpen className="size-4" />
-        </Button>
+        </FieldActionButton>
       </DialogTrigger>
       <DialogContent
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 font-sans text-sm sm:max-w-3xl"

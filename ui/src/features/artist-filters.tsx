@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, PlusCircle, Search, X } from "lucide-react";
+import { Check, Funnel, PlusCircle, X } from "lucide-react";
 import { api, queryClient, readStorage, writeStorage } from "@/lib/api";
 import { saveLibraryLocation } from "@/lib/library-location";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
+import { FieldActionButton } from "@/components/field-action-button";
 import { Portrait } from "@/components/artwork";
 import type { Person } from "@/lib/types";
 import {
@@ -22,63 +23,242 @@ import {
   CommandItem,
 } from "@/components/ui/command";
 
-type FilterKind = "artists" | "name_contains" | "genres" | "genre_contains";
+type FilterKind = "artists" | "genres" | "contains";
 export interface ArtistFilterChip {
   kind: FilterKind;
   value: string;
   label: string;
 }
+type StoredFilterChip = Omit<ArtistFilterChip, "kind"> & {
+  kind: FilterKind | "name_contains" | "genre_contains";
+};
 interface FilterOptions {
   artists: { id: number; name: string }[];
   genres: string[];
 }
 const key = "artist-directory-filters";
-const searchKey = "artist-directory-search";
-export function artistDirectoryKey(filters: ArtistFilterChip[], search = "") {
-  return search.trim()
-    ? JSON.stringify({ filters, search: search.trim() })
-    : JSON.stringify(filters);
-}
-export function useArtistDirectorySearch(): [string, (value: string) => void] {
-  const { data } = useQuery({
-    queryKey: [searchKey],
-    queryFn: () => readStorage(searchKey),
-    initialData: () => readStorage(searchKey),
-    enabled: false,
+function useFilterOptions(enabled: boolean) {
+  return useQuery({
+    queryKey: ["people", "filter-options"],
+    enabled,
+    queryFn: () =>
+      api<{ filter_options: FilterOptions }>(
+        "/api/people?role=dj&limit=1&offset=0&filter_options=true",
+      ),
   });
-  return [
-    data,
-    (next) => {
-      saveLibraryLocation("artists", {
-        search: artistDirectoryKey(
-          queryClient.getQueryData<ArtistFilterChip[]>([key]) ??
-            storedFilters(),
-          next,
-        ),
-        scrollTop: 0,
-        count: 0,
-      });
-      writeStorage(searchKey, next);
-      queryClient.setQueryData([searchKey], next);
-    },
-  ];
 }
-export function ArtistDirectorySearch() {
-  const [search, setSearch] = useArtistDirectorySearch();
+export function ArtistDirectorySearch({
+  filtersOpen,
+  onToggleFilters,
+  onOpenFilters,
+}: {
+  filtersOpen: boolean;
+  onToggleFilters: () => void;
+  onOpenFilters: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState("");
+  const [chips, setChips] = useArtistFilters();
+  const term = search.trim();
+  const contains: ArtistFilterChip = {
+    kind: "contains",
+    value: term,
+    label: `Contains: ${term}`,
+  };
+  const options = useFilterOptions(open && !!term);
+  const matches = term
+    ? (options.data?.filter_options.artists ?? [])
+        .filter(
+          (artist) =>
+            artist.name
+              .toLocaleLowerCase()
+              .includes(term.toLocaleLowerCase()) &&
+            !chips.some(
+              (chip) =>
+                chip.kind === "artists" && chip.value === String(artist.id),
+            ),
+        )
+        .slice(0, 50)
+    : [];
+  const genres = term
+    ? (options.data?.filter_options.genres ?? [])
+        .filter(
+          (genre) =>
+            genre.toLocaleLowerCase().includes(term.toLocaleLowerCase()) &&
+            !chips.some((chip) =>
+              sameChip(chip, { kind: "genres", value: genre, label: genre }),
+            ),
+        )
+        .slice(0, 50)
+    : [];
+  const firstMatch = !chips.some((chip) => sameChip(chip, contains))
+    ? `contains:${term}`
+    : matches.length
+      ? `artist:${matches[0].id}`
+      : genres.length
+        ? `genre:${genres[0]}`
+        : "";
+  useEffect(() => setActive(firstMatch), [firstMatch, term]);
+  const portraits = useArtistPortraits(
+    matches.map((artist) => String(artist.id)),
+    open,
+  );
+  function choose(chip: ArtistFilterChip) {
+    if (!chips.some((existing) => sameChip(existing, chip)))
+      setChips([...chips, chip]);
+    setSearch("");
+    setOpen(false);
+    onOpenFilters();
+  }
   return (
     <div className="library-search-controls">
-      <div className="dig-history-search">
-        <Search className="size-4 text-muted-foreground" aria-hidden="true" />
-        <Input
-          type="search"
-          aria-label="Search artists"
-          placeholder="Search artists…"
-          className="border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
-          value={search}
-          maxLength={200}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-      </div>
+      <Command
+        className="relative h-auto overflow-visible bg-transparent"
+        shouldFilter={false}
+        value={active}
+        onValueChange={setActive}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget))
+            setOpen(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setOpen(false);
+          if (event.key === "ArrowDown" && term) setOpen(true);
+        }}
+      >
+        <InputGroup className="artist-directory-search overflow-hidden rounded-lg border-transparent bg-card shadow-none dark:bg-card">
+          <CommandInput
+            variant="plain"
+            data-slot="input-group-control"
+            className="flex-1 rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
+            aria-label="Filter artists"
+            placeholder="Filter artists…"
+            aria-expanded={open && !!term}
+            value={search}
+            maxLength={200}
+            onValueChange={(value) => {
+              setSearch(value);
+              setOpen(!!value.trim());
+            }}
+            onFocus={() => setOpen(!!term)}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                (event.nativeEvent.isComposing || !open)
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
+          />
+          <InputGroupAddon
+            align="inline-end"
+            className="self-stretch py-0 pr-0 has-[>button]:mr-0"
+          >
+            <FieldActionButton
+              aria-label="Toggle artist filters"
+              aria-expanded={filtersOpen}
+              aria-controls="artist-filter-bar"
+              tooltip="Filters"
+              onKeyDown={(event) => event.stopPropagation()}
+              onClick={() => {
+                setOpen(false);
+                onToggleFilters();
+              }}
+            >
+              <Funnel className="size-4" />
+            </FieldActionButton>
+          </InputGroupAddon>
+        </InputGroup>
+        <CommandList
+          hidden={!open || !term}
+          className="dig-matches mt-2 rounded-md bg-popover shadow-md"
+          label="Matching artists and genres"
+          aria-busy={options.isFetching}
+        >
+          {term && (
+            <CommandGroup>
+              <CommandItem
+                value={`contains:${term}`}
+                disabled={chips.some((chip) => sameChip(chip, contains))}
+                onSelect={() => choose(contains)}
+              >
+                Contains “{term}”
+              </CommandItem>
+            </CommandGroup>
+          )}
+          {(options.isPending || options.isError) && (
+            <CommandGroup>
+              {options.isPending && (
+                <p
+                  role="status"
+                  className="px-3 py-2 text-sm text-muted-foreground"
+                >
+                  Loading artists…
+                </p>
+              )}
+              {options.isError && (
+                <div className="px-3 py-2 text-sm">
+                  Couldn’t load artists.{" "}
+                  <Button
+                    variant="link"
+                    size="sm"
+                    onClick={() => void options.refetch()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              )}
+            </CommandGroup>
+          )}
+          {matches.length > 0 && (
+            <CommandGroup heading="Artists">
+              {matches.map((artist) => (
+                <CommandItem
+                  key={artist.id}
+                  value={`artist:${artist.id}`}
+                  aria-label={artist.name}
+                  onSelect={() =>
+                    choose({
+                      kind: "artists",
+                      value: String(artist.id),
+                      label: artist.name,
+                    })
+                  }
+                >
+                  <Portrait
+                    person={
+                      portraits.data?.people.find(
+                        (person) => person.person_id === artist.id,
+                      ) ?? { name: artist.name, person_id: artist.id }
+                    }
+                  />
+                  <span className="min-w-0 truncate">{artist.name}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          {genres.length > 0 && (
+            <CommandGroup heading="Genres">
+              {genres.map((genre) => (
+                <CommandItem
+                  key={genre}
+                  value={`genre:${genre}`}
+                  aria-label={genre}
+                  onSelect={() =>
+                    choose({ kind: "genres", value: genre, label: genre })
+                  }
+                >
+                  <Badge variant="secondary" className="max-w-full truncate">
+                    {genre}
+                  </Badge>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+        </CommandList>
+      </Command>
     </div>
   );
 }
@@ -86,22 +266,40 @@ function storedFilters(): ArtistFilterChip[] {
   try {
     const value: unknown = JSON.parse(readStorage(key));
     if (Array.isArray(value))
-      return value.filter(
-        (chip: unknown): chip is ArtistFilterChip =>
-          !!chip &&
-          typeof chip === "object" &&
-          "kind" in chip &&
-          typeof chip.kind === "string" &&
-          ["artists", "name_contains", "genres", "genre_contains"].includes(
-            chip.kind,
-          ) &&
-          "value" in chip &&
-          typeof chip.value === "string" &&
-          !!chip.value &&
-          "label" in chip &&
-          typeof chip.label === "string" &&
-          (chip.kind !== "artists" || /^[1-9]\d*$/.test(chip.value)),
-      );
+      return value
+        .filter(
+          (chip: unknown): chip is StoredFilterChip =>
+            !!chip &&
+            typeof chip === "object" &&
+            "kind" in chip &&
+            typeof chip.kind === "string" &&
+            [
+              "artists",
+              "name_contains",
+              "genres",
+              "genre_contains",
+              "contains",
+            ].includes(chip.kind) &&
+            "value" in chip &&
+            typeof chip.value === "string" &&
+            !!chip.value &&
+            "label" in chip &&
+            typeof chip.label === "string" &&
+            (chip.kind !== "artists" || /^[1-9]\d*$/.test(chip.value)),
+        )
+        .map((chip): ArtistFilterChip =>
+          chip.kind === "name_contains" || chip.kind === "genre_contains"
+            ? {
+                kind: "contains",
+                value: chip.value,
+                label: `Contains: ${chip.value}`,
+              }
+            : { kind: chip.kind, value: chip.value, label: chip.label },
+        )
+        .filter(
+          (chip, index, all) =>
+            all.findIndex((other) => sameChip(other, chip)) === index,
+        );
   } catch {
     /* Start with the full directory when saved filters are unavailable. */
   }
@@ -121,7 +319,7 @@ export function useArtistFilters(): [
     data,
     (next) => {
       saveLibraryLocation("artists", {
-        search: artistDirectoryKey(next, readStorage(searchKey)),
+        search: JSON.stringify(next),
         scrollTop: 0,
         count: 0,
       });
@@ -130,17 +328,12 @@ export function useArtistFilters(): [
     },
   ];
 }
-export function artistFilterParams(
-  filters: ArtistFilterChip[],
-  offset = 0,
-  search = "",
-) {
+export function artistFilterParams(filters: ArtistFilterChip[], offset = 0) {
   const params = new URLSearchParams({
     role: "dj",
     offset: String(offset),
     limit: "30",
   });
-  if (search.trim()) params.set("search", search.trim());
   for (const chip of filters) params.append(chip.kind, chip.value);
   return params;
 }
@@ -183,9 +376,9 @@ function FilterPicker({
   const [search, setSearch] = useState("");
   const term = search.trim();
   const contains: ArtistFilterChip = {
-    kind: label === "Artist" ? "name_contains" : "genre_contains",
+    kind: "contains",
     value: term,
-    label: `${label === "Artist" ? "Name" : "Genre"} contains: ${term}`,
+    label: `Contains: ${term}`,
   };
   const showMatches = label === "Genre" || !!term;
   const matches = showMatches
@@ -268,7 +461,7 @@ function FilterPicker({
                   onSelect={() => choose(contains)}
                   disabled={chips.some((chip) => sameChip(chip, contains))}
                 >
-                  {label === "Artist" ? "Name" : "Genre"} contains “{term}”
+                  Contains “{term}”
                 </CommandItem>
               )}
               {visible.map((option) => {
@@ -326,14 +519,7 @@ export function ArtistFilters() {
     chips.filter((chip) => chip.kind === "artists").map((chip) => chip.value),
   );
   const [requested, setRequested] = useState(false);
-  const options = useQuery({
-    queryKey: ["people", "filter-options"],
-    enabled: requested,
-    queryFn: () =>
-      api<{ filter_options: FilterOptions }>(
-        "/api/people?role=dj&limit=1&offset=0&filter_options=true",
-      ),
-  });
+  const options = useFilterOptions(requested);
   const artists = options.data?.filter_options?.artists ?? [];
   const genres = options.data?.filter_options?.genres ?? [];
   function add(chip: ArtistFilterChip) {

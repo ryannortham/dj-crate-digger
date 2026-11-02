@@ -1,9 +1,20 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render as renderUI,
+  screen,
+} from "@testing-library/react";
+import type { ReactNode } from "react";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { afterEach, expect, it } from "vitest";
 import { RunTrace, traceStages } from "./run-trace";
 import type { Run } from "@/lib/types";
 
 afterEach(cleanup);
+
+function render(ui: ReactNode) {
+  return renderUI(ui, { wrapper: TooltipProvider });
+}
 
 it("exposes assessment reuse, provider budgets and individual failures in diagnostic traces", () => {
   const next: Run = {

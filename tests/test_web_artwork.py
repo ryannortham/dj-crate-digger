@@ -611,7 +611,10 @@ def test_related_set_titles_truncate_within_the_scroll_viewport(browser_page, wi
         page.locator(".track-select").first.click()
     link = page.locator("#detail-content .appearance-event")
     expect(link).to_be_visible()
-    expect(link).to_have_attribute("title", title)
+    expect(link).not_to_have_attribute("title")
+    link.hover()
+    expect(page.get_by_role("tooltip")).to_have_text(title)
+    page.keyboard.press("Escape")
     assert link.evaluate("""el => {
         const viewport = el.closest('[data-slot="scroll-area-viewport"]');
         const style = getComputedStyle(el);

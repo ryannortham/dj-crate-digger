@@ -329,6 +329,7 @@ def _register_people(app: FastAPI, services: Services) -> None:
         name_contains: Annotated[list[str] | None, Query()] = None,
         genres: Annotated[list[str] | None, Query()] = None,
         genre_contains: Annotated[list[str] | None, Query()] = None,
+        contains: Annotated[list[str] | None, Query()] = None,
         filter_options: bool = False,
     ) -> dict:
         return services.people_list(
@@ -341,6 +342,7 @@ def _register_people(app: FastAPI, services: Services) -> None:
             name_contains=name_contains,
             genres=genres,
             genre_contains=genre_contains,
+            contains=contains,
             filter_options=filter_options,
         )
 

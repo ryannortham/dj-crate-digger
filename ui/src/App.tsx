@@ -38,6 +38,7 @@ import { useMobile } from "@/hooks/use-mobile";
 import { usePanelMotion } from "@/hooks/use-panel-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { GenreFilter } from "@/components/genre-filter";
 import {
   ScreenTransition,
@@ -94,6 +95,7 @@ import { People } from "@/features/people";
 import {
   ArtistDirectorySearch,
   ArtistFilters,
+  useArtistFilters,
 } from "@/features/artist-filters";
 import { RunsProvider, useRuns } from "@/features/runs";
 import { DigProgressToast } from "@/features/dig-progress-toast";
@@ -351,6 +353,10 @@ function Workspace({
       saveLibraryLocation(view, { sheetOpen: value });
   }
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
+  const [artistFilters] = useArtistFilters();
+  const [artistFiltersOpen, setArtistFiltersOpen] = useState(
+    () => artistFilters.length > 0,
+  );
   const playerFooter = useRef<HTMLElement>(null);
   const observeMain = useCallback((main: HTMLElement | null) => {
     if (!main) return;
@@ -664,6 +670,7 @@ function Workspace({
               />
             ) : view === "people" ? (
               <People
+                filtersEnabled={artistFiltersOpen}
                 library={library}
                 personId={person}
                 onProfile={selectPerson}
@@ -790,73 +797,90 @@ function Workspace({
   );
   const playerPanel = renderPlayerPanel();
   const renderHeader = () => (
-    <header
-      className={`page-header ${settings ? "settings-header" : listening || view === "people" ? "listening-header" : ""}${view === "people" ? " artist-directory-header" : ""}`}
-      hidden={view === "dig" || (view === "people" && !!person)}
+    <Collapsible
+      asChild
+      open={artistFiltersOpen}
+      onOpenChange={setArtistFiltersOpen}
     >
-      <div className="page-heading">
-        {view !== "dig" && <h1 id="heading">{viewTitles[view]}</h1>}
-      </div>
-      {view === "people" && (
-        <>
-          <ArtistDirectorySearch />
-          <ArtistFilters />
-        </>
-      )}
-      {listening && (
-        <div
-          className={`library-search-controls ${view === "queue" ? "with-genre-filter" : ""}`}
-        >
-          <div className="dig-history-search">
-            <Search
-              className="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              className="border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
-              type="search"
-              aria-label="Search tracks"
-              placeholder="Search tracks…"
-              value={library.searchText}
-              onChange={(event) => library.setSearchText(event.target.value)}
-            />
-          </div>
-          {view === "queue" && (
-            <GenreFilter
-              value={library.genreId}
-              onChange={library.setGenreId}
-            />
-          )}
+      <header
+        className={`page-header ${settings ? "settings-header" : listening || view === "people" ? "listening-header" : ""}${view === "people" ? " artist-directory-header" : ""}`}
+        hidden={view === "dig" || (view === "people" && !!person)}
+      >
+        <div className="page-heading">
+          {view !== "dig" && <h1 id="heading">{viewTitles[view]}</h1>}
         </div>
-      )}
-      {(settings || listening) && (
-        <TabsList
-          id={settings ? "settings-tabs" : "listening-tabs"}
-          aria-label={settings ? "Settings" : "Listening"}
-        >
-          {tabOptions.map(([target, label]) => (
-            <TabsTrigger
-              key={target}
-              value={target}
-              onPointerEnter={() => {
-                preloadView(target);
-                prefetch(target);
-              }}
-              onFocus={(event) => {
-                preloadView(target);
-                prefetch(target);
-                event.currentTarget.scrollIntoView({
-                  block: "nearest",
-                  inline: "nearest",
-                });
-              }}
+        {view === "people" && (
+          <>
+            <ArtistDirectorySearch
+              filtersOpen={artistFiltersOpen}
+              onToggleFilters={() => setArtistFiltersOpen((open) => !open)}
+              onOpenFilters={() => setArtistFiltersOpen(true)}
+            />
+            <CollapsibleContent
+              id="artist-filter-bar"
+              className="artist-filter-panel"
             >
-              {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      )}
-    </header>
+              <div>
+                <ArtistFilters />
+              </div>
+            </CollapsibleContent>
+          </>
+        )}
+        {listening && (
+          <div
+            className={`library-search-controls ${view === "queue" ? "with-genre-filter" : ""}`}
+          >
+            <div className="dig-history-search">
+              <Search
+                className="size-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                className="border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
+                type="search"
+                aria-label="Search tracks"
+                placeholder="Search tracks…"
+                value={library.searchText}
+                onChange={(event) => library.setSearchText(event.target.value)}
+              />
+            </div>
+            {view === "queue" && (
+              <GenreFilter
+                value={library.genreId}
+                onChange={library.setGenreId}
+              />
+            )}
+          </div>
+        )}
+        {(settings || listening) && (
+          <TabsList
+            id={settings ? "settings-tabs" : "listening-tabs"}
+            aria-label={settings ? "Settings" : "Listening"}
+          >
+            {tabOptions.map(([target, label]) => (
+              <TabsTrigger
+                key={target}
+                value={target}
+                onPointerEnter={() => {
+                  preloadView(target);
+                  prefetch(target);
+                }}
+                onFocus={(event) => {
+                  preloadView(target);
+                  prefetch(target);
+                  event.currentTarget.scrollIntoView({
+                    block: "nearest",
+                    inline: "nearest",
+                  });
+                }}
+              >
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        )}
+      </header>
+    </Collapsible>
   );
   const pageHeader = renderHeader();
   const renderMain = () => (

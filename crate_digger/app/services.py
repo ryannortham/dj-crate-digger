@@ -548,6 +548,7 @@ class Services:
         name_contains: list[str] | None = None,
         genres: list[str] | None = None,
         genre_contains: list[str] | None = None,
+        contains: list[str] | None = None,
         filter_options: bool = False,
     ) -> dict:
         reads = LibraryReads(self, people=True)
@@ -580,6 +581,17 @@ class Services:
                 for row in rows
                 if genre_keys.intersection(tag.casefold() for tag in row["genre_tags"])
                 or any(term in tag.casefold() for term in genre_terms for tag in row["genre_tags"])
+            ]
+        contains_terms = [term.strip().casefold() for term in contains or [] if term.strip()]
+        if contains_terms:
+            rows = [
+                row
+                for row in rows
+                if any(
+                    term in value.casefold()
+                    for term in contains_terms
+                    for value in (row["name"], *row["genre_tags"])
+                )
             ]
         result = page(rows, limit, offset)
         if options is not None:

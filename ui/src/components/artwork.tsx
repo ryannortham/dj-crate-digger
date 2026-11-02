@@ -1,4 +1,5 @@
 import { LoaderCircle } from "lucide-react";
+import { Hint } from "@/components/ui/tooltip";
 import {
   coverKey,
   portraitKey,
@@ -73,48 +74,49 @@ export const Artwork = memo(function Artwork({
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   return (
-    <span
-      ref={visibilityRef}
-      className={cn("artwork", className)}
-      aria-hidden="true"
-      title={attribution ? `Artwork from ${attribution}` : undefined}
-      data-artwork={ready ? "ready" : loading ? "loading" : "missing"}
-      style={{ "--art-hue": (hash >>> 0) % 360 } as CSSProperties}
-    >
-      <span>
-        {name
-          .trim()
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((word) => word[0])
-          .join("")
-          .toUpperCase() || "?"}
-      </span>
-      {source && (
-        <img
-          src={source}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onLoad={() => {
-            setReady(true);
-            recovered.set(sources[0], source);
-          }}
-          onError={() => {
-            setReady(false);
-            const next = sources[sources.indexOf(source) + 1];
-            setSource(next);
-            if (!next) recovered.set(sources[0], Date.now());
-          }}
-        />
-      )}
-      {loading && (
-        <span className="artwork-spinner">
-          <LoaderCircle className="motion-safe:animate-spin" />
+    <Hint content={attribution ? `Artwork from ${attribution}` : undefined}>
+      <span
+        ref={visibilityRef}
+        className={cn("artwork", className)}
+        aria-hidden="true"
+        data-artwork={ready ? "ready" : loading ? "loading" : "missing"}
+        style={{ "--art-hue": (hash >>> 0) % 360 } as CSSProperties}
+      >
+        <span>
+          {name
+            .trim()
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((word) => word[0])
+            .join("")
+            .toUpperCase() || "?"}
         </span>
-      )}
-    </span>
+        {source && (
+          <img
+            src={source}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onLoad={() => {
+              setReady(true);
+              recovered.set(sources[0], source);
+            }}
+            onError={() => {
+              setReady(false);
+              const next = sources[sources.indexOf(source) + 1];
+              setSource(next);
+              if (!next) recovered.set(sources[0], Date.now());
+            }}
+          />
+        )}
+        {loading && (
+          <span className="artwork-spinner">
+            <LoaderCircle className="motion-safe:animate-spin" />
+          </span>
+        )}
+      </span>
+    </Hint>
   );
 });
 export function Cover({

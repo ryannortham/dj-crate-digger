@@ -1,4 +1,5 @@
 import { ErrorDetails } from "@/components/error-details";
+import { Hint } from "@/components/ui/tooltip";
 import { useEffect, useState } from "react";
 import { Check, Circle, CircleAlert, LoaderCircle, Minus } from "lucide-react";
 import {
@@ -316,12 +317,11 @@ function StageRow({
               )
               .map((entry) => (
                 <li key={entry.sequence}>
-                  <span
-                    className="run-activity-time"
-                    title="Time since the task started"
-                  >
-                    +{duration(entry.elapsed)}
-                  </span>
+                  <Hint content="Time since the task started">
+                    <span className="run-activity-time">
+                      +{duration(entry.elapsed)}
+                    </span>
+                  </Hint>
                   <span>{entry.detail}</span>
                 </li>
               ))}

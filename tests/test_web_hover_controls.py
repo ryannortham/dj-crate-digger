@@ -69,7 +69,7 @@ def test_icon_help_uses_theme_tokens_and_keyboard_dismissal(browser_page, theme)
         control.press("Escape")
         expect(tooltip).to_be_hidden()
         expect(control).to_be_focused()
-    assert page.locator("button[title], a[title], button button, a button").count() == 0
+    assert page.locator("[title], button button, a button").count() == 0
 
 
 def test_review_hover_changes_to_undo_and_provider_link_keeps_semantics(web_browser):

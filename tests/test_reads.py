@@ -560,6 +560,13 @@ def test_people_chip_filters_combine_before_pagination(services, monkeypatch):
     assert len(result["items"]) == 1
     assert services.people_list(role="dj", genres=["missing"])["total"] == 0
     assert services.people_list(role="dj", name_contains=["   "])["total"] == 70
+    combined = services.people_list(role="dj", contains=[" HOUSE ", "artist 001"], limit=100)
+    assert {row["name"] for row in combined["items"]} == {
+        "Artist 001",
+        *(f"Artist {i:03d}" for i in range(9, 70, 10)),
+    }
+    assert services.people_list(role="dj", contains=["   "])["total"] == 70
+    assert services.people_list(role="dj", genres=["Techno"], contains=["house"])["total"] == 0
 
     from fastapi.testclient import TestClient
 
@@ -581,3 +588,17 @@ def test_people_chip_filters_combine_before_pagination(services, monkeypatch):
         assert response.status_code == 200
         assert response.json()["total"] == 1
         assert response.json()["items"][0]["name"] == "Artist 069"
+        response = client.get(
+            "/api/people",
+            params=[
+                ("role", "dj"),
+                ("contains", "HOUSE"),
+                ("contains", "artist 001"),
+                ("limit", "2"),
+                ("offset", "6"),
+            ],
+            headers={"Authorization": "Bearer secret"},
+        )
+        assert response.status_code == 200
+        assert response.json()["total"] == 8
+        assert len(response.json()["items"]) == 2

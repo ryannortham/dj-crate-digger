@@ -698,7 +698,11 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width):
     if texts[-1].startswith("+"):
         hidden = int(texts[-1][1:])
         assert texts[:-1] == genres[:-hidden]
-        expect(items.last).to_have_attribute("title", ", ".join(genres[-hidden:]))
+        expect(items.last).not_to_have_attribute("title")
+        items.last.hover()
+        expect(app_page.get_by_role("tooltip")).to_have_text(", ".join(genres[-hidden:]))
+        app_page.keyboard.press("Escape")
+        expect(app_page.get_by_role("tooltip")).to_have_count(0)
     else:
         assert texts == genres
     boxes = [tag.bounding_box() for tag in items.all()]
@@ -927,6 +931,11 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + 1));
     }""")
     if screen == "Artists":
+        toggle = header.get_by_role("button", name="Toggle artist filters", exact=True)
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(header.get_by_role("group", name="Artist filters", exact=True)).to_have_count(0)
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-expanded", "true")
         expect(header.get_by_role("button", name="Filter artists", exact=True)).to_be_visible()
         expect(header.get_by_role("button", name="Filter genres", exact=True)).to_be_visible()
         assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -1032,6 +1041,16 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
                     for tag in row["genre_tags"]
                 )
             ]
+        if query.get("contains"):
+            selected = [
+                row
+                for row in selected
+                if any(
+                    term.casefold() in value.casefold()
+                    for term in query["contains"]
+                    for value in [row["name"], *row["genre_tags"]]
+                )
+            ]
         offset = int(query["offset"][0])
         route.fulfill(json={"items": selected[offset : offset + 30], "total": len(selected)})
 
@@ -1052,14 +1071,78 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     page.get_by_role("button", name="Artists", exact=True).click()
     cards = page.locator(".people-grid [role=article]")
     expect(page.get_by_role("button", name="Artist 1", exact=True)).to_be_visible()
-    directory_search = page.get_by_role("searchbox", name="Search artists", exact=True)
+    directory_search = page.get_by_role("combobox", name="Filter artists", exact=True)
+    expect(directory_search).to_have_attribute("placeholder", "Filter artists…")
+    expect(page.locator(".artist-directory-search > svg")).to_have_count(0)
+    toggle = page.get_by_role("button", name="Toggle artist filters", exact=True)
+    expect(toggle.locator(".lucide-funnel")).to_be_visible()
+    group = page.locator(".artist-directory-search")
+    neutral_action_background = toggle.evaluate("el => getComputedStyle(el).backgroundColor")
+    active_dig = page.locator('.dig-membership-toggle[aria-pressed="true"]').first
+    active_background = active_dig.evaluate("el => getComputedStyle(el).backgroundColor")
+    active_colour = active_dig.evaluate("el => getComputedStyle(el).color")
+    action_box, field_box = toggle.bounding_box(), group.bounding_box()
+    assert abs(action_box["x"] + action_box["width"] - field_box["x"] - field_box["width"]) <= 1
+    expect(group).to_have_attribute("data-slot", "input-group")
+    directory_search.focus()
+    expect(directory_search).to_have_css("border-top-width", "0px")
+    assert group.evaluate("el => getComputedStyle(el).boxShadow") != "none"
+    page.screenshot(path=str(tmp_path / f"artist-filter-focus-{width}.png"))
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(page.get_by_role("group", name="Artist filters", exact=True)).to_have_count(0)
     directory_search.fill("Artist 61")
+    expect(cards).to_have_count(30)
+    suggestion = page.get_by_role("option", name="Artist 61", exact=True)
+    expect(suggestion.locator(".portrait")).to_be_visible()
+    page.screenshot(path=str(tmp_path / f"artist-filter-suggestions-{width}.png"))
+    directory_search.press("ArrowDown")
+    directory_search.press("Enter")
+    expect(directory_search).to_have_value("")
     expect(cards).to_have_count(1)
     expect(cards.first).to_contain_text("Artist 61")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(page.get_by_role("button", name="Remove Artist 61 filter", exact=True)).to_be_visible()
+    page.mouse.move(0, 0)
+    expect(toggle).to_have_css("background-color", active_background)
+    expect(toggle).to_have_css("color", active_colour)
+    page.screenshot(path=str(tmp_path / f"artist-filter-action-active-{width}.png"))
     directory_search.fill("Artist 6")
-    expect(cards).to_have_count(3)
-    directory_search.fill("")
+    expect(page.get_by_role("option", name="Artist 61", exact=True)).to_have_count(0)
+    page.get_by_role("option", name="Artist 6", exact=True).click()
+    expect(cards).to_have_count(2)
+    expect(directory_search).to_have_value("")
+    page.get_by_role("button", name="Remove Artist 6 filter", exact=True).click()
+    page.get_by_role("button", name="Remove Artist 61 filter", exact=True).click()
     expect(cards).to_have_count(30)
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    page.mouse.move(0, 0)
+    expect(toggle).to_have_css("background-color", neutral_action_background)
+    directory_search.fill("house")
+    genre_suggestion = page.get_by_role("option", name="Deep House", exact=True)
+    expect(genre_suggestion.locator('[data-slot="badge"]')).to_have_text("Deep House")
+    page.screenshot(path=str(tmp_path / f"genre-filter-suggestions-{width}.png"))
+    directory_search.press("ArrowDown")
+    directory_search.press("Enter")
+    expect(directory_search).to_have_value("")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(page.get_by_role("button", name="Remove Deep House filter", exact=True)).to_be_visible()
+    directory_search.fill("HOUSE")
+    expect(page.get_by_role("option", name="Deep House", exact=True)).to_have_count(0)
+    directory_search.fill("tech")
+    with page.expect_response(
+        lambda response: "/api/people?" in response.url and "genres=Techno" in response.url
+    ):
+        page.get_by_role("option", name="Techno", exact=True).click()
+    expect(directory_search).to_have_value("")
+    expect(page.get_by_role("button", name="Remove Techno filter", exact=True)).to_be_visible()
+    assert set(reads[-1]["genres"]) == {"Deep House", "Techno"}
+    page.get_by_role("button", name="Remove Deep House filter", exact=True).click()
+    page.get_by_role("button", name="Remove Techno filter", exact=True).click()
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
     page.get_by_role("button", name="Filter artists", exact=True).click()
     search = page.get_by_role("combobox", name="Search artist filters")
     expect(page.get_by_role("option")).to_have_count(0)
@@ -1078,11 +1161,11 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     search.fill("  ARTIST 61  ")
     # Draft text only searches options; it does not filter the directory.
     expect(page.get_by_role("button", name="Artist 1", exact=True)).to_be_visible()
-    expect(page.get_by_role("option", name="Name contains “ARTIST 61”", exact=True)).to_be_visible()
-    search.press("Enter")
+    expect(page.get_by_role("option", name="Contains “ARTIST 61”", exact=True)).to_be_visible()
+    page.get_by_role("option", name="Artist 61", exact=True).click()
     expect(cards).to_have_count(1)
     expect(cards.first).to_contain_text("Artist 61")
-    assert reads[-1]["name_contains"] == ["ARTIST 61"]
+    expect(page.get_by_role("button", name="Remove Artist 61 filter", exact=True)).to_be_visible()
     page.get_by_role("button", name="Filter artists", exact=True).click()
     page.get_by_role("combobox", name="Search artist filters").fill("Artist 2")
     page.get_by_role("option", name="Artist 2", exact=True).click()
@@ -1103,10 +1186,24 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     page.screenshot(path=str(tmp_path / f"artist-filter-badges-{width}.png"))
     expect(cards).to_have_count(1)
     directory_search.fill("unmatched artist")
-    expect(page.get_by_text("No artists match these filters.", exact=True)).to_be_visible()
+    expect(
+        page.get_by_role("option", name="Contains “unmatched artist”", exact=True)
+    ).to_be_visible()
+    expect(cards).to_have_count(1)
+    directory_search.press("Escape")
+    expect(
+        page.get_by_role("listbox", name="Matching artists and genres", exact=True)
+    ).not_to_be_visible()
     directory_search.fill("")
     expect(cards).to_have_count(1)
     expect(cards.first).to_contain_text("Artist 61")
+    toggle.click()
+    expect(page.get_by_role("group", name="Artist filters", exact=True)).to_have_count(0)
+    expect(cards).to_have_count(30)
+    toggle.focus()
+    toggle.press("Enter")
+    expect(page.get_by_role("button", name="Remove Deep House filter")).to_be_visible()
+    expect(cards).to_have_count(1)
     page.get_by_role("button", name="Artist 61", exact=True).click()
     page.get_by_role("button", name="Back", exact=True).click()
     expect(page.get_by_role("button", name="Remove Deep House filter")).to_be_visible()
@@ -1114,23 +1211,168 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     page.get_by_role("button", name="Remove Deep House filter").click()
     page.get_by_role("button", name="Filter genres", exact=True).click()
     page.get_by_role("combobox", name="Search genre filters").fill("missing")
-    page.get_by_role("option", name="Genre contains “missing”", exact=True).click()
+    page.get_by_role("option", name="Contains “missing”", exact=True).click()
     expect(page.get_by_text("No artists match these filters.", exact=True)).to_be_visible()
     page.get_by_role("button", name="Reset", exact=True).click()
     expect(page.get_by_role("button", name="Artist 1", exact=True)).to_be_visible()
     page.get_by_role("button", name="Filter genres", exact=True).click()
     page.get_by_role("combobox", name="Search genre filters").fill("HOUSE")
     with page.expect_response(
-        lambda response: "/api/people?" in response.url and "genre_contains=HOUSE" in response.url
+        lambda response: "/api/people?" in response.url and "contains=HOUSE" in response.url
     ):
-        page.get_by_role("option", name="Genre contains “HOUSE”", exact=True).click()
+        page.get_by_role("option", name="Contains “HOUSE”", exact=True).click()
     expect(page.get_by_text("31 artists", exact=True)).to_have_count(0)
     expect(cards.first).to_contain_text("Artist 1")
-    assert reads[-1]["genre_contains"] == ["HOUSE"]
+    assert reads[-1]["contains"] == ["HOUSE"]
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.screenshot(path=str(tmp_path / f"artist-filters-{width}.png"))
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
     page.reload()
-    expect(page.get_by_role("button", name="Remove Genre contains: HOUSE filter")).to_be_visible()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(page.get_by_role("button", name="Remove Contains: HOUSE filter")).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_directory_contains_filter_matches_artist_names_or_genres(app_page, width):
+    page = app_page
+    page.set_viewport_size({"width": width, "height": 900})
+    mock_app(page)
+    rows = [
+        {"person_id": 10, "name": "House Producer", "genre_tags": ["Techno"]},
+        {"person_id": 20, "name": "Deep Selector", "genre_tags": ["Deep House"]},
+        {"person_id": 30, "name": "Bass Selector", "genre_tags": ["Bass House"]},
+        {"person_id": 40, "name": "Other Selector", "genre_tags": ["Techno"]},
+    ]
+
+    def people(route):
+        params = parse_qs(urlparse(route.request.url).query)
+        if params.get("filter_options"):
+            route.fulfill(
+                json={
+                    "filter_options": {
+                        "artists": [{"id": row["person_id"], "name": row["name"]} for row in rows],
+                        "genres": ["Bass House", "Deep House", "Techno"],
+                    }
+                }
+            )
+            return
+        terms = params.get("contains", [])
+        selected = [
+            row
+            for row in rows
+            if not terms
+            or any(
+                term.casefold() in value.casefold()
+                for term in terms
+                for value in [row["name"], *row["genre_tags"]]
+            )
+        ]
+        route.fulfill(json={"items": selected, "total": len(selected)})
+
+    page.route("**/api/people?*", people)
+    page.route(
+        re.compile(r"/api/people/\d+(?:\?.*)?$"),
+        lambda route: route.fulfill(
+            json={
+                **next(
+                    row
+                    for row in rows
+                    if str(row["person_id"]) == urlparse(route.request.url).path.rsplit("/", 1)[1]
+                ),
+                "collection": {"items": [], "total": 0},
+                "recommendations": {"items": [], "total": 0},
+                "tracklists": {"items": [], "total": 0},
+            }
+        ),
+    )
+    page.get_by_role("button", name="Artists", exact=True).click()
+    cards = page.locator(".people-grid [role=article]")
+    expect(cards).to_have_count(4)
+    field = page.get_by_role("combobox", name="Filter artists", exact=True)
+    field.fill(" HOUSE ")
+    expect(page.get_by_role("option", name="House Producer", exact=True)).to_be_visible()
+    expect(page.get_by_role("option", name="Deep House", exact=True)).to_be_visible()
+    suggestions = page.get_by_role("listbox", name="Matching artists and genres", exact=True)
+    expect(suggestions.get_by_role("option").first).to_have_text("Contains “HOUSE”")
+    expect(suggestions.locator("[cmdk-group-heading]")).to_have_text(["Artists", "Genres"])
+    field.press("Enter")
+    expect(field).to_have_value("")
+    expect(cards).to_have_count(3)
+    for name in ["House Producer", "Deep Selector", "Bass Selector"]:
+        expect(page.get_by_role("button", name=name, exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Other Selector", exact=True)).to_have_count(0)
+    chip = page.get_by_role("button", name="Remove Contains: HOUSE filter", exact=True)
+    expect(chip).to_be_visible()
+    field.fill("house")
+    expect(page.get_by_role("option", name="Contains “house”", exact=True)).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    field.fill("")
+    toggle = page.get_by_role("button", name="Toggle artist filters", exact=True)
+    toggle.click()
+    expect(cards).to_have_count(4)
+    toggle.click()
+    expect(cards).to_have_count(3)
+    expect(chip).to_be_visible()
+    toggle.click()
+    expect(cards).to_have_count(4)
+    page.reload()
+    expect(chip).to_be_visible()
+    expect(cards).to_have_count(3)
+    chip.click()
+    expect(cards).to_have_count(4)
+    page.evaluate(
+        """filters => localStorage.setItem('artist-directory-filters', JSON.stringify(filters))""",
+        [
+            {"kind": "name_contains", "value": "HOUSE", "label": "Name contains: HOUSE"},
+            {"kind": "genre_contains", "value": "house", "label": "Genre contains: house"},
+        ],
+    )
+    page.reload()
+    expect(chip).to_have_count(1)
+    expect(chip).to_be_visible()
+    expect(cards).to_have_count(3)
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("reduced", [False, True])
+def test_artist_filter_bar_motion(app_page, width, reduced):
+    page = app_page
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    mock_app(page)
+    page.get_by_role("button", name="Artists", exact=True).click()
+    page.evaluate("document.documentElement.style.setProperty('--motion-panel', '400ms')")
+    header = page.locator(".artist-directory-header")
+    collapsed_height = header.bounding_box()["height"]
+    toggle = page.get_by_role("button", name="Toggle artist filters", exact=True)
+    panel = page.locator("#artist-filter-bar")
+    filters = page.get_by_role("group", name="Artist filters", exact=True)
+    toggle.click()
+    expect(panel).to_have_attribute("data-state", "open")
+    expect(filters).to_be_visible()
+    duration = panel.evaluate("el => parseFloat(getComputedStyle(el).animationDuration)")
+    assert duration <= 0.00001 if reduced else duration == 0.4
+    page.wait_for_function("""() => !document.querySelector('#artist-filter-bar')
+        .getAnimations().some(animation => animation.playState === 'running')""")
+    assert header.bounding_box()["height"] > collapsed_height
+    # Reverse both directions before the shared panel duration has elapsed.
+    toggle.click()
+    toggle.click()
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(filters).to_have_count(0)
+    expect(panel).to_be_hidden()
+    assert header.bounding_box()["height"] == collapsed_height
+    toggle.click()
+    toggle.click()
+    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Artists", exact=True).click()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(filters).to_have_count(0)
+    assert header.bounding_box()["height"] == collapsed_height
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -3409,7 +3651,7 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
     def directory(route):
         query = parse_qs(urlparse(route.request.url).query)
         offset = int(query["offset"][0])
-        search = query.get("name_contains", [""])[0]
+        search = query.get("contains", [""])[0]
         matches = [artist for artist in artists if search.casefold() in artist["name"].casefold()]
         route.fulfill(json={"items": matches[offset : offset + 30], "total": len(matches)})
 
@@ -3499,14 +3741,16 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
         "y => { const e = document.querySelector('main'); return Math.abs(e.scrollTop - Math.min(y, e.scrollHeight - e.clientHeight)) < 2; }",
         arg=position,
     )
+    page.get_by_role("button", name="Toggle artist filters", exact=True).click()
     page.get_by_role("button", name="Filter artists", exact=True).click()
     page.get_by_role("combobox", name="Search artist filters").fill("Artist 61")
-    page.get_by_role("option", name="Name contains “Artist 61”", exact=True).click()
+    page.get_by_role("option", name="Contains “Artist 61”", exact=True).click()
     expect(cards).to_have_count(1)
     page.reload()
-    expect(
-        page.get_by_role("button", name="Remove Name contains: Artist 61 filter")
-    ).to_be_visible()
+    expect(page.get_by_role("button", name="Toggle artist filters", exact=True)).to_have_attribute(
+        "aria-expanded", "true"
+    )
+    expect(page.get_by_role("button", name="Remove Contains: Artist 61 filter")).to_be_visible()
     expect(cards).to_have_count(1)
 
 

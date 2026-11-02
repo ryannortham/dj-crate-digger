@@ -207,9 +207,9 @@ function historyFacts(person?: HistoryPerson): CardFact[] {
     {
       label: "Last dig",
       value: (
-        <time dateTime={checked} title={dateLabel(checked)}>
-          {historyDate(checked)}
-        </time>
+        <Hint content={dateLabel(checked)}>
+          <time dateTime={checked}>{historyDate(checked)}</time>
+        </Hint>
       ),
     },
     {
@@ -224,12 +224,11 @@ function historyFacts(person?: HistoryPerson): CardFact[] {
           {
             label: "Cooldown until",
             value: (
-              <time
-                dateTime={person?.waiting_until}
-                title={dateLabel(person?.waiting_until)}
-              >
-                {historyDate(person?.waiting_until)}
-              </time>
+              <Hint content={dateLabel(person?.waiting_until)}>
+                <time dateTime={person?.waiting_until}>
+                  {historyDate(person?.waiting_until)}
+                </time>
+              </Hint>
             ),
           },
         ]
@@ -1443,8 +1442,10 @@ export function Dig({
                         ? "Source needs verification"
                         : "Couldn’t check this artist"}
                     </AlertTitle>
-                    <AlertDescription title={person.error || undefined}>
-                      <p>{sourceCheckMessage(person.status, person.error)}</p>
+                    <AlertDescription>
+                      <Hint content={person.error || undefined}>
+                        <p>{sourceCheckMessage(person.status, person.error)}</p>
+                      </Hint>
                       <div className="flex flex-wrap items-center gap-2">
                         {person.status === "blocked" &&
                           data?.verification_url && (

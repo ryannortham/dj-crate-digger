@@ -840,7 +840,8 @@ main.library-view {
   top: var(--media-card-inset);
   right: var(--media-card-inset);
 }
-.dig-membership-toggle[aria-pressed="true"] {
+.dig-membership-toggle[aria-pressed="true"],
+.field-action-button[aria-expanded="true"] {
   color: var(--primary);
   background-color: color-mix(in srgb, var(--primary) 16%, transparent);
 }
@@ -1409,10 +1410,44 @@ main:has(#workspace[data-view="dig"]) {
 }
 .workspace-header > .artist-directory-header {
   grid-template-rows: 36px auto;
+  row-gap: 0;
 }
-.artist-directory-header > [aria-label="Artist filters"] {
+.artist-directory-header > .artist-filter-panel {
   grid-column: 1 / -1;
   grid-row: 2;
+  min-width: 0;
+  overflow: hidden;
+  animation-duration: var(--motion-panel);
+  animation-timing-function: var(--ease-standard);
+}
+.artist-filter-panel > div {
+  padding-top: 20px;
+}
+.artist-filter-panel[data-state="open"] {
+  animation-name: artist-filters-in;
+}
+.artist-filter-panel[data-state="closed"] {
+  animation-name: artist-filters-out;
+}
+@keyframes artist-filters-in {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+}
+@keyframes artist-filters-out {
+  from {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
 }
 .workspace-header .dig-add,
 .workspace-header .library-search-controls {
@@ -1438,10 +1473,16 @@ main:has(#workspace[data-view="dig"]) {
 }
 @media (max-width: 1400px) {
   .workspace-header > .artist-directory-header {
-    grid-template-rows: 36px 36px auto;
+    grid-template-rows: 36px 48px auto;
   }
-  .artist-directory-header > [aria-label="Artist filters"] {
+  .artist-directory-header > .library-search-controls {
+    align-self: end;
+  }
+  .artist-directory-header > .artist-filter-panel {
     grid-row: 3;
+  }
+  .artist-filter-panel > div {
+    padding-top: 12px;
   }
   .workspace-header > header {
     grid-template-columns: minmax(0, 1fr) auto;

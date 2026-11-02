@@ -4,6 +4,7 @@ import {
   saveLibraryLocation,
 } from "@/lib/library-location";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/tooltip";
 import {
   ArtistAffinities,
   ArtistAffinitiesSkeleton,
@@ -53,12 +54,7 @@ import { ExternalLink, Failure } from "@/components/shared";
 import { Portrait } from "@/components/artwork";
 import { ReviewActions, type LibraryState } from "./library";
 import { TrackPlaybackButton } from "./playback";
-import {
-  artistDirectoryKey,
-  artistFilterParams,
-  useArtistDirectorySearch,
-  useArtistFilters,
-} from "./artist-filters";
+import { artistFilterParams, useArtistFilters } from "./artist-filters";
 
 type ProfileSection = "recommendations" | "collection" | "tracklists";
 const profileSections = [
@@ -116,14 +112,13 @@ function ArtistGenreTags({ genres }: { genres: string[] }) {
             </Badge>
           ))}
           {visible < genres.length && (
-            <Badge variant="secondary" asChild>
-              <li
-                title={genres.slice(visible).join(", ")}
-                aria-label={genres.slice(visible).join(", ")}
-              >
-                +{genres.length - visible}
-              </li>
-            </Badge>
+            <Hint content={genres.slice(visible).join(", ")}>
+              <Badge variant="secondary" asChild>
+                <li aria-label={genres.slice(visible).join(", ")}>
+                  +{genres.length - visible}
+                </li>
+              </Badge>
+            </Hint>
           )}
         </ul>
         <ul
@@ -169,15 +164,16 @@ function artistFacts(person?: Person): CardFact[] {
           label: "Cooldown until",
           className: "person-search",
           value: (
-            <time
-              dateTime={wait.until}
-              title={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
+            <Hint
+              content={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
             >
-              {new Date(wait.until).toLocaleDateString("en-GB", {
-                day: "numeric",
-                month: "short",
-              })}
-            </time>
+              <time dateTime={wait.until}>
+                {new Date(wait.until).toLocaleDateString("en-GB", {
+                  day: "numeric",
+                  month: "short",
+                })}
+              </time>
+            </Hint>
           ),
         }))
       : [{ label: "Cooldown until" }]),
@@ -758,15 +754,16 @@ function Profile({
                 {(person.search_waits?.length ?? 0) > 1 && ` (${wait.source})`}:
               </dt>
               <dd>
-                <time
-                  dateTime={wait.until}
-                  title={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
+                <Hint
+                  content={`${wait.source}: ${new Date(wait.until).toLocaleDateString("en-GB")}`}
                 >
-                  {new Date(wait.until).toLocaleDateString("en-GB", {
-                    day: "numeric",
-                    month: "short",
-                  })}
-                </time>
+                  <time dateTime={wait.until}>
+                    {new Date(wait.until).toLocaleDateString("en-GB", {
+                      day: "numeric",
+                      month: "short",
+                    })}
+                  </time>
+                </Hint>
               </dd>
             </div>
           ))}
@@ -932,21 +929,23 @@ function Profile({
   );
 }
 export function People({
+  filtersEnabled,
   personId,
   onProfile,
   play,
   library,
 }: {
+  filtersEnabled: boolean;
   personId?: number;
   onProfile: (id?: number) => void;
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
 }) {
   const digSelection = useDigSelection();
-  const [filters] = useArtistFilters();
-  const [searchText] = useArtistDirectorySearch();
-  const search = artistDirectoryKey(filters, searchText);
-  const filtered = filters.length > 0 || !!searchText.trim();
+  const [savedFilters] = useArtistFilters();
+  const filters = filtersEnabled ? savedFilters : [];
+  const search = JSON.stringify(filters);
+  const filtered = filters.length > 0;
   const more = useRef<HTMLDivElement>(null);
   const restoration = useRef({
     search,
@@ -969,7 +968,7 @@ export function People({
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
       api<Page<Person>>(
-        `/api/people?${artistFilterParams(filters, pageParam, searchText)}`,
+        `/api/people?${artistFilterParams(filters, pageParam)}`,
       ),
     getNextPageParam: (last, _pages, offset) =>
       last.items.length && offset + last.items.length < last.total
@@ -1045,6 +1044,7 @@ export function People({
     const save = () => {
       if (restoration.current.done)
         saveLibraryLocation("artists", {
+          search,
           scrollTop: main?.scrollTop ?? 0,
           count: people.length,
         });
@@ -1056,7 +1056,7 @@ export function People({
       main?.removeEventListener("scroll", save);
       window.removeEventListener("pagehide", save);
     };
-  }, [personId, people.length]);
+  }, [personId, people.length, search]);
   if (personId)
     return (
       <Profile

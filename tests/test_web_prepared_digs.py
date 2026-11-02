@@ -824,7 +824,10 @@ def test_blocked_search_can_retry_without_a_timed_pause(browser_page, error, mes
         "href", "https://example.test/unblock"
     )
     expect(page.get_by_text("Complete it on the server", exact=False)).to_have_count(0)
-    expect(status).to_have_attribute("title", error)
+    expect(status).not_to_have_attribute("title")
+    status.locator("p").hover()
+    expect(page.get_by_role("tooltip")).to_have_text(error)
+    page.keyboard.press("Escape")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     expect(page.get_by_text("Searching is paused", exact=False)).to_have_count(0)
     retry = page.get_by_role("button", name="Retry", exact=True)

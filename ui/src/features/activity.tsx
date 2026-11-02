@@ -1,4 +1,5 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { ActivityFilter, type ActivityFilterOption } from "./activity-filter";
 import { useEffect, useRef, useState } from "react";
@@ -43,14 +44,13 @@ function EventLog({ run }: { run: Run }) {
     <ol className="run-stage-activity" aria-label="Saved events">
       {run.events?.map((event, i) => (
         <li key={event.sequence ?? i}>
-          <span
-            className="run-activity-time"
-            title="Time since the task started"
-          >
-            {event.elapsed !== undefined
-              ? `+${duration(event.elapsed)}`
-              : clockTime(event.recorded_at)}
-          </span>
+          <Hint content="Time since the task started">
+            <span className="run-activity-time">
+              {event.elapsed !== undefined
+                ? `+${duration(event.elapsed)}`
+                : clockTime(event.recorded_at)}
+            </span>
+          </Hint>
           <span>{event.line}</span>
         </li>
       ))}
@@ -286,17 +286,17 @@ function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
             <TraceDescription id={`activity-status-${run.id}`}>
               {status}
             </TraceDescription>
-            <time
-              id={`activity-time-${run.id}`}
-              dateTime={run.started_at}
-              title={
+            <Hint
+              content={
                 run.started_at
                   ? new Date(run.started_at).toLocaleString("en-GB")
                   : undefined
               }
             >
-              {clockTime(run.started_at)}
-            </time>
+              <time id={`activity-time-${run.id}`} dateTime={run.started_at}>
+                {clockTime(run.started_at)}
+              </time>
+            </Hint>
           </TraceLine>
         </TraceCollapsibleTrigger>
         {(problem ||

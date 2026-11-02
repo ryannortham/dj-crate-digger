@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { loadGenres } from "@/lib/genres";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Hint } from "@/components/ui/tooltip";
 import {
   Select,
   SelectContent,
@@ -39,14 +40,17 @@ export function GenreFilter({
       value={value == null ? "all" : String(value)}
       onValueChange={(v) => onChange(v === "all" ? null : Number(v))}
     >
-      <SelectTrigger
-        aria-label="Filter by genre"
-        className="w-36 shrink-0"
-        disabled={query.isError}
-        title={query.isError ? "Could not load genres" : undefined}
-      >
-        <SelectValue placeholder="All genres" />
-      </SelectTrigger>
+      <Hint content={query.isError ? "Could not load genres" : undefined}>
+        <span className="inline-flex">
+          <SelectTrigger
+            aria-label="Filter by genre"
+            className="w-36 shrink-0"
+            disabled={query.isError}
+          >
+            <SelectValue placeholder="All genres" />
+          </SelectTrigger>
+        </span>
+      </Hint>
       <SelectContent position="popper">
         <SelectItem value="all">All genres</SelectItem>
         <SelectItem value="0">No genre yet</SelectItem>
