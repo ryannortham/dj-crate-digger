@@ -82,9 +82,13 @@ export function ArtistAffinitiesSkeleton() {
       {[0, 1].map((row) => (
         <div className="artist-affinity" key={row}>
           <Skeleton className="h-3 w-16" />
-          <Skeleton className="size-8" />
+          <span className="flex size-8 items-center justify-center">
+            <Skeleton className="size-4 rounded-sm" />
+          </span>
           <Skeleton className="h-3 w-full" />
-          <Skeleton className="size-8" />
+          <span className="flex size-8 items-center justify-center">
+            <Skeleton className="size-4 rounded-sm" />
+          </span>
         </div>
       ))}
     </div>

@@ -53,9 +53,11 @@ LINES = {
     "cached until input changes.",
     "judging": "Judging with {label}: {done}/{total} ({requests} new requests)",
     "assessment_waiting": "{label}: waiting {seconds}s before retrying ({reason})",
+    "assessment_retrying": "Retrying {count} unanswered assessments once",
     "eval_model": "Leave-one-out fit of {model} over {reviews} reviews",
     "link_matched": "{label} {done}/{total}: {outcome}, {track} {error}",
     "login": "{message}",
+    "login_cancelled": "Sign-in cancelled.",
 }
 
 

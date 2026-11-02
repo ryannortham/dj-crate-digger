@@ -55,6 +55,8 @@ def mock_app(page):
             body = {"next_steps": [], "judge": {"enabled": False, "ready": False}}
         elif path == "/api/genres" and method == "GET":
             body = {"buckets": []}
+        elif path == "/api/names" and method == "GET":
+            body = {"items": [], "people": [], "track_counts": {}}
         elif path == "/api/people":
             role = query["role"][0]
             body = {
@@ -132,7 +134,7 @@ def mock_app(page):
         elif path == "/api/settings":
             if method == "PATCH":
                 change = json.loads(request.request.post_data)
-                if change.get("freshness_half_life_days") == 180:
+                if change.get("search_target_exploration_share") == 0.4:
                     status, body = 422, {"detail": "Choose a larger value for this fixture"}
                 else:
                     data["settings"].update(change)
@@ -145,6 +147,7 @@ def mock_app(page):
         elif path == "/api/integrations":
             body = [
                 {
+                    "kind": "provider",
                     "name": "tidal",
                     "label": "Tidal",
                     "enabled": True,
@@ -194,19 +197,29 @@ def mock_app(page):
     return data
 
 
-def test_activity_displays_device_login(app_page):
+def test_sign_in_guidance_uses_connection_toast_and_clears_after_completion(app_page):
     data = mock_app(app_page)
+    checks = []
+
+    def check(route):
+        checks.append(route.request.method)
+        route.fulfill(json={"status": "done", "message": "Account verified."})
+
+    app_page.route("**/api/integrations/provider/tidal/check", check)
     app_page.get_by_role("button", name="Settings", exact=True).click()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
 
     app_page.get_by_role("button", name="Sign in to Tidal").click()
-    expect(app_page.locator("#run")).to_contain_text("ABCD")
-    expect(app_page.get_by_role("link", name="Open account connection")).to_have_attribute(
-        "href", "https://login.example/device"
-    )
-    data["runs"][-1]["status"] = "done"
+    link = app_page.get_by_role("link", name="Open sign-in", exact=True)
+    expect(link).to_have_attribute("href", "https://login.example/device")
+    expect(app_page.get_by_role("button", name="Cancel Tidal sign-in")).to_be_visible()
     expect(app_page.locator("#run")).to_have_count(0)
-    expect(app_page.get_by_role("link", name="Open account connection")).to_have_count(0)
+    sign_ins = [run for run in data["runs"] if run["kind"] == "integrations-login"]
+    assert len(sign_ins) == 1
+    sign_ins[0].update(status="done", result={"logged_in": True})
+    expect(link).to_have_count(0)
+    expect(app_page.get_by_text("Tidal connected.", exact=True)).to_be_visible()
+    assert checks == ["POST"]
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -286,7 +299,7 @@ def test_tuning_preserves_custom_values_and_reconciles_validation_error(app_page
         app_page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-action"]')
     ).to_be_visible()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
-    app_page.get_by_role("tab", name="Discovery", exact=True).click()
+    app_page.get_by_role("tab", name="General", exact=True).click()
     expect(choice).to_be_checked()
     expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
         "Please try another preference"
@@ -325,23 +338,29 @@ def test_late_tuning_response_does_not_replace_people_view(app_page):
 def test_settings_tab_keyboard_routes_and_preserves_selection(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Settings", exact=True).click()
-    taste = app_page.get_by_role("tab", name="Discovery", exact=True)
+    taste = app_page.get_by_role("tab", name="General", exact=True)
     taste.focus()
     app_page.keyboard.press("End")
-    expect(app_page.get_by_role("tab", name="Shortcuts", exact=True)).to_be_focused()
-    expect(app_page.get_by_role("heading", name="Keyboard shortcuts")).to_be_visible()
+    expect(app_page.get_by_role("tab", name="Activity", exact=True)).to_be_focused()
+    expect(app_page.locator("#heading")).to_have_text("Activity")
     app_page.reload()
-    expect(app_page.get_by_role("tab", name="Shortcuts", exact=True)).to_have_attribute(
+    expect(app_page.get_by_role("tab", name="Activity", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    app_page.get_by_role("tab", name="Discovery", exact=True).click()
+    app_page.get_by_role("tab", name="General", exact=True).click()
     with app_page.expect_response(lambda r: r.request.method == "PATCH"):
         choose_setting(app_page, "Popularity", "Prefer")
     expect(taste).to_have_attribute("aria-selected", "true")
     app_page.locator("#heading").click()
     app_page.keyboard.press("?")
+    expect(app_page).to_have_url("http://crate.test/?view=discovery")
     expect(app_page.get_by_role("heading", name="Keyboard shortcuts")).to_be_visible()
-    app_page.go_back()
+    expect(app_page.locator(".shortcut-list dt")).to_have_count(5)
+    expect(app_page.locator(".shortcut-list")).not_to_contain_text("Esc")
+    expect(app_page.locator(".shortcut-list dt").nth(1)).to_have_text("↑ ↓")
+    expect(app_page.locator(".shortcut-list")).not_to_contain_text("?")
+    expect(app_page.get_by_role("heading", name="Playback", exact=True)).to_have_count(0)
+    expect(app_page.get_by_role("tab", name="Shortcuts", exact=True)).to_have_count(0)
     expect(taste).to_have_attribute("aria-selected", "true")
     expect(app_page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
     writes = [json.loads(body) for method, _, body in data["calls"] if method == "PATCH"]
@@ -371,7 +390,7 @@ def test_autosave_flushes_edit_made_during_request_even_after_navigation(app_pag
         lambda r: r.method == "PATCH" and r.post_data_json == {"popularity_preference": 1}
     ):
         held[0].fulfill(json=data["settings"])
-    app_page.get_by_role("tab", name="Discovery", exact=True).click()
+    app_page.get_by_role("tab", name="General", exact=True).click()
     expect(field.get_by_role("radio", name="Strongly prefer", exact=True)).to_be_checked()
     assert data["settings"]["popularity_preference"] == 1
 
@@ -554,6 +573,66 @@ def test_people_directory_keeps_preferences_and_profile_navigation(app_page, wid
     assert all(method == "GET" for method, _, _ in data["calls"])
 
 
+@pytest.mark.parametrize("width", [320, 390])
+def test_mobile_artist_skeleton_matches_compact_card(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 1000})
+    mock_app(page)
+    held = []
+    page.route("**/api/people?*", lambda route: held.append(route))
+    page.get_by_role("button", name="Artists", exact=True).click()
+    loading = page.get_by_role("status", name="Loading artists", exact=True)
+    expect(loading).to_be_visible()
+    card = loading.locator(".person-row").first
+    selectors = [".person-name", ".person-add-skeleton", ".person-identity", ".person-preference"]
+    before = [card.locator(selector).bounding_box() for selector in selectors]
+    keys = [cell.bounding_box() for cell in card.locator("dt").all()]
+    values = [cell.bounding_box() for cell in card.locator("dd").all()]
+    bounds = card.bounding_box()
+    control_placeholders = card.locator(".artist-affinity > span [data-slot='skeleton']").all()
+    assert len(control_placeholders) == 4
+    boxes = [placeholder.bounding_box() for placeholder in control_placeholders]
+    assert all(box["width"] <= 16 and box["height"] <= 16 for box in boxes)
+    assert boxes[2]["y"] > boxes[0]["y"] + boxes[0]["height"]
+    assert abs(before[1]["y"] - bounds["y"] - 16) < 1
+    assert abs(before[0]["y"] - before[1]["y"]) < 1
+    assert keys[1]["x"] > values[0]["x"]
+    for route in held:
+        route.fulfill(
+            json={
+                "items": [
+                    {
+                        "person_id": 1,
+                        "name": "Both",
+                        "collection_tracks": 3,
+                        "search_waits": [{"source": "test", "until": "2026-11-05T00:00:00Z"}],
+                        "genre_tags": ["Dance"],
+                        "affinities": {
+                            "person_id": 1,
+                            "name": "Both",
+                            "roles": {
+                                role: {"value": 0, "automatic": 0, "adjustment": 0}
+                                for role in ["producer", "selector"]
+                            },
+                        },
+                    }
+                ],
+                "total": 1,
+            }
+        )
+    expect(loading).to_have_count(0)
+    card = page.locator(".person-row").first
+    selectors[1] = ".person-add"
+    after = [card.locator(selector).bounding_box() for selector in selectors]
+    for placeholder, content in zip(before, after, strict=True):
+        for dimension in ("x", "y", "height"):
+            assert abs(placeholder[dimension] - content[dimension]) < 1, (dimension, before, after)
+    for selector, placeholders in [("dt", keys), ("dd", values)]:
+        for cell, placeholder in zip(card.locator(selector).all(), placeholders, strict=True):
+            assert abs(cell.bounding_box()["x"] - placeholder["x"]) < 1
+    assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
+
+
 @pytest.mark.parametrize("width", [2700, 2136, 1600, 1440, 1024, 390])
 def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 1000})
@@ -641,7 +720,10 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width):
     assert abs(name["x"] - first["x"] - 16) < 1
     assert abs(image["x"] - first["x"]) < 1
     assert abs(image["height"] - first["height"]) < 1
-    assert abs(add_box["y"] - first["y"] - 16) < 1
+    if width <= 576:
+        assert abs(name["y"] + name["height"] / 2 - add_box["y"] - add_box["height"] / 2) < 1
+    else:
+        assert abs(add_box["y"] - first["y"] - 16) < 1
     assert abs(first["x"] + first["width"] - add_box["x"] - add_box["width"] - 16) < 1
     control_box = controls.bounding_box()
     assert (
@@ -651,19 +733,36 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width):
     assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
     keys = card.locator(".person-metadata dt").all()
     values = card.locator(".person-metadata dd").all()
-    for cells in (keys, values):
-        centres = [cell.bounding_box()["y"] + cell.bounding_box()["height"] / 2 for cell in cells]
-        gaps = [right - left for left, right in zip(centres, centres[1:], strict=False)]
-        assert max(gaps) - min(gaps) < 1
-    assert (
-        max(key.bounding_box()["x"] for key in keys) - min(key.bounding_box()["x"] for key in keys)
-        < 1
-    )
-    assert (
-        max(value.bounding_box()["x"] for value in values)
-        - min(value.bounding_box()["x"] for value in values)
-        < 1
-    )
+    if width <= 576:
+        for cells in (keys, values):
+            boxes = [cell.bounding_box() for cell in cells]
+            centres = [box["y"] + box["height"] / 2 for box in boxes]
+            assert abs(centres[0] - centres[1]) < 1
+            assert abs(centres[2] - centres[3]) < 1
+            assert boxes[1]["x"] > boxes[0]["x"] + boxes[0]["width"]
+            assert boxes[2]["y"] > boxes[0]["y"]
+        for column in (values[::2], values[1::2]):
+            assert abs(column[0].bounding_box()["x"] - column[1].bounding_box()["x"]) < 1
+        for key, value in zip(keys, values, strict=True):
+            key_box, value_box = key.bounding_box(), value.bounding_box()
+            assert key_box["x"] + key_box["width"] <= value_box["x"]
+    else:
+        for cells in (keys, values):
+            centres = [
+                cell.bounding_box()["y"] + cell.bounding_box()["height"] / 2 for cell in cells
+            ]
+            gaps = [right - left for left, right in zip(centres, centres[1:], strict=False)]
+            assert max(gaps) - min(gaps) < 1
+        assert (
+            max(key.bounding_box()["x"] for key in keys)
+            - min(key.bounding_box()["x"] for key in keys)
+            < 1
+        )
+        assert (
+            max(value.bounding_box()["x"] for value in values)
+            - min(value.bounding_box()["x"] for value in values)
+            < 1
+        )
     if width >= 1440:
         identity = card.locator(".person-identity").bounding_box()
         controls = card.locator(".person-preference").bounding_box()
@@ -757,11 +856,10 @@ def test_artist_dig_toggle_reconciles_failed_responses(app_page, saved):
         "Reviewed",
         "Artists",
         "New Dig",
-        "Discovery",
+        "General",
         "Connections",
         "Artist settings",
         "Activity",
-        "Shortcuts",
     ],
 )
 def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
@@ -774,10 +872,10 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
     if screen == "Reviewed":
         app_page.get_by_role("tab", name="Reviewed", exact=True).click()
         expect(app_page.locator("main .empty-state")).to_be_visible()
-    elif screen in {"Discovery", "Connections", "Artist settings", "Activity", "Shortcuts"}:
+    elif screen in {"General", "Connections", "Artist settings", "Activity"}:
         app_page.get_by_role("button", name="Settings", exact=True).click()
         app_page.get_by_role(
-            "tab", name="Artists" if screen == "Artist settings" else screen, exact=True
+            "tab", name="Grouping" if screen == "Artist settings" else screen, exact=True
         ).click()
     else:
         app_page.get_by_role("button", name=screen, exact=True).click()
@@ -788,7 +886,8 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         const box = el.getBoundingClientRect();
         const style = getComputedStyle(el);
         const title = el.querySelector('h1').getBoundingClientRect();
-        return box.height === (narrow ? 116 : 76)
+        const artistFilters = el.querySelector('[aria-label="Artist filters"]');
+        return (artistFilters ? box.height >= (narrow ? 112 : 128) : box.height === (narrow ? 116 : 76))
             && parseFloat(style.paddingTop) === (narrow ? 16 : 20)
             && style.paddingTop === style.paddingBottom
             && title.left - box.left === parseFloat(style.paddingLeft)
@@ -796,9 +895,11 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
             && [...el.querySelectorAll('input, [data-slot="tabs-list"]')]
                 .every(control => control.getBoundingClientRect().height === 36);
     }""")
-    assert app_page.locator("main").evaluate(
-        "el => parseFloat(getComputedStyle(el).paddingTop)"
-    ) == (22 if width == 390 else 28)
+    expected_inset = 0 if screen in {"Recommendations", "Reviewed"} else 22 if width == 390 else 28
+    assert (
+        app_page.locator("main").evaluate("el => parseFloat(getComputedStyle(el).paddingTop)")
+        == expected_inset
+    )
     # Give every screen enough content to exercise the same scrolling workspace.
     header.evaluate("""el => {
         const content = document.createElement('div');
@@ -825,7 +926,11 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         const box = el.getBoundingClientRect();
         return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + 1));
     }""")
-    if screen in {"Recommendations", "Reviewed", "Artists", "New Dig"}:
+    if screen == "Artists":
+        expect(header.get_by_role("button", name="Filter artists", exact=True)).to_be_visible()
+        expect(header.get_by_role("button", name="Filter genres", exact=True)).to_be_visible()
+        assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    elif screen in {"Recommendations", "Reviewed", "New Dig"}:
         expect(header.locator("input")).to_be_visible()
         assert header.locator(".dig-add, .library-search-controls").evaluate("""el => {
             const gutter = parseFloat(getComputedStyle(document.querySelector('main')).paddingLeft);
@@ -871,45 +976,161 @@ def test_track_headings_stay_below_top_bar_after_scroll_and_resize(app_page, rev
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_artists_search_filters_full_directory_and_clears(app_page, width):
+def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path):
     app_page.set_viewport_size({"width": width, "height": 900})
     mock_app(app_page)
     reads = []
+    rows = [
+        {
+            "person_id": pid,
+            "name": f"Artist {pid}",
+            "genre_tags": ["Deep House" if pid % 2 else "Techno"],
+        }
+        for pid in range(1, 62)
+    ]
 
     def people(route):
         query = parse_qs(urlparse(route.request.url).query)
-        search = query.get("search", [""])[0]
+        if query.get("filter_options"):
+            route.fulfill(
+                json={
+                    "items": [],
+                    "total": 61,
+                    "filter_options": {
+                        "artists": [{"id": row["person_id"], "name": row["name"]} for row in rows],
+                        "genres": ["Deep House", "Techno"],
+                    },
+                }
+            )
+            return
+        reads.append(query)
+        selected = rows
+        if query.get("search"):
+            selected = [
+                row for row in selected if query["search"][0].casefold() in row["name"].casefold()
+            ]
+        if query.get("artists") or query.get("name_contains"):
+            selected = [
+                row
+                for row in selected
+                if str(row["person_id"]) in query.get("artists", [])
+                or any(
+                    term.casefold() in row["name"].casefold()
+                    for term in query.get("name_contains", [])
+                )
+            ]
+        if query.get("genres") or query.get("genre_contains"):
+            selected = [
+                row
+                for row in selected
+                if any(
+                    tag in query.get("genres", [])
+                    or any(
+                        term.casefold() in tag.casefold()
+                        for term in query.get("genre_contains", [])
+                    )
+                    for tag in row["genre_tags"]
+                )
+            ]
         offset = int(query["offset"][0])
-        reads.append((search, offset))
-        rows = [{"person_id": pid, "name": f"Artist {pid}"} for pid in range(1, 62)]
-        rows = [row for row in rows if search.casefold() in row["name"].casefold()]
-        route.fulfill(json={"items": rows[offset : offset + 30], "total": len(rows)})
+        route.fulfill(json={"items": selected[offset : offset + 30], "total": len(selected)})
 
-    app_page.route("**/api/people?*", people)
-    app_page.get_by_role("button", name="Artists", exact=True).click()
-    search = app_page.get_by_role("searchbox", name="Search artists")
-    expect(search).to_be_visible()
-    header_box = app_page.locator(".page-header").bounding_box()
-    search_box = search.bounding_box()
-    assert header_box and search_box
-    assert (
-        abs(
-            (search_box["x"] + search_box["width"] / 2)
-            - (header_box["x"] + header_box["width"] / 2)
-        )
-        < 1
+    page = app_page
+    page.route("**/api/people?*", people)
+    page.route(
+        re.compile(r"/api/people/\d+(?:\?.*)?$"),
+        lambda route: route.fulfill(
+            json={
+                **rows[int(urlparse(route.request.url).path.rsplit("/", 1)[1]) - 1],
+                "role": "dj",
+                "collection": {"items": [], "total": 0},
+                "recommendations": {"items": [], "total": 0},
+                "tracklists": {"items": [], "total": 0},
+            }
+        ),
     )
-    search.fill("  ARTIST 61  ")
-    cards = app_page.locator(".person-row")
+    page.get_by_role("button", name="Artists", exact=True).click()
+    cards = page.locator(".people-grid [role=article]")
+    expect(page.get_by_role("button", name="Artist 1", exact=True)).to_be_visible()
+    directory_search = page.get_by_role("searchbox", name="Search artists", exact=True)
+    directory_search.fill("Artist 61")
     expect(cards).to_have_count(1)
     expect(cards.first).to_contain_text("Artist 61")
-    assert ("ARTIST 61", 0) in reads
-    search.fill("no match")
-    expect(app_page.get_by_text("No artists match your search.", exact=True)).to_be_visible()
-    expect(cards).to_have_count(0)
+    directory_search.fill("Artist 6")
+    expect(cards).to_have_count(3)
+    directory_search.fill("")
+    expect(cards).to_have_count(30)
+    page.get_by_role("button", name="Filter artists", exact=True).click()
+    search = page.get_by_role("combobox", name="Search artist filters")
+    expect(page.get_by_role("option")).to_have_count(0)
+    expect(page.get_by_text("Loading artists…", exact=True)).not_to_be_visible()
+    search.fill("   ")
+    expect(page.get_by_role("option")).to_have_count(0)
+    search.fill("Artist 61")
+    artist_option = page.get_by_role("option", name="Artist 61", exact=True)
+    expect(artist_option.locator(".portrait")).to_be_visible()
+    expect(page.get_by_role("option", name="Artist 1", exact=True)).to_have_count(0)
+    assert artist_option.bounding_box()["height"] >= 50
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path=str(tmp_path / f"artist-picker-{width}.png"))
     search.fill("")
-    expect(app_page.get_by_role("button", name="Artist 1", exact=True)).to_be_visible()
-    expect(app_page.get_by_text("No artists match your search.", exact=True)).to_have_count(0)
+    expect(page.get_by_role("option")).to_have_count(0)
+    search.fill("  ARTIST 61  ")
+    # Draft text only searches options; it does not filter the directory.
+    expect(page.get_by_role("button", name="Artist 1", exact=True)).to_be_visible()
+    expect(page.get_by_role("option", name="Name contains “ARTIST 61”", exact=True)).to_be_visible()
+    search.press("Enter")
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text("Artist 61")
+    assert reads[-1]["name_contains"] == ["ARTIST 61"]
+    page.get_by_role("button", name="Filter artists", exact=True).click()
+    page.get_by_role("combobox", name="Search artist filters").fill("Artist 2")
+    page.get_by_role("option", name="Artist 2", exact=True).click()
+    expect(cards).to_have_count(2)
+    artist_badge = page.get_by_role("button", name="Remove Artist 2 filter", exact=True)
+    expect(artist_badge).to_have_attribute("data-slot", "badge")
+    expect(artist_badge.locator(":scope > span").last).to_have_text("Artist 2")
+    expect(artist_badge.locator(".portrait")).to_be_visible()
+    assert artist_badge.locator(".portrait").bounding_box()["width"] == 16
+    page.get_by_role("button", name="Filter genres", exact=True).click()
+    genre_option = page.get_by_role("option", name="Deep House", exact=True)
+    expect(genre_option.locator('[data-slot="badge"]')).to_have_text("Deep House")
+    genre_option.click()
+    genre_badge = page.get_by_role("button", name="Remove Deep House filter", exact=True)
+    expect(genre_badge).to_have_attribute("data-slot", "badge")
+    expect(genre_badge).to_have_text("Deep House")
+    expect(genre_badge.locator(".portrait")).to_have_count(0)
+    page.screenshot(path=str(tmp_path / f"artist-filter-badges-{width}.png"))
+    expect(cards).to_have_count(1)
+    directory_search.fill("unmatched artist")
+    expect(page.get_by_text("No artists match these filters.", exact=True)).to_be_visible()
+    directory_search.fill("")
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text("Artist 61")
+    page.get_by_role("button", name="Artist 61", exact=True).click()
+    page.get_by_role("button", name="Back", exact=True).click()
+    expect(page.get_by_role("button", name="Remove Deep House filter")).to_be_visible()
+    expect(cards).to_have_count(1)
+    page.get_by_role("button", name="Remove Deep House filter").click()
+    page.get_by_role("button", name="Filter genres", exact=True).click()
+    page.get_by_role("combobox", name="Search genre filters").fill("missing")
+    page.get_by_role("option", name="Genre contains “missing”", exact=True).click()
+    expect(page.get_by_text("No artists match these filters.", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Reset", exact=True).click()
+    expect(page.get_by_role("button", name="Artist 1", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Filter genres", exact=True).click()
+    page.get_by_role("combobox", name="Search genre filters").fill("HOUSE")
+    with page.expect_response(
+        lambda response: "/api/people?" in response.url and "genre_contains=HOUSE" in response.url
+    ):
+        page.get_by_role("option", name="Genre contains “HOUSE”", exact=True).click()
+    expect(page.get_by_text("31 artists", exact=True)).to_have_count(0)
+    expect(cards.first).to_contain_text("Artist 1")
+    assert reads[-1]["genre_contains"] == ["HOUSE"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path=str(tmp_path / f"artist-filters-{width}.png"))
+    page.reload()
+    expect(page.get_by_role("button", name="Remove Genre contains: HOUSE filter")).to_be_visible()
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -1093,7 +1314,11 @@ def test_people_pagination_keeps_loaded_cards_when_next_page_fails(app_page):
     state = {"fail": True}
 
     def people(route):
-        offset = int(parse_qs(urlparse(route.request.url).query)["offset"][0])
+        query = parse_qs(urlparse(route.request.url).query)
+        if query.get("filter_options"):
+            route.fulfill(json={"filter_options": {"artists": [], "genres": []}})
+            return
+        offset = int(query["offset"][0])
         reads.append(offset)
         if offset and state["fail"]:
             route.fulfill(status=503, json={"detail": "Could not load more people"})
@@ -1153,12 +1378,12 @@ def test_secondary_navigation_and_layout(app_page, width):
     expect(app_page.get_by_role("button", name="Both", exact=True)).to_be_visible()
     expect(app_page.get_by_role("button", name="Saved history", exact=True)).to_have_count(0)
     app_page.get_by_role("button", name="Settings", exact=True).click()
-    expect(app_page.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
+    expect(app_page.get_by_role("tab", name="General", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
     expect(app_page.locator("#workspace")).to_be_visible()
     app_page.get_by_role("tab", name="Activity", exact=True).click()
-    expect(app_page.get_by_role("heading", name="Recent activity", exact=True)).to_be_visible()
+    expect(app_page.get_by_role("heading", name="Activity", exact=True)).to_be_visible()
     app_page.get_by_role("tab", name="Connections", exact=True).click()
     expect(app_page.get_by_role("tabpanel", name="Connections", exact=True)).to_be_visible()
     expect(app_page.get_by_role("heading", name="Connections", exact=True, level=2)).to_have_count(
@@ -2192,31 +2417,32 @@ def test_discovery_choices_preserve_values_and_reconcile_failed_changes(app_page
     data["settings"]["freshness_half_life_days"] = 137
     before = data["settings"].copy()
     app_page.get_by_role("button", name="Settings", exact=True).click()
-    app_page.get_by_role("tab", name="Discovery", exact=True).click()
+    app_page.get_by_role("tab", name="General", exact=True).click()
     expect(app_page.locator('[data-slot="button-group"]')).to_have_count(3)
     expect(app_page.get_by_role("slider")).to_have_count(0)
     expect(app_page.get_by_label("Fade over", exact=True)).to_have_count(0)
     app_page.get_by_role("tab", name="Connections", exact=True).click()
-    app_page.get_by_role("tab", name="Discovery", exact=True).click()
-    expect(app_page.get_by_role("radiogroup", name="Track age")).to_be_visible()
+    app_page.get_by_role("tab", name="General", exact=True).click()
+    expect(app_page.get_by_role("radiogroup", name="Track age")).to_have_count(0)
+    expect(app_page.get_by_role("heading", name="Discovery", exact=True)).to_be_visible()
     assert data["settings"] == before
     assert not [call for call in data["calls"] if call[0] == "PATCH"]
-    recency = app_page.get_by_role("radiogroup", name="Track age")
-    choose_setting(app_page, "Track age", "Slowly")
+    exploration = app_page.get_by_role("radiogroup", name="Explore")
+    choose_setting(app_page, "Explore", "40%")
     expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
         "Choose a larger value for this fixture"
     )
-    expect(recency.get_by_role("radio", name="Slowly", exact=True)).to_be_checked()
-    choose_setting(app_page, "Track age", "Steadily")
+    expect(exploration.get_by_role("radio", name="40%", exact=True)).to_be_checked()
+    choose_setting(app_page, "Explore", "30%")
     app_page.get_by_role("tab", name="Connections", exact=True).click()
-    app_page.get_by_role("tab", name="Discovery", exact=True).click()
-    expect(recency.get_by_role("radio", name="Steadily", exact=True)).to_be_checked()
-    assert data["settings"] == {**before, "freshness_half_life_days": 90}
+    app_page.get_by_role("tab", name="General", exact=True).click()
+    expect(exploration.get_by_role("radio", name="30%", exact=True)).to_be_checked()
+    assert data["settings"] == {**before, "search_target_exploration_share": 0.3}
     app_page.reload()
-    expect(app_page.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
+    expect(app_page.get_by_role("tab", name="General", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    expect(recency.get_by_role("radio", name="Steadily", exact=True)).to_be_checked()
+    expect(exploration.get_by_role("radio", name="30%", exact=True)).to_be_checked()
     app_page.set_viewport_size({"width": 390, "height": 844})
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -2648,8 +2874,11 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
         expect(button).not_to_have_attribute("data-slot", "tooltip-trigger")
         for selector, value in [("strong", long_title), ("span", long_artist)]:
             text = card.locator(f".track-title > {selector}")
+            app_page.mouse.move(0, 0)
+            expect(app_page.get_by_role("tooltip")).to_have_count(0)
             text.hover()
-            expect(text).to_have_attribute("title", value)
+            expect(app_page.get_by_role("tooltip", name=value, exact=True)).to_be_visible()
+            expect(text).not_to_have_attribute("title")
     profile_view.get_by_role("button", name="Back").click()
     expect(
         app_page.get_by_role("button", name="Increase Selector affinity for Both", exact=True)
@@ -3145,7 +3374,7 @@ def test_artwork_tasks_never_show_notifications_across_screens(app_page, width):
         artwork["status"] = status
         page.clock.fast_forward(1300)
         quiet()
-        for label in ("Discovery", "Connections", "Shortcuts"):
+        for label in ("General", "Connections"):
             page.get_by_role("tab", name=label, exact=True).click()
             quiet()
         page.get_by_role("button", name="Recommendations", exact=True).click()
@@ -3180,7 +3409,7 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
     def directory(route):
         query = parse_qs(urlparse(route.request.url).query)
         offset = int(query["offset"][0])
-        search = query.get("search", [""])[0]
+        search = query.get("name_contains", [""])[0]
         matches = [artist for artist in artists if search.casefold() in artist["name"].casefold()]
         route.fulfill(json={"items": matches[offset : offset + 30], "total": len(matches)})
 
@@ -3198,7 +3427,7 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
         )
 
     page.route("**/api/people?*", directory)
-    page.route("**/api/people/61?*", profile)
+    page.route(re.compile(r".*/api/people/\d+(?:\?.*)?$"), profile)
     page.route("**/api/tracks/145", lambda r: r.fulfill(json={**songs[-1], "appearances": []}))
     page.route(
         "**/api/tracks/145/playback*", lambda r: r.fulfill(status=404, json={"detail": "No audio"})
@@ -3270,11 +3499,14 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
         "y => { const e = document.querySelector('main'); return Math.abs(e.scrollTop - Math.min(y, e.scrollHeight - e.clientHeight)) < 2; }",
         arg=position,
     )
-    search = page.get_by_role("searchbox", name="Search artists", exact=True)
-    search.fill("Artist 61")
+    page.get_by_role("button", name="Filter artists", exact=True).click()
+    page.get_by_role("combobox", name="Search artist filters").fill("Artist 61")
+    page.get_by_role("option", name="Name contains “Artist 61”", exact=True).click()
     expect(cards).to_have_count(1)
     page.reload()
-    expect(search).to_have_value("Artist 61")
+    expect(
+        page.get_by_role("button", name="Remove Name contains: Artist 61 filter")
+    ).to_be_visible()
     expect(cards).to_have_count(1)
 
 
@@ -3324,35 +3556,85 @@ def test_profile_card_columns_align_and_only_truncated_names_have_hover_text(app
     expect(cards).to_have_count(4)
     for width in [1900, 1440, 1700]:
         app_page.set_viewport_size({"width": width, "height": 1000})
+        # ResizeObserver updates card heights after responsive columns change. Check the whole
+        # layout in one frame rather than comparing measurements from separate browser calls.
         app_page.wait_for_function("""() => {
             const cards = [...document.querySelectorAll('.profile-song-card')];
+            const recommendations = [...document.querySelectorAll('.profile-recommendation')];
+            const collection = [...document.querySelectorAll('.profile-collection')];
             const heights = cards.map(card => card.getBoundingClientRect().height);
-            return heights.length === 4 && Math.max(...heights) - Math.min(...heights) < 1;
+            const titles = cards.map(card => card.querySelector('.track-title').getBoundingClientRect().width);
+            return cards.length === 4 && recommendations.length === 2 && collection.length === 2
+                && Math.max(...heights) - Math.min(...heights) < 1
+                && Math.max(...titles) - Math.min(...titles) < 1
+                && cards.every(card => card.scrollHeight <= card.clientHeight)
+                && recommendations.every((card, index) =>
+                    Math.abs(card.getBoundingClientRect().y - collection[index].getBoundingClientRect().y) < 1
+                    && [...card.querySelectorAll('.profile-recommendation-dates time')]
+                        .every(date => date.getClientRects().length === 1));
         }""")
-        recommendations = app_page.locator(".profile-recommendation")
-        collection = app_page.locator(".profile-collection")
-        for index in range(2):
-            assert (
-                abs(
-                    recommendations.nth(index).bounding_box()["y"]
-                    - collection.nth(index).bounding_box()["y"]
-                )
-                < 1
-            )
-        assert cards.evaluate_all(
-            "cards => cards.every(card => card.scrollHeight <= card.clientHeight)"
-        )
     first = app_page.locator(".profile-recommendation").first
     for selector, value in [("strong", title), ("span", artist)]:
         text = first.locator(f".track-title > {selector}")
+        app_page.mouse.move(0, 0)
+        expect(app_page.get_by_role("tooltip")).to_have_count(0)
         text.hover()
-        expect(text).to_have_attribute("title", value)
+        expect(app_page.get_by_role("tooltip", name=value, exact=True)).to_be_visible()
+        expect(text).not_to_have_attribute("title")
     short = app_page.locator(".profile-recommendation").nth(1).locator(".track-title strong")
     short.hover()
-    expect(short).to_have_attribute("title", "")
+    expect(app_page.get_by_role("tooltip")).to_have_count(0)
     expect(first.locator(".profile-track-select")).not_to_have_attribute(
         "data-slot", "tooltip-trigger"
     )
     first.get_by_role("button", name=f"Like {title}", exact=True).hover()
     expect(app_page.get_by_role("tooltip", name="Like", exact=True)).to_be_visible()
     app_page.screenshot(path="/tmp/crate-profile-aligned-cards.png", full_page=True)
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_general_appearance_follows_system_and_preserves_choice(app_page, width):
+    app_page.set_viewport_size({"width": width, "height": 1000})
+    app_page.emulate_media(color_scheme="light")
+    data = mock_app(app_page)
+    app_page.get_by_role("button", name="Settings", exact=True).click()
+    appearance = app_page.get_by_role("radiogroup", name="Appearance", exact=True)
+    expect(appearance.get_by_role("radio", name="Dark", exact=True)).to_be_checked()
+    headings = app_page.locator("#workspace h2")
+    expect(headings).to_have_text(["Appearance", "Discovery", "Keyboard shortcuts"])
+    discovery = app_page.locator(".discovery-settings .setting-choices").first
+    assert abs(appearance.bounding_box()["width"] - discovery.bounding_box()["width"]) < 1
+    dark_preview = appearance.get_by_role("radio", name="Dark", exact=True).locator(
+        ".appearance-preview-pane"
+    )
+    light_preview = appearance.get_by_role("radio", name="Light", exact=True).locator(
+        ".appearance-preview-pane"
+    )
+    expect(dark_preview).to_have_css("background-color", "rgb(8, 10, 14)")
+    expect(light_preview).to_have_css("background-color", "rgb(229, 232, 238)")
+    system_preview = appearance.get_by_role("radio", name="System", exact=True)
+    expect(system_preview.locator(".appearance-preview-pane")).to_have_count(2)
+    expect(system_preview.locator('[data-mode="light"]')).to_have_css(
+        "clip-path", "inset(0px 50% 0px 0px)"
+    )
+    expect(system_preview.locator('[data-mode="dark"]')).to_have_css(
+        "clip-path", "inset(0px 0px 0px 50%)"
+    )
+    appearance.get_by_role("radio", name="Light", exact=True).click()
+    expect(app_page.locator("html")).not_to_have_class("dark")
+    expect(dark_preview).to_have_css("background-color", "rgb(8, 10, 14)")
+    expect(light_preview).to_have_css("background-color", "rgb(229, 232, 238)")
+    appearance.get_by_role("radio", name="System", exact=True).click()
+    expect(appearance.get_by_role("radio", name="System", exact=True)).to_be_checked()
+    app_page.emulate_media(color_scheme="dark")
+    expect(app_page.locator("html")).to_have_class("dark")
+    app_page.reload()
+    expect(appearance.get_by_role("radio", name="System", exact=True)).to_be_checked()
+    app_page.emulate_media(color_scheme="light")
+    expect(app_page.locator("html")).not_to_have_class("dark")
+    expect(app_page.locator("#theme")).to_have_count(0)
+    appearance.get_by_role("radio", name="Dark", exact=True).click()
+    expect(appearance.get_by_role("radio", name="Dark", exact=True)).to_be_checked()
+    expect(app_page.locator("html")).to_have_class("dark")
+    assert not [call for call in data["calls"] if call[0] == "PATCH"]
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")

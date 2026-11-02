@@ -63,9 +63,7 @@ providers:
     fallback_only: true      # Prefer other saved sources during automatic playback
     queue_tracks: 50
     session_path: /config/beatport-session.json
-    username:
-      env: CRATE_DIGGER_BEATPORT_USERNAME
-      files: [/run/secrets/beatport_username]
+    username: "" # Ordinary account setting; editable in Connections.
     password:
       env: CRATE_DIGGER_BEATPORT_PASSWORD
       files: [/run/secrets/beatport_password]

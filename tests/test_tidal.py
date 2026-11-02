@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +14,17 @@ from crate_digger.integrations.tidal.plugin import Tidal, TidalConfig, track_can
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.providers.matching import best_match, version_credits_match
 from crate_digger.providers.provider import Candidate, LookupBudget, Provider
+
+
+def test_connection_status_uses_the_saved_session_without_network(tmp_path, monkeypatch):
+    path = tmp_path / "session.json"
+    provider = Tidal(TidalConfig(session_path=path, enabled=False))
+    monkeypatch.setattr(provider, "session", lambda: pytest.fail("Status must stay local"))
+    assert not provider.connection_status()["connected"]
+    path.write_text(json.dumps({"refresh_token": {"data": "private-refresh"}}))
+    assert provider.connection_status()["connected"]
+    path.write_text("invalid session")
+    assert not provider.connection_status()["connected"]
 
 
 def test_remix_credits_must_match() -> None:
@@ -45,6 +57,40 @@ def test_tidal_search_turns_results_into_candidates(monkeypatch) -> None:
 
 class StoreConfig(TidalConfig):
     pass
+
+
+def test_login_replaces_the_session_atomically(tmp_path, monkeypatch):
+    path = tmp_path / "session.json"
+    path.write_text("previous session")
+
+    def save(temporary):
+        assert temporary != path
+        assert path.read_text() == "previous session"
+        temporary.write_text("new session")
+
+    session = SimpleNamespace(
+        get_link_login=lambda: SimpleNamespace(
+            verification_uri_complete="login.test/code",
+            user_code="CODE",
+            expires_in=60,
+            device_code="device",
+            interval=1,
+        ),
+        config=SimpleNamespace(
+            api_oauth2_token="https://token.test", client_id="client", client_secret="secret"
+        ),
+        request_session=SimpleNamespace(
+            post=lambda *args, **kwargs: SimpleNamespace(ok=True, json=lambda: {})
+        ),
+        process_auth_token=lambda payload, is_pkce_token: True,
+        save_session_to_file=save,
+        check_login=lambda: True,
+    )
+    monkeypatch.setattr("tidalapi.Session", lambda: session)
+    assert Tidal(TidalConfig(session_path=path)).login(lambda _: None)["logged_in"]
+    assert path.read_text() == "new session"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert list(tmp_path.iterdir()) == [path]
 
 
 class Store(Provider):

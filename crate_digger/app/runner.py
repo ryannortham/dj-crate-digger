@@ -1,4 +1,4 @@
-"""Runs long tasks one at a time, each recorded as a run."""
+"""Serialised library tasks and independent per-integration connection runs."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from typing import Any
 
 from crate_digger.app import prepared_digs
 from crate_digger.app.connections import BusyError
+from crate_digger.app.login_control import CURRENT_LOGIN, LoginCancelled, LoginControl
 from crate_digger.app.progress import LINES, Progress, describe
 from crate_digger.app.services import Services
 from crate_digger.db.digs import pending_sources
@@ -35,7 +36,7 @@ def _failure_reasons(value):
 
 
 class Runner:
-    """Runs long tasks one at a time, recording each in the runs table.
+    """Serialises library tasks; sign-in and checks lock only their own integration.
 
     A result with status 'blocked' marks the run blocked; exceptions mark it failed. Redacted
     progress is stored under the run ID. Only active device-login instructions are transient.
@@ -60,6 +61,7 @@ class Runner:
         "digs-prepare",
         "digs-start",
     )
+    CONNECTION_KINDS = ("integrations-login", "integrations-check")
 
     def __init__(self, services: Services, secrets: tuple[str, ...] = ()):
         self.services = services
@@ -97,9 +99,22 @@ class Runner:
             raise ValueError(f"Unknown parameters for {kind}: {', '.join(sorted(unknown))}")
         return method
 
-    def _acquire(self) -> None:
-        if not self._lock.acquire(blocking=False):
-            raise BusyError(f"Run {self.current} is still running")
+    def _acquire(self, kind: str, params: dict[str, Any]):
+        connection = kind in self.CONNECTION_KINDS
+        if connection:
+            name = params.get("name")
+            if not isinstance(name, str) or not name:
+                raise ValueError("Choose a connection.")
+            lock = self.services.connection_lock(name)
+        else:
+            lock = self._lock
+        if not lock.acquire(blocking=False):
+            raise BusyError(
+                "This connection is busy. Wait for it to finish."
+                if connection
+                else f"Run {self.current} is still running"
+            )
+        return lock
 
     def run(self, kind: str, params: dict[str, Any], progress: Progress | None = None) -> dict:
         """Run synchronously and return the run record."""
@@ -109,13 +124,15 @@ class Runner:
                 "source": prepared_digs.reserve_start(self.services, params.get("source"))
             }
             self._lock.acquire()
+            lock = self._lock
         else:
-            self._acquire()
+            lock = self._acquire(kind, params)
         try:
             return self._execute(kind, method, params, progress)
         finally:
-            self.current = None
-            self._lock.release()
+            if kind not in self.CONNECTION_KINDS:
+                self.current = None
+            lock.release()
             if kind == "digs-start":
                 prepared_digs.release_start(self.services, params["source"])
                 self.wake_digs()
@@ -125,7 +142,7 @@ class Runner:
         method = self._method(kind, params)
         if kind == "digs-start":
             return self._submit_dig(method, params)
-        self._acquire()
+        lock = self._acquire(kind, params)
         started = threading.Event()
         run_ids: list[int] = []
 
@@ -137,8 +154,9 @@ class Runner:
             try:
                 self._execute(kind, method, params, None, on_start)
             finally:
-                self.current = None
-                self._lock.release()
+                if kind not in self.CONNECTION_KINDS:
+                    self.current = None
+                lock.release()
                 started.set()
 
         threading.Thread(target=target, name=f"run-{kind}", daemon=True).start()
@@ -185,7 +203,8 @@ class Runner:
         if run_id is None:
             with db.connect() as conn:
                 run_id = db.runs.start(conn, kind, params)
-        self.current = run_id
+        if kind not in self.CONNECTION_KINDS:
+            self.current = run_id
         if on_start:
             on_start(run_id)
         started = time.monotonic()
@@ -273,9 +292,15 @@ class Runner:
             record("run_started", {})
             token = CURRENT_RUN.set(run_id)
             judge_token = OPERATION_FAILURES.set({})
+            login_token = CURRENT_LOGIN.set(
+                LoginControl(db, run_id) if kind == "integrations-login" else None
+            )
             try:
                 result = method(**params, progress=record)
+                if control := CURRENT_LOGIN.get():
+                    control.checkpoint()
             finally:
+                CURRENT_LOGIN.reset(login_token)
                 CURRENT_RUN.reset(token)
                 OPERATION_FAILURES.reset(judge_token)
             status = (
@@ -297,6 +322,10 @@ class Runner:
                 record("run_finished", {"status": status})
             with db.connect() as conn:
                 db.runs.finish(conn, run_id, status, result, error)
+        except LoginCancelled:
+            record("login_cancelled", {})
+            with db.connect() as conn:
+                db.runs.finish(conn, run_id, "done", {"cancelled": True, "logged_in": False})
         except Exception as error:
             record("run_failed", {"error": f"{type(error).__name__}: {error}"})
             with db.connect() as conn:

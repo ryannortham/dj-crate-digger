@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, ApiError, json, queryClient } from "@/lib/api";
 import { loadGenres } from "@/lib/genres";
@@ -7,8 +7,25 @@ import type { Run, Track } from "@/lib/types";
 type GenreItem = Pick<Track, "track_id" | "primary_genre">;
 const visible = new Map<Element, GenreItem>();
 const checked = new Map<number, number>();
+const pending = new Set<number>();
+const listeners = new Set<() => void>();
 let working = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useGenrePending(trackId: number) {
+  return useSyncExternalStore(subscribe, () => pending.has(trackId));
+}
+
+function notify() {
+  for (const listener of listeners) listener();
+}
 
 export function applyGenres(items: GenreItem[]) {
   const tags = new Map(
@@ -55,6 +72,8 @@ async function drain() {
   try {
     while (pendingIds().length) {
       const ids = pendingIds();
+      for (const id of ids) pending.add(id);
+      notify();
       try {
         let run = await api<Run>(
           "/api/runs",
@@ -75,6 +94,9 @@ async function drain() {
           continue;
         }
         // Optional metadata must leave the listening controls usable.
+      } finally {
+        for (const id of ids) pending.delete(id);
+        notify();
       }
       for (const id of ids) checked.set(id, Date.now());
     }

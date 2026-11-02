@@ -9,6 +9,8 @@ import {
 } from "react";
 import { api, json, queryClient } from "@/lib/api";
 import { streamRun } from "@/lib/run-stream";
+import type { BrowserLoginOptions, ConnectionPhase } from "@/lib/browser-login";
+import { useConnectionRuns } from "./connection-runs";
 import { RunTrace } from "./run-trace";
 import {
   readableMessage,
@@ -31,11 +33,14 @@ import { ExternalLink } from "@/components/shared";
 interface RunsState {
   run: Run | null;
   busy: boolean;
+  isConnectionBusy: (name: string) => boolean;
+  connectionPhase: (name: string) => ConnectionPhase | undefined;
   error: string;
   connection: "live" | "reconnecting" | "polling";
   start: (
     kind: string,
     params?: Record<string, unknown>,
+    login?: BrowserLoginOptions,
   ) => Promise<Run | null>;
   resume: (run: Run) => Promise<Run | null>;
   restore: () => Promise<void>;
@@ -64,6 +69,8 @@ export function RunsProvider({
     mounted = useRef(true),
     stream = useRef<AbortController | null>(null),
     complete = useRef(onComplete);
+  const connections = useConnectionRuns(onComplete);
+  const { resume: resumeConnection } = connections;
   useEffect(() => {
     complete.current = onComplete;
   }, [onComplete]);
@@ -74,81 +81,86 @@ export function RunsProvider({
       stream.current?.abort();
     };
   }, []);
-  const resume = useCallback(async (initial: Run) => {
-    if (polling.current) return null;
-    polling.current = true;
-    lock.current = true;
-    setBusy(true);
-    setError("");
-    setConnection("live");
-    let next = initial;
-    let failures = 0;
-    async function streamUpdates() {
-      const controller = new AbortController();
-      stream.current = controller;
-      try {
-        next = await streamRun(next, controller.signal, (update) => {
-          next = update;
-          if (!mounted.current) return;
-          setConnection("live");
-          currentRun.current = update;
-          setRun(update);
-        });
-        return true;
-      } catch {
-        if (!mounted.current) return null;
-        failures += 1;
-        setConnection(failures < 2 ? "reconnecting" : "polling");
-      } finally {
-        controller.abort();
-        if (stream.current === controller) stream.current = null;
-      }
-
-      return false;
-    }
-    try {
-      currentRun.current = next;
-      setRun(next);
-      while (next.status === "running" && mounted.current) {
-        if (next.progress?.version === 1 && failures < 2) {
-          if (await streamUpdates()) continue;
+  const resume = useCallback(
+    async (initial: Run) => {
+      if (["integrations-login", "integrations-check"].includes(initial.kind))
+        return resumeConnection(initial);
+      if (polling.current) return null;
+      polling.current = true;
+      lock.current = true;
+      setBusy(true);
+      setError("");
+      setConnection("live");
+      let next = initial;
+      let failures = 0;
+      async function streamUpdates() {
+        const controller = new AbortController();
+        stream.current = controller;
+        try {
+          next = await streamRun(next, controller.signal, (update) => {
+            next = update;
+            if (!mounted.current) return;
+            setConnection("live");
+            currentRun.current = update;
+            setRun(update);
+          });
+          return true;
+        } catch {
           if (!mounted.current) return null;
+          failures += 1;
+          setConnection(failures < 2 ? "reconnecting" : "polling");
+        } finally {
+          controller.abort();
+          if (stream.current === controller) stream.current = null;
         }
-        await new Promise((resolve) => setTimeout(resolve, 1200));
-        if (!mounted.current) return null;
-        next = await api<Run>(`/api/runs/${next.id}`);
+
+        return false;
+      }
+      try {
         currentRun.current = next;
         setRun(next);
-      }
-      if (!mounted.current) return null;
-      await queryClient.invalidateQueries({ queryKey: ["runs"] });
-      await queryClient.invalidateQueries({ queryKey: ["run", next.id] });
-      await complete.current(next);
-      if (
-        ["failed", "blocked"].includes(next.status) &&
-        !["sync", "digs-start"].includes(next.kind)
-      )
-        showErrorToast(runToastMessage(next), {
-          title: runFailureTitle(next),
-        });
-      lock.current = false;
-      setBusy(false);
-      return next;
-    } catch (error) {
-      setError(
-        next.status === "running"
-          ? "Could not check this task. It may still be running. Check again before starting another."
-          : (error as Error).message,
-      );
-      if (next.status !== "running") {
+        while (next.status === "running" && mounted.current) {
+          if (next.progress?.version === 1 && failures < 2) {
+            if (await streamUpdates()) continue;
+            if (!mounted.current) return null;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          if (!mounted.current) return null;
+          next = await api<Run>(`/api/runs/${next.id}`);
+          currentRun.current = next;
+          setRun(next);
+        }
+        if (!mounted.current) return null;
+        await queryClient.invalidateQueries({ queryKey: ["runs"] });
+        await queryClient.invalidateQueries({ queryKey: ["run", next.id] });
+        await complete.current(next);
+        if (
+          ["failed", "blocked"].includes(next.status) &&
+          !["sync", "digs-start", "integrations-login"].includes(next.kind)
+        )
+          showErrorToast(runToastMessage(next), {
+            title: runFailureTitle(next),
+          });
         lock.current = false;
         setBusy(false);
+        return next;
+      } catch (error) {
+        setError(
+          next.status === "running"
+            ? "Could not check this task. It may still be running. Check again before starting another."
+            : (error as Error).message,
+        );
+        if (next.status !== "running") {
+          lock.current = false;
+          setBusy(false);
+        }
+        return null;
+      } finally {
+        polling.current = false;
       }
-      return null;
-    } finally {
-      polling.current = false;
-    }
-  }, []);
+    },
+    [resumeConnection],
+  );
   const restore = useCallback(async () => {
     if (lock.current) {
       if (!polling.current && currentRun.current?.status === "running") {
@@ -160,8 +172,22 @@ export function RunsProvider({
     restoring.current = true;
     setError("");
     try {
-      const active = (await api<Run[]>("/api/runs")).find(
-        (item) => item.status === "running" && item.kind !== "digs-prepare",
+      const running = (await api<Run[]>("/api/runs")).filter(
+        (item) => item.status === "running",
+      );
+      for (const item of running.filter((item) =>
+        ["integrations-login", "integrations-check"].includes(item.kind),
+      )) {
+        const detail = await api<Run>(`/api/runs/${item.id}`);
+        if (mounted.current) void resumeConnection(detail);
+      }
+      const active = running.find(
+        (item) =>
+          ![
+            "digs-prepare",
+            "integrations-login",
+            "integrations-check",
+          ].includes(item.kind),
       );
       if (!active || lock.current || !mounted.current) return;
       const detail = await api<Run>(`/api/runs/${active.id}`);
@@ -173,9 +199,18 @@ export function RunsProvider({
     } finally {
       restoring.current = false;
     }
-  }, [resume]);
-  async function start(kind: string, params: Record<string, unknown> = {}) {
-    if (lock.current) return null;
+  }, [resume, resumeConnection]);
+  async function start(
+    kind: string,
+    params: Record<string, unknown> = {},
+    loginOptions?: BrowserLoginOptions,
+  ) {
+    if (["integrations-login", "integrations-check"].includes(kind))
+      return connections.start(kind, params, loginOptions);
+    if (lock.current) {
+      loginOptions?.popup?.close();
+      return null;
+    }
     lock.current = true;
     setBusy(true);
     setError("");
@@ -202,6 +237,8 @@ export function RunsProvider({
       value={{
         run,
         busy,
+        isConnectionBusy: connections.isBusy,
+        connectionPhase: connections.phase,
         error,
         connection,
         start,

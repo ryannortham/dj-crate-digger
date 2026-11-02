@@ -38,11 +38,7 @@ function PreferenceSetting({
   draftKey?: string;
 }) {
   const draft = useAutosave(draftKey, value, saveValue);
-  const choices =
-    spec.zeroIsOff && Number(draft.value) > 0
-      ? spec.options.filter(([amount]) => amount > 0)
-      : spec.options;
-  const nearest = choices.reduce((best, option) =>
+  const nearest = spec.options.reduce((best, option) =>
     Math.abs(option[0] - Number(draft.value)) <
     Math.abs(best[0] - Number(draft.value))
       ? option
@@ -151,7 +147,13 @@ export function Discovery() {
   if (settings.isPending || integrations.isPending)
     return (
       <Loading text="Loading settings…">
-        <section className="discovery-settings">
+        <section
+          className="discovery-settings space-y-7"
+          aria-labelledby="discovery-heading"
+        >
+          <h2 id="discovery-heading" className="text-lg font-semibold">
+            Discovery
+          </h2>
           <FieldGroup>
             {[
               ...(integrations.isPending
@@ -193,7 +195,13 @@ export function Discovery() {
       />
     );
   return (
-    <section className="discovery-settings" aria-label="Discovery preferences">
+    <section
+      className="discovery-settings space-y-7"
+      aria-labelledby="discovery-heading"
+    >
+      <h2 id="discovery-heading" className="text-lg font-semibold">
+        Discovery
+      </h2>
       <FieldGroup>
         {searchSettings.map(({ integration, field }) => (
           <PreferenceSetting

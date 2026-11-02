@@ -60,7 +60,7 @@ def test_failed_checks_are_redacted_and_do_not_claim_success(configured, monkeyp
     assert "private-check-key" not in json.dumps(run)
 
 
-def test_connection_checks_respect_disabled_connections_and_busy_tasks(configured, monkeypatch):
+def test_connection_checks_respect_disabled_connections_and_their_own_lock(configured, monkeypatch):
     services, _ = configured
     services.config.collections["rekordbox"].enabled = False
     monkeypatch.setattr(Rekordbox, "check", lambda self: pytest.fail("Disabled connection checked"))
@@ -70,9 +70,11 @@ def test_connection_checks_respect_disabled_connections_and_busy_tasks(configure
         assert result["status"] == "failed" and "Enable rekordbox" in result["message"]
         services.operation_lock.acquire()
         try:
-            assert client.post(url, headers=AUTH).status_code == 409
+            assert client.post(url, headers=AUTH).status_code == 200
         finally:
             services.operation_lock.release()
+        with services.connection_lock("rekordbox"):
+            assert client.post(url, headers=AUTH).status_code == 409
 
 
 @pytest.mark.parametrize("status,refuse", [(200, False), (401, False), (200, True)])

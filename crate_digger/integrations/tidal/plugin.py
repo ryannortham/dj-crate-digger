@@ -7,9 +7,12 @@ import re
 import warnings
 from collections.abc import Callable
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from threading import Lock, local
+from time import monotonic
 from typing import Any
 
+from crate_digger.app import login_control
 from crate_digger.genres.models import GenreTerm
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.plugins import LOCAL
@@ -121,6 +124,7 @@ class Tidal(
     setup_description = "Match tracks for listening."
     check_description = "Checks your saved sign-in with Tidal."
     capabilities = ("links", "login", "artwork", "playback", "people", "genres")
+    login_browser = True
     config_model = TidalConfig
     moved_keys = {"tidal": "providers.tidal"}
     config: TidalConfig
@@ -142,6 +146,10 @@ class Tidal(
             return []
         return ["Run `crate-digger integrations login tidal` to link tracks."]
 
+    def connection_status(self) -> dict:
+        """Expose saved-session state without making account requests."""
+        return {"connected": not self.health()}
+
     def check(self) -> str:
         if not self.session().check_login():
             raise RuntimeError("Tidal could not verify your account. Sign in again and retry.")
@@ -152,16 +160,58 @@ class Tidal(
         import tidalapi
 
         session = tidalapi.Session()
-        link, future = session.login_oauth()
+        login_control.checkpoint()
+        link = session.get_link_login()
         notify(
             f"Open https://{link.verification_uri_complete} to log in to Tidal "
             f"(code {link.user_code}, expires in {int(link.expires_in)} s)"
         )
-        future.result(timeout=link.expires_in + 30)
+        deadline = monotonic() + link.expires_in
+        interval = max(1, link.interval)
+        while monotonic() < deadline:
+            login_control.checkpoint()
+            response = session.request_session.post(
+                session.config.api_oauth2_token,
+                {
+                    "client_id": session.config.client_id,
+                    "client_secret": session.config.client_secret,
+                    "device_code": link.device_code,
+                    "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                    "scope": "r_usr w_usr w_sub",
+                },
+                timeout=20,
+            )
+            login_control.checkpoint()
+            payload = response.json()
+            if response.ok:
+                if session.process_auth_token(payload, is_pkce_token=False):
+                    break
+                return {"logged_in": False}
+            error = payload.get("error")
+            if error == "slow_down":
+                interval = min(interval + 5, 30)
+            elif error == "expired_token":
+                raise TimeoutError("Tidal sign-in expired. Start again.")
+            elif error != "authorization_pending":
+                raise RuntimeError("Tidal sign-in was declined or is unavailable. Start again.")
+            login_control.wait(interval)
+        else:
+            raise TimeoutError("Tidal sign-in expired. Start again.")
+        login_control.checkpoint()
+        logged_in = bool(session.check_login())
+        if not logged_in:
+            return {"logged_in": False}
         self.config.session_path.parent.mkdir(parents=True, exist_ok=True)
-        session.save_session_to_file(self.config.session_path)
-        self.config.session_path.chmod(0o600)
-        return {"logged_in": bool(session.check_login())}
+        with NamedTemporaryFile(dir=self.config.session_path.parent, delete=False) as file:
+            temporary = Path(file.name)
+        try:
+            with login_control.commit():
+                session.save_session_to_file(temporary)
+                temporary.chmod(0o600)
+                temporary.replace(self.config.session_path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return {"logged_in": logged_in}
 
     def session(self, budget: LookupBudget | None = None) -> Any:
         if getattr(self._sessions, "session", None) is None:

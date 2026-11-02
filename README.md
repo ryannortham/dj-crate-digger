@@ -77,7 +77,7 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `integrations check KIND NAME [--json]` | Test real access using saved settings; records a run without syncing |
 | `integrations list` | Every collection and judge backend: enabled, capabilities, setup hints |
 | `integrations configure KIND NAME FIELD VALUE` | Save one connection field; use `list --json` for editable fields and `-` to read a secret from stdin |
-| `runs list\|show ID` | Recorded runs of long tasks |
+| `runs list\|show\|cancel ID` | Recorded runs; cancellation is available for sign-ins |
 | `serve` | Review page, HTTP API and MCP server |
 
 Output: stdout carries the result, a readable summary by default or the full result with
@@ -233,12 +233,21 @@ Beatport is optional and disabled by default. In **Settings →
 Connections → Beatport**, save your username and password, enable the connection
 and choose **Connect Beatport previews**, then **Test connection**. Beatport uses your
 existing Beatport username and password through the public developer-portal OAuth flow,
-as used by beets-beatport4. This unofficial flow may change upstream. Credentials are write-only.
+as used by beets-beatport4. This unofficial flow may change upstream. The username is visible;
+the password is write-only.
 
-CLI users supply `CRATE_DIGGER_BEATPORT_USERNAME` and
-`CRATE_DIGGER_BEATPORT_PASSWORD`, or private secret files. Then run
+CLI users set `providers.beatport.username` in configuration or use
+`integrations configure provider beatport username YOUR_USERNAME`. Supply
+`CRATE_DIGGER_BEATPORT_PASSWORD` or a private password file. Then run
 `crate-digger integrations login beatport`.
 See [Beatport setup and capability checks](docs/beatport.md) for details.
+
+Sign-ins and connection tests run independently for each integration. Waiting for
+one account's approval leaves other connections and library actions available.
+The same integration's sign-in, test and settings changes remain serialised.
+The sign-in toast's **Cancel** action stops waiting for approval and keeps the
+previous session. You can also use `runs cancel ID`; cancellation is complete when
+`runs show ID` reports `result.cancelled`. A session already saved completes normally.
 
 Beatport checks listening matches independently of Tidal and saves available release covers with
 its matches. Existing supplementary covers remain available.
@@ -317,11 +326,10 @@ Settings to know:
 | `search_target_exploration_share` | 0.2 | Share of search slots reserved for little-known artists and DJs |
 | `search_target_dj_adjustments` | less −0.5, more 0.5, favourite 1 | Added once to the search score by DJ preference |
 
-The Track age choices set the decay period: Off (0), Slowly (180 days), Steadily (90 days),
-Quickly (30 days) and Very quickly (14 days). The boost halves over that period; a new dated
-appearance refreshes it. The choices do not change boost strength or recommendation eligibility.
-Schema 22 converts the previous UI presets to these periods and a common strength of 1, retaining
-their selected labels. Custom strengths or non-default decay periods are preserved. Cached track
+Track age is an internal setting, with no controls in the web UI. The freshness boost halves
+over `freshness_half_life_days`; a new dated appearance refreshes it. A zero period disables
+the boost. Schema 22 converted the previous UI presets to their decay periods and a common
+strength of 1. Existing custom strengths and decay periods are preserved. Cached track
 assessments remain valid; no judging or training is needed.
 
 Song assessment uses one fixed internal discovery policy:
@@ -367,7 +375,12 @@ recommendations updated, and one track-links-and-artwork row per provider. Provi
 successful track links, track images and artist images found during that run; cached items are
 not counted again. Earlier runs show only the counts they recorded. Stage summaries survive
 pruning and reloads, and detailed activity can be expanded. Nonzero lookup failures remain visible;
-retained assessments, deferred lookups and zero-failure notices stay out of the trace.
+retained assessments, deferred lookups and zero-failure notices stay out of the live trace.
+In Settings → Activity, expanded stages include assessment refresh/reuse counts, provider request
+budgets and recorded lookup outcomes. Each run exposes its ID, exact times, parameters, saved
+result and error alongside the original redacted event text. Operation, status and exact integration
+name filters search stored history before pagination; **With issues** includes completed runs with
+enrichment failures. **Retry latest assessments** uses the latest refresh's retry list.
 Successful digs stay on On Deck with collapsed progress and a collapsible list of the top ten
 recommendations from their imported sets. The next batch’s sets and artist images are prepared
 in the background after success, using cached results and normal lookup budgets. This preparation
@@ -377,8 +390,9 @@ keeps saved progress without a duplicate completion banner or toast. Failed runs
 are marked failed on the next runner start and keep their last useful progress.
 
 Each run retains its last 200 events, including lifecycle notices. Event tails are kept for the
-newest 100 runs; summaries/results remain. `events_truncated` identifies a retained partial
-tail. Older runs, including those recorded before this feature, may have no saved events.
+newest 100 runs; summaries/results remain. `event_history` distinguishes `complete`, `partial`,
+`expired` and `unavailable` event history; `events_truncated` is true for partial or expired history.
+For older records without sequence metadata, missing events have an unknown cause.
 Pruning happens on run/event writes, never reads. Event payloads are bounded to 4 KiB, lines
 to 1,024 characters, and raw HTTP/debug bodies are omitted. Freed SQLite pages remain available
 for reuse; reads do not vacuum the file.
@@ -505,6 +519,9 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 - `/api/...` – `status`, `integrations`, `queue`, `tracks/{id}` (and `/review`), `tracklists`,
   `feeds`, `prefs`, `settings`, and `runs`: `POST /api/runs {"kind":
   "tracklists-fetch", "params": {...}}` starts a run,
+  `GET /api/runs` accepts `before`, `limit`, `kind`, `status` (including `issues`) and
+  `integration` filters. Integration matching uses recorded parameters and result scope;
+  historical runs without that scope remain available without the integration filter.
   `GET /api/runs/{id}` reports its durable `progress` stage snapshot and recent events.
   `GET /api/runs/{id}/events?after=SEQUENCE` streams authenticated SSE: `snapshot`, `progress`
   and `complete` frames contain `{run, reset}`. Event IDs are run-local sequences; clients may
@@ -662,8 +679,11 @@ uses stable coloured initials. Images load directly from `resources.tidal.com`,
 `geo-media.beatport.com`, `i1.sndcdn.com` or `i2.sndcdn.com`; playback uses
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
 login or failure hints without failing a sync; explicit `links match` reports failures. Artists lists DJs and producers separately, with levels from Block to Favourite and a view of who
-will be searched next. Dig a selector or add a tracklist from Artists. **Settings** groups Discovery, Connections, Activity and Shortcuts in one tabbed page.
-Discovery has five choices each for unfamiliar-DJ searches, track popularity and recent-set priority. Popularity can favour less or more widely played tracks, with a neutral middle choice. The fade period stays out of the web UI. Existing custom values remain intact until a choice is selected, with the nearest option highlighted; changing one field leaves every other setting intact. Explicit person preferences still use
+will be searched next. Dig a selector or add a tracklist from Artists. **Settings** groups General, Connections, Grouping and Activity in one tabbed page.
+General contains Appearance, Discovery controls and a keyboard shortcut list. Appearance offers
+Dark, Light and System themes; System follows the device appearance. Discovery offers sets per
+artist, unfamiliar-artist exploration and track popularity. Popularity can favour less or more
+widely played tracks, with a neutral middle choice. Track age remains an internal setting. Existing custom values remain intact until a choice is selected, with the nearest option highlighted; changing one field leaves every other setting intact. Explicit person preferences still use
 the existing role-scoped adjustments; experimental model-led weighting is not enabled.
 **New Dig** is the landing page and first sidebar item. It prepares sets in the background
 from the collection-backed selector plan, without importing tracks or calling the judge.
@@ -728,7 +748,8 @@ existing collection/fetch/ranking behaviour. Use `digs start` to consume a prepa
 Artists includes all collection credits, independently of the next plan or cooldowns. Collection
 tracks and production/remix counts are separate from tracks a DJ played in their known sets.
 Settings → Activity shows saved progress. Connections contains account setup and connection tests.
-Press `?` to open Settings → Shortcuts.
+Settings → General lists the keyboard shortcuts: Space for playback, ↑ ↓ to select a track,
+and L, S and D to like, skip or dislike it.
 Sync updates current recommendations. There is no fixed batch or track exploration allocation.
 A failed, blocked or partial sync does not run the final reassessment.
 Saved history and the legacy crates commands have been removed. Migration deletes saved
@@ -804,11 +825,12 @@ personal vocabulary automatically, and edits refresh their tracks and classifica
 Existing aliases, groupings, exclusions, retired buckets and track overrides are preserved.
 This is local and makes no provider or AI calls.
 
-Settings → Genres lists approved genres with their variants nested underneath, like Artists →
-Name variants. Add genres, edit names, add/remove variants, and remove genres
-in place. Adding an existing approved genre as a variant combines it with the selected genre
-in one step. Merged names appear only as variants. Search finds both approved terms and
-variants; enrichment settings are collapsed by default. Parent relationships and source-only terms use CLI/MCP.
+Settings → Grouping contains collapsible Groups and duos, Merge artists and Merge genres
+sections. Headings and help stay visible while the lists are collapsed. Under Merge genres,
+add or rename genres, choose the genres included under each name, and remove them in place.
+Adding an existing approved genre under another combines them in one step; the merged name
+then appears among that genre's included genres. Parent relationships and source-only terms
+use CLI/MCP.
 Clean installations start empty; Rekordbox is optional. Verified exact
 provider buckets and unopposed agreement resolve locally; broad or missing labels use bounded
 artist/collection inference. Supported distinct styles can become buckets automatically.

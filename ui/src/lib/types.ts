@@ -7,10 +7,8 @@ export type View =
   | "people"
   | "discovery"
   | "connections"
-  | "names"
-  | "genres"
-  | "activity"
-  | "shortcuts";
+  | "grouping"
+  | "activity";
 interface Artwork {
   biography?: string;
   biography_source?: string;
@@ -222,6 +220,7 @@ export interface Integration {
   fields?: ConnectionField[];
   hints?: string[];
   login_label?: string;
+  login_browser?: boolean;
   connection?: {
     connected?: boolean;
     checked_at?: number;
@@ -280,6 +279,34 @@ interface RunEvent {
   recorded_at?: string;
   stage_id?: string;
 }
+interface LookupReport {
+  label?: string;
+  checked?: number;
+  skipped?: number;
+  matched?: number;
+  missed?: number;
+  failed?: number;
+  deferred?: number;
+  outcomes?: {
+    track_id: number;
+    outcome: string;
+    error?: string;
+    preserved_link?: boolean;
+  }[];
+}
+export interface ProviderReport {
+  track_links?: number;
+  track_images?: number;
+  artist_images?: number;
+  budget?: number;
+  used?: number;
+  tracks?: LookupReport;
+  people?: LookupReport;
+  covers?: LookupReport;
+  biographies?: LookupReport;
+  genres?: LookupReport;
+  error?: string;
+}
 export interface Run {
   id: number;
   kind: string;
@@ -295,8 +322,16 @@ export interface Run {
   } | null;
   error?: string;
   events_truncated?: boolean;
+  event_history?: "complete" | "partial" | "expired" | "unavailable";
   events?: RunEvent[];
   result?: {
+    name?: string;
+    label?: string;
+    kind?: string;
+    cancelled?: boolean;
+    cancel_requested?: boolean;
+    login_committed?: boolean;
+    logged_in?: boolean;
     items?: Pick<Track, "track_id" | "primary_genre">[];
     status?: string;
     error?: string;
@@ -306,19 +341,7 @@ export interface Run {
     ranking_skipped?: string;
     crate_skipped?: string;
     enrichment?: {
-      providers?: Record<
-        string,
-        {
-          track_links?: number;
-          track_images?: number;
-          artist_images?: number;
-          tracks?: { label?: string; matched?: number; failed?: number };
-          people?: { matched?: number; failed?: number };
-          covers?: { failed?: number };
-          biographies?: { failed?: number };
-          error?: string;
-        }
-      >;
+      providers?: Record<string, ProviderReport>;
       failed?: number;
       deferred?: number;
       used?: number;

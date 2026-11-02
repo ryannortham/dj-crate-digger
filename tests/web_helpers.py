@@ -27,6 +27,28 @@ def fulfil_web_asset(route):
     route.fulfill(body=assets[path], content_type=guess_type(path)[0] or "application/octet-stream")
 
 
+def fulfil_web_response(route, response, *, status=None):
+    """Keep API-backed pages on the frozen bundle while preserving real HTTP responses."""
+    path = urlsplit(route.request.url).path
+    if path.startswith("/assets/"):
+        fulfil_web_asset(route)
+        return
+    body = (
+        web_assets()["/index.html"]
+        if path == "/" and response.status_code == 200
+        else response.content
+    )
+    route.fulfill(
+        status=response.status_code if status is None else status,
+        body=body,
+        headers={
+            name: value
+            for name, value in response.headers.items()
+            if name.lower() not in {"content-length", "content-encoding"}
+        },
+    )
+
+
 class PreparedDigDouble:
     """Persistent pending dig HTTP double; all set data stays local to the browser test."""
 
@@ -133,3 +155,12 @@ def choose(control, value):
     }
     control.click()
     control.page.get_by_role("option", name=labels.get(value, value), exact=True).click()
+
+
+def open_grouping(page, *sections):
+    """Open the combined settings tab and expand only the requested lists."""
+    page.get_by_role("tab", name="Grouping", exact=True).click()
+    for title in sections:
+        trigger = page.get_by_role("button", name=title, exact=True)
+        if trigger.get_attribute("aria-expanded") != "true":
+            trigger.click()

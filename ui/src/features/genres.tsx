@@ -1,3 +1,4 @@
+import { GroupingSection } from "@/components/grouping-section";
 import {
   EditableList,
   EditableListRow,
@@ -12,7 +13,6 @@ import {
   EditableListContent,
   ListActionButton,
 } from "@/components/editable-list";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Pencil, X } from "lucide-react";
@@ -33,7 +33,6 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { showRemovalToast } from "@/components/removal-toast";
 import { showErrorToast } from "@/components/error-toast";
-import { Failure, Loading } from "@/components/shared";
 
 type Change = (
   resource: GenreResource,
@@ -269,7 +268,9 @@ function GenreRow({
           }
         >
           <div className="min-w-0 flex-1">
-            <EditableListTrigger aria-label={`Variants for ${bucket.name}`}>
+            <EditableListTrigger
+              aria-label={`Included genres for ${bucket.name}`}
+            >
               <span className="editable-list-heading">
                 <span>
                   <Badge
@@ -280,7 +281,9 @@ function GenreRow({
                   </Badge>
                 </span>
                 <span className="editable-list-stat">
-                  <span className="text-muted-foreground">Variants:</span>{" "}
+                  <span className="text-muted-foreground">
+                    Included genres:
+                  </span>{" "}
                   <span className="tabular-nums">{variants.length}</span>
                 </span>
                 <span className="editable-list-stat">
@@ -294,7 +297,7 @@ function GenreRow({
       )}
       <EditableListContent>
         {!!variants.length && (
-          <EditableListTree aria-label={`Variants mapped to ${bucket.name}`}>
+          <EditableListTree aria-label={`Genres included in ${bucket.name}`}>
             {variants.map((v) => (
               <EditableListBranch
                 key={`${v.alias}/${v.conceptId}/${v.scope}/${v.name}`}
@@ -304,7 +307,7 @@ function GenreRow({
                   action={
                     <ListActionButton
                       kind="remove"
-                      aria-label={`Remove variant ${v.name}`}
+                      aria-label={`Remove included genre ${v.name}`}
                       onClick={() => {
                         const resource = v.alias ? "alias" : "group";
                         const values = v.alias
@@ -337,7 +340,8 @@ function GenreRow({
                 {!v.alias &&
                   data.aliases.some((a) => a.concept_id === v.conceptId) && (
                     <p className="genre-variant-note">
-                      Removing this mapping also unmaps its spelling variants.
+                      Removing this genre also removes its other spellings from
+                      this group.
                     </p>
                   )}
               </EditableListBranch>
@@ -347,9 +351,9 @@ function GenreRow({
         <EditableListTreeAdd>
           <AddForm
             id={`genre-variant-${genreKey(bucket.id)}`}
-            label="Add a variant"
-            action={`Add variant to ${bucket.name}`}
-            placeholder="Add a variant…"
+            label="Add a genre"
+            action={`Add genre to ${bucket.name}`}
+            placeholder="Add a genre…"
             submit={(name) => change("group", { name, bucket_id: bucket.id })}
           />
         </EditableListTreeAdd>
@@ -364,46 +368,29 @@ export function Genres() {
     refetchOnMount: "always",
   });
   const [expanded, setExpanded] = useState("");
-  if (query.isPending)
-    return (
-      <Loading text="Loading genres…">
-        <div className="artist-names">
-          <section className="name-section">
-            <header>
-              <h2>Approved genres</h2>
-              <p>
-                Variants resolve to the approved genre shown on your tracks.
-              </p>
-            </header>
-            <Skeleton className="h-10 w-full" />
-            {[1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-14 w-full" />
-            ))}
-          </section>
-        </div>
-      </Loading>
-    );
-  if (query.error)
-    return <Failure error={query.error} retry={() => void query.refetch()} />;
-  const data = query.data;
+  const data: Catalogue = query.data ?? {
+    buckets: [],
+    concepts: [],
+    aliases: [],
+    parents: [],
+  };
   const active = data.buckets
     .filter((b) => b.state === "active")
     .sort((a, b) => compare(a.name, b.name));
   return (
     <div className="artist-names genre-settings">
-      <section
-        className="name-section"
-        aria-labelledby="approved-genres-heading"
+      <GroupingSection
+        id="approved-genres-heading"
+        title="Merge genres"
+        help="Group genres under the name you want shown on your tracks."
+        loading={query.isPending ? "Loading genres…" : undefined}
+        error={query.error}
+        retry={() => void query.refetch()}
       >
-        <header>
-          <h2 id="approved-genres-heading">Approved genres</h2>
-          <p>Variants resolve to the approved genre shown on your tracks.</p>
-        </header>
-
         {!active.length && (
           <p className="text-muted-foreground">
-            Add your first approved genre, then add the variants that should
-            resolve to it.
+            Add your first approved genre, then add the genres you want grouped
+            under it.
           </p>
         )}
         <EditableList>
@@ -439,7 +426,7 @@ export function Genres() {
             }}
           />
         </EditableList>
-      </section>
+      </GroupingSection>
     </div>
   );
 }

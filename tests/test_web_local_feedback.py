@@ -7,6 +7,7 @@ from conftest import FakeApi, track_id
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from test_local_feedback import songs as songs
+from web_helpers import fulfil_web_response
 
 from crate_digger.interfaces.api.app import create_app
 
@@ -43,11 +44,7 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(
                 headers=request.request.headers,
                 content=request.request.post_data,
             )
-            request.fulfill(
-                status=response.status_code,
-                body=response.content,
-                content_type=response.headers.get("content-type", "text/plain"),
-            )
+            fulfil_web_response(request, response)
 
         page.route("**/*", route)
         page.goto("http://crate.test/?view=queue#token=fixture")

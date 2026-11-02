@@ -99,9 +99,8 @@ def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page, width)
 def test_stepper_has_centred_bars_and_framework_button_tooltips(browser_page, width, theme):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
+    page.add_init_script(f'localStorage.setItem("crate-digger-theme", "{theme}")')
     mock_app(page)
-    if theme == "light":
-        page.get_by_role("button", name="Light theme", exact=True).click()
     state = {"producer": 0.5, "selector": -0.5}
     writes = []
 

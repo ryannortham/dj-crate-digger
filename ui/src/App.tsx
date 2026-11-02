@@ -18,7 +18,7 @@ import {
   Moon,
   Search,
   Pickaxe,
-  Settings2,
+  Settings,
   Sun,
   Users,
 } from "lucide-react";
@@ -28,6 +28,9 @@ import {
   usePanelRef,
 } from "react-resizable-panels";
 import { ThemeProvider, useTheme } from "next-themes";
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { AppearancePreview } from "@/components/appearance-preview";
 import { queryClient, readStorage, writeStorage } from "@/lib/api";
 import { flushDrafts } from "@/lib/autosave";
 import type { Run, Track, View } from "@/lib/types";
@@ -73,23 +76,25 @@ const loadDig = () =>
 const Connections = lazy(loadConnections);
 const Discovery = lazy(loadDiscovery);
 const Dig = lazy(loadDig);
-const loadNames = () =>
-  import("@/features/names").then((module) => ({ default: module.Names }));
-const Names = lazy(loadNames);
-const loadGenres = () =>
-  import("@/features/genres").then((module) => ({ default: module.Genres }));
-const Genres = lazy(loadGenres);
+const loadGrouping = () =>
+  import("@/features/grouping").then((module) => ({
+    default: module.Grouping,
+  }));
+const Grouping = lazy(loadGrouping);
 function preloadView(view: View) {
   const load = {
     dig: loadDig,
     discovery: loadDiscovery,
     connections: loadConnections,
-    names: loadNames,
-    genres: loadGenres,
-  }[view as "dig" | "discovery" | "connections" | "names" | "genres"];
+    grouping: loadGrouping,
+  }[view as "dig" | "discovery" | "connections" | "grouping"];
   if (load) void load().catch(() => {});
 }
 import { People } from "@/features/people";
+import {
+  ArtistDirectorySearch,
+  ArtistFilters,
+} from "@/features/artist-filters";
 import { RunsProvider, useRuns } from "@/features/runs";
 import { DigProgressToast } from "@/features/dig-progress-toast";
 import { Activity } from "@/features/activity";
@@ -107,22 +112,18 @@ const inspectorViews: View[] = ["queue", "reviewed", "dig"];
 const settingsViews: View[] = [
   "discovery",
   "connections",
-  "names",
-  "genres",
+  "grouping",
   "activity",
-  "shortcuts",
 ];
 const viewTitles: Record<View, string> = {
   dig: "New Dig",
   queue: "Current",
   reviewed: "Reviewed",
   people: "Artists",
-  discovery: "Discovery",
+  discovery: "General",
   connections: "Connections",
-  names: "Artists",
-  genres: "Genres",
+  grouping: "Grouping",
   activity: "Activity",
-  shortcuts: "Shortcuts",
 };
 const navigation = [
   ["dig", "New Dig", Pickaxe],
@@ -132,8 +133,10 @@ const navigation = [
 function readRoute() {
   const params = new URLSearchParams(location.search);
   const requested = params.get("view");
-  const view = requested === "tuning" ? "discovery" : requested;
-  if (requested === "tuning") {
+  const retiredSettingsView =
+    requested === "tuning" || requested === "shortcuts";
+  const view = retiredSettingsView ? "discovery" : requested;
+  if (retiredSettingsView) {
     params.set("view", "discovery");
     history.replaceState(null, "", `?${params}`);
   }
@@ -241,30 +244,55 @@ function NavigationButton({
     </Tooltip>
   );
 }
+function Appearance() {
+  const { theme, setTheme } = useTheme();
+  return (
+    <section className="space-y-7" aria-labelledby="appearance-heading">
+      <h2 id="appearance-heading" className="text-lg font-semibold">
+        Appearance
+      </h2>
+      <RadioGroupPrimitive.Root
+        asChild
+        orientation="horizontal"
+        aria-labelledby="appearance-heading"
+        value={theme ?? "dark"}
+        onValueChange={setTheme}
+      >
+        <ButtonGroup
+          role="radiogroup"
+          className="setting-choices appearance-choices"
+        >
+          {(["dark", "light", "system"] as const).map((value) => (
+            <RadioGroupPrimitive.Item key={value} value={value} asChild>
+              <Button
+                variant="outline"
+                className="setting-choice appearance-choice"
+              >
+                <AppearancePreview mode={value} />
+                <span>{value[0].toUpperCase() + value.slice(1)}</span>
+              </Button>
+            </RadioGroupPrimitive.Item>
+          ))}
+        </ButtonGroup>
+      </RadioGroupPrimitive.Root>
+    </section>
+  );
+}
 function Shortcuts() {
   return (
-    <section className="settings-section">
-      <h2>Keyboard shortcuts</h2>
-      <h3>Playback</h3>
+    <section className="space-y-7" aria-labelledby="shortcuts-heading">
+      <h2 id="shortcuts-heading" className="text-lg font-semibold">
+        Keyboard shortcuts
+      </h2>
       <dl className="shortcut-list">
         <dt>
           <kbd>Space</kbd>
         </dt>
         <dd>Play / pause</dd>
-      </dl>
-      <h3>Browsing tracks</h3>
-      <dl className="shortcut-list">
         <dt>
-          <kbd>↑</kbd> / <kbd>↓</kbd>
+          <kbd>↑</kbd> <kbd>↓</kbd>
         </dt>
         <dd>Select track</dd>
-        <dt>
-          <kbd>Esc</kbd>
-        </dt>
-        <dd>Close track details</dd>
-      </dl>
-      <h3>Reviewing tracks</h3>
-      <dl className="shortcut-list">
         <dt>
           <kbd>L</kbd>
         </dt>
@@ -277,13 +305,6 @@ function Shortcuts() {
           <kbd>D</kbd>
         </dt>
         <dd>Dislike</dd>
-      </dl>
-      <h3>Help</h3>
-      <dl className="shortcut-list">
-        <dt>
-          <kbd>?</kbd>
-        </dt>
-        <dd>Open keyboard shortcuts</dd>
       </dl>
     </section>
   );
@@ -330,13 +351,6 @@ function Workspace({
       saveLibraryLocation(view, { sheetOpen: value });
   }
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
-  const [artistSearch, setArtistSearchState] = useState(
-    () => readLibraryLocation("artists").search ?? "",
-  );
-  function setArtistSearch(value: string) {
-    saveLibraryLocation("artists", { search: value, scrollTop: 0, count: 0 });
-    setArtistSearchState(value);
-  }
   const playerFooter = useRef<HTMLElement>(null);
   const observeMain = useCallback((main: HTMLElement | null) => {
     if (!main) return;
@@ -471,11 +485,6 @@ function Workspace({
         )
       )
         return;
-      if (event.key === "?") {
-        event.preventDefault();
-        navigate("shortcuts");
-        return;
-      }
       if (!listening) return;
       if (
         ["l", "s", "d"].includes(event.key.toLowerCase()) &&
@@ -585,12 +594,11 @@ function Workspace({
             <NavigationButton
               view="discovery"
               label="Settings"
-              icon={Settings2}
+              icon={Settings}
               active={settings}
               collapsed={navCollapsed}
               onClick={() => navigate("discovery")}
             />
-            <ThemeButton id="theme" />
           </>
         )}
       </div>
@@ -657,23 +665,22 @@ function Workspace({
             ) : view === "people" ? (
               <People
                 library={library}
-                searchText={artistSearch}
                 personId={person}
                 onProfile={selectPerson}
                 play={playHistory}
               />
             ) : view === "discovery" ? (
-              <Discovery />
+              <div className="space-y-10">
+                <Appearance />
+                <Discovery />
+                <Shortcuts />
+              </div>
             ) : view === "connections" ? (
               <Connections />
-            ) : view === "genres" ? (
-              <Genres />
-            ) : view === "names" ? (
-              <Names />
-            ) : view === "activity" ? (
-              <Activity />
+            ) : view === "grouping" ? (
+              <Grouping />
             ) : (
-              <Shortcuts />
+              <Activity onConnections={() => navigate("connections")} />
             )}
           </Suspense>
         </div>
@@ -784,13 +791,19 @@ function Workspace({
   const playerPanel = renderPlayerPanel();
   const renderHeader = () => (
     <header
-      className={`page-header ${settings ? "settings-header" : listening || view === "people" ? "listening-header" : ""}`}
+      className={`page-header ${settings ? "settings-header" : listening || view === "people" ? "listening-header" : ""}${view === "people" ? " artist-directory-header" : ""}`}
       hidden={view === "dig" || (view === "people" && !!person)}
     >
       <div className="page-heading">
         {view !== "dig" && <h1 id="heading">{viewTitles[view]}</h1>}
       </div>
-      {(listening || view === "people") && (
+      {view === "people" && (
+        <>
+          <ArtistDirectorySearch />
+          <ArtistFilters />
+        </>
+      )}
+      {listening && (
         <div
           className={`library-search-controls ${view === "queue" ? "with-genre-filter" : ""}`}
         >
@@ -802,18 +815,10 @@ function Workspace({
             <Input
               className="border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
               type="search"
-              aria-label={
-                view === "people" ? "Search artists" : "Search tracks"
-              }
-              placeholder={
-                view === "people" ? "Search artists…" : "Search tracks…"
-              }
-              value={view === "people" ? artistSearch : library.searchText}
-              onChange={(event) =>
-                view === "people"
-                  ? setArtistSearch(event.target.value)
-                  : library.setSearchText(event.target.value)
-              }
+              aria-label="Search tracks"
+              placeholder="Search tracks…"
+              value={library.searchText}
+              onChange={(event) => library.setSearchText(event.target.value)}
             />
           </div>
           {view === "queue" && (
@@ -862,7 +867,9 @@ function Workspace({
           ? "settings-view"
           : view === "people" && person
             ? "person-view"
-            : ""
+            : view === "queue" || view === "reviewed"
+              ? "library-view"
+              : ""
       }
     >
       {settings || listening ? (
@@ -1192,11 +1199,10 @@ function Workspace({
                   aria-label="Settings"
                   onClick={() => navigate("discovery")}
                 >
-                  <Settings2 />
+                  <Settings />
                   Settings
                 </Button>
               )}
-              <ThemeButton id="theme" />
             </div>
           </div>
         )}
@@ -1260,7 +1266,7 @@ export default function App() {
     <ThemeProvider
       attribute="class"
       defaultTheme="dark"
-      enableSystem={false}
+      enableSystem
       storageKey="crate-digger-theme"
     >
       <TooltipProvider>

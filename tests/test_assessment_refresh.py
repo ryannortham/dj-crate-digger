@@ -3,10 +3,12 @@
 import json
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from conftest import FakeApi, add_set, judge, own, track_id
 
 from crate_digger.app.config import AppConfig
+from crate_digger.app.runner import Runner
 from crate_digger.app.services import Services
 from crate_digger.ranking import refresh, taste
 from crate_digger.ranking.context import balanced_reviews
@@ -24,9 +26,9 @@ def app(tmp_path, monkeypatch):
     return services, api
 
 
-def update(app, previous):
+def update(app, previous, progress=None):
     result = {"status": "done"}
-    app._refresh_recommendations(result, {}, None, history=False, previous=previous)
+    app._refresh_recommendations(result, {}, progress, history=False, previous=previous)
     return result
 
 
@@ -107,7 +109,9 @@ def test_all_new_plus_previous_top_500_preserves_the_rest_and_excludes_ineligibl
         ] == before
 
 
-def test_failed_new_tracks_remain_pending_and_retry_does_not_refresh_every_candidate(app):
+def test_failed_new_tracks_remain_pending_and_retry_does_not_refresh_every_candidate(
+    app, monkeypatch
+):
     app, api = app
     previous = refresh.begin(app)
     add_set(app.db, "one", ["Selector"], ["Maker - Old"])
@@ -116,8 +120,24 @@ def test_failed_new_tracks_remain_pending_and_retry_does_not_refresh_every_candi
     add_set(app.db, "two", ["Selector"], ["New - One", "New - Two"])
     app.settings_set("assessment_refresh_limit", 0)
     api.refuse = True
-    result = update(app, previous)
-    assert result["status"] == "partial"
+
+    def sync(*, progress):
+        result = {"status": "done"}
+        app._refresh_recommendations(result, {}, progress, history=False, previous=previous)
+        return result
+
+    monkeypatch.setattr(app, "sync", sync)
+    run = Runner(app).run("sync", {})
+    assert run["status"] == "done"
+    stage = next(s for s in run["progress"]["stages"] if s["id"] == "recommendations")
+    assert stage["status"] == "done"
+    assert "no usable answer after one retry" in stage["warning"]
+    assert "New — One" in stage["warning"]
+    assert "2 pending" in stage["detail"]
+    assert any(a["detail"] == "Retrying 2 unanswered assessments once" for a in stage["activity"])
+    result = run["result"]
+    assert result["status"] == "done"
+    assert "error" not in result
     assert result["queue"]["assessment"]["refresh"]["failed"] == 2
     api.refuse = False
     api.requests.clear()
@@ -130,7 +150,7 @@ def test_failed_new_tracks_remain_pending_and_retry_does_not_refresh_every_candi
         assert app.db.settings.get(conn, "assessment_refresh_retry") == []
 
 
-def test_unanswered_uniform_batch_stays_unknown_without_secondary_request_paths(app):
+def test_unanswered_uniform_batch_stays_unknown_after_one_bounded_retry(app):
     app, api = app
     previous = refresh.begin(app)
     add_set(app.db, "unanswered", ["Selector"], ["Maker - One", "Other - Two"])
@@ -138,10 +158,36 @@ def test_unanswered_uniform_batch_stays_unknown_without_secondary_request_paths(
     result = update(app, previous)
     assert result["status"] == "partial"
     assert result["queue"]["assessment"]["withheld"] == 2
-    assert len(api.requests) == 1
+    assert len(api.requests) == 2
     assert len(api.requests[0]["questions"]) == 2
     with app.db.read() as conn:
         assert conn.execute("SELECT COUNT(*) FROM track_assessments").fetchone()[0] == 0
+
+
+def test_dig_retries_only_unanswered_tracks_and_checkpoints_the_recovered_answer(app, monkeypatch):
+    app, api = app
+    previous = refresh.begin(app)
+    add_set(app.db, "retry", ["Selector"], ["Maker - One", "Other - Two"])
+    missing = track_id(app.db, "Maker - One")
+
+    def reply(request):
+        response = api(request)
+        body = response.json()
+        if len(api.requests) == 1:
+            body["answers"] = [a for a in body["answers"] if a["name"] != f"fit_{missing}"]
+        return httpx.Response(200, json=body)
+
+    monkeypatch.setattr(app, "judge", lambda **kwargs: judge(app.db, reply, **kwargs))
+    events = []
+    result = update(app, previous, lambda event, payload: events.append((event, payload)))
+    assert result["status"] == "done"
+    assert result["queue"]["assessment"]["refresh"]["failed"] == 0
+    assert len(api.requests) == 2
+    assert [q["name"] for q in api.requests[1]["questions"]] == [f"fit_{missing}"]
+    assert any(event == "assessment_retrying" and p["count"] == 1 for event, p in events)
+    calls = len(api.requests)
+    assert app.queue_list(offline=True)["assessment"]["ready"] == 2
+    assert len(api.requests) == calls
 
 
 def test_cached_batch_answers_survive_new_batch_membership_and_recheck_changed_evidence(app):

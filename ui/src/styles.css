@@ -50,6 +50,9 @@
   --review-actions-width: 7.25rem;
   --date-column-width: 85px;
   --radius: 0.625rem;
+}
+:root,
+.appearance-preview-pane[data-mode="light"] {
   --shell-background: #e5e8ee;
   --background: #fafbfe;
   --foreground: #242733;
@@ -71,7 +74,8 @@
   --control-selected: var(--background);
   --control-selected-hover: var(--accent);
 }
-.dark {
+.dark,
+.appearance-preview-pane[data-mode="dark"] {
   --shell-background: #080a0e;
   --background: #101318;
   --foreground: #e8edf3;
@@ -151,6 +155,53 @@
   }
   kbd {
     @apply rounded border bg-muted px-2 py-1 text-xs;
+  }
+}
+.app-shell,
+body {
+  --scrollbar-thumb: color-mix(
+    in srgb,
+    var(--muted-foreground) 40%,
+    transparent
+  );
+}
+/* Style every native scroll container, including portalled menus and dialogs.
+   Keep the scrollbar geometry unchanged when its thumb is hidden. */
+* {
+  --scrollbar-colour: var(--scrollbar-thumb);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-color: var(--scrollbar-colour) transparent;
+  }
+}
+::-webkit-scrollbar {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-colour);
+  border-radius: var(--radius);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  * {
+    --scrollbar-colour: transparent;
+  }
+  *:hover,
+  *:focus-within {
+    --scrollbar-colour: var(--scrollbar-thumb);
+  }
+  [data-slot="scroll-area-scrollbar"] {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--motion-fast) var(--ease-standard);
+  }
+  [data-slot="scroll-area"]:hover > [data-slot="scroll-area-scrollbar"],
+  [data-slot="scroll-area"]:focus-within > [data-slot="scroll-area-scrollbar"] {
+    opacity: 1;
+    pointer-events: auto;
   }
 }
 .app-shell {
@@ -291,23 +342,6 @@
   margin-bottom: var(--sidebar-inset);
   padding-top: 40px;
 }
-.sidebar-bottom .nav-button {
-  width: calc(100% - 40px);
-  min-width: 40px;
-}
-.sidebar-bottom #theme {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  transition: transform var(--motion-panel) var(--ease-standard);
-}
-.sidebar.collapsed #theme,
-.shell[data-panel-collapsing="true"] #theme {
-  transform: translateY(-40px);
-}
-.shell[data-panel-collapsing="false"] #theme {
-  transform: translateY(0);
-}
 .nav-label {
   flex-shrink: 0;
   transition:
@@ -370,6 +404,9 @@ main {
   background: var(--background);
   padding: var(--page-top-inset) var(--workspace-gutter) 48px;
 }
+main.library-view {
+  --page-top-inset: 0px;
+}
 .page-header {
   display: flex;
   justify-content: space-between;
@@ -388,9 +425,6 @@ main {
   margin-top: 0;
 }
 #workspace[data-view="discovery"] {
-  max-width: 760px;
-}
-#workspace[data-view="shortcuts"] {
   max-width: 760px;
 }
 #workspace[data-view="connections"],
@@ -424,6 +458,9 @@ main {
   width: 100%;
   gap: 0;
 }
+.appearance-choices {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 .setting-choice {
   min-width: 0;
   height: 40px;
@@ -433,6 +470,155 @@ main {
   text-align: center;
   line-height: 1.35;
   box-shadow: none;
+}
+/* Each miniature uses the same palettes as the full interface. */
+.appearance-choices .appearance-choice {
+  height: auto;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+.appearance-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.65;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+.appearance-preview-pane {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: var(--shell-background);
+}
+.appearance-preview[data-mode="system"]
+  .appearance-preview-pane[data-mode="light"] {
+  clip-path: inset(0 50% 0 0);
+}
+.appearance-preview[data-mode="system"]
+  .appearance-preview-pane[data-mode="dark"] {
+  clip-path: inset(0 0 0 50%);
+}
+.preview-sidebar,
+.preview-library,
+.preview-player {
+  position: absolute;
+  top: 4%;
+  bottom: 4%;
+  display: flex;
+  flex-direction: column;
+  gap: 7%;
+  padding: 5% 3%;
+  border-radius: 3px;
+}
+.preview-sidebar {
+  left: 2%;
+  width: 21%;
+  background: var(--sidebar);
+}
+.preview-brand,
+.preview-heading,
+.preview-navigation,
+.preview-track-lines > span,
+.preview-progress {
+  display: block;
+  flex-shrink: 0;
+  height: 4%;
+  border-radius: 2px;
+  background: var(--muted-foreground);
+  opacity: 0.45;
+}
+.preview-brand {
+  margin-bottom: 12%;
+  background: var(--primary);
+  opacity: 1;
+}
+.preview-navigation {
+  height: 7%;
+  opacity: 0.25;
+}
+.preview-navigation:nth-child(2) {
+  background: var(--primary);
+  opacity: 0.75;
+}
+.preview-library {
+  left: 25%;
+  width: 45%;
+  background: var(--background);
+}
+.preview-heading {
+  width: 65%;
+  height: 5%;
+  margin-bottom: 5%;
+}
+.preview-track {
+  display: flex;
+  align-items: center;
+  gap: 6%;
+  height: 14%;
+  flex-shrink: 0;
+}
+.preview-cover {
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: var(--secondary);
+}
+.preview-track:nth-child(3) .preview-cover {
+  background: var(--primary);
+}
+.preview-track-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+.preview-track-lines > span {
+  height: 2px;
+  width: 100%;
+}
+.preview-track-lines > span:last-child {
+  width: 65%;
+  opacity: 0.25;
+}
+.preview-review {
+  width: 5%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.preview-player {
+  right: 2%;
+  width: 26%;
+  align-items: center;
+  background: var(--card);
+}
+.preview-artwork {
+  width: 100%;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+  border-radius: 3px;
+  background: linear-gradient(135deg, var(--secondary), var(--primary));
+}
+.preview-player .preview-heading {
+  height: 3%;
+  width: 80%;
+  margin-bottom: 0;
+}
+.preview-progress {
+  width: 100%;
+  height: 2%;
+  background: linear-gradient(to right, var(--primary) 35%, var(--border) 35%);
+  opacity: 1;
+}
+.preview-play {
+  width: 27%;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--primary);
 }
 .setting-choice:focus-visible {
   outline: 2px solid var(--primary);
@@ -482,6 +668,10 @@ main {
   /* Keep absolute live regions inside the settings scroll container. */
   position: relative;
   min-width: 0;
+}
+.connection-sign-in {
+  width: 15rem;
+  max-width: 100%;
 }
 .connection-section + .connection-section {
   margin-top: 32px;
@@ -701,10 +891,36 @@ main {
   }
   .person-row {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: 84px auto auto;
+    grid-template-rows: auto auto auto;
   }
   .person-name {
     grid-row: 1;
+    min-height: --spacing(9);
+    display: flex;
+    align-items: center;
+  }
+  .person-add,
+  .person-add-skeleton {
+    position: relative;
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+    top: auto;
+    right: auto;
+  }
+  .person-identity .person-metadata {
+    grid-template-columns: repeat(2, minmax(0, max-content) minmax(3ch, 1fr));
+    column-gap: --spacing(3);
+  }
+  .person-identity .person-metadata > div {
+    display: grid;
+    grid-column: span 2;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+  .person-identity .person-metadata dt {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .person-identity,
   .person-preference {
@@ -801,7 +1017,7 @@ main {
 }
 .list-heading {
   position: sticky;
-  top: calc(-1 * var(--page-top-inset));
+  top: 0;
   z-index: 20;
   background: var(--background);
   cursor: default;
@@ -1191,6 +1407,13 @@ main:has(#workspace[data-view="dig"]) {
 .workspace-header .page-heading {
   min-width: 0;
 }
+.workspace-header > .artist-directory-header {
+  grid-template-rows: 36px auto;
+}
+.artist-directory-header > [aria-label="Artist filters"] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
 .workspace-header .dig-add,
 .workspace-header .library-search-controls {
   justify-self: center;
@@ -1214,6 +1437,12 @@ main:has(#workspace[data-view="dig"]) {
   margin-left: 0;
 }
 @media (max-width: 1400px) {
+  .workspace-header > .artist-directory-header {
+    grid-template-rows: 36px 36px auto;
+  }
+  .artist-directory-header > [aria-label="Artist filters"] {
+    grid-row: 3;
+  }
   .workspace-header > header {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: repeat(2, 36px);
@@ -1399,15 +1628,28 @@ main:has(#workspace[data-view="dig"]) {
 }
 @container dig-layout (max-width: 36rem) {
   .dig-hero-image > .artwork-spinner {
-    height: 100px;
+    height: --spacing(9);
   }
   .dig-selector,
   .dig-history-summary {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: 100px auto;
+    grid-template-rows: auto auto;
+    min-height: 0;
+  }
+  .dig-selector-heading strong,
+  .dig-history-heading {
+    min-height: --spacing(9);
+    display: flex;
+    align-items: center;
+    align-self: center;
   }
   .dig-selector-heading .review-actions {
     grid-column: 2;
+    align-self: center;
+  }
+  .dig-history-add,
+  .dig-history-add-skeleton {
+    align-self: center;
   }
   .dig-selector-sets,
   .dig-history-results {
@@ -1703,6 +1945,42 @@ main:has(#workspace[data-view="dig"]) {
 .dig-history-metadata dt {
   color: var(--muted-foreground);
   white-space: nowrap;
+}
+@container dig-layout (max-width: 36rem) {
+  :is(.dig-history-person, .dig-history-person-skeleton) .dig-history-metadata {
+    grid-template-columns: repeat(2, minmax(0, max-content) minmax(3ch, 1fr));
+    gap: 0 --spacing(3);
+  }
+  :is(.dig-history-person, .dig-history-person-skeleton)
+    .dig-history-metadata
+    > div {
+    grid-column: span 2;
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-height: 2rem;
+  }
+  .dig-history-metadata dt {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 850px) {
+  :is(.dig-history-person, .dig-history-person-skeleton) .dig-history-metadata {
+    grid-template-columns: repeat(2, minmax(0, max-content) minmax(3ch, 1fr));
+    gap: 0 --spacing(3);
+  }
+  :is(.dig-history-person, .dig-history-person-skeleton)
+    .dig-history-metadata
+    > div {
+    grid-column: span 2;
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-height: 2rem;
+  }
+  .dig-history-metadata dt {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .dig-history-content {
   display: grid;
@@ -2298,15 +2576,28 @@ main:has(#workspace[data-view="dig"]) {
     margin-inline: auto;
   }
   .dig-hero-image > .artwork-spinner {
-    height: 100px;
+    height: --spacing(9);
   }
   .dig-selector,
   .dig-history-summary {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: 100px auto;
+    grid-template-rows: auto auto;
+    min-height: 0;
+  }
+  .dig-selector-heading strong,
+  .dig-history-heading {
+    min-height: --spacing(9);
+    display: flex;
+    align-items: center;
+    align-self: center;
   }
   .dig-selector-heading .review-actions {
     grid-column: 2;
+    align-self: center;
+  }
+  .dig-history-add,
+  .dig-history-add-skeleton {
+    align-self: center;
   }
   .dig-selector-sets,
   .dig-history-results {
@@ -2924,9 +3215,14 @@ button.profile-track-select::after {
 .profile-song-card .profile-dates dd {
   white-space: normal;
 }
+.profile-song-card .profile-recommendation-dates time {
+  white-space: nowrap;
+}
 @container (min-width: 30rem) {
-  .profile-collection .profile-song-layout {
+  .profile-song-layout {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.1fr);
+  }
+  .profile-collection .profile-song-layout {
     padding-top: 0;
   }
   .profile-song-card .profile-collection-track .profile-track-select {
@@ -2939,7 +3235,6 @@ button.profile-track-select::after {
 }
 @container (min-width: 38rem) {
   .profile-song-layout {
-    grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
     padding-top: 0;
   }
 }
@@ -3226,11 +3521,7 @@ button.profile-track-select::after {
   gap: --spacing(5);
   min-width: 0;
 }
-.name-section + .name-section {
-  border-top: 1px solid var(--border);
-  padding-top: --spacing(8);
-}
-.name-section header p,
+.grouping-section-help,
 .name-draft-hint {
   color: var(--muted-foreground);
   margin-top: --spacing(1);
@@ -3352,4 +3643,35 @@ button.profile-track-select::after {
 .profile-track-select .track-title > * {
   position: relative;
   z-index: 1;
+}
+
+.grouping-settings {
+  display: grid;
+  gap: --spacing(8);
+  max-width: 48rem;
+}
+.grouping-section-trigger {
+  display: flex;
+  align-items: center;
+  gap: --spacing(3);
+  width: 100%;
+  text-align: left;
+  border-radius: var(--radius);
+}
+.grouping-section-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+}
+.grouping-section-trigger svg {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+.grouping-section-trigger[data-state="open"] svg {
+  transform: rotate(90deg);
+}
+
+.grouping-section-content:not([hidden]) {
+  display: grid;
+  gap: --spacing(5);
 }

@@ -72,6 +72,14 @@ import {
 import { requestArtwork } from "./artwork-loader";
 import { TrackPlaybackButton } from "./playback";
 
+function isDigging(run: Run | null, source?: string) {
+  return (
+    run?.status === "running" &&
+    ["sync", "digs-start"].includes(run.kind) &&
+    (!run.params?.source || run.params.source === source)
+  );
+}
+
 function historyDate(value?: string | null) {
   const date = new Date(value || "");
   if (Number.isNaN(date.getTime())) return dateLabel(value);
@@ -831,6 +839,7 @@ export function Dig({
     staleTime: 0,
   });
   const data = activeDraft ?? query.data;
+  const digging = isDigging(run, data?.source);
   const {
     source: draftSource,
     exists: draftExists,
@@ -1495,7 +1504,12 @@ export function Dig({
                     variant="ghost"
                     size="icon"
                     className="dig-membership-toggle"
-                    aria-label={`Remove ${person.name}`}
+                    aria-label={
+                      digging
+                        ? `Digging for ${person.name}`
+                        : `Remove ${person.name}`
+                    }
+                    aria-busy={digging}
                     aria-pressed={!pending.has(person.person_id)}
                     tooltip="Remove from next dig"
                     disabled={frozen}
@@ -1511,7 +1525,14 @@ export function Dig({
                       )
                     }
                   >
-                    <Pickaxe className="size-4" />
+                    {digging ? (
+                      <LoaderCircle
+                        className="size-4 motion-safe:animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Pickaxe className="size-4" />
+                    )}
                   </Button>
                 )}
                 supplementary={{

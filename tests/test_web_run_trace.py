@@ -2,11 +2,67 @@
 
 import json
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from web_helpers import PreparedDigDouble
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_activity_automatically_loads_older_days_and_retries_without_losing_rows(
+    browser_page, width
+):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(page)
+    history = [
+        {
+            "id": run_id,
+            "kind": "sync",
+            "status": "done",
+            "started_at": f"2026-10-{24 + (run_id - 1) // 20:02}T00:00:00Z",
+        }
+        for run_id in range(45, 0, -1)
+    ]
+    cursors = []
+    fail = True
+
+    def runs(route):
+        cursor = int(parse_qs(urlsplit(route.request.url).query).get("before", [46])[0])
+        cursors.append(cursor)
+        if cursor == 26 and fail:
+            route.fulfill(status=502, json={"detail": "Older activity unavailable"})
+        else:
+            route.fulfill(json=[run for run in history if run["id"] < cursor][:20])
+
+    page.route("**/api/runs?*", runs)
+    page.route("**/api/runs", runs)
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Activity", exact=True).click()
+    expect(page.locator(".activity-row")).to_have_count(20)
+    page.locator('[data-run-id="26"]').scroll_into_view_if_needed()
+    expect(page.locator('[data-slot="toast-description"]')).to_have_text(
+        "Older activity unavailable"
+    )
+    expect(page.locator(".activity-row")).to_have_count(20)
+    fail = False
+    page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-action"]').click()
+    expect(page.locator(".activity-row")).to_have_count(40)
+    page.locator('[data-run-id="6"]').scroll_into_view_if_needed()
+    expect(page.locator(".activity-row")).to_have_count(45)
+    page.locator('[data-run-id="1"]').scroll_into_view_if_needed()
+    expect(page.locator('[data-run-id="1"]')).to_be_visible()
+    assert cursors[0] == 46 and cursors[-1] == 6
+    assert cursors.count(6) == 1
+    assert page.locator(".activity-day").count() == 3
+    assert (
+        page.locator(".activity-row").evaluate_all(
+            "rows => new Set(rows.map(row => row.dataset.runId)).size"
+        )
+        == 45
+    )
 
 
 def trace_run():
@@ -80,6 +136,129 @@ def trace_run():
     }
 
 
+@pytest.mark.parametrize("width", [1440, 390])
+def test_activity_exposes_raw_diagnostics_results_and_expired_history(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    calls = open_app(page)
+    run = {
+        "id": 42,
+        "kind": "integrations-login",
+        "params": {"name": "catalogue", "token": "[redacted]"},
+        "status": "failed",
+        "started_at": "2026-10-26T00:00:00Z",
+        "finished_at": "2026-10-26T00:05:00Z",
+        "error": "ParserError: model response invalid",
+        "result": {"status": "partial", "diagnostic_marker": "Stored result survives"},
+        "event_history": "expired",
+        "events": [],
+    }
+    page.route("**/api/runs", lambda route: route.fulfill(json=[run]))
+    page.route("**/api/runs/42", lambda route: route.fulfill(json=run))
+    before = len([call for call in calls if call[0] == "POST"])
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Activity", exact=True).click()
+    page.get_by_role("button", name="Details for Connect account · catalogue").click()
+    saved = page.locator(".saved-progress")
+    expect(saved).to_contain_text("#42 · integrations-login")
+    expect(saved).to_contain_text("Duration: 5m 0s")
+    expect(saved).to_contain_text("Saved events have expired")
+    saved.get_by_role("button", name="Result", exact=True).click()
+    expect(saved).to_contain_text("Stored result survives")
+    saved.get_by_role("button", name="Error", exact=True).click()
+    expect(saved).to_contain_text("ParserError: model response invalid")
+    saved.get_by_role("button", name="Parameters", exact=True).click()
+    expect(saved).to_contain_text("[redacted]")
+    assert len([call for call in calls if call[0] == "POST"]) == before
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.get_by_role("button", name="Open Connections", exact=True).click()
+    expect(page.get_by_role("tab", name="Connections", exact=True)).to_have_attribute(
+        "data-state", "active"
+    )
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_activity_filters_reset_pagination_and_keep_diagnostic_event_text(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    open_app(
+        page,
+        integrations=[
+            {"kind": "provider", "name": "catalogue", "label": "Music catalogue", "enabled": False}
+        ],
+    )
+    run = {
+        "id": 1,
+        "kind": "links-match",
+        "status": "failed",
+        "params": {"provider": "catalogue"},
+        "started_at": "2026-10-26T00:00:00Z",
+        "result": {"status": "partial"},
+        "events": [{"sequence": 1, "elapsed": 2, "line": "Model scoring retry: HTTP 503"}],
+    }
+    history = [
+        dict(run, id=i, kind="sync", status="done", params={}, result={}) for i in range(26, 1, -1)
+    ] + [run]
+    queries = []
+
+    def runs(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        queries.append(query)
+        rows = history
+        if "kind" in query:
+            rows = [row for row in rows if row["kind"] == query["kind"][0]]
+        if "status" in query:
+            rows = [row for row in rows if row["status"] == "failed"]
+        if "integration" in query:
+            rows = [row for row in rows if row["params"].get("provider") == query["integration"][0]]
+        if "before" in query:
+            rows = [row for row in rows if row["id"] < int(query["before"][0])]
+        route.fulfill(json=rows[:20])
+
+    page.route("**/api/runs", runs)
+    page.route("**/api/runs?*", runs)
+    page.route("**/api/runs/1", lambda route: route.fulfill(json=run))
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("tab", name="Activity", exact=True).click()
+    page.locator('[data-run-id="7"]').scroll_into_view_if_needed()
+    expect(page.locator(".activity-row")).to_have_count(26)
+    page.get_by_role("button", name="Filter status: All", exact=True).click()
+    page.get_by_role("option", name="With issues", exact=True).click()
+    expect(page.locator(".activity-row")).to_have_count(1)
+    expect(page.get_by_role("button", name="Filter status: With issues")).to_be_focused()
+    assert queries[-1] == {"status": ["issues"]}
+    page.get_by_role("button", name="Filter operation: All", exact=True).click()
+    page.get_by_role("combobox", name="Search operation").press("Escape")
+    expect(page.get_by_role("button", name="Filter operation: All")).to_be_focused()
+    page.get_by_role("button", name="Filter operation: All", exact=True).press("Enter")
+    page.get_by_role("combobox", name="Search operation").fill("listening")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path=str(Path("/tmp") / f"crate-activity-filter-menu-{width}.png"))
+    page.get_by_role("option", name="Find listening links links-match", exact=True).click()
+    page.get_by_role("button", name="Filter integration: All", exact=True).click()
+    page.get_by_role("combobox", name="Search integration").fill("catalogue")
+    page.get_by_role("option", name="Music catalogue catalogue", exact=True).click()
+    expect(page.locator(".activity-row")).to_have_count(1)
+    page.get_by_role("button", name="Details for Find listening links · catalogue").click()
+    expect(page.get_by_role("list", name="Saved events")).to_contain_text(
+        "Model scoring retry: HTTP 503"
+    )
+    assert queries[-1] == {
+        "kind": ["links-match"],
+        "status": ["issues"],
+        "integration": ["catalogue"],
+    }
+    page.screenshot(path=str(Path("/tmp") / f"crate-activity-filters-{width}.png"))
+    expect(page.get_by_role("button", name="Apply", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Filter integration: Music catalogue", exact=True).click()
+    page.get_by_role("combobox", name="Search integration").fill("missing")
+    page.get_by_role("option", name="Use exact name “missing”", exact=True).click()
+    expect(page.get_by_text("No activity matches these filters.")).to_be_visible()
+    page.get_by_role("button", name="Reset", exact=True).click()
+    expect(page.locator('[data-run-id="26"]')).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def bind_trace(page, run):
     started = False
     draft = PreparedDigDouble(page)
@@ -128,7 +307,7 @@ def test_trace_survives_updates_navigation_and_reload(browser_page, width, motio
     banner = page.locator("#run")
     expect(banner).to_contain_text("12,480 tracks owned")
     expect(banner).to_contain_text("8 sets searched")
-    expect(banner).to_contain_text("0 recommendations updated")
+    expect(banner).to_contain_text("0 recommendations available")
     banner.get_by_role("button", name="Imported collection 4s", exact=True).click()
     expect(banner).to_contain_text("Library: 12,480 tracks read")
     banner.get_by_role("button", name="Imported sets 1s", exact=True).click()
@@ -140,16 +319,16 @@ def test_trace_survives_updates_navigation_and_reload(browser_page, width, motio
     run["progress"]["stages"][2]["done"] = 400
     run["progress"]["sequence"] = 9
     page.clock.fast_forward(1300)
-    expect(banner).to_contain_text("0 recommendations updated")
+    expect(banner).to_contain_text("0 recommendations available")
     expect(trigger).to_be_focused()
     expect(trigger).to_have_attribute("aria-expanded", "false")
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '0ms')")
     page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(page.locator("main #run")).to_have_count(0)
     page.locator("#sync").click()
-    expect(banner).to_contain_text("0 recommendations updated")
+    expect(banner).to_contain_text("0 recommendations available")
     page.reload()
-    expect(page.locator("#run")).to_contain_text("0 recommendations updated")
+    expect(page.locator("#run")).to_contain_text("0 recommendations available")
     page.locator("#run").get_by_role("button", name="Imported collection 4s", exact=True).click()
     expect(page.locator("#run")).to_contain_text("Library: 12,480 tracks read")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -172,7 +351,7 @@ def test_completed_trace_keeps_warnings_and_returns_to_recommendations(browser_p
     bind_trace(page, run)
     page.locator("#sync").click()
     page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(page.locator("#run")).to_contain_text("0 recommendations updated")
+    expect(page.locator("#run")).to_contain_text("0 recommendations available")
     run.update(status="done", finished_at="2026-10-26T00:02:14Z", result={"queue": {"total": 150}})
     run["progress"].update(state="done", sequence=20)
     run["progress"]["stages"][2].update(status="done", tracks=150, withheld=2)
@@ -200,10 +379,10 @@ def test_completed_trace_keeps_warnings_and_returns_to_recommendations(browser_p
     expect(page.locator("main #run")).to_have_count(0)
     page.get_by_role("button", name="Details for Dig", exact=True).click()
     saved = page.locator(".saved-progress")
-    expect(saved).to_contain_text("150 recommendations updated")
+    expect(saved).to_contain_text("150 recommendations available")
     expect(saved).not_to_contain_text("2 tracks await complete assessments.")
-    expect(saved).to_contain_text("1 lookup failed.")
-    expect(saved).not_to_contain_text("deferred")
+    expect(saved).to_contain_text("1 lookup failed; 3 deferred.")
+    expect(saved).to_contain_text("3 deferred")
     expect(saved).to_contain_text("Genres: 24 assigned · 1 left blank")
     saved.get_by_role("button", name="Categorised track genres", exact=True).click()
     for text in (
@@ -267,7 +446,7 @@ def test_activity_groups_artwork_and_reuses_saved_traces(browser_page, width, mo
     expect(history.locator(".activity-row")).to_have_count(5)
     expect(history).to_contain_text("Catalogue unavailable")
     expect(history).to_contain_text("Some assessments are unavailable")
-    expect(history).to_contain_text("1 artwork lookups failed")
+    expect(history).to_contain_text("1 lookup failed")
     expect(history).not_to_contain_text("2 artwork lookups deferred")
     expect(history.get_by_role("button", name="Artwork updates 2 tasks")).to_have_attribute(
         "aria-expanded", "false"
@@ -284,7 +463,7 @@ def test_activity_groups_artwork_and_reuses_saved_traces(browser_page, width, mo
     expect(history.locator(".activity-row")).to_have_count(7)
     assert details == []
     page.locator('[data-run-id="7"]').get_by_role("button").click()
-    expect(history).to_contain_text("No saved progress is available for this task.")
+    expect(history).to_contain_text("No saved event history is available.")
     assert details == [7]
     page.locator('[data-run-id="1"]').get_by_role("button", name="Details for Dig").click()
     expect(history.get_by_label("Dig stages")).to_be_visible()

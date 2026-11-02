@@ -11,7 +11,7 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace";
-import type { Run, RunStage } from "@/lib/types";
+import type { ProviderReport, Run, RunStage } from "@/lib/types";
 
 const titles: Record<string, [string, string]> = {
   collection: ["Importing collection", "Imported collection"],
@@ -75,34 +75,53 @@ function title(stage: RunStage) {
   return titles[stage.id]?.[stage.status === "done" ? 1 : 0] || stage.name;
 }
 
-function summary(stage: RunStage): string[] {
-  const line = (value: number, noun: string, action: string) =>
-    `${value.toLocaleString("en-GB")} ${noun}${value === 1 ? "" : "s"} ${action}`;
+function countLine(
+  value: number | undefined,
+  noun: string,
+  action: string,
+  fallback = false,
+) {
+  if (value === undefined && !fallback) return "";
+  const count = value ?? 0;
+  return `${count.toLocaleString("en-GB")} ${noun}${count === 1 ? "" : "s"} ${action}`;
+}
+
+function genreSummary(stage: RunStage) {
+  if (stage.assigned === undefined) return [];
+  return [
+    `Genres: ${stage.assigned.toLocaleString("en-GB")} assigned${stage.withheld === undefined ? "" : ` · ${stage.withheld.toLocaleString("en-GB")} left blank`}${stage.pending ? ` · ${stage.pending.toLocaleString("en-GB")} pending` : ""}`,
+  ];
+}
+
+function summary(stage: RunStage, diagnostics = false): string[] {
   if (stage.status === "pending") return [];
   if (stage.id === "collection")
-    return [line(stage.tracks || 0, "track", "owned")];
+    return [countLine(stage.tracks, "track", "owned", !diagnostics)].filter(
+      Boolean,
+    );
   if (stage.id === "import" || stage.id === "discovery")
     return [
-      line(stage.sets || 0, "set", "searched"),
-      line(stage.tracks || 0, "track", "imported"),
-    ];
+      countLine(
+        stage.sets,
+        "set",
+        diagnostics && stage.id === "import" ? "imported" : "searched",
+        !diagnostics,
+      ),
+      countLine(stage.tracks, "track", "imported", !diagnostics),
+    ].filter(Boolean);
   if (stage.id === "recommendations")
-    return [line(stage.tracks || 0, "recommendation", "updated")];
-  if (stage.id === "genres" && stage.assigned !== undefined)
     return [
-      `Genres: ${stage.assigned.toLocaleString("en-GB")} assigned${stage.withheld === undefined ? "" : ` · ${stage.withheld.toLocaleString("en-GB")} left blank`}${stage.pending ? ` · ${stage.pending.toLocaleString("en-GB")} pending` : ""}`,
-    ];
+      countLine(stage.tracks, "recommendation", "available", !diagnostics),
+      stage.refresh && stage.status !== "running"
+        ? `${stage.refresh.refreshed.toLocaleString("en-GB")} assessments refreshed · ${stage.refresh.failed.toLocaleString("en-GB")} pending`
+        : "",
+    ].filter(Boolean);
+  if (stage.id === "genres") return genreSummary(stage);
   if (stage.id.startsWith("enrichment:"))
     return [
-      stage.track_links === undefined
-        ? ""
-        : line(stage.track_links, "track link", "found"),
-      stage.track_images === undefined
-        ? ""
-        : line(stage.track_images, "track image", "found"),
-      stage.artist_images === undefined
-        ? ""
-        : line(stage.artist_images, "artist image", "found"),
+      countLine(stage.track_links, "track link", "found"),
+      countLine(stage.track_images, "track image", "found"),
+      countLine(stage.artist_images, "artist image", "found"),
     ].filter(Boolean);
   return [];
 }
@@ -129,6 +148,10 @@ function fallbackDetail(stage: RunStage) {
     return `Imported ${stage.sets.toLocaleString("en-GB")} selected sets containing ${(stage.tracks || 0).toLocaleString("en-GB")} track entries from the prepared cache.`;
   if (stage.id === "recommendations" && stage.total !== undefined)
     return `Checked ${(stage.done || 0).toLocaleString("en-GB")} of ${stage.total.toLocaleString("en-GB")} ${stage.scope === "reviews" ? "reviewed" : "candidate"} tracks against your taste.`;
+  if (stage.id === "recommendations" && stage.scope)
+    return stage.scope === "reviews"
+      ? "Using your reviewed tracks."
+      : "Checking tracks against your taste.";
   return (
     stage.detail ||
     (stage.status === "running"
@@ -137,7 +160,102 @@ function fallbackDetail(stage: RunStage) {
   );
 }
 
-function StageRow({ stage }: { stage: RunStage }) {
+function ProviderDetails({ provider }: { provider: ProviderReport }) {
+  return (
+    <div className="space-y-2">
+      <p>
+        {provider.used === undefined
+          ? "Request usage not recorded"
+          : `${provider.used} requests used`}
+        {provider.budget === undefined ? "" : ` · budget ${provider.budget}`}
+      </p>
+      {(
+        [
+          ["Listening links", provider.tracks],
+          ["Covers", provider.covers],
+          ["Artist photos", provider.people],
+          ["Biographies", provider.biographies],
+          ["Genres", provider.genres],
+        ] as const
+      ).map(
+        ([label, report]) =>
+          report && (
+            <div key={label}>
+              <p>
+                {label}:{" "}
+                {(
+                  [
+                    ["checked", report.checked],
+                    ["matched", report.matched],
+                    ["missed", report.missed],
+                    ["failed", report.failed],
+                    ["deferred", report.deferred],
+                    ["skipped", report.skipped],
+                  ] as const
+                )
+                  .filter(([, value]) => value !== undefined)
+                  .map(([name, value]) => `${value} ${name}`)
+                  .join(" · ") || "No counts recorded"}
+              </p>
+              {report.outcomes
+                ?.filter(
+                  (outcome) => outcome.error || outcome.outcome === "deferred",
+                )
+                .map((outcome) => (
+                  <div key={outcome.track_id} className="my-2 wrap-anywhere">
+                    <p>
+                      Track #{outcome.track_id} · {outcome.outcome}
+                      {outcome.preserved_link
+                        ? " · existing link preserved"
+                        : ""}
+                    </p>
+                    {outcome.error && (
+                      <pre className="whitespace-pre-wrap">{outcome.error}</pre>
+                    )}
+                  </div>
+                ))}
+            </div>
+          ),
+      )}
+      {provider.error && <ErrorDetails compact>{provider.error}</ErrorDetails>}
+    </div>
+  );
+}
+
+function AssessmentDetails({ stage }: { stage: RunStage }) {
+  return (
+    <dl className="run-stage-genre-details">
+      {[
+        ["New tracks selected", stage.refresh?.new],
+        ["Existing tracks selected", stage.refresh?.existing],
+        ["Assessments refreshed", stage.refresh?.refreshed],
+        ["Assessment requests", stage.refresh?.requested],
+        ["Refresh failures", stage.refresh?.failed],
+        ["Retained assessments", stage.retained],
+        ["Withheld tracks", stage.withheld],
+        ["Deferred tracks", stage.deferred],
+      ].map(
+        ([label, value]) =>
+          typeof value === "number" && (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value.toLocaleString("en-GB")}</dd>
+            </div>
+          ),
+      )}
+    </dl>
+  );
+}
+
+function StageRow({
+  stage,
+  diagnostics,
+  provider,
+}: {
+  stage: RunStage;
+  diagnostics: boolean;
+  provider?: ProviderReport;
+}) {
   const [open, setOpen] = useState<boolean>();
   const running = stage.status === "running";
   const problem = stage.status === "failed" || stage.status === "blocked";
@@ -156,6 +274,10 @@ function StageRow({ stage }: { stage: RunStage }) {
       : undefined;
   const renderStageActivity = () => (
     <TraceCollapsibleContent>
+      {diagnostics && stage.id === "recommendations" && (
+        <AssessmentDetails stage={stage} />
+      )}
+      {diagnostics && provider && <ProviderDetails provider={provider} />}
       {stage.id === "genres" && (
         <dl className="run-stage-genre-details">
           {[
@@ -189,13 +311,14 @@ function StageRow({ stage }: { stage: RunStage }) {
             {stage.activity
               .filter(
                 (entry) =>
+                  diagnostics ||
                   !["artwork_enriched", "stage_progress"].includes(entry.event),
               )
               .map((entry) => (
                 <li key={entry.sequence}>
                   <span
                     className="run-activity-time"
-                    title="Time since the dig started"
+                    title="Time since the task started"
                   >
                     +{duration(entry.elapsed)}
                   </span>
@@ -207,18 +330,10 @@ function StageRow({ stage }: { stage: RunStage }) {
       ) : stage.id !== "genres" || stage.assigned === undefined ? (
         <p>{fallbackDetail(stage)}</p>
       ) : null}
-      {stage.scope &&
-        !stage.activity?.length &&
-        stage.total === undefined &&
-        stage.status === "running" &&
-        stage.id === "recommendations" && (
-          <p>
-            {stage.scope === "reviews"
-              ? "Using your reviewed tracks."
-              : "Checking tracks against your taste."}
-          </p>
+      {stage.error &&
+        stage.error !== (diagnostics ? provider?.error : undefined) && (
+          <ErrorDetails compact>{stage.error}</ErrorDetails>
         )}
-      {stage.error && <ErrorDetails compact>{stage.error}</ErrorDetails>}
     </TraceCollapsibleContent>
   );
   return (
@@ -251,18 +366,28 @@ function StageRow({ stage }: { stage: RunStage }) {
           )}
         </TraceLine>
       </TraceCollapsibleTrigger>
-      {summary(stage).map((line) => (
+      {summary(stage, diagnostics).map((line) => (
         <p key={line} className="run-stage-summary">
           {line}
         </p>
       ))}
       {renderStageActivity()}
-      {warning(stage) && <p className="run-stage-note">{warning(stage)}</p>}
+      {(diagnostics ? stage.warning : warning(stage)) && (
+        <p className="run-stage-note">
+          {diagnostics ? stage.warning : warning(stage)}
+        </p>
+      )}
     </TraceCollapsible>
   );
 }
 
-export function RunTrace({ run }: { run: Run }) {
+export function RunTrace({
+  run,
+  diagnostics = false,
+}: {
+  run: Run;
+  diagnostics?: boolean;
+}) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (run.status !== "running") return;
@@ -284,9 +409,23 @@ export function RunTrace({ run }: { run: Run }) {
       )}
       <Trace aria-label="Dig stages">
         {stages.map((stage) => (
-          <StageRow key={stage.id} stage={stage} />
+          <StageRow
+            key={stage.id}
+            stage={stage}
+            diagnostics={diagnostics}
+            provider={
+              run.result?.enrichment?.providers?.[stage.id.split(":")[1]]
+            }
+          />
         ))}
       </Trace>
+      {diagnostics &&
+        stages.filter((stage) => stage.id.startsWith("enrichment:")).length >
+          1 && (
+          <p className="run-stage-note">
+            Provider stages can run concurrently; their durations overlap.
+          </p>
+        )}
       {!!active?.length && (
         <p role="status" className="sr-only">
           {active

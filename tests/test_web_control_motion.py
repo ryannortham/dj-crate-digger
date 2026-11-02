@@ -54,7 +54,7 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
     shared_timing(page.locator('[data-slot="slider-thumb"]'))
     page.get_by_role("button", name="Settings", exact=True).click()
     settings_tabs = page.get_by_role("tablist", name="Settings", exact=True)
-    expect(settings_tabs.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
+    expect(settings_tabs.get_by_role("tab", name="General", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
     # The outgoing listening tabs remain visible while React prepares navigation.

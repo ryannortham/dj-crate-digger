@@ -87,6 +87,7 @@ class Plugin:
     # Curated editable fields: local config path -> (label, help).
     setup_fields: ClassVar[dict[str, tuple[str, str]]] = {}
     login_label: ClassVar[str] = ""
+    login_browser: ClassVar[bool] = False
 
     def connection_status(self) -> dict:
         """Cache-only connection and capability evidence, when supplied by a plugin."""
@@ -104,7 +105,9 @@ class Plugin:
         raise NotImplementedError(f"{self.label} does not provide a connection test")
 
     def login(self, notify: Callable[[str], None]) -> dict:
-        """Interactive login for plugins with the "login" capability; notify() shows the steps."""
+        """Interactive login; notify() shows steps. Use app.login_control checkpoints/waits
+        and guard session persistence with its commit() so owner cancellation is honoured.
+        """
         raise NotImplementedError(f"{self.label} has no login")
 
 

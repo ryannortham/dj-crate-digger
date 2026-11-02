@@ -159,8 +159,8 @@ def test_login_instructions_are_transient_and_not_saved_even_on_failure(tmp_path
             )
     finally:
         finish.set()
-    # Joining through the controller lock avoids a polling sleep in this test.
-    with runner._lock:
+    # Join through this integration's lock; library work remains independent.
+    with app.connection_lock("test"):
         final = runner.show(result["id"])
     assert final["status"] == "failed" and "DEV-123" not in json.dumps(final)
 
@@ -180,11 +180,25 @@ def test_event_retention_prunes_only_on_write_and_keeps_summaries(tmp_path, monk
         assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 3
         assert conn.execute("SELECT COUNT(*) FROM run_events").fetchone()[0] == 6
     assert app.runs_show(ids[0])["events"] == []
+    assert app.runs_show(ids[0])["event_history"] == "expired"
     assert [e["sequence"] for e in app.runs_show(ids[-1])["events"]] == [3, 4, 5]
     assert app.runs_show(ids[-1])["events_truncated"]
+    assert app.runs_show(ids[-1])["event_history"] == "partial"
     # Changing limits alone cannot make a read prune persisted data.
     monkeypatch.setattr(runs, "KEPT_EVENTS", 1)
     assert len(app.runs_show(ids[-1])["events"]) == 3
+
+
+def test_event_history_distinguishes_available_and_unavailable_without_writing(tmp_path):
+    app = services(tmp_path)
+    with app.db.connect() as conn:
+        run_id = app.db.runs.start(conn, "genres-recompute", {})
+        app.db.runs.finish(conn, run_id, "done")
+    assert app.runs_show(run_id)["event_history"] == "unavailable"
+    with app.db.connect() as conn:
+        app.db.runs.record(conn, run_id, "run_finished", 0, "Task finished", {})
+    assert app.runs_show(run_id)["event_history"] == "complete"
+    assert not app.runs_show(run_id)["events_truncated"]
 
 
 def test_concurrent_progress_has_unique_ordered_sequences_and_bounded_payloads(

@@ -176,12 +176,67 @@ class RunRepository:
                 "SELECT * FROM run_events WHERE run_id = ? ORDER BY sequence", (run_id,)
             )
         ]
-        result["events_truncated"] = bool(result["events"] and result["events"][0]["sequence"] > 1)
+        events = result["events"]
+        sequence = (result["progress"] or {}).get("sequence", 0)
+        result["event_history"] = (
+            "partial"
+            if events and events[0]["sequence"] > 1
+            else "complete"
+            if events
+            else "expired"
+            if sequence
+            else "unavailable"
+        )
+        result["events_truncated"] = result["event_history"] in {"partial", "expired"}
         run_progress.restore_activity(result["progress"], result["events"])
         return self.redactor.clean(result)
 
-    def recent(self, conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
-        rows = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    def recent(
+        self,
+        conn: sqlite3.Connection,
+        limit: int = 20,
+        *,
+        before: int | None = None,
+        kind: str | None = None,
+        status: str | None = None,
+        integration: str | None = None,
+    ) -> list[dict]:
+        conditions, values = [], []
+        if before is not None:
+            conditions.append("id < ?")
+            values.append(before)
+        if kind:
+            conditions.append("kind = ?")
+            values.append(kind)
+        if status == "issues":
+            conditions.append(
+                "(status IN ('failed', 'blocked') OR "
+                "(status = 'done' AND COALESCE(json_extract(result, '$.enrichment.failed'), 0) > 0))"
+            )
+        elif status:
+            if status not in STATUSES:
+                raise ValueError(f"Unknown run status: {status}")
+            conditions.append("status = ?")
+            values.append(status)
+        if integration:
+            conditions.append(
+                "(json_extract(params, '$.name') = ? OR "
+                "json_extract(params, '$.provider') = ? OR "
+                "json_extract(params, '$.source') = ? OR "
+                "json_extract(result, '$.name') = ? OR "
+                "EXISTS (SELECT 1 FROM json_each(result, '$.enrichment.providers') WHERE key = ?) OR "
+                "EXISTS (SELECT 1 FROM json_each(result, '$.sources') WHERE key = ?) OR "
+                "EXISTS (SELECT 1 FROM json_each(result, '$.providers') WHERE key = ?) OR "
+                "EXISTS (SELECT 1 FROM json_each(result, '$.collections') WHERE key = ?) OR "
+                "EXISTS (SELECT 1 FROM json_each(result, '$.collection.collections') WHERE key = ?) OR "
+                "EXISTS (SELECT 1 FROM json_each(result, '$.tracklists.sources') WHERE key = ?))"
+            )
+            values.extend([integration] * 10)
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
+        rows = conn.execute(
+            f"SELECT * FROM runs{where} ORDER BY id DESC LIMIT ?",  # noqa: S608 - Conditions are internal constants; all filter values are bound.
+            [*values, limit],
+        ).fetchall()
         return [self._decode(row) for row in rows]
 
     def _decode(self, row: sqlite3.Row) -> dict:

@@ -157,7 +157,7 @@ def complete(ranker, selected):
     return failed
 
 
-def assess(ranker, selected):
+def assess(ranker, selected, *, retry_unanswered=False):
     """Retry null answers only for this explicit refresh and checkpoint successful batches."""
     if not ranker.judge:
         return []
@@ -165,6 +165,19 @@ def assess(ranker, selected):
     ranker.checkpoint = lambda ids: save_exact(ranker, ids)
     ranker.judgements(selected)
     save_exact(ranker, selected)
+    missing = sorted(set(selected) - ranker.current_fit_ids)
+    if (
+        retry_unanswered
+        and missing
+        and not ranker.judge.offline
+        and not ranker.judge.errors
+        and not ranker.judge.unavailable
+    ):
+        if ranker.judge.progress:
+            ranker.judge.progress("assessment_retrying", {"count": len(missing)})
+        clear_nulls(ranker, missing)
+        ranker.judgements(missing)
+        save_exact(ranker, missing)
     return complete(ranker, selected)
 
 

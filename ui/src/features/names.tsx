@@ -1,3 +1,4 @@
+import { GroupingSection } from "@/components/grouping-section";
 import { ArtistSearch } from "@/components/artist-search";
 import type { Person } from "@/lib/types";
 import {
@@ -16,7 +17,6 @@ import {
   EditableListContent,
   ListActionButton,
 } from "@/components/editable-list";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useId, useRef, useState, Fragment, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient, readStorage, writeStorage } from "@/lib/api";
@@ -41,7 +41,7 @@ import { validateName } from "@/lib/name-validation";
 import { showErrorToast } from "@/components/error-toast";
 import { toast } from "@/components/ui/toast";
 import { Label } from "@/components/ui/label";
-import { Failure, Loading } from "@/components/shared";
+import { Failure } from "@/components/shared";
 
 interface Draft {
   name: string;
@@ -208,7 +208,7 @@ function VariantSearch({
             variant="plain"
             value={value}
             maxLength={200}
-            placeholder="Add a variant…"
+            placeholder="Add another name…"
             readOnly={busy}
             onFocus={() => setSuggesting(!!value.trim())}
             aria-expanded={hasSuggestions}
@@ -283,8 +283,8 @@ function VariantForm({
   );
   return (
     <VariantSearch
-      label="Add a variant"
-      action={`Add variant to ${rule.name}`}
+      label="Add another name"
+      action={`Add another name to ${rule.name}`}
       value={variant}
       busy={busy}
       edit={(value) => {
@@ -397,46 +397,12 @@ export function Names() {
           );
     });
   }
-  if (names.isPending)
-    return (
-      <Loading text="Loading artists…" className="artist-names-loading">
-        <div className="artist-names">
-          {[
-            [
-              "Groups and duos",
-              "Keep these names together instead of splitting them into separate artists.",
-            ],
-            [
-              "Name variants",
-              "Variants resolve to one primary artist name throughout your library.",
-            ],
-          ].map(([title, help]) => (
-            <section className="name-section" key={title}>
-              <header>
-                <h2>{title}</h2>
-                <p>{help}</p>
-              </header>
-              <div className="editable-list-rows">
-                <div className="editable-list-row">
-                  <Skeleton className="h-4 w-40 max-w-full" />
-                  <Skeleton className="size-8" />
-                </div>
-              </div>
-              <div className="editable-list-form editable-list-add-row">
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="h-10 w-full" />
-              </div>
-            </section>
-          ))}
-        </div>
-      </Loading>
-    );
-  if (names.error)
-    return <Failure error={names.error} retry={() => void names.refetch()} />;
-  const composites = names.data.items
+  const composites = (names.data?.items ?? [])
     .filter((rule) => !rule.variants.length)
     .sort((a, b) => compareNames(a.name, b.name));
-  const merged = names.data.items.filter((rule) => rule.variants.length);
+  const merged = (names.data?.items ?? []).filter(
+    (rule) => rule.variants.length,
+  );
   const displayedGroups = [
     ...merged,
     ...groups
@@ -462,17 +428,14 @@ export function Names() {
   }
   return (
     <div className="artist-names">
-      <section
-        className="name-section"
-        aria-labelledby="composite-names-heading"
+      <GroupingSection
+        id="composite-names-heading"
+        title="Groups and duos"
+        help="Keep these names together instead of splitting them into separate artists."
+        loading={names.isPending ? "Loading artists…" : undefined}
+        error={names.error}
+        retry={() => void names.refetch()}
       >
-        <header>
-          <h2 id="composite-names-heading">Groups and duos</h2>
-          <p>
-            Keep these names together instead of splitting them into separate
-            artists.
-          </p>
-        </header>
         <EditableList>
           {!!composites.length && (
             <EditableListRows aria-label="Groups and duos">
@@ -543,14 +506,15 @@ export function Names() {
             </EditableListAddField>
           </EditableListAddRow>
         </EditableList>
-      </section>
-      <section className="name-section" aria-labelledby="name-variants-heading">
-        <header>
-          <h2 id="name-variants-heading">Name variants</h2>
-          <p>
-            Variants resolve to one primary artist name throughout your library.
-          </p>
-        </header>
+      </GroupingSection>
+      <GroupingSection
+        id="name-variants-heading"
+        title="Merge artists"
+        help="Choose the artist name shown in your library, then add other names used for the same artist."
+        loading={names.isPending ? "Loading artists…" : undefined}
+        error={names.error}
+        retry={() => void names.refetch()}
+      >
         <EditableList>
           <EditableListGroups
             type="single"
@@ -572,7 +536,7 @@ export function Names() {
                     <EditableListTrigger
                       disabled={busy}
 
-                      aria-label={`Variants for ${rule.name}`}
+                      aria-label={`Other names for ${rule.name}`}
                     >
                       <span className="editable-list-heading">
                         <span>
@@ -580,7 +544,7 @@ export function Names() {
                         </span>
                         <span className="editable-list-stat">
                           <span className="text-muted-foreground">
-                            Variants:
+                            Other names:
                           </span>{" "}
                           <span className="tabular-nums">
                             {rule.variants.length}
@@ -589,8 +553,8 @@ export function Names() {
                         <span className="editable-list-stat">
                           <span className="text-muted-foreground">Tracks:</span>{" "}
                           <span className="tabular-nums">
-                            {names.data.track_counts
-                              ? (names.data.track_counts[rule.name] ?? 0)
+                            {names.data?.track_counts
+                              ? (names.data?.track_counts[rule.name] ?? 0)
                               : "—"}
                           </span>
                         </span>
@@ -606,7 +570,7 @@ export function Names() {
                           <NameRow
                             name={variant}
                             busy={busy}
-                            label={`Remove variant ${variant}`}
+                            label={`Remove other name ${variant}`}
                             remove={() => removeName(rule, variant)}
                           />
                         </EditableListBranch>
@@ -615,13 +579,13 @@ export function Names() {
                   )}
                   {!rule.variants.length && (
                     <p className="name-draft-hint">
-                      Add a variant to save this group.
+                      Add another name to save this group.
                     </p>
                   )}
                   <EditableListTreeAdd>
                     <VariantForm
                       rule={rule}
-                      people={names.data.people}
+                      people={names.data?.people ?? []}
                       busy={busy}
                       add={async (name, variant) => {
                         const saved = await change({
@@ -646,12 +610,12 @@ export function Names() {
               void addPrimary({ name: main });
             }}
           >
-            <Label htmlFor={mainId}>Primary name</Label>
+            <Label htmlFor={mainId}>Artist</Label>
             <ArtistSearch
               id={mainId}
               inputVariant="plain"
-              label="Primary name"
-              placeholder="Add a primary artist…"
+              label="Artist"
+              placeholder="Add an artist…"
               text={main}
               onTextChange={(value) => {
                 setMain(value);
@@ -672,7 +636,7 @@ export function Names() {
             />
           </EditableListAddRow>
         </EditableList>
-      </section>
+      </GroupingSection>
       {error && <Failure error={error} />}
     </div>
   );

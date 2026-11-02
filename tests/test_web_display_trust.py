@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from test_display_trust import assessment_keys
 from test_display_trust import library as library
+from web_helpers import fulfil_web_response
 
 from crate_digger.interfaces.api.app import create_app
 
@@ -38,11 +39,7 @@ def test_web_uses_overall_summary_and_saves_through_existing_adjustments(
                 headers=request.request.headers,
                 content=request.request.post_data,
             )
-            request.fulfill(
-                status=response.status_code,
-                body=response.content,
-                content_type=response.headers.get("content-type", "text/plain"),
-            )
+            fulfil_web_response(request, response)
 
         page.route("**/*", route)
         page.goto("http://crate.test/?view=people#token=fixture")

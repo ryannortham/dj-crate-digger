@@ -6,6 +6,7 @@ import pytest
 from conftest import add_set, cache_assessments, choose_setting, own
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
+from web_helpers import fulfil_web_asset, fulfil_web_response
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -57,17 +58,16 @@ def library_page(tmp_path, browser_page):
         def route(request):
             url = urlsplit(request.request.url)
             assert url.netloc == "crate.test", "Browser tests must stay local"
+            if url.path.startswith("/assets/"):
+                fulfil_web_asset(request)
+                return
             response = client.request(
                 request.request.method,
                 url.path + (f"?{url.query}" if url.query else ""),
                 headers=request.request.headers,
                 content=request.request.post_data,
             )
-            request.fulfill(
-                status=response.status_code,
-                body=response.content,
-                content_type=response.headers.get("content-type", "text/plain"),
-            )
+            fulfil_web_response(request, response)
 
         page.route("**/*", route)
         page.goto("http://crate.test/?view=queue#token=fixture")
@@ -128,9 +128,9 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     services.settings_set("search_target_exploration_share", 0.13375)
     before = services.settings_list()
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Discovery", exact=True).click()
+    page.get_by_role("tab", name="General", exact=True).click()
     expect(page.locator("#settings-tabs [role=tab]")).to_have_text(
-        ["Discovery", "Connections", "Artists", "Genres", "Activity", "Shortcuts"]
+        ["General", "Connections", "Grouping", "Activity"]
     )
     expect(page.get_by_role("tab", name="Taste", exact=True)).to_have_count(0)
     expect(
@@ -149,11 +149,6 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
         ("Explore", "10%", "search_target_exploration_share", 0.1),
         ("Explore", "30%", "search_target_exploration_share", 0.3),
         ("Explore", "40%", "search_target_exploration_share", 0.4),
-        ("Track age", "Off", "freshness_half_life_days", 0),
-        ("Track age", "Slowly", "freshness_half_life_days", 180),
-        ("Track age", "Quickly", "freshness_half_life_days", 30),
-        ("Track age", "Very quickly", "freshness_half_life_days", 14),
-        ("Track age", "Steadily", "freshness_half_life_days", 90),
         ("Popularity", "Strongly avoid", "popularity_preference", -1),
         ("Popularity", "Avoid", "popularity_preference", -0.5),
         ("Popularity", "No preference", "popularity_preference", 0),
@@ -175,7 +170,9 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     expect(page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
     page.reload()
     expect(page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
-    expect(page.get_by_role("radio", name="Steadily", exact=True)).to_be_checked()
+    expect(page.get_by_role("radiogroup", name="Track age")).to_have_count(0)
+    expect(page.get_by_role("heading", name="Discovery", exact=True)).to_be_visible()
+    assert services.settings_list()["freshness_half_life_days"] == 137
     expect(page.get_by_label("Fade over", exact=True)).to_have_count(0)
     assert services.settings_list() == expected
     text = page.locator(".discovery-settings").inner_text().lower()

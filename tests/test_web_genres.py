@@ -6,6 +6,7 @@ import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from test_web_roundtrip import library_page as library_page
+from web_helpers import open_grouping
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -51,15 +52,35 @@ def test_visible_reviewed_rows_request_missing_genres_and_update_in_place(browse
             json={
                 "id": 5,
                 "kind": "genres-enrich",
+                "status": "running",
+            }
+        )
+
+    def finished(route):
+        route.fulfill(
+            json={
+                "id": 5,
+                "kind": "genres-enrich",
                 "status": "done",
-                "result": {"items": [{"track_id": tid, "primary_genre": tags[tid]} for tid in ids]},
+                "result": {
+                    "items": [{"track_id": tid, "primary_genre": tag} for tid, tag in tags.items()]
+                },
             }
         )
 
     page.route("**/api/runs", run)
+    page.route("**/api/runs/5", finished)
     page.goto("http://crate.test/?view=reviewed#token=fixture")
     expect(page.locator(".track-row")).to_have_count(40)
     page.evaluate("window.genreAudio = document.querySelector('audio')")
+    spinner = page.locator(".track-row").first.locator(
+        '[role="status"][aria-label="Retrieving genre"]'
+    )
+    if width == 1440:
+        expect(spinner).to_be_visible()
+    else:
+        # The compact phone layout hides the whole genre column.
+        expect(spinner).to_be_attached()
     expect(page.locator(".track-row").first.locator(".track-genre")).to_have_text("House")
     assert requests and 40 not in requests
     initial = set(requests)
@@ -89,17 +110,17 @@ def test_genres_share_the_compact_catalogue_and_do_not_poll(library_page):
     expect(page.get_by_role("combobox", name="Filter by genre")).to_be_visible()
     page.get_by_role("button", name="Settings", exact=True).click()
     with page.expect_response(lambda response: response.url.endswith("/api/genres?details=false")):
-        page.get_by_role("tab", name="Genres", exact=True).click()
-    expect(page.get_by_role("heading", name="Approved genres", exact=True)).to_be_visible()
+        open_grouping(page, "Merge genres")
+    expect(page.get_by_role("heading", name="Merge genres", exact=True)).to_be_visible()
     assert requests and all(url.endswith("/api/genres?details=false") for url in requests)
     count = len(requests)
     page.clock.fast_forward(16000)
-    expect(page.get_by_role("heading", name="Approved genres", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Merge genres", exact=True)).to_be_visible()
     assert len(requests) == count
-    page.get_by_role("tab", name="Discovery", exact=True).click()
+    page.get_by_role("tab", name="General", exact=True).click()
     with page.expect_response(lambda response: response.url.endswith("/api/genres?details=false")):
-        page.get_by_role("tab", name="Genres", exact=True).click()
-    expect(page.get_by_role("heading", name="Approved genres", exact=True)).to_be_visible()
+        open_grouping(page, "Merge genres")
+    expect(page.get_by_role("heading", name="Merge genres", exact=True)).to_be_visible()
     assert len(requests) == count + 1
 
 
@@ -108,7 +129,7 @@ def test_pending_genre_creation_accepts_variants_and_rename_across_navigation(li
     page, services = library_page
     page.set_viewport_size({"width": width, "height": 1000})
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
+    open_grouping(page, "Merge genres")
     held = []
     page.route(
         "**/api/genres?*",
@@ -116,27 +137,35 @@ def test_pending_genre_creation_accepts_variants_and_rename_across_navigation(li
     )
     page.get_by_label("New genre", exact=True).fill("Dance")
     page.get_by_role("button", name="Add genre", exact=True).click()
-    page.get_by_label("Add a variant", exact=True).fill("Dance music")
-    page.get_by_role("button", name="Add variant to Dance", exact=True).click()
+    page.get_by_label("Add a genre", exact=True).fill("Dance music")
+    page.get_by_role("button", name="Add genre to Dance", exact=True).click()
     page.get_by_role("button", name="Rename genre Dance", exact=True).click()
     page.get_by_label("Genre name", exact=True).fill("Dancefloor")
     page.get_by_role("button", name="Save genre name", exact=True).click()
-    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
+    expect(
+        page.get_by_role("button", name="Included genres for Dancefloor", exact=True)
+    ).to_be_visible()
     assert len(held) == 1
-    page.get_by_role("tab", name="Discovery", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
-    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
+    page.get_by_role("tab", name="General", exact=True).click()
+    open_grouping(page, "Merge genres")
+    expect(
+        page.get_by_role("button", name="Included genres for Dancefloor", exact=True)
+    ).to_be_visible()
     with page.expect_request(lambda request: request.method == "PATCH"):
         held[0].fallback()
-    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
+    expect(
+        page.get_by_role("button", name="Included genres for Dancefloor", exact=True)
+    ).to_be_visible()
     assert held[1].request.post_data_json["values"]["bucket_id"] > 0
     with page.expect_request(lambda request: request.method == "PATCH"):
         held[1].fallback()
-    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
+    expect(
+        page.get_by_role("button", name="Included genres for Dancefloor", exact=True)
+    ).to_be_visible()
     with page.expect_response(lambda response: response.request.method == "PATCH"):
         held[2].fallback()
-    page.get_by_role("button", name="Variants for Dancefloor", exact=True).click()
-    expect(page.get_by_role("list", name="Variants mapped to Dancefloor")).to_contain_text(
+    page.get_by_role("button", name="Included genres for Dancefloor", exact=True).click()
+    expect(page.get_by_role("list", name="Genres included in Dancefloor")).to_contain_text(
         "Dance music"
     )
     assert services.genres_list()["buckets"][0]["name"] == "Dancefloor"
@@ -153,17 +182,17 @@ def test_genre_add_updates_immediately_and_rolls_back_failed_changes(
     with services.db.connect() as conn:
         services.db.genres.bucket(conn, None, {"name": "House"})
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
+    open_grouping(page, "Merge genres")
     if variant:
-        page.get_by_role("button", name="Variants for House", exact=True).click()
+        page.get_by_role("button", name="Included genres for House", exact=True).click()
     held = []
     page.route(
         "**/api/genres?*",
         lambda route: held.append(route) if route.request.method == "PATCH" else route.fallback(),
     )
-    field = page.get_by_label("Add a variant" if variant else "New genre", exact=True)
+    field = page.get_by_label("Add a genre" if variant else "New genre", exact=True)
     action = page.get_by_role(
-        "button", name="Add variant to House" if variant else "Add genre", exact=True
+        "button", name="Add genre to House" if variant else "Add genre", exact=True
     )
     field.fill("Deep House")
     action.click()
@@ -171,12 +200,12 @@ def test_genre_add_updates_immediately_and_rolls_back_failed_changes(
     expect(field).to_have_value("")
     expect(field).to_be_enabled()
     if variant:
-        expect(page.get_by_role("list", name="Variants mapped to House")).to_contain_text(
+        expect(page.get_by_role("list", name="Genres included in House")).to_contain_text(
             "Deep House"
         )
     else:
         expect(
-            page.get_by_role("button", name="Variants for Deep House", exact=True)
+            page.get_by_role("button", name="Included genres for Deep House", exact=True)
         ).to_be_visible()
     if fails:
         held[0].fulfill(status=500, json={"detail": "Couldn’t add genre"})
@@ -184,21 +213,21 @@ def test_genre_add_updates_immediately_and_rolls_back_failed_changes(
         expect(field).to_have_value("Deep House")
         expect(action).to_be_enabled()
         if variant:
-            expect(page.get_by_role("list", name="Variants mapped to House")).to_have_count(0)
+            expect(page.get_by_role("list", name="Genres included in House")).to_have_count(0)
         else:
             expect(
-                page.get_by_role("button", name="Variants for Deep House", exact=True)
+                page.get_by_role("button", name="Included genres for Deep House", exact=True)
             ).to_have_count(0)
     else:
         held[0].fallback()
         expect(field).to_have_value("")
         if variant:
-            expect(page.get_by_role("list", name="Variants mapped to House")).to_contain_text(
+            expect(page.get_by_role("list", name="Genres included in House")).to_contain_text(
                 "Deep House"
             )
         else:
             expect(
-                page.get_by_role("button", name="Variants for Deep House", exact=True)
+                page.get_by_role("button", name="Included genres for Deep House", exact=True)
             ).to_be_visible()
     expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
 
@@ -220,9 +249,9 @@ def test_genre_removal_offers_immediate_undo_and_queues_it_after_deletion(
         expect(page.locator("#detail")).to_be_visible()
         page.keyboard.press("Escape")
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
+    open_grouping(page, "Merge genres")
     if variant:
-        page.get_by_role("button", name="Variants for House", exact=True).click()
+        page.get_by_role("button", name="Included genres for House", exact=True).click()
     held = []
     page.route("**/api/tracks/*", lambda route: held.append(route))
     deleting = []
@@ -238,7 +267,7 @@ def test_genre_removal_offers_immediate_undo_and_queues_it_after_deletion(
         ),
     )
     name = "Deep House" if variant else "House"
-    kind = "variant" if variant else "genre"
+    kind = "included genre" if variant else "genre"
     page.get_by_role("button", name=f"Remove {kind} {name}", exact=True).click()
     expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
     expect(page.get_by_role("button", name=f"Remove {kind} {name}", exact=True)).to_have_count(0)
@@ -262,9 +291,11 @@ def test_genre_removal_offers_immediate_undo_and_queues_it_after_deletion(
     with page.expect_request(lambda request: "/api/tracks/" in request.url):
         restoring[0].fallback()
     if variant:
-        expect(page.get_by_role("list", name="Variants mapped to House")).to_contain_text(name)
+        expect(page.get_by_role("list", name="Genres included in House")).to_contain_text(name)
     else:
-        expect(page.get_by_role("button", name="Variants for House", exact=True)).to_be_visible()
+        expect(
+            page.get_by_role("button", name="Included genres for House", exact=True)
+        ).to_be_visible()
     expect(page.get_by_text(f"{name} removed", exact=True)).to_have_count(0)
     assert held
 
@@ -277,7 +308,7 @@ def test_genre_rename_updates_immediately_and_rolls_back_on_error(library_page, 
     with services.db.connect() as conn:
         services.db.genres.bucket(conn, None, {"name": "House"})
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
+    open_grouping(page, "Merge genres")
     held = []
     page.route(
         "**/api/genres?*",
@@ -286,19 +317,23 @@ def test_genre_rename_updates_immediately_and_rolls_back_on_error(library_page, 
     page.get_by_role("button", name="Rename genre House", exact=True).click()
     page.get_by_label("Genre name", exact=True).fill("Deep House")
     page.get_by_role("button", name="Save genre name", exact=True).click()
-    expect(page.get_by_role("button", name="Variants for Deep House", exact=True)).to_be_visible()
+    expect(
+        page.get_by_role("button", name="Included genres for Deep House", exact=True)
+    ).to_be_visible()
     expect(page.get_by_label("Genre name", exact=True)).to_have_count(0)
     expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
     if fails:
         held[0].fulfill(status=500, json={"detail": "Couldn’t save genre"})
-        expect(page.get_by_role("button", name="Variants for House", exact=True)).to_be_visible()
         expect(
-            page.get_by_role("button", name="Variants for Deep House", exact=True)
+            page.get_by_role("button", name="Included genres for House", exact=True)
+        ).to_be_visible()
+        expect(
+            page.get_by_role("button", name="Included genres for Deep House", exact=True)
         ).to_have_count(0)
     else:
         held[0].fallback()
         expect(
-            page.get_by_role("button", name="Variants for Deep House", exact=True)
+            page.get_by_role("button", name="Included genres for Deep House", exact=True)
         ).to_be_visible()
 
 
@@ -309,6 +344,9 @@ def test_genre_filter_reads_saved_tags_and_survives_navigation_without_replacing
     page, services = library_page
     page.set_viewport_size({"width": width, "height": 1000})
     with services.db.connect() as conn:
+        # Keep saved tags fixed while exercising filtering and navigation.
+        policy = services.db.genres.policy(conn).model_dump() | {"enabled": False}
+        services.db.settings.put(conn, "genre_policy", policy)
         bid = services.db.genres.bucket(conn, None, {"name": "House"})
         tid = conn.execute("SELECT id FROM tracks WHERE title='First'").fetchone()[0]
         services.db.genres.assign(conn, [tid], bid, "exact_provider_bucket", {})
@@ -342,21 +380,21 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page,
         services.db.settings.put(conn, "genre_policy", policy)
     page.set_viewport_size({"width": width, "height": 1000})
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
-    expect(page.get_by_role("heading", name="Approved genres", exact=True)).to_be_visible()
+    open_grouping(page, "Merge genres")
+    expect(page.get_by_role("heading", name="Merge genres", exact=True)).to_be_visible()
     expect(page.get_by_label("Minimum artists", exact=True)).not_to_be_visible()
     page.get_by_label("New genre", exact=True).fill("Dance")
-    page.get_by_role("tab", name="Discovery", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
+    page.get_by_role("tab", name="General", exact=True).click()
+    open_grouping(page, "Merge genres")
     expect(page.get_by_label("New genre", exact=True)).to_have_value("Dance")
     page.get_by_role("button", name="Add genre", exact=True).click()
     expect(page.get_by_label("New genre", exact=True)).to_have_value("")
-    expect(page.get_by_role("button", name="Variants for Dance", exact=True)).to_be_visible()
-    page.get_by_label("Add a variant", exact=True).fill("Dance music")
-    page.get_by_role("tab", name="Discovery", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
-    page.get_by_role("button", name="Variants for Dance", exact=True).click()
-    expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Dance music")
+    expect(page.get_by_role("button", name="Included genres for Dance", exact=True)).to_be_visible()
+    page.get_by_label("Add a genre", exact=True).fill("Dance music")
+    page.get_by_role("tab", name="General", exact=True).click()
+    open_grouping(page, "Merge genres")
+    page.get_by_role("button", name="Included genres for Dance", exact=True).click()
+    expect(page.get_by_label("Add a genre", exact=True)).to_have_value("Dance music")
     with page.expect_response(
         lambda response: (
             response.request.method == "PATCH"
@@ -365,22 +403,24 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page,
             and response.request.post_data_json.get("resource") == "group"
         )
     ):
-        page.get_by_role("button", name="Add variant to Dance", exact=True).click()
-    expect(page.get_by_role("list", name="Variants mapped to Dance")).to_contain_text("Dance music")
-    expect(page.get_by_role("button", name="Variants for Dance", exact=True)).to_contain_text(
-        "Variants: 1"
-    )
+        page.get_by_role("button", name="Add genre to Dance", exact=True).click()
+    expect(page.get_by_role("list", name="Genres included in Dance")).to_contain_text("Dance music")
+    expect(
+        page.get_by_role("button", name="Included genres for Dance", exact=True)
+    ).to_contain_text("Included genres: 1")
     expect(page.get_by_label("Search genres and variants")).to_have_count(0)
     expect(page.get_by_label("Meaning for you", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Rename genre Dance", exact=True).click()
     page.get_by_label("Genre name", exact=True).fill("Cancelled name")
     page.get_by_label("Genre name", exact=True).press("Escape")
-    expect(page.get_by_role("button", name="Variants for Dance", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Included genres for Dance", exact=True)).to_be_visible()
     page.get_by_role("button", name="Rename genre Dance", exact=True).click()
     expect(page.get_by_label("Genre name", exact=True)).to_have_value("Dance")
     page.get_by_label("Genre name", exact=True).fill("Dancefloor")
     page.get_by_label("Genre name", exact=True).press("Enter")
-    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
+    expect(
+        page.get_by_role("button", name="Included genres for Dancefloor", exact=True)
+    ).to_be_visible()
     expect(page.get_by_role("button", name="Enrichment settings", exact=True)).to_have_count(0)
     expect(page.get_by_label("Minimum verified recordings", exact=True)).to_have_count(0)
     expect(page.get_by_role("button", name="Enrich recommendations", exact=True)).to_have_count(0)
@@ -395,26 +435,30 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page,
     page.get_by_role("button", name="Remove genre Dancefloor", exact=True).click()
     expect(page.get_by_role("alertdialog")).to_have_count(0)
     expect(page.get_by_text("Dancefloor removed", exact=True)).to_be_visible()
-    page.get_by_role("tab", name="Discovery", exact=True).click()
+    page.get_by_role("tab", name="General", exact=True).click()
     page.get_by_role("button", name="Undo", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
-    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_be_visible()
+    open_grouping(page, "Merge genres")
+    expect(
+        page.get_by_role("button", name="Included genres for Dancefloor", exact=True)
+    ).to_be_visible()
     page.get_by_role("button", name="Remove genre Dancefloor", exact=True).click()
-    expect(page.get_by_role("button", name="Variants for Dancefloor", exact=True)).to_have_count(0)
+    expect(
+        page.get_by_role("button", name="Included genres for Dancefloor", exact=True)
+    ).to_have_count(0)
     expect(page.get_by_role("button", name="Removed genres (1)", exact=True)).to_have_count(0)
     expect(page.get_by_text("Dancefloor removed", exact=True)).to_be_visible()
     page.locator("[data-slot=toast-close]").click()
     page.get_by_label("New genre", exact=True).fill("Dancefloor")
     page.get_by_role("button", name="Add genre", exact=True).click()
-    expect(page.get_by_role("list", name="Variants mapped to Dancefloor")).to_contain_text(
+    expect(page.get_by_role("list", name="Genres included in Dancefloor")).to_contain_text(
         "Dance music"
     )
-    page.get_by_role("button", name="Remove variant Dance music", exact=True).click()
-    expect(page.get_by_role("list", name="Variants mapped to Dancefloor")).not_to_contain_text(
+    page.get_by_role("button", name="Remove included genre Dance music", exact=True).click()
+    expect(page.get_by_role("list", name="Genres included in Dancefloor")).not_to_contain_text(
         "Dance music"
     )
     page.get_by_role("button", name="Undo", exact=True).click()
-    expect(page.get_by_role("list", name="Variants mapped to Dancefloor")).to_contain_text(
+    expect(page.get_by_role("list", name="Genres included in Dancefloor")).to_contain_text(
         "Dance music"
     )
     evidence = Path(__file__).parents[1] / ".local" / "genre-app-implementation"
@@ -451,12 +495,12 @@ def test_genre_variants_show_only_effective_mappings(library_page, width):
         repo.parent(conn, pop, cid)
     page.reload()
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
-    trigger = page.get_by_role("button", name="Variants for House", exact=True)
-    expect(trigger).to_contain_text("Variants: 3")
+    open_grouping(page, "Merge genres")
+    trigger = page.get_by_role("button", name="Included genres for House", exact=True)
+    expect(trigger).to_contain_text("Included genres: 3")
     trigger.click()
     expect(page.get_by_role("group", name="Actions for House", exact=True)).to_be_visible()
-    mappings = page.get_by_role("list", name="Variants mapped to House")
+    mappings = page.get_by_role("list", name="Genres included in House")
     expect(mappings).to_contain_text("Deep House")
     expect(mappings).to_contain_text("deep-house")
     expect(mappings).to_contain_text("house music")
@@ -465,10 +509,10 @@ def test_genre_variants_show_only_effective_mappings(library_page, width):
     evidence.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(evidence / f"variants-{width}.png"), animations="disabled")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.get_by_role("button", name="Remove variant house music", exact=True).click()
+    page.get_by_role("button", name="Remove included genre house music", exact=True).click()
     expect(mappings).not_to_contain_text("house music")
-    page.get_by_role("button", name="Remove variant Deep House", exact=True).click()
-    expect(trigger).to_contain_text("Variants: 0")
+    page.get_by_role("button", name="Remove included genre Deep House", exact=True).click()
+    expect(trigger).to_contain_text("Included genres: 0")
     assert not services.genres_list()["concepts"][0]["bucket_id"]
 
 
@@ -775,13 +819,17 @@ def test_approved_genre_becomes_a_variant_in_one_action(library_page, width):
         repo.group(conn, repo.concept(conn, "Nu Breaks"), source)
     page.reload()
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
-    expect(page.get_by_role("button", name="Variants for Breaks", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Variants for Breakbeat", exact=True).click()
-    page.get_by_label("Add a variant", exact=True).fill("Breaks")
-    page.get_by_role("button", name="Add variant to Breakbeat", exact=True).click()
-    expect(page.get_by_role("button", name="Variants for Breaks", exact=True)).to_have_count(0)
-    mappings = page.get_by_role("list", name="Variants mapped to Breakbeat")
+    open_grouping(page, "Merge genres")
+    expect(
+        page.get_by_role("button", name="Included genres for Breaks", exact=True)
+    ).to_be_visible()
+    page.get_by_role("button", name="Included genres for Breakbeat", exact=True).click()
+    page.get_by_label("Add a genre", exact=True).fill("Breaks")
+    page.get_by_role("button", name="Add genre to Breakbeat", exact=True).click()
+    expect(page.get_by_role("button", name="Included genres for Breaks", exact=True)).to_have_count(
+        0
+    )
+    mappings = page.get_by_role("list", name="Genres included in Breakbeat")
     expect(mappings).to_contain_text("Breaks")
     expect(mappings).to_contain_text("Nu Breaks")
     expect(page.get_by_text("Removed genres", exact=False)).to_have_count(0)

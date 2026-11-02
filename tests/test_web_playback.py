@@ -462,7 +462,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     sidebar = page.locator(".sidebar").bounding_box()
     assert abs(workspace["width"] - (page.viewport_size["width"] - sidebar["width"] - 24)) <= 2
     assert page.locator(".player").bounding_box()["width"] == workspace["width"]
-    for tab in ["Discovery", "Connections", "Activity", "Shortcuts"]:
+    for tab in ["General", "Connections", "Activity"]:
         page.get_by_role("tab", name=tab, exact=True).click()
         expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
         expect(page.locator("#playing strong")).to_have_text("Discovery 1")
@@ -482,7 +482,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     assert page.locator("audio").evaluate("node => node.paused")
     assert calls.preparations.count("/api/tracks/1/playback") == 1
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Discovery", exact=True).click()
+    page.get_by_role("tab", name="General", exact=True).click()
     expect(page.locator(".audio-player")).to_be_visible()
     footer = page.locator(".player").bounding_box()
     workspace = page.locator("main").bounding_box()
@@ -495,7 +495,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     expect(page.locator("#playing strong")).to_have_text("Discovery 1")
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Previous track", exact=True)).to_be_disabled()
-    expect(page.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
+    expect(page.get_by_role("tab", name="General", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
     page.get_by_role("button", name="Recommendations", exact=True).click()

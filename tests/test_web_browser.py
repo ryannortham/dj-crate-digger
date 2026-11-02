@@ -698,8 +698,13 @@ def test_recommendation_location_survives_refresh(browser_page, view, width):
     page.route("**/api/tracks/65", lambda r: r.fulfill(json={**items[64], "appearances": []}))
     page.goto(f"http://crate.test/?view={view}")
     expect(page.locator(".track-row")).to_have_count(50)
+    if width >= 850:
+        heading_top = page.locator(".list-heading").bounding_box()["y"]
+        assert abs(heading_top - page.locator("main").bounding_box()["y"]) < 1
     page.locator("main").evaluate("e => e.scrollTop = e.scrollHeight")
     expect(page.locator(".track-row")).to_have_count(80)
+    if width >= 850:
+        assert abs(page.locator(".list-heading").bounding_box()["y"] - heading_top) < 1
     selected = page.locator('.track-select[data-track-id="65"]')
     selected.click()
     if width < 850:
@@ -736,9 +741,9 @@ def test_failed_screen_keeps_navigation_player_and_expandable_details(browser_pa
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
-    page.route("**/assets/genres-*.js", lambda route: route.abort())
+    page.route("**/assets/grouping-*.js", lambda route: route.abort())
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Genres", exact=True).click()
+    page.get_by_role("tab", name="Grouping", exact=True).click()
     recovery = page.get_by_role("region", name="Error recovery")
     expect(recovery.get_by_role("heading")).to_have_text("Something went wrong")
     expect(page.get_by_role("button", name="Recommendations", exact=True)).to_be_visible()

@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check as CheckIcon, CircleX, LoaderCircle, Plug } from "lucide-react";
 import { api, queryClient } from "@/lib/api";
 import { saveConnectionField } from "@/lib/connections";
+import { connectionToastMessage } from "@/lib/format";
 import { flushDrafts, serialise } from "@/lib/autosave";
 import type {
   Check,
@@ -29,9 +30,16 @@ import {
 } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { Choice, Failure, Loading, SaveFeedback } from "@/components/shared";
-import { RunProgress, useRuns } from "./runs";
+import { useRuns } from "./runs";
 
 const keyOf = (item: Integration) => `${item.kind}/${item.name}`;
+function passwordPlaceholder(field: ConnectionField) {
+  if (field.type !== "password") return undefined;
+  return field.configured
+    ? "••••••••"
+    : `Enter ${field.label.toLocaleLowerCase()}`;
+}
+
 function ConnectionControl({
   integration,
   field,
@@ -54,6 +62,8 @@ function ConnectionControl({
     field.value,
     (value) => saveConnectionField(integration, field, value),
   );
+  const { isConnectionBusy } = useRuns();
+  const disabled = field.readonly || isConnectionBusy(integration.name);
   const edit = (value: SettingValue, immediate = false) => {
     invalidate();
     draft.edit(value, field.type === "password" ? null : 700);
@@ -83,7 +93,7 @@ function ConnectionControl({
           aria-label={header ? `Enable ${integration.label}` : undefined}
           checked={!!draft.value}
           onCheckedChange={(value) => edit(value, true)}
-          disabled={field.readonly}
+          disabled={disabled}
           aria-describedby={description}
           aria-invalid={!!draft.error}
         />
@@ -94,7 +104,7 @@ function ConnectionControl({
           value={String(draft.value)}
           options={(field.choices || []).map((value) => [value, value])}
           onChange={(value) => edit(value, true)}
-          disabled={field.readonly}
+          disabled={disabled}
           aria-describedby={description}
           aria-invalid={!!draft.error}
         />
@@ -115,17 +125,11 @@ function ConnectionControl({
               min={field.minimum}
               max={field.maximum}
               required={field.type !== "password"}
-              disabled={field.readonly}
+              disabled={disabled}
               autoComplete={
                 field.type === "password" ? "new-password" : undefined
               }
-              placeholder={
-                field.type === "password"
-                  ? field.configured
-                    ? "••••••••"
-                    : `Enter ${field.label.toLocaleLowerCase()}`
-                  : undefined
-              }
+              placeholder={passwordPlaceholder(field)}
               value={String(draft.value)}
               aria-invalid={!!draft.error}
               onChange={(event) =>
@@ -164,24 +168,53 @@ function ConnectionControl({
 function Connection({ integration }: { integration: Integration }) {
   const [result, setResult] = useState<Check | null>(null),
     [testing, setTesting] = useState(false);
+  const canSignIn = integration.capabilities?.includes("login") ?? false;
   useEffect(() => {
     if (!result) return;
     const success = result.status === "done";
     const id = toast.add({
-      description: `${integration.label}: ${result.message}`,
+      id: `connection-check:${integration.kind}/${integration.name}`,
+      description: connectionToastMessage(
+        integration.label,
+        result.status,
+        result.message,
+        canSignIn,
+      ),
       type: success ? "success" : "error",
       priority: success ? "low" : "high",
       timeout: success ? 5000 : 0,
     });
     return () => toast.close(id);
-  }, [result, integration.label]);
+  }, [
+    result,
+    integration.label,
+    integration.kind,
+    integration.name,
+    canSignIn,
+  ]);
   const revision = useRef(0);
-  const { start, busy, run, error } = useRuns();
+  const { start, isConnectionBusy, connectionPhase } = useRuns();
+  const busy = isConnectionBusy(integration.name);
   const [connecting, setConnecting] = useState(false);
-  const loginHere =
-    run?.kind === "integrations-login" &&
-    (run.params?.name === integration.name ||
-      (connecting && !run.params?.name));
+  const phase = connectionPhase(integration.name);
+  const buttonText =
+    phase === "cancelling"
+      ? "Cancelling…"
+      : phase === "checking" || testing
+        ? "Checking…"
+        : connecting || busy
+          ? "Signing in…"
+          : integration.connection?.connected
+            ? "Reconnect"
+            : "Sign in";
+  const buttonLabel =
+    buttonText === "Sign in"
+      ? `Sign in to ${integration.label}`
+      : buttonText === "Reconnect"
+        ? `Reconnect ${integration.label}`
+        : buttonText === "Signing in…"
+          ? `Signing in to ${integration.label}…`
+          : `${buttonText.replace("…", "")} ${integration.label}…`;
   const invalidate = () => {
     revision.current++;
     setResult(null);
@@ -213,32 +246,52 @@ function Connection({ integration }: { integration: Integration }) {
   const renderConnectionActions = (testButton: ReactNode) => (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        {integration.capabilities?.includes("login") && integration.enabled && (
+        {integration.capabilities?.includes("login") && (
           <Button
             variant="outline"
-            disabled={busy || testing}
+            className="connection-sign-in"
+            aria-label={buttonLabel}
+            disabled={!integration.enabled || busy || testing || connecting}
             onClick={() => {
+              // Reserve the tab during the click, before autosave or network requests.
+              const popup = integration.login_browser
+                ? window.open("about:blank", "_blank")
+                : undefined;
+              if (popup) popup.opener = null;
+              setConnecting(true);
               void (async () => {
-                if (await flushDrafts(`connection/${keyOf(integration)}/`)) {
+                try {
+                  if (
+                    !(await flushDrafts(`connection/${keyOf(integration)}/`))
+                  ) {
+                    popup?.close();
+                    return;
+                  }
                   invalidate();
-                  setConnecting(true);
-                  void start("integrations-login", {
-                    name: integration.name,
-                  });
+                  await start(
+                    "integrations-login",
+                    { name: integration.name },
+                    {
+                      label: integration.label,
+                      name: integration.name,
+                      kind: integration.kind,
+                      popup,
+                    },
+                  );
+                } finally {
+                  setConnecting(false);
                 }
               })();
             }}
           >
-            {integration.login_label
-              ? integration.connection?.connected
-                ? `Reconnect ${integration.label}`
-                : integration.login_label
-              : `Sign in to ${integration.label}`}
+            {(connecting || busy || testing) && (
+              <LoaderCircle className="size-4 motion-safe:animate-spin" />
+            )}
+            {buttonText}
           </Button>
         )}
         {testButton}
       </div>
-      {loginHere && busy && !error && <RunProgress />}
     </div>
   );
   return (
@@ -328,7 +381,15 @@ function ConnectionForm({
   );
   return (
     <FieldSet className="connection-editor" aria-labelledby={headingId}>
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center gap-4">
+        {enabled && (
+          <ConnectionControl
+            integration={integration}
+            field={enabled}
+            invalidate={invalidate}
+            header
+          />
+        )}
         <h3
           id={headingId}
           className="flex min-w-0 items-center gap-3 text-lg font-semibold"
@@ -336,16 +397,6 @@ function ConnectionForm({
           <ConnectionLogo name={integration.name} />
           {integration.label}
         </h3>
-        <div className="flex shrink-0 items-center gap-3">
-          {enabled && (
-            <ConnectionControl
-              integration={integration}
-              field={enabled}
-              invalidate={invalidate}
-              header
-            />
-          )}
-        </div>
       </div>
       <FieldGroup>
         {fields.map((field) => (

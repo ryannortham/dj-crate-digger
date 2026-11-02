@@ -2,14 +2,37 @@ import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import { Select, SelectContent, SelectItem } from "@/components/ui/select";
 import { Select as SelectPrimitive } from "radix-ui";
-import { Pencil } from "lucide-react";
+import { LoaderCircle, Pencil } from "lucide-react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, json, queryClient } from "@/lib/api";
 import { loadGenres } from "@/lib/genres";
-import { applyGenres } from "@/lib/visible-genres";
+import { applyGenres, useGenrePending } from "@/lib/visible-genres";
 import { showErrorToast } from "@/components/error-toast";
 import type { Track } from "@/lib/types";
+
+export function TrackGenreLabel({ track }: { track: Track }) {
+  const pending = useGenrePending(track.track_id);
+  if (track.primary_genre)
+    return (
+      <Badge
+        variant="secondary"
+        className="max-w-full whitespace-normal break-words"
+      >
+        {track.primary_genre.label}
+      </Badge>
+    );
+  return pending ? (
+    <span role="status" aria-label="Retrieving genre">
+      <LoaderCircle
+        aria-hidden="true"
+        className="size-4 motion-safe:animate-spin"
+      />
+    </span>
+  ) : (
+    "—"
+  );
+}
 
 function GenrePicker({
   trackId,

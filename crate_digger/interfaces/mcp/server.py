@@ -328,6 +328,15 @@ def _register_settings(server: MCPServer, services: Services, runner: Runner) ->
         """A run's status (running, done, blocked or failed), progress events and result."""
         return runner.show(run_id)
 
+    @server.tool(annotations=WRITE)
+    def runs_cancel(run_id: int) -> dict[str, Any]:
+        """Cancel a sign-in awaiting approval. Other run kinds cannot be cancelled.
+
+        Preserves existing sessions. Poll runs_show until result.cancelled is true;
+        a sign-in whose session is already saved completes normally.
+        """
+        return services.runs_cancel(run_id)
+
 
 def _register_discovery(server: MCPServer, services: Services, runner: Runner) -> None:
     @server.tool(annotations=WRITE)

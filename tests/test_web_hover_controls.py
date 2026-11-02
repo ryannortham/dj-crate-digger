@@ -47,7 +47,6 @@ def test_icon_help_uses_theme_tokens_and_keyboard_dismissal(browser_page, theme)
     page.add_init_script(f"localStorage.setItem('crate-digger-theme', '{theme}')")
     open_app(page)
     for selector, label in [
-        ("#theme", "Dark theme" if theme == "light" else "Light theme"),
         ("#toggle-nav", "Collapse library sidebar"),
         ("#toggle-detail", "Collapse player sidebar"),
         (".track-row .review-up", "Like"),

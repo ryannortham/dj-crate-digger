@@ -325,8 +325,24 @@ def _register_people(app: FastAPI, services: Services) -> None:
         search: str = "",
         limit: int = 50,
         offset: int = 0,
+        artists: Annotated[list[int] | None, Query()] = None,
+        name_contains: Annotated[list[str] | None, Query()] = None,
+        genres: Annotated[list[str] | None, Query()] = None,
+        genre_contains: Annotated[list[str] | None, Query()] = None,
+        filter_options: bool = False,
     ) -> dict:
-        return services.people_list(role, preference, search, limit, offset)
+        return services.people_list(
+            role,
+            preference,
+            search,
+            limit,
+            offset,
+            artists=artists,
+            name_contains=name_contains,
+            genres=genres,
+            genre_contains=genre_contains,
+            filter_options=filter_options,
+        )
 
     @app.get("/api/people/search")
     def people_search(query: str, limit: int = 10, catalogue: bool = True) -> dict:
@@ -493,8 +509,16 @@ def _register_names(app: FastAPI, services: Services) -> None:
 
 def _register_runs(app: FastAPI, services: Services, runner: Runner) -> None:
     @app.get("/api/runs")
-    def runs_list(limit: int = 20) -> list[dict]:
-        return services.runs_list(limit)
+    def runs_list(
+        limit: Annotated[int, Query(ge=1, le=1000)] = 20,
+        before: Annotated[int | None, Query(ge=1)] = None,
+        kind: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+        status: Literal["running", "done", "blocked", "failed", "issues"] | None = None,
+        integration: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+    ) -> list[dict]:
+        return services.runs_list(
+            limit, before=before, kind=kind, status=status, integration=integration
+        )
 
     @app.post("/api/runs", status_code=202)
     def runs_start(body: RunBody) -> dict:
@@ -504,6 +528,11 @@ def _register_runs(app: FastAPI, services: Services, runner: Runner) -> None:
 
     @app.get("/api/runs/{run_id}")
     def runs_show(run_id: int) -> dict:
+        return runner.show(run_id)
+
+    @app.post("/api/runs/{run_id}/cancel")
+    def runs_cancel(run_id: int) -> dict:
+        services.runs_cancel(run_id)
         return runner.show(run_id)
 
     @app.get("/api/runs/{run_id}/events")

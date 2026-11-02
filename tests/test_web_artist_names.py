@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 from test_web_roundtrip import library_page as library_page
+from web_helpers import open_grouping
 
 
 def seed_name_rule(services, name, variants):
@@ -22,16 +23,16 @@ def test_long_artist_config_scrolls_only_inside_workspace(library_page, width):
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(reduced_motion="reduce")
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
-    expect(page.get_by_role("button", name="Variants for Artist 00", exact=True)).to_be_visible()
+    open_grouping(page, "Groups and duos", "Merge artists")
+    expect(page.get_by_role("button", name="Other names for Artist 00", exact=True)).to_be_visible()
     main = page.locator("main")
     assert main.evaluate("node => node.scrollHeight > node.clientHeight")
     assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
     main.evaluate("node => { node.scrollTop = node.scrollHeight; }")
-    expect(page.get_by_label("Primary name", exact=True)).to_be_in_viewport()
-    page.get_by_role("button", name="Variants for Artist 39", exact=True).click()
+    expect(page.get_by_label("Artist", exact=True)).to_be_in_viewport()
+    page.get_by_role("button", name="Other names for Artist 39", exact=True).click()
     main.evaluate("node => { node.scrollTop = node.scrollHeight; }")
-    expect(page.get_by_label("Add a variant", exact=True)).to_be_in_viewport()
+    expect(page.get_by_label("Add another name", exact=True)).to_be_in_viewport()
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     assert page.evaluate("window.scrollY") == 0
     assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
@@ -53,9 +54,9 @@ def test_artist_groups_tolerate_backend_without_track_counts(library_page):
 
     page.route("**/api/names", legacy_response)
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
-    trigger = page.get_by_role("button", name="Variants for Main Artist", exact=True)
-    expect(trigger).to_contain_text("Variants: 1")
+    open_grouping(page, "Groups and duos", "Merge artists")
+    trigger = page.get_by_role("button", name="Other names for Main Artist", exact=True)
+    expect(trigger).to_contain_text("Other names: 1")
     expect(trigger).to_contain_text("Tracks: —")
     trigger.click()
     expect(page.get_by_text("Variant Artist", exact=True)).to_be_visible()
@@ -82,10 +83,11 @@ def test_group_statistics_align_across_short_and_long_names(library_page, width,
             services.db.genres.bucket(conn, None, {"name": name})
     page.set_viewport_size({"width": width, "height": 1000})
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name=screen, exact=True).click()
+    open_grouping(page, "Merge artists" if screen == "Artists" else "Merge genres")
+    group_label = "Other names" if screen == "Artists" else "Included genres"
     positions = []
     for name in names:
-        trigger = page.get_by_role("button", name=f"Variants for {name}", exact=True)
+        trigger = page.get_by_role("button", name=f"{group_label} for {name}", exact=True)
         expect(trigger).to_be_visible()
         positions.append(
             trigger.locator(".editable-list-stat").evaluate_all("""stats => stats.map(stat => {
@@ -105,7 +107,7 @@ def test_group_statistics_align_across_short_and_long_names(library_page, width,
         assert first["valueLeft"] - first["labelRight"] <= 5
         assert second["valueLeft"] - second["labelRight"] <= 5
     if width == 1440:
-        longest = page.get_by_role("button", name=f"Variants for {names[1]}", exact=True)
+        longest = page.get_by_role("button", name=f"{group_label} for {names[1]}", exact=True)
         name_right = longest.locator(
             ".editable-list-heading > span:first-child > :first-child"
         ).evaluate("node => node.getBoundingClientRect().right")
@@ -120,9 +122,9 @@ def test_group_statistics_align_across_short_and_long_names(library_page, width,
         )
         page.get_by_role("button", name=label, exact=True).click()
         expect(
-            page.get_by_role("button", name=f"Variants for {names[1]}", exact=True)
+            page.get_by_role("button", name=f"{group_label} for {names[1]}", exact=True)
         ).to_have_count(0)
-        short = page.get_by_role("button", name="Variants for Short", exact=True)
+        short = page.get_by_role("button", name=f"{group_label} for Short", exact=True)
         expect(short).to_be_visible()
         assert short.evaluate("""node => {
             const name = node.querySelector('.editable-list-heading > span:first-child > :first-child');
@@ -154,9 +156,9 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
         services.db.tracks.upsert(conn, "OMNOM pres. HYPERBEAM", "Another")
         services.db.tracks.upsert(conn, "OMNOM (Hyperbeam)", "Third")
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
+    open_grouping(page, "Groups and duos", "Merge artists")
     composite = page.get_by_role("region", name="Groups and duos", exact=True)
-    variants = page.get_by_role("region", name="Name variants", exact=True)
+    variants = page.get_by_role("region", name="Merge artists", exact=True)
     saved_variants = variants.locator(".editable-list-tree")
     artist_input = page.get_by_label("Artist name", exact=True)
     add_artist = composite.get_by_role("button", name="Add artist", exact=True)
@@ -184,8 +186,8 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
     )
     remove_artist.hover()
     expect(remove_artist).to_have_css("background-color", hover_colour)
-    page.get_by_role("tab", name="Discovery", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
+    page.get_by_role("tab", name="General", exact=True).click()
+    open_grouping(page, "Groups and duos", "Merge artists")
     expect(page.get_by_label("Artist name", exact=True)).to_have_value("Truth x Lies")
     with page.expect_response(lambda r: r.request.method == "PUT") as saved:
         composite.get_by_role("button", name="Add artist", exact=True).click()
@@ -195,11 +197,11 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
     with services.db.read() as conn:
         assert [row["name"] for row in services.db.tracks.credits(conn, tid)] == ["Truth x Lies"]
 
-    page.get_by_label("Primary name", exact=True).fill("Hyperbeam")
-    page.get_by_label("Primary name", exact=True).press("Enter")
-    trigger = page.get_by_role("button", name="Variants for Hyperbeam", exact=True)
+    page.get_by_label("Artist", exact=True).fill("Hyperbeam")
+    page.get_by_label("Artist", exact=True).press("Enter")
+    trigger = page.get_by_role("button", name="Other names for Hyperbeam", exact=True)
     expect(trigger).to_have_attribute("aria-expanded", "true")
-    expect(trigger).to_contain_text("Variants: 0")
+    expect(trigger).to_contain_text("Other names: 0")
     expect(trigger).to_contain_text("Tracks: 0")
     cell = trigger.evaluate("""el => {
         const row = el.closest('[data-slot="button-group"]');
@@ -221,31 +223,31 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
         path=str(hover_evidence / f"whole-cell-hover-{width}.png"), animations="disabled"
     )
     assert not any(rule["name"] == "Hyperbeam" for rule in services.names_list()["items"])
-    page.get_by_label("Add a variant", exact=True).fill("hyper")
-    page.get_by_role("tab", name="Discovery", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
-    expect(page.get_by_label("Add a variant", exact=True)).to_have_value("hyper")
-    page.get_by_label("Add a variant", exact=True).fill("OMNOM pres. HYPERBEAM")
+    page.get_by_label("Add another name", exact=True).fill("hyper")
+    page.get_by_role("tab", name="General", exact=True).click()
+    open_grouping(page, "Groups and duos", "Merge artists")
+    expect(page.get_by_label("Add another name", exact=True)).to_have_value("hyper")
+    page.get_by_label("Add another name", exact=True).fill("OMNOM pres. HYPERBEAM")
     with page.expect_response(lambda r: r.request.method == "PUT") as saved:
-        variants.get_by_role("button", name="Add variant to Hyperbeam", exact=True).click()
+        variants.get_by_role("button", name="Add another name to Hyperbeam", exact=True).click()
     assert saved.value.request.post_data_json["dry_run"] is False
     expect(trigger).to_have_attribute("aria-expanded", "true")
     expect(saved_variants.get_by_text("OMNOM pres. HYPERBEAM", exact=True)).to_be_visible()
-    page.get_by_label("Add a variant", exact=True).fill("hyper")
+    page.get_by_label("Add another name", exact=True).fill("hyper")
     page.get_by_role("option", name="OMNOM (Hyperbeam)", exact=True).click()
-    expect(page.get_by_label("Add a variant", exact=True)).to_have_value("")
+    expect(page.get_by_label("Add another name", exact=True)).to_have_value("")
     expect(trigger).to_have_attribute("aria-expanded", "true")
     expect(saved_variants.get_by_text("OMNOM (Hyperbeam)", exact=True)).to_be_visible()
-    page.get_by_label("Add a variant", exact=True).fill("Hyperbeam alternate")
-    page.get_by_label("Add a variant", exact=True).press("Enter")
+    page.get_by_label("Add another name", exact=True).fill("Hyperbeam alternate")
+    page.get_by_label("Add another name", exact=True).press("Enter")
     expect(saved_variants.get_by_text("Hyperbeam alternate", exact=True)).to_be_visible()
     with page.expect_response(lambda response: response.request.method == "DELETE"):
-        page.get_by_role("button", name="Remove variant Hyperbeam alternate", exact=True).click()
+        page.get_by_role("button", name="Remove other name Hyperbeam alternate", exact=True).click()
     expect(saved_variants.get_by_text("Hyperbeam alternate", exact=True)).to_have_count(0)
     assert next(rule for rule in services.names_list()["items"] if rule["name"] == "Hyperbeam")[
         "variants"
     ] == ["OMNOM pres. HYPERBEAM", "OMNOM (Hyperbeam)"]
-    expect(trigger).to_contain_text("Variants: 2")
+    expect(trigger).to_contain_text("Other names: 2")
     expect(trigger).to_contain_text("Tracks: 2")
     for label in ("Review", "Cancel", "Save", "Back", "Recovery backup"):
         expect(page.get_by_role("button", name=label, exact=True)).to_have_count(0)
@@ -257,15 +259,16 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
         full_page=True,
         animations="disabled",
     )
-    page.get_by_label("Primary name", exact=True).scroll_into_view_if_needed()
+    page.get_by_label("Artist", exact=True).scroll_into_view_if_needed()
     page.screenshot(
         path=str(evidence / f"simple-artists-inputs-{width}.png"),
         full_page=True,
         animations="disabled",
     )
     page.reload()
+    open_grouping(page, "Groups and duos", "Merge artists")
     expect(trigger).to_have_attribute("aria-expanded", "false")
-    expect(trigger).to_contain_text("Variants: 2")
+    expect(trigger).to_contain_text("Other names: 2")
     expect(trigger).to_contain_text("Tracks: 2")
     expect(saved_variants.get_by_text("OMNOM (Hyperbeam)", exact=True)).not_to_be_visible()
     expect(composite).to_contain_text("Truth x Lies")
@@ -287,7 +290,7 @@ def test_composite_removal_is_immediate_and_offers_undo(library_page):
             conn, "artist_name_rules", [{"name": "Truth x Lies", "variants": []}]
         )
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
+    open_grouping(page, "Groups and duos", "Merge artists")
     with page.expect_response(lambda r: r.request.method == "DELETE") as saved:
         page.get_by_role("button", name="Remove Truth x Lies", exact=True).click()
         assert "dry_run=false" in saved.value.url
@@ -298,18 +301,19 @@ def test_composite_removal_is_immediate_and_offers_undo(library_page):
 def test_composite_save_preserves_the_merge_draft(library_page):
     page, _ = library_page
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
-    page.get_by_label("Primary name", exact=True).fill("Hyperbeam")
+    open_grouping(page, "Groups and duos", "Merge artists")
+    page.get_by_label("Artist", exact=True).fill("Hyperbeam")
     page.get_by_role("button", name="Add name group", exact=True).click()
-    page.get_by_label("Add a variant", exact=True).fill("Another spelling")
+    page.get_by_label("Add another name", exact=True).fill("Another spelling")
     page.get_by_label("Artist name", exact=True).fill("Truth x Lies")
     composite = page.get_by_role("region", name="Groups and duos", exact=True)
     composite.get_by_role("button", name="Add artist", exact=True).click()
     expect(page.get_by_label("Artist name", exact=True)).to_have_value("")
-    expect(page.get_by_role("button", name="Variants for Hyperbeam")).to_be_visible()
+    expect(page.get_by_role("button", name="Other names for Hyperbeam")).to_be_visible()
     page.reload()
-    expect(page.get_by_role("button", name="Variants for Hyperbeam")).to_be_visible()
-    expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Another spelling")
+    open_grouping(page, "Groups and duos", "Merge artists")
+    expect(page.get_by_role("button", name="Other names for Hyperbeam")).to_be_visible()
+    expect(page.get_by_label("Add another name", exact=True)).to_have_value("Another spelling")
 
 
 def test_saved_variant_and_whole_merge_removal_offer_undo(library_page):
@@ -319,10 +323,10 @@ def test_saved_variant_and_whole_merge_removal_offer_undo(library_page):
         first = services.db.tracks.upsert(conn, "Variant One", "First")
         second = services.db.tracks.upsert(conn, "Variant Two", "Second")
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
-    trigger = page.get_by_role("button", name="Variants for Main Artist", exact=True)
+    open_grouping(page, "Groups and duos", "Merge artists")
+    trigger = page.get_by_role("button", name="Other names for Main Artist", exact=True)
     trigger.click()
-    remove = page.get_by_role("button", name="Remove variant Variant One", exact=True)
+    remove = page.get_by_role("button", name="Remove other name Variant One", exact=True)
     with page.expect_response(lambda response: response.request.method == "DELETE"):
         remove.click()
     expect(page.locator('[data-slot="alert-dialog-content"]')).to_have_count(0)
@@ -351,23 +355,23 @@ def test_failed_merge_keeps_inputs_and_saved_names(library_page):
     services.prefs_set("Main Artist", "producer", "more")
     services.prefs_set("Other Artist", "producer", "block")
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
-    page.get_by_label("Primary name", exact=True).fill("Main Artist")
+    open_grouping(page, "Groups and duos", "Merge artists")
+    page.get_by_label("Artist", exact=True).fill("Main Artist")
     page.get_by_role("button", name="Add name group", exact=True).click()
-    page.get_by_label("Add a variant", exact=True).fill("Other Artist")
+    page.get_by_label("Add another name", exact=True).fill("Other Artist")
     page.get_by_role("option", name="Other Artist", exact=True).click()
     expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
         "different producer settings"
     )
-    expect(page.get_by_role("button", name="Variants for Main Artist")).to_be_visible()
-    expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Other Artist")
+    expect(page.get_by_role("button", name="Other names for Main Artist")).to_be_visible()
+    expect(page.get_by_label("Add another name", exact=True)).to_have_value("Other Artist")
     assert services.names_list()["items"] == []
 
 
 def test_name_inputs_support_enter_suggestions_and_draft_removal(library_page):
     page, services = library_page
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
+    open_grouping(page, "Groups and duos", "Merge artists")
     artist = page.get_by_label("Artist name", exact=True)
     expect(artist).to_have_attribute("placeholder", "Add a group or duo…")
     artist.fill("   ")
@@ -379,13 +383,13 @@ def test_name_inputs_support_enter_suggestions_and_draft_removal(library_page):
     expect(artist).to_have_value("")
     assert services.names_list()["items"] == [{"name": "Chase & Status", "variants": []}]
 
-    main = page.get_by_label("Primary name", exact=True)
+    main = page.get_by_label("Artist", exact=True)
     for character in "Main Artist":
         main.press_sequentially(character)
         expect(main).to_be_focused()
     expect(main).to_have_value("Main Artist")
     main.press("Enter")
-    variant = page.get_by_label("Add a variant", exact=True)
+    variant = page.get_by_label("Add another name", exact=True)
     for character in "Bet":
         variant.press_sequentially(character)
         expect(variant).to_be_focused()
@@ -408,7 +412,8 @@ def test_name_inputs_support_enter_suggestions_and_draft_removal(library_page):
     page.get_by_role("button", name="Add name group", exact=True).click()
     page.get_by_role("button", name="Remove name group Unfinished Artist", exact=True).click()
     page.reload()
-    expect(page.get_by_role("button", name="Variants for Unfinished Artist")).to_have_count(0)
+    open_grouping(page, "Groups and duos", "Merge artists")
+    expect(page.get_by_role("button", name="Other names for Unfinished Artist")).to_have_count(0)
     assert not any(rule["name"] == "Unfinished Artist" for rule in services.names_list()["items"])
 
 
@@ -416,7 +421,7 @@ def test_failed_group_removal_restores_group_without_confirmation(library_page):
     page, services = library_page
     seed_name_rule(services, "Main Artist", ["Other Artist"])
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
+    open_grouping(page, "Groups and duos", "Merge artists")
     page.route(
         "**/api/names?**",
         lambda route: route.fulfill(status=500, json={"detail": "Removal failed"}),
@@ -424,7 +429,7 @@ def test_failed_group_removal_restores_group_without_confirmation(library_page):
     page.get_by_role("button", name="Remove name group Main Artist", exact=True).click()
     expect(page.locator('[data-slot="toast"][data-type="error"]')).to_be_visible()
     expect(page.locator('[data-slot="alert-dialog-content"]')).to_have_count(0)
-    expect(page.get_by_role("button", name="Variants for Main Artist")).to_be_visible()
+    expect(page.get_by_role("button", name="Other names for Main Artist")).to_be_visible()
     expect(page.get_by_text("Main Artist removed", exact=True)).to_have_count(0)
     assert services.names_list()["items"] == [{"name": "Main Artist", "variants": ["Other Artist"]}]
 
@@ -434,7 +439,7 @@ def test_artist_fields_block_controls_and_render_markup_as_literal_text(library_
     page, services = library_page
     page.set_viewport_size({"width": width, "height": 1000})
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
+    open_grouping(page, "Groups and duos", "Merge artists")
     writes = []
     page.on(
         "request", lambda request: writes.append(request.url) if request.method == "PUT" else None
@@ -470,11 +475,11 @@ def test_artist_fields_block_controls_and_render_markup_as_literal_text(library_
     field.fill("Chase & Status")
     expect(add).not_to_have_attribute("aria-invalid", "true")
     expect(warning).to_have_count(0)
-    primary = page.get_by_label("Primary name", exact=True)
+    primary = page.get_by_label("Artist", exact=True)
     primary.fill("Hidden\u200bname")
     primary.press("Enter")
     expect(primary).to_have_value("Hidden\u200bname")
-    expect(page.get_by_role("button", name="Variants for Hidden\u200bname")).to_have_count(0)
+    expect(page.get_by_role("button", name="Other names for Hidden\u200bname")).to_have_count(0)
     literal = '<img src=x onerror="window.nameExecuted=true">'
     field.fill(literal)
     field.press("Enter")
@@ -489,8 +494,8 @@ def test_primary_artist_suggestions_exclude_raw_combined_credits(library_page):
     with services.db.connect() as conn:
         services.db.tracks.upsert(conn, "Parsed Alpha & Parsed Beta", "Collaboration")
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
-    primary = page.get_by_label("Primary name", exact=True)
+    open_grouping(page, "Groups and duos", "Merge artists")
+    primary = page.get_by_label("Artist", exact=True)
     field_bounds = primary.bounding_box()
     action_bounds = page.get_by_role("button", name="Add name group", exact=True).bounding_box()
     assert field_bounds and action_bounds
@@ -505,7 +510,7 @@ def test_primary_artist_suggestions_exclude_raw_combined_credits(library_page):
         0
     )
     page.get_by_role("option", name="Parsed Alpha", exact=True).click()
-    variant = page.get_by_label("Add a variant", exact=True)
+    variant = page.get_by_label("Add another name", exact=True)
     variant.fill("Parsed")
     expect(
         page.get_by_role("option", name="Parsed Alpha & Parsed Beta", exact=True)
@@ -540,16 +545,18 @@ def test_primary_artist_search_reuses_catalogue_portraits_and_keyboard_selection
         ),
     )
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
-    field = page.get_by_label("Primary name", exact=True)
+    open_grouping(page, "Groups and duos", "Merge artists")
+    field = page.get_by_label("Artist", exact=True)
     field.fill("Alice")
     option = page.get_by_role("option", name="Alice Artist", exact=True)
     expect(option).to_be_visible()
     expect(option.locator(".portrait img")).to_have_attribute("src", portrait)
     expect(option).to_contain_text("Catalogue")
     field.press("Enter")
-    expect(page.get_by_role("button", name="Variants for Alice Artist", exact=True)).to_be_visible()
-    expect(page.get_by_role("button", name="Variants for Alice", exact=True)).to_have_count(0)
+    expect(
+        page.get_by_role("button", name="Other names for Alice Artist", exact=True)
+    ).to_be_visible()
+    expect(page.get_by_role("button", name="Other names for Alice", exact=True)).to_have_count(0)
     expect(field).to_have_value("")
 
 
@@ -561,9 +568,9 @@ def test_artist_removal_undo_is_immediate_and_waits_for_pending_delete(
     page, services = library_page
     seed_name_rule(services, "Main Artist", ["Variant One"])
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
+    open_grouping(page, "Groups and duos", "Merge artists")
     if variant:
-        page.get_by_role("button", name="Variants for Main Artist", exact=True).click()
+        page.get_by_role("button", name="Other names for Main Artist", exact=True).click()
     deleting, restoring = [], []
     page.route("**/api/names?**", lambda route: deleting.append(route))
 
@@ -573,7 +580,7 @@ def test_artist_removal_undo_is_immediate_and_waits_for_pending_delete(
         route.fallback()
 
     page.route("**/api/names", record_restore)
-    label = "Remove variant Variant One" if variant else "Remove name group Main Artist"
+    label = "Remove other name Variant One" if variant else "Remove name group Main Artist"
     name = "Variant One" if variant else "Main Artist"
     remove = page.get_by_role("button", name=label, exact=True)
     remove.click()
@@ -602,19 +609,22 @@ def test_artist_removal_undo_is_immediate_and_waits_for_pending_delete(
 def test_draft_artist_group_undo_restores_unsaved_variant(library_page):
     page, services = library_page
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
-    page.get_by_label("Primary name", exact=True).fill("Draft Artist")
+    open_grouping(page, "Groups and duos", "Merge artists")
+    page.get_by_label("Artist", exact=True).fill("Draft Artist")
     page.get_by_role("button", name="Add name group", exact=True).click()
-    page.get_by_label("Add a variant", exact=True).fill("Unfinished variant")
+    page.get_by_label("Add another name", exact=True).fill("Unfinished variant")
     page.get_by_role("button", name="Remove name group Draft Artist", exact=True).click()
-    expect(page.get_by_role("button", name="Variants for Draft Artist", exact=True)).to_have_count(
-        0
-    )
+    expect(
+        page.get_by_role("button", name="Other names for Draft Artist", exact=True)
+    ).to_have_count(0)
     page.get_by_role("button", name="Undo", exact=True).click()
-    expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Unfinished variant")
+    expect(page.get_by_label("Add another name", exact=True)).to_have_value("Unfinished variant")
     page.reload()
-    expect(page.get_by_role("button", name="Variants for Draft Artist", exact=True)).to_be_visible()
-    expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Unfinished variant")
+    open_grouping(page, "Groups and duos", "Merge artists")
+    expect(
+        page.get_by_role("button", name="Other names for Draft Artist", exact=True)
+    ).to_be_visible()
+    expect(page.get_by_label("Add another name", exact=True)).to_have_value("Unfinished variant")
     assert services.names_list()["items"] == []
 
 
@@ -622,7 +632,7 @@ def test_artist_undo_failure_can_be_retried(library_page):
     page, services = library_page
     seed_name_rule(services, "Main Artist", ["Other Artist"])
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
+    open_grouping(page, "Groups and duos", "Merge artists")
     with page.expect_response(lambda response: response.request.method == "DELETE"):
         page.get_by_role("button", name="Remove name group Main Artist", exact=True).click()
     failing = [True]
@@ -644,7 +654,9 @@ def test_artist_undo_failure_can_be_retried(library_page):
     failing[0] = False
     with page.expect_response(lambda response: response.request.method == "PUT"):
         error.get_by_role("button", name="Retry", exact=True, include_hidden=True).click()
-    expect(page.get_by_role("button", name="Variants for Main Artist", exact=True)).to_be_visible()
+    expect(
+        page.get_by_role("button", name="Other names for Main Artist", exact=True)
+    ).to_be_visible()
     expect(error).to_have_count(0)
     assert services.names_list()["items"] == [{"name": "Main Artist", "variants": ["Other Artist"]}]
 
@@ -652,15 +664,15 @@ def test_artist_undo_failure_can_be_retried(library_page):
 def test_artist_draft_undo_survives_navigation(library_page):
     page, _ = library_page
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
-    page.get_by_label("Primary name", exact=True).fill("Draft Artist")
+    open_grouping(page, "Groups and duos", "Merge artists")
+    page.get_by_label("Artist", exact=True).fill("Draft Artist")
     page.get_by_role("button", name="Add name group", exact=True).click()
-    page.get_by_label("Add a variant", exact=True).fill("Unfinished variant")
+    page.get_by_label("Add another name", exact=True).fill("Unfinished variant")
     page.get_by_role("button", name="Remove name group Draft Artist", exact=True).click()
-    page.get_by_role("tab", name="Discovery", exact=True).click()
-    page.get_by_role("tab", name="Artists", exact=True).click()
+    page.get_by_role("tab", name="General", exact=True).click()
+    open_grouping(page, "Groups and duos", "Merge artists")
     page.get_by_role("button", name="Undo", exact=True).click()
-    trigger = page.get_by_role("button", name="Variants for Draft Artist", exact=True)
+    trigger = page.get_by_role("button", name="Other names for Draft Artist", exact=True)
     expect(trigger).to_be_visible()
     trigger.click()
-    expect(page.get_by_label("Add a variant", exact=True)).to_have_value("Unfinished variant")
+    expect(page.get_by_label("Add another name", exact=True)).to_have_value("Unfinished variant")

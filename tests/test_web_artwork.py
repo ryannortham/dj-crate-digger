@@ -145,7 +145,7 @@ def test_listening_workspace_keeps_reviews_visible_and_activity_reachable(browse
         expect(page.locator(".sidebar [data-view=crates]")).to_have_count(0)
         page.get_by_role("button", name="Settings", exact=True).click()
         page.get_by_role("tab", name="Activity", exact=True).click()
-        expect(page.get_by_role("heading", name="Recent activity", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="Activity", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -187,7 +187,7 @@ def test_settings_selection_matches_library_navigation(browser_page, theme):
     expected = page.locator('.sidebar [data-view="queue"]').evaluate(selected_style)
     page.get_by_role("button", name="Settings", exact=True).click()
     settings = page.locator('.sidebar [data-view="discovery"]')
-    for tab in ["Discovery", "Connections", "Activity", "Shortcuts"]:
+    for tab in ["General", "Connections", "Activity"]:
         page.get_by_role("tab", name=tab, exact=True).click()
         expect(settings).to_have_attribute("aria-current", "page")
         expect(page.locator(".sidebar [aria-current=page]")).to_have_count(1)
@@ -205,7 +205,8 @@ def test_settings_without_a_selected_track_has_no_empty_player(browser_page, wid
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
     page.goto("http://crate.test/?view=discovery")
-    expect(page.get_by_role("radiogroup", name="Track age", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Discovery", exact=True)).to_be_visible()
+    expect(page.get_by_role("radiogroup", name="Track age", exact=True)).to_have_count(0)
     expect(page.locator(".player")).to_be_hidden()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -394,7 +395,7 @@ def test_collapsed_settings_retains_icon_after_run(browser_page):
 
 
 @pytest.mark.parametrize("width", [900, 1440, 1900])
-def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page, width):
+def test_settings_and_footer_controls_stay_in_place_when_panel_changes(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     item = {
@@ -410,12 +411,11 @@ def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page
     expect(brand).to_have_accessible_name("Crate Digger")
     expect(brand).to_be_visible()
     assert page.locator(".sidebar").bounding_box()["y"] == 8
-    theme = page.locator("#theme").bounding_box()
+    expect(page.locator("#theme")).to_have_count(0)
     sidebar = page.locator(".sidebar").bounding_box()
     settings = page.locator('.sidebar [data-view="discovery"]').bounding_box()
-    assert theme["x"] > settings["x"] + settings["width"]
-    assert theme["y"] == settings["y"]
-    assert theme["x"] + theme["width"] <= sidebar["x"] + sidebar["width"]
+    assert settings["x"] >= sidebar["x"]
+    assert settings["x"] + settings["width"] <= sidebar["x"] + sidebar["width"]
     for _ in range(2):
         expect(page.locator("#inspector #detail-actions")).to_have_count(0)
         expect(page.locator(".player #detail-actions")).to_be_visible()
@@ -428,13 +428,13 @@ def test_theme_and_footer_controls_stay_in_place_when_panel_changes(browser_page
         assert footer["x"] <= link["x"] < footer["x"] + footer["width"]
         expect(page.locator("#player-artwork")).to_have_count(0)
         page.locator("#toggle-detail").click()
-        assert page.locator("#theme").bounding_box() == theme
+        assert page.locator('.sidebar [data-view="discovery"]').bounding_box() == settings
     page.locator("#toggle-nav").click()
     expect(page.locator("#toggle-nav")).to_have_attribute("aria-expanded", "false")
     page.locator("main").hover()
     expect(brand.locator(".nav-label")).to_be_hidden()
     expect(brand.locator("svg")).to_have_css("opacity", "1")
-    expect(page.locator("#theme")).to_be_visible()
+    expect(page.locator("#theme")).to_have_count(0)
     expect(page.locator("#toggle-nav")).to_have_css("opacity", "0")
     page.locator(".sidebar").hover()
     expect(page.locator("#toggle-nav")).to_have_css("opacity", "1")

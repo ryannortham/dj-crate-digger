@@ -7,6 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
+from web_helpers import fulfil_web_response
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -16,11 +17,13 @@ from crate_digger.interfaces.api.app import create_app
 
 
 @pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("cancel", [False, True])
 def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
-    browser_page, tmp_path, monkeypatch, width
+    browser_page, tmp_path, monkeypatch, width, cancel
 ):
     approved = threading.Event()
     verified = []
+    checks = []
 
     def upstream(request):
         assert request.url.host == "api-reg.soundcloud.com"
@@ -58,6 +61,11 @@ def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
     )
     monkeypatch.setattr(AccountSession, "discover_client_id", lambda self: "publicwebclient")
     monkeypatch.setattr(AccountSession, "verify_token", lambda self, token: verified.append(token))
+    monkeypatch.setattr(
+        SoundCloud,
+        "check",
+        lambda self: checks.append(True) or "Your SoundCloud account is connected.",
+    )
     services = Services(
         AppConfig.model_validate(
             {
@@ -73,6 +81,12 @@ def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
     )
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
+    page.context.route(
+        "https://secure.soundcloud.com/**",
+        lambda route: route.fulfill(
+            body="<h1>Sign in to SoundCloud</h1>", content_type="text/html"
+        ),
+    )
     with TestClient(create_app(services, token="fixture")) as client:
 
         def route(request):
@@ -91,11 +105,7 @@ def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
                 },
                 content=request.request.post_data,
             )
-            request.fulfill(
-                status=response.status_code,
-                body=response.content,
-                content_type=response.headers.get("content-type"),
-            )
+            fulfil_web_response(request, response)
 
         page.route("**/*", route)
         try:
@@ -110,19 +120,37 @@ def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
                 "Application client secret",
             ):
                 expect(row.get_by_label(label, exact=True)).to_have_count(0)
-            row.get_by_role("button", name="Sign in to SoundCloud", exact=True).click()
-            link = row.get_by_role("link", name="Open account connection", exact=True)
-            expect(link).to_have_attribute(
-                "href", "https://secure.soundcloud.com/activate/BROWSER-123"
-            )
+            with page.expect_popup() as approval:
+                row.get_by_role("button", name="Sign in to SoundCloud", exact=True).click()
+            popup = approval.value
+            expect(popup).to_have_url("https://secure.soundcloud.com/activate/BROWSER-123")
+            expect(row.get_by_role("button", name="Signing in to SoundCloud…")).to_be_disabled()
+            expect(row.get_by_role("region", name="Library task")).to_have_count(0)
+            expect(page.get_by_text("BROWSER-123", exact=False)).to_have_count(0)
             run = services.runs_list()[0]
             assert run["kind"] == "integrations-login"
             assert "BROWSER-123" not in json.dumps(services.runs_show(run["id"]))
+            if cancel:
+                expect(page.get_by_text("Signing in to SoundCloud…", exact=True)).to_be_visible()
+                page.get_by_role("button", name="Cancel SoundCloud sign-in", exact=True).click()
+                expect(
+                    row.get_by_role("button", name="Sign in to SoundCloud", exact=True)
+                ).to_be_enabled(timeout=10000)
+                expect(
+                    page.get_by_text("SoundCloud sign-in cancelled.", exact=True)
+                ).to_be_visible()
+                assert services.runs_show(run["id"])["result"]["cancelled"]
+                assert not services.config.providers["soundcloud"].session_path.exists()
+                assert not verified and not checks
+                return
             approved.set()
             expect(
                 row.get_by_role("button", name="Reconnect SoundCloud", exact=True)
             ).to_be_visible(timeout=10000)
-            expect(link).to_have_count(0)
+            expect(page.locator('[data-slot="toast"][data-type="success"]')).to_contain_text(
+                "SoundCloud connected."
+            )
+            assert checks == [True]
             assert verified == ["private-access"]
             assert services.runs_show(run["id"])["status"] == "done"
             with services.db.connect() as conn:

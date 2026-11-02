@@ -50,6 +50,7 @@ ACTIVITY_FORMATS = {
     "artist_done": "{artist}: {loaded} sets loaded, {known} already stored, {old} too old, {undated} undated",
     "feed_read": "{label} · {feed}: {outcome}, {tracks} tracks",
     "assessment_waiting": "{label}: waiting {seconds}s before retrying ({reason})",
+    "assessment_retrying": "Retrying {count} unanswered assessments once",
     "link_matched": "{label} · {track}: {outcome} ({done:,} of {total:,} tracks)",
     "person_artwork": "{label} · {name}: photo {outcome}",
     "artwork_phase": "{label}: {detail}",

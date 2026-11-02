@@ -16,6 +16,8 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 
 import httpx
 
+from crate_digger.app import login_control
+
 API = "https://api.beatport.com/v4"
 ACCOUNT_TOKEN_URL = API + "/auth/o/token/"
 REDIRECT_URI = API + "/auth/o/post-message/"
@@ -65,7 +67,7 @@ class AccountSession:
         self.transport = transport
 
     def identity(self) -> str:
-        values = [self.config.username.read(), self.config.password.read()]
+        values = [self.config.username, self.config.password.read()]
         if not all(values):
             raise BeatportError("Save your Beatport username and password for account login.")
         # Preserve the existing account-session identity (the removed client override was unset).
@@ -73,6 +75,7 @@ class AccountSession:
         return hashlib.sha256(json.dumps(values).encode()).hexdigest()
 
     def token(self, rejected: str | None = None, *, reconnect: bool = False) -> str:
+        login_control.checkpoint()
         identity = self.identity()
         path = self.config.session_path
         with session_lock(path):
@@ -93,7 +96,8 @@ class AccountSession:
             if reconnect or rejected:
                 saved.pop("access_token", None)
                 saved.pop("verified", None)
-                write_session(path, saved)
+                if rejected:
+                    write_session(path, saved)
             client_id = saved.get("oauth_client_id")
             data = {"client_id": client_id, "grant_type": "refresh_token"}
             if refresh:
@@ -154,7 +158,8 @@ class AccountSession:
             }
             if isinstance(payload.get("refresh_token"), str) and payload["refresh_token"]:
                 saved["refresh_token"] = payload["refresh_token"]
-            write_session(path, saved)
+            with login_control.commit():
+                write_session(path, saved)
             return token
 
     def _account_code(self, client: httpx.Client) -> tuple[str, str]:
@@ -186,9 +191,10 @@ class AccountSession:
                 "Beatport's public developer client could not be found. "
                 "Its login flow may have changed."
             )
+        login_control.checkpoint()
         response = client.post(
             API + "/auth/login/",
-            json={"username": self.config.username.read(), "password": self.config.password.read()},
+            json={"username": self.config.username, "password": self.config.password.read()},
         )
         if response.status_code != 200:
             raise BeatportError("Beatport account login failed. Check your credentials and retry.")

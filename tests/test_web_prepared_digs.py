@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from test_prepared_digs import prepared as prepared
 from test_web_browser import open_app
-from web_helpers import PreparedDigDouble
+from web_helpers import PreparedDigDouble, fulfil_web_response
 
 from crate_digger.interfaces.api.app import create_app
 
@@ -39,6 +39,11 @@ def test_on_deck_artist_genres_appear_under_sets_found_without_a_heading(browser
     assert abs(label["y"] - card.locator(".dig-selector-sets").bounding_box()["y"]) < 1
     if width == 1440:
         assert abs(label["y"] - card.bounding_box()["y"] - 16) < 1
+    else:
+        heading = card.locator(".dig-selector-heading strong").bounding_box()
+        toggle = card.locator(".dig-membership-toggle").bounding_box()
+        assert abs(toggle["y"] - card.bounding_box()["y"] - 16) < 1
+        assert abs(heading["y"] + heading["height"] / 2 - toggle["y"] - toggle["height"] / 2) < 1
     assert (
         abs(
             tags.bounding_box()["y"]
@@ -531,7 +536,7 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
     expect(page.locator(".dig-history-metadata dt")).to_have_text(
         ["Last dig:", "Sets checked:", "Recommended:", "Cooldown until:"] * 3
     )
-    for key in page.locator(".dig-history-metadata dt").all():
+    for key in page.locator(".dig-history-metadata dt").all() if width > 700 else []:
         assert key.evaluate(
             "e => e.getBoundingClientRect().height <= parseFloat(getComputedStyle(e).lineHeight) + 1"
         )
@@ -549,6 +554,21 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
     summary = page.locator(".dig-history-summary").first
     trigger = summary.get_by_role("button", name="View last dig for VNSSA", exact=True)
     original_height = summary.bounding_box()["height"]
+    if width <= 700:
+        heading = summary.locator(".dig-history-heading").bounding_box()
+        toggle = summary.locator(".dig-history-add").bounding_box()
+        assert abs(toggle["y"] - summary.bounding_box()["y"] - 16) < 1
+        assert abs(heading["y"] + heading["height"] / 2 - toggle["y"] - toggle["height"] / 2) < 1
+        facts = summary.locator(".dig-history-metadata > div").all()
+        assert abs(facts[0].bounding_box()["y"] - facts[1].bounding_box()["y"]) < 1
+        assert facts[1].bounding_box()["x"] > facts[0].bounding_box()["x"]
+        assert (
+            abs(
+                facts[0].locator("dd").bounding_box()["x"]
+                - facts[2].locator("dd").bounding_box()["x"]
+            )
+            < 1
+        )
     summary.click(position={"x": 12, "y": 12})
     panel = page.locator(".dig-history-sheet" if width < 850 else "#inspector")
     expect(panel.get_by_role("heading", name="VNSSA", exact=True)).to_be_visible()
@@ -647,10 +667,10 @@ def test_real_api_empty_removal_preserves_preference_after_lost_response(
                 content=route.request.post_data,
                 headers=route.request.headers,
             )
-            route.fulfill(
+            fulfil_web_response(
+                route,
+                response,
                 status=500 if route.request.method == "DELETE" else response.status_code,
-                body=response.content,
-                content_type=response.headers.get("content-type", "text/plain"),
             )
 
         page.route("**/*", route)
@@ -829,11 +849,7 @@ def test_real_api_removal_lowers_selector_preference(browser_page, prepared):
                 content=route.request.post_data,
                 headers=route.request.headers,
             )
-            route.fulfill(
-                status=response.status_code,
-                body=response.content,
-                content_type=response.headers.get("content-type", "text/plain"),
-            )
+            fulfil_web_response(route, response)
 
         page.route("**/*", route)
         page.goto("http://crate.test/?view=dig")
@@ -1065,8 +1081,14 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     preparations = calls.count(("POST", "/api/digs/prepare"))
+    toggle = page.locator(".dig-selector .dig-membership-toggle")
+    expect(toggle.locator(".lucide-pickaxe")).to_be_visible()
     page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
+    expect(toggle).to_have_accessible_name("Digging for Odd Mob")
+    expect(toggle).to_have_attribute("aria-busy", "true")
+    expect(toggle.locator(".lucide-loader-circle")).to_be_visible()
+    expect(toggle.locator(".lucide-pickaxe")).to_have_count(0)
     page.clock.fast_forward(1300)
     expect(page.locator("#run")).to_contain_text("Assessing new tracks")
     for _ in range(2):
@@ -1092,6 +1114,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     expect(page.locator("#run")).to_be_visible()
     expect(page.locator("#run")).to_contain_text("Assessing new tracks")
     expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
+    expect(toggle.locator(".lucide-loader-circle")).to_be_visible()
     assert calls.count(("POST", "/api/digs/prepare")) == preparations
     assert state["submissions"] == 1
     page.get_by_role("button", name="Recommendations", exact=True).click()
@@ -1102,6 +1125,8 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     expect(toast).to_contain_text("Dig complete.")
     page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator("#heading")).to_have_text("On Deck")
+    expect(toggle.locator(".lucide-pickaxe")).to_be_visible()
+    expect(toggle).to_have_attribute("aria-busy", "false")
     result = page.locator("main #run")
     expect(page.locator("#inspector #run")).to_have_count(0)
     expect(result).to_have_count(0)
@@ -1145,11 +1170,7 @@ def test_completed_dig_moves_artists_to_history_without_assessment_nag_after_rel
                 content=route.request.post_data,
                 headers=route.request.headers,
             )
-            route.fulfill(
-                status=response.status_code,
-                body=response.content,
-                content_type=response.headers.get("content-type", "text/plain"),
-            )
+            fulfil_web_response(route, response)
 
         page.route("**/*", route)
         page.goto("http://crate.test/?view=dig")

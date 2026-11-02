@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 import httpx
 
+from crate_digger.app import login_control
+from crate_digger.app.login_control import LoginCancelled
 from crate_digger.integrations.soundcloud.web_session import WebSession, response_session
 from crate_digger.providers.playback import PlaybackUnavailable
 
@@ -21,6 +23,7 @@ def login(
     notify: Callable[[str], None],
     verify: Callable[[str], None],
 ) -> dict:
+    login_control.checkpoint()
     try:
         with httpx.Client(
             transport=session.transport,
@@ -54,6 +57,7 @@ def login(
             )
             gateway_timeouts = 0
             while time.monotonic() < deadline:
+                login_control.checkpoint()
                 response = client.get(
                     PAIRING_API + "/pairing/codes/" + quote(code, safe=""),
                     params={"client_id": client_id, "poll_token": poll_token},
@@ -76,11 +80,11 @@ def login(
                         )
                     if status == "activated":
                         return _activate(client, session, client_id, code, poll_token, verify)
-                time.sleep(interval)
+                login_control.wait(interval)
             raise PlaybackUnavailable(
                 "SoundCloud browser sign-in timed out after ten minutes. Start again."
             )
-    except PlaybackUnavailable:
+    except (PlaybackUnavailable, LoginCancelled):
         raise
     except Exception:
         raise PlaybackUnavailable(
@@ -89,6 +93,7 @@ def login(
 
 
 def _activate(client, session, client_id, code, poll_token, verify):
+    login_control.checkpoint()
     response = client.post(
         PAIRING_API + "/pairing/sign-in",
         params={"client_id": client_id},

@@ -53,7 +53,12 @@ import { ExternalLink, Failure } from "@/components/shared";
 import { Portrait } from "@/components/artwork";
 import { ReviewActions, type LibraryState } from "./library";
 import { TrackPlaybackButton } from "./playback";
-import { useDebounced } from "@/hooks/use-debounced";
+import {
+  artistDirectoryKey,
+  artistFilterParams,
+  useArtistDirectorySearch,
+  useArtistFilters,
+} from "./artist-filters";
 
 type ProfileSection = "recommendations" | "collection" | "tracklists";
 const profileSections = [
@@ -928,19 +933,20 @@ function Profile({
 }
 export function People({
   personId,
-  searchText,
   onProfile,
   play,
   library,
 }: {
   personId?: number;
-  searchText: string;
   onProfile: (id?: number) => void;
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
 }) {
   const digSelection = useDigSelection();
-  const search = useDebounced(searchText.trim());
+  const [filters] = useArtistFilters();
+  const [searchText] = useArtistDirectorySearch();
+  const search = artistDirectoryKey(filters, searchText);
+  const filtered = filters.length > 0 || !!searchText.trim();
   const more = useRef<HTMLDivElement>(null);
   const restoration = useRef({
     search,
@@ -963,7 +969,7 @@ export function People({
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
       api<Page<Person>>(
-        `/api/people?${new URLSearchParams({ role: "dj", search, offset: String(pageParam), limit: "30" })}`,
+        `/api/people?${artistFilterParams(filters, pageParam, searchText)}`,
       ),
     getNextPageParam: (last, _pages, offset) =>
       last.items.length && offset + last.items.length < last.total
@@ -1012,7 +1018,7 @@ export function People({
     const state = restoration.current;
     if (personId || query.isPending || state.done || isFetching || isError)
       return;
-    const matching = (state.saved.search ?? "").trim() === search;
+    const matching = (state.saved.search ?? "[]").trim() === search;
     if (matching && people.length < (state.saved.count ?? 0) && hasNextPage) {
       void fetchNextPage();
       return;
@@ -1078,8 +1084,8 @@ export function People({
         <>
           {!people.length && (
             <p>
-              {search
-                ? "No artists match your search."
+              {filtered
+                ? "No artists match these filters."
                 : "No artists yet. Sync your collection to get started."}
             </p>
           )}

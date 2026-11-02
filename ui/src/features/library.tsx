@@ -1,5 +1,5 @@
 import { MediaCard } from "@/components/media-card";
-import { TrackGenre } from "@/components/track-genre";
+import { TrackGenre, TrackGenreLabel } from "@/components/track-genre";
 import { showErrorToast } from "@/components/error-toast";
 import { ArtistLinks } from "@/components/artist-links";
 import { ProviderIcon } from "@/components/provider-icon";
@@ -829,16 +829,7 @@ export function TrackList({
                 : 0;
             const renderGenre = () => (
               <div className="track-genre">
-                {track.primary_genre ? (
-                  <Badge
-                    variant="secondary"
-                    className="max-w-full whitespace-normal break-words"
-                  >
-                    {track.primary_genre.label}
-                  </Badge>
-                ) : (
-                  "—"
-                )}
+                <TrackGenreLabel track={track} />
               </div>
             );
             const renderSelectorFacts = () => (

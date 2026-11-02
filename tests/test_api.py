@@ -15,6 +15,90 @@ AUTH = {"Authorization": "Bearer secret"}
 MCP = AUTH | {"Accept": "application/json, text/event-stream"}
 
 
+def test_run_filters_search_full_history_and_keep_cursor_pagination(tmp_path):
+    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    with services.db.connect() as conn:
+        expected = []
+        for result, status, params in (
+            ({"status": "partial"}, "failed", {"provider": "catalogue"}),
+            ({"enrichment": {"failed": 1, "providers": {"catalogue": {}}}}, "done", {}),
+            ({"sources": {"catalogue": {"status": "blocked"}}}, "blocked", {}),
+        ):
+            run_id = services.db.runs.start(conn, "links-match", params)
+            services.db.runs.finish(conn, run_id, status, result)
+            expected.append(run_id)
+        for _ in range(45):
+            run_id = services.db.runs.start(conn, "sync", {})
+            services.db.runs.finish(conn, run_id, "done")
+    with TestClient(create_app(services, token="secret")) as client:
+        query = {"kind": "links-match", "integration": "catalogue", "status": "issues"}
+        assert client.get("/api/runs", params=query).status_code == 401
+        first = client.get("/api/runs", headers=AUTH, params=query | {"limit": 1}).json()
+        assert [run["id"] for run in first] == [expected[-1]]
+        with services.db.connect() as conn:
+            run_id = services.db.runs.start(conn, "links-match", {"provider": "catalogue"})
+            services.db.runs.finish(conn, run_id, "failed")
+        rest = client.get(
+            "/api/runs", headers=AUTH, params=query | {"before": first[0]["id"]}
+        ).json()
+        assert [run["id"] for run in rest] == expected[-2::-1]
+        done = client.get("/api/runs", headers=AUTH, params=query | {"status": "done"}).json()
+        assert [run["id"] for run in done] == [expected[1]]
+        assert (
+            client.get(
+                "/api/runs", headers=AUTH, params=query | {"integration": "catalogue' OR 1=1 --"}
+            ).json()
+            == []
+        )
+        assert (
+            client.get("/api/runs", headers=AUTH, params={"status": "partial"}).status_code == 422
+        )
+
+
+@pytest.mark.parametrize(
+    ("params", "result"),
+    [
+        ({"name": "catalogue"}, {}),
+        ({"source": "catalogue"}, {}),
+        ({}, {"name": "catalogue"}),
+        ({}, {"providers": {"catalogue": {}}}),
+        ({}, {"collections": {"catalogue": {}}}),
+        ({}, {"collection": {"collections": {"catalogue": {}}}}),
+        ({}, {"tracklists": {"sources": {"catalogue": {}}}}),
+    ],
+)
+def test_run_integration_filter_uses_recorded_scope(tmp_path, params, result):
+    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    with services.db.connect() as conn:
+        run_id = services.db.runs.start(conn, "historical-action", params)
+        services.db.runs.finish(conn, run_id, "done", result)
+    with TestClient(create_app(services, token="secret")) as client:
+        rows = client.get("/api/runs?integration=catalogue", headers=AUTH).json()
+        assert [row["id"] for row in rows] == [run_id]
+        assert client.get("/api/runs?integration=other", headers=AUTH).json() == []
+
+
+def test_run_history_pages_remain_stable_when_new_tasks_arrive(tmp_path):
+    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    with services.db.connect() as conn:
+        for _ in range(45):
+            run_id = services.db.runs.start(conn, "sync", {})
+            services.db.runs.finish(conn, run_id, "done")
+    with TestClient(create_app(services, token="secret")) as client:
+        assert client.get("/api/runs?before=26").status_code == 401
+        first = client.get("/api/runs", headers=AUTH).json()
+        assert [run["id"] for run in first] == list(range(45, 25, -1))
+        with services.db.connect() as conn:
+            run_id = services.db.runs.start(conn, "sync", {})
+            services.db.runs.finish(conn, run_id, "done")
+        second = client.get("/api/runs?before=26", headers=AUTH).json()
+        third = client.get("/api/runs?before=6", headers=AUTH).json()
+        assert [run["id"] for run in second + third] == list(range(25, 0, -1))
+        assert client.get("/api/runs?before=1", headers=AUTH).json() == []
+        assert client.get("/api/runs?before=0", headers=AUTH).status_code == 422
+        assert client.get("/api/runs?limit=0", headers=AUTH).status_code == 422
+
+
 def test_diagnostics_are_authenticated_and_readable_over_api_and_mcp(client: TestClient) -> None:
     assert client.get("/api/diagnostics").status_code == 401
     report = client.get("/api/diagnostics", headers=AUTH)
@@ -231,6 +315,7 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "runs_show",
     }
     assert {tool["name"] for tool in tools} - read_only == {
+        "runs_cancel",
         "genres_set",
         "genres_remove",
         "genres_import",

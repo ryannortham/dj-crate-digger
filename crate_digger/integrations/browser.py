@@ -33,6 +33,10 @@ def launch(
         "enable_cache": True,
         "os": {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}[system()],
     }
+    if config.headless and system() == "Darwin":
+        # Camoufox's select_option events can open a dropdown even when headless.
+        # Keep those menus inside the browser rather than on the Mac desktop.
+        options["firefox_user_prefs"] = {"widget.macos.allow-native-select": False}
     if user_data_dir:
         # Keep the former Chromium profile intact when upgrading an installation.
         profile = user_data_dir / "camoufox"

@@ -530,3 +530,54 @@ def test_profile_review_counts_follow_current_verdicts_across_pages(services):
         0,
         1,
     ]
+
+
+def test_people_chip_filters_combine_before_pagination(services, monkeypatch):
+    own(services.db, *(f"Artist {i:03d} - Song" for i in range(70)))
+    rows = services.people_list(role="dj", limit=200)["items"]
+    ids = {row["name"]: row["person_id"] for row in rows}
+    monkeypatch.setattr(
+        "crate_digger.app.reads.artist_genre_tags",
+        lambda *args: {
+            pid: ["Deep House" if name.endswith("9") else "Techno"] for name, pid in ids.items()
+        },
+    )
+    monkeypatch.setattr(services, "judge", lambda **kwargs: pytest.fail("Filters must not judge"))
+    result = services.people_list(
+        role="dj",
+        artists=[ids["Artist 001"]],
+        name_contains=["  ARTIST 06  "],
+        genres=["deep house"],
+        limit=1,
+        filter_options=True,
+    )
+    assert result["total"] == 1
+    assert result["items"][0]["name"] == "Artist 069"
+    assert len(result["filter_options"]["artists"]) == 70
+    assert result["filter_options"]["genres"] == ["Deep House", "Techno"]
+    result = services.people_list(role="dj", genre_contains=["HOUSE"], limit=2, offset=6)
+    assert result["total"] == 7
+    assert len(result["items"]) == 1
+    assert services.people_list(role="dj", genres=["missing"])["total"] == 0
+    assert services.people_list(role="dj", name_contains=["   "])["total"] == 70
+
+    from fastapi.testclient import TestClient
+
+    from crate_digger.interfaces.api.app import create_app
+
+    with TestClient(create_app(services, token="secret")) as client:
+        response = client.get(
+            "/api/people",
+            params=[
+                ("role", "dj"),
+                ("artists", str(ids["Artist 001"])),
+                ("name_contains", "ARTIST 06"),
+                ("genres", "Deep House"),
+                ("genres", "missing"),
+                ("filter_options", "true"),
+            ],
+            headers={"Authorization": "Bearer secret"},
+        )
+        assert response.status_code == 200
+        assert response.json()["total"] == 1
+        assert response.json()["items"][0]["name"] == "Artist 069"

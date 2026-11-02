@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { api, ApiError, queryClient } from "@/lib/api";
-import { applyGenres, useVisibleGenre } from "./visible-genres";
+import {
+  applyGenres,
+  useGenrePending,
+  useVisibleGenre,
+} from "./visible-genres";
 
 vi.mock("@/lib/api", async (original) => ({
   ...(await original<typeof import("@/lib/api")>()),
@@ -51,6 +55,7 @@ function Song({
   tagged?: boolean;
   nodeKey?: string;
 }) {
+  const pending = useGenrePending(id);
   const ref = useVisibleGenre<HTMLDivElement>({
     track_id: id,
     primary_genre: tagged
@@ -58,11 +63,23 @@ function Song({
       : null,
   });
   return (
-    <div key={nodeKey} ref={ref}>
+    <div key={nodeKey} ref={ref} aria-busy={pending}>
       Song {id}
     </div>
   );
 }
+
+it("keeps genre loading visible until the background run finishes", async () => {
+  vi.mocked(api)
+    .mockResolvedValueOnce({ id: 7, status: "running" })
+    .mockResolvedValueOnce({ id: 7, status: "done", result: { items: [] } });
+  const view = render(<Song id={501} />);
+  observe(0);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(view.getByText("Song 501")).toHaveAttribute("aria-busy", "true");
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(view.getByText("Song 501")).toHaveAttribute("aria-busy", "false");
+});
 function observe(index: number, visible = true) {
   const observer = observers[index];
   observer.notify(

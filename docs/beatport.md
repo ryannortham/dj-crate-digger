@@ -19,6 +19,32 @@ validated and never followed with credentials.
 Full streaming is not implemented and streaming entitlement is not established.
 Biographies use the catalogue artist endpoint for an already verified artist ID.
 
+### Browser sign-in investigation
+
+Live checks on 2 November 2026 found that the public developer-portal client cannot
+deliver an authorisation code to Crate Digger's browser origin. Both
+`api.beatport.com/v4/auth/o/authorize/` and `account.beatport.com/o/authorize/`
+returned a callback with `target=https://api.beatport.com`, even when the requested
+`redirect_uri` included `target=http://127.0.0.1:8000` or
+`origin=http://127.0.0.1:8000`. The account callback's script sends the code to that
+target with `window.opener.postMessage`; it does not forward OAuth `state`.
+Authorisation-code exchange succeeded, but the returned target prevented delivery
+to the local app.
+
+The callback page itself accepts a localhost `target`, so testing that page alone
+does not establish that browser sign-in works. Replacing the credential fields with
+a popup requires a client registration that permits the app's callback or target,
+and a live check of the complete browser flow. No device-code flow was established.
+The existing account connection remains in use.
+
+The localhost address above is an investigation example, not an application
+setting. Any future browser connection must use the origin of the page the user
+is visiting, including its scheme and port. In Docker behind a reverse proxy,
+that is the external HTTPS address, not the container's address or the server's
+loopback interface. Register the deployed callback with Beatport and verify the
+complete flow from a browser on another machine. Keep tokens and session files
+on a persistent server volume; never require a browser on the Docker host.
+
 ## Setup
 
 In **Settings → Connections → Beatport**, save your username and password,
@@ -26,16 +52,24 @@ enable the provider and connect previews. **Test connection** checks one catalog
 one artist search, one artist biography lookup, one track lookup and a byte-range sample request.
 Capability status is saved only after the relevant requests succeed.
 
-Credentials use environment variables first, then the first existing secret file:
+The username is an ordinary visible setting, saved as `providers.beatport.username`
+in `config.yaml`. It can also be saved with
+`integrations configure provider beatport username YOUR_USERNAME`.
+
+The password uses an environment variable first, then the first existing secret file:
 
 | Value | Environment | Container file | Mac file |
 | --- | --- | --- | --- |
-| Username | `CRATE_DIGGER_BEATPORT_USERNAME` | `/run/secrets/beatport_username` | `.local/secrets/beatport_username` |
 | Password | `CRATE_DIGGER_BEATPORT_PASSWORD` | `/run/secrets/beatport_password` | `.local/secrets/beatport_password` |
 
 Keep the account password in your credential manager. Use
 `integrations configure provider beatport password -` to pass it through stdin rather
-than a command argument; the same applies to the other credential fields.
+than a command argument.
+
+Existing username references to environment variables or secret files remain readable.
+When no username is configured, `CRATE_DIGGER_BEATPORT_USERNAME` and the legacy
+`beatport_username` files remain fallback sources. Editing the username in Connections
+saves a plain value in configuration, which takes precedence over those sources.
 
 ```bash
 rtk uv run crate-digger integrations configure provider beatport enabled true

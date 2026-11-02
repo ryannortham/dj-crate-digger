@@ -1,11 +1,38 @@
-import type { MouseEvent } from "react";
+import { useRef, useState } from "react";
 import type { Track } from "@/lib/types";
 import { useVisibleGenre } from "@/lib/visible-genres";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
-function revealTruncatedText(event: MouseEvent<HTMLElement>) {
-  const element = event.currentTarget;
-  element.title =
-    element.scrollWidth > element.clientWidth ? element.textContent || "" : "";
+function TruncatedText({
+  as: Tag,
+  text,
+}: {
+  as: "strong" | "span";
+  text: string;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <Tooltip
+      disableHoverableContent
+      open={open}
+      onOpenChange={(next) => {
+        const element = ref.current;
+        setOpen(
+          !!(next && element && element.scrollWidth > element.clientWidth),
+        );
+      }}
+    >
+      <TooltipTrigger asChild>
+        <Tag ref={ref}>{text}</Tag>
+      </TooltipTrigger>
+      <TooltipContent>{text}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 export function TrackTitle({
@@ -16,9 +43,8 @@ export function TrackTitle({
   const ref = useVisibleGenre<HTMLSpanElement>(track);
   return (
     <span ref={ref} className="track-title">
-      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Native hover text only; the full text is already available to assistive technology. */}
-      <strong onMouseEnter={revealTruncatedText}>{track.title}</strong>
-      <span onMouseEnter={revealTruncatedText}>{track.artist}</span>
+      <TruncatedText as="strong" text={track.title} />
+      <TruncatedText as="span" text={track.artist} />
     </span>
   );
 }

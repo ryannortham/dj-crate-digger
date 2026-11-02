@@ -3,7 +3,6 @@ export interface SettingSpec {
   label: string;
   options: [number, string, string][];
   default: number;
-  zeroIsOff?: boolean;
 }
 export const setsPerSearchSetting: SettingSpec = {
   key: "max_tracklists_per_search",
@@ -59,34 +58,5 @@ export const settingFields: SettingSpec[] = [
       [1, "Strongly prefer", "Strongly prefer popular tracks."],
     ],
     default: 0,
-  },
-  {
-    key: "freshness_half_life_days",
-    label: "Track age",
-    zeroIsOff: true,
-    options: [
-      [0, "Off", "Track age does not affect recommendations."],
-      [
-        180,
-        "Slowly",
-        "Tracks lose priority after about six months, unless DJs keep playing them.",
-      ],
-      [
-        90,
-        "Steadily",
-        "Tracks lose priority after about three months, unless DJs keep playing them.",
-      ],
-      [
-        30,
-        "Quickly",
-        "Tracks lose priority after about a month, unless DJs keep playing them.",
-      ],
-      [
-        14,
-        "Very quickly",
-        "Tracks lose priority after about two weeks, unless DJs keep playing them.",
-      ],
-    ],
-    default: 180,
   },
 ];

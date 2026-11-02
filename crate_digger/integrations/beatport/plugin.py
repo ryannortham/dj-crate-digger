@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote, urlsplit
 
 import httpx
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from crate_digger.genres.models import GenreTerm
 from crate_digger.integrations.beatport.auth import (
@@ -42,19 +43,37 @@ from crate_digger.text.recordings import VERSION
 API = "https://api.beatport.com/v4"
 
 
+def _legacy_username(ref: SecretRef) -> str:
+    try:
+        return ref.read()
+    except (OSError, UnicodeError):
+        # An optional account setting must not prevent stored-data diagnostics.
+        return ""
+
+
 class BeatportConfig(ProviderConfig):
     enabled: bool = False
     fallback_only: bool = True
     # Accepted for existing configs; independent matches now carry their own covers.
     artwork_fallback: bool = True
-    username: SecretRef = Field(
-        default_factory=lambda: secret("CRATE_DIGGER_BEATPORT_USERNAME", "beatport_username")
+    username: str = Field(
+        default_factory=lambda: _legacy_username(
+            secret("CRATE_DIGGER_BEATPORT_USERNAME", "beatport_username")
+        )
     )
     password: SecretRef = Field(
         default_factory=lambda: secret("CRATE_DIGGER_BEATPORT_PASSWORD", "beatport_password")
     )
     session_path: Path = LOCAL / "beatport-session.json"
     timeout_seconds: float = Field(default=20, gt=0, le=60)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def _username(cls, value: Any) -> Any:
+        # Existing installs may still reference an environment variable or a mounted file.
+        if isinstance(value, (dict, SecretRef)):
+            return _legacy_username(SecretRef.model_validate(value))
+        return value.strip() if isinstance(value, str) else value
 
 
 def valid_id(value: object) -> str:
@@ -202,7 +221,7 @@ class Beatport(
     check_description = "Tests catalogue, artist search, biographies and preview delivery with your Beatport account."
     login_label = "Connect Beatport previews"
     setup_fields = {
-        "username": ("Beatport username", "Stored privately."),
+        "username": ("Beatport username", "Your Beatport account username."),
         "password": ("Beatport password", "Never returned to the browser."),
     }
 

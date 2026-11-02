@@ -601,6 +601,24 @@ def test_camoufox_launch_uses_native_identity_and_a_separate_profile(
         assert "user_data_dir" not in calls[0]
 
 
+@pytest.mark.parametrize("platform", ["Darwin", "Linux", "Windows"])
+@pytest.mark.parametrize("headless", [False, True])
+def test_headless_mac_browser_keeps_select_menus_off_the_desktop(monkeypatch, platform, headless):
+    from types import SimpleNamespace
+
+    from crate_digger.integrations.browser import BrowserConfig, launch
+
+    launches = []
+    monkeypatch.setattr("crate_digger.integrations.browser.system", lambda: platform)
+    monkeypatch.setattr("camoufox.NewBrowser", lambda _, **kwargs: launches.append(kwargs))
+    launch(SimpleNamespace(), BrowserConfig(headless=headless), None)
+    if platform == "Darwin" and headless:
+        assert launches[0]["firefox_user_prefs"] == {"widget.macos.allow-native-select": False}
+    else:
+        assert "firefox_user_prefs" not in launches[0]
+    assert launches[0]["headless"] is headless
+
+
 def test_saved_profile_keeps_one_builtin_preset_across_restarts(tmp_path, monkeypatch):
     import json
     from types import SimpleNamespace

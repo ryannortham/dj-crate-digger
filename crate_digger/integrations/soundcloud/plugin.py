@@ -62,6 +62,7 @@ class SoundCloud(
         "Full playback availability is checked per track."
     )
     capabilities = ("links", "references", "playback", "login", "artwork", "genres")
+    login_browser = True
     login_label = "Sign in to SoundCloud"
     config_model = SoundCloudConfig
     config: SoundCloudConfig

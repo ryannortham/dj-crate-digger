@@ -400,13 +400,15 @@ def test_navigation_transitions_keep_audio_and_latest_tab(browser_page):
         window.originalAudio = document.querySelector('audio');
     }""")
     page.get_by_role("button", name="Settings", exact=True).click()
-    expect(page.get_by_role("tab", name="Discovery", exact=True)).to_have_attribute(
+    expect(page.get_by_role("tab", name="General", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
+    page.get_by_role("tab", name="Connections", exact=True).dispatch_event(
+        "mousedown", {"button": 0}
+    )
     page.get_by_role("tab", name="Activity", exact=True).dispatch_event("mousedown", {"button": 0})
-    page.get_by_role("tab", name="Shortcuts", exact=True).dispatch_event("mousedown", {"button": 0})
-    expect(page.get_by_role("heading", name="Keyboard shortcuts")).to_be_visible()
-    expect(page.get_by_role("tab", name="Shortcuts", exact=True)).to_have_attribute(
+    expect(page.locator("#heading")).to_have_text("Activity")
+    expect(page.get_by_role("tab", name="Activity", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
     assert page.evaluate("document.querySelector('audio') === window.originalAudio")
@@ -509,7 +511,7 @@ def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_p
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '240ms')")
     for target in [
         page.get_by_role("button", name="Settings", exact=True),
-        page.get_by_role("tab", name="Shortcuts", exact=True),
+        page.get_by_role("tab", name="Activity", exact=True),
     ]:
         page.wait_for_function("!document.activeViewTransition")
         frames = target.evaluate("""async button => {
@@ -556,7 +558,7 @@ def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_p
     ("navigation", "group", "destination", "origin"),
     [
         ("Recommendations", "Listening", "Reviewed", "Current"),
-        ("Settings", "Settings", "Shortcuts", "Discovery"),
+        ("Settings", "Settings", "Activity", "General"),
         ("New Dig", "Dig views", "History", "On Deck"),
     ],
 )
@@ -738,7 +740,7 @@ def test_navigation_preserves_resized_sidebars(browser_page, collapsed):
     assert page.evaluate("document.querySelector('audio') === window.originalAudio")
     page.get_by_role("button", name="Settings", exact=True).click()
     page.reload()
-    expect(page.get_by_role("tab", name="Discovery", exact=True)).to_be_visible()
+    expect(page.get_by_role("tab", name="General", exact=True)).to_be_visible()
     assert abs(page.locator("#nav").bounding_box()["width"] - nav_width) < 1
     page.get_by_role("button", name="Recommendations", exact=True).click()
     expect(page.locator("#inspector-panel")).to_be_visible()
@@ -827,7 +829,7 @@ def test_browser_history_uses_shared_navigation_motion(
         "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
     )
     page.wait_for_function("!document.activeViewTransition")
-    for navigate, heading in [(page.go_back, "Current"), (page.go_forward, "Discovery")]:
+    for navigate, heading in [(page.go_back, "Current"), (page.go_forward, "General")]:
         navigate()
         expect(page.locator("#heading")).to_have_text(heading)
         if reduced:

@@ -248,17 +248,28 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
     expect(card.get_by_label("Application client ID", exact=True)).to_have_count(0)
     expect(card.get_by_label("Application client secret", exact=True)).to_have_count(0)
     expect(card.get_by_label("Beatport username", exact=True)).to_be_visible()
+    expect(card.get_by_label("Beatport username", exact=True)).to_have_attribute("type", "text")
+    expect(card.get_by_label("Beatport password", exact=True)).to_have_attribute("type", "password")
     expect(card.get_by_text("Access unverified", exact=True)).to_have_count(0)
     expect(card.get_by_text("Full playback", exact=True)).to_have_count(0)
     expect(card.get_by_text("Not supported", exact=False)).to_have_count(0)
     expect(card.get_by_label("Prefer other playback sources", exact=True)).to_have_count(0)
     expect(card.get_by_label("Fill missing artwork", exact=True)).to_have_count(0)
-    expect(card.get_by_role("button", name="Connect Beatport previews", exact=True)).to_have_count(
-        0
-    )
+    expect(card.get_by_role("button", name="Sign in to Beatport", exact=True)).to_be_disabled()
     card.get_by_label("Enable Beatport", exact=True).click()
-    expect(card.get_by_role("button", name="Connect Beatport previews", exact=True)).to_be_visible()
+    expect(card.get_by_role("button", name="Sign in to Beatport", exact=True)).to_be_visible()
     expect(card.get_by_label("Tracks to match", exact=True)).to_have_count(0)
+    card.get_by_label("Beatport username", exact=True).fill("account-fixture-username")
+    with page.expect_response(
+        lambda response: (
+            response.request.method == "PATCH"
+            and '"username"' in (response.request.post_data or "")
+        )
+    ):
+        card.get_by_label("Beatport username", exact=True).press("Tab")
+    expect(card.get_by_label("Beatport username", exact=True)).to_have_value(
+        "account-fixture-username"
+    )
     card.get_by_label("Beatport password", exact=True).fill("account-fixture-password")
     with page.expect_response(
         lambda response: (
@@ -273,9 +284,7 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
     expect(card.get_by_text("Couldn’t save.", exact=False)).to_have_count(0)
     expect(card.get_by_label("Tracks to match", exact=True)).to_have_count(0)
     card.get_by_label("Enable Beatport", exact=True).click()
-    expect(card.get_by_role("button", name="Connect Beatport previews", exact=True)).to_have_count(
-        0
-    )
+    expect(card.get_by_role("button", name="Sign in to Beatport", exact=True)).to_be_disabled()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert all(set(write) == {"field", "value"} for write in writes)
 
@@ -320,7 +329,7 @@ def test_settings_connect_reconnect_and_failed_capability_check(browser_page, tm
 
     page.get_by_role(
         "button",
-        name="Reconnect Beatport" if connected else "Connect Beatport previews",
+        name="Reconnect Beatport" if connected else "Sign in to Beatport",
         exact=True,
     ).click()
     expect(page.get_by_role("button", name="Reconnect Beatport", exact=True)).to_be_enabled()
@@ -331,7 +340,7 @@ def test_settings_connect_reconnect_and_failed_capability_check(browser_page, tm
     ).to_have_count(0)
     expect(
         page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-description"]')
-    ).to_have_text("Beatport: Beatport has not granted application catalogue access.")
+    ).to_have_text("Couldn’t connect to Beatport. Check its settings.")
     expect(
         page.get_by_role("group", name="Beatport", exact=True).get_by_role("alert")
     ).to_have_count(0)

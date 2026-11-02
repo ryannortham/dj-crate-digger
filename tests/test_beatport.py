@@ -795,9 +795,33 @@ def test_account_credentials_invalidate_session(account_config, monkeypatch):
     assert not item.connection_status()["connected"]
 
 
-def test_account_settings_are_write_only(tmp_path):
+def test_account_username_is_visible_and_password_is_write_only(tmp_path):
     services = Services(AppConfig(database={"path": tmp_path / "db"}))
-    for key in ("username", "password"):
-        result = services.integrations_configure("provider", "beatport", key, "private-value")
-        assert "private-value" not in json.dumps(result)
-        assert next(f for f in result["fields"] if f["key"] == key)["configured"]
+    result = services.integrations_configure("provider", "beatport", "username", "account-name")
+    username = next(f for f in result["fields"] if f["key"] == "username")
+    assert username["type"] == "string"
+    assert username["value"] == "account-name"
+    from crate_digger.app.config import load_config
+
+    assert load_config(services.config._path).providers["beatport"].username == "account-name"
+    result = services.integrations_configure("provider", "beatport", "password", "private-value")
+    assert "private-value" not in json.dumps(result)
+    password = next(f for f in result["fields"] if f["key"] == "password")
+    assert password["configured"] and password["value"] == ""
+    assert password["type"] == "password"
+
+
+def test_legacy_username_reference_remains_visible_and_editable(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEGACY_BEATPORT_USERNAME", "existing-account")
+    config = AppConfig(
+        database={"path": tmp_path / "db"},
+        providers={"beatport": {"username": {"env": "LEGACY_BEATPORT_USERNAME"}}},
+    )
+    services = Services(config)
+    row = next(row for row in services.integrations_list() if row["name"] == "beatport")
+    username = next(f for f in row["fields"] if f["key"] == "username")
+    assert username["value"] == "existing-account"
+    assert not username.get("readonly")
+    services.integrations_configure("provider", "beatport", "username", "new-account")
+    assert services.config.providers["beatport"].username == "new-account"
+    assert BeatportConfig(username="explicit-account").username == "explicit-account"

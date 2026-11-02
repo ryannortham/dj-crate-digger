@@ -34,9 +34,7 @@ def test_delayed_trust_settings_reserve_the_control_layout(browser_page, width):
 
 
 @pytest.mark.parametrize("width", [2135, 1280, 390])
-@pytest.mark.parametrize(
-    "panel", ["discovery", "connections", "names", "activity", "dig", "history"]
-)
+@pytest.mark.parametrize("panel", ["discovery", "connections", "activity", "dig", "history"])
 def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
@@ -45,7 +43,6 @@ def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
     endpoints = {
         "discovery": "**/api/settings",
         "connections": "**/api/integrations",
-        "names": "**/api/names",
         "activity": "**/api/runs",
         "dig": "**/api/digs**",
         "history": "**/api/people/history?*",
@@ -53,7 +50,6 @@ def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
     selectors = {
         "discovery": ".discovery-settings .setting-choices",
         "connections": ".connection-section",
-        "names": ".name-section",
         "activity": ".activity-day",
         "dig": ".dig-selectors",
         "history": ".dig-history-list",
@@ -61,7 +57,6 @@ def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
     labels = {
         "discovery": "Loading settings…",
         "connections": "Loading connections…",
-        "names": "Loading artists…",
         "activity": "Loading activity…",
         "dig": "Loading your next dig…",
         "history": "Loading dig history…",
@@ -89,9 +84,7 @@ def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
     assert held
     page.unroute(endpoints[panel], hold)
     for route in held:
-        if panel == "names":
-            route.fulfill(json={"items": [], "people": []})
-        elif panel == "connections":
+        if panel == "connections":
             route.fulfill(
                 json=[
                     {

@@ -119,7 +119,9 @@ class WebSession:
         return saved
 
     def save_login(self, tokens: dict, client_id: str) -> None:
-        with session_lock(self.config.session_path):
+        from crate_digger.app import login_control
+
+        with session_lock(self.config.session_path), login_control.commit():
             write_session(
                 self.config.session_path,
                 {

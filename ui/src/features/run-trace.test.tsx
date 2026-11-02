@@ -5,6 +5,86 @@ import type { Run } from "@/lib/types";
 
 afterEach(cleanup);
 
+it("exposes assessment reuse, provider budgets and individual failures in diagnostic traces", () => {
+  const next: Run = {
+    id: 1,
+    kind: "digs-start",
+    status: "done",
+    progress: {
+      version: 1,
+      sequence: 5,
+      state: "done",
+      stages: [
+        {
+          id: "recommendations",
+          name: "Update recommendations",
+          status: "done",
+          tracks: 12,
+          retained: 9,
+          withheld: 2,
+          deferred: 1,
+          refresh: { new: 4, existing: 10, refreshed: 12, failed: 2 },
+        },
+        {
+          id: "enrichment:catalogue",
+          name: "Update track links and artwork - Catalogue",
+          status: "done",
+        },
+      ],
+    },
+    result: {
+      enrichment: {
+        providers: {
+          catalogue: {
+            used: 8,
+            budget: 10,
+            tracks: {
+              matched: 3,
+              missed: 2,
+              failed: 1,
+              deferred: 4,
+              outcomes: [
+                {
+                  track_id: 42,
+                  outcome: "failed",
+                  error: "ParserError: invalid model response",
+                  preserved_link: true,
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  };
+  render(<RunTrace run={next} diagnostics />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Updated recommendations" }),
+  );
+  expect(
+    screen.getByText("Retained assessments").parentElement,
+  ).toHaveTextContent("9");
+  expect(screen.getByText("Deferred tracks").parentElement).toHaveTextContent(
+    "1",
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Updated track links and artwork - Catalogue",
+    }),
+  );
+  expect(screen.getByText("8 requests used · budget 10")).toBeVisible();
+  expect(
+    screen.getByText(
+      "Listening links: 3 matched · 2 missed · 1 failed · 4 deferred",
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Track #42 · failed · existing link preserved"),
+  ).toBeVisible();
+  expect(screen.getByText("ParserError: invalid model response")).toBeVisible();
+  expect(screen.queryByText("0 track links found")).not.toBeInTheDocument();
+});
+
 it("shows a compact genre summary and expands the track-only breakdown", () => {
   const next: Run = {
     id: 2,
@@ -100,7 +180,7 @@ it("keeps completed stages, factual counters, and a user's collapsed row across 
   view.rerender(<RunTrace run={next} />);
   expect(trigger).toHaveFocus();
   expect(trigger).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getByText("0 recommendations updated")).toBeVisible();
+  expect(screen.getByText("0 recommendations available")).toBeVisible();
 });
 
 it("shows successful counts and genuine failures without assessment or deferred notices", () => {
@@ -118,11 +198,37 @@ it("shows successful counts and genuine failures without assessment or deferred 
     warning: "1 lookup failed; 3 deferred.",
   };
   render(<RunTrace run={done} />);
-  expect(screen.getByText("150 recommendations updated")).toBeVisible();
+  expect(screen.getByText("150 recommendations available")).toBeVisible();
   expect(
     screen.queryByText("2 tracks await complete assessments."),
   ).not.toBeInTheDocument();
   expect(screen.getByText("1 lookup failed.")).toBeVisible();
+});
+
+it("keeps pending assessment counts and the affected track visible on successful digs", () => {
+  const next = structuredClone(run);
+  next.status = "done";
+  next.progress!.state = "done";
+  next.progress!.stages[1] = {
+    ...next.progress!.stages[1],
+    status: "done",
+    tracks: 723,
+    refresh: { new: 225, existing: 500, refreshed: 724, failed: 1 },
+    warning:
+      "No usable answer after one retry: Jast — The Bassline. Earlier assessment kept.",
+  };
+  render(<RunTrace run={next} />);
+  expect(screen.getByText("723 recommendations available")).toBeVisible();
+  expect(
+    screen.getByText("724 assessments refreshed · 1 pending"),
+  ).toBeVisible();
+  expect(screen.getByText(/Jast — The Bassline/)).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Updated recommendations" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByText("Failed to update recommendations"),
+  ).not.toBeInTheDocument();
 });
 
 it("names failures and skipped stages explicitly", () => {

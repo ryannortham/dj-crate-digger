@@ -15,6 +15,7 @@ from test_api import AUTH, finished_run
 from test_soundcloud_search import parsed, upload
 from test_soundcloud_search import response as parsing_response
 from test_web_soundcloud import force_hlsjs
+from web_helpers import fulfil_web_response
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -127,11 +128,7 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(
                 content=request.post_data_buffer,
                 headers={**request.headers, **AUTH},
             )
-            route.fulfill(
-                status=response.status_code,
-                body=response.content,
-                content_type=response.headers.get("content-type"),
-            )
+            fulfil_web_response(route, response)
 
         page.route("http://crate.test/**", bridge)
         page.route("https://**", lambda route: route.abort())

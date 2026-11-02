@@ -1,4 +1,4 @@
-import type { Assessment, Run } from "./types";
+import type { Assessment, Queue, Run } from "./types";
 export const labels = { up: "Liked", down: "Disliked", dismiss: "Skipped" };
 export function safeUrl(value?: string | null) {
   try {
@@ -23,7 +23,11 @@ export function queueNotice(assessment?: Assessment) {
   const n = assessment.withheld;
   return `${n} ${n === 1 ? "track is" : "tracks are"} hidden because ${n === 1 ? "its assessment is" : "their assessments are"} missing or incomplete for your current taste settings. ${assessment.judge_enabled ? "The cause is not available in this status." : "Taste assessments are switched off."} No assessed recommendations are available yet.`;
 }
-const names: Record<string, string> = {
+export const runNames: Record<string, string> = {
+  "identity-repair": "Repair recording identity",
+  "genres-enrich": "Categorise track genres",
+  "genres-recompute": "Recompute track genres",
+  "links-backfill": "Refresh source references",
   sync: "Dig",
   "digs-start": "Dig",
   "assessments-retry": "Assessment retry",
@@ -38,7 +42,17 @@ const names: Record<string, string> = {
   "artwork-enrich": "Load artwork",
   "model-eval": "Check recommendations",
 };
-export const runLabel = (kind: string) => names[kind] || "Library task";
+export const runLabel = (kind: string) => runNames[kind] || kind;
+export function runTitle(run: Run) {
+  const integration =
+    run.result?.label ||
+    run.params?.name ||
+    run.params?.provider ||
+    run.params?.source;
+  return typeof integration === "string" && integration
+    ? `${runLabel(run.kind)} · ${integration}`
+    : runLabel(run.kind);
+}
 export function runFailureTitle(run: Run) {
   return `${runLabel(run.kind)} ${run.status === "blocked" ? "needs attention" : "failed"}`;
 }
@@ -107,42 +121,81 @@ export function conciseErrorMessage(
   return shortErrors[message] || message || "Request failed.";
 }
 
+export function connectionToastMessage(
+  label: string,
+  status: string,
+  detail = "",
+  canSignIn = false,
+) {
+  if (status === "done") return `${label} connected.`;
+  if (/rate.?limit|too many requests|\b429\b/i.test(detail))
+    return `${label} is busy. Try again shortly.`;
+  if (
+    /network|offline|time.?out|timed out|unavailable|failed to fetch/i.test(
+      detail,
+    )
+  )
+    return `Couldn’t reach ${label}. Try again shortly.`;
+  if (
+    canSignIn &&
+    /sign.?in|log.?in|password|credential|session|token|expired|rejected|denied|authoris|authoriz/i.test(
+      detail,
+    )
+  )
+    return `Sign in to ${label} again.`;
+  return `Couldn’t connect to ${label}. Check its settings.`;
+}
+
 export function runToastMessage(run: Run) {
+  if (run.result?.cancelled) return "Sign-in cancelled.";
+  const remaining = run.result?.queue?.assessment?.refresh?.failed;
+  if (run.status === "done" && remaining)
+    return `${runLabel(run.kind)} complete · ${remaining} assessment${remaining === 1 ? "" : "s"} pending.`;
   if (run.status === "done") return `${runLabel(run.kind)} complete.`;
-  return conciseErrorMessage(
-    run.result?.error || run.error || `${runFailureTitle(run)}.`,
+  const error = run.result?.error || run.error;
+  const pending = error?.match(
+    /^(\d+) track assessments could not be refreshed\./,
   );
+  if (pending)
+    return `${pending[1]} assessment${Number(pending[1]) === 1 ? "" : "s"} pending.`;
+  return conciseErrorMessage(error || `${runFailureTitle(run)}.`);
 }
 
 export function runOutcome(run: Run) {
+  if (run.result?.cancelled) return "Sign-in cancelled.";
   const name = run.params?.prepare_only ? "Suggestions" : runLabel(run.kind);
   const assessment = run.result?.queue?.assessment;
+  const error = readableMessage(run.result?.error || run.error);
+  const detail = error ? ` ${error}` : "";
   if (run.status === "running") return `${name} is running…`;
   if (run.status === "done")
     return `${name} complete.${assessmentWait(assessment)}${run.result?.ranking_skipped ? ` ${run.result.ranking_skipped}` : ""}`;
-  if (run.result?.status === "partial" && assessment?.refresh)
-    return `${name} incomplete. ${readableMessage(run.result.error)}`;
-  if (run.kind === "assessments-retry")
-    return `${name} incomplete. ${readableMessage(run.result?.error || run.error)}`;
-  if (run.status === "blocked")
-    return `${name} needs attention. Check Connections for setup instructions.`;
-  return `${name} failed. ${readableMessage(run.result?.error || run.error)} Check Connections in Settings and try again.`;
+  if (run.result?.status === "partial") return `${name} incomplete.${detail}`;
+  if (run.kind === "assessments-retry") return `${name} incomplete.${detail}`;
+  if (run.status === "blocked") return `${name} needs attention.${detail}`;
+  return `${name} failed.${detail}`;
+}
+function lookupFailures(count: number) {
+  return `${count} lookup${count === 1 ? "" : "s"} failed.`;
+}
+function recommendationSummary(queue: Partial<Queue>) {
+  const total = queue.total ?? queue.items?.length;
+  return total === undefined ? "" : `${total} current recommendations updated.`;
 }
 export function runSummary(run: Run, details = true) {
+  if (run.result?.cancelled) return "Sign-in cancelled.";
   if (run.kind === "integrations-check") return run.result?.message || "";
   const result = run.result;
+  const assessment = result?.queue?.assessment;
   const parts: string[] = [];
-  if (result?.queue)
+  if (result?.queue) parts.push(recommendationSummary(result.queue));
+  if (details && assessment?.withheld)
     parts.push(
-      `${result.queue.total ?? result.queue.items?.length ?? 0} current recommendations updated.`,
-    );
-  if (details && result?.queue?.assessment?.withheld)
-    parts.push(
-      `${result.queue.assessment.withheld} tracks are hidden pending complete taste assessments.`,
+      `${assessment.withheld} tracks are hidden pending complete taste assessments.`,
     );
   if (details && result?.enrichment?.failed)
-    parts.push(`${result.enrichment.failed} artwork lookups failed.`);
-  return parts.join(" ");
+    parts.push(lookupFailures(result.enrichment.failed));
+  return parts.filter(Boolean).join(" ");
 }
 
 function assessmentWait(assessment?: Assessment) {

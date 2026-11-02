@@ -51,6 +51,7 @@ class Services:
 
         self.playback_cache = PlaybackCache()
         self.operation_lock = threading.Lock()
+        self._connection_locks: dict[str, threading.Lock] = {}
         self.db = Database(config.database.path)
         self.db.runs.redactor = Redactor(config)
         if migrate:
@@ -246,6 +247,7 @@ class Services:
                     "check_description": plugin.check_description,
                     "fields": connections.fields(self.config, kind, name, plugin),
                     "login_label": plugin.login_label,
+                    "login_browser": plugin.login_browser,
                     "connection": instance.connection_status(),
                 }
             )
@@ -257,8 +259,21 @@ class Services:
         """Browse backend folders for one exposed directory setting; no configuration changes."""
         return connections.folders(self.config, kind, name, field, path)
 
+    def connection_lock(self, name: str) -> threading.Lock:
+        """Serialise sign-in, checks and edits for one integration only."""
+        return self._connection_locks.setdefault(name, threading.Lock())
+
     def integrations_configure(self, kind: str, name: str, field: str, value: Any) -> dict:
         """Save one connection setting, applying it to subsequent operations immediately."""
+        connection_lock = self.connection_lock(name)
+        if not connection_lock.acquire(blocking=False):
+            raise connections.BusyError("This connection is busy. Wait for it to finish.")
+        try:
+            return self._configure_connection(kind, name, field, value)
+        finally:
+            connection_lock.release()
+
+    def _configure_connection(self, kind: str, name: str, field: str, value: Any) -> dict:
         if not self.operation_lock.acquire(blocking=False):
             raise connections.BusyError(
                 "A task is running. Wait for it to finish before changing connections."
@@ -528,9 +543,48 @@ class Services:
         search: str = "",
         limit: int = 50,
         offset: int = 0,
+        *,
+        artists: list[int] | None = None,
+        name_contains: list[str] | None = None,
+        genres: list[str] | None = None,
+        genre_contains: list[str] | None = None,
+        filter_options: bool = False,
     ) -> dict:
         reads = LibraryReads(self, people=True)
-        return page(reads.directory(role, preference, search), limit, offset)
+        rows = reads.directory(role, preference, search)
+        options = None
+        if filter_options:
+            options = {
+                "artists": sorted(
+                    {
+                        row["person_id"]: {"id": row["person_id"], "name": row["name"]}
+                        for row in rows
+                    }.values(),
+                    key=lambda row: (row["name"].casefold(), row["id"]),
+                ),
+                "genres": sorted({tag for row in rows for tag in row["genre_tags"]}),
+            }
+        terms = [term.strip().casefold() for term in name_contains or [] if term.strip()]
+        genre_keys = {genre.casefold() for genre in genres or []}
+        genre_terms = [term.strip().casefold() for term in genre_contains or [] if term.strip()]
+        if artists or terms:
+            rows = [
+                row
+                for row in rows
+                if row["person_id"] in (artists or [])
+                or any(term in row["name"].casefold() for term in terms)
+            ]
+        if genre_keys or genre_terms:
+            rows = [
+                row
+                for row in rows
+                if genre_keys.intersection(tag.casefold() for tag in row["genre_tags"])
+                or any(term in tag.casefold() for term in genre_terms for tag in row["genre_tags"])
+            ]
+        result = page(rows, limit, offset)
+        if options is not None:
+            result["filter_options"] = options
+        return result
 
     def people_show(
         self, person_id: int, role: str | None = None, limit: int = 50, offset: int = 0
@@ -653,9 +707,19 @@ class Services:
         with self.db.connect() as conn:
             return self.db.settings.taste(conn).model_dump()
 
-    def runs_list(self, limit: int = 20) -> list[dict]:
+    def runs_list(
+        self,
+        limit: int = 20,
+        *,
+        before: int | None = None,
+        kind: str | None = None,
+        status: str | None = None,
+        integration: str | None = None,
+    ) -> list[dict]:
         with self.db.connect() as conn:
-            return self.db.runs.recent(conn, limit)
+            return self.db.runs.recent(
+                conn, limit, before=before, kind=kind, status=status, integration=integration
+            )
 
     def diagnostics_show(self) -> dict:
         """Inspect stored data read-only, including incompatible schemas, without network IO."""
@@ -667,6 +731,23 @@ class Services:
         if run is None:
             raise KeyError(f"No run {run_id}")
         return run
+
+    def runs_cancel(self, run_id: int) -> dict:
+        """Request cancellation of one sign-in, preserving any existing account session."""
+        with self.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            run = self.db.runs.get(conn, run_id)
+            if run is None:
+                raise KeyError(f"No run {run_id}")
+            if run["kind"] != "integrations-login":
+                raise ValueError("Only sign-in runs can be cancelled.")
+            result = run.get("result") or {}
+            if run["status"] == "running" and not result.get("login_committed"):
+                conn.execute(
+                    "UPDATE runs SET result=? WHERE id=?",
+                    (json.dumps(result | {"cancel_requested": True}), run_id),
+                )
+        return self.runs_show(run_id)
 
     # Writes
 
@@ -912,7 +993,7 @@ class Services:
                 task.update(
                     detail=f"Using {len(snapshot['recordings'])} collection/review examples and up to {ranker.settings.context_history_sessions} listening sessions"
                 )
-            failed = refresh.assess(ranker, selected)
+            failed = refresh.assess(ranker, selected, retry_unanswered=True)
             if ranker.judge:
                 task.update(
                     done=len(selected), total=len(selected), unit="tracks", scope="candidates"
@@ -942,13 +1023,24 @@ class Services:
                 else "",
             )
             if failed or (queue.get("spend") or {}).get("errors"):
-                result["status"] = "partial"
-                result["error"] = (
-                    f"{len(failed)} track assessments could not be refreshed. Earlier usable results were kept; retry assessments to finish."
+                message = f"{len(failed)} track assessments could not be refreshed. Earlier usable results were kept; retry assessments to finish."
+                if not queue.get("assessment", {}).get("ready"):
+                    result["status"] = "partial"
+                    result["error"] = message
+                    task.status = "failed"
+                names = [
+                    f"{ranker.corpus.tracks[tid]['artist']} — {ranker.corpus.tracks[tid]['title']}"
+                    for tid in failed[:3]
+                ]
+                cause = (
+                    "The assessment service could not complete the request."
+                    if (queue.get("spend") or {}).get("errors")
+                    else "The assessment service returned no usable answer after one retry."
                 )
-                task.status = "failed"
                 task.update(
-                    warning="Some assessments could not be refreshed; earlier usable results were kept."
+                    detail=f"{selection['refreshed']} of {len(selected)} assessments refreshed; {len(failed)} pending",
+                    warning=f"{cause} {'; '.join(names)}{'; …' if len(failed) > 3 else ''}. "
+                    f"{queue.get('assessment', {}).get('withheld', 0)} tracks hidden; earlier usable assessments were kept. Retry pending assessments to finish.",
                 )
         sets = [
             entry
@@ -1258,7 +1350,11 @@ class Services:
         if not plugins:
             raise ValueError(f"No integration {name!r} has a login")
         instance = self._plugin(plugins[0][0], name)
-        return instance.login(lambda message: notify("login", {"message": message}))
+        return instance.login(lambda message: notify("login", {"message": message})) | {
+            "name": instance.name,
+            "label": instance.label,
+            "kind": plugins[0][0],
+        }
 
     def _queues(
         self, providers: list[Provider], progress: Progress | None, *, offline: bool = False

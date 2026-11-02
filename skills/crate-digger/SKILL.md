@@ -113,9 +113,14 @@ Affinities do not change search selection. Read `docs/local-feedback.md` for bas
 ## Runs
 
 `runs_show` includes ordered, timestamped saved progress and failure context after restart.
+When the owner asks to cancel a sign-in, call `runs_cancel(run_id)` and poll `runs_show`
+until `result.cancelled` is true. Only sign-ins can be cancelled; an already saved
+session completes normally. Existing account sessions are preserved.
 The last 200 events of each of the newest 100 runs are retained; run summaries remain.
-Pruning occurs only on event/run writes. `events_truncated` marks a partial tail; older runs
-or runs predating event storage may have no saved events. Interrupted runs retain their last
+Pruning occurs only on event/run writes. `event_history` is `complete`, `partial`, `expired`
+or `unavailable`; `events_truncated` is true for partial or expired history. Inspect stored
+`params`, `result` and `error` when events are missing. Missing events on older runs without
+sequence metadata have an unknown cause. Interrupted runs retain their last
 useful progress and are marked failed. Credentials are redacted; device-login instructions
 are transient and disappear after completion/restart. Use the owner's current login session
 instead of treating a historical connection notice as an active device code.
@@ -156,7 +161,7 @@ without source searches or judging. Plain `sync` retains collection/fetch/rankin
 use `digs_start` to consume a prepared selection. Explicit `sync(artists=[...], source=...)`
 searches the supplied names in order without feeds or automatic reselection.
 
-Long tasks start a run and return it at once: `sync` (collection, then tracklists), `collection_sync` (optional `collection` to sync just one), `tracklists_fetch` (optional `artists`, which searches people only, and `source` to fetch just one source), `tracklists_add` (`url`, or `text` of a DJ set's `Artist - Title` lines with a `title`), `model_train`, `model_eval` (`judge=false` for code-only signals) and `links_match` (optional `provider`; links the top of the queue to each provider). Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Only one run goes at a time: a busy error means another is running, so report it rather than retrying in a loop. `tracklists_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
+Long tasks start a run and return it at once: `sync` (collection, then tracklists), `collection_sync` (optional `collection` to sync just one), `tracklists_fetch` (optional `artists`, which searches people only, and `source` to fetch just one source), `tracklists_add` (`url`, or `text` of a DJ set's `Artist - Title` lines with a `title`), `model_train`, `model_eval` (`judge=false` for code-only signals) and `links_match` (optional `provider`; links the top of the queue to each provider). Poll `runs_show` until the status is `done`, `blocked` or `failed`, waiting about 30 seconds between polls; its `events` carry readable progress lines and `result` the outcome. Library runs share one lock; sign-ins and connection tests run independently per integration. Report a busy error rather than retrying in a loop. `tracklists_fetch` with `dry_run` returns whom it would search, and why, without starting a run.
 
 Assessment runs reuse exact-input answers. Results include `spend` for new requests and tokens, with a configured cost estimate.
 
@@ -164,7 +169,7 @@ If a run fails or `status` lists next steps, `integrations_list` shows each coll
 
 For an explicit connection configuration request, read `integrations_list` for editable `fields`,
 then call `integrations_configure(kind, name, field, value)` for each requested field. It saves
-configuration without running tasks or changing taste. Credentials are write-only; direct the
+configuration without running tasks or changing taste. Secret fields are write-only; direct the
 owner to Settings → Connections to enter keys privately. Environment and mounted secrets stay
 managed on the server. Wait for an active run to finish before changing connection settings.
 For an explicit request to test access, call `integrations_check(kind, name)` and poll the returned

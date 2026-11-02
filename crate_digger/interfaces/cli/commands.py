@@ -1148,6 +1148,17 @@ def runs_show(run_id: int, as_json: JsonOption = False) -> None:
     show(attempt(lambda: services().runs_show(run_id)), as_json, display.runs_show)
 
 
+@groups["runs"].command("cancel")
+def runs_cancel(run_id: int, as_json: JsonOption = False) -> None:
+    """Cancel a sign-in awaiting approval, preserving existing account sessions.
+
+    **Reads** the selected run. **Writes** its cancellation request.
+    **Prints** the updated run; use `runs show ID` to confirm cancellation.
+    Other run kinds cannot be cancelled. A saved sign-in completes normally.
+    """
+    show(attempt(lambda: services().runs_cancel(run_id)), as_json, display.runs_show)
+
+
 @app.command()
 def serve(
     host: Annotated[str | None, typer.Option(help="Default from config, 127.0.0.1.")] = None,

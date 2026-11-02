@@ -1,7 +1,9 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Check, CircleAlert, Image, LoaderCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ActivityFilter, type ActivityFilterOption } from "./activity-filter";
+import { useEffect, useRef, useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Check, CircleAlert, Image, LoaderCircle, X } from "lucide-react";
 import {
   Trace,
   TraceCollapsible,
@@ -16,12 +18,13 @@ import { Failure, Loading } from "@/components/shared";
 import { api } from "@/lib/api";
 import {
   dateLabel,
-  readableMessage,
+  runNames,
   runLabel,
+  runTitle,
   runOutcome,
   runSummary,
 } from "@/lib/format";
-import type { Run } from "@/lib/types";
+import type { Integration, Run } from "@/lib/types";
 import { RunTrace, duration } from "./run-trace";
 import { useRuns } from "./runs";
 
@@ -48,10 +51,33 @@ function EventLog({ run }: { run: Run }) {
               ? `+${duration(event.elapsed)}`
               : clockTime(event.recorded_at)}
           </span>
-          <span>{readableMessage(event.line, true)}</span>
+          <span>{event.line}</span>
         </li>
       ))}
     </ol>
+  );
+}
+
+function DiagnosticSection({
+  title,
+  value,
+}: {
+  title: string;
+  value: unknown;
+}) {
+  return (
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>
+        <TraceLine>
+          <TraceTitle>{title}</TraceTitle>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <pre className="error-details-log">
+          {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
+        </pre>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
   );
 }
 
@@ -60,8 +86,54 @@ function SavedProgress({ run }: { run: Run }) {
   const stages = !!run.progress?.stages.length;
   return (
     <>
-      {run.events_truncated && <p>Only recent event details are available.</p>}
-      {stages && <RunTrace run={run} />}
+      <dl className="mb-3 space-y-1">
+        <div>
+          <dt className="inline">Run: </dt>
+          <dd className="inline">
+            #{run.id} · {run.kind}
+          </dd>
+        </div>
+        {(
+          [
+            ["Started", run.started_at],
+            ["Finished", run.finished_at],
+          ] as const
+        ).map(
+          ([label, value]) =>
+            value && (
+              <div key={label}>
+                <dt className="inline">{label}: </dt>
+                <dd className="inline">
+                  <time dateTime={value}>
+                    {new Date(value).toLocaleString("en-GB", {
+                      timeZoneName: "short",
+                    })}
+                  </time>
+                </dd>
+              </div>
+            ),
+        )}
+        {!stages && run.started_at && run.finished_at && (
+          <div>
+            <dt className="inline">Duration: </dt>
+            <dd className="inline">
+              {duration(
+                (Date.parse(run.finished_at) - Date.parse(run.started_at)) /
+                  1000,
+              )}
+            </dd>
+          </div>
+        )}
+      </dl>
+      {run.event_history === "expired" ? (
+        <p>
+          Saved events have expired. Stored results and stage summaries remain
+          available below.
+        </p>
+      ) : (
+        run.events_truncated && <p>Only recent event details are available.</p>
+      )}
+      {stages && <RunTrace run={run} diagnostics />}
       {run.events?.length ? (
         stages ? (
           <TraceCollapsible
@@ -82,13 +154,67 @@ function SavedProgress({ run }: { run: Run }) {
           <EventLog run={run} />
         )
       ) : (
-        !stages && <p>No saved progress is available for this task.</p>
+        !stages &&
+        run.event_history !== "expired" && (
+          <p>
+            No saved event history is available. It may not have been recorded
+            or may no longer be retained.
+          </p>
+        )
+      )}
+      <Trace className="mt-3" aria-label="Run diagnostics">
+        {run.params !== undefined && (
+          <DiagnosticSection title="Parameters" value={run.params} />
+        )}
+        {run.result !== undefined && (
+          <DiagnosticSection title="Result" value={run.result} />
+        )}
+        {run.error && <DiagnosticSection title="Error" value={run.error} />}
+      </Trace>
+    </>
+  );
+}
+
+type ConnectionNavigation = { onConnections: () => void };
+
+function RecoveryActions({
+  run,
+  onConnections,
+}: { run: Run } & ConnectionNavigation) {
+  const { start, busy } = useRuns();
+  const problem = run.status === "failed" || run.status === "blocked";
+  const connection =
+    problem && ["integrations-login", "integrations-check"].includes(run.kind);
+  const retry =
+    run.status !== "running" &&
+    (!!run.result?.queue?.assessment?.refresh?.failed ||
+      (run.kind === "assessments-retry" && problem));
+  return (
+    <>
+      {connection && (
+        <p className="activity-summary">
+          <Button variant="link" size="sm" onClick={onConnections}>
+            Open Connections
+          </Button>
+        </p>
+      )}
+      {retry && (
+        <div className="activity-summary">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => void start("assessments-retry")}
+          >
+            Retry latest assessments
+          </Button>
+        </div>
       )}
     </>
   );
 }
 
-function RunRow({ run }: { run: Run }) {
+function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
   const [open, setOpen] = useState(false);
   const { run: live } = useRuns();
   const detail = useQuery({
@@ -143,7 +269,7 @@ function RunRow({ run }: { run: Run }) {
     >
       <TraceCollapsible open={open} onOpenChange={setOpen}>
         <TraceCollapsibleTrigger
-          aria-label={`Details for ${runLabel(run.kind)}`}
+          aria-label={`Details for ${runTitle(current)}`}
           aria-describedby={`activity-status-${run.id} activity-time-${run.id}`}
         >
           <TraceLine
@@ -156,7 +282,7 @@ function RunRow({ run }: { run: Run }) {
                 className={running ? "motion-safe:animate-spin" : undefined}
               />
             </TraceIcon>
-            <TraceTitle>{runLabel(run.kind)}</TraceTitle>
+            <TraceTitle>{runTitle(current)}</TraceTitle>
             <TraceDescription id={`activity-status-${run.id}`}>
               {status}
             </TraceDescription>
@@ -181,13 +307,17 @@ function RunRow({ run }: { run: Run }) {
         {runSummary(current) && (
           <p className="activity-summary">{runSummary(current)}</p>
         )}
+        <RecoveryActions run={current} onConnections={onConnections} />
         {renderSavedProgress()}
       </TraceCollapsible>
     </article>
   );
 }
 
-function ArtworkGroup({ runs }: { runs: Run[] }) {
+function ArtworkGroup({
+  runs,
+  onConnections,
+}: { runs: Run[] } & ConnectionNavigation) {
   const [open, setOpen] = useState(false);
   return (
     <TraceCollapsible
@@ -212,7 +342,7 @@ function ArtworkGroup({ runs }: { runs: Run[] }) {
         </p>
         <Trace aria-label="Artwork tasks">
           {runs.map((run) => (
-            <RunRow key={run.id} run={run} />
+            <RunRow key={run.id} run={run} onConnections={onConnections} />
           ))}
         </Trace>
       </TraceCollapsibleContent>
@@ -220,21 +350,115 @@ function ArtworkGroup({ runs }: { runs: Run[] }) {
   );
 }
 
-export function Activity() {
-  const { busy, resume, run: live } = useRuns();
-  const runs = useQuery({
-    queryKey: ["runs"],
-    queryFn: () => api<Run[]>("/api/runs"),
-    staleTime: 0,
+function integrationOptions(
+  plugins: Integration[],
+  items: Run[],
+): ActivityFilterOption[] {
+  const labels = new Map(plugins.map((plugin) => [plugin.name, plugin.label]));
+  for (const run of items) {
+    const names = [
+      run.params?.name,
+      run.params?.provider,
+      run.params?.source,
+      run.result?.name,
+      ...Object.keys(run.result?.enrichment?.providers || {}),
+    ];
+    for (const name of names)
+      if (typeof name === "string" && !labels.has(name)) labels.set(name, name);
+  }
+  return [...labels]
+    .map(([value, label]) => ({
+      value,
+      label,
+      description: label === value ? undefined : value,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+function ActivityFilters({
+  kind,
+  status,
+  integration,
+  items,
+  onKind,
+  onStatus,
+  onIntegration,
+}: {
+  kind: string;
+  status: string;
+  integration: string;
+  items: Run[];
+  onKind: (value: string) => void;
+  onStatus: (value: string) => void;
+  onIntegration: (value: string) => void;
+}) {
+  const plugins = useQuery({
+    queryKey: ["integrations", "activity-options"],
+    queryFn: () => api<Integration[]>("/api/integrations"),
   });
-  useEffect(() => {
-    const active = runs.data?.find(
-      (run) => run.status === "running" && run.kind !== "digs-prepare",
-    );
-    if (active && !busy) void resume(active);
-  }, [runs.data, busy, resume]);
+  const operations = [
+    ...new Set([
+      ...Object.keys(runNames),
+      ...items.map((run) => run.kind),
+      ...(kind !== "all" ? [kind] : []),
+    ]),
+  ]
+    .map((value) => ({ value, label: runLabel(value), description: value }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const filtered = kind !== "all" || status !== "all" || !!integration;
+  return (
+    <div
+      role="group"
+      aria-label="Activity filters"
+      className="flex flex-wrap items-center gap-2"
+    >
+      <ActivityFilter
+        label="Operation"
+        value={kind === "all" ? "" : kind}
+        options={operations}
+        onChange={(value) => onKind(value || "all")}
+      />
+      <ActivityFilter
+        label="Status"
+        value={status === "all" ? "" : status}
+        options={[
+          { value: "issues", label: "With issues" },
+          { value: "running", label: "Running" },
+          { value: "done", label: "Complete" },
+          { value: "blocked", label: "Needs attention" },
+          { value: "failed", label: "Failed / incomplete" },
+        ]}
+        onChange={(value) => onStatus(value || "all")}
+      />
+      <ActivityFilter
+        label="Integration"
+        value={integration}
+        options={integrationOptions(plugins.data || [], items)}
+        onChange={onIntegration}
+        allowCustom
+        unavailable={plugins.isError}
+      />
+      {filtered && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            onKind("all");
+            onStatus("all");
+            onIntegration("");
+          }}
+        >
+          Reset
+          <X />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function activityDays(items: Run[], live: Run | null) {
   const days = new Map<string, { tasks: Run[]; artwork: Run[] }>();
-  for (const item of runs.data || []) {
+  for (const item of items) {
     const run = live?.id === item.id ? live : item;
     const day = dateLabel(run.started_at);
     if (!days.has(day)) days.set(day, { tasks: [], artwork: [] });
@@ -244,9 +468,62 @@ export function Activity() {
       !run.result?.enrichment?.failed;
     days.get(day)![quiet ? "artwork" : "tasks"].push(run);
   }
+  return days;
+}
+
+export function Activity({ onConnections }: ConnectionNavigation) {
+  const { busy, resume, run: live } = useRuns();
+  const sentinel = useRef<HTMLDivElement>(null);
+  const [kind, setKind] = useState("all");
+  const [status, setStatus] = useState("all");
+  const [integration, setIntegration] = useState("");
+  const filtered = kind !== "all" || status !== "all" || !!integration;
+  const runs = useInfiniteQuery({
+    queryKey: ["runs", "activity", kind, status, integration],
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams();
+      if (pageParam) query.set("before", String(pageParam));
+      if (kind !== "all") query.set("kind", kind);
+      if (status !== "all") query.set("status", status);
+      if (integration) query.set("integration", integration);
+      return api<Run[]>(`/api/runs${query.size ? `?${query}` : ""}`);
+    },
+    getNextPageParam: (page) =>
+      page.length === 20 ? page.at(-1)?.id : undefined,
+    staleTime: 0,
+  });
+  const { hasNextPage, isFetching, isError, fetchNextPage } = runs;
+  useEffect(() => {
+    if (!hasNextPage || isFetching || isError || !sentinel.current) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) void fetchNextPage();
+      },
+      { root: sentinel.current.closest("main"), rootMargin: "160px" },
+    );
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetching, isError, fetchNextPage]);
+  useEffect(() => {
+    const active = runs.data?.pages
+      .flat()
+      .find((run) => run.status === "running" && run.kind !== "digs-prepare");
+    if (active && !busy) void resume(active);
+  }, [runs.data, busy, resume]);
+  const items = runs.data?.pages.flat() || [];
+  const days = activityDays(items, live);
   return (
     <section className="activity-history space-y-5">
-      <h2>Recent activity</h2>
+      <ActivityFilters
+        kind={kind}
+        status={status}
+        integration={integration}
+        items={items}
+        onKind={setKind}
+        onStatus={setStatus}
+        onIntegration={setIntegration}
+      />
       {runs.isPending ? (
         <Loading text="Loading activity…">
           <section className="activity-day">
@@ -271,7 +548,7 @@ export function Activity() {
             </Trace>
           </section>
         </Loading>
-      ) : runs.error ? (
+      ) : runs.error && !runs.data ? (
         <Failure error={runs.error} retry={() => void runs.refetch()} />
       ) : days.size ? (
         [...days].map(([day, group]) => (
@@ -279,15 +556,32 @@ export function Activity() {
             <h3>{day}</h3>
             <Trace aria-label={`Activity on ${day}`}>
               {group.tasks.map((run) => (
-                <RunRow key={run.id} run={run} />
+                <RunRow key={run.id} run={run} onConnections={onConnections} />
               ))}
-              {!!group.artwork.length && <ArtworkGroup runs={group.artwork} />}
+              {!!group.artwork.length && (
+                <ArtworkGroup
+                  runs={group.artwork}
+                  onConnections={onConnections}
+                />
+              )}
             </Trace>
           </section>
         ))
       ) : (
-        <p className="text-muted-foreground">No activity yet.</p>
+        <p className="text-muted-foreground">
+          {filtered ? "No activity matches these filters." : "No activity yet."}
+        </p>
       )}
+      <div ref={sentinel}>
+        {runs.isFetchingNextPage && (
+          <p role="status" className="text-muted-foreground">
+            Loading older activity…
+          </p>
+        )}
+        {runs.isFetchNextPageError && (
+          <Failure error={runs.error} retry={() => void runs.fetchNextPage()} />
+        )}
+      </div>
     </section>
   );
 }

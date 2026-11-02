@@ -538,9 +538,7 @@ def test_recommendations_entry_crossfades_at_workspace_size(
     if width == 1440:
         page.get_by_role("separator", name="Player width").press("ArrowLeft")
     page.get_by_role("button", name=source, exact=True).click()
-    expect(page.locator("#heading")).to_have_text(
-        "Discovery" if source == "Settings" else "On Deck"
-    )
+    expect(page.locator("#heading")).to_have_text("General" if source == "Settings" else "On Deck")
     if source == "Settings":
         expect(page.locator(".discovery-settings")).to_be_visible()
     else:
@@ -615,7 +613,13 @@ def test_sidebar_fade_snapshot_keeps_the_outgoing_layout(web_playwright, engine,
     page.reload()
     expect(page.locator("#detail .track-credits")).to_be_visible()
     page.locator("#detail").evaluate(
-        "async el => await Promise.allSettled(el.getAnimations({subtree:true}).map(a=>a.finished))"
+        """async el => {
+            await document.fonts.ready;
+            // Radix measures its opening content after the first layout.
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            await Promise.allSettled(el.getAnimations({subtree:true}).map(a=>a.finished));
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }"""
     )
     geometry = """root => Object.fromEntries([
         '.detail-heading', '.detail-identity', '.fact-section', '.appearance-event',

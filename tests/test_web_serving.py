@@ -1,14 +1,18 @@
 from pathlib import Path
+from types import SimpleNamespace
 
+import httpx
 from fastapi.testclient import TestClient
-from web_helpers import web_assets
+from web_helpers import fulfil_web_response, web_assets
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.interfaces.api.app import STATIC, create_app
 
 
-def test_browser_asset_snapshot_keeps_lazy_chunks_across_rebuilds(tmp_path: Path) -> None:
+def test_browser_asset_snapshot_keeps_lazy_chunks_across_rebuilds(
+    tmp_path: Path, monkeypatch
+) -> None:
     (tmp_path / "assets").mkdir()
     (tmp_path / "index.html").write_text('<script src="/assets/original.js"></script>')
     chunk = tmp_path / "assets" / "original.js"
@@ -22,6 +26,40 @@ def test_browser_asset_snapshot_keeps_lazy_chunks_across_rebuilds(tmp_path: Path
     assert snapshot["/assets/original.js"] == b"original bundle"
     assert b"/assets/original.js" in snapshot["/index.html"]
     assert "/assets/rebuilt.js" not in snapshot
+
+    monkeypatch.setattr("web_helpers.web_assets", lambda: snapshot)
+    replies = []
+    route = SimpleNamespace(
+        request=SimpleNamespace(url="http://crate.test/"),
+        fulfill=lambda **values: replies.append(values),
+    )
+    response = httpx.Response(
+        200,
+        content=(tmp_path / "index.html").read_bytes(),
+        headers={"set-cookie": "session=fixture", "content-type": "text/html"},
+    )
+    fulfil_web_response(route, response)
+    assert replies[-1]["body"] == snapshot["/index.html"]
+    assert replies[-1]["headers"]["set-cookie"] == "session=fixture"
+    assert "content-length" not in replies[-1]["headers"]
+    route.request.url = "http://crate.test/assets/original.js"
+    fulfil_web_response(route, httpx.Response(404))
+    assert replies[-1]["body"] == b"original bundle"
+    assert replies[-1].get("status", 200) == 200
+
+
+def test_browser_response_bridge_preserves_api_errors_and_explicit_failures():
+    replies = []
+    route = SimpleNamespace(
+        request=SimpleNamespace(url="http://crate.test/api/genres"),
+        fulfill=lambda **values: replies.append(values),
+    )
+    response = httpx.Response(422, json={"detail": "Invalid genre"})
+    fulfil_web_response(route, response)
+    assert replies[-1]["status"] == 422
+    assert replies[-1]["body"] == response.content
+    fulfil_web_response(route, response, status=500)
+    assert replies[-1]["status"] == 500
 
 
 def test_public_app_assets_do_not_expose_authenticated_interfaces(tmp_path: Path) -> None:

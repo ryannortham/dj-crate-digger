@@ -51,6 +51,132 @@ it("submits a task exactly once", async () => {
     params: {},
   });
 });
+
+it("keeps restore and resume callbacks stable as task state changes", async () => {
+  const fetch = vi
+    .fn<typeof window.fetch>()
+    .mockResolvedValue(new Response('{"id":1,"kind":"sync","status":"done"}'));
+  vi.stubGlobal("fetch", fetch);
+  const complete = vi.fn();
+  const restores = new Set<ReturnType<typeof useRuns>["restore"]>();
+  const resumes = new Set<ReturnType<typeof useRuns>["resume"]>();
+  function Probe() {
+    const runs = useRuns();
+    restores.add(runs.restore);
+    resumes.add(runs.resume);
+    return <button onClick={() => void runs.start("sync")}>Dig</button>;
+  }
+  render(
+    <RunsProvider onComplete={complete}>
+      <Probe />
+    </RunsProvider>,
+  );
+  fireEvent.click(screen.getByText("Dig"));
+  await waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+  expect(restores.size).toBe(1);
+  expect(resumes.size).toBe(1);
+});
+
+it("tracks provider sign-ins independently without blocking library tasks", async () => {
+  vi.useFakeTimers();
+  let finishSoundCloud = false;
+  const fetch = vi.fn<typeof window.fetch>(async (path, options) => {
+    const url =
+      typeof path === "string"
+        ? path
+        : path instanceof URL
+          ? path.href
+          : path.url;
+    if (url === "/api/runs" && options?.method === "POST") {
+      const { kind, params } = JSON.parse(options.body as string) as {
+        kind: string;
+        params: Record<string, unknown>;
+      };
+      return new Response(
+        JSON.stringify({
+          id: kind === "sync" ? 3 : params.name === "tidal" ? 1 : 2,
+          kind,
+          params,
+          status: kind === "sync" ? "done" : "running",
+        }),
+      );
+    }
+    if (url.endsWith("/check"))
+      return new Response('{"status":"done","message":"Account verified."}');
+    if (url === "/api/runs/1")
+      return new Response(
+        '{"id":1,"kind":"integrations-login","status":"done","result":{"logged_in":true}}',
+      );
+    if (url === "/api/runs/2")
+      return new Response(
+        JSON.stringify({
+          id: 2,
+          kind: "integrations-login",
+          status: finishSoundCloud ? "done" : "running",
+          result: { logged_in: true },
+        }),
+      );
+    throw Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal("fetch", fetch);
+  function Connections() {
+    const runs = useRuns();
+    return (
+      <>
+        {["tidal", "soundcloud"].map((name) => (
+          <button
+            key={name}
+            onClick={() =>
+              void runs.start(
+                "integrations-login",
+                { name },
+                { label: name, name, kind: "provider" },
+              )
+            }
+          >
+            {name}
+          </button>
+        ))}
+        <button onClick={() => void runs.start("sync")}>Dig</button>
+        <output>{runs.busy ? "Library busy" : "Library ready"}</output>
+        <span>
+          {runs.isConnectionBusy("tidal") ? "Tidal busy" : "Tidal ready"}
+        </span>
+        <span>
+          {runs.isConnectionBusy("soundcloud")
+            ? "SoundCloud busy"
+            : "SoundCloud ready"}
+        </span>
+      </>
+    );
+  }
+  const complete = vi.fn();
+  render(
+    <RunsProvider onComplete={complete}>
+      <Connections />
+    </RunsProvider>,
+  );
+  await act(async () => fireEvent.click(screen.getByText("tidal")));
+  await act(async () => fireEvent.click(screen.getByText("soundcloud")));
+  await act(async () => fireEvent.click(screen.getByText("tidal")));
+  expect(
+    fetch.mock.calls.filter(([path]) => path === "/api/runs"),
+  ).toHaveLength(2);
+  expect(screen.getByText("Library ready")).toBeVisible();
+  expect(screen.getByText("Tidal busy")).toBeVisible();
+  expect(screen.getByText("SoundCloud busy")).toBeVisible();
+  await act(async () => fireEvent.click(screen.getByText("Dig")));
+  expect(complete).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "sync" }),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(1200));
+  expect(screen.getByText("Tidal ready")).toBeVisible();
+  expect(screen.getByText("SoundCloud busy")).toBeVisible();
+  expect(screen.getByText("Library ready")).toBeVisible();
+  finishSoundCloud = true;
+  await act(async () => vi.advanceTimersByTimeAsync(1200));
+  expect(screen.getByText("SoundCloud ready")).toBeVisible();
+});
 it("blocks a second task while submission is pending", async () => {
   let resolve!: (response: Response) => void;
   const fetch = vi.fn(
@@ -69,6 +195,55 @@ it("blocks a second task while submission is pending", async () => {
     resolve(new Response('{"id":1,"kind":"sync","status":"done"}')),
   );
   expect(screen.getByText("Idle")).toBeVisible();
+});
+
+it("restores simultaneous sign-ins without taking the library lock", async () => {
+  vi.useFakeTimers();
+  const runs = ["tidal", "soundcloud"].map((name, index) => ({
+    id: index + 1,
+    kind: "integrations-login",
+    params: { name },
+    status: "running",
+  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async (path: string) =>
+        new Response(
+          JSON.stringify(
+            path === "/api/runs"
+              ? runs
+              : runs.find((run) => path === `/api/runs/${run.id}`),
+          ),
+        ),
+    ),
+  );
+  function Restore() {
+    const state = useRuns();
+    return (
+      <>
+        <button onClick={() => void state.restore()}>Restore</button>
+        <span>{state.busy ? "Library busy" : "Library ready"}</span>
+        <span>
+          {state.isConnectionBusy("tidal") ? "Tidal busy" : "Tidal ready"}
+        </span>
+        <span>
+          {state.isConnectionBusy("soundcloud")
+            ? "SoundCloud busy"
+            : "SoundCloud ready"}
+        </span>
+      </>
+    );
+  }
+  render(
+    <RunsProvider onComplete={vi.fn()}>
+      <Restore />
+    </RunsProvider>,
+  );
+  await act(async () => fireEvent.click(screen.getByText("Restore")));
+  expect(screen.getByText("Library ready")).toBeVisible();
+  expect(screen.getByText("Tidal busy")).toBeVisible();
+  expect(screen.getByText("SoundCloud busy")).toBeVisible();
 });
 it("a polling failure keeps the lock and allows checking the same task", async () => {
   vi.useFakeTimers();
