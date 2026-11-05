@@ -57,6 +57,7 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `tracks show ID` | Every score contribution and the facts behind it |
 | `tracks reviewed [--verdict up\|down\|dismiss] [--limit N] [--offset N]` | Current reviewed tracks, newest first |
 | `people list [--role producer\|remixer\|dj] [--preference LEVEL] [--search TEXT] [--limit N] [--offset N]` | Artists ordered by evidence, with separate producer, remixer and DJ preferences |
+| `people add NAME [--provider NAME --external-id ID] [--artwork-url URL]` | Save a visible artist profile without changing taste or starting a dig |
 | `people search QUERY [--limit N] [--no-catalogue]` | Search stored people by selector trust, then connected catalogues, without changing the collection or taste |
 | `people history [--source NAME] [--search TEXT] [--limit N] [--offset N]` | Latest completed digs, exact sets, historical recommendations and current review feedback |
 | `people show ID --role producer\|remixer\|dj [--limit N] [--offset N]` | A person's collection, recent tracklists, reviewed tracks and current recommendations |
@@ -382,8 +383,9 @@ result and error alongside the original redacted event text. Operation, status a
 name filters search stored history before pagination; **With issues** includes completed runs with
 enrichment failures. **Retry latest assessments** uses the latest refresh's retry list.
 Successful digs stay on On Deck with collapsed progress and a collapsible list of the top ten
-recommendations from their imported sets. The next batch’s sets and artist images are prepared
-in the background after success, using cached results and normal lookup budgets. This preparation
+recommendations from their imported sets. The next batch’s sets start caching in the background as soon as the current sets are imported,
+while assessment and enrichment continue. Slow or blocked searches do not delay completion of
+the current dig. Artist images are prepared after success, using normal lookup budgets. This preparation
 never imports tracks or calls the judge. **Next Dig** clears the completed deck and reveals the
 next batch (or its preparation progress). Leaving and returning to On Deck also prepares the next dig automatically. Activity
 keeps saved progress without a duplicate completion banner or toast. Failed runs retain their cause; runs interrupted by process shutdown
@@ -745,6 +747,10 @@ HTTP uses `/api/digs`, `/api/digs/prepare` and `/api/digs/selectors`.
 they do not search or download sets. Plain `sync` and explicit `sync --artist ...` retain their
 existing collection/fetch/ranking behaviour. Use `digs start` to consume a prepared selection.
 
+Artists search includes connected catalogue suggestions, hiding artists already stored locally.
+Selecting a suggestion saves its profile and filters the list to that artist, without changing
+trust or starting a dig.
+
 Artists includes all collection credits, independently of the next plan or cooldowns. Collection
 tracks and production/remix counts are separate from tracks a DJ played in their known sets.
 Settings → Activity shows saved progress. Connections contains account setup and connection tests.
@@ -841,3 +847,67 @@ metadata and recommendation ranking remain unchanged. Browsing and reviews make 
 
 `genres enrich --limit 200` starts or resumes a durable recommendations pass, using the cached recommendation threshold. Repeat for the next portion. `genres recompute` uses saved evidence only.
 See [personal track genres](docs/track-genres.md) for policy, budgets, CRUD and profile import.
+
+
+## Download liked tracks
+
+**Downloads** in the left sidebar has **On Deck** (current likes) and **History**.
+Select tracks or use Download on a row. Queued/running work appears in the progress sidebar;
+elsewhere an updating toast links back to Downloads. Liking alone never starts acquisition.
+
+The backend downloads exact saved Tidal matches, verifies complete audio with ffmpeg, and imports
+through bundled Beets. Crate Digger's resolved personal genre supplies the file tags and
+`YEAR / GENRE` comment. Unknown genres stay blank. Beets does not run a competing genre classifier.
+Retry reuses retained artifacts and import markers. Download again deliberately keeps a new copy.
+History records completion at that time; later file moves/deletions are not monitored.
+Ownership still comes from rekordbox collection sync.
+
+Both tools and their pinned dependencies are installed in `/opt/acquisition` inside the app image,
+separate from the API environment. No downloader container, SSH access or Docker socket is needed.
+The image includes ffmpeg/ffprobe. The bundled pins are Beets 2.14.1, Streamrip 2.2.0 at an
+exact Git commit, and patched Pillow 13.0.0 through a tested dependency override. On the Mac, `make acquisition-runtime` installs the equivalent
+isolated environment for tests; ffmpeg/ffprobe must also be on PATH.
+
+Acquisition defaults disabled. The single **Downloads** section in **Settings → Connections**
+has one enable toggle, **Streamrip quality** buttons and a **Download location** folder picker.
+The location is the final destination for completed, tagged files. Downloads also appear in Settings → Activity, with the same saved stage traces as download history. The adjacent connection test verifies
+Streamrip with the saved Tidal session and checks destination read/write/delete access using a
+temporary file. Download settings remain available while digs and enrichment run. Internal importer paths remain
+in server configuration. Use the existing **Tidal** sign-in for both listening and downloads. Streamrip has no separate account
+or credential file: the Tidal provider renews its session and hands the current access token
+privately to each download process. Old `downloaders.streamrip.config_path` values remain accepted
+but are ignored. Beets creates its own database at `/data/beets/beets.db` and defaults to
+`Artist - Title` naming; an app-owned Beets naming file is optional.
+
+Mount the music destination at `/music` and confirm that the app owns imports to that destination.
+Other writers to the same destination must be stopped or use the shared
+`<beets-database-stem>.imports.lock` lock. This is a filesystem ownership requirement, not a
+dependency on another service. Adopting an old Beets database is an optional, separately reviewed
+migration; it is not part of normal setup.
+
+Example server configuration (preserve existing sections):
+
+```yaml
+acquisition:
+  enabled: true
+  exclusive_imports: true  # This app owns imports to the chosen music destination.
+  staging: /data/downloads
+  slots: 2
+downloaders:
+  streamrip:
+    enabled: true
+    quality: 1  # 320kbps AAC
+importers:
+  beets:
+    enabled: true
+    config_path: /config/acquisition/beets.yaml
+    database: /data/beets/beets.db
+    library: /music
+```
+
+CLI: `downloads list --tab on-deck`, `downloads list --tab history`,
+`downloads show JOB_ID`, `downloads add --track-id ID --request-key UNIQUE_KEY`,
+`downloads retry JOB_ID --request-key UNIQUE_KEY` and
+`downloads cancel JOB_ID --request-key UNIQUE_KEY`. All accept `--json`.
+Mutations call the running backend; they report blocked if it is unavailable.
+MCP exposes matching `downloads_*` tools. See [download architecture and cutover](docs/download-queue.md).

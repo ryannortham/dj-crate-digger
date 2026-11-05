@@ -10,8 +10,7 @@ import {
 } from "@/lib/settings";
 import { saveConnectionField } from "@/lib/connections";
 import { useAutosave } from "@/hooks/use-autosave";
-import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
-import { Button } from "@/components/ui/button";
+import { SettingChoices } from "@/components/setting-choices";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Field, FieldGroup } from "@/components/ui/field";
 import { Failure, Loading, SaveFeedback } from "@/components/shared";
@@ -51,36 +50,18 @@ function PreferenceSetting({
       aria-busy={draft.saving}
     >
       <h3 id={`label-${spec.key}`}>{spec.label}</h3>
-      <RadioGroupPrimitive.Root
-        asChild
-        orientation="horizontal"
+      <SettingChoices
         aria-labelledby={`label-${spec.key}`}
         aria-describedby={`effect-${spec.key}`}
-        value={String(nearest[0])}
+        value={nearest[0]}
+        options={spec.options.map(([value, label]) => [value, label] as const)}
         onValueChange={(value) => {
-          draft.edit(Number(value));
-          void draft.flush();
+          if (Number(draft.value) !== value) {
+            draft.edit(value);
+            void draft.flush();
+          }
         }}
-      >
-        <ButtonGroup role="radiogroup" className="setting-choices">
-          {spec.options.map(([value, label]) => (
-            <RadioGroupPrimitive.Item key={value} value={String(value)} asChild>
-              <Button
-                variant="outline"
-                className="setting-choice"
-                onClick={() => {
-                  if (Number(draft.value) !== value) {
-                    draft.edit(value);
-                    void draft.flush();
-                  }
-                }}
-              >
-                {label}
-              </Button>
-            </RadioGroupPrimitive.Item>
-          ))}
-        </ButtonGroup>
-      </RadioGroupPrimitive.Root>
+      />
       <SettingDescription spec={spec} selected={nearest[0]} />
       {draft.error && (
         <SaveFeedback

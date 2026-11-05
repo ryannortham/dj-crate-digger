@@ -3,7 +3,13 @@ import { ConnectionLogo } from "@/components/connection-logo";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check as CheckIcon, CircleX, LoaderCircle, Plug } from "lucide-react";
+import {
+  Check as CheckIcon,
+  CircleX,
+  Download,
+  LoaderCircle,
+  Plug,
+} from "lucide-react";
 import { api, queryClient } from "@/lib/api";
 import { saveConnectionField } from "@/lib/connections";
 import { connectionToastMessage } from "@/lib/format";
@@ -29,6 +35,7 @@ import {
   FieldDescription,
 } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
+import { SettingChoices } from "@/components/setting-choices";
 import { Choice, Failure, Loading, SaveFeedback } from "@/components/shared";
 import { useRuns } from "./runs";
 
@@ -38,6 +45,16 @@ function passwordPlaceholder(field: ConnectionField) {
   return field.configured
     ? "••••••••"
     : `Enter ${field.label.toLocaleLowerCase()}`;
+}
+
+function connectionInputType(field: ConnectionField) {
+  if (field.type === "password") return "password";
+  return ["integer", "number"].includes(field.type) ? "number" : "text";
+}
+function connectionInputValue(field: ConnectionField, value: string) {
+  return ["integer", "number"].includes(field.type) && value !== ""
+    ? Number(value)
+    : value;
 }
 
 function ConnectionControl({
@@ -97,6 +114,18 @@ function ConnectionControl({
           aria-describedby={description}
           aria-invalid={!!draft.error}
         />
+      ) : field.type === "choice" ? (
+        <SettingChoices
+          id={id}
+          aria-label={field.label}
+          aria-describedby={description}
+          aria-invalid={!!draft.error}
+          disabled={disabled}
+          value={Number(draft.value)}
+          options={field.options}
+          multiline
+          onValueChange={(value) => edit(value, true)}
+        />
       ) : field.type === "select" ? (
         <Choice
           id={id}
@@ -114,13 +143,7 @@ function ConnectionControl({
             <Input
               id={id}
               aria-describedby={description}
-              type={
-                field.type === "password"
-                  ? "password"
-                  : ["integer", "number"].includes(field.type)
-                    ? "number"
-                    : "text"
-              }
+              type={connectionInputType(field)}
               step={field.type === "integer" ? 1 : "any"}
               min={field.minimum}
               max={field.maximum}
@@ -133,12 +156,7 @@ function ConnectionControl({
               value={String(draft.value)}
               aria-invalid={!!draft.error}
               onChange={(event) =>
-                edit(
-                  ["integer", "number"].includes(field.type) &&
-                    event.target.value !== ""
-                    ? Number(event.target.value)
-                    : event.target.value,
-                )
+                edit(connectionInputValue(field, event.target.value))
               }
               onBlur={() => void draft.flush()}
               onKeyDown={(event) => {
@@ -165,34 +183,92 @@ function ConnectionControl({
     </Field>
   );
 }
-function Connection({ integration }: { integration: Integration }) {
+function useConnectionCheck(
+  integrations: Integration[],
+  label: string,
+  canSignIn = false,
+) {
   const [result, setResult] = useState<Check | null>(null),
     [testing, setTesting] = useState(false);
-  const canSignIn = integration.capabilities?.includes("login") ?? false;
+  const checkId = integrations.map(keyOf).join("+");
+  const combined = integrations.length > 1;
   useEffect(() => {
     if (!result) return;
     const success = result.status === "done";
     const id = toast.add({
-      id: `connection-check:${integration.kind}/${integration.name}`,
-      description: connectionToastMessage(
-        integration.label,
-        result.status,
-        result.message,
-        canSignIn,
-      ),
+      id: `connection-check:${checkId}`,
+      description: combined
+        ? `${label}: ${result.message}`
+        : connectionToastMessage(
+            label,
+            result.status,
+            result.message,
+            canSignIn,
+          ),
       type: success ? "success" : "error",
       priority: success ? "low" : "high",
       timeout: success ? 5000 : 0,
     });
     return () => toast.close(id);
-  }, [
-    result,
-    integration.label,
-    integration.kind,
-    integration.name,
-    canSignIn,
-  ]);
+  }, [result, label, checkId, canSignIn, combined]);
   const revision = useRef(0);
+  const invalidate = () => {
+    revision.current++;
+    setResult(null);
+  };
+  async function check() {
+    if (testing) return;
+    setTesting(true);
+    setResult(null);
+    let version = revision.current;
+    try {
+      const saved = await Promise.all(
+        integrations.map((item) => flushDrafts(`connection/${keyOf(item)}/`)),
+      );
+      if (!saved.every(Boolean)) return;
+      version = revision.current;
+      const results = await serialise(() =>
+        Promise.all(
+          integrations.map((item) =>
+            api<Check>(`/api/integrations/${keyOf(item)}/check`, {
+              method: "POST",
+            }),
+          ),
+        ),
+      );
+      const value = combineConnectionChecks(results);
+      if (version === revision.current) {
+        setResult(value);
+        void queryClient.invalidateQueries({ queryKey: ["integrations"] });
+      }
+    } catch (error) {
+      if (version === revision.current)
+        setResult({ status: "failed", message: (error as Error).message });
+    } finally {
+      setTesting(false);
+    }
+  }
+  return { result, testing, invalidate, check };
+}
+
+function combineConnectionChecks(results: Check[]): Check {
+  if (results.length === 1) return results[0];
+  const failures = results.filter((result) => result.status !== "done");
+  return {
+    status: failures.length ? "failed" : "done",
+    message: (failures.length ? failures : results)
+      .map((result) => result.message)
+      .join(" "),
+  };
+}
+
+function Connection({ integration }: { integration: Integration }) {
+  const canSignIn = integration.capabilities?.includes("login") ?? false;
+  const { result, testing, invalidate, check } = useConnectionCheck(
+    [integration],
+    integration.label,
+    canSignIn,
+  );
   const { start, isConnectionBusy, connectionPhase } = useRuns();
   const busy = isConnectionBusy(integration.name);
   const [connecting, setConnecting] = useState(false);
@@ -215,34 +291,6 @@ function Connection({ integration }: { integration: Integration }) {
         : buttonText === "Signing in…"
           ? `Signing in to ${integration.label}…`
           : `${buttonText.replace("…", "")} ${integration.label}…`;
-  const invalidate = () => {
-    revision.current++;
-    setResult(null);
-  };
-  async function check() {
-    if (testing) return;
-    setTesting(true);
-    setResult(null);
-    let version = revision.current;
-    try {
-      if (!(await flushDrafts(`connection/${keyOf(integration)}/`))) return;
-      version = revision.current;
-      const value = await serialise(() =>
-        api<Check>(`/api/integrations/${keyOf(integration)}/check`, {
-          method: "POST",
-        }),
-      );
-      if (version === revision.current) {
-        setResult(value);
-        void queryClient.invalidateQueries({ queryKey: ["integrations"] });
-      }
-    } catch (error) {
-      if (version === revision.current)
-        setResult({ status: "failed", message: (error as Error).message });
-    } finally {
-      setTesting(false);
-    }
-  }
   const renderConnectionActions = (testButton: ReactNode) => (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
@@ -413,6 +461,91 @@ function ConnectionForm({
     </FieldSet>
   );
 }
+function DownloadConnections({
+  integrations,
+}: {
+  integrations: Integration[];
+}) {
+  const select = (kind: string) =>
+    integrations.find((item) => item.kind === kind && item.enabled) ??
+    integrations.find((item) => item.kind === kind);
+  const downloader = select("downloader");
+  const importer = select("importer");
+  const checks = useConnectionCheck(
+    [downloader, importer].filter((item): item is Integration => !!item),
+    "Downloads",
+  );
+  const { isConnectionBusy } = useRuns();
+  const enabled = downloader?.fields?.find(
+    (field) => field.key === "acquisition.enabled",
+  );
+  if (!downloader || !enabled) return null;
+  const integration = { ...downloader, label: "Downloads" };
+  const testButton = (
+    <ConnectionTestButton
+      integration={integration}
+      result={checks.result}
+      testing={checks.testing}
+      disabled={
+        !enabled.value ||
+        checks.testing ||
+        [downloader, importer].some(
+          (item) => item && isConnectionBusy(item.name),
+        )
+      }
+      onTest={() => void checks.check()}
+    />
+  );
+  return (
+    <div className="connection-section">
+      <FieldSet
+        className="connection-editor"
+        aria-labelledby="downloads-connection-heading"
+      >
+        <div className="flex items-center gap-4">
+          <ConnectionControl
+            integration={integration}
+            field={enabled}
+            invalidate={checks.invalidate}
+            header
+          />
+          <h3
+            id="downloads-connection-heading"
+            className="flex items-center gap-3 text-lg font-semibold"
+          >
+            <Download className="size-6" />
+            Downloads
+          </h3>
+        </div>
+        <FieldGroup>
+          {[downloader, importer].flatMap((item) =>
+            item
+              ? (item.fields ?? [])
+                  .filter(
+                    (field) =>
+                      !["enabled", "acquisition.enabled"].includes(field.key),
+                  )
+                  .map((field) => (
+                    <ConnectionControl
+                      key={`${keyOf(item)}/${field.key}`}
+                      integration={item}
+                      field={field}
+                      invalidate={checks.invalidate}
+                      action={
+                        item.kind === "importer" && field.directory
+                          ? testButton
+                          : undefined
+                      }
+                    />
+                  ))
+              : [],
+          )}
+        </FieldGroup>
+      </FieldSet>
+    </div>
+  );
+}
+
 const kinds = ["collection", "judge", "provider"];
 export function Connections() {
   const query = useQuery({
@@ -455,7 +588,7 @@ export function Connections() {
     <div className="connections-list">
       {query.isPending ? (
         <Loading text="Loading connections…">
-          {kinds.map((kind) => (
+          {[...kinds, "downloads"].map((kind) => (
             <div
               key={kind}
               className="connection-section space-y-7"
@@ -468,10 +601,23 @@ export function Connections() {
                 </div>
                 <Skeleton className="h-5 w-8 rounded-full" />
               </div>
-              <div className="space-y-3">
-                <Skeleton className="h-5 w-32" />
-                <Skeleton className="h-9 w-full" />
-              </div>
+              {Array.from(
+                { length: kind === "downloads" ? 2 : 1 },
+                (_, index) => (
+                  <div className="space-y-3" key={index}>
+                    <Skeleton className="h-5 w-32" />
+                    {kind === "downloads" && index === 0 ? (
+                      <div className="grid grid-cols-4">
+                        {[0, 1, 2, 3].map((choice) => (
+                          <Skeleton key={choice} className="h-12 sm:h-10" />
+                        ))}
+                      </div>
+                    ) : (
+                      <Skeleton className="h-9 w-full" />
+                    )}
+                  </div>
+                ),
+              )}
             </div>
           ))}
         </Loading>
@@ -496,6 +642,7 @@ export function Connections() {
                 </div>
               )),
           )}
+          <DownloadConnections integrations={query.data} />
         </>
       )}
     </div>

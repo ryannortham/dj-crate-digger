@@ -11,14 +11,14 @@ check-change:
 # One full integration checkpoint: unit tests, browser tests and one web build.
 verify: check test-browser
 
-init:
+init: acquisition-runtime
 	npm --prefix ui ci
 	uv sync
 	uv run camoufox fetch
 	uv run --with $(WEB_PLAYWRIGHT) playwright install chromium firefox --no-remove
 	npm --prefix ui run build
 
-test: web
+test: web acquisition-runtime
 	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest
 	npm --prefix ui test
 
@@ -29,7 +29,7 @@ lock-check:
 	uv lock --check
 	npm --prefix ui ci --dry-run --ignore-scripts --no-audit --no-fund
 
-test-unit:
+test-unit: acquisition-runtime
 	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest --ignore-glob='tests/test_web*.py'
 	npm --prefix ui test
 
@@ -52,11 +52,12 @@ deadcode:
 duplicates:
 	npm --prefix ui run duplicates
 
-security:
+security: acquisition-runtime
 	@requirements=$$(mktemp); \
 	trap 'rm -f "$$requirements"' EXIT HUP INT TERM; \
 	uv export --frozen --all-groups --no-emit-project --format requirements-txt > "$$requirements" && \
 	uv run --frozen pip-audit --require-hashes --disable-pip --requirement "$$requirements"
+	uv run --frozen pip-audit --path .local/acquisition-runtime/lib/python3.12/site-packages
 	npm --prefix ui run audit
 
 format:
@@ -71,3 +72,11 @@ build:
 
 serve: web
 	uv run crate-digger serve
+
+# Isolated downloader/importer environment used by disposable integration tests.
+acquisition-runtime: .local/acquisition-runtime/.installed
+
+.local/acquisition-runtime/.installed: requirements-acquisition.txt requirements-acquisition-overrides.txt
+	uv venv --allow-existing .local/acquisition-runtime
+	uv pip install --python .local/acquisition-runtime/bin/python -r requirements-acquisition.txt --override requirements-acquisition-overrides.txt
+	touch $@

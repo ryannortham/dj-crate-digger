@@ -15,6 +15,13 @@ import {
 import type { ProviderReport, Run, RunStage } from "@/lib/types";
 
 const titles: Record<string, [string, string]> = {
+  "acquisition:download": ["Downloading", "Downloaded"],
+  "acquisition:verify_download": ["Checking audio", "Checked audio"],
+  "acquisition:import": ["Importing and tagging", "Imported and tagged"],
+  "acquisition:verify_import": [
+    "Checking library file",
+    "Checked library file",
+  ],
   collection: ["Importing collection", "Imported collection"],
   import: ["Importing sets", "Imported sets"],
   discovery: ["Importing sets", "Imported sets"],
@@ -65,7 +72,15 @@ export function duration(seconds: number) {
 }
 
 function title(stage: RunStage) {
-  if (stage.status === "failed") return `Failed to ${stage.name.toLowerCase()}`;
+  if (stage.status === "failed") {
+    const actions: Record<string, string> = {
+      "acquisition:download": "download",
+      "acquisition:verify_download": "check audio",
+      "acquisition:import": "import and tag",
+      "acquisition:verify_import": "check library file",
+    };
+    return `Failed to ${actions[stage.id] ?? stage.name.toLowerCase()}`;
+  }
   if (stage.status === "blocked") return `${stage.name}: needs attention`;
   if (stage.status === "skipped") return `${stage.name}: skipped`;
   if (stage.id.startsWith("enrichment:"))
@@ -328,7 +343,7 @@ function StageRow({
           </ol>
         </>
       ) : stage.id !== "genres" || stage.assigned === undefined ? (
-        <p>{fallbackDetail(stage)}</p>
+        <p className="wrap-anywhere">{fallbackDetail(stage)}</p>
       ) : null}
       {stage.error &&
         stage.error !== (diagnostics ? provider?.error : undefined) && (
@@ -407,7 +422,11 @@ export function RunTrace({
           {duration((end - start) / 1000)}
         </p>
       )}
-      <Trace aria-label="Dig stages">
+      <Trace
+        aria-label={
+          run.kind === "downloads-add" ? "Download stages" : "Dig stages"
+        }
+      >
         {stages.map((stage) => (
           <StageRow
             key={stage.id}

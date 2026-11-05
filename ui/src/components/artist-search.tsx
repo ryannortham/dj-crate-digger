@@ -35,7 +35,11 @@ function matchingArtists(
   ].filter((person) => !excluded.has(personKey(person)));
 }
 
-function useArtistMatches(search: string, open: boolean, exclude: string[]) {
+export function useArtistMatches(
+  search: string,
+  open: boolean,
+  exclude: string[] = [],
+) {
   const query = useDebounced(search);
   const stored = useQuery({
     queryKey: ["search-people", search, "stored"],
@@ -149,9 +153,9 @@ export function ArtistSearch({
             value={`manual:${text}`}
             onSelect={() => void choose({ name: text.trim() })}
             disabled={disabled || submitting}
-            aria-label={`Add “${text.trim()}” anyway`}
+            aria-label={`Add “${text.trim()}”`}
           >
-            Add “{text.trim()}” anyway
+            Add “{text.trim()}”
           </CommandItem>
         )}
         {(fetching || submitting) && (

@@ -1,0 +1,285 @@
+import { Skeleton } from "@/components/ui/skeleton";
+import type { ReactNode } from "react";
+import type { Track } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/tooltip";
+import { Cover, Portrait } from "@/components/artwork";
+import { TrackTitle } from "@/components/track-title";
+import { TrackGenreLabel } from "@/components/track-genre";
+import { ProviderIcon } from "@/components/provider-icon";
+import { ExternalLink } from "@/components/shared";
+import {
+  isPlayable,
+  primaryProviderLink,
+  TrackPlaybackButton,
+} from "@/features/playback";
+
+export function LibraryTrackRow({
+  track,
+  index,
+  selected,
+  onSelect,
+  onPlay,
+  onPerson,
+  actions,
+  secondary,
+  cover,
+  providerControl,
+}: {
+  track: Track;
+  index: number;
+  selected: boolean;
+  onSelect: () => void;
+  onPlay: (id: number) => void;
+  onPerson: (id: number) => void;
+  actions: ReactNode;
+  secondary: ReactNode;
+  cover?: ReactNode;
+  providerControl?: ReactNode;
+}) {
+  const people = track.facts?.dj_people || [];
+  const provider = primaryProviderLink(track);
+  const providerLabel =
+    provider?.label ||
+    ({
+      tidal: "Tidal",
+      beatport: "Beatport",
+      soundcloud: "SoundCloud",
+    }[provider?.provider ?? ""] ??
+      provider?.provider);
+  const latestSets = (
+    track.facts?.latest_sets ??
+    (track.facts?.latest_set ? [track.facts.latest_set] : [])
+  ).slice(0, 3);
+  const moreSets =
+    latestSets.length === 3 ? Math.max(0, (track.facts?.sets || 0) - 3) : 0;
+  const renderGenre = () => (
+    <div className="track-genre">
+      <TrackGenreLabel track={track} />
+    </div>
+  );
+  const renderSelectorFacts = () => (
+    <div className="track-facts">
+      {people.slice(0, 5).map((person) => (
+        <Hint key={person.person_id || person.name} content={person.name}>
+          <a
+            className="dj-profile"
+            href={`?view=people&person=${person.person_id}`}
+            aria-label={`Open ${person.name} profile`}
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey) return;
+              event.preventDefault();
+              if (person.person_id) onPerson(person.person_id);
+            }}
+          >
+            <Portrait person={person} />
+          </a>
+        </Hint>
+      ))}
+      {people.length > 5 && (
+        <Hint
+          content={people
+            .slice(5)
+            .map((person) => person.name)
+            .join(", ")}
+        >
+          <span
+            className="portrait-count"
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
+            tabIndex={0}
+            aria-label={`${people.length - 5} more DJs`}
+          >
+            +{people.length - 5}
+          </span>
+        </Hint>
+      )}
+      {!people.length && (track.facts?.djs?.join(", ") || "—")}
+    </div>
+  );
+  const renderLatestSets = () => (
+    <div className="latest-set">
+      {latestSets.length
+        ? latestSets.map((set, index) => (
+            <span className="latest-set-entry" key={index}>
+              <Hint content={set}>
+                <span
+                  className="set-name"
+                  // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to the full set name tooltip.
+                  tabIndex={0}
+                >
+                  {set}
+                </span>
+              </Hint>
+              {index === 2 && moreSets > 0 && (
+                <span
+                  className="set-count"
+                  aria-label={`${moreSets} more sets`}
+                >
+                  +{moreSets}
+                </span>
+              )}
+            </span>
+          ))
+        : "—"}
+    </div>
+  );
+  const renderTrackEntry = () => (
+    <div className="track-entry">
+      <TrackPlaybackButton track={track} position={index + 1} onPlay={onPlay} />
+      <div className="track-providers">
+        {providerControl ??
+          (provider?.url && (
+            <Hint content={`Open in ${providerLabel}`}>
+              <Button variant="ghost" size="icon" className="size-9" asChild>
+                <ExternalLink
+                  href={provider.url}
+                  aria-label={`Open ${track.title} in ${providerLabel}`}
+                >
+                  <ProviderIcon provider={provider.provider} />
+                </ExternalLink>
+              </Button>
+            </Hint>
+          ))}
+      </div>
+      <Button
+        variant="ghost"
+        className="track-select"
+        data-track-id={track.track_id}
+        aria-current={selected ? "true" : "false"}
+        onClick={() => {
+          onSelect();
+        }}
+      >
+        {cover ?? <Cover track={track} className="row-cover" />}
+        <TrackTitle track={track} />
+      </Button>
+    </div>
+  );
+  return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Row clicks mirror the native select and play buttons inside.
+    <div
+      key={track.track_id}
+      className={`track-row ${selected ? "selected" : ""}`}
+      data-outcome-track-id={track.track_id}
+      onDoubleClick={(event) => {
+        const target = event.target;
+        if (
+          event.defaultPrevented ||
+          !(target instanceof Element) ||
+          !event.currentTarget.contains(target) ||
+          target.closest(
+            "a,button:not(.track-select),input,select,textarea,[role=button],[role=link],[role=checkbox],[role=combobox],[role=menuitem],[contenteditable]",
+          )
+        )
+          return;
+        if (isPlayable(track)) onPlay(track.track_id);
+      }}
+      onClick={(event) => {
+        const target = event.target;
+        if (
+          event.defaultPrevented ||
+          !(target instanceof Element) ||
+          !event.currentTarget.contains(target) ||
+          target.closest(
+            "a,button,input,select,textarea,[role=button],[role=link],[role=checkbox],[role=combobox],[role=menuitem],[contenteditable]",
+          )
+        )
+          return;
+        onSelect();
+      }}
+    >
+      {renderTrackEntry()}
+      {renderGenre()}
+      {renderSelectorFacts()}
+      {renderLatestSets()}
+      {secondary}
+      {actions}
+    </div>
+  );
+}
+
+export function LibraryTrackHeading({
+  dateHeading = "Last played",
+  actionHeading = "Review",
+}: {
+  dateHeading?: string;
+  actionHeading?: string;
+}) {
+  return (
+    <div className="list-heading">
+      <span className="column-track">Track</span>
+      <span className="column-genre">Genre</span>
+      <span className="column-djs">Played by</span>
+      <span className="column-set">Latest sets</span>
+      <span id="date-heading">{dateHeading}</span>
+      <span>{actionHeading}</span>
+    </div>
+  );
+}
+
+export function LibraryTrackSkeleton({
+  dateHeading = "Last played",
+  actionHeading = "Review",
+}: {
+  dateHeading?: string;
+  actionHeading?: string;
+}) {
+  return (
+    <div
+      role="status"
+      aria-label="Preparing your tracks"
+      className="track-skeleton"
+    >
+      <span className="sr-only">Preparing your tracks…</span>
+      <div className="list-heading" aria-hidden="true">
+        <span className="column-track">Track</span>
+        <span className="column-genre">Genre</span>
+        <span className="column-djs">Played by</span>
+        <span className="column-set">Latest sets</span>
+        <span id="date-heading">{dateHeading}</span>
+        <span>{actionHeading}</span>
+      </div>
+      {Array.from({ length: 6 }, (_, index) => (
+        <div
+          className="track-row-skeleton pointer-events-none"
+          aria-hidden="true"
+          key={index}
+        >
+          <div className="track-entry">
+            <Skeleton className="track-number mx-auto size-4" />
+            <div className="track-providers">
+              <Skeleton className="size-9" />
+            </div>
+            <div className="track-select-skeleton items-center">
+              <Skeleton className="row-cover rounded-md" />
+              <div className="space-y-2 min-w-0">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-3 w-1/3" />
+              </div>
+            </div>
+          </div>
+          <div className="track-genre">
+            <Skeleton className="h-[1.625rem] w-20 max-w-full rounded-full" />
+          </div>
+          <div className="track-facts">
+            {[0, 1, 2].map((person) => (
+              <Skeleton key={person} className="portrait size-9 rounded-full" />
+            ))}
+          </div>
+          <div className="latest-set space-y-2">
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-2/3" />
+          </div>
+          <div className="last-seen">
+            <Skeleton className="h-3 w-16 max-w-full" />
+          </div>
+          <div className="review-actions flex shrink-0 gap-1">
+            {[0, 1, 2].map((action) => (
+              <Skeleton key={action} className="size-8" />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

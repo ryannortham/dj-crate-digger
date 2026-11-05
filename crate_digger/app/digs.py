@@ -7,7 +7,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from crate_digger.app import affinities
-from crate_digger.app.reads import page
+from crate_digger.app.reads import LibraryReads, page
 from crate_digger.db import searches
 from crate_digger.db.names import aliases, rules
 from crate_digger.db.tracks import parse_credits
@@ -75,7 +75,14 @@ def search(services: Services, query: str, limit: int, catalogue: bool = True) -
             for r in conn.execute(
                 "SELECT person_id FROM track_credits UNION SELECT person_id FROM tracklist_curators "
                 "UNION SELECT person_id FROM collection_credits UNION SELECT person_id FROM person_prefs "
-                "UNION SELECT person_id FROM artist_adjustments UNION SELECT person_id FROM dig_selectors"
+                "UNION SELECT person_id FROM artist_adjustments UNION SELECT person_id FROM dig_selectors "
+                "UNION SELECT person_id FROM artist_profiles"
+            )
+        }
+        identities = {
+            (row["provider"], row["external_id"])
+            for row in conn.execute(
+                "SELECT provider, external_id FROM person_artwork WHERE external_id IS NOT NULL"
             )
         }
         rows = [
@@ -103,11 +110,6 @@ def search(services: Services, query: str, limit: int, catalogue: bool = True) -
     rows = rows[:limit]
     if not catalogue:
         return {"items": rows, "errors": []}
-    identities = {
-        (image["provider"], image["external_id"])
-        for row in rows
-        for image in row.get("artwork", [])
-    }
     errors = []
     suggestions = []
     for provider in providers.values():
@@ -160,7 +162,17 @@ def search(services: Services, query: str, limit: int, catalogue: bool = True) -
     return {"items": (rows + suggestions[:3])[:limit], "errors": errors}
 
 
-def history(services: Services, source: str | None, search: str, limit: int, offset: int) -> dict:
+def history(
+    services: Services,
+    source: str | None,
+    search: str,
+    limit: int,
+    offset: int,
+    *,
+    artists=None,
+    genres=None,
+    contains=None,
+) -> dict:
     page([], limit, offset)
     sources = {s.name for s in services.tracklist_sources(source)}
     providers = {p.name: p for p in services.providers()}
@@ -172,6 +184,23 @@ def history(services: Services, source: str | None, search: str, limit: int, off
             if row["source"] in sources
             and search.casefold() in corpus.people[row["person_id"]].casefold()
         ]
+        if artists or genres or contains:
+            reads = LibraryReads(services, people=True)
+            rows = reads.filter_people(
+                [
+                    {
+                        "person_id": row["person_id"],
+                        "name": corpus.people[row["person_id"]],
+                        "genre_tags": reads.genre_tags.get(row["person_id"], []),
+                    }
+                    for row in checks
+                ],
+                artists=artists,
+                genres=genres,
+                contains=contains,
+            )
+            eligible = {row["person_id"] for row in rows}
+            checks = [row for row in checks if row["person_id"] in eligible]
         result = page(checks, limit, offset)
         completed = searches.completed_details(
             conn, result["items"], corpus.people, corpus.identity

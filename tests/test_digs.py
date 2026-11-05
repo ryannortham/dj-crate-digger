@@ -258,6 +258,11 @@ def test_history_freezes_membership_and_reads_current_feedback(services, monkeyp
     review(db, "A - One", "down")
     before = db.path.read_bytes()
     row = services.people_history()["items"][0]
+    assert services.people_history(artists=[row["person_id"]])["total"] == 1
+    assert services.people_history(artists=[999999])["total"] == 0
+    assert services.people_history(contains=[row["name"]])["total"] == 1
+    assert services.people_history(contains=["missing"])["total"] == 0
+    assert services.people_history(genres=["missing"])["total"] == 0
     assert row["sets"][0]["tracklist_id"] == sid
     assert len(row["sets"]) == 2
     assert [(t["title"], t["verdict"]) for t in row["recommendations"]] == [("One", "down")]
@@ -268,6 +273,14 @@ def test_history_freezes_membership_and_reads_current_feedback(services, monkeyp
         assert response.status_code == 200
         assert response.json()["items"][0]["recommendations"][0]["links"][0]["label"] == "Tidal"
         assert response.json()["items"][0]["recommendations"][0]["model_fit"] == model_fit
+        filtered = client.get(
+            "/api/people/history",
+            params={"artists": 999999},
+            headers={"Authorization": "Bearer fixture"},
+        )
+        assert filtered.status_code == 200
+        assert filtered.json()["total"] == 0
+
     assert db.path.read_bytes() == before
     with db.connect() as conn:
         db.reviews.clear(conn, one)
@@ -591,3 +604,94 @@ def test_legacy_empty_search_uses_saved_zero_even_without_events(services):
     row = services.people_history()["items"][0]
     assert row["sets"] == row["recommendations"] == []
     assert row["set_count"] == 0
+
+
+def test_added_artist_profile_is_visible_and_idempotent_without_taste_or_dig(services, monkeypatch):
+    tidal = Tidal(TidalConfig())
+    monkeypatch.setattr(services, "providers", lambda *args: [tidal])
+    monkeypatch.setattr(tidal, "session", lambda: pytest.fail("Adding must stay local"))
+    with TestClient(create_app(services, "secret")) as client:
+        headers = {"Authorization": "Bearer secret"}
+        payload = {
+            "name": "New Artist",
+            "provider": "tidal",
+            "external_id": "42",
+            "artwork_url": "https://resources.tidal.com/images/portrait/320x320.jpg",
+        }
+        assert client.post("/api/people", json=payload).status_code == 401
+        response = client.post("/api/people", json=payload, headers=headers)
+        assert response.status_code == 201
+        saved = response.json()
+        pid = saved["person_id"]
+        assert saved["artwork"][0]["external_id"] == "42"
+        again = client.post("/api/people", json=payload, headers=headers).json()
+        assert again["person_id"] == pid
+        listing = client.get(f"/api/people?role=dj&artists={pid}", headers=headers).json()
+        assert [r["person_id"] for r in listing["items"]] == [pid]
+        assert listing["items"][0]["tracks"] == 0
+        assert client.get(f"/api/people/{pid}?role=dj", headers=headers).status_code == 200
+    with services.db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM artist_profiles").fetchone()[0] == 1
+        for table in (
+            "person_prefs",
+            "artist_adjustments",
+            "dig_selectors",
+            "search_target_checks",
+        ):
+            assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+    assert services.people_list(role="dj")["items"][0]["person_id"] == pid
+
+
+def test_saved_catalogue_artist_is_not_suggested_again(services, monkeypatch):
+    tidal = Tidal(TidalConfig())
+    monkeypatch.setattr(services, "providers", lambda *args: [tidal])
+    monkeypatch.setattr(
+        tidal,
+        "session",
+        lambda: SimpleNamespace(
+            search=lambda *args, **kwargs: {
+                "artists": [SimpleNamespace(id=42, name="New Artist", picture=None)]
+            }
+        ),
+    )
+    services.people_add("New Artist", "tidal", "42")
+    found = services.people_search("New Artist")
+    assert len(found["items"]) == 1
+    assert found["items"][0]["person_id"] is not None
+
+
+def test_artist_profile_migration_preserves_existing_people(tmp_path):
+    from crate_digger.db import Database
+    from crate_digger.db.migrations import MIGRATIONS
+
+    db = Database(tmp_path / "old.db")
+    with db.connect() as conn:
+        for number, script in enumerate(MIGRATIONS[:-1], 1):
+            conn.executescript(f"{script}\nPRAGMA user_version = {number};")
+        conn.execute("INSERT INTO people(name, canonical_name) VALUES ('Existing', 'existing')")
+    db.migrate()
+    db.migrate()
+    with db.read() as conn:
+        assert conn.execute("SELECT name FROM people").fetchone()[0] == "Existing"
+        assert conn.execute("SELECT COUNT(*) FROM artist_profiles").fetchone()[0] == 0
+        revision = conn.execute("SELECT value FROM library_revision").fetchone()[0]
+    with db.connect() as conn:
+        conn.execute("INSERT INTO artist_profiles VALUES (1, '2026-11-04')")
+    with db.read() as conn:
+        assert conn.execute("SELECT value FROM library_revision").fetchone()[0] > revision
+
+
+def test_catalogue_search_hides_saved_identity_even_when_name_changes(services, monkeypatch):
+    tidal = Tidal(TidalConfig())
+    monkeypatch.setattr(services, "providers", lambda *args: [tidal])
+    services.people_add("Old Name", "tidal", "42")
+    monkeypatch.setattr(
+        tidal,
+        "session",
+        lambda: SimpleNamespace(
+            search=lambda *args, **kwargs: {
+                "artists": [SimpleNamespace(id=42, name="New Name", picture=None)]
+            }
+        ),
+    )
+    assert services.people_search("New Name")["items"] == []

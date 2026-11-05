@@ -5,9 +5,10 @@ import {
   portraitKey,
   useArtworkPending,
 } from "@/lib/artwork-pending";
-import { memo, useState } from "react";
+import { memo, useState, useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
-import type { Person, Track } from "@/lib/types";
+import type { Person, Track, PortraitCrop } from "@/lib/types";
+import { portraitPlacement } from "@/lib/portrait-crop";
 import { cn } from "@/lib/utils";
 import { useVisibleGenre } from "@/lib/visible-genres";
 export function artworkUrl(value?: string) {
@@ -51,7 +52,9 @@ export const Artwork = memo(function Artwork({
   pending = false,
   attribution,
   visibilityRef,
+  crop,
 }: {
+  crop?: PortraitCrop | null;
   visibilityRef?: React.Ref<HTMLSpanElement>;
   attribution?: string;
   pending?: boolean;
@@ -59,6 +62,23 @@ export const Artwork = memo(function Artwork({
   url?: string;
   className?: string;
 }) {
+  const frame = useRef<HTMLSpanElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const faceAware =
+    /person-card-image|profile-hero-image|dig-mural-portrait/.test(
+      className || "",
+    );
+  useEffect(() => {
+    if (!faceAware || !frame.current) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setSize({
+        width: entry.contentRect.width,
+        height: entry.contentRect.height,
+      }),
+    );
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, [faceAware]);
   const sources = artworkSources(url);
   const cached = recovered.get(sources[0]);
   const [source, setSource] = useState(
@@ -76,9 +96,14 @@ export const Artwork = memo(function Artwork({
   return (
     <Hint content={attribution ? `Artwork from ${attribution}` : undefined}>
       <span
-        ref={visibilityRef}
+        ref={(element) => {
+          frame.current = element;
+          if (typeof visibilityRef === "function") visibilityRef(element);
+          else if (visibilityRef) visibilityRef.current = element;
+        }}
         className={cn("artwork", className)}
         aria-hidden="true"
+        data-face-aware={faceAware || undefined}
         data-artwork={ready ? "ready" : loading ? "loading" : "missing"}
         style={{ "--art-hue": (hash >>> 0) % 360 } as CSSProperties}
       >
@@ -93,6 +118,13 @@ export const Artwork = memo(function Artwork({
         </span>
         {source && (
           <img
+            style={
+              faceAware
+                ? crop && size.width
+                  ? portraitPlacement(crop, size.width, size.height)
+                  : undefined
+                : undefined
+            }
             src={source}
             alt=""
             loading="lazy"
@@ -165,6 +197,7 @@ export function Portrait({
       name={person.name}
       url={url}
       className={cn("portrait", className)}
+      crop={image?.crop}
       attribution={image?.provider_label || image?.provider}
     />
   );

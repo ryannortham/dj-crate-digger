@@ -6,6 +6,7 @@ from typing import Any
 
 from crate_digger.app import run_progress
 from crate_digger.app.redaction import Redactor
+from crate_digger.db import downloads
 from crate_digger.text.timeutil import now
 
 STATUSES = ("running", "done", "blocked", "failed")
@@ -129,7 +130,7 @@ class RunRepository:
     def fail_interrupted(self, conn: sqlite3.Connection) -> None:
         """Mark runs left 'running' by a previous process as failed."""
         interrupted = conn.execute(
-            "SELECT id, result FROM runs WHERE status = 'running'"
+            "SELECT id, result FROM runs WHERE status = 'running' AND kind != 'downloads-add'"
         ).fetchall()
         if not interrupted:
             return
@@ -161,7 +162,7 @@ class RunRepository:
         row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
         if row is None:
             return None
-        result = self._decode(row)
+        result = self._decode(row, conn)
         result["progress"] = self.progress(conn, run_id)
         result["events"] = [
             {
@@ -197,50 +198,70 @@ class RunRepository:
         limit: int = 20,
         *,
         before: int | None = None,
-        kind: str | None = None,
-        status: str | None = None,
-        integration: str | None = None,
+        kind: str | list[str] | None = None,
+        status: str | list[str] | None = None,
+        integration: str | list[str] | None = None,
     ) -> list[dict]:
         conditions, values = [], []
         if before is not None:
-            conditions.append("id < ?")
+            conditions.append("(started_at, id) < (SELECT started_at, id FROM runs WHERE id = ?)")
             values.append(before)
-        if kind:
-            conditions.append("kind = ?")
-            values.append(kind)
-        if status == "issues":
-            conditions.append(
-                "(status IN ('failed', 'blocked') OR "
-                "(status = 'done' AND COALESCE(json_extract(result, '$.enrichment.failed'), 0) > 0))"
-            )
-        elif status:
-            if status not in STATUSES:
-                raise ValueError(f"Unknown run status: {status}")
-            conditions.append("status = ?")
-            values.append(status)
-        if integration:
-            conditions.append(
-                "(json_extract(params, '$.name') = ? OR "
-                "json_extract(params, '$.provider') = ? OR "
-                "json_extract(params, '$.source') = ? OR "
-                "json_extract(result, '$.name') = ? OR "
-                "EXISTS (SELECT 1 FROM json_each(result, '$.enrichment.providers') WHERE key = ?) OR "
-                "EXISTS (SELECT 1 FROM json_each(result, '$.sources') WHERE key = ?) OR "
-                "EXISTS (SELECT 1 FROM json_each(result, '$.providers') WHERE key = ?) OR "
-                "EXISTS (SELECT 1 FROM json_each(result, '$.collections') WHERE key = ?) OR "
-                "EXISTS (SELECT 1 FROM json_each(result, '$.collection.collections') WHERE key = ?) OR "
-                "EXISTS (SELECT 1 FROM json_each(result, '$.tracklists.sources') WHERE key = ?))"
-            )
-            values.extend([integration] * 10)
+        kinds = [kind] if isinstance(kind, str) else kind or []
+        statuses = [status] if isinstance(status, str) else status or []
+        integrations = [integration] if isinstance(integration, str) else integration or []
+        kinds = [value for value in kinds if value]
+        statuses = [value for value in statuses if value]
+        integrations = [value for value in integrations if value]
+        if kinds:
+            conditions.append("kind IN (" + ",".join("?" for _ in kinds) + ")")
+            values.extend(kinds)
+        if statuses:
+            status_clauses = []
+            for selected in statuses:
+                if selected == "issues":
+                    status_clauses.append(
+                        "(status IN ('failed', 'blocked') OR "
+                        "(status = 'done' AND COALESCE(json_extract(result, '$.enrichment.failed'), 0) > 0))"
+                    )
+                else:
+                    if selected not in STATUSES:
+                        raise ValueError(f"Unknown run status: {selected}")
+                    status_clauses.append("status = ?")
+                    values.append(selected)
+            conditions.append("(" + " OR ".join(status_clauses) + ")")
+        if integrations:
+            integration_clauses = []
+            for selected in integrations:
+                integration_clauses.append(
+                    "(json_extract(params, '$.name') = ? OR "
+                    "json_extract(params, '$.provider') = ? OR "
+                    "json_extract(params, '$.source') = ? OR "
+                    "json_extract(result, '$.name') = ? OR "
+                    "EXISTS (SELECT 1 FROM json_each(result, '$.enrichment.providers') WHERE key = ?) OR "
+                    "EXISTS (SELECT 1 FROM json_each(result, '$.sources') WHERE key = ?) OR "
+                    "EXISTS (SELECT 1 FROM json_each(result, '$.providers') WHERE key = ?) OR "
+                    "EXISTS (SELECT 1 FROM json_each(result, '$.collections') WHERE key = ?) OR "
+                    "EXISTS (SELECT 1 FROM json_each(result, '$.collection.collections') WHERE key = ?) OR "
+                    "EXISTS (SELECT 1 FROM json_each(result, '$.tracklists.sources') WHERE key = ?))"
+                )
+                values.extend([selected] * 10)
+            conditions.append("(" + " OR ".join(integration_clauses) + ")")
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
         rows = conn.execute(
-            f"SELECT * FROM runs{where} ORDER BY id DESC LIMIT ?",  # noqa: S608 - Conditions are internal constants; all filter values are bound.
+            f"SELECT * FROM runs{where} ORDER BY started_at DESC, id DESC LIMIT ?",  # noqa: S608 - Conditions are internal constants; all filter values are bound.
             [*values, limit],
         ).fetchall()
-        return [self._decode(row) for row in rows]
+        return [self._decode(row, conn) for row in rows]
 
-    def _decode(self, row: sqlite3.Row) -> dict:
+    def _decode(self, row: sqlite3.Row, conn: sqlite3.Connection) -> dict:
         data = dict(row)
         data["params"] = json.loads(data["params"])
         data["result"] = json.loads(data["result"])
+        if data["kind"] == "downloads-add":
+            job = downloads.get(conn, data["params"]["download_id"])
+            data["result"] |= {
+                "download": job,
+                "label": f"{job['artist']} — {job['title']}",
+                "cancelled": job["status"] == "cancelled",
+            }
         return self.redactor.clean(data)

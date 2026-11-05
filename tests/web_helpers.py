@@ -164,3 +164,11 @@ def open_grouping(page, *sections):
         trigger = page.get_by_role("button", name=title, exact=True)
         if trigger.get_attribute("aria-expanded") != "true":
             trigger.click()
+
+
+def fulfil_disabled_download_stream(route):
+    """A disabled acquisition feature closes after its initial queue snapshot."""
+    route.fulfill(
+        content_type="text/event-stream",
+        body='event: snapshot\ndata: {"cursor":"fixture:0","jobs":[],"enabled":false}\n\n',
+    )

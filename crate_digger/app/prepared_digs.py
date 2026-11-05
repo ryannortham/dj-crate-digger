@@ -247,7 +247,7 @@ def enqueue(
     return show(services, plugin.name)
 
 
-def _fill_queue(services, conn, plugin) -> None:
+def _fill_queue(services, conn, plugin, excluded: set[int] | None = None) -> None:
     """Append eligible reserves for vacant automatic slots, keeping the saved draft intact."""
     rows = storage.selectors(conn, plugin.name)
     known = _known(services, conn, plugin)
@@ -257,6 +257,8 @@ def _fill_queue(services, conn, plugin) -> None:
     }
     slots = 0
     for row in rows:
+        if excluded and row["person_id"] in excluded:
+            continue
         if row["manual"] or not row["included"] or row["removed"]:
             continue
         if row["status"] in {"empty", "deferred"}:
@@ -460,13 +462,63 @@ def prepare(services: Services, source: str | None, progress: Progress | None = 
         return _prepare(services, plugin, progress)
 
 
-def _prepare(services: Services, plugin, progress: Progress | None) -> dict:
+def cache_next(services: Services, source: str, progress: Progress | None = None) -> dict:
+    """Warm the next draft alongside assessment, preserving the imported selection."""
+    plugin = source_for(services, source)
+    with services.db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        draft = conn.execute(
+            "SELECT start_selection FROM dig_drafts WHERE source=?", (source,)
+        ).fetchone()
+        excluded = (
+            {row["person_id"] for row in json.loads(draft["start_selection"] or "[]")}
+            if draft
+            else set()
+        )
+        conn.execute(
+            "INSERT INTO dig_drafts (source, created_at) VALUES (?, ?) ON CONFLICT DO NOTHING",
+            (source, now()),
+        )
+        _fill_queue(services, conn, plugin, excluded)
+    with plugin.prepare_session():
+        result = _prepare(services, plugin, progress, excluded=excluded)
+    # Completion may queue portraits before this slower source search finishes.
+    # Leave its ready selectors queued for the serial portrait/cache-only pass.
+    with services.db.connect() as conn:
+        conn.execute(
+            "UPDATE dig_selectors SET status='queued' WHERE source=? AND status='ready' "
+            "AND included=1 AND removed=0 AND EXISTS (SELECT 1 FROM dig_drafts "
+            "WHERE source=? AND starting=0 AND commit_result IS NULL)",
+            (source, source),
+        )
+    return result
+
+
+def _prepare(
+    services: Services, plugin, progress: Progress | None, *, excluded: set[int] | None = None
+) -> dict:
     failed, blocked = False, False
     while True:
         state = show(services, plugin.name)
-        if state["locked"] or state["imported"]:
+        if excluded is None and (state["locked"] or state["imported"]):
             break
-        rows = [r for r in state["selectors"] if r["included"] and not r["removed"]]
+        rows = [
+            r
+            for r in state["selectors"]
+            if r["included"]
+            and not r["removed"]
+            and (excluded is None or r["person_id"] not in excluded)
+        ]
+        if excluded is not None and state["imported"]:
+            # The visible imported draft retains its original sets for the current
+            # dig. Shared sets already imported must not fill next-batch slots.
+            with services.db.read() as conn:
+                known = _known(services, conn, plugin)
+            rows = [
+                row
+                | {"sets": [s for s in row["sets"] if plugin.canonical_url(s["url"]) not in known]}
+                for row in rows
+            ]
         waiting = [r for r in rows if r["status"] == "queued"]
         queued = next((r for r in waiting if r["manual"]), waiting[0] if waiting else None)
         if queued is None:

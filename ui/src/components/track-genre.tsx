@@ -64,7 +64,12 @@ function GenrePicker({
         predicate: ({ queryKey }) =>
           queryKey[0] === "library" &&
           queryKey.some(
-            (key) => typeof key === "string" && key.startsWith("genre:"),
+            (key) =>
+              typeof key === "string" &&
+              (key.startsWith("genre:") ||
+                key === "filter-options" ||
+                new URLSearchParams(key).has("genres") ||
+                new URLSearchParams(key).has("contains")),
           ),
       });
     } catch (error) {

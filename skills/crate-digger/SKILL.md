@@ -1,6 +1,6 @@
 ---
 name: crate-digger
-description: Crate Digger music discovery over MCP. Use for track recommendations, review history, producer, remixer or DJ preferences, followed feeds, known people, identity and data-quality repair, and sync, tracklist fetch or evaluation runs.
+description: Crate Digger music discovery over MCP. Use for track recommendations, review history, producer, remixer or DJ preferences, followed feeds, known people, identity and data-quality repair, explicit track downloads and acquisition history, and sync, tracklist fetch or evaluation runs.
 ---
 
 Crate Digger is the system of record for the owner's actionable taste: reviews, preferences and learned weights. Keep conversational context in Honcho; write taste changes only when explicitly instructed. Development/debugging and criticism of recommendations do not authorise live data changes. Tool names match the owner's CLI: tool `tracklists_fetch` is `crate-digger tracklists fetch`.
@@ -29,6 +29,7 @@ sets, sync collections or retrain. Report any remaining withheld tracks.
 - `tracks_history` reads every verdict and clear; filter by `track_id`, `month` (`YYYY-MM`) or
   `verdict`, including `clear`. Results include the current verdict, plus a
   then-versus-now summary for the matching tracks.
+- `people_add(name, provider?, external_id?, artwork_url?)` saves a visible artist profile, optionally with a selected catalogue identity, without changing taste or preparing a dig. Repeated adds reuse the same person.
 - `people_list` searches names and filters by `role` (`producer`, `remixer` or `dj`) and `preference`. The DJ directory includes every collection credit, known selector and DJ preference, independently of the next search plan or cooldowns. `collection_tracks`, `owned_productions` and `owned_remixes` describe collection relationships; DJ `owned_tracks` counts owned recordings played in their sets. `search_waits` explains active automatic-search cooldowns. `people_show(person_id, role)` returns that role's collection, tracklists, reviewed tracks and `recommendations` combining current and reviewed tracks with recorded recommendation receipts, in score order. They use cached assessments only, put unassessed reviewed tracks last and paginate after filtering to the person. Track `recommended_at` is the first recorded delivery or the completion of a dig that saved the recommendation; `reviewed_at` is the current review timestamp. Tracks without a recorded recommendation date are omitted; missing review dates are null.
 - `people_history(source=..., search=..., limit=..., offset=...)` reads each person's latest successfully completed dig, exact newly loaded sets and frozen recommendation membership, with today's reviews. Preparation searches and failed, blocked or running digs do not replace completed history. Null sets or recommendations mean details were not recorded, not zero results. Reads never contact providers or judges. Counts deduplicate equivalent recordings.
 - `people_search(query=..., limit=..., catalogue=True)` returns stored names ordered by selector trust, then up to three connected catalogue suggestions, ranked by exact name, prefix and name closeness. Set `catalogue=False` for database-only results without provider calls. External suggestions matching a stored name are hidden without verifying or attaching their profile; catalogue results never change stored profile metadata. Distinct catalogue identities remain separate when no stored name matches. Results include photos and profile identities without saving data; provider errors retain stored matches.
@@ -171,10 +172,12 @@ For an explicit connection configuration request, read `integrations_list` for e
 then call `integrations_configure(kind, name, field, value)` for each requested field. It saves
 configuration without running tasks or changing taste. Secret fields are write-only; direct the
 owner to Settings → Connections to enter keys privately. Environment and mounted secrets stay
-managed on the server. Wait for an active run to finish before changing connection settings.
+managed on the server. Download settings (downloader/importer) can be saved while library runs
+continue; wait for an active library run before changing other connection settings.
 For an explicit request to test access, call `integrations_check(kind, name)` and poll the returned
 run with `runs_show`. This contacts the selected service; the judge sends one small, billable
-test request. It does not sync, assess library tracks, or change taste.
+test request. Importer checks create, read and remove a temporary file in the download location.
+It does not sync, assess library tracks, or change taste.
 `integrations_list` supplies local setup hints only; an empty hint list does not prove access.
 
 `blocked` means a source served a challenge page; the result names it under `sources`, and the other sources still ran. Report the challenge; another attempt can run immediately. The owner can run `crate-digger sync --headed` at the Mac to solve a challenge. Integration logins are not available over MCP; the owner runs `crate-digger integrations login NAME` at the Mac.
@@ -250,3 +253,23 @@ Genres are display metadata, separate from taste assessments and ranking. Reads/
 spend on genres. See `docs/track-genres.md` for exact routing, budgets and evidence thresholds.
 
 Genre provider/model work requires the cached recommendation gate: usable assessment and a positive recommendation score. Below-threshold/unassessed or otherwise excluded recordings are skipped even with explicit IDs or force. Resumed genre passes recheck eligibility; existing tags are retained.
+
+
+## Downloading liked tracks
+
+Use `downloads_list(tab="on-deck")` for current liked tracks and saved acquisition status;
+`tab="history"` reads previous jobs. Page with limit/offset. Reads never download, judge or
+inspect completed files. Liking a track is taste feedback, not a download request.
+
+For an explicit acquisition request, call `downloads_add(track_ids=[...], request_key="...")`
+with exact track IDs and a stable unique request key. Reuse that key after an uncertain response.
+Report per-track acceptance, existing jobs and unavailable matches. `again=true` is a deliberate
+new acquisition, including for owned/completed tracks, and requires that intent from the owner.
+It cannot duplicate active work. Missing or ambiguous saved matches require separate link repair.
+
+Poll `downloads_show(job_id)` for the stored trace, allowing about 30 seconds between reads.
+Downloads run independently of dig runs. Completion means verified audio imported to Beets with
+Crate Digger's genre tags; it does not establish rekordbox ownership or current file presence.
+Use `downloads_retry(job_id, request_key)` or `downloads_cancel(job_id, request_key)` only
+on the owner's request. Retry reconciles retained checkpoints; cancellation preserves imported music.
+A blocked job may need connection setup. These tools never start login or change deployment ownership.

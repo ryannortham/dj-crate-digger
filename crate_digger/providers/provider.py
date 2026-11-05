@@ -69,6 +69,16 @@ class ReferenceResolver:
         raise NotImplementedError
 
 
+class DownloadSessionProvider:
+    """Optional account hand-off to a downloader, through private stdin only.
+
+    The provider owns sign-in and refresh. Never persist or expose the returned credentials.
+    """
+
+    def download_session(self) -> dict[str, str]:
+        raise NotImplementedError
+
+
 class LookupDeferred(Exception):
     """The optional enrichment request budget is exhausted."""
 

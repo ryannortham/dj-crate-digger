@@ -1,5 +1,12 @@
+import { EmptyState } from "@/components/empty-state";
+import {
+  LibraryTrackRow,
+  LibraryTrackSkeleton,
+  LibraryTrackHeading,
+} from "@/components/library-track-row";
+import { useTrackFilterWorkflow, trackFilterParams } from "./track-filters";
 import { MediaCard } from "@/components/media-card";
-import { TrackGenre, TrackGenreLabel } from "@/components/track-genre";
+import { TrackGenre } from "@/components/track-genre";
 import { showErrorToast } from "@/components/error-toast";
 import { ArtistLinks } from "@/components/artist-links";
 import { ProviderIcon } from "@/components/provider-icon";
@@ -7,11 +14,8 @@ import { TrackTitle } from "@/components/track-title";
 import { SetLink } from "@/components/set-link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, type InfiniteData } from "@tanstack/react-query";
-import {
-  isPlayable,
-  primaryProviderLink,
-  TrackPlaybackButton,
-} from "./playback";
+import { TrackPlaybackButton } from "./playback";
+import { DownloadShortcut } from "@/components/download-shortcut";
 import { FeedbackActions } from "@/components/feedback-actions";
 import { api, json, queryClient } from "@/lib/api";
 import { dateLabel, queueNotice } from "@/lib/format";
@@ -33,7 +37,6 @@ import { Cover, Portrait } from "@/components/artwork";
 import { TrackTransition } from "@/components/track-transition";
 import { ExternalLink, Failure } from "@/components/shared";
 import { requestArtwork } from "./artwork-loader";
-import { useDebounced } from "@/hooks/use-debounced";
 import {
   readLibraryLocation,
   saveLibraryLocation,
@@ -101,7 +104,7 @@ function readLibraryPage(
   genreId: number | null = null,
 ) {
   const filter =
-    (search ? `&search=${encodeURIComponent(search)}` : "") +
+    (search ? `&${search}` : "") +
     (view === "queue" && genreId != null ? `&genre_id=${genreId}` : "");
   return api<Queue>(
     view === "reviewed"
@@ -148,11 +151,16 @@ export function useLibrary(view: View) {
   const [selection, setSelection] = useState<Track | null>(
     () => readLibraryLocation(view).selected ?? null,
   );
+  const [reveal, setReveal] = useState<{
+    track: Track;
+    view: "queue" | "reviewed";
+  } | null>(null);
   const [history, setHistory] = useState<Track[]>([]);
   const [playbackSelection, setPlaybackSelection] = useState<{
     track: Track;
     tracks: Track[];
     related: boolean;
+    includeReviewed?: boolean;
   } | null>(() =>
     view === "people" && selection && !savedPlayback
       ? { track: selection, tracks: [selection], related: false }
@@ -168,19 +176,13 @@ export function useLibrary(view: View) {
   const locks = useRef(new Set<number>());
   const fetching = useRef(new Set<string>());
   const listening = view === "queue" || view === "reviewed";
-  const lastView = useRef<View>("queue");
+  const lastView = useRef<"queue" | "reviewed">("queue");
   if (listening) lastView.current = view;
   const listView = lastView.current;
-  const [searches, setSearches] = useState<Record<string, string>>(() => ({
-    queue: readLibraryLocation("queue").search ?? "",
-    reviewed: readLibraryLocation("reviewed").search ?? "",
-  }));
-  const searchText = searches[listView] || "";
-  const [genreId, setGenreId] = useState<number | null>(
-    () => readLibraryLocation("queue").genreId ?? null,
-  );
-  const genre = listView === "queue" ? genreId : null;
-  const search = useDebounced(searchText.trim());
+  const workflow = useTrackFilterWorkflow(listView);
+  const { filters, setFilters } = workflow;
+  const genre = null;
+  const search = trackFilterParams(workflow.appliedFilters);
   const scope = `${listView}:${search}:${genre ?? "all"}`;
   const query = useQuery({
     ...libraryQuery(listView, search, genre),
@@ -219,8 +221,8 @@ export function useLibrary(view: View) {
   }, [view, listening]);
   useEffect(() => {
     if (!listening) return;
-    saveLibraryLocation(listView, { search: searchText });
-  }, [listening, listView, searchText]);
+    saveLibraryLocation(listView, { search });
+  }, [listening, listView, search]);
   useEffect(() => {
     if (savedPlayback && restoredTrack.isPending) return;
     const restored = restoredTrack.data;
@@ -262,7 +264,12 @@ export function useLibrary(view: View) {
     const track = tracks.find((track) => track.track_id === id);
     if (!track) return;
     select(id);
-    setPlaybackSelection({ track, tracks, related: false });
+    setPlaybackSelection({
+      track,
+      tracks,
+      related: false,
+      includeReviewed: !listening && playbackSelection?.includeReviewed,
+    });
   };
   const detail = useQuery({
     queryKey: ["track", selectedId],
@@ -466,6 +473,7 @@ export function useLibrary(view: View) {
           playbackSelection?.track ??
           null),
       playbackTracks,
+      playbackIncludesReviewed: playbackSelection?.includeReviewed ?? false,
     };
   }
   function listState() {
@@ -482,34 +490,45 @@ export function useLibrary(view: View) {
         (append.scope === scope && append.error) || query.error?.message || "",
     };
   }
+  const suspendFilters = workflow.setEnabled;
+  useEffect(() => {
+    if (!reveal || view !== reveal.view) return;
+    suspendFilters(false);
+    if (search || query.isFetching || !query.data) return;
+    const row = document.querySelector(
+      `[data-track-id="${reveal.track.track_id}"]`,
+    );
+    if (row) {
+      row.scrollIntoView({ block: "center" });
+      setReveal(null);
+    } else if (
+      !query.data.exhausted &&
+      query.data.scanned < (query.data.total ?? 0) &&
+      !append.loading &&
+      !append.error
+    ) {
+      void load(true);
+    } else if (!append.loading) setReveal(null);
+  }, [
+    reveal,
+    view,
+    search,
+    query.data,
+    query.isFetching,
+    append,
+    load,
+    suspendFilters,
+  ]);
   const appending =
     append.scope === scope && (append.loading || !!append.error);
   return {
     contextView: listening ? listView : view,
     listView,
-    searchText,
     search,
-    genreId,
-    setGenreId: (value: number | null) => {
-      setGenreId(value);
-      setSelection(null);
-      setHistory([]);
-      saveLibraryLocation("queue", {
-        genreId: value,
-        selected: null,
-        scrollTop: 0,
-        count: 0,
-      });
-    },
-    setSearchText: (value: string) => {
-      if (value !== searchText)
-        saveLibraryLocation(listView, {
-          search: value,
-          scrollTop: 0,
-          count: 0,
-        });
-      setSearches((current) => ({ ...current, [listView]: value }));
-    },
+    filters,
+    setFilters,
+    filtersOpen: workflow.enabled,
+    setFiltersOpen: workflow.setEnabled,
     tracks,
     selected,
     detail,
@@ -520,6 +539,11 @@ export function useLibrary(view: View) {
     load,
     prefetch,
     select,
+    revealTrack: (track: Track, target: "queue" | "reviewed") => {
+      saveLibraryLocation(target, { selected: track, sections: undefined });
+      setSelection(track);
+      setReveal({ track, view: target });
+    },
     playTrack,
     review,
     pending,
@@ -527,10 +551,21 @@ export function useLibrary(view: View) {
     playHistory: (track: Track, items: Track[]) => {
       setHistory(items);
       setSelection(track);
-      setPlaybackSelection({ track, tracks: items, related: false });
+      setPlaybackSelection({
+        track,
+        tracks: items,
+        related: view === "downloads",
+        includeReviewed: view === "downloads",
+      });
     },
     playRelated: (track: Track, items: Track[]) => {
-      setPlaybackSelection({ track, tracks: items, related: true });
+      setPlaybackSelection({
+        track,
+        tracks: items,
+        related: true,
+        includeReviewed:
+          items === playbackTracks && playbackSelection?.includeReviewed,
+      });
     },
   };
 }
@@ -704,62 +739,7 @@ export function TrackList({
   useVisibleOutcomes(root, library.tracks, library.queue?.presentation_id);
   const notice = queueNotice(library.queue?.assessment);
   const renderTrackSkeleton = () => (
-    <div
-      role="status"
-      aria-label="Preparing your tracks"
-      className="track-skeleton"
-    >
-      <span className="sr-only">Preparing your tracks…</span>
-      <div className="list-heading" aria-hidden="true">
-        <span className="column-track">Track</span>
-        <span className="column-genre">Genre</span>
-        <span className="column-djs">Played by</span>
-        <span className="column-set">Latest sets</span>
-        <span id="date-heading">{reviewed ? "Reviewed" : "Last played"}</span>
-        <span>Review</span>
-      </div>
-      {Array.from({ length: 6 }, (_, index) => (
-        <div
-          className="track-row-skeleton pointer-events-none"
-          aria-hidden="true"
-          key={index}
-        >
-          <div className="track-entry">
-            <Skeleton className="track-number mx-auto size-4" />
-            <div className="track-providers">
-              <Skeleton className="size-9" />
-            </div>
-            <div className="track-select-skeleton items-center">
-              <Skeleton className="row-cover rounded-md" />
-              <div className="space-y-2 min-w-0">
-                <Skeleton className="h-4 w-2/3" />
-                <Skeleton className="h-3 w-1/3" />
-              </div>
-            </div>
-          </div>
-          <div className="track-genre">
-            <Skeleton className="h-[1.625rem] w-20 max-w-full rounded-full" />
-          </div>
-          <div className="track-facts">
-            {[0, 1, 2].map((person) => (
-              <Skeleton key={person} className="portrait size-9 rounded-full" />
-            ))}
-          </div>
-          <div className="latest-set space-y-2">
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-2/3" />
-          </div>
-          <div className="last-seen">
-            <Skeleton className="h-3 w-16 max-w-full" />
-          </div>
-          <div className="review-actions flex shrink-0 gap-1">
-            {[0, 1, 2].map((action) => (
-              <Skeleton key={action} className="size-8" />
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
+    <LibraryTrackSkeleton dateHeading={reviewed ? "Reviewed" : "Last played"} />
   );
   const renderTracks = () => (
     <div
@@ -773,225 +753,51 @@ export function TrackList({
           renderTrackSkeleton()
         )
       ) : !library.tracks.length && library.search ? (
-        <div className="empty-state">
-          <h2>No matching tracks</h2>
-          <p>Try another track title or artist.</p>
-        </div>
+        <EmptyState>
+          <p>No tracks match your search.</p>
+        </EmptyState>
       ) : !library.tracks.length ? (
-        <div className="empty-state">
-          <h2>
+        <EmptyState
+          title={reviewed ? undefined : "No recommendations available"}
+        >
+          <p>
             {reviewed
-              ? "No reviews here yet"
+              ? "Tracks you review will appear here."
               : library.queue?.assessment?.withheld &&
                   !library.queue.assessment.ready
-                ? "Waiting for taste assessments"
-                : "Nothing to recommend yet"}
-          </h2>
-          <p>
-            {library.queue?.assessment?.withheld &&
-            !library.queue.assessment.ready
-              ? "Your tracks are still here. Complete the assessments to see your recommendations."
-              : library.queue?.assessment?.not_recommended
-                ? "None of the assessed tracks are expected to suit your current taste."
-                : "Start a dig to find what DJs are playing."}
+                ? "Complete the assessments to see your recommendations."
+                : library.queue?.assessment?.not_recommended
+                  ? "None of the assessed tracks are expected to suit your current taste."
+                  : "Start a dig to discover tracks."}
           </p>
-        </div>
+        </EmptyState>
       ) : (
         <>
-          <div className="list-heading">
-            <span className="column-track">Track</span>
-            <span className="column-genre">Genre</span>
-            <span className="column-djs">Played by</span>
-            <span className="column-set">Latest sets</span>
-            <span id="date-heading">
-              {reviewed ? "Reviewed" : "Last played"}
-            </span>
-            <span>Review</span>
-          </div>
-          {library.tracks.map((track, index) => {
-            const people = track.facts?.dj_people || [];
-            const provider = primaryProviderLink(track);
-            const providerLabel =
-              provider?.label ||
-              ({
-                tidal: "Tidal",
-                beatport: "Beatport",
-                soundcloud: "SoundCloud",
-              }[provider?.provider ?? ""] ??
-                provider?.provider);
-            const latestSets = (
-              track.facts?.latest_sets ??
-              (track.facts?.latest_set ? [track.facts.latest_set] : [])
-            ).slice(0, 3);
-            const moreSets =
-              latestSets.length === 3
-                ? Math.max(0, (track.facts?.sets || 0) - 3)
-                : 0;
-            const renderGenre = () => (
-              <div className="track-genre">
-                <TrackGenreLabel track={track} />
-              </div>
-            );
-            const renderSelectorFacts = () => (
-              <div className="track-facts">
-                {people.slice(0, 5).map((person) => (
-                  <Hint
-                    key={person.person_id || person.name}
-                    content={person.name}
-                  >
-                    <a
-                      className="dj-profile"
-                      href={`?view=people&person=${person.person_id}`}
-                      aria-label={`Open ${person.name} profile`}
-                      onClick={(event) => {
-                        if (event.metaKey || event.ctrlKey) return;
-                        event.preventDefault();
-                        if (person.person_id) onPerson(person.person_id);
-                      }}
-                    >
-                      <Portrait person={person} />
-                    </a>
-                  </Hint>
-                ))}
-                {people.length > 5 && (
-                  <Hint
-                    content={people
-                      .slice(5)
-                      .map((person) => person.name)
-                      .join(", ")}
-                  >
-                    <span
-                      className="portrait-count"
-                      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
-                      tabIndex={0}
-                      aria-label={`${people.length - 5} more DJs`}
-                    >
-                      +{people.length - 5}
-                    </span>
-                  </Hint>
-                )}
-                {!people.length && (track.facts?.djs?.join(", ") || "—")}
-              </div>
-            );
-            const renderLatestSets = () => (
-              <div className="latest-set">
-                {latestSets.length
-                  ? latestSets.map((set, index) => (
-                      <span className="latest-set-entry" key={index}>
-                        <Hint content={set}>
-                          <span
-                            className="set-name"
-                            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to the full set name tooltip.
-                            tabIndex={0}
-                          >
-                            {set}
-                          </span>
-                        </Hint>
-                        {index === 2 && moreSets > 0 && (
-                          <span
-                            className="set-count"
-                            aria-label={`${moreSets} more sets`}
-                          >
-                            +{moreSets}
-                          </span>
-                        )}
-                      </span>
-                    ))
-                  : "—"}
-              </div>
-            );
-            const renderTrackEntry = () => (
-              <div className="track-entry">
-                <TrackPlaybackButton
-                  track={track}
-                  position={index + 1}
-                  onPlay={onPlay}
-                />
-                <div className="track-providers">
-                  {provider?.url && (
-                    <Hint content={`Open in ${providerLabel}`}>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-9"
-                        asChild
-                      >
-                        <ExternalLink
-                          href={provider.url}
-                          aria-label={`Open ${track.title} in ${providerLabel}`}
-                        >
-                          <ProviderIcon provider={provider.provider} />
-                        </ExternalLink>
-                      </Button>
-                    </Hint>
-                  )}
-                </div>
-                <Button
-                  variant="ghost"
-                  className="track-select"
-                  data-track-id={track.track_id}
-                  aria-current={
-                    library.selected?.track_id === track.track_id
-                      ? "true"
-                      : "false"
-                  }
-                  onClick={() => {
-                    library.select(track.track_id);
-                    onOpen();
-                  }}
-                >
-                  <Cover track={track} className="row-cover" />
-                  <TrackTitle track={track} />
-                </Button>
-              </div>
-            );
-            return (
-              // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Row clicks mirror the native select and play buttons inside.
-              <div
-                key={track.track_id}
-                className={`track-row ${library.selected?.track_id === track.track_id ? "selected" : ""}`}
-                data-outcome-track-id={track.track_id}
-                onDoubleClick={(event) => {
-                  const target = event.target;
-                  if (
-                    event.defaultPrevented ||
-                    !(target instanceof Element) ||
-                    !event.currentTarget.contains(target) ||
-                    target.closest(
-                      "a,button:not(.track-select),input,select,textarea,[role=button],[role=link],[role=checkbox],[role=combobox],[role=menuitem],[contenteditable]",
-                    )
-                  )
-                    return;
-                  if (isPlayable(track)) onPlay(track.track_id);
-                }}
-                onClick={(event) => {
-                  const target = event.target;
-                  if (
-                    event.defaultPrevented ||
-                    !(target instanceof Element) ||
-                    !event.currentTarget.contains(target) ||
-                    target.closest(
-                      "a,button,input,select,textarea,[role=button],[role=link],[role=checkbox],[role=combobox],[role=menuitem],[contenteditable]",
-                    )
-                  )
-                    return;
-                  library.select(track.track_id);
-                  onOpen();
-                }}
-              >
-                {renderTrackEntry()}
-                {renderGenre()}
-                {renderSelectorFacts()}
-                {renderLatestSets()}
+          <LibraryTrackHeading
+            dateHeading={reviewed ? "Reviewed" : "Last played"}
+          />
+          {library.tracks.map((track, index) => (
+            <LibraryTrackRow
+              key={track.track_id}
+              track={track}
+              index={index}
+              selected={library.selected?.track_id === track.track_id}
+              onSelect={() => {
+                library.select(track.track_id);
+                onOpen();
+              }}
+              onPlay={onPlay}
+              onPerson={onPerson}
+              secondary={
                 <time className="last-seen">
                   {dateLabel(
                     reviewed ? track.reviewed_at : track.facts?.last_seen,
                   )}
                 </time>
-                <ReviewActions track={track} library={library} />
-              </div>
-            );
-          })}
+              }
+              actions={<ReviewActions track={track} library={library} />}
+            />
+          ))}
         </>
       )}
     </div>
@@ -1202,6 +1008,9 @@ export function Inspector({
           })}
         </nav>
       ) : null}
+      <DownloadShortcut
+        track={{ ...track, review: detail?.review ?? track.review }}
+      />
     </div>
   );
   const renderRelatedSets = () => (

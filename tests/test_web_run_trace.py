@@ -184,7 +184,8 @@ def test_activity_filters_reset_pagination_and_keep_diagnostic_event_text(browse
     open_app(
         page,
         integrations=[
-            {"kind": "provider", "name": "catalogue", "label": "Music catalogue", "enabled": False}
+            {"kind": "provider", "name": "catalogue", "label": "Music catalogue", "enabled": False},
+            {"kind": "provider", "name": "archive", "label": "Archive service", "enabled": False},
         ],
     )
     run = {
@@ -199,6 +200,10 @@ def test_activity_filters_reset_pagination_and_keep_diagnostic_event_text(browse
     history = [
         dict(run, id=i, kind="sync", status="done", params={}, result={}) for i in range(26, 1, -1)
     ] + [run]
+    history[0] = dict(history[0], kind="digs-start")
+    history[-2] = dict(
+        run, id=2, kind="integrations-check", status="blocked", params={"name": "archive"}
+    )
     queries = []
 
     def runs(route):
@@ -206,11 +211,22 @@ def test_activity_filters_reset_pagination_and_keep_diagnostic_event_text(browse
         queries.append(query)
         rows = history
         if "kind" in query:
-            rows = [row for row in rows if row["kind"] == query["kind"][0]]
+            rows = [row for row in rows if row["kind"] in query["kind"]]
         if "status" in query:
-            rows = [row for row in rows if row["status"] == "failed"]
+            rows = [
+                row
+                for row in rows
+                if row["status"] in query["status"]
+                or "issues" in query["status"]
+                and row["status"] in {"failed", "blocked"}
+            ]
         if "integration" in query:
-            rows = [row for row in rows if row["params"].get("provider") == query["integration"][0]]
+            rows = [
+                row
+                for row in rows
+                if (row["params"].get("provider") or row["params"].get("name"))
+                in query["integration"]
+            ]
         if "before" in query:
             rows = [row for row in rows if row["id"] < int(query["before"][0])]
         route.fulfill(json=rows[:20])
@@ -221,24 +237,40 @@ def test_activity_filters_reset_pagination_and_keep_diagnostic_event_text(browse
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Activity", exact=True).click()
     page.locator('[data-run-id="7"]').scroll_into_view_if_needed()
-    expect(page.locator(".activity-row")).to_have_count(26)
-    page.get_by_role("button", name="Filter status: All", exact=True).click()
+    rows = page.locator(".activity-row")
+    expect(rows).to_have_count(26)
+    toggle = page.get_by_role("button", name="Toggle activity filters", exact=True)
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    toggle.click()
+    bar = page.get_by_role("group", name="Activity filters", exact=True)
+    expect(bar.get_by_role("heading", name="Filters:", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Filter statuses", exact=True).click()
     page.get_by_role("option", name="With issues", exact=True).click()
-    expect(page.locator(".activity-row")).to_have_count(1)
-    expect(page.get_by_role("button", name="Filter status: With issues")).to_be_focused()
+    expect(rows).to_have_count(2)
+    expect(page.get_by_role("button", name="Filter statuses", exact=True)).to_be_focused()
     assert queries[-1] == {"status": ["issues"]}
-    page.get_by_role("button", name="Filter operation: All", exact=True).click()
-    page.get_by_role("combobox", name="Search operation").press("Escape")
-    expect(page.get_by_role("button", name="Filter operation: All")).to_be_focused()
-    page.get_by_role("button", name="Filter operation: All", exact=True).press("Enter")
-    page.get_by_role("combobox", name="Search operation").fill("listening")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.get_by_role("button", name="Filter operations", exact=True).click()
+    page.get_by_role("listbox", name="Operations", exact=True).press("Escape")
+    expect(page.get_by_role("button", name="Filter operations", exact=True)).to_be_focused()
+    page.get_by_role("button", name="Filter operations", exact=True).press("Enter")
+    expect(
+        page.get_by_role("listbox", name="Operations", exact=True).get_by_role("combobox")
+    ).to_have_count(0)
+    expect(page.get_by_role("option", name="Find listening links", exact=True)).to_have_text(
+        "Find listening links"
+    )
+    expect(page.get_by_role("option", name="Dig", exact=True)).to_have_count(1)
     page.screenshot(path=str(Path("/tmp") / f"crate-activity-filter-menu-{width}.png"))
-    page.get_by_role("option", name="Find listening links links-match", exact=True).click()
-    page.get_by_role("button", name="Filter integration: All", exact=True).click()
-    page.get_by_role("combobox", name="Search integration").fill("catalogue")
-    page.get_by_role("option", name="Music catalogue catalogue", exact=True).click()
-    expect(page.locator(".activity-row")).to_have_count(1)
+    page.get_by_role("option", name="Find listening links", exact=True).click()
+    expect(rows).to_have_count(1)
+    field = page.get_by_role("combobox", name="Search activity", exact=True)
+    field.fill("catalogue")
+    suggestions = page.get_by_role("listbox", name="Matching activity filters", exact=True)
+    expect(suggestions.locator("[cmdk-group-heading]")).to_have_count(0)
+    expect(suggestions.get_by_role("option")).to_have_count(1)
+    page.get_by_role("option", name="Music catalogue", exact=True).click()
+    expect(field).to_have_value("")
+    expect(rows).to_have_count(1)
     page.get_by_role("button", name="Details for Find listening links · catalogue").click()
     expect(page.get_by_role("list", name="Saved events")).to_contain_text(
         "Model scoring retry: HTTP 503"
@@ -248,14 +280,61 @@ def test_activity_filters_reset_pagination_and_keep_diagnostic_event_text(browse
         "status": ["issues"],
         "integration": ["catalogue"],
     }
+    field.fill("integrations-check")
+    expect(page.get_by_role("option", name="Test connection", exact=True)).to_have_text(
+        "Test connection"
+    )
+    page.get_by_role("option", name="Test connection", exact=True).click()
+    expect(rows).to_have_count(1)
+    page.get_by_role("button", name="Filter integrations", exact=True).click()
+    expect(
+        page.get_by_role("listbox", name="Integrations", exact=True).get_by_role("combobox")
+    ).to_have_count(0)
+    page.get_by_role("option", name="Archive service", exact=True).click()
+    expect(rows).to_have_count(2)
+    assert queries[-1] == {
+        "kind": ["integrations-check", "links-match"],
+        "status": ["issues"],
+        "integration": ["archive", "catalogue"],
+    }
+    page.get_by_role("button", name="Filter statuses", exact=True).click()
+    page.get_by_role("option", name="Failed / incomplete", exact=True).click()
+    expect(bar.get_by_role("button", name="Remove With issues filter", exact=True)).to_be_visible()
+    expect(
+        bar.get_by_role("button", name="Remove Failed / incomplete filter", exact=True)
+    ).to_be_visible()
+    expect(rows).to_have_count(2)
     page.screenshot(path=str(Path("/tmp") / f"crate-activity-filters-{width}.png"))
-    expect(page.get_by_role("button", name="Apply", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Filter integration: Music catalogue", exact=True).click()
-    page.get_by_role("combobox", name="Search integration").fill("missing")
-    page.get_by_role("option", name="Use exact name “missing”", exact=True).click()
-    expect(page.get_by_text("No activity matches these filters.")).to_be_visible()
+    toggle.click()
+    expect(rows).to_have_count(26)
+    toggle.click()
+    expect(rows).to_have_count(2)
+    page.reload()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(rows).to_have_count(2)
+    page.get_by_role("button", name="Remove Music catalogue filter", exact=True).click()
+    expect(rows).to_have_count(1)
+    page.get_by_role("button", name="Remove Archive service filter", exact=True).click()
+    expect(rows).to_have_count(2)
+    field.fill("missing")
+    page.get_by_role("option", name="missing", exact=True).click()
+    expect(page.get_by_text("No activity matches your filters.")).to_be_visible()
     page.get_by_role("button", name="Reset", exact=True).click()
     expect(page.locator('[data-run-id="26"]')).to_be_visible()
+    field.fill("digs-start")
+    expect(page.get_by_role("option", name="Dig", exact=True)).to_have_count(1)
+    with page.expect_response(
+        lambda response: (
+            "/api/runs?" in response.url
+            and parse_qs(urlsplit(response.url).query).get("kind") == ["digs-start", "sync"]
+        )
+    ):
+        page.get_by_role("option", name="Dig", exact=True).click()
+    expect(page.locator('[data-run-id="26"]')).to_be_visible()
+    expect(page.locator('[data-run-id="25"]')).to_be_visible()
+    expect(page.locator('[data-run-id="2"]')).to_have_count(0)
+    assert queries[-1]["kind"] == ["digs-start", "sync"]
+    expect(bar.get_by_role("button", name="Remove Dig filter", exact=True)).to_have_count(1)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 

@@ -439,3 +439,161 @@ def test_folder_browser_opens_nearest_existing_parent_and_reports_permissions(
     with pytest.raises(ValueError, match="Permission denied") as error:
         services.integrations_folders("collection", "rekordbox", "db_dir", str(tmp_path))
     assert "private system detail" not in str(error.value)
+
+
+def test_downloads_toggle_enables_internal_components_atomically(tmp_path):
+    from crate_digger.app import connections
+    from crate_digger.app.config import AppConfig
+
+    path = tmp_path / "config.yaml"
+    raw = {
+        "acquisition": {"enabled": False, "exclusive_imports": True},
+        "downloaders": {"streamrip": {"enabled": False, "quality": 3}},
+        "importers": {
+            "beets": {
+                "enabled": False,
+                "library": str(tmp_path / "music"),
+                "database": str(tmp_path / "custom.db"),
+            }
+        },
+    }
+    path.write_text(yaml.safe_dump(raw))
+    config = AppConfig.model_validate(raw)
+    config._path = path
+    enabled = connections.configure(config, "downloader", "streamrip", "acquisition.enabled", True)
+    assert enabled.acquisition.enabled
+    assert enabled.downloaders["streamrip"].enabled
+    assert enabled.importers["beets"].enabled
+    assert enabled.downloaders["streamrip"].quality == 3
+    assert enabled.importers["beets"].library == tmp_path / "music"
+    assert enabled.importers["beets"].database == tmp_path / "custom.db"
+    disabled = connections.configure(
+        enabled, "downloader", "streamrip", "acquisition.enabled", False
+    )
+    assert not disabled.acquisition.enabled
+    assert disabled.downloaders["streamrip"].enabled
+    assert disabled.importers["beets"].enabled
+    assert disabled.acquisition.exclusive_imports
+
+
+def test_download_connection_fields_hide_internal_details(tmp_path):
+    from crate_digger.app.config import AppConfig
+    from crate_digger.app.services import Services
+
+    services = Services(AppConfig(database={"path": tmp_path / "db"}))
+    rows = services.integrations_list()
+    downloader = next(r for r in rows if r["kind"] == "downloader")
+    importer = next(r for r in rows if r["kind"] == "importer")
+    assert {f["key"] for f in downloader["fields"]} == {"acquisition.enabled", "quality"}
+    assert {f["key"] for f in importer["fields"]} == {"library"}
+    quality = next(f for f in downloader["fields"] if f["key"] == "quality")
+    assert quality["type"] == "choice"
+    assert quality["options"] == [
+        [0, "256kbps AAC"],
+        [1, "320kbps AAC"],
+        [2, "16/44.1 FLAC"],
+        [3, "24/44.1 FLAC"],
+    ]
+    assert importer["fields"][0]["label"] == "Download location"
+    assert importer["fields"][0]["directory"]
+
+
+def test_download_settings_can_change_while_a_dig_holds_operation_lock(
+    configured, tmp_path, monkeypatch
+):
+    services, path = configured
+    with TestClient(create_app(services, token="fixture")) as client:
+        worker = services.download_coordinator
+        starts = []
+
+        def start():
+            starts.append(True)
+            assert services.config.acquisition.enabled
+            assert services.config.downloaders["streamrip"].enabled
+            assert services.config.importers["beets"].enabled
+            worker.started = True
+
+        monkeypatch.setattr(worker, "start", start)
+        with services.operation_lock:
+            for kind, name, field, value in [
+                ("downloader", "streamrip", "acquisition.enabled", True),
+                ("downloader", "streamrip", "quality", 2),
+                ("importer", "beets", "library", str(tmp_path / "downloads")),
+                ("downloader", "streamrip", "acquisition.enabled", False),
+                ("downloader", "streamrip", "acquisition.enabled", True),
+            ]:
+                response = client.patch(
+                    f"/api/integrations/{kind}/{name}",
+                    headers=AUTH,
+                    json={"field": field, "value": value},
+                )
+                assert response.status_code == 200, response.text
+                assert services.operation_lock.locked()
+            assert (
+                client.patch(
+                    "/api/integrations/provider/tidal",
+                    headers=AUTH,
+                    json={"field": "enabled", "value": False},
+                ).status_code
+                == 409
+            )
+        assert starts == [True]
+    saved = load_config(path)
+    assert saved.acquisition.enabled
+    assert saved.downloaders["streamrip"].quality == 2
+    assert saved.importers["beets"].library == tmp_path / "downloads"
+    assert saved.providers["tidal"].queue_tracks == 23
+
+
+def test_concurrent_download_settings_preserve_both_edits(configured, monkeypatch, tmp_path):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from crate_digger.app import connections
+
+    services, path = configured
+    first_entered = threading.Event()
+    release = threading.Event()
+    second_started = threading.Event()
+    second_entered = threading.Event()
+    original = connections.configure
+
+    def configure(config, kind, name, field, value):
+        if field == "quality":
+            first_entered.set()
+            assert release.wait(5)
+        else:
+            second_entered.set()
+        return original(config, kind, name, field, value)
+
+    def save_location():
+        second_started.set()
+        return services.integrations_configure(
+            "importer", "beets", "library", str(tmp_path / "downloads")
+        )
+
+    monkeypatch.setattr(connections, "configure", configure)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(
+            services.integrations_configure, "downloader", "streamrip", "quality", 3
+        )
+        try:
+            assert first_entered.wait(5)
+            second = pool.submit(save_location)
+            assert second_started.wait(5)
+            assert not second_entered.wait(0.1)
+        finally:
+            release.set()
+        first.result(timeout=5)
+        second.result(timeout=5)
+    saved = load_config(path)
+    assert (
+        saved.downloaders["streamrip"].quality
+        == services.config.downloaders["streamrip"].quality
+        == 3
+    )
+    assert (
+        saved.importers["beets"].library
+        == services.config.importers["beets"].library
+        == tmp_path / "downloads"
+    )

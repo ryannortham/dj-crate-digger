@@ -1,0 +1,69 @@
+import type { ReactNode } from "react";
+import { X } from "lucide-react";
+import type { FilterValue } from "@/lib/filters";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+
+export function FilterBar<Kind extends string>({
+  label,
+  heading = "Filters:",
+  filters,
+  onChange,
+  renderIcon,
+  children,
+  disabled = false,
+}: {
+  label: string;
+  heading?: ReactNode;
+  filters: FilterValue<Kind>[];
+  onChange: (filters: FilterValue<Kind>[]) => void;
+  renderIcon?: (filter: FilterValue<Kind>) => ReactNode;
+  children?: ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <fieldset
+      disabled={disabled}
+      className="flex min-w-0 items-start gap-2"
+      aria-label={label}
+    >
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        {heading && (
+          <h2 className="shrink-0 text-sm font-medium text-muted-foreground">
+            {heading}
+          </h2>
+        )}
+        {children}
+        {filters.map((filter, index) => (
+          <Badge
+            key={`${filter.kind}:${filter.value}`}
+            variant="secondary"
+            asChild
+          >
+            <button
+              type="button"
+              className="max-w-full whitespace-normal text-left hover:bg-secondary-hover"
+              aria-label={`Remove ${filter.label} filter`}
+              onClick={() => onChange(filters.filter((_, i) => i !== index))}
+            >
+              {renderIcon?.(filter)}
+              <span className="min-w-0 break-words">{filter.label}</span>
+              <X className="shrink-0" />
+            </button>
+          </Badge>
+        ))}
+      </div>
+      {!!filters.length && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => onChange([])}
+        >
+          Reset
+          <X />
+        </Button>
+      )}
+    </fieldset>
+  );
+}

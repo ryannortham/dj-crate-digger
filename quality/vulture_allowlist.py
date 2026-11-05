@@ -64,3 +64,14 @@ _ = (_entry.entry_id, _entry.session_id, _entry.date_precision)
 # TypedDict fields are read by string keys, including dynamically selected outcomes.
 _genre_fields = SimpleNamespace()
 _ = (_genre_fields.missed, _genre_fields.skipped_below_threshold, _genre_fields.taxonomy)
+
+
+# Streamrip reads these settings in its isolated interpreter.
+_streamrip = SimpleNamespace()
+_ = (
+    _streamrip.concurrency,
+    _streamrip.max_connections,
+    _streamrip.add_singles_to_folder,
+    _streamrip.save_artwork,
+    _streamrip.progress_bars,
+)

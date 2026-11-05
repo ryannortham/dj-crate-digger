@@ -87,6 +87,13 @@ class ConnectionBody(BaseModel):
     value: Any
 
 
+class PeopleAddBody(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    provider: str | None = None
+    external_id: str | None = None
+    artwork_url: str | None = None
+
+
 class DigPrepareBody(BaseModel):
     source: str | None = None
     refresh: bool = False
@@ -103,6 +110,11 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     if not token:
         raise RuntimeError(f"Set an API token in {services.config.api.token.sources()}")
     web_session = secrets.token_urlsafe(32)
+    from crate_digger.acquisition.worker import Coordinator
+    from crate_digger.interfaces.api.downloads import register as register_downloads
+
+    worker = Coordinator(services)
+    services.download_coordinator = worker
     runner = Runner(services, secrets=(token, web_session))
     mcp = create_mcp(services, runner)
     mcp_app = mcp.streamable_http_app(
@@ -115,8 +127,12 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         async with mcp.session_manager.run():
+            worker.start()
             runner.wake_digs()
-            yield
+            try:
+                yield
+            finally:
+                await anyio.to_thread.run_sync(worker.close)
 
     app = FastAPI(
         title="Crate Digger", version="2", lifespan=lifespan, docs_url=None, redoc_url=None
@@ -137,6 +153,7 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     _register_names(app, services)
     _register_genres(app, services)
     _register_runs(app, services, runner)
+    register_downloads(app, services, worker)
 
     app.mount("/", mcp_app)
     return app
@@ -177,6 +194,16 @@ def _register_auth(app: FastAPI, token: str, web_session: str) -> None:
 
 
 def _register_errors(app: FastAPI) -> None:
+    from crate_digger.acquisition.service import DownloadConflict, DownloadUnavailable
+
+    @app.exception_handler(DownloadUnavailable)
+    async def downloads_unavailable(_: Request, error: DownloadUnavailable):
+        return JSONResponse({"detail": str(error), "status": "blocked"}, status_code=409)
+
+    @app.exception_handler(DownloadConflict)
+    async def download_conflict(_: Request, error: DownloadConflict):
+        return JSONResponse({"detail": str(error)}, status_code=409)
+
     @app.exception_handler(KeyError)
     async def not_found(_: Request, error: KeyError) -> JSONResponse:
         return JSONResponse({"detail": str(error.args[0] if error.args else error)}, 404)
@@ -271,22 +298,52 @@ def _register_queue(app: FastAPI, services: Services) -> None:
         offset: int = 0,
         search: str = "",
         genre_id: Annotated[int | None, Query(ge=0)] = None,
+        artists: Annotated[list[int] | None, Query()] = None,
+        genres: Annotated[list[int] | None, Query()] = None,
+        contains: Annotated[list[str] | None, Query()] = None,
+        filter_options: bool = False,
     ) -> dict:
         if "intent" in request.query_params:
             raise ValueError("The current recommendations do not accept intent filters")
         if not 1 <= limit <= 200 or offset < 0:
             raise ValueError("limit must be between 1 and 200 and offset must be non-negative")
         result = services.queue_list(
-            limit, offline=True, offset=offset, search=search, genre_id=genre_id
+            limit,
+            offline=True,
+            offset=offset,
+            search=search,
+            genre_id=genre_id,
+            artists=artists,
+            genres=genres,
+            contains=contains,
+            filter_options=filter_options,
         )
         session = request.headers.get("x-presentation-session")
         return services.delivered(result, "web", session=session) if session else result
 
     @app.get("/api/tracks/reviewed")
     def tracks_reviewed(
-        verdict: str | None = None, limit: int = 50, offset: int = 0, search: str = ""
+        verdict: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        search: str = "",
+        artists: Annotated[list[int] | None, Query()] = None,
+        genres: Annotated[list[int] | None, Query()] = None,
+        contains: Annotated[list[str] | None, Query()] = None,
+        verdicts: Annotated[list[str] | None, Query()] = None,
+        filter_options: bool = False,
     ) -> dict:
-        return services.tracks_reviewed(verdict, limit, offset, search=search)
+        return services.tracks_reviewed(
+            verdict,
+            limit,
+            offset,
+            search=search,
+            artists=artists,
+            genres=genres,
+            contains=contains,
+            verdicts=verdicts,
+            filter_options=filter_options,
+        )
 
     @app.get("/api/tracks/{track_id}")
     def tracks_show(track_id: int) -> dict:
@@ -318,6 +375,10 @@ def _register_history(app: FastAPI, services: Services) -> None:
 
 
 def _register_people(app: FastAPI, services: Services) -> None:
+    @app.post("/api/people", status_code=201)
+    def people_add(body: PeopleAddBody) -> dict:
+        return services.people_add(**body.model_dump())
+
     @app.get("/api/people")
     def people_list(
         role: str | None = None,
@@ -352,9 +413,17 @@ def _register_people(app: FastAPI, services: Services) -> None:
 
     @app.get("/api/people/history")
     def people_history(
-        source: str | None = None, search: str = "", limit: int = 50, offset: int = 0
+        source: str | None = None,
+        search: str = "",
+        limit: int = 50,
+        offset: int = 0,
+        artists: Annotated[list[int] | None, Query()] = None,
+        genres: Annotated[list[str] | None, Query()] = None,
+        contains: Annotated[list[str] | None, Query()] = None,
     ) -> dict:
-        return services.people_history(source, search, limit, offset)
+        return services.people_history(
+            source, search, limit, offset, artists=artists, genres=genres, contains=contains
+        )
 
     @app.get("/api/people/{person_id}")
     def people_show(
@@ -514,12 +583,19 @@ def _register_runs(app: FastAPI, services: Services, runner: Runner) -> None:
     def runs_list(
         limit: Annotated[int, Query(ge=1, le=1000)] = 20,
         before: Annotated[int | None, Query(ge=1)] = None,
-        kind: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
-        status: Literal["running", "done", "blocked", "failed", "issues"] | None = None,
-        integration: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+        kind: Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=128)]] | None, Query()
+        ] = None,
+        status: Annotated[
+            list[Literal["running", "done", "blocked", "failed", "issues"]] | None, Query()
+        ] = None,
+        integration: Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=128)]] | None, Query()
+        ] = None,
     ) -> list[dict]:
+        statuses: list[str] | None = list(status) if status is not None else None
         return services.runs_list(
-            limit, before=before, kind=kind, status=status, integration=integration
+            limit, before=before, kind=kind, status=statuses, integration=integration
         )
 
     @app.post("/api/runs", status_code=202)

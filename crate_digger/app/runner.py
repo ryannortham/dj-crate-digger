@@ -1,4 +1,4 @@
-"""Serialised library tasks and independent per-integration connection runs."""
+"""Serialised library tasks, overlapping next-set caching and independent connection runs."""
 
 from __future__ import annotations
 
@@ -40,6 +40,7 @@ class Runner:
 
     A result with status 'blocked' marks the run blocked; exceptions mark it failed. Redacted
     progress is stored under the run ID. Only active device-login instructions are transient.
+    Next-batch source caching can overlap an imported dig's assessment and enrichment.
     """
 
     KINDS = (
@@ -71,6 +72,7 @@ class Runner:
         self._login: dict[int, dict] = {}
         self._dig_lock = threading.Lock()
         self._dig_thread: threading.Thread | None = None
+        self._dig_prefetch: threading.Thread | None = None
         services.db.runs.redactor.secrets.update(filter(None, secrets))
         with services.db.connect() as conn:
             services.db.runs.fail_interrupted(conn)
@@ -88,6 +90,24 @@ class Runner:
                 target=self._drain_digs, name="dig-preparation", daemon=True
             )
             self._dig_thread.start()
+
+    def _cache_next_dig(self, source: str) -> None:
+        """Source-only work can overlap the current dig's assessment and enrichment."""
+
+        def target():
+            self._execute(
+                "digs-prepare",
+                lambda progress, **_: prepared_digs.cache_next(self.services, source, progress),
+                {"source": source, "queued_only": True},
+                None,
+                background=True,
+            )
+
+        with self._dig_lock:
+            if self._dig_prefetch is not None and self._dig_prefetch.is_alive():
+                return
+            self._dig_prefetch = threading.Thread(target=target, name="dig-prefetch", daemon=True)
+            self._dig_prefetch.start()
 
     def _method(self, kind: str, params: dict[str, Any]) -> Callable[..., dict]:
         if kind not in self.KINDS:
@@ -108,6 +128,8 @@ class Runner:
             lock = self.services.connection_lock(name)
         else:
             lock = self._lock
+            if self._dig_prefetch is not None and self._dig_prefetch.is_alive():
+                raise BusyError("The next dig's sets are still preparing.")
         if not lock.acquire(blocking=False):
             raise BusyError(
                 "This connection is busy. Wait for it to finish."
@@ -198,12 +220,14 @@ class Runner:
         progress: Progress | None,
         on_start: Callable[[int], None] | None = None,
         run_id: int | None = None,
+        *,
+        background: bool = False,
     ) -> dict:
         db = self.services.db
         if run_id is None:
             with db.connect() as conn:
                 run_id = db.runs.start(conn, kind, params)
-        if kind not in self.CONNECTION_KINDS:
+        if kind not in self.CONNECTION_KINDS and not background:
             self.current = run_id
         if on_start:
             on_start(run_id)
@@ -285,6 +309,16 @@ class Runner:
                     "message": payload.get("message", ""),
                     "line": describe(event, payload),
                 }
+            if (
+                kind == "digs-start"
+                and event == "stage_finished"
+                and payload.get("stage_id") == "import"
+                and payload.get("status") == "done"
+            ):
+                try:
+                    self._cache_next_dig(params["source"])
+                except Exception as error:
+                    record("dig_prefetch_failed", {"error": str(error)})
             if progress:
                 progress(event, payload if event == "login" else clean)
 
@@ -346,7 +380,16 @@ class Runner:
 
     def _drain_digs(self):
         try:
+            # Do not open a second browser for the same preparation queue. Only this
+            # preparation worker waits; the foreground dig never joins the prefetch.
             while True:
+                with self._dig_lock:
+                    prefetch = self._dig_prefetch
+                if prefetch is not None:
+                    prefetch.join()
+                    with self._dig_lock:
+                        if self._dig_prefetch is prefetch:
+                            self._dig_prefetch = None
                 with self._dig_lock:
                     with self.services.db.read() as conn:
                         sources = [

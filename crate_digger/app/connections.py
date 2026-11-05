@@ -22,11 +22,20 @@ def _section(config: AppConfig, kind: str, name: str) -> BaseModel:
     if kind == "judge":
         return config.judge.backends[name]
     return getattr(
-        config, {"collection": "collections", "source": "sources", "provider": "providers"}[kind]
+        config,
+        {
+            "collection": "collections",
+            "source": "sources",
+            "provider": "providers",
+            "downloader": "downloaders",
+            "importer": "importers",
+        }[kind],
     )[name]
 
 
 def _field(config: AppConfig, kind: str, name: str, key: str) -> tuple[BaseModel, str]:
+    if kind == "downloader" and key == "acquisition.enabled":
+        return config.acquisition, "enabled"
     model = _section(config, kind, name)
     parts = key.split(".")
     for part in parts[:-1]:
@@ -50,8 +59,10 @@ def _secret_owner(ref: SecretRef) -> str | None:
 def fields(config: AppConfig, kind: str, name: str, plugin: type[Plugin]) -> list[dict]:
     """Describe editable fields without returning any secret values."""
     definitions = dict(plugin.setup_fields)
-    if kind != "judge":
+    if kind not in ("judge", "downloader", "importer"):
         definitions = {"enabled": ("Use this connection", ""), **definitions}
+    if kind == "downloader":
+        definitions["acquisition.enabled"] = ("Enable downloads", "")
     result = []
     for key, (label, help_text) in definitions.items():
         model, attribute = _field(config, kind, name, key)
@@ -72,7 +83,8 @@ def fields(config: AppConfig, kind: str, name: str, plugin: type[Plugin]) -> lis
             )
             continue
         choices = schema.get("enum", [])
-        field_type = "select" if choices else schema.get("type", "text")
+        options = schema.get("options")
+        field_type = "choice" if options else "select" if choices else schema.get("type", "text")
         result.append(
             {
                 "key": key,
@@ -80,6 +92,7 @@ def fields(config: AppConfig, kind: str, name: str, plugin: type[Plugin]) -> lis
                 "help": help_text,
                 "type": field_type,
                 "choices": choices,
+                **({"options": options} if options else {}),
                 "value": model.model_dump(mode="json")[attribute],
                 **({"directory": True} if schema.get("format") == "directory" else {}),
                 **{key: schema[key] for key in ("minimum", "maximum") if key in schema},
@@ -101,6 +114,21 @@ def _atomic_write(path: Path, content: str) -> None:
     finally:
         if temporary:
             temporary.unlink(missing_ok=True)
+
+
+def _enable_download_connections(raw: dict, config: AppConfig, downloader: str) -> None:
+    for section in ("downloaders", "importers"):
+        configured = getattr(config, section)
+        enabled = [name for name, settings in configured.items() if settings.enabled]
+        if len(enabled) > 1:
+            raise ValueError(f"Configure exactly one {section[:-1]} before enabling downloads.")
+        if enabled:
+            continue
+        name = downloader if section == "downloaders" else next(iter(configured), None)
+        if not name or (section == "importers" and len(configured) != 1):
+            raise ValueError("Configure exactly one importer before enabling downloads.")
+        raw[section] = raw.get(section) or {}
+        raw[section][name] = (raw[section].get(name) or {}) | {"enabled": True}
 
 
 def configure(config: AppConfig, kind: str, name: str, key: str, value: Any) -> AppConfig:
@@ -145,11 +173,17 @@ def configure(config: AppConfig, kind: str, name: str, key: str, value: Any) -> 
             "collection": ["collections", name],
             "source": ["sources", name],
             "provider": ["providers", name],
+            "downloader": ["downloaders", name],
+            "importer": ["importers", name],
             "judge": ["judge", name],
         }[kind]
         if kind == "judge" and "backends" in raw.get("judge", {}):
             prefix = ["judge", "backends", name]
-        parts = prefix + key.split(".")
+        parts = (
+            key.split(".")
+            if kind == "downloader" and key == "acquisition.enabled"
+            else prefix + key.split(".")
+        )
         section = raw
         for part in parts[:-1]:
             if section.get(part) is None:
@@ -157,6 +191,9 @@ def configure(config: AppConfig, kind: str, name: str, key: str, value: Any) -> 
             section = section[part]
         section[parts[-1]] = value
         updated = AppConfig.model_validate(raw)
+        if kind == "downloader" and key == "acquisition.enabled" and updated.acquisition.enabled:
+            _enable_download_connections(raw, updated, name)
+            updated = AppConfig.model_validate(raw)
         _atomic_write(path, yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
     except ValidationError as error:
         messages = "; ".join(item["msg"] for item in error.errors(include_input=False))

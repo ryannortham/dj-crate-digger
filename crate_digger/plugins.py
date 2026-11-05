@@ -1,7 +1,7 @@
 """Plugin base, registry and the config primitives every plugin config builds on.
 
 A plugin is one integration of one kind (a collection, a judge backend, a tracklist source or a
-track provider). Each declares a name, a label, its own config model and its capabilities, and
+track provider, downloader or importer). Each declares a name, a label, its own config model and its capabilities, and
 reports setup hints through health(). The registry in `integrations/__init__.py` lists them.
 """
 
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 LOCAL = Path("./.local")
 
-Kind = Literal["collection", "judge", "source", "provider"]
+Kind = Literal["collection", "judge", "source", "provider", "downloader", "importer"]
 
 
 class ConfigModel(BaseModel):

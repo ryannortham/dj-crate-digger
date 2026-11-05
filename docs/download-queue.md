@@ -1,7 +1,26 @@
 # Download queue, live progress and Beets import
 
-Implementation plan — 21 October 2026. Proposed work; no download behaviour or NAS deployment
-has changed. This supersedes the earlier proposal for a separate acquisition service.
+Implementation plan — 21 October 2026, updated 5 November 2026. Implementation is present
+with acquisition disabled by default; deployment remains separate. The Tidal provider owns the shared account session; the app owns its Beets database. Legacy NAS services are not runtime dependencies.
+This supersedes the earlier proposal for a separate acquisition service.
+
+The app bundles Beets 2.14.1 and Streamrip at commit
+`189acda489927719aa8591f6acdd7d67aecf929b` in an isolated environment. The acquisition lock
+uses Pillow 13.0.0 through an explicit override of Streamrip's older constraint; the artwork API
+and real import bridge have isolated compatibility tests. The old NAS Beets 2.9.0 is historical
+deployment evidence, not the app's runtime pin. Managed import uses the Beets Library API directly
+to preserve the selected recording and authoritative genre without rematching it. Destination
+intent and item markers are committed before copying; legacy enrichment/plugins are not invoked.
+
+Current validation: shared-session authentication was verified against the live Tidal account,
+including catalogue metadata and an audio reference. The isolated audio smoke test passes through
+queue, decoding, Beets import, final receipt and cleanup. The full backend and frontend unit suites
+pass. Browser coverage includes the combined Downloads settings, the shared General controls and
+all existing screens; exact run results are recorded in the task's check logs. On 5 November 2026,
+a live single-track transfer of Pirapus — EVERYNITE completed using the existing Tidal session at
+High AAC quality. Audio verification, authoritative Drum & Bass tagging, Beets import, final-file
+verification and staging cleanup all passed; history recorded success and bulk eligibility was
+suppressed. Container image smoke testing and deployed proxy SSE acceptance remain separate checks.
 
 ## Contents
 
@@ -37,6 +56,12 @@ tracks using saved provider matches. No artist, album or playlist downloads in t
   taste, judges a track or writes rekordbox.
 
 The durable record means **successfully acquired at that time**, not **currently present on disk**.
+
+Downloads also appear in the shared Activity timeline. Activity summaries follow each durable job
+through retries and completion; expanding a download uses its saved acquisition receipts for the
+same trace shown in Downloads. Activity reads never start or resume a download through the dig
+Runner. Existing jobs receive activity entries on migration; pagination uses start time and run ID
+so backfilled history stays in chronological order.
 
 ## Architecture
 
@@ -169,13 +194,15 @@ Crate Digger decides whether to acquire. Isolate or disable streamrip's download
 managed jobs so it cannot silently skip an authorised `again` or a retry whose earlier file is gone.
 Do not clear the legacy shared database. Keep any child history per job, never shared across providers.
 
-Reuse the saved streamrip login through a controlled configuration copy. Prove that concurrent jobs
-cannot race token refresh or overwrite credentials: serialise refresh/config writes, and keep output
-folder/database overrides local to each invocation. Do not assume the existing `tidalapi` session
-is compatible. Keep subprocess credentials out of argv and emitted events.
+Downloads reuse the existing Tidal provider connection. The provider serialises session loading
+and renewal across backend workers and atomically saves refreshed credentials. The coordinator
+passes only the current access token and account ID to Streamrip through private stdin, outside
+persisted jobs, requests, events and command arguments. Streamrip uses that access token without
+its own OAuth login or refresh, and never writes an account configuration. Old Streamrip credential
+paths are accepted but ignored. Output and database settings remain local to each invocation.
 
-Pin the NAS build's exact streamrip revision and the narrow lyrics-error workaround after testing;
-the reported `2.2.0` alone does not identify its development revision. Use isolated downloader and
+Pin the app's Streamrip revision and lyrics workaround independently of any legacy installation;
+a reported `2.2.0` alone does not identify an older development build. Use isolated downloader and
 importer environments in the image if their dependencies conflict with the app's lockfile.
 
 ### Verification checkpoint
@@ -199,21 +226,27 @@ copying uses a destination temporary file, verification and rename, not an assum
 
 ### Recommended deployment
 
-Run the Beets import CLI/bridge as a child of Crate Digger in the same container, with the existing
-Beets database and music library mounted at consistent paths. This removes the need for Docker socket
-access, SSH execution or another job API. The existing Beets web container can remain a reader.
+Run the Beets bridge as a child of Crate Digger in the same container. Its database lives under
+the app's existing /data mount; optional naming configuration lives under /config/acquisition.
+Mount only the chosen music destination at /music. The bundled runtime initialises its own database,
+and the existing Tidal connection supplies download authentication. There is no
+dependency on legacy Streamrip/Beets containers, their configurations, SSH or Docker socket access.
 
-At cutover, stop the old Beets watcher and coordinate all writers to that library through one shared
-import lock. A lock used by Crate Digger alone does not stop a legacy watcher or manual import. Do not
-enable acquisitions until exclusive managed import ownership is established; document how occasional
-manual maintenance acquires the same lock. Preserve the old stack/config for rollback.
+Reuse of an existing Beets database is optional and requires a separately reviewed migration and
+backup. Any legacy reader of such a database must be upgraded to the same version before reopening it.
+
+Before enabling imports, confirm exclusive write ownership of the selected music destination.
+If other tools write to that same directory, stop them or coordinate them through the shared import
+lock. A new app-owned destination needs no legacy-service cutover. Preserve old deployment state
+only when deliberately migrating a shared library.
 
 ### Import contract
 
 1. Persist the import intent before starting Beets. Pass the exact verified artifact and job UUID;
    never ask Beets to scan the entire incoming directory.
-2. Import a singleton with noninteractive settings. Preserve existing naming, tagging and genre
-   preferences, overriding only the job-specific safety requirements. In particular use **copy**, with
+2. Import a singleton with noninteractive settings. Preserve existing naming and non-genre tagging
+   preferences. Crate Digger's resolved personal genre is authoritative, as specified below.
+   In particular use **copy**, with
    source deletion disabled, until Crate Digger commits successful completion.
 3. Attach a namespaced job UUID and provider ID to the Beets item before its first database insertion.
    Use a small plugin/bridge and verify this ordering against the pinned version; setting a field only
@@ -227,10 +260,24 @@ manual maintenance acquires the same lock. Preserve the old stack/config for rol
 6. Commit `succeeded`, its receipt and completion event together in Crate Digger. Only then remove the
    job-owned staging copy. A failed staging cleanup does not undo a completed acquisition.
 
-Current genre enrichment runs after imports across the library. For this pipeline, scope enrichment
-to the imported item and preserve its rules. Optional remote metadata enrichment failure should be
-reported separately, without downloading again or claiming the audio import failed. If enrichment
-writes the audio file, perform the final verification afterwards.
+### Authoritative genre tags
+
+Crate Digger's resolved personal genre is the source of truth for managed acquisitions, including
+deliberate overrides and the existing recording-equivalence rules. Beets handles file import and
+tag writing; it must not independently classify these tracks, choose a Discogs genre or replace the
+resolved bucket with provider metadata. Do not run the legacy `enrich_genres.py` over managed imports.
+
+Read the resolved assignment locally at the tagging stage, without provider or judge calls. Write
+that bucket's display name to the Beets item's genre field and the audio file's genre tag. Preserve
+the `YEAR / GENRE` comment convention when both values are available, using the same authoritative
+genre. Record the applied bucket ID, label and assignment provenance in the import receipt so the
+tagging decision is auditable. Verify the final tags and audio after all tag-writing stages finish.
+
+If no genre is resolved, leave the genre unset and do not synthesise a genre-bearing comment or
+fall back to Beets/Discogs classification. This does not fail an otherwise valid audio import.
+Apply this policy only to the acquired item; do not retag the existing collection. Later bucket or
+override changes do not silently rewrite completed files; retrospective retagging needs a separate
+explicit action. These exports never feed back into ranking or change imported collection genres.
 
 ### Duplicate and deliberate repeat semantics
 
@@ -271,6 +318,17 @@ already completed and verifies, report success; otherwise report cancellation wi
 checkpoint. Never report clean cancellation while an unaccounted library write is still running.
 
 ## SSE progress
+
+Backend implementation uses one durable queue-wide event sequence and per-job revisions. Commit
+job changes and events atomically, then notify a shared condition to wake stream readers. Unlike
+the existing per-run half-second polling, each connection waits for committed changes or its
+heartbeat deadline. Register/read the notification generation before the snapshot to avoid lost
+wakeups. Stream readers always drain SQLite, including after reconnect; notifications carry no
+authoritative state. Persist trace stage timestamps and outcomes independently of retained events.
+Keep subprocess execution outside request lifetimes and recover interrupted checkpoints before
+claiming work. Test simultaneous jobs, restart, snapshot races, expired cursors, slow clients and
+completion during connection setup. Package pinned Streamrip and Beets runtimes and ffmpeg inside
+the application image; no external downloader service, SSH or Docker socket is required.
 
 Expose `GET /api/downloads/events` on the existing FastAPI service. One stream per open application
 page covers all jobs. Use streaming `fetch` with the existing `X-Crate-Digger-Web: 1` header and
@@ -324,10 +382,58 @@ rows with no way to wake the coordinator. CLI reads can use read-only local stat
 enqueue only on explicit requests and cannot start login. Update the Hermes
 skill when adding tools. All CLI commands retain `--json`, read/write/print help and exit conventions.
 
-UI work uses the current React/Vite tree, not the retired ES modules. Add Download to track actions,
-selection-based bulk download and a Downloads view with Active, Needs attention and History filters.
-Show stage, real progress, actionable errors, Retry/Cancel and Download again on historical tracks.
-Expose an Include previously downloaded bulk option without changing recommendation ranking.
+### Downloads navigation and selection
+
+Add **Downloads** as a first-class destination in the left sidebar, alongside the existing library
+destinations rather than under Settings. Preserve the collapsed-sidebar tooltip and mobile navigation
+patterns. Show a small active-count badge while work is queued/running and an attention indicator
+for blocked/failed jobs; completion clears the active count without removing history.
+
+The Downloads destination has two tabs: **On Deck** and **History**. There is no Active or
+Needs attention tab; queued/running work and actionable failures live in the progress sidebar.
+Connections has one **Downloads** section with one enable toggle, named Streamrip quality
+buttons and a **Download location** folder picker. Enabling downloads enables the configured
+downloader and importer together, preserving their other settings. Disabling the feature retains
+the internal connection configuration. The location is the final destination after tagging;
+Beets configuration and database paths stay internal. Downloads is visible only when this toggle is on.
+On Deck lists liked tracks with a saved Tidal match, artwork, artist, title, personal genre
+and reviewed date. Filtering happens before pagination. Rows have no selection checkboxes,
+status column or download action column. **Download loaded tracks (N)** queues all eligible
+loaded tracks, up to 500 per submission. Liking alone never queues work.
+
+The progress sidebar shows queued and running jobs, plus actionable failures/blocks, and remains
+available from either tab. History retains terminal outcomes, with status filters. Each row shows
+the track, stage and available actions.
+Retry resumes a failed job; Cancel stops pending/active work; **Download again** deliberately queues
+a new acquisition from history, including owned tracks. Normal bulk selection excludes acquired or
+owned recordings; deliberate repeat selection is explicit and cannot duplicate an active job.
+
+### Progress traces and toasts
+
+Use the same shared Trace primitives, stage icons, expandable details, elapsed-time presentation,
+motion and error-detail styling as New Dig. Adapt download state to that presentation; do not force
+download jobs into dig run records. Selecting a job opens its trace in the desktop detail sidebar
+and the existing mobile detail presentation. Initial stages are **Downloading**, **Checking audio**,
+**Importing and tagging** and **Checking library file**. Waiting jobs show Queued. The tagging stage
+uses the authoritative genre policy above, without a separate model-assessment stage.
+
+Trace stages show real transfer bytes/percentages only when available, otherwise a spinner and
+stage description. Completed stages show checks and duration; failed/blocked stages expand to show
+the reason and Retry or connection-settings action. Completion requires verified final import.
+Keep a completed trace collapsed by default and available from History.
+
+Follow New Dig's toast behaviour: while Downloads is visible, show progress inline; elsewhere,
+update one persistent aggregate progress toast rather than creating a toast for every track or byte
+update. For example: "Downloading tracks · 3 of 8 complete · 2 downloading" with **View downloads**.
+Dismissal hides the toast without cancelling jobs; the sidebar indicator remains. New submissions
+can surface a fresh progress toast. Concurrent dig and download toasts use the shared toast stack.
+
+On completion, update the observed progress toast to a short-lived success summary. For partial
+failure or blocked work, show a persistent attention summary with **View downloads**, preserving
+successful items. Avoid per-track notification storms and replaying completion toasts on reload.
+When the stream disconnects, preserve the last known state and show "Reconnecting… Downloads
+continue"; do not present a transport error as a failed acquisition. Reuse shared error toasts for
+submission failures and avoid duplicate error notifications for the same event.
 
 Create a dedicated download provider/hook and TanStack Query cache updates from SSE. Do not attach
 downloads to the existing run polling controller or disable digging while downloads run. Preserve
@@ -349,30 +455,27 @@ Observed on the NAS during investigation:
 - The legacy streamrip database had 49 recorded IDs. These are historical claims, not proof that
   49 files remain present or were verified by the proposed pipeline.
 
-Container changes: install pinned isolated runtimes plus ffmpeg/ffprobe; mount private acquisition
-staging, protected streamrip config, Beets config/database and the writable music collection. Keep
-`/music` identical in both containers so Beets' existing absolute paths remain valid. Keep rekordbox
-read-only. Run as UID/GID 568 and verify permissions before worker activation. No Docker socket mount.
+Container changes: install pinned isolated runtimes plus ffmpeg/ffprobe. Private staging and the
+Beets database use /data; the existing provider session and optional naming config keep their configured locations.
+Only the writable music destination needs an additional mount. Keep rekordbox read-only.
+Run as UID/GID 568 and verify destination permissions before activation. No Docker socket mount.
 
-Cutover is a separate deployment step after implementation passes isolated tests:
+Normal setup is self-contained:
 
-1. Back up both databases with SQLite-aware backups, configuration and current deployment definitions.
-2. Test the complete pipeline with disposable application/Beets databases, copied settings and fixture
-   audio in temporary staging/library roots. Never test crash recovery against the live collection.
-3. Record the exact downloader revision, Beets/plugin dependencies, enrichment configuration and
-   required lyrics fix. Pin reproducibly instead of rebuilding from a moving `dev` or `latest` tag.
-4. Drain old downloads/imports. Stop the old watcher and retire the old web downloader as a writer.
-   Keep files and history intact; retaining the Beets web reader does not require its watcher.
-5. Import historical download IDs with provenance. Corroborate existing Beets entries once where
-   possible; unresolved IDs remain labelled historical/unverified, without alerts or automatic downloads.
-   They may suppress normal bulk requests as historical evidence, but must not be represented as newly
-   verified success. Download again bypasses that history. Do not infer providers from colliding bare
-   numeric IDs without evidence.
-6. Enable the integrated worker, exercise one explicitly chosen real acquisition and one deliberate
-   repeat, then confirm restart recovery and Caddy SSE delivery. Live downloads are a later activation
-   action, not part of preparing this plan.
-7. Rollback disables/drains the coordinator before restoring the old watcher. Preserve new receipts
-   and library additions; reverting a database alone must not orphan or undo imported music silently.
+1. Build the application image with its locked acquisition environment and ffmpeg/ffprobe.
+2. Use the app's /config and /data mounts and choose its /music destination.
+3. Enable the downloader/importer and acquisition settings, confirming exclusive import ownership
+   of that destination. Beets starts with its own database and default naming; configuration is optional.
+4. Connect Tidal through Settings → Connections, or keep the existing sign-in. Downloads reuse
+   that provider session; there is no Streamrip sign-in or second credential file.
+5. Validate the pipeline using disposable databases and generated audio. Live account authorisation,
+   one chosen real acquisition and proxy SSE validation remain explicit activation checks.
+
+Adopting old Beets data or historical download IDs is an optional migration, not a setup dependency.
+For that separate operation, take SQLite-aware backups, reconcile provenance without claiming old
+IDs are newly verified acquisitions, drain competing writers, and align any retained Beets reader's
+version. Rollback must preserve new receipts and music additions rather than restoring a database
+alone and orphaning imported files.
 
 ## Implementation sequence
 
@@ -408,6 +511,9 @@ feature behaviour disabled until the queue, verification and recovery stages wor
 - Renaming, moving or deleting a completed file produces no job changes, alerts or filesystem scans.
 - Existing provider matching, recording identity, review undo, collection ownership, run event retention
   and cache-only reads retain their invariants. No judge calls occur during acquisition.
+- Managed imports write Crate Digger's resolved genre, including deliberate overrides, to Beets and
+  file tags. Conflicting provider/Discogs genres cannot overwrite it. An unresolved genre stays unset;
+  the legacy genre enrichment script is not invoked and existing collection files are not retagged.
 - Tests use fakes and generated fixture audio, not real service credentials or live music. Include a
   small real Beets integration suite on a disposable library and pinned bridge contract checks.
 

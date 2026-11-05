@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/empty-state";
 import { useAlignedMediaCards } from "@/hooks/use-aligned-media-cards";
 import {
   readLibraryLocation,
@@ -54,7 +55,7 @@ import { ExternalLink, Failure } from "@/components/shared";
 import { Portrait } from "@/components/artwork";
 import { ReviewActions, type LibraryState } from "./library";
 import { TrackPlaybackButton } from "./playback";
-import { artistFilterParams, useArtistFilters } from "./artist-filters";
+import { artistFilterParams, type ArtistFilterChip } from "./artist-filters";
 
 type ProfileSection = "recommendations" | "collection" | "tracklists";
 const profileSections = [
@@ -929,21 +930,19 @@ function Profile({
   );
 }
 export function People({
-  filtersEnabled,
+  filters,
   personId,
   onProfile,
   play,
   library,
 }: {
-  filtersEnabled: boolean;
+  filters: ArtistFilterChip[];
   personId?: number;
   onProfile: (id?: number) => void;
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
 }) {
   const digSelection = useDigSelection();
-  const [savedFilters] = useArtistFilters();
-  const filters = filtersEnabled ? savedFilters : [];
   const search = JSON.stringify(filters);
   const filtered = filters.length > 0;
   const more = useRef<HTMLDivElement>(null);
@@ -1083,11 +1082,13 @@ export function People({
       ) : (
         <>
           {!people.length && (
-            <p>
-              {filtered
-                ? "No artists match these filters."
-                : "No artists yet. Sync your collection to get started."}
-            </p>
+            <EmptyState>
+              <p>
+                {filtered
+                  ? "No artists match your filters."
+                  : "Sync your collection to see your artists."}
+              </p>
+            </EmptyState>
           )}
           <div className="people-grid" aria-label="Artists">
             {people.map((person) => (

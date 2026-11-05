@@ -1,6 +1,7 @@
 export type Verdict = "up" | "down" | "dismiss";
 export type Role = "dj" | "producer" | "remixer";
 export type View =
+  | "downloads"
   | "dig"
   | "queue"
   | "reviewed"
@@ -9,7 +10,13 @@ export type View =
   | "connections"
   | "grouping"
   | "activity";
-interface Artwork {
+export interface PortraitCrop {
+  aspect: number;
+  region: [number, number, number, number];
+  faces: number;
+}
+export interface Artwork {
+  crop?: PortraitCrop | null;
   biography?: string;
   biography_source?: string;
   provider_label?: string;
@@ -32,6 +39,8 @@ export interface Affinities {
   applied: boolean;
 }
 export interface Person {
+  provider?: string;
+  external_id?: string;
   genre_tags?: string[];
   affinities?: Affinities;
   biography_pending?: boolean;
@@ -201,7 +210,15 @@ export interface ConnectionField {
   key: string;
   label: string;
   help?: string;
-  type: "text" | "password" | "boolean" | "integer" | "number" | "select";
+  type:
+    | "text"
+    | "password"
+    | "boolean"
+    | "integer"
+    | "number"
+    | "select"
+    | "choice";
+  options?: [number, string][];
   value: SettingValue;
   configured?: boolean;
   readonly?: boolean;
@@ -325,6 +342,7 @@ export interface Run {
   event_history?: "complete" | "partial" | "expired" | "unavailable";
   events?: RunEvent[];
   result?: {
+    download?: import("@/features/downloads-state").DownloadJob;
     name?: string;
     label?: string;
     kind?: string;

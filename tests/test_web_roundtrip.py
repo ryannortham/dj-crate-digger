@@ -112,7 +112,7 @@ def test_tuning_fields_round_trip_without_overwriting_custom(library_page):
     expect(page.get_by_role("textbox")).to_have_count(0)
     assert not {"notes", "more_of", "less_of"}.intersection(services.settings_list())
     page.reload()
-    expect(page.locator('[data-slot="button-group"]')).to_have_count(4)
+    expect(page.locator('[data-slot="button-group"]')).to_have_count(5)
     for key in ("freshness_half_life_days", "search_target_exploration_share", "freshness_weight"):
         assert services.settings_list()[key] == before[key]
 
@@ -142,7 +142,7 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     expect(page.get_by_role("textbox")).to_have_count(0)
     exploration = page.get_by_role("radiogroup", name="Explore", exact=True)
     expect(exploration.get_by_role("radio", name="10%", exact=True)).to_be_checked()
-    expect(page.locator('[data-slot="button-group"]')).to_have_count(4)
+    expect(page.locator('[data-slot="button-group"]')).to_have_count(5)
     assert services.settings_list() == before
     expected = before.copy()
     for group, choice, key, value in (
@@ -179,7 +179,7 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     assert all(word not in text for word in ("sav", "current:", "next dig", "recommendations"))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     controls = page.locator(".setting-choices").all()
-    assert len(controls) == 4
+    assert len(controls) == 5
     bounds = [control.bounding_box() for control in controls]
     assert max(box["x"] for box in bounds) - min(box["x"] for box in bounds) < 1
     assert all(box["height"] >= 36 for box in bounds)
@@ -248,27 +248,32 @@ def test_track_search_in_both_tabs_preserves_player_and_reviews(library_page, wi
     page, services = library_page
     page.set_viewport_size({"width": width, "height": 900})
     expect(page.locator("#playing strong")).to_have_text("First")
-    search = page.get_by_role("searchbox", name="Search tracks")
+    search = page.get_by_role("combobox", name="Search tracks")
     expect(page.locator("#heading")).to_be_visible()
     search.fill("SECOND")
+    page.get_by_role("option", name="Contains “SECOND”", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(1)
     expect(page.locator(".track-row")).to_contain_text("Second")
     expect(page.locator("#playing strong")).to_have_text("First")
     page.locator(".track-row .review-up").click()
+    page.get_by_role("button", name="Remove Contains: SECOND filter", exact=True).click()
     search.fill("missing song")
-    expect(page.get_by_role("heading", name="No matching tracks")).to_be_visible()
+    page.get_by_role("option", name="Contains “missing song”", exact=True).click()
+    expect(page.get_by_text("No tracks match your search.", exact=True)).to_be_visible()
     page.get_by_role("tab", name="Reviewed", exact=True).click()
     expect(search).to_have_value("")
     search.fill("OTHER")
+    page.get_by_role("option", name="Contains “OTHER”", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(1)
     expect(page.locator(".track-row")).to_contain_text("Second")
     page.locator(".track-row .review-up").click()
     expect(page.locator(".track-row .review-up")).to_have_attribute("aria-pressed", "false")
-    search.fill("not found")
-    expect(page.get_by_role("heading", name="No matching tracks")).to_be_visible()
+    page.get_by_role("button", name="Remove Contains: OTHER filter", exact=True).click()
+    expect(page.locator(".track-row")).to_have_count(0)
+    expect(search).to_be_disabled()
     page.get_by_role("tab", name="Current", exact=True).click()
-    expect(search).to_have_value("missing song")
-    search.fill("")
+    expect(search).to_have_value("")
+    page.get_by_role("button", name="Reset", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(2)
     expect(page.locator("#count")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

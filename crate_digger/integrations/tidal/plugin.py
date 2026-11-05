@@ -8,7 +8,7 @@ import warnings
 from collections.abc import Callable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from threading import Lock, local
+from threading import RLock, local
 from time import monotonic
 from typing import Any
 
@@ -22,6 +22,7 @@ from crate_digger.providers.provider import (
     ArtworkProvider,
     BiographyProvider,
     Candidate,
+    DownloadSessionProvider,
     GenreProvider,
     LookupBudget,
     PersonArtwork,
@@ -37,6 +38,7 @@ from crate_digger.text.normalise import (
 from crate_digger.text.recordings import VERSION
 
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="tidalapi.*")
+_AUTH_LOCK = RLock()
 
 
 class TidalConfig(ProviderConfig):
@@ -118,6 +120,7 @@ class Tidal(
     PersonSearch,
     BiographyProvider,
     GenreProvider,
+    DownloadSessionProvider,
 ):
     name = "tidal"
     label = "Tidal"
@@ -134,7 +137,7 @@ class Tidal(
         super().__init__(config)
         self.transport = transport
         self._sessions = local()
-        self._session_lock = Lock()
+        self._session_lock = _AUTH_LOCK
 
     def health(self) -> list[str]:
         try:
@@ -205,7 +208,7 @@ class Tidal(
         with NamedTemporaryFile(dir=self.config.session_path.parent, delete=False) as file:
             temporary = Path(file.name)
         try:
-            with login_control.commit():
+            with self._session_lock, login_control.commit():
                 session.save_session_to_file(temporary)
                 temporary.chmod(0o600)
                 temporary.replace(self.config.session_path)
@@ -219,6 +222,11 @@ class Tidal(
 
             # Each worker owns its HTTP session. Serialise sign-in/refresh during setup.
             with self._session_lock:
+                try:
+                    saved = json.loads(self.config.session_path.read_text(encoding="utf-8"))
+                    previous_token = (saved.get("access_token") or {}).get("data")
+                except (OSError, ValueError):
+                    previous_token = None
                 session = tidalapi.Session()
                 from crate_digger.integrations.tidal.genres import budgeted_auth
 
@@ -230,8 +238,32 @@ class Tidal(
                     raise RuntimeError(
                         "Tidal session missing or expired; run crate-digger integrations login tidal"
                     )
+                if previous_token and session.access_token != previous_token:
+                    from crate_digger.app.connections import _atomic_write
+
+                    _atomic_write(
+                        self.config.session_path,
+                        json.dumps(
+                            {
+                                key: {"data": getattr(session, key)}
+                                for key in (
+                                    "token_type",
+                                    "session_id",
+                                    "access_token",
+                                    "refresh_token",
+                                    "is_pkce",
+                                )
+                            }
+                        ),
+                    )
                 self._sessions.session = session
         return self._sessions.session
+
+    def download_session(self) -> dict[str, str]:
+        session = self.session()
+        if not session.access_token or not session.user.id:
+            raise RuntimeError("Reconnect Tidal in Connections, then retry the download.")
+        return {"access_token": session.access_token, "user_id": str(session.user.id)}
 
     def search(self, track: TrackRef) -> list[Candidate]:
         return self._search(track)

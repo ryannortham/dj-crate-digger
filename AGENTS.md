@@ -65,14 +65,15 @@ answers only from cached judgements.
 
 ## Integrations
 
-Each external system is a plugin of one kind: `collection`, `source`, `judge` or `provider`. It
-subclasses the kind's protocol (`CollectionSource`, `TracklistSource`, `JudgeBackend`, `Provider`, with
+Each external system is a plugin of one kind: `collection`, `source`, `judge`, `provider`,
+`downloader` or `importer`. It
+subclasses the kind's protocol (`CollectionSource`, `TracklistSource`, `JudgeBackend`, `Provider`, `Downloader`, `Importer`, with
 `ReferenceResolver` as an optional provider capability) and has `name`, `label`, `capabilities`, its
 own pydantic config (`config_model`, `extra="forbid"`), `health()` setup hints and, with the
 `login` capability, `login()`. `status` next steps and `integrations list` come from those hints,
 so shared code never names a vendor. Register a plugin in `integrations/__init__.py` (no entry
 points); config sections are keyed by its name (`collections.<name>`, `sources.<name>` and
-`providers.<name>` with `enabled`; `judge.backend` plus `judge.<name>`).
+`providers.<name>`, `downloaders.<name>` and `importers.<name>` with `enabled`; `judge.backend` plus `judge.<name>`).
 
 - A tracklist source declares capabilities `people` (`search`), `feeds` (`feeds()` and
   `read_feed()`, raising `SourceBlocked` on a challenge) and `url` (`fetch`, routed by
@@ -109,6 +110,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - `discovery/` – `source.py` (`TracklistSource`, `Feed`, `Signal`, the shared `FetchConfig`), `fetch.py`
   (fetching from each enabled source), `manual.py` (adding one set by hand),
   `search_plan.py` (collection-backed candidate population, fallback order and exploration)
+- `acquisition/` – durable downloads, independent coordinator, subprocess supervision and audio verification
 - `providers/` – `provider.py` (`Provider`, `Candidate`, `ProviderConfig`),
   `matching.py` (query variants, credit checks and fuzzy scoring), `links.py` (linking queue
   tracks)
@@ -316,3 +318,16 @@ judgements. Read [docs/track-genres.md](docs/track-genres.md) for routing, boots
 Genre enrichment follows verified matches and the cached current-recommendation gate;
 reads/reviews and Settings recomputation stay local.
 Keep derived assignments out of ranking inputs, and never overwrite imported collection genres.
+
+
+## Downloads
+
+For acquisition changes, read [docs/download-queue.md](docs/download-queue.md). Downloads use
+a separate durable coordinator, job history and SSE stream; preserve simultaneous digging/playback.
+Streamrip and Beets run in the container's isolated acquisition environment. Keep vendor imports
+under integrations. Crate Digger's resolved personal genre is authoritative for exported tags.
+Collection ownership still comes from collection sync. Activation requires exclusive managed import
+ownership of the chosen destination; coordinate other writers only when sharing that directory.
+Development checks use disposable audio
+and databases. The Downloads screen has On Deck and History; queued/running work uses the progress
+sidebar and shared Trace/toast primitives.

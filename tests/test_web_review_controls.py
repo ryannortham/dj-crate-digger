@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import expect
-from web_helpers import PreparedDigDouble, fulfil_web_asset
+from web_helpers import PreparedDigDouble, fulfil_disabled_download_stream, fulfil_web_asset
 
 
 def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
@@ -51,7 +51,9 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
             return
         assert url.netloc == "crate.test", f"Unexpected network request: {request.request.url}"
         path = url.path
-        if path == "/api/queue":
+        if path == "/api/downloads/events":
+            fulfil_disabled_download_stream(request)
+        elif path == "/api/queue":
             request.fulfill(
                 json={"items": [i for i in items if not verdicts.get(i["track_id"])], "notes": []}
             )

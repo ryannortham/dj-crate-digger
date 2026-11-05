@@ -37,6 +37,7 @@ def create_mcp(services: Services, runner: Runner) -> MCPServer:
     _register_discovery(server, services, runner)
     _register_assessments(server, services, runner)
     _register_providers(server, services, runner)
+    _register_downloads(server, services)
 
     return server
 
@@ -64,6 +65,7 @@ def _register_status(server: MCPServer, services: Services, runner: Runner) -> N
     def integrations_check(kind: str, name: str) -> dict[str, Any]:
         """Explicitly test saved connection settings. Starts a run; poll runs_show.
         May contact the service; the judge sends one small billed test request.
+        Importer checks create, read and remove a temporary destination file.
         Does not sync collections, record reviews or assess tracks.
         """
         return runner.submit("integrations-check", {"kind": kind, "name": name})
@@ -158,6 +160,16 @@ def _register_names(server: MCPServer, services: Services) -> None:
 
 
 def _register_people(server: MCPServer, services: Services) -> None:
+    @server.tool(annotations=WRITE)
+    def people_add(
+        name: str,
+        provider: str | None = None,
+        external_id: str | None = None,
+        artwork_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Save an artist profile and optional provider identity. No taste changes or dig."""
+        return services.people_add(name, provider, external_id, artwork_url)
+
     @server.tool(annotations=READ)
     def people_list(
         role: Literal["producer", "remixer", "dj"] | None = None,
@@ -520,3 +532,35 @@ def _register_genres(server: MCPServer, services: Services, runner: Runner) -> N
     def tracks_genre(track_id: int, bucket_id: int | None = None) -> dict[str, Any]:
         """Set a personal recording genre override; null clears it. Applies to equivalent recordings."""
         return services.tracks_genre(track_id, bucket_id)
+
+
+def _register_downloads(server: MCPServer, services: Services) -> None:
+    @server.tool(annotations=READ)
+    def downloads_list(
+        tab: str = "on-deck", limit: int = 50, offset: int = 0, search: str = ""
+    ) -> dict:
+        """Read liked On Deck tracks or acquisition History; no downloads, judging or file checks."""
+        return services.downloads_list(tab, limit, offset, search)
+
+    @server.tool(annotations=READ)
+    def downloads_show(job_id: str) -> dict:
+        """Read a stored download trace and receipts without checking completed files."""
+        return services.downloads_show(job_id)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def downloads_add(track_ids: list[int], request_key: str, again: bool = False) -> dict:
+        """Explicitly queue exact saved matches for download and Beets import. Requires owner request.
+        Liking never queues files. Reuse request_key after a lost response; again deliberately
+        creates a new acquisition but cannot duplicate active work. No login or judging.
+        """
+        return services.downloads_add(track_ids, request_key, again)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def downloads_retry(job_id: str, request_key: str) -> dict:
+        """Explicitly retry a failed/blocked job from retained checkpoints, without duplicate import."""
+        return services.downloads_retry(job_id, request_key)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    def downloads_cancel(job_id: str, request_key: str) -> dict:
+        """Cancel queued/running acquisition without deleting imported music."""
+        return services.downloads_cancel(job_id, request_key)

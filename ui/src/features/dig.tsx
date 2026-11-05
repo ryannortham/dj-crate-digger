@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/empty-state";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { showErrorToast } from "@/components/error-toast";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +16,6 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   CircleAlert,
   ThumbsUp,
-  Search,
   SkipForward,
   ThumbsDown,
   Pickaxe,
@@ -41,7 +41,15 @@ import type {
   Verdict,
 } from "@/lib/types";
 import { ArtistSearch } from "@/components/artist-search";
-import { useDebounced } from "@/hooks/use-debounced";
+import {
+  type ArtistFilterChip,
+  ArtistDirectorySearch,
+  ArtistFilters,
+  useArtistFilters,
+} from "./artist-filters";
+import { useFilterWorkflow } from "@/hooks/use-filter-workflow";
+import { FilterPanel } from "@/components/filters";
+import { Collapsible } from "@/components/ui/collapsible";
 import { Portrait } from "@/components/artwork";
 import { DigMural } from "@/components/dig-mural";
 import { Accordion } from "@/components/ui/accordion";
@@ -52,7 +60,6 @@ import { useScreenTransition } from "@/components/screen-transition";
 import { Choice, ExternalLink, Failure, Loading } from "@/components/shared";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { MediaCard, type CardFact } from "@/components/media-card";
 import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -321,6 +328,49 @@ function DigCardsSkeleton({ history = false }: { history?: boolean }) {
     </div>
   );
 }
+function DigSidebarSkeleton({ history = false }: { history?: boolean }) {
+  return (
+    <Loading text={history ? "Loading dig details…" : "Loading new dig…"}>
+      <div className={history ? "dig-history-detail" : "dig-run-panel"}>
+        <div className={`detail-heading ${history ? "" : "dig-run-heading"}`}>
+          <Skeleton className="hero-cover" />
+          <div className="detail-identity space-y-2">
+            <Skeleton className="h-6 w-32 max-w-full" />
+            <Skeleton className="h-4 w-full" />
+          </div>
+        </div>
+        {history ? (
+          <div className="dig-history-content space-y-6" aria-hidden="true">
+            {[0, 1].map((section) => (
+              <div key={section} className="space-y-3">
+                <Skeleton className="h-5 w-36" />
+                {[0, 1, 2].map((row) => (
+                  <Skeleton key={row} className="h-4 w-full" />
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <>
+            <dl className="dig-run-counts" aria-hidden="true">
+              {["Artists", "Sets"].map((label) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <Skeleton className="h-6 w-8" />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <div className="dig-panel-controls">
+              <Skeleton className="h-9 w-full" />
+            </div>
+          </>
+        )}
+      </div>
+    </Loading>
+  );
+}
 function HistoryDetail({
   person,
   play,
@@ -470,10 +520,16 @@ function RecentSearches({
       );
       return page.items.length && offset < page.total ? offset : undefined;
     },
-    queryFn: ({ pageParam }) =>
-      api<Page<HistoryPerson>>(
-        `/api/people/history?${new URLSearchParams({ source, search, limit: "30", offset: String(pageParam) })}`,
-      ),
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({
+        source,
+        limit: "30",
+        offset: String(pageParam),
+      });
+      for (const filter of JSON.parse(search) as ArtistFilterChip[])
+        params.append(filter.kind, filter.value);
+      return api<Page<HistoryPerson>>(`/api/people/history?${params}`);
+    },
   });
   const more = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -528,7 +584,10 @@ function RecentSearches({
     const finish = () => {
       if (!focused.current) {
         focused.current = true;
-        if (!(inlineControls && open)) {
+        if (
+          !(inlineControls && open) &&
+          !document.activeElement?.matches("input")
+        ) {
           list.current
             ?.querySelector<HTMLButtonElement>(
               '.dig-history-select[aria-pressed="true"]',
@@ -606,6 +665,10 @@ function RecentSearches({
   if (query.isPending)
     return (
       <div className="dig-history">
+        {active &&
+          !inlineControls &&
+          sidebarTarget &&
+          createPortal(<DigSidebarSkeleton history />, sidebarTarget)}
         <Loading text="Loading dig history…">
           <DigCardsSkeleton history />
         </Loading>
@@ -675,7 +738,9 @@ function RecentSearches({
         sidebarTarget && createPortal(details, sidebarTarget)
       )}
       {!query.data.pages[0].items.length && (
-        <p className="dig-empty">No completed digs found.</p>
+        <EmptyState>
+          <p>Your completed digs will appear here.</p>
+        </EmptyState>
       )}
       {query.error && (
         <Failure
@@ -775,9 +840,14 @@ export function Dig({
     else params.delete("tab");
     history.replaceState(history.state, "", `?${params}`);
   }
-  const [text, setText] = useState(defaults.search);
+  const [historyFilters] = useArtistFilters("history");
+  const {
+    enabled: filtersOpen,
+    setEnabled: setFiltersOpen,
+    appliedFilters,
+  } = useFilterWorkflow(historyFilters);
   const [artistQuery, setArtistQuery] = useState(defaults.artistQuery);
-  const search = useDebounced(text.trim());
+  const search = JSON.stringify(appliedFilters);
   const [pending, setPending] = useState<Set<number>>(new Set());
   const [preparing, setPreparing] = useState(false);
   const [prepareError, setPrepareError] = useState<Error | null>(null);
@@ -1216,6 +1286,12 @@ export function Dig({
     return (
       <Loading text="Loading your next dig…">
         <div className="dig-editor dig-tabs">
+          {!inlineControls &&
+            sidebarTarget &&
+            createPortal(
+              <DigSidebarSkeleton history={tab === "history"} />,
+              sidebarTarget,
+            )}
           <WorkspaceHeader>
             <header className="dig-page-header">
               <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
@@ -1347,38 +1423,43 @@ export function Dig({
   );
   const renderDigHeader = () => {
     const renderHistorySearch = () => (
-      <div className="dig-history-search">
-        <Search className="size-4 text-muted-foreground" aria-hidden="true" />
-        <Input
-          className="border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
-          type="search"
-          aria-label="Search history"
-          placeholder="Search history…"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
+      <>
+        <ArtistDirectorySearch
+          scope="history"
+          source={data.source}
+          filtersOpen={filtersOpen}
+          onToggleFilters={() => setFiltersOpen(!filtersOpen)}
+          onOpenFilters={() => setFiltersOpen(true)}
         />
-      </div>
+        <FilterPanel id="history-filter-bar">
+          <ArtistFilters scope="history" source={data.source} />
+        </FilterPanel>
+      </>
     );
     return (
-      <header className="dig-page-header">
-        <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
-        {tab === "history" ? (
-          renderHistorySearch()
-        ) : (
-          <ArtistSearch
-            optionLabel={(person) => `Add ${person.name} to this dig`}
-            selected={selected}
-            add={add}
-            disabled={frozen}
-            text={artistQuery}
-            onTextChange={setArtistQuery}
-          />
-        )}
-        <TabsList aria-label="Dig views">
-          <TabsTrigger value="next">On Deck</TabsTrigger>
-          <TabsTrigger value="history">History</TabsTrigger>
-        </TabsList>
-      </header>
+      <Collapsible asChild open={filtersOpen} onOpenChange={setFiltersOpen}>
+        <header
+          className={`dig-page-header ${tab === "history" ? "artist-directory-header" : ""}`}
+        >
+          <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
+          {tab === "history" ? (
+            renderHistorySearch()
+          ) : (
+            <ArtistSearch
+              optionLabel={(person) => `Add ${person.name} to this dig`}
+              selected={selected}
+              add={add}
+              disabled={frozen}
+              text={artistQuery}
+              onTextChange={setArtistQuery}
+            />
+          )}
+          <TabsList aria-label="Dig views">
+            <TabsTrigger value="next">On Deck</TabsTrigger>
+            <TabsTrigger value="history">History</TabsTrigger>
+          </TabsList>
+        </header>
+      </Collapsible>
     );
   };
   const renderOnDeck = () => (
@@ -1554,9 +1635,9 @@ export function Dig({
         !preparing &&
         !resetting &&
         !prepareError && (
-          <p className="dig-empty">
-            No new sets ready. Add an artist or DJ to search for sets.
-          </p>
+          <EmptyState title="No sets available">
+            <p>Add an artist or DJ to search for sets.</p>
+          </EmptyState>
         )}
     </TabsContent>
   );

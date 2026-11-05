@@ -24,6 +24,7 @@ export function queueNotice(assessment?: Assessment) {
   return `${n} ${n === 1 ? "track is" : "tracks are"} hidden because ${n === 1 ? "its assessment is" : "their assessments are"} missing or incomplete for your current taste settings. ${assessment.judge_enabled ? "The cause is not available in this status." : "Taste assessments are switched off."} No assessed recommendations are available yet.`;
 }
 export const runNames: Record<string, string> = {
+  "downloads-add": "Download",
   "identity-repair": "Repair recording identity",
   "genres-enrich": "Categorise track genres",
   "genres-recompute": "Recompute track genres",
@@ -147,7 +148,10 @@ export function connectionToastMessage(
 }
 
 export function runToastMessage(run: Run) {
-  if (run.result?.cancelled) return "Sign-in cancelled.";
+  if (run.result?.cancelled)
+    return run.kind === "downloads-add"
+      ? "Download cancelled."
+      : "Sign-in cancelled.";
   const remaining = run.result?.queue?.assessment?.refresh?.failed;
   if (run.status === "done" && remaining)
     return `${runLabel(run.kind)} complete · ${remaining} assessment${remaining === 1 ? "" : "s"} pending.`;
@@ -162,7 +166,10 @@ export function runToastMessage(run: Run) {
 }
 
 export function runOutcome(run: Run) {
-  if (run.result?.cancelled) return "Sign-in cancelled.";
+  if (run.result?.cancelled)
+    return run.kind === "downloads-add"
+      ? "Download cancelled."
+      : "Sign-in cancelled.";
   const name = run.params?.prepare_only ? "Suggestions" : runLabel(run.kind);
   const assessment = run.result?.queue?.assessment;
   const error = readableMessage(run.result?.error || run.error);
@@ -183,7 +190,10 @@ function recommendationSummary(queue: Partial<Queue>) {
   return total === undefined ? "" : `${total} current recommendations updated.`;
 }
 export function runSummary(run: Run, details = true) {
-  if (run.result?.cancelled) return "Sign-in cancelled.";
+  if (run.result?.cancelled)
+    return run.kind === "downloads-add"
+      ? "Download cancelled."
+      : "Sign-in cancelled.";
   if (run.kind === "integrations-check") return run.result?.message || "";
   const result = run.result;
   const assessment = result?.queue?.assessment;

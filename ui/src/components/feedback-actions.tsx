@@ -2,6 +2,23 @@ import { ThumbsDown, SkipForward, ThumbsUp } from "lucide-react";
 import type { Verdict } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
+const choices = [
+  ["down", "Dislike", ThumbsDown],
+  ["dismiss", "Skip", SkipForward],
+  ["up", "Like", ThumbsUp],
+] as const;
+
+export function ReviewIcon({
+  verdict,
+  className = "size-4",
+}: {
+  verdict: string;
+  className?: string;
+}) {
+  const Icon = choices.find(([value]) => value === verdict)?.[2];
+  return Icon ? <Icon className={className} aria-hidden="true" /> : null;
+}
+
 export function FeedbackActions({
   name,
   verdict,
@@ -21,13 +38,7 @@ export function FeedbackActions({
     <div
       className={`review-actions flex shrink-0 gap-1 ${orientation === "vertical" ? "flex-col" : ""}`}
     >
-      {(
-        [
-          ["down", "Dislike", ThumbsDown],
-          ["dismiss", "Skip", SkipForward],
-          ["up", "Like", ThumbsUp],
-        ] as const
-      )
+      {choices
         .slice()
         .sort((a, b) =>
           orientation === "vertical"

@@ -1,0 +1,91 @@
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@/components/ui/toast", () => ({
+  toast: { add: vi.fn(), update: vi.fn(), close: vi.fn() },
+}));
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  api: vi.fn(),
+}));
+import { api } from "@/lib/api";
+import {
+  downloadRun,
+  submitDownloads,
+  mutateDownload,
+  type DownloadJob,
+} from "./downloads-state";
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.clearAllMocks();
+});
+function requestKey(index: number) {
+  const options = vi.mocked(api).mock.calls[index][1];
+  const body = options?.body;
+  if (typeof body !== "string")
+    throw new Error("Expected a serialised request body");
+  return (JSON.parse(body) as { request_key: string }).request_key;
+}
+it("retains separate keys for concurrent submissions and reuses a lost request", async () => {
+  vi.mocked(api)
+    .mockRejectedValueOnce(new Error("Disconnected"))
+    .mockRejectedValueOnce(new Error("Disconnected"))
+    .mockResolvedValueOnce({ items: [] });
+  await expect(submitDownloads([1], true)).rejects.toThrow();
+  await expect(submitDownloads([2], true)).rejects.toThrow();
+  await submitDownloads([1], true);
+  expect(requestKey(0)).toBe(requestKey(2));
+  expect(requestKey(0)).not.toBe(requestKey(1));
+});
+it("retains retry keys until the response is reconciled", async () => {
+  vi.mocked(api)
+    .mockRejectedValueOnce(new Error("Disconnected"))
+    .mockResolvedValueOnce({ id: "job" });
+  await expect(mutateDownload("job", "retry")).rejects.toThrow();
+  await mutateDownload("job", "retry");
+  expect(requestKey(0)).toBe(requestKey(1));
+  expect(localStorage.getItem("download-mutation:job:retry")).toBeNull();
+});
+
+it("uses recorded download receipts to explain each trace stage", () => {
+  const job: DownloadJob = {
+    id: "one",
+    track_id: 1,
+    provider: "tidal",
+    external_id: "123",
+    status: "succeeded",
+    stage: "verify_import",
+    revision: 12,
+    created_at: "2026-11-05T00:00:00Z",
+    detail: {
+      download: { provider: "tidal" },
+      verify_download: {
+        size: 8100000,
+        duration: 201,
+        codec_name: "aac",
+        sample_rate: "44100",
+      },
+      import: {
+        path: "/music/Artist - Song.m4a",
+        genre: { label: "Drum & Bass" },
+        committed: true,
+      },
+      verify_import: {
+        size: 8100000,
+        duration: 201,
+        codec_name: "aac",
+        sample_rate: "44100",
+      },
+    },
+  };
+  const stages = downloadRun(job).progress!.stages;
+  expect(stages[0].detail).toContain("Tidal · 8.1 MB");
+  expect(stages[1].detail).toContain("AAC · 44.1 kHz · 8.1 MB · 3:21");
+  expect(stages[2].detail).toContain(
+    "Genre: Drum & Bass. Saved to /music/Artist - Song.m4a",
+  );
+  expect(stages[3].detail).toContain("Saved file verified");
+  const waiting = downloadRun({ ...job, status: "running", detail: {} })
+    .progress!.stages;
+  expect(waiting[0].detail).toBe("Receiving audio from Tidal.");
+  expect(waiting[3].detail).not.toContain("verified");
+});

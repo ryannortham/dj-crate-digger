@@ -44,7 +44,7 @@ def test_search_dismissal_and_reopening_preserve_combobox_keyboard_behaviour(bro
     field = page.get_by_role("combobox", name="Add an artist or DJ")
     expect(field).to_have_attribute("aria-expanded", "false")
     field.fill("New Person")
-    option = page.get_by_role("option", name="Add “New Person” anyway")
+    option = page.get_by_role("option", name="Add “New Person”")
     expect(option).to_be_visible()
     expect(field).to_have_attribute("aria-expanded", "true")
     expect(page.locator(f"[id='{field.get_attribute('aria-controls')}']")).to_be_visible()

@@ -1,17 +1,17 @@
 import { expect, it } from "vitest";
-import { muralLayout } from "./dig-mural";
+import { muralLayout } from "./artwork-mural";
 
 const people = Array.from({ length: 20 }, (_, index) => ({
-  person_id: index + 1,
+  id: index + 1,
   name: `Artist ${index + 1}`,
-  artwork: [{ url: `https://resources.tidal.com/images/${index}/320x320.jpg` }],
+  image: { url: `https://resources.tidal.com/images/${index}/320x320.jpg` },
 }));
 
 it("keeps a dig's arrangement stable across reordered reads and changes it for a new dig", () => {
   const original = muralLayout(people, "first dig");
   expect(muralLayout([...people].reverse(), "first dig")).toEqual(original);
   expect(muralLayout(people, "next dig")).not.toEqual(original);
-  expect(original.portraits).toHaveLength(16);
+  expect(original.images).toHaveLength(16);
 });
 
 it("fills the square without gaps, overlapping tiles or narrow crops for every artist count", () => {
@@ -53,24 +53,23 @@ it("fills the square without gaps, overlapping tiles or narrow crops for every a
 
 it("omits missing and untrusted artwork and retains the remaining artist order on removal", () => {
   const before = muralLayout(people.slice(0, 8), "dig");
-  const removed = before.portraits[3].person.person_id;
+  const removed = before.images[3].id;
   const after = muralLayout(
     [
-      ...people.slice(0, 8).filter((person) => person.person_id !== removed),
-      { name: "Missing" },
+      ...people.slice(0, 8).filter((person) => person.id !== removed),
+      { id: "missing", name: "Missing" },
       {
+        id: "untrusted",
         name: "Untrusted",
-        artwork: [{ url: "https://other.test/portrait.jpg" }],
+        image: { url: "https://other.test/portrait.jpg" },
       },
     ],
     "dig",
   );
-  expect(after.portraits.map(({ person }) => person.person_id)).toEqual(
-    before.portraits
-      .map(({ person }) => person.person_id)
-      .filter((id) => id !== removed),
+  expect(after.images.map((image) => image.id)).toEqual(
+    before.images.map((image) => image.id).filter((id) => id !== removed),
   );
-  expect(muralLayout([], "dig").portraits).toEqual([]);
+  expect(muralLayout([], "dig").images).toEqual([]);
 });
 
 it("keeps a featured portrait and varied tile sizes in a full dig", () => {

@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import expect
-from web_helpers import PreparedDigDouble, fulfil_web_asset
+from web_helpers import PreparedDigDouble, fulfil_disabled_download_stream, fulfil_web_asset
 
 
 def open_app(
@@ -44,6 +44,9 @@ def open_app(
         if path.startswith("/api/"):
             if unauthorised:
                 status, body = 401, {"detail": "unauthorised"}
+            elif path == "/api/downloads/events":
+                fulfil_disabled_download_stream(request)
+                return
             elif path == "/api/queue":
                 body = {
                     "items": [] if saved["verdict"] not in (None, "clear") else [item],
@@ -58,6 +61,8 @@ def open_app(
                 body = {"buckets": []}
             elif path in {"/api/people/history", "/api/tracks/reviewed"}:
                 body = {"items": [], "total": 0}
+            elif path == "/api/people":
+                body = {"items": [], "total": 0, "filter_options": {"artists": [], "genres": []}}
             elif path == "/api/people/search":
                 body = {"items": [], "errors": []}
             elif path.startswith("/api/affinities/"):
@@ -401,8 +406,10 @@ def test_missing_assessments_show_actionable_empty_state(browser_page):
     expect(page.locator(".track-row")).to_have_count(0)
     expect(page.locator("#notice")).to_be_visible()
     expect(page.locator("#notice")).to_contain_text("120 tracks are hidden")
-    expect(page.locator("#tracks")).to_contain_text("Waiting for taste assessments")
-    expect(page.locator("#tracks")).to_contain_text("Your tracks are still here")
+    expect(page.locator("#tracks")).to_contain_text(
+        "Complete the assessments to see your recommendations."
+    )
+    expect(page.locator("#tracks")).to_contain_text("No recommendations available")
     assert not any(method == "POST" for method, _ in calls)
 
 
@@ -426,7 +433,9 @@ def test_assessed_but_rejected_tracks_explain_empty_queue(browser_page):
     )
     expect(page.locator(".track-row")).to_have_count(0)
     expect(page.locator("#tracks")).to_contain_text("None of the assessed tracks are expected")
-    expect(page.locator("#tracks")).not_to_contain_text("Waiting for taste assessments")
+    expect(page.locator("#tracks")).not_to_contain_text(
+        "Complete the assessments to see your recommendations."
+    )
     assert not any(method == "POST" for method, _ in calls)
 
 
@@ -727,13 +736,14 @@ def test_recommendation_location_survives_refresh(browser_page, view, width):
         page.get_by_role("button", name="Back to tracks", exact=True).click()
     else:
         expect(page.locator("#inspector h2")).to_have_text("Track 65")
-    page.get_by_role("searchbox", name="Search tracks", exact=True).fill("Track")
+    page.get_by_role("combobox", name="Search tracks", exact=True).fill("Track")
+    page.get_by_role("option", name="Contains “Track”", exact=True).click()
     page.wait_for_function(
-        "view => JSON.parse(sessionStorage.getItem(`crate-digger-library-${view}`)).search === 'Track'",
+        "view => JSON.parse(sessionStorage.getItem(`crate-digger-library-${view}`)).search === 'contains=Track'",
         arg=view,
     )
     page.reload()
-    expect(page.get_by_role("searchbox", name="Search tracks", exact=True)).to_have_value("Track")
+    expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_have_value("")
 
 
 @pytest.mark.parametrize("width", [1440, 390])

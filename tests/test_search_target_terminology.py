@@ -93,6 +93,7 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
         if key != "anchor_prior_sets"
     ]
     actual = snapshot(db)
+    expected["library_revision"] = [(1, 0)]
     # Migration 22 additionally materialises the corrected Track age defaults.
     defaults = [
         row
@@ -104,6 +105,10 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
         "freshness_half_life_days": "180",
     }
     expected["settings"].extend(defaults)
+    # Acquisition replay cursors carry a database epoch even before the first job.
+    assert len(actual["download_epoch"]) == 1
+    assert len(actual["download_epoch"][0][1]) == 32
+    expected["download_epoch"] = actual["download_epoch"]
     for table in actual.keys() - expected.keys():
         assert actual[table] == []
         expected[table] = []

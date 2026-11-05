@@ -1,3 +1,4 @@
+import { PlayQueue } from "./play-queue";
 import { useErrorToast } from "@/components/error-toast";
 import { useVisibleGenre } from "@/lib/visible-genres";
 import { ArtistLinks } from "@/components/artist-links";
@@ -47,6 +48,10 @@ const canPlay = (link: Link) =>
   !!link.playback_mode ||
   (link.playback_mode === undefined && link.provider === "tidal");
 export const isPlayable = (track: Track) => !!track.links?.some(canPlay);
+export const isQueuedTrack = (track: Track, includeReviewed = false) =>
+  isPlayable(track) &&
+  (includeReviewed ||
+    !(track.verdict !== undefined ? track.verdict : track.review));
 export const primaryProviderLink = (track: Track) =>
   track.links?.find(canPlay) || track.links?.[0];
 
@@ -54,6 +59,7 @@ export function adjacentPlayableTrack(
   tracks: Track[],
   trackId: number | undefined,
   direction: -1 | 1,
+  includeReviewed = false,
 ) {
   const current = tracks.findIndex((track) => track.track_id === trackId);
   if (current < 0) return;
@@ -62,7 +68,12 @@ export function adjacentPlayableTrack(
     index >= 0 && index < tracks.length;
     index += direction
   ) {
-    if (isPlayable(tracks[index])) return tracks[index];
+    if (
+      direction === 1
+        ? isQueuedTrack(tracks[index], includeReviewed)
+        : isPlayable(tracks[index])
+    )
+      return tracks[index];
   }
 }
 
@@ -212,6 +223,31 @@ function restoredPosition(session: PlaybackSession | null, id?: number) {
 }
 
 function usePlayback(track: Track | null, autoplay: number, next?: Track) {
+  const [history, setHistory] = useState<Track[]>([]);
+  const backTarget = useRef<number | null>(null);
+  const previousIndex =
+    backTarget.current !== null &&
+    history[backTarget.current]?.track_id === track?.track_id
+      ? backTarget.current - 1
+      : history.at(-1)?.track_id === track?.track_id
+        ? history.length - 2
+        : history.length - 1;
+  const previousPlayed = history[previousIndex];
+  const played = () => {
+    if (!track) return;
+    const target = backTarget.current;
+    backTarget.current = null;
+    setHistory((history) => {
+      if (target !== null && history[target]?.track_id === track.track_id)
+        return history.slice(0, target + 1);
+      return history.at(-1)?.track_id === track.track_id
+        ? history
+        : [...history, track];
+    });
+  };
+  const preparePrevious = () => {
+    backTarget.current = previousIndex;
+  };
   const [savedPlayback] = useState(readPlaybackSession);
   const restore = useRef(savedPlayback);
   const restoreStarted = useRef(false);
@@ -517,10 +553,10 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
         !available ||
         (event.target instanceof Element &&
           event.target.closest(
-            "input,textarea,select,[contenteditable],a,[role=combobox],[role=slider],[role=radio],[role=tab],[role=checkbox],[role=switch],button:not(.track-select):not([data-playback-toggle]),[role=button]",
+            "input,textarea,select,[contenteditable],a,[role=combobox],[role=slider],[role=radio],[role=tab],[role=checkbox],[role=switch],button:not(.track-select):not([data-playback-toggle]):not([data-playback-shortcuts]),[role=button]",
           )) ||
         document.querySelector(
-          '[role="dialog"]:not([data-slot="sheet-content"]):not([data-slot="toast"]),[role="alertdialog"]:not([data-slot="toast"])',
+          '[role="dialog"]:not([data-slot="sheet-content"]):not([data-slot="toast"]):not([data-slot="play-queue"]),[role="alertdialog"]:not([data-slot="toast"])',
         )
       )
         return;
@@ -589,6 +625,9 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     }
   };
   return {
+    played,
+    previousPlayed,
+    preparePrevious,
     audio,
     state,
     available,
@@ -608,7 +647,9 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
   };
 }
 type PlaybackState = ReturnType<typeof usePlayback>;
-const PlaybackContext = createContext<PlaybackState | null>(null);
+const PlaybackContext = createContext<
+  (PlaybackState & { previous?: () => void }) | null
+>(null);
 const RowPlaybackContext = createContext<{
   trackId: number | undefined;
   playing: boolean;
@@ -696,7 +737,7 @@ export function PlaybackProvider({
   autoplay,
   onEnded,
   nextTrack,
-  previousTrack,
+  onPrevious,
   navigate,
   children,
 }: {
@@ -704,11 +745,18 @@ export function PlaybackProvider({
   autoplay: number;
   onEnded?: () => void;
   nextTrack?: Track;
-  previousTrack?: Track;
+  onPrevious?: (track: Track) => void;
   navigate?: (direction: -1 | 1) => void;
   children: ReactNode;
 }) {
   const playback = usePlayback(track, autoplay, nextTrack);
+  const previous =
+    playback.previousPlayed && onPrevious
+      ? () => {
+          playback.preparePrevious();
+          onPrevious(playback.previousPlayed);
+        }
+      : undefined;
   useMediaSession({
     track,
     available: playback.available,
@@ -721,7 +769,7 @@ export function PlaybackProvider({
       playback.pause();
     },
     seek: playback.seek,
-    previous: previousTrack && navigate ? () => navigate(-1) : undefined,
+    previous,
     next: nextTrack && navigate ? () => navigate(1) : undefined,
   });
   const rowPlayback = useMemo(
@@ -739,7 +787,7 @@ export function PlaybackProvider({
     ],
   );
   return (
-    <PlaybackContext value={playback}>
+    <PlaybackContext value={{ ...playback, previous }}>
       {/* oxlint-disable-next-line jsx-a11y/media-has-caption -- Provider music streams do not supply caption tracks. */}
       <audio
         ref={playback.audio}
@@ -747,7 +795,10 @@ export function PlaybackProvider({
         onTimeUpdate={playback.sync}
         onDurationChange={playback.sync}
         onLoadedMetadata={playback.loadedMetadata}
-        onPlay={playback.sync}
+        onPlay={() => {
+          playback.played();
+          playback.sync();
+        }}
         onPause={playback.sync}
         onVolumeChange={playback.syncVolume}
         onEnded={() => {
@@ -895,14 +946,8 @@ export function PlaybackControls({
           size="icon-sm"
           className="transport-secondary rounded-full"
           aria-label="Previous track"
-          disabled={
-            !adjacentPlayableTrack(
-              library.tracks,
-              library.selected?.track_id,
-              -1,
-            )
-          }
-          onClick={() => navigate(-1)}
+          disabled={!playback.previous}
+          onClick={playback.previous}
         >
           <SkipBack />
         </Button>
@@ -937,6 +982,7 @@ export function PlaybackControls({
               library.tracks,
               library.selected?.track_id,
               1,
+              library.playbackIncludesReviewed,
             )
           }
           onClick={() => navigate(1)}
@@ -969,11 +1015,15 @@ export function Player({
   library,
   navigate,
   compact = false,
+  onQueueSelect,
+  onTrack,
   onPerson,
 }: {
   library: LibraryState;
   navigate: (direction: -1 | 1) => void;
   compact?: boolean;
+  onQueueSelect?: (track: Track) => void;
+  onTrack?: (track: Track) => void;
   onPerson?: (id: number) => void;
 }) {
   const playback = useContext(PlaybackContext);
@@ -992,6 +1042,13 @@ export function Player({
   const collectionLabel = `Added to rekordbox: ${dateLabel(track.date_added ?? detail?.date_added)}`;
   const renderPlayerTools = () => (
     <div className="player-tools">
+      <PlayQueue
+        previous={playback?.previousPlayed}
+        tracks={library.tracks}
+        current={track}
+        includeReviewed={library.playbackIncludesReviewed}
+        onSelect={onQueueSelect}
+      />
       {playback && (
         <VolumeControl playback={playback} available={isPlayable(track)} />
       )}
@@ -1055,10 +1112,15 @@ export function Player({
           ) : (
             <span className="player-provider-placeholder" aria-hidden="true" />
           )}
+          <Cover track={track} className="player-cover" />
           <div ref={genreRef} id="playing" className="playing">
-            <ExternalLink href={preferred?.url}>
+            <button
+              type="button"
+              className="block w-full min-w-0 text-left hover:underline focus-visible:underline"
+              onClick={() => onTrack?.(track)}
+            >
               <strong>{track.title}</strong>
-            </ExternalLink>
+            </button>
             <ArtistLinks track={track} detail={detail} onPerson={onPerson} />
           </div>
         </div>

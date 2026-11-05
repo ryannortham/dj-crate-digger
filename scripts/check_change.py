@@ -17,6 +17,7 @@ UV = ("uv", "run", "--frozen")
 
 # Broad functional groups include callers whose filenames differ from the implementation.
 PYTHON_GROUPS = {
+    "acquisition": ("downloads",),
     "collection": ("collection*", "rekordbox", "evolving_taste", "search_plan"),
     "discovery": ("tracklists*", "search_plan", "prepared_digs", "digs"),
     "genres": ("genre*", "collection", "reads", "api", "cli"),
@@ -34,6 +35,8 @@ PYTHON_GROUPS = {
     "judging": ("*decisions*", "judge*", "*assessment*", "ranking", "single_taste_engine"),
 }
 UI_GROUPS = {
+    "downloads": ("downloads",),
+    "download-stream": ("downloads",),
     "genres": ("genres", "grouping"),
     "names": ("artist_names", "grouping"),
     "grouping": ("artist_names", "genres", "grouping"),
@@ -46,7 +49,7 @@ UI_GROUPS = {
     "dig": ("*dig*", "prepared_digs", "run_trace"),
     "discovery": ("*dig*", "prepared_digs", "run_trace"),
     "activity": ("outcomes", "run_trace"),
-    "activity-filter": ("run_trace",),
+    "activity-filters": ("run_trace",),
     "runs": ("run_trace", "*dig*"),
     "run-trace": ("run_trace",),
     "artwork": ("*artwork*", "dig_mural"),

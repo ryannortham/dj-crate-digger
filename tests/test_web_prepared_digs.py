@@ -14,6 +14,35 @@ from web_helpers import PreparedDigDouble, fulfil_web_response
 from crate_digger.interfaces.api.app import create_app
 
 
+def test_dig_sidebars_show_skeletons_until_their_data_arrives(browser_page):
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    open_app(page)
+    draft = PreparedDigDouble(page)
+    pending = []
+    page.route("**/api/digs**", lambda route: pending.append(route))
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    sidebar = page.locator("#inspector .dig-panel-slot")
+    expect(sidebar.get_by_role("status", name="Loading new dig…")).to_be_visible()
+    expect(sidebar.locator('[data-slot="skeleton"]').first).to_be_visible()
+    page.unroute("**/api/digs**")
+    page.route("**/api/digs**", draft.route)
+    for route in pending:
+        draft.route(route)
+    expect(sidebar.get_by_role("heading", name="New Dig", exact=True)).to_be_visible()
+    expect(sidebar.get_by_role("status")).to_have_count(0)
+
+    history_requests = []
+    page.route("**/api/people/history?*", lambda route: history_requests.append(route))
+    page.get_by_role("tab", name="History", exact=True).click()
+    expect(sidebar.get_by_role("status", name="Loading dig details…")).to_be_visible()
+    expect(sidebar.locator('[data-slot="skeleton"]').first).to_be_visible()
+    for route in history_requests:
+        route.fulfill(json={"items": [{"person_id": 12, "name": "History DJ"}], "total": 1})
+    expect(sidebar.get_by_role("heading", name="History DJ", exact=True)).to_be_visible()
+    expect(sidebar.get_by_role("status")).to_have_count(0)
+
+
 @pytest.mark.parametrize("width", [1440, 390])
 def test_on_deck_artist_genres_appear_under_sets_found_without_a_heading(browser_page, width):
     page = browser_page
@@ -133,7 +162,7 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
 
     def history(route):
         params = parse_qs(urlsplit(route.request.url).query)
-        search = params.get("search", [""])[0]
+        search = params.get("contains", [""])[0]
         offset, limit = int(params["offset"][0]), int(params["limit"][0])
         reads.append((search, offset))
         if not search and offset == 30 and failure["pending"]:
@@ -195,14 +224,17 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     )
     if width < 850:
         page.get_by_role("button", name="Back to history").click()
-    page.get_by_role("searchbox", name="Search history").fill("DJ 06")
+    page.get_by_role("combobox", name="Search history").fill("DJ 06")
+    page.get_by_role("option", name="Contains “DJ 06”", exact=True).click()
     expect(cards).to_have_count(10)
     assert all("DJ 06" in name for name in cards.locator("strong").all_text_contents())
     assert reads[-1] == ("DJ 06", 0)
     expect(page.get_by_role("status", name="Loading more history")).to_have_count(0)
-    page.wait_for_function("history.state?.digHistory?.search === 'DJ 06'")
+    page.wait_for_function(
+        "JSON.parse(history.state?.digHistory?.search || '[]')[0]?.value === 'DJ 06'"
+    )
     page.reload()
-    expect(page.get_by_role("searchbox", name="Search history")).to_have_value("DJ 06")
+    expect(page.get_by_role("combobox", name="Search history")).to_have_value("")
     expect(cards).to_have_count(10)
 
 
@@ -390,7 +422,7 @@ def test_manual_background_card_updates_in_place_and_survives_reload(browser_pag
     assert page.get_by_role("checkbox").count() == 0
     field = page.get_by_role("combobox", name="Add an artist or DJ")
     field.fill("New Selector")
-    page.get_by_role("option", name="Add “New Selector” anyway").click()
+    page.get_by_role("option", name="Add “New Selector”").click()
     card = page.locator('.dig-selector[data-person-id="2"]')
     expect(card.locator(".dig-set-spinner")).to_be_visible()
     expect(card).not_to_contain_text("Finding sets…")
@@ -513,7 +545,7 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
     rows[0]["recommendations"] = []
 
     def history(route):
-        search = parse_qs(urlsplit(route.request.url).query).get("search", [""])[0]
+        search = parse_qs(urlsplit(route.request.url).query).get("contains", [""])[0]
         matches = [row for row in rows if search.casefold() in row["name"].casefold()]
         route.fulfill(json={"items": matches, "total": len(matches)})
 
@@ -594,8 +626,9 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
     if width < 850:
         page.get_by_role("button", name="Back to history").click()
     page.clock.set_fixed_time("2026-10-30T00:00:00Z")
-    field = page.get_by_role("searchbox", name="Search history")
+    field = page.get_by_role("combobox", name="Search history")
     field.fill("anti")
+    page.get_by_role("option", name="Contains “anti”", exact=True).click()
     expect(page.locator(".dig-history-person")).to_have_count(1)
     expect(page.locator(".dig-history-person strong")).to_have_text("Anti Up")
     expect(page.locator(".dig-history-metadata dt")).to_have_text(
@@ -605,9 +638,11 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
         expect(page.locator("#inspector h2")).to_have_text("Anti Up")
     else:
         expect(page.locator(".dig-history-detail")).to_have_count(0)
+    page.get_by_role("button", name="Remove Contains: anti filter", exact=True).click()
     field.fill("missing")
-    expect(page.get_by_text("No completed digs found.")).to_be_visible()
-    field.clear()
+    page.get_by_role("option", name="Contains “missing”", exact=True).click()
+    expect(page.get_by_text("Your completed digs will appear here.")).to_be_visible()
+    page.get_by_role("button", name="Reset", exact=True).click()
     expect(page.locator(".dig-history-person")).to_have_count(3)
 
 
@@ -742,7 +777,7 @@ def test_on_deck_landing_and_reload_fill_only_vacant_automatic_slots(browser_pag
 
     page.route("**/api/digs/prepare", prepare)
     page.goto("http://crate.test/?view=dig&tab=history")
-    expect(page.get_by_role("searchbox", name="Search history")).to_be_visible()
+    expect(page.get_by_role("combobox", name="Search history")).to_be_visible()
     assert calls == []
     page.get_by_role("tab", name="On Deck", exact=True).click()
     expect(page.locator(".dig-selector")).to_have_count(14)
@@ -859,7 +894,7 @@ def test_real_api_removal_lowers_selector_preference(browser_page, prepared):
         expect(page.get_by_role("link", name="Known @ Test Venue 2026-10-01")).to_be_visible()
         source.hold = True
         page.get_by_role("combobox", name="Add an artist or DJ").fill("Manual")
-        page.get_by_role("option", name="Add “Manual” anyway").click()
+        page.get_by_role("option", name="Add “Manual”").click()
         expect(
             page.locator(".dig-selector").filter(has_text="Manual").locator(".dig-set-spinner")
         ).to_be_visible()
@@ -1209,7 +1244,7 @@ def test_automatic_selector_being_prepared_is_visible_with_set_spinner(browser_p
     expect(card).to_have_count(1)
     expect(card.locator("strong")).to_have_text("Next selector")
     expect(card.locator(".dig-set-spinner")).to_be_visible()
-    expect(page.get_by_text("No new sets ready.", exact=False)).to_have_count(0)
+    expect(page.get_by_text("No sets available", exact=False)).to_have_count(0)
 
 
 def test_missing_assessments_do_not_show_a_retry_prompt(browser_page):

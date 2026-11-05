@@ -473,12 +473,23 @@ class Corpus:
             if (plugin := REGISTRY.plugins.get(("provider", name)))
             and issubclass(plugin, PlaybackSource)
         }
+        crops = {
+            r["url"]: json.loads(r["geometry"])
+            for r in (
+                conn.execute("SELECT url, geometry FROM portrait_crops WHERE geometry IS NOT NULL")
+                if conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='portrait_crops'"
+                ).fetchone()
+                else []
+            )
+        }
         for row in conn.execute("SELECT * FROM person_artwork WHERE external_id IS NOT NULL"):
             if row["provider"] in self.providers:
                 self.person_images[row["person_id"]].append(
                     {
                         "provider": row["provider"],
                         "url": row["url"],
+                        "crop": crops.get(row["url"]),
                         "external_id": row["external_id"],
                         "provider_label": self.providers[row["provider"]],
                         "profile_url": None,

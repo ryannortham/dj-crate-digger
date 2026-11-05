@@ -1,10 +1,16 @@
+import { EmptyState } from "@/components/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
-import { ActivityFilter, type ActivityFilterOption } from "./activity-filter";
+import {
+  ActivityFilters,
+  useActivityFilters,
+  operationKinds,
+} from "./activity-filters";
+import { useFilterWorkflow } from "@/hooks/use-filter-workflow";
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Check, CircleAlert, Image, LoaderCircle, X } from "lucide-react";
+import { Check, CircleAlert, Image, LoaderCircle } from "lucide-react";
 import {
   Trace,
   TraceCollapsible,
@@ -17,16 +23,10 @@ import {
 } from "@/components/ui/trace";
 import { Failure, Loading } from "@/components/shared";
 import { api } from "@/lib/api";
-import {
-  dateLabel,
-  runNames,
-  runLabel,
-  runTitle,
-  runOutcome,
-  runSummary,
-} from "@/lib/format";
-import type { Integration, Run } from "@/lib/types";
+import { dateLabel, runTitle, runOutcome, runSummary } from "@/lib/format";
+import type { Run } from "@/lib/types";
 import { RunTrace, duration } from "./run-trace";
+import { downloadRun } from "./downloads-state";
 import { useRuns } from "./runs";
 
 function clockTime(value?: string) {
@@ -81,7 +81,10 @@ function DiagnosticSection({
   );
 }
 
-function SavedProgress({ run }: { run: Run }) {
+function SavedProgress({ run: saved }: { run: Run }) {
+  const run = saved.result?.download
+    ? { ...saved, progress: downloadRun(saved.result.download).progress }
+    : saved;
   const [logOpen, setLogOpen] = useState(false);
   const stages = !!run.progress?.stages.length;
   return (
@@ -350,112 +353,6 @@ function ArtworkGroup({
   );
 }
 
-function integrationOptions(
-  plugins: Integration[],
-  items: Run[],
-): ActivityFilterOption[] {
-  const labels = new Map(plugins.map((plugin) => [plugin.name, plugin.label]));
-  for (const run of items) {
-    const names = [
-      run.params?.name,
-      run.params?.provider,
-      run.params?.source,
-      run.result?.name,
-      ...Object.keys(run.result?.enrichment?.providers || {}),
-    ];
-    for (const name of names)
-      if (typeof name === "string" && !labels.has(name)) labels.set(name, name);
-  }
-  return [...labels]
-    .map(([value, label]) => ({
-      value,
-      label,
-      description: label === value ? undefined : value,
-    }))
-    .sort((a, b) => a.label.localeCompare(b.label));
-}
-
-function ActivityFilters({
-  kind,
-  status,
-  integration,
-  items,
-  onKind,
-  onStatus,
-  onIntegration,
-}: {
-  kind: string;
-  status: string;
-  integration: string;
-  items: Run[];
-  onKind: (value: string) => void;
-  onStatus: (value: string) => void;
-  onIntegration: (value: string) => void;
-}) {
-  const plugins = useQuery({
-    queryKey: ["integrations", "activity-options"],
-    queryFn: () => api<Integration[]>("/api/integrations"),
-  });
-  const operations = [
-    ...new Set([
-      ...Object.keys(runNames),
-      ...items.map((run) => run.kind),
-      ...(kind !== "all" ? [kind] : []),
-    ]),
-  ]
-    .map((value) => ({ value, label: runLabel(value), description: value }))
-    .sort((a, b) => a.label.localeCompare(b.label));
-  const filtered = kind !== "all" || status !== "all" || !!integration;
-  return (
-    <div
-      role="group"
-      aria-label="Activity filters"
-      className="flex flex-wrap items-center gap-2"
-    >
-      <ActivityFilter
-        label="Operation"
-        value={kind === "all" ? "" : kind}
-        options={operations}
-        onChange={(value) => onKind(value || "all")}
-      />
-      <ActivityFilter
-        label="Status"
-        value={status === "all" ? "" : status}
-        options={[
-          { value: "issues", label: "With issues" },
-          { value: "running", label: "Running" },
-          { value: "done", label: "Complete" },
-          { value: "blocked", label: "Needs attention" },
-          { value: "failed", label: "Failed / incomplete" },
-        ]}
-        onChange={(value) => onStatus(value || "all")}
-      />
-      <ActivityFilter
-        label="Integration"
-        value={integration}
-        options={integrationOptions(plugins.data || [], items)}
-        onChange={onIntegration}
-        allowCustom
-        unavailable={plugins.isError}
-      />
-      {filtered && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            onKind("all");
-            onStatus("all");
-            onIntegration("");
-          }}
-        >
-          Reset
-          <X />
-        </Button>
-      )}
-    </div>
-  );
-}
-
 function activityDays(items: Run[], live: Run | null) {
   const days = new Map<string, { tasks: Run[]; artwork: Run[] }>();
   for (const item of items) {
@@ -474,19 +371,31 @@ function activityDays(items: Run[], live: Run | null) {
 export function Activity({ onConnections }: ConnectionNavigation) {
   const { busy, resume, run: live } = useRuns();
   const sentinel = useRef<HTMLDivElement>(null);
-  const [kind, setKind] = useState("all");
-  const [status, setStatus] = useState("all");
-  const [integration, setIntegration] = useState("");
-  const filtered = kind !== "all" || status !== "all" || !!integration;
+  const [filters, setFilters] = useActivityFilters();
+  const { enabled, setEnabled, appliedFilters } = useFilterWorkflow(filters);
+  const kinds = appliedFilters
+    .filter((filter) => filter.kind === "operation")
+    .flatMap((filter) => operationKinds(filter.value))
+    .sort();
+  const statuses = appliedFilters
+    .filter((filter) => filter.kind === "status")
+    .map((filter) => filter.value)
+    .sort();
+  const integrations = appliedFilters
+    .filter((filter) => filter.kind === "integration")
+    .map((filter) => filter.value)
+    .sort();
+  const filtered = appliedFilters.length > 0;
   const runs = useInfiniteQuery({
-    queryKey: ["runs", "activity", kind, status, integration],
+    queryKey: ["runs", "activity", kinds, statuses, integrations],
     initialPageParam: undefined as number | undefined,
     queryFn: ({ pageParam }) => {
       const query = new URLSearchParams();
       if (pageParam) query.set("before", String(pageParam));
-      if (kind !== "all") query.set("kind", kind);
-      if (status !== "all") query.set("status", status);
-      if (integration) query.set("integration", integration);
+      for (const kind of kinds) query.append("kind", kind);
+      for (const status of statuses) query.append("status", status);
+      for (const integration of integrations)
+        query.append("integration", integration);
       return api<Run[]>(`/api/runs${query.size ? `?${query}` : ""}`);
     },
     getNextPageParam: (page) =>
@@ -508,7 +417,11 @@ export function Activity({ onConnections }: ConnectionNavigation) {
   useEffect(() => {
     const active = runs.data?.pages
       .flat()
-      .find((run) => run.status === "running" && run.kind !== "digs-prepare");
+      .find(
+        (run) =>
+          run.status === "running" &&
+          !["digs-prepare", "downloads-add"].includes(run.kind),
+      );
     if (active && !busy) void resume(active);
   }, [runs.data, busy, resume]);
   const items = runs.data?.pages.flat() || [];
@@ -516,13 +429,13 @@ export function Activity({ onConnections }: ConnectionNavigation) {
   return (
     <section className="activity-history space-y-5">
       <ActivityFilters
-        kind={kind}
-        status={status}
-        integration={integration}
+        loaded={runs.isSuccess}
+        loading={runs.isPending}
         items={items}
-        onKind={setKind}
-        onStatus={setStatus}
-        onIntegration={setIntegration}
+        filters={filters}
+        onChange={setFilters}
+        enabled={enabled}
+        onEnabledChange={setEnabled}
       />
       {runs.isPending ? (
         <Loading text="Loading activity…">
@@ -568,9 +481,13 @@ export function Activity({ onConnections }: ConnectionNavigation) {
           </section>
         ))
       ) : (
-        <p className="text-muted-foreground">
-          {filtered ? "No activity matches these filters." : "No activity yet."}
-        </p>
+        <EmptyState>
+          <p>
+            {filtered
+              ? "No activity matches your filters."
+              : "Your activity will appear here."}
+          </p>
+        </EmptyState>
       )}
       <div ref={sentinel}>
         {runs.isFetchingNextPage && (
@@ -592,6 +509,7 @@ function activityStatus(
   warning: boolean,
   running: boolean,
 ) {
+  if (current.result?.cancelled) return "Cancelled";
   return running
     ? "Running"
     : current.status === "blocked"

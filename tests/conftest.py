@@ -305,3 +305,11 @@ def choose_setting(page, label, choice):
     page.get_by_role("radiogroup", name=label, exact=True).get_by_role(
         "radio", name=choice, exact=True
     ).click()
+
+
+@pytest.fixture(autouse=True)
+def no_portrait_network(monkeypatch):
+    def unavailable(url):
+        raise ValueError("Portrait downloads are disabled in tests")
+
+    monkeypatch.setattr("crate_digger.providers.portrait_crops.fetch", unavailable)

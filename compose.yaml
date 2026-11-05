@@ -12,6 +12,8 @@ services:
       - /mnt/tank/Apps/CrateDigger/Config:/config
       - /mnt/tank/Apps/CrateDigger/Data:/data
       - /mnt/tank/Media/Rekordbox:/rekordbox:ro
+      # App-owned acquisition config and Beets database use /config and /data above.
+      - /mnt/tank/Media/Music/Collection:/music
     secrets:
       - openai_api_key
       - crate_digger_token

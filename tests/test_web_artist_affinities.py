@@ -226,6 +226,6 @@ def test_discovery_omits_retired_free_text_fields(browser_page):
     page = browser_page
     mock_app(page)
     page.get_by_role("button", name="Settings", exact=True).click()
-    expect(page.get_by_role("radiogroup")).to_have_count(3)
+    expect(page.get_by_role("radiogroup")).to_have_count(4)
     expect(page.get_by_role("textbox")).to_have_count(0)
     expect(page.get_by_role("heading", name="Taste", exact=True)).to_have_count(0)

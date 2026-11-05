@@ -14,6 +14,12 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PROJECT_ENVIRONMENT=/app/.venv \
     XDG_CACHE_HOME=/opt/browser-cache
 
+# Acquisition libraries are isolated from the API/browser dependencies.
+COPY requirements-acquisition.txt requirements-acquisition-overrides.txt /opt/
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg git \
+    && rm -rf /var/lib/apt/lists/* \
+    && uv venv /opt/acquisition \
+    && uv pip install --python /opt/acquisition/bin/python -r /opt/requirements-acquisition.txt --override /opt/requirements-acquisition-overrides.txt
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project

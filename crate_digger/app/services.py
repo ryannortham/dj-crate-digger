@@ -13,6 +13,8 @@ import threading
 from typing import Any, cast
 from uuid import uuid4
 
+from crate_digger.acquisition.protocols import Downloader
+from crate_digger.acquisition.service import check_connection
 from crate_digger.app import connections, digs, outcomes, prepared_digs, review_history
 from crate_digger.app.config import AppConfig, migrate_composites
 from crate_digger.app.diagnostics import inspect as inspect_diagnostics
@@ -47,10 +49,15 @@ from crate_digger.ranking.scorer import Model, Ranker, priors
 class Services:
     def __init__(self, config: AppConfig, *, migrate: bool = True):
         self.config = config
+        self.download_coordinator: Any = None
         from crate_digger.providers.playback_cache import PlaybackCache
 
         self.playback_cache = PlaybackCache()
+        from crate_digger.app.library_filters import LibraryCache
+
+        self._library_cache = LibraryCache(self)
         self.operation_lock = threading.Lock()
+        self._config_lock = threading.Lock()
         self._connection_locks: dict[str, threading.Lock] = {}
         self.db = Database(config.database.path)
         self.db.runs.redactor = Redactor(config)
@@ -210,6 +217,9 @@ class Services:
             return self._source(name)
         if kind == "provider":
             return REGISTRY.get(kind, name)(self.config.providers[name])
+        if kind in ("downloader", "importer"):
+            section = self.config.downloaders if kind == "downloader" else self.config.importers
+            return REGISTRY.get(kind, name)(section[name])
         return self.judge_backend(name)
 
     def _enabled(self, kind: str, name: str) -> bool:
@@ -219,6 +229,8 @@ class Services:
             "collection": self.config.collections,
             "source": self.config.sources,
             "provider": self.config.providers,
+            "downloader": self.config.downloaders,
+            "importer": self.config.importers,
         }
         return sections[kind][name].enabled
 
@@ -274,20 +286,30 @@ class Services:
             connection_lock.release()
 
     def _configure_connection(self, kind: str, name: str, field: str, value: Any) -> dict:
-        if not self.operation_lock.acquire(blocking=False):
+        # Acquisition has its own coordinator; digs must not block these settings.
+        needs_operation_lock = kind not in ("downloader", "importer")
+        if needs_operation_lock and not self.operation_lock.acquire(blocking=False):
             raise connections.BusyError(
                 "A task is running. Wait for it to finish before changing connections."
             )
         try:
-            self.config = connections.configure(self.config, kind, name, field, value)
-            self.db.runs.redactor.secrets.update(Redactor(self.config).secrets)
-            return next(
-                row
-                for row in self.integrations_list()
-                if row["kind"] == kind and row["name"] == name
-            )
+            with self._config_lock:
+                self.config = connections.configure(self.config, kind, name, field, value)
+                if kind == "downloader" and field == "acquisition.enabled":
+                    worker = getattr(self, "download_coordinator", None)
+                    if worker and self.config.acquisition.enabled and not worker.started:
+                        worker.start()
+                    if worker:
+                        worker.notify()
+                self.db.runs.redactor.secrets.update(Redactor(self.config).secrets)
+                return next(
+                    row
+                    for row in self.integrations_list()
+                    if row["kind"] == kind and row["name"] == name
+                )
         finally:
-            self.operation_lock.release()
+            if needs_operation_lock:
+                self.operation_lock.release()
 
     def status(self) -> dict:
         with self.db.connect() as conn:
@@ -349,6 +371,46 @@ class Services:
         )
 
     def queue_list(
+        self,
+        limit: int | None = None,
+        intent: str | None = None,
+        progress: Progress | None = None,
+        *,
+        offline: bool = False,
+        offset: int = 0,
+        search: str = "",
+        genre_id: int | None = None,
+        artists: list[int] | None = None,
+        genres: list[int] | None = None,
+        contains: list[str] | None = None,
+        filter_options: bool = False,
+    ) -> dict:
+        if (
+            (offline or artists or genres or contains or filter_options)
+            and intent is None
+            and progress is None
+        ):
+            return self._library_cache.read(
+                "queue",
+                limit,
+                offset,
+                search=search,
+                artists=artists,
+                genres=[*(genres or []), *([] if genre_id is None else [genre_id])],
+                contains=contains,
+                filter_options=filter_options,
+            )
+        return self._queue_list(
+            limit,
+            intent,
+            progress,
+            offline=offline,
+            offset=offset,
+            search=search,
+            genre_id=genre_id,
+        )
+
+    def _queue_list(
         self,
         limit: int | None = None,
         intent: str | None = None,
@@ -497,10 +559,28 @@ class Services:
         return review_history.history(self, track_id, month, verdict, limit, offset)
 
     def tracks_reviewed(
-        self, verdict: str | None = None, limit: int = 50, offset: int = 0, *, search: str = ""
+        self,
+        verdict: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        *,
+        search: str = "",
+        artists: list[int] | None = None,
+        genres: list[int] | None = None,
+        contains: list[str] | None = None,
+        verdicts: list[str] | None = None,
+        filter_options: bool = False,
     ) -> dict:
-        return self._genre_labels(
-            LibraryReads(self).reviewed(verdict, limit, offset, search=search)
+        return self._library_cache.read(
+            "reviewed",
+            limit,
+            offset,
+            search=search,
+            artists=artists,
+            genres=genres,
+            contains=contains,
+            verdicts=[*(verdicts or []), *([verdict] if verdict else [])],
+            filter_options=filter_options,
         )
 
     def people_search(self, query: str, limit: int = 10, catalogue: bool = True) -> dict:
@@ -508,10 +588,20 @@ class Services:
         return digs.search(self, query, limit, catalogue)
 
     def people_history(
-        self, source: str | None = None, search: str = "", limit: int = 50, offset: int = 0
+        self,
+        source: str | None = None,
+        search: str = "",
+        limit: int = 50,
+        offset: int = 0,
+        *,
+        artists: list[int] | None = None,
+        genres: list[str] | None = None,
+        contains: list[str] | None = None,
     ) -> dict:
         """Latest completed dig per person and source, with exact sets and frozen recommendations."""
-        return digs.history(self, source, search, limit, offset)
+        return digs.history(
+            self, source, search, limit, offset, artists=artists, genres=genres, contains=contains
+        )
 
     def digs_show(self, source: str | None = None) -> dict:
         """Read the persistent pending dig and prepared set summaries, without network IO."""
@@ -535,6 +625,55 @@ class Services:
     def digs_review(self, person_id: int, verdict: str, source: str | None = None) -> dict:
         """Like/dislike changes the DJ preference; skip sets a separate cooldown; clear undoes."""
         return prepared_digs.review(self, person_id, verdict, source)
+
+    def people_add(
+        self,
+        name: str,
+        provider: str | None = None,
+        external_id: str | None = None,
+        artwork_url: str | None = None,
+    ) -> dict:
+        """Save an artist profile locally without changing taste or preparing a dig."""
+        from crate_digger.app.digs import person
+        from crate_digger.text.timeutil import now
+
+        name = name.strip()
+        if not name or len(name) > 200:
+            raise ValueError("Enter a name between 1 and 200 characters")
+        providers = {p.name: p for p in self.providers()}
+        if provider is not None and (provider not in providers or not external_id):
+            raise ValueError("Choose an enabled provider and an artist ID")
+        with self.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            pid = self.db.people.get_or_create(conn, name)
+            if pid is None:
+                raise ValueError("Enter an artist name")
+            conn.execute(
+                "INSERT OR IGNORE INTO artist_profiles (person_id, created_at) VALUES (?, ?)",
+                (pid, now()),
+            )
+            if provider is not None:
+                conn.execute(
+                    "INSERT OR IGNORE INTO person_artwork "
+                    "(person_id, provider, external_id, matched_name, url, outcome, checked_at) "
+                    "VALUES (?, ?, ?, ?, ?, 'matched', ?)",
+                    (pid, provider, external_id, name, artwork_url, now()),
+                )
+        from crate_digger.providers.portrait_crops import backfill
+
+        backfill(self.db, {pid})
+        with self.db.read() as conn:
+            from crate_digger.ranking.corpus import Corpus
+
+            return person(
+                Corpus(
+                    conn,
+                    self.db.settings.taste(conn),
+                    providers={name: p.label for name, p in providers.items()},
+                ),
+                providers,
+                pid,
+            )
 
     def people_list(
         self,
@@ -565,34 +704,7 @@ class Services:
                 ),
                 "genres": sorted({tag for row in rows for tag in row["genre_tags"]}),
             }
-        terms = [term.strip().casefold() for term in name_contains or [] if term.strip()]
-        genre_keys = {genre.casefold() for genre in genres or []}
-        genre_terms = [term.strip().casefold() for term in genre_contains or [] if term.strip()]
-        if artists or terms:
-            rows = [
-                row
-                for row in rows
-                if row["person_id"] in (artists or [])
-                or any(term in row["name"].casefold() for term in terms)
-            ]
-        if genre_keys or genre_terms:
-            rows = [
-                row
-                for row in rows
-                if genre_keys.intersection(tag.casefold() for tag in row["genre_tags"])
-                or any(term in tag.casefold() for term in genre_terms for tag in row["genre_tags"])
-            ]
-        contains_terms = [term.strip().casefold() for term in contains or [] if term.strip()]
-        if contains_terms:
-            rows = [
-                row
-                for row in rows
-                if any(
-                    term in value.casefold()
-                    for term in contains_terms
-                    for value in (row["name"], *row["genre_tags"])
-                )
-            ]
+        rows = reads.filter_people(rows, artists, name_contains, genres, genre_contains, contains)
         result = page(rows, limit, offset)
         if options is not None:
             result["filter_options"] = options
@@ -724,9 +836,9 @@ class Services:
         limit: int = 20,
         *,
         before: int | None = None,
-        kind: str | None = None,
-        status: str | None = None,
-        integration: str | None = None,
+        kind: str | list[str] | None = None,
+        status: str | list[str] | None = None,
+        integration: str | list[str] | None = None,
     ) -> list[dict]:
         with self.db.connect() as conn:
             return self.db.runs.recent(
@@ -1343,7 +1455,12 @@ class Services:
         try:
             if not self._enabled(kind, name):
                 raise ValueError(f"Enable {plugin.label} before testing its connection.")
-            message = self._plugin(kind, name).check()
+            instance = self._plugin(kind, name)
+            message = (
+                check_connection(self, instance)
+                if isinstance(instance, Downloader)
+                else instance.check()
+            )
             result.update(status="done", message=message)
         except Exception as error:
             message = self.db.runs.redactor.text(str(error))
@@ -1463,3 +1580,50 @@ class Services:
             return {"track_id": track_id, "primary_genre": detail(self, track_id)}
         finally:
             self.operation_lock.release()
+
+    def downloads_list(
+        self,
+        tab: str = "on-deck",
+        limit: int = 50,
+        offset: int = 0,
+        search: str = "",
+        *,
+        artists: list[int] | None = None,
+        genres: list[int] | None = None,
+        contains: list[str] | None = None,
+        filter_options: bool = False,
+    ) -> dict:
+        from crate_digger.acquisition.service import listing
+
+        return listing(
+            self,
+            tab,
+            limit,
+            offset,
+            search,
+            artists=artists,
+            genres=genres,
+            contains=contains,
+            filter_options=filter_options,
+        )
+
+    def downloads_show(self, job_id: str) -> dict:
+        from crate_digger.db import downloads
+
+        with self.db.read() as conn:
+            return downloads.get(conn, job_id)
+
+    def downloads_add(self, track_ids: list[int], request_key: str, again: bool = False) -> dict:
+        from crate_digger.acquisition.service import add
+
+        return add(self, track_ids, request_key, again)
+
+    def downloads_retry(self, job_id: str, request_key: str) -> dict:
+        from crate_digger.acquisition.service import mutate
+
+        return mutate(self, job_id, "retry", request_key)
+
+    def downloads_cancel(self, job_id: str, request_key: str) -> dict:
+        from crate_digger.acquisition.service import mutate
+
+        return mutate(self, job_id, "cancel", request_key)

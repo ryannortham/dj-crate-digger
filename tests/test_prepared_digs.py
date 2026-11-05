@@ -17,7 +17,7 @@ from crate_digger.db import digs as storage
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.db.migrations import MIGRATIONS
 from crate_digger.discovery.search_plan import search_candidates
-from crate_digger.discovery.source import SearchResult, TracklistSource
+from crate_digger.discovery.source import SearchResult, SourceBlocked, TracklistSource
 from crate_digger.integrations import REGISTRY
 from crate_digger.interfaces.api.app import create_app
 from crate_digger.plugins import PluginConfig
@@ -1013,6 +1013,7 @@ def test_successful_dig_prepares_next_sets_and_portrait_after_completion(prepare
         ] == [
             ("digs-start", "done"),
             ("digs-prepare", "done"),
+            ("digs-prepare", "done"),
         ]
 
 
@@ -1065,3 +1066,124 @@ def test_next_batch_queue_failure_does_not_fail_completed_dig(prepared, monkeypa
     assert result["result"]["next_dig"]["status"] == "failed"
     assert any(event["event"] == "dig_prefetch_failed" for event in result["events"])
     assert source.calls == ["Finished"]
+
+
+@pytest.mark.parametrize(
+    "failure", [None, RuntimeError("Search failed"), SourceBlocked("Challenge")]
+)
+@pytest.mark.parametrize("finish_source_first", [False, True])
+def test_next_batch_caches_during_assessment_without_delaying_completion(
+    prepared, monkeypatch, failure, finish_source_first
+):
+    services, source = prepared
+    own(services.db, "Next - Owned")
+    services.digs_add("Current")
+    services.digs_prepare(queued_only=True)
+    source.hold = True
+    if failure:
+        source.results["Next"] = failure
+    assessment_started, finish_assessment = threading.Event(), threading.Event()
+
+    def assess(result, fetched, progress, **kwargs):
+        assessment_started.set()
+        assert source.started.wait(5)
+        assert finish_assessment.wait(5)
+        result["queue"] = {"items": [], "total": 0}
+
+    monkeypatch.setattr(services, "_refresh_recommendations", assess)
+    runner = Runner(services)
+    run = runner.submit("digs-start", {})
+    try:
+        assert assessment_started.wait(5)
+        assert source.started.wait(5)
+        assert runner.current == run["id"]
+        assert runner.show(run["id"])["status"] == "running"
+        if finish_source_first:
+            source.release.set()
+            runner._dig_prefetch.join(5)
+            assert not runner._dig_prefetch.is_alive()
+            # Preparing the next batch must not replace the frozen current selection.
+            assert services.digs_show()["set_count"] == 1
+        finish_assessment.set()
+        deadline = time.monotonic() + 5
+        while runner.show(run["id"])["status"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert runner.show(run["id"])["status"] == "done"
+        assert source.release.is_set() == finish_source_first
+        with services.db.read() as conn:
+            assert conn.execute("SELECT COUNT(*) FROM tracks WHERE title='Next'").fetchone()[0] == 0
+            assert conn.execute("SELECT COUNT(*) FROM judgements").fetchone()[0] == 0
+    finally:
+        finish_assessment.set()
+        source.release.set()
+        if runner._dig_prefetch:
+            runner._dig_prefetch.join(5)
+        if runner._dig_thread:
+            runner._dig_thread.join(5)
+    assert source.calls == ["Current", "Next"]
+    state = services.digs_show()
+    assert selector(state, "Next")["status"] == (
+        "blocked" if isinstance(failure, SourceBlocked) else "failed" if failure else "ready"
+    )
+    if not failure:
+        services.digs_prepare(queued_only=True)
+        assert source.calls == ["Current", "Next"]
+
+
+def test_assessment_retry_preserves_imported_selection_and_prefetched_sets(prepared, monkeypatch):
+    services, source = prepared
+    own(services.db, "Next - Owned")
+    services.settings_set("judge_enabled", False)
+    services.digs_add("Current")
+    services.digs_prepare(queued_only=True)
+    runner = Runner(services)
+    refresh = services._refresh_recommendations
+
+    def fail_assessment(*args, **kwargs):
+        runner._dig_prefetch.join(5)
+        assert not runner._dig_prefetch.is_alive()
+        raise RuntimeError("Assessment unavailable")
+
+    monkeypatch.setattr(services, "_refresh_recommendations", fail_assessment)
+    failed = runner.run("digs-start", {})
+    assert failed["status"] == "failed"
+    assert services.digs_show()["imported"]
+    assert services.digs_show()["set_count"] == 1
+    assert selector(services.digs_show(), "Next")["status"] == "ready"
+    monkeypatch.setattr(services, "_refresh_recommendations", refresh)
+    completed = runner.run("digs-start", {})
+    if runner._dig_thread:
+        runner._dig_thread.join(5)
+    assert completed["status"] == "done"
+    assert source.calls == ["Current", "Next"]
+    assert selector(services.digs_show(), "Next")["sets"]
+    with services.db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM tracks WHERE title='Next'").fetchone()[0] == 0
+
+
+def test_shared_imported_set_does_not_fill_next_batch_slots(prepared):
+    from crate_digger.app import prepared_digs
+
+    services, source = prepared
+    services.config.fetch.max_search_targets = 1
+    own(services.db, "Next - Owned", "Shared - Owned")
+    services.digs_add("Current")
+    services.digs_prepare(queued_only=True)
+    prepared_digs.reserve_start(services)
+    # An earlier preparation request can finish after the visible selection freezes.
+    # Its shared set is imported by Current and cannot count towards the next batch.
+    with services.db.connect() as conn:
+        pid = services.db.people.get_or_create(conn, "Shared")
+        current = services.db.people.get_or_create(conn, "Current")
+        prepared_digs._insert(services, conn, source, pid)
+        conn.execute(
+            "INSERT INTO dig_search_cache SELECT source, ?, checked_at, outcome, urls, "
+            "config_hash, search_id FROM dig_search_cache WHERE source=? AND person_id=?",
+            (pid, source.name, current),
+        )
+        conn.execute("UPDATE dig_selectors SET status='ready' WHERE person_id=?", (pid,))
+    prepared_digs.consume(services, source.name)
+    result = prepared_digs.cache_next(services, source.name)
+    assert result["status"] == "done"
+    assert source.calls == ["Current", "Next"]
+    assert selector(services.digs_show(), "Next")["status"] == "ready"

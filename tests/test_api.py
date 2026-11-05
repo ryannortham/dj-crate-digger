@@ -78,6 +78,60 @@ def test_run_integration_filter_uses_recorded_scope(tmp_path, params, result):
         assert client.get("/api/runs?integration=other", headers=AUTH).json() == []
 
 
+def test_run_filters_accept_multiple_values_with_or_within_and_across_groups(tmp_path):
+    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    with services.db.connect() as conn:
+        ids = []
+        for kind, status, provider, result in [
+            ("links-match", "failed", "catalogue", {}),
+            ("integrations-check", "blocked", "archive", {}),
+            ("links-match", "done", "catalogue", {"enrichment": {"failed": 1}}),
+            ("sync", "failed", "catalogue", {}),
+            ("links-match", "blocked", "other", {}),
+        ]:
+            run_id = services.db.runs.start(conn, kind, {"provider": provider})
+            services.db.runs.finish(conn, run_id, status, result)
+            ids.append(run_id)
+    with TestClient(create_app(services, token="secret")) as client:
+        query = [
+            ("kind", "links-match"),
+            ("kind", "integrations-check"),
+            ("status", "failed"),
+            ("status", "blocked"),
+            ("integration", "catalogue"),
+            ("integration", "archive"),
+        ]
+        first = client.get("/api/runs", headers=AUTH, params=[*query, ("limit", "1")])
+        assert first.status_code == 200
+        assert [row["id"] for row in first.json()] == [ids[1]]
+        rest = client.get("/api/runs", headers=AUTH, params=[*query, ("before", str(ids[1]))])
+        assert [row["id"] for row in rest.json()] == [ids[0]]
+        overlap = client.get(
+            "/api/runs",
+            headers=AUTH,
+            params=[
+                ("kind", "links-match"),
+                ("status", "issues"),
+                ("status", "done"),
+                ("integration", "catalogue"),
+                ("integration", "catalogue' OR 1=1 --"),
+            ],
+        )
+        assert [row["id"] for row in overlap.json()] == [ids[2], ids[0]]
+        assert (
+            client.get(
+                "/api/runs", headers=AUTH, params=[("status", "done"), ("status", "partial")]
+            ).status_code
+            == 422
+        )
+        assert (
+            client.get(
+                "/api/runs", headers=AUTH, params=[("kind", "sync"), ("kind", "")]
+            ).status_code
+            == 422
+        )
+
+
 def test_run_history_pages_remain_stable_when_new_tasks_arrive(tmp_path):
     services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
     with services.db.connect() as conn:
@@ -289,6 +343,8 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
     assert init.status_code == 200
     read_only = {tool["name"] for tool in tools if tool["annotations"].get("readOnlyHint")}
     assert read_only == {
+        "downloads_list",
+        "downloads_show",
         "affinities_show",
         "digs_show",
         "assessments_show",
@@ -315,6 +371,9 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "runs_show",
     }
     assert {tool["name"] for tool in tools} - read_only == {
+        "downloads_add",
+        "downloads_retry",
+        "downloads_cancel",
         "runs_cancel",
         "genres_set",
         "genres_remove",
@@ -328,6 +387,7 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
         "affinities_step",
         "digs_prepare",
         "digs_add",
+        "people_add",
         "digs_remove",
         "digs_review",
         "digs_start",

@@ -48,6 +48,7 @@ export async function saveConnectionField(
       throw error;
     saved = row;
   }
+  updateDownloadsEnabled(field, value);
   if (integration.kind === "judge") {
     void queryClient.invalidateQueries({ queryKey: ["integrations"] });
     saved = {
@@ -67,4 +68,9 @@ export async function saveConnectionField(
       void queryClient.invalidateQueries({ queryKey: [key] });
   }
   return saved.fields?.find((item) => item.key === field.key)?.value ?? value;
+}
+
+function updateDownloadsEnabled(field: ConnectionField, value: SettingValue) {
+  if (field.key === "acquisition.enabled")
+    queryClient.setQueryData(["downloads-enabled"], value);
 }

@@ -790,3 +790,135 @@ MIGRATIONS.append("""
 UPDATE settings SET value=json_remove(value,'$.instructions')
 WHERE key='genre_policy' AND json_type(value,'$.instructions') IS NOT NULL;
 """)
+
+# 40: read projections are invalidated transactionally by their factual inputs.
+# Operational logs, deliveries and provider attempts do not change a library view.
+_LIBRARY_INPUTS = (
+    "tracks",
+    "people",
+    "track_credits",
+    "collection_credits",
+    "owned_copies",
+    "tracklists",
+    "tracklist_tracks",
+    "tracklist_curators",
+    "track_signals",
+    "person_prefs",
+    "artist_adjustments",
+    "reviews",
+    "review_history",
+    "taste_reviews",
+    "settings",
+    "feeds",
+    "judgements",
+    "track_assessments",
+    "assessment_contexts",
+    "track_links",
+    "track_artwork",
+    "person_artwork",
+    "person_biographies",
+    "listening_entries",
+    "listening_sources",
+    "collection_outcomes",
+    "track_observations",
+    "genre_assignments",
+    "genre_overrides",
+    "genre_buckets",
+    "genre_memberships",
+    "genre_concepts",
+    "genre_aliases",
+    "genre_parents",
+    "genre_exclusions",
+)
+MIGRATIONS.append(
+    "CREATE TABLE library_revision (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL);"  # noqa: S608 - Only fixed migration identifiers are interpolated.
+    "INSERT INTO library_revision VALUES(1,0);"
+    + "".join(
+        f"CREATE TRIGGER library_{table}_{action.lower()} AFTER {action} ON {table} "  # noqa: S608 - Fixed identifiers above, never external input.
+        "BEGIN UPDATE library_revision SET value=value+1 WHERE id=1; END;"
+        for table in _LIBRARY_INPUTS
+        for action in ("INSERT", "UPDATE", "DELETE")
+    )
+)
+
+# 41: explicitly saved artist profiles remain visible without tracks or preferences.
+MIGRATIONS.append("""
+CREATE TABLE artist_profiles (
+    person_id INTEGER PRIMARY KEY REFERENCES people(id), created_at TEXT NOT NULL
+);
+CREATE TRIGGER library_artist_profiles_insert AFTER INSERT ON artist_profiles
+BEGIN UPDATE library_revision SET value=value+1 WHERE id=1; END;
+CREATE TRIGGER library_artist_profiles_update AFTER UPDATE ON artist_profiles
+BEGIN UPDATE library_revision SET value=value+1 WHERE id=1; END;
+CREATE TRIGGER library_artist_profiles_delete AFTER DELETE ON artist_profiles
+BEGIN UPDATE library_revision SET value=value+1 WHERE id=1; END;
+""")
+
+# 42: cached portrait geometry, independent of provider matches.
+MIGRATIONS.append("""
+CREATE TABLE portrait_crops (
+    url TEXT PRIMARY KEY, geometry TEXT, error TEXT, checked_at TEXT NOT NULL
+);
+CREATE TRIGGER library_portrait_crops_insert AFTER INSERT ON portrait_crops
+BEGIN UPDATE library_revision SET value=value+1 WHERE id=1; END;
+CREATE TRIGGER library_portrait_crops_update AFTER UPDATE ON portrait_crops
+BEGIN UPDATE library_revision SET value=value+1 WHERE id=1; END;
+""")
+
+
+# 43: durable acquisitions and replayable progress, separate from recommendation runs.
+MIGRATIONS.append("""
+CREATE TABLE download_jobs (
+ id TEXT PRIMARY KEY, track_id INTEGER NOT NULL REFERENCES tracks(id),
+ provider TEXT NOT NULL, external_id TEXT NOT NULL, recording_key TEXT NOT NULL,
+ status TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'download',
+ revision INTEGER NOT NULL DEFAULT 1, again INTEGER NOT NULL DEFAULT 0,
+ cancel_requested INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT,
+ detail TEXT NOT NULL DEFAULT '{}', error TEXT
+);
+CREATE UNIQUE INDEX download_active_provider ON download_jobs(provider,external_id)
+ WHERE status IN ('queued','running','blocked');
+CREATE UNIQUE INDEX download_active_recording ON download_jobs(recording_key)
+ WHERE status IN ('queued','running','blocked');
+CREATE TABLE download_requests (
+ key TEXT PRIMARY KEY, hash TEXT NOT NULL, result TEXT NOT NULL
+);
+CREATE TABLE download_events (
+ sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+ job_id TEXT NOT NULL REFERENCES download_jobs(id), revision INTEGER NOT NULL,
+ payload TEXT NOT NULL, recorded_at TEXT NOT NULL
+);
+CREATE TABLE download_epoch (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
+INSERT INTO download_epoch VALUES(1,lower(hex(randomblob(16))));
+""")
+
+
+# 44: acquisition activity summaries share the activity timeline, not the task runner.
+MIGRATIONS.append("""
+INSERT INTO runs(kind,status,params,started_at,finished_at,error)
+SELECT 'downloads-add',
+ CASE WHEN status IN ('succeeded','cancelled') THEN 'done'
+      WHEN status IN ('failed','blocked') THEN status ELSE 'running' END,
+ json_object('download_id',id,'provider',provider),created_at,finished_at,error
+FROM download_jobs ORDER BY created_at,id;
+CREATE UNIQUE INDEX runs_download_job ON runs(json_extract(params,'$.download_id'))
+ WHERE kind='downloads-add';
+CREATE INDEX runs_activity_order ON runs(started_at DESC,id DESC);
+CREATE TRIGGER download_activity_insert AFTER INSERT ON download_jobs BEGIN
+ INSERT INTO runs(kind,status,params,started_at,finished_at,error)
+ VALUES('downloads-add',
+  CASE WHEN NEW.status IN ('succeeded','cancelled') THEN 'done'
+       WHEN NEW.status IN ('failed','blocked') THEN NEW.status ELSE 'running' END,
+  json_object('download_id',NEW.id,'provider',NEW.provider),
+  NEW.created_at,NEW.finished_at,NEW.error);
+ DELETE FROM run_events WHERE run_id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT 100);
+END;
+CREATE TRIGGER download_activity_update AFTER UPDATE ON download_jobs BEGIN
+ UPDATE runs SET
+  status=CASE WHEN NEW.status IN ('succeeded','cancelled') THEN 'done'
+              WHEN NEW.status IN ('failed','blocked') THEN NEW.status ELSE 'running' END,
+  finished_at=NEW.finished_at,error=NEW.error
+ WHERE kind='downloads-add' AND json_extract(params,'$.download_id')=NEW.id;
+END;
+""")

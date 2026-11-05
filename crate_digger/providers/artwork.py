@@ -10,7 +10,7 @@ from time import monotonic
 from typing import Any
 
 from crate_digger.app.progress import stage
-from crate_digger.providers import biographies, links
+from crate_digger.providers import biographies, links, portrait_crops
 from crate_digger.providers.lookups import lookups
 from crate_digger.providers.provider import (
     ArtworkProvider,
@@ -119,6 +119,7 @@ def people(
                     "error": error or "",
                 },
             )
+    portrait_crops.backfill(db, set(person_ids))
     return counts | {"outcomes": outcomes}
 
 

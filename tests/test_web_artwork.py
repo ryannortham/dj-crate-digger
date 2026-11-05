@@ -48,9 +48,13 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     expect(frame.get_by_role("button", name="Play", exact=True)).to_be_visible()
     assert page.locator("audio").get_attribute("src") is None
     assert page.locator("audio").evaluate("audio => audio.volume") == 1
-    expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_attribute(
-        "aria-valuenow", "1"
-    )
+    if width > 850:
+        expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_attribute(
+            "aria-valuenow", "1"
+        )
+    else:
+        expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_count(0)
+        expect(page.get_by_role("button", name="Mute", exact=True)).to_be_visible()
     tidal = page.get_by_role("link", name="Open in Tidal", exact=True)
     expect(tidal).to_be_visible()
     expect(tidal).to_have_attribute("href", "https://tidal.com/track/7")
@@ -58,7 +62,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     title = page.locator("#playing").bounding_box()
     icon = tidal.bounding_box()
     assert icon["x"] + icon["width"] <= title["x"]
-    expect(page.locator(".player-content .artwork")).to_have_count(0)
+    expect(page.locator(".player-content .player-cover")).to_be_visible()
     expect(page.locator("iframe")).to_have_count(0)
     artwork = page.locator(".hero-cover").bounding_box()
     assert 200 <= artwork["width"] <= 360
@@ -470,10 +474,9 @@ def test_footer_links_track_to_tidal_and_credited_artists_to_local_profiles(brow
         },
     }
     calls = open_app(page, queue={"items": [item]})
-    title = page.locator("#playing > a")
-    expect(title).to_have_text("Discovery")
-    expect(title).to_have_attribute("href", "https://tidal.com/track/7")
-    expect(page.locator("#player-link a")).to_have_attribute("href", title.get_attribute("href"))
+    title = page.locator("#playing").get_by_role("button", name="Discovery", exact=True)
+    expect(title).to_be_visible()
+    expect(page.locator("#player-link a")).to_have_attribute("href", "https://tidal.com/track/7")
     expect(page.locator("#playing .player-artist")).to_have_text("Producer & Collaborator")
     for name, person_id in [("Producer", 7), ("Collaborator", 8)]:
         link = page.locator("#playing").get_by_role("link", name=name, exact=True)

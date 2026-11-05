@@ -122,7 +122,10 @@ def test_prepared_fallback_updates_brand_without_a_source_selector(browser_page,
         page.locator("#player-link").get_by_role("link", name="Open in Tidal", exact=True)
     ).to_have_count(0)
     expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_be_visible()
-    expect(page.locator("#playing > a")).to_have_attribute("href", track["links"][1]["url"])
+    expect(
+        page.locator("#playing").get_by_role("button", name=track["title"], exact=True)
+    ).to_be_visible()
+    expect(page.locator("#player-link a")).to_have_attribute("href", track["links"][1]["url"])
     expect(page.locator(".audio-player").get_by_text("Beatport preview", exact=True)).to_have_count(
         0
     )

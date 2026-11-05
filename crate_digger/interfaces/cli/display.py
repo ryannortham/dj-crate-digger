@@ -610,6 +610,10 @@ def tracks_reviewed(result: dict) -> str:
     return "\n".join(rows + [f"{result['total']} reviewed tracks; offset {result['offset']}."])
 
 
+def people_add(result: dict) -> str:
+    return f"Saved artist {result['name']} (ID {result['person_id']})."
+
+
 def people_list(result: dict) -> str:
     rows = [
         f"{r['person_id']}  {r['name']} ({r['role']})  {r['preference'] or 'neutral'}; "
@@ -679,3 +683,45 @@ def affinities_show(result: dict) -> str:
         f"average lifetime plays {result['average_plays_per_song']}"
     )
     return "\n".join(lines)
+
+
+def downloads_list(result: dict) -> str:
+    rows = []
+    for item in result["items"]:
+        job = item.get("download") or item
+        rows.append(
+            [
+                item["track_id"],
+                item.get("artist"),
+                item.get("title"),
+                job.get("status", item.get("download_reason") or "ready"),
+                job.get("id"),
+            ]
+        )
+    output = table(["Track", "Artist", "Title", "Status", "Job"], rows)
+    return output + (f"\n{result['unavailable']}" if result.get("unavailable") else "")
+
+
+def downloads_show(result: dict) -> str:
+    lines = [f"Download {result['id']}: {result['status']} ({result['stage']})"]
+    for stage, detail in result["detail"].get("stages", {}).items():
+        lines.append(f"{stage}: {detail['status']}")
+    if result.get("error"):
+        lines.append(result["error"])
+    if path := result["detail"].get("import", {}).get("path"):
+        lines.append(f"Library file: {path}")
+    return "\n".join(lines)
+
+
+def downloads_add(result: dict) -> str:
+    return table(
+        ["Track", "Outcome", "Job"],
+        [
+            [
+                item["track_id"],
+                item.get("reason") or item["job"]["status"],
+                (item.get("job") or {}).get("id"),
+            ]
+            for item in result["items"]
+        ],
+    )

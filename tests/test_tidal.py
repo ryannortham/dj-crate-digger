@@ -260,3 +260,50 @@ def test_tidal_continues_for_inexact_or_partial_collaboration(monkeypatch, parti
     assert len(calls) == 2
     assert found[-1].artists == ["Artist A", "Artist B"]
     assert best_match([found[-1]], artist, "Track")[1] == 100
+
+
+def test_download_session_keeps_refresh_credentials_with_provider(monkeypatch):
+    provider = Tidal(TidalConfig())
+    session = SimpleNamespace(
+        access_token="access",
+        refresh_token="private-refresh",
+        user=SimpleNamespace(id=42),
+    )
+    monkeypatch.setattr(provider, "session", lambda: session)
+    assert provider.download_session() == {"access_token": "access", "user_id": "42"}
+
+
+def test_parallel_download_sessions_persist_one_renewal(tmp_path, monkeypatch):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = tmp_path / "session.json"
+    path.write_text(
+        json.dumps({"access_token": {"data": "expired"}, "refresh_token": {"data": "refresh"}})
+    )
+    renewals = []
+
+    class Session:
+        def load_session_from_file(self, file):
+            saved = json.loads(file.read_text())
+            self.access_token = saved["access_token"]["data"]
+            if self.access_token == "expired":
+                renewals.append("renewed")
+                time.sleep(0.02)
+                self.access_token = "current"
+            self.refresh_token = "refresh"
+            self.token_type = "Bearer"
+            self.session_id = "session"
+            self.is_pkce = False
+            self.user = SimpleNamespace(id=42)
+            return True
+
+    monkeypatch.setattr("tidalapi.Session", Session)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        sessions = list(
+            pool.map(lambda _: Tidal(TidalConfig(session_path=path)).download_session(), range(2))
+        )
+    assert renewals == ["renewed"]
+    assert sessions == [{"access_token": "current", "user_id": "42"}] * 2
+    assert json.loads(path.read_text())["access_token"]["data"] == "current"
+    assert path.stat().st_mode & 0o777 == 0o600

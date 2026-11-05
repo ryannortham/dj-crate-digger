@@ -12,6 +12,7 @@ from uuid import uuid4
 import yaml
 from pydantic import Field, PrivateAttr, TypeAdapter, field_validator, model_validator
 
+from crate_digger.acquisition.config import AcquisitionConfig
 from crate_digger.collection.source import LibraryConfig
 from crate_digger.discovery.source import FetchConfig
 from crate_digger.integrations import REGISTRY
@@ -100,6 +101,17 @@ class AppConfig(ConfigModel):
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
     # Track providers by plugin name: listening links.
     providers: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
+    acquisition: AcquisitionConfig = Field(default_factory=AcquisitionConfig)
+    downloaders: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
+    importers: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
+
+    @field_validator("downloaders", "importers", mode="before")
+    @classmethod
+    def _validate_acquisition(cls, value, info):
+        return REGISTRY.configs(
+            "downloader" if info.field_name == "downloaders" else "importer", value
+        )
+
     api: ApiConfig = Field(default_factory=ApiConfig)
 
     @model_validator(mode="before")

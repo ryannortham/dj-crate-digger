@@ -1,3 +1,4 @@
+import { filterControlsDisabled } from "@/lib/filters";
 import {
   readLibraryLocation,
   saveLibraryLocation,
@@ -12,10 +13,12 @@ import {
 } from "react";
 import {
   AudioLines,
+  Download,
   ChevronLeft,
   ChevronRight,
   ListMusic,
   Moon,
+  Palette,
   Search,
   Pickaxe,
   Settings,
@@ -31,15 +34,21 @@ import { ThemeProvider, useTheme } from "next-themes";
 import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { AppearancePreview } from "@/components/appearance-preview";
+import {
+  HighlightProvider,
+  highlights,
+  useHighlight,
+} from "@/components/highlight-provider";
 import { queryClient, readStorage, writeStorage } from "@/lib/api";
 import { flushDrafts } from "@/lib/autosave";
 import type { Run, Track, View } from "@/lib/types";
 import { useMobile } from "@/hooks/use-mobile";
 import { usePanelMotion } from "@/hooks/use-panel-motion";
+import { useFilterWorkflow } from "@/hooks/use-filter-workflow";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
-import { GenreFilter } from "@/components/genre-filter";
+import { Collapsible } from "@/components/ui/collapsible";
+import { FilterPanel } from "@/components/filters";
+import { TrackFilterSearch, TrackFilters } from "@/features/track-filters";
 import {
   ScreenTransition,
   useScreenTransition,
@@ -91,6 +100,14 @@ function preloadView(view: View) {
   }[view as "dig" | "discovery" | "connections" | "grouping"];
   if (load) void load().catch(() => {});
 }
+import { Downloads } from "@/features/downloads";
+import {
+  DownloadsProvider,
+  DownloadsToast,
+  useDownloads,
+  activeDownload,
+  attentionDownload,
+} from "@/features/downloads-state";
 import { People } from "@/features/people";
 import {
   ArtistDirectorySearch,
@@ -110,7 +127,7 @@ import { Loading } from "@/components/shared";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
 
-const inspectorViews: View[] = ["queue", "reviewed", "dig"];
+const inspectorViews: View[] = ["queue", "reviewed", "dig", "downloads"];
 const settingsViews: View[] = [
   "discovery",
   "connections",
@@ -118,6 +135,7 @@ const settingsViews: View[] = [
   "activity",
 ];
 const viewTitles: Record<View, string> = {
+  downloads: "Downloads",
   dig: "New Dig",
   queue: "Current",
   reviewed: "Reviewed",
@@ -131,6 +149,7 @@ const navigation = [
   ["dig", "New Dig", Pickaxe],
   ["queue", "Recommendations", ListMusic],
   ["people", "Artists", Users],
+  ["downloads", "Downloads", Download],
 ] as const;
 function readRoute() {
   const params = new URLSearchParams(location.search);
@@ -248,6 +267,7 @@ function NavigationButton({
 }
 function Appearance() {
   const { theme, setTheme } = useTheme();
+  const { highlight, setHighlight } = useHighlight();
   return (
     <section className="space-y-7" aria-labelledby="appearance-heading">
       <h2 id="appearance-heading" className="text-lg font-semibold">
@@ -277,6 +297,38 @@ function Appearance() {
           ))}
         </ButtonGroup>
       </RadioGroupPrimitive.Root>
+      <div className="space-y-3">
+        <RadioGroupPrimitive.Root
+          asChild
+          orientation="horizontal"
+          aria-label="Highlight colour"
+          value={highlight}
+          onValueChange={(value) => {
+            const selected = highlights.find((item) => item === value);
+            if (selected) setHighlight(selected);
+          }}
+        >
+          <ButtonGroup
+            role="radiogroup"
+            className="setting-choices highlight-choices"
+          >
+            {highlights.map((value) => (
+              <RadioGroupPrimitive.Item key={value} value={value} asChild>
+                <Button
+                  variant="outline"
+                  className="setting-choice highlight-choice"
+                >
+                  <Palette
+                    aria-hidden="true"
+                    className={`highlight-icon highlight-${value}`}
+                  />
+                  <span>{value[0].toUpperCase() + value.slice(1)}</span>
+                </Button>
+              </RadioGroupPrimitive.Item>
+            ))}
+          </ButtonGroup>
+        </RadioGroupPrimitive.Root>
+      </div>
     </section>
   );
 }
@@ -326,9 +378,14 @@ function Workspace({
   preset?: string[];
   setPreset: (names?: string[]) => void;
 }) {
+  const downloads = useDownloads();
   const mobile = useMobile(),
     library = useLibrary(view),
     runs = useRuns();
+  useEffect(() => {
+    if (view === "downloads" && downloads.loaded && !downloads.enabled)
+      navigateRoute("connections");
+  }, [view, downloads.enabled, downloads.loaded, navigateRoute]);
   const playbackLibrary = {
     ...library,
     selected: library.playbackTrack,
@@ -336,6 +393,11 @@ function Workspace({
     detail: library.playbackDetail,
   };
   const { prefetch } = library;
+  const trackFiltersDisabled = filterControlsDisabled(
+    library.queue?.total,
+    library.filters,
+    library.listPending,
+  );
   const navigate = useCallback(
     (target: View, person?: number) => {
       prefetch(target);
@@ -354,9 +416,11 @@ function Workspace({
   }
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
   const [artistFilters] = useArtistFilters();
-  const [artistFiltersOpen, setArtistFiltersOpen] = useState(
-    () => artistFilters.length > 0,
-  );
+  const {
+    enabled: artistFiltersOpen,
+    setEnabled: setArtistFiltersOpen,
+    appliedFilters: appliedArtistFilters,
+  } = useFilterWorkflow(artistFilters);
   const playerFooter = useRef<HTMLElement>(null);
   const observeMain = useCallback((main: HTMLElement | null) => {
     if (!main) return;
@@ -436,11 +500,20 @@ function Workspace({
   }
   const { initialLayout, initialInspectorLayout } = migratePanelLayout();
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const selectPlaybackTrack = (track: Track) => {
+    const tracks = library.playbackTracks;
+    const present = tracks.some((item) => item.track_id === track.track_id);
+    if (library.playingRelated || !present)
+      library.playRelated(track, present ? tracks : [track, ...tracks]);
+    else library.playTrack(track.track_id);
+    setAutoplay((value) => value + 1);
+  };
   const navigatePlayback = (direction: -1 | 1) => {
     const track = adjacentPlayableTrack(
       library.playbackTracks,
       library.playbackTrack?.track_id,
       direction,
+      library.playbackIncludesReviewed,
     );
     if (track) {
       if (library.playingRelated)
@@ -487,7 +560,7 @@ function Workspace({
           "input,textarea,select,[contenteditable],[role=combobox],[role=slider],[role=radio],[role=tab]",
         ) ||
         document.querySelector(
-          '[role="dialog"]:not([data-slot="sheet-content"]):not([data-slot="toast"]),[role="alertdialog"]:not([data-slot="toast"])',
+          '[role="dialog"]:not([data-slot="sheet-content"]):not([data-slot="toast"]):not([data-slot="play-queue"]),[role="alertdialog"]:not([data-slot="toast"])',
         )
       )
         return;
@@ -527,8 +600,9 @@ function Workspace({
         }
       }
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // Drawer primitives stop arrow-key bubbling; handle listening shortcuts in capture.
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [library, listening, navigate]);
   const { load } = library;
   const refreshedRun = useRef<number | string | null>(null);
@@ -579,20 +653,29 @@ function Workspace({
         )}
       </div>
       <nav aria-label="Library">
-        {navigation.map(([target, label, Icon]) => (
-          <NavigationButton
-            key={target}
-            id={target === "dig" ? "sync" : undefined}
-            view={target}
-            label={label}
-            icon={Icon}
-            active={
-              view === target || (target === "queue" && view === "reviewed")
-            }
-            collapsed={navCollapsed && !mobile}
-            onClick={() => (target === "dig" ? openDig() : navigate(target))}
-          />
-        ))}
+        {navigation
+          .filter(([target]) => target !== "downloads" || downloads.enabled)
+          .map(([target, label, Icon]) => (
+            <NavigationButton
+              key={target}
+              id={target === "dig" ? "sync" : undefined}
+              view={target}
+              label={
+                target === "downloads" &&
+                downloads.jobs.some(
+                  (j) => activeDownload(j) || attentionDownload(j),
+                )
+                  ? `Downloads (${downloads.jobs.filter(activeDownload).length || "!"})`
+                  : label
+              }
+              icon={Icon}
+              active={
+                view === target || (target === "queue" && view === "reviewed")
+              }
+              collapsed={navCollapsed && !mobile}
+              onClick={() => (target === "dig" ? openDig() : navigate(target))}
+            />
+          ))}
       </nav>
       <div className="sidebar-bottom">
         {!mobile && (
@@ -611,8 +694,21 @@ function Workspace({
     </aside>
   );
   const sidebar = renderNavigation();
+  const openPlayingTrack = (track: Track) => {
+    const current = library.playbackDetail.data;
+    const target = (
+      current?.track_id === track.track_id ? current.verdict : track.verdict
+    )
+      ? "reviewed"
+      : "queue";
+    library.revealTrack(track, target);
+    setSheet(false);
+    navigate(target);
+  };
   const player = playbackLibrary.selected && (
     <Player
+      onTrack={openPlayingTrack}
+      onQueueSelect={selectPlaybackTrack}
       library={playbackLibrary}
       navigate={navigatePlayback}
       onPerson={selectPerson}
@@ -668,9 +764,18 @@ function Workspace({
                 }}
                 onPresetConsumed={() => setPreset(undefined)}
               />
+            ) : view === "downloads" ? (
+              <Downloads
+                onConnections={() => navigate("connections")}
+                onPerson={selectPerson}
+                select={library.playHistory}
+                sidebarTarget={digSidebar}
+                mobile={mobile}
+                play={playHistory}
+              />
             ) : view === "people" ? (
               <People
-                filtersEnabled={artistFiltersOpen}
+                filters={appliedArtistFilters}
                 library={library}
                 personId={person}
                 onProfile={selectPerson}
@@ -728,6 +833,7 @@ function Workspace({
                 <div className="player-content" aria-hidden="true">
                   <div className="player-identity">
                     <span className="player-provider-placeholder" />
+                    <Skeleton className="player-cover size-11 shrink-0 rounded-[7px]" />
                     <div className="playing">
                       <strong>
                         <Skeleton className="h-[1lh] w-32 max-w-full" />
@@ -763,6 +869,9 @@ function Workspace({
                     </div>
                   </div>
                   <div className="player-tools">
+                    <span className="flex size-9 shrink-0 items-center justify-center">
+                      <Skeleton className="size-4" />
+                    </span>
                     <div className="volume-control">
                       <span className="flex size-9 items-center justify-center">
                         <Skeleton className="size-4" />
@@ -799,12 +908,16 @@ function Workspace({
   const renderHeader = () => (
     <Collapsible
       asChild
-      open={artistFiltersOpen}
-      onOpenChange={setArtistFiltersOpen}
+      open={listening ? library.filtersOpen : artistFiltersOpen}
+      onOpenChange={listening ? library.setFiltersOpen : setArtistFiltersOpen}
     >
       <header
-        className={`page-header ${settings ? "settings-header" : listening || view === "people" ? "listening-header" : ""}${view === "people" ? " artist-directory-header" : ""}`}
-        hidden={view === "dig" || (view === "people" && !!person)}
+        className={`page-header ${settings ? "settings-header" : listening || view === "people" ? "listening-header" : ""}${view === "people" || listening ? " artist-directory-header" : ""}`}
+        hidden={
+          view === "dig" ||
+          view === "downloads" ||
+          (view === "people" && !!person)
+        }
       >
         <div className="page-heading">
           {view !== "dig" && <h1 id="heading">{viewTitles[view]}</h1>}
@@ -816,41 +929,32 @@ function Workspace({
               onToggleFilters={() => setArtistFiltersOpen((open) => !open)}
               onOpenFilters={() => setArtistFiltersOpen(true)}
             />
-            <CollapsibleContent
-              id="artist-filter-bar"
-              className="artist-filter-panel"
-            >
-              <div>
-                <ArtistFilters />
-              </div>
-            </CollapsibleContent>
+            <FilterPanel id="artist-filter-bar">
+              <ArtistFilters />
+            </FilterPanel>
           </>
         )}
         {listening && (
-          <div
-            className={`library-search-controls ${view === "queue" ? "with-genre-filter" : ""}`}
-          >
-            <div className="dig-history-search">
-              <Search
-                className="size-4 text-muted-foreground"
-                aria-hidden="true"
+          <>
+            <TrackFilterSearch
+              disabled={trackFiltersDisabled}
+              key={library.listView}
+              tab={library.listView}
+              filters={library.filters}
+              onChange={library.setFilters}
+              enabled={library.filtersOpen}
+              onEnabledChange={library.setFiltersOpen}
+            />
+            <FilterPanel id="track-filter-bar">
+              <TrackFilters
+                disabled={trackFiltersDisabled}
+                key={library.listView}
+                tab={library.listView}
+                filters={library.filters}
+                onChange={library.setFilters}
               />
-              <Input
-                className="border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
-                type="search"
-                aria-label="Search tracks"
-                placeholder="Search tracks…"
-                value={library.searchText}
-                onChange={(event) => library.setSearchText(event.target.value)}
-              />
-            </div>
-            {view === "queue" && (
-              <GenreFilter
-                value={library.genreId}
-                onChange={library.setGenreId}
-              />
-            )}
-          </div>
+            </FilterPanel>
+          </>
         )}
         {(settings || listening) && (
           <TabsList
@@ -891,7 +995,7 @@ function Workspace({
           ? "settings-view"
           : view === "people" && person
             ? "person-view"
-            : view === "queue" || view === "reviewed"
+            : view === "queue" || view === "reviewed" || view === "downloads"
               ? "library-view"
               : ""
       }
@@ -946,15 +1050,7 @@ function Workspace({
             id="toggle-detail"
             variant="ghost"
             size="icon"
-            aria-label={
-              detailCollapsed
-                ? view === "dig"
-                  ? "Expand dig sidebar"
-                  : "Expand player sidebar"
-                : view === "dig"
-                  ? "Collapse dig sidebar"
-                  : "Collapse player sidebar"
-            }
+            aria-label={`${detailCollapsed ? "Expand" : "Collapse"} ${view === "downloads" ? "downloads" : view === "dig" ? "dig" : "player"} sidebar`}
             aria-expanded={!detailCollapsed}
             onClick={() => inspectorPanels.toggle(detailRef.current)}
           >
@@ -967,7 +1063,7 @@ function Workspace({
           inert={detailCollapsed}
           aria-hidden={detailCollapsed}
         >
-          {view === "dig" ? (
+          {view === "dig" || view === "downloads" ? (
             <div ref={setDigSidebar} className="dig-panel-slot" />
           ) : (
             <ErrorBoundary
@@ -1056,8 +1152,10 @@ function Workspace({
             resetKey={library.playbackTrack?.track_id}
           >
             <Player
+              onTrack={openPlayingTrack}
               compact
               onPerson={selectPerson}
+              onQueueSelect={selectPlaybackTrack}
               library={playbackLibrary}
               navigate={navigatePlayback}
             />
@@ -1191,21 +1289,22 @@ function Workspace({
   return (
     <PlaybackProvider
       track={library.playbackTrack}
-      previousTrack={adjacentPlayableTrack(
-        library.playbackTracks,
-        library.playbackTrack?.track_id,
-        -1,
-      )}
+      onPrevious={selectPlaybackTrack}
       navigate={navigatePlayback}
       nextTrack={adjacentPlayableTrack(
         library.playbackTracks,
         library.playbackTrack?.track_id,
         1,
+        library.playbackIncludesReviewed,
       )}
       autoplay={autoplay}
       onEnded={() => navigatePlayback(1)}
     >
       <div className="app-shell">
+        <DownloadsToast
+          visible={view === "downloads"}
+          open={() => navigate("downloads")}
+        />
         <DigProgressToast
           run={runs.run}
           error={runs.error}
@@ -1273,16 +1372,18 @@ function Application() {
     [navigate],
   );
   return (
-    <RunsProvider onComplete={completed}>
-      <Workspace
-        view={view}
-        person={person}
-        navigate={navigate}
-        backFromPerson={backFromPerson}
-        preset={preset}
-        setPreset={setPreset}
-      />
-    </RunsProvider>
+    <DownloadsProvider>
+      <RunsProvider onComplete={completed}>
+        <Workspace
+          view={view}
+          person={person}
+          navigate={navigate}
+          backFromPerson={backFromPerson}
+          preset={preset}
+          setPreset={setPreset}
+        />
+      </RunsProvider>
+    </DownloadsProvider>
   );
 }
 export default function App() {
@@ -1293,9 +1394,11 @@ export default function App() {
       enableSystem
       storageKey="crate-digger-theme"
     >
-      <TooltipProvider>
-        <Application />
-      </TooltipProvider>
+      <HighlightProvider>
+        <TooltipProvider>
+          <Application />
+        </TooltipProvider>
+      </HighlightProvider>
     </ThemeProvider>
   );
 }

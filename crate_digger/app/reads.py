@@ -34,6 +34,9 @@ class LibraryReads:
             from crate_digger.db.affinities import all_adjustments
 
             self.artist_control_ids = {r["person_id"] for r in all_adjustments(conn)}
+            self.artist_control_ids |= {
+                r["person_id"] for r in conn.execute("SELECT person_id FROM artist_profiles")
+            }
             self.corpus = Corpus(
                 conn,
                 settings,
@@ -123,6 +126,40 @@ class LibraryReads:
         ]
         result["review_conflicts"] = self.corpus.review_conflicts
         return result
+
+    @staticmethod
+    def filter_people(
+        rows, artists=None, name_contains=None, genres=None, genre_contains=None, contains=None
+    ):
+        terms = [term.strip().casefold() for term in name_contains or [] if term.strip()]
+        genre_keys = {genre.casefold() for genre in genres or []}
+        genre_terms = [term.strip().casefold() for term in genre_contains or [] if term.strip()]
+        if artists or terms:
+            rows = [
+                row
+                for row in rows
+                if row["person_id"] in (artists or [])
+                or any(term in row["name"].casefold() for term in terms)
+            ]
+        if genre_keys or genre_terms:
+            rows = [
+                row
+                for row in rows
+                if genre_keys.intersection(tag.casefold() for tag in row["genre_tags"])
+                or any(term in tag.casefold() for term in genre_terms for tag in row["genre_tags"])
+            ]
+        contains_terms = [term.strip().casefold() for term in contains or [] if term.strip()]
+        if contains_terms:
+            rows = [
+                row
+                for row in rows
+                if any(
+                    term in value.casefold()
+                    for term in contains_terms
+                    for value in (row["name"], *row["genre_tags"])
+                )
+            ]
+        return rows
 
     def directory(
         self,

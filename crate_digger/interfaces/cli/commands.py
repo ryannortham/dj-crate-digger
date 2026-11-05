@@ -42,6 +42,7 @@ without it the queue reflects only freshness and preferences."""
 
 app = typer.Typer(help=HELP, no_args_is_help=True, rich_markup_mode="markdown")
 GROUPS = {
+    "downloads": "Explicit track acquisitions, progress and import history.",
     "genres": "Personal genre buckets, evidence and bounded enrichment.",
     "outcomes": "Factual discovery, collection and recommendation observations.",
     "diagnostics": "Read-only stored-data integrity and coverage checks.",
@@ -572,6 +573,26 @@ def names_remove(
     )
 
 
+@groups["people"].command("add")
+def people_add(
+    name: str,
+    provider: Annotated[str | None, typer.Option()] = None,
+    external_id: Annotated[str | None, typer.Option()] = None,
+    artwork_url: Annotated[str | None, typer.Option()] = None,
+    as_json: JsonOption = False,
+) -> None:
+    """Save an artist profile without changing taste or starting a dig.
+
+    **Reads** stored people and provider configuration. **Writes** the artist profile
+    and supplied provider identity. **Prints** the saved artist.
+    """
+    show(
+        attempt(lambda: services().people_add(name, provider, external_id, artwork_url)),
+        as_json,
+        display.people_add,
+    )
+
+
 @groups["people"].command("list")
 def people_list(
     role: Annotated[Role | None, typer.Option()] = None,
@@ -993,7 +1014,7 @@ def links_backfill(
 
 @groups["integrations"].command("list")
 def integrations_list(as_json: JsonOption = False) -> None:
-    """Every collection, source, judge backend and provider: enabled, capabilities, hints.
+    """Every integration: enabled, capabilities and setup hints.
 
     **Reads** config, local setup hints and saved connection/capability metadata; no network calls.
     **Writes** nothing.
@@ -1006,7 +1027,7 @@ def integrations_list(as_json: JsonOption = False) -> None:
 @groups["integrations"].command("configure")
 def integrations_configure(
     kind: Annotated[
-        Literal["collection", "judge", "source", "provider"],
+        Literal["collection", "judge", "source", "provider", "downloader", "importer"],
         typer.Argument(help="Integration kind."),
     ],
     name: Annotated[str, typer.Argument(help="Integration name from integrations list.")],
@@ -1022,7 +1043,7 @@ def integrations_configure(
     """Configure one connection field and apply it to subsequent tasks.
 
     **Reads** the active config file and validates the selected integration field.
-    **Writes** one config field, or a private secret file for a credential. Does not sync or rank.
+    **Writes** the selected setting and dependent download enablement, or a private secret file. Does not sync or rank.
     **Prints** the updated connection with setup hints; secret values are never printed.
     """
     raw = sys.stdin.read().strip() if value == "-" else value
@@ -1036,14 +1057,17 @@ def integrations_configure(
 
 @groups["integrations"].command("check")
 def integrations_check(
-    kind: Annotated[Literal["collection", "judge", "source", "provider"], typer.Argument()],
+    kind: Annotated[
+        Literal["collection", "judge", "source", "provider", "downloader", "importer"],
+        typer.Argument(),
+    ],
     name: Annotated[str, typer.Argument(help="Integration name from integrations list.")],
     as_json: JsonOption = False,
 ) -> None:
     """Test access using one integration's saved settings.
 
     **Reads** a database copy or calls the remote service; the judge sends one small billed test.
-    **Writes** a run record and any database copy or browser/session files needed for access.
+    **Writes** a run record and access/session files; importer checks create and remove a temporary destination file.
     **Prints** what was verified or why access failed. Does not sync or rank.
     """
     start("integrations-check", {"kind": kind, "name": name}, as_json)
@@ -1279,3 +1303,120 @@ def tracks_genre(
         as_json,
         lambda r: json.dumps(r, indent=2),
     )
+
+
+def download_request(method: str, path: str, body: dict | None = None):
+    """Mutations belong to the running backend; never create a CLI-owned worker."""
+    import httpx
+
+    config = load_config(state.get("config"))
+    host = "127.0.0.1" if config.api.host == "0.0.0.0" else config.api.host  # noqa: S104 - Convert wildcard listener to loopback client.
+    try:
+        response = httpx.request(
+            method,
+            f"http://{host}:{config.api.port}/api/downloads{path}",
+            headers={"Authorization": f"Bearer {config.api.token.read()}"},
+            json=body,
+            timeout=30,
+        )
+    except httpx.RequestError:
+        typer.echo("Downloads blocked: the application backend is unavailable.", err=True)
+        raise typer.Exit(2) from None
+    if response.is_error:
+        error = response.json()
+        if error.get("status") == "blocked":
+            typer.echo(
+                f"Downloads blocked: {error.get('detail', 'Backend is unavailable')}", err=True
+            )
+            raise typer.Exit(2)
+        raise ValueError(error.get("detail", "Download request failed"))
+    return response.json()
+
+
+@groups["downloads"].command("list")
+def downloads_list(
+    tab: Annotated[str, typer.Option(help="on-deck or history.")] = "on-deck",
+    limit: LimitOption = 50,
+    offset: Annotated[int, typer.Option(help="Rows to skip.")] = 0,
+    as_json: JsonOption = False,
+) -> None:
+    """Read liked tracks or download history.
+
+    **Reads** local reviews, matches and acquisition records. **Writes** nothing.
+    **Prints** a page of tracks or acquisitions; never inspects completed files.
+    """
+    result = attempt(
+        lambda: Services(load_config(state.get("config")), migrate=False).downloads_list(
+            tab, limit, offset
+        )
+    )
+    show(result, as_json, display.downloads_list)
+
+
+@groups["downloads"].command("show")
+def downloads_show(job_id: str, as_json: JsonOption = False) -> None:
+    """Read one persisted acquisition trace.
+
+    **Reads** local download state and receipts. **Writes** nothing.
+    **Prints** the stored job; no provider or filesystem checks.
+    """
+    result = attempt(
+        lambda: Services(load_config(state.get("config")), migrate=False).downloads_show(job_id)
+    )
+    show(result, as_json, display.downloads_show)
+
+
+@groups["downloads"].command("add")
+def downloads_add(
+    track_id: Annotated[list[int], typer.Option(help="Exact track ID; repeat to select several.")],
+    request_key: Annotated[
+        str, typer.Option(help="Stable request key; reuse after a lost response.")
+    ],
+    again: Annotated[bool, typer.Option(help="Deliberately acquire another copy.")] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """Queue explicit tracks through the running backend.
+
+    **Reads** saved provider matches and acquisition history. **Writes** queued jobs and,
+    in the background, verified audio and Beets imports. **Prints** per-track acceptance or reasons.
+    """
+    result = attempt(
+        lambda: download_request(
+            "POST", "", {"track_ids": track_id, "request_key": request_key, "again": again}
+        )
+    )
+    show(result, as_json, display.downloads_add)
+
+
+@groups["downloads"].command("retry")
+def downloads_retry(
+    job_id: str,
+    request_key: Annotated[str, typer.Option(help="Stable request key.")],
+    as_json: JsonOption = False,
+) -> None:
+    """Resume a failed acquisition through the running backend.
+
+    **Reads** saved checkpoints. **Writes** retry state and resumes the audio/import job.
+    **Prints** the accepted job. Never starts a separate worker.
+    """
+    result = attempt(
+        lambda: download_request("POST", f"/{job_id}/retry", {"request_key": request_key})
+    )
+    show(result, as_json, display.downloads_show)
+
+
+@groups["downloads"].command("cancel")
+def downloads_cancel(
+    job_id: str,
+    request_key: Annotated[str, typer.Option(help="Stable request key.")],
+    as_json: JsonOption = False,
+) -> None:
+    """Cancel pending work through the running backend.
+
+    **Reads** saved job state. **Writes** a cancellation request; imported files remain.
+    **Prints** the job state. Cancellation never deletes library music.
+    """
+    result = attempt(
+        lambda: download_request("POST", f"/{job_id}/cancel", {"request_key": request_key})
+    )
+    show(result, as_json, display.downloads_show)

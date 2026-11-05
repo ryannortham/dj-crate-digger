@@ -9,6 +9,45 @@ from test_web_roundtrip import library_page as library_page
 from web_helpers import open_grouping
 
 
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("highlight", ["violet", "lime", "cyan", "pink", "amber"])
+def test_selected_track_genre_badge_stays_distinct(browser_page, theme, highlight):
+    page = browser_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.add_init_script(
+        f'localStorage.setItem("crate-digger-theme", "{theme}");'
+        f'localStorage.setItem("crate-digger-highlight", "{highlight}");'
+    )
+    track = {
+        "track_id": 1,
+        "artist": "Producer",
+        "title": "Discovery",
+        "primary_genre": {"id": 1, "label": "House", "basis": "contextual_inference"},
+    }
+    open_app(page, queue={"items": [track]})
+    page.locator(".track-select").first.click()
+    row = page.locator(".track-row.selected")
+    badge = row.locator('.track-genre [data-slot="badge"]')
+    expect(badge).to_be_visible()
+    expect(badge).to_have_text("House")
+    for hovered in (False, True):
+        if hovered:
+            row.hover()
+        else:
+            page.mouse.move(0, 0)
+        assert badge.evaluate("""badge => {
+            const style = getComputedStyle(badge);
+            const row = getComputedStyle(badge.closest('.track-row'));
+            return style.backgroundColor !== row.backgroundColor
+                && style.backgroundColor !== 'rgba(0, 0, 0, 0)'
+                && style.borderTopColor !== 'rgba(0, 0, 0, 0)';
+        }""")
+    if theme == "dark" and highlight == "violet":
+        evidence = Path(__file__).parents[1] / ".local" / "genre-ui-polish"
+        evidence.mkdir(parents=True, exist_ok=True)
+        row.screenshot(path=str(evidence / "selected-genre.png"))
+
+
 @pytest.mark.parametrize("width", [390, 1440])
 def test_visible_reviewed_rows_request_missing_genres_and_update_in_place(browser_page, width):
     page = browser_page
@@ -107,7 +146,7 @@ def test_genres_share_the_compact_catalogue_and_do_not_poll(library_page):
         ),
     )
     page.reload()
-    expect(page.get_by_role("combobox", name="Filter by genre")).to_be_visible()
+    expect(page.get_by_role("button", name="Toggle track filters")).to_be_visible()
     page.get_by_role("button", name="Settings", exact=True).click()
     with page.expect_response(lambda response: response.url.endswith("/api/genres?details=false")):
         open_grouping(page, "Merge genres")
@@ -351,23 +390,40 @@ def test_genre_filter_reads_saved_tags_and_survives_navigation_without_replacing
         tid = conn.execute("SELECT id FROM tracks WHERE title='First'").fetchone()[0]
         services.db.genres.assign(conn, [tid], bid, "exact_provider_bucket", {})
     page.reload()
-    expect(page.get_by_role("combobox", name="Filter by genre")).to_be_visible()
+    expect(page.get_by_role("button", name="Toggle track filters")).to_be_visible()
     page.evaluate("window.filterAudio = document.querySelector('audio')")
-    page.get_by_role("combobox", name="Filter by genre").click()
+    if (
+        page.get_by_role("button", name="Toggle track filters").get_attribute("aria-expanded")
+        != "true"
+    ):
+        page.get_by_role("button", name="Toggle track filters").click()
+    page.get_by_role("button", name="Filter genres", exact=True).click()
     page.get_by_role("option", name="House", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(1)
     expect(page.locator(".track-row")).to_contain_text("First")
     assert page.evaluate("document.querySelector('audio') === window.filterAudio")
     page.get_by_role("tab", name="Reviewed", exact=True).click()
     page.get_by_role("tab", name="Current", exact=True).click()
-    expect(page.get_by_role("combobox", name="Filter by genre")).to_have_text("House")
+    expect(page.get_by_role("button", name="Remove House filter", exact=True)).to_be_visible()
     expect(page.locator(".track-row")).to_have_count(1)
-    page.get_by_role("combobox", name="Filter by genre").click()
-    page.get_by_role("option", name="No genre yet", exact=True).click()
+    if (
+        page.get_by_role("button", name="Toggle track filters").get_attribute("aria-expanded")
+        != "true"
+    ):
+        page.get_by_role("button", name="Toggle track filters").click()
+    page.get_by_role("button", name="Filter genres", exact=True).click()
+    page.get_by_role("option", name="Unset", exact=True).click()
+    page.get_by_role("button", name="Remove House filter", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(1)
     expect(page.locator(".track-row")).to_contain_text("Second")
-    page.get_by_role("combobox", name="Filter by genre").click()
-    page.get_by_role("option", name="All genres", exact=True).click()
+    if (
+        page.get_by_role("button", name="Toggle track filters").get_attribute("aria-expanded")
+        != "true"
+    ):
+        page.get_by_role("button", name="Toggle track filters").click()
+    page.get_by_role("button", name="Filter genres", exact=True).click()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Reset", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(2)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -635,7 +691,12 @@ def test_sidebar_genre_replacement_round_trip(library_page, width):
     assert services.tracks_show(tid)["primary_genre"]["id"] == techno
     if width == 390:
         page.get_by_role("button", name="Back to tracks", exact=True).click()
-    page.get_by_role("combobox", name="Filter by genre").click()
+    if (
+        page.get_by_role("button", name="Toggle track filters").get_attribute("aria-expanded")
+        != "true"
+    ):
+        page.get_by_role("button", name="Toggle track filters").click()
+    page.get_by_role("button", name="Filter genres", exact=True).click()
     page.get_by_role("option", name="Techno", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(1)
     page.locator(f'[data-track-id="{tid}"]').click()
