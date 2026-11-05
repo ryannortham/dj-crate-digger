@@ -9,12 +9,13 @@ import { Portrait } from "@/components/artwork";
 import { CommandGroup, CommandItem } from "@/components/ui/command";
 import { api, json } from "@/lib/api";
 import { saveLibraryLocation } from "@/lib/library-location";
-import { addFilter, sameFilter, filterControlsDisabled } from "@/lib/filters";
+import { addFilter, parseFilters, filterControlsDisabled } from "@/lib/filters";
 import { useStoredFilters } from "@/hooks/use-stored-filters";
 import {
   FilterSearch,
   FilterBar,
   type FilterValue,
+  type FilterOption,
 } from "@/components/filters";
 import {
   ArtistGenreFilterPicker,
@@ -27,9 +28,6 @@ import type { Person } from "@/lib/types";
 
 type FilterKind = "artists" | "genres" | "contains";
 export type ArtistFilterChip = FilterValue<FilterKind>;
-type StoredFilterChip = Omit<ArtistFilterChip, "kind"> & {
-  kind: FilterKind | "name_contains" | "genre_contains";
-};
 interface FilterOptions {
   artists: { id: number; name: string }[];
   genres: string[];
@@ -46,46 +44,22 @@ function useFilterOptions(enabled: boolean) {
   });
 }
 function parseArtistFilters(value: unknown): ArtistFilterChip[] {
-  try {
-    if (Array.isArray(value))
-      return value
-        .filter(
-          (chip: unknown): chip is StoredFilterChip =>
-            !!chip &&
-            typeof chip === "object" &&
-            "kind" in chip &&
-            typeof chip.kind === "string" &&
-            [
-              "artists",
-              "name_contains",
-              "genres",
-              "genre_contains",
-              "contains",
-            ].includes(chip.kind) &&
-            "value" in chip &&
-            typeof chip.value === "string" &&
-            !!chip.value &&
-            "label" in chip &&
-            typeof chip.label === "string" &&
-            (chip.kind !== "artists" || /^[1-9]\d*$/.test(chip.value)),
-        )
-        .map((chip): ArtistFilterChip =>
-          chip.kind === "name_contains" || chip.kind === "genre_contains"
-            ? {
-                kind: "contains",
-                value: chip.value,
-                label: `Contains: ${chip.value}`,
-              }
-            : { kind: chip.kind, value: chip.value, label: chip.label },
-        )
-        .filter(
-          (chip, index, all) =>
-            all.findIndex((other) => sameFilter(other, chip)) === index,
-        );
-  } catch {
-    /* Start with the full directory when saved filters are unavailable. */
-  }
-  return [];
+  return parseFilters(value, (filter) => {
+    const { kind } = filter;
+    if (kind === "name_contains" || kind === "genre_contains")
+      return {
+        ...filter,
+        kind: "contains",
+        label: `Contains: ${filter.value}`,
+      };
+    if (
+      kind === "genres" ||
+      kind === "contains" ||
+      (kind === "artists" && /^[1-9]\d*$/.test(filter.value))
+    )
+      return { ...filter, kind };
+    return null;
+  });
 }
 
 export function useArtistFilters(scope = "artists") {
@@ -112,18 +86,19 @@ export function artistFilterParams(filters: ArtistFilterChip[], offset = 0) {
   return params;
 }
 
-function artistValues(options: FilterOptions | undefined): ArtistFilterChip[] {
+function artistOptions(
+  options: FilterOptions | undefined,
+): FilterOption<FilterKind>[] {
   return (options?.artists ?? []).map((artist) => ({
-    kind: "artists",
-    value: String(artist.id),
-    label: artist.name,
+    filter: { kind: "artists", value: String(artist.id), label: artist.name },
   }));
 }
-function genreValues(options: FilterOptions | undefined): ArtistFilterChip[] {
+function genreOptions(
+  options: FilterOptions | undefined,
+): FilterOption<FilterKind>[] {
   return (options?.genres ?? []).map((genre) => ({
-    kind: "genres",
-    value: genre,
-    label: genre,
+    filter: { kind: "genres", value: genre, label: genre },
+    presentation: "badge",
   }));
 }
 function useArtistFiltersDisabled(
@@ -211,17 +186,14 @@ export function ArtistDirectorySearch({
   const groups = useArtistFilterGroups<FilterKind>(
     [
       {
+        kind: "artists",
         label: "Artists",
-        options: artistValues(options.data?.filter_options).map((filter) => ({
-          filter,
-        })),
+        options: artistOptions(options.data?.filter_options),
       },
       {
+        kind: "genres",
         label: "Genres",
-        options: genreValues(options.data?.filter_options).map((filter) => ({
-          filter,
-          badge: true,
-        })),
+        options: genreOptions(options.data?.filter_options),
       },
     ],
     search,
@@ -337,12 +309,13 @@ export function ArtistFilters({
     >
       <ArtistGenreFilterPicker<FilterKind>
         label="Artist"
-        values={artistValues(options.data?.filter_options)}
+        options={artistOptions(options.data?.filter_options)}
         {...pickerProps}
       />
       <ArtistGenreFilterPicker<FilterKind>
         label="Genre"
-        values={genreValues(options.data?.filter_options)}
+        showOnEmpty
+        options={genreOptions(options.data?.filter_options)}
         {...pickerProps}
       />
     </FilterBar>

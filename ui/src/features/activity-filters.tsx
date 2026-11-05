@@ -6,14 +6,14 @@ import {
   addFilter,
   filterControlsDisabled,
   matchingOptions,
-  sameFilter,
+  parseFilters,
   type FilterValue,
 } from "@/lib/filters";
 import type { Integration, Run } from "@/lib/types";
 import { useStoredFilters } from "@/hooks/use-stored-filters";
 import {
   FilterSearch,
-  FilterPicker,
+  FilterChoicePicker,
   FilterBar,
   FilterPanel,
   type FilterOption,
@@ -50,35 +50,24 @@ function canonicalOperation(value: string) {
 }
 
 function parseActivityFilters(value: unknown): ActivityFilterValue[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter(
-      (filter: unknown): filter is ActivityFilterValue =>
-        !!filter &&
-        typeof filter === "object" &&
-        "kind" in filter &&
-        ["operation", "status", "integration"].includes(String(filter.kind)) &&
-        "value" in filter &&
-        typeof filter.value === "string" &&
-        !!filter.value.trim() &&
-        "label" in filter &&
-        typeof filter.label === "string" &&
-        (filter.kind !== "status" ||
-          statuses.some((status) => status.value === filter.value)),
+  return parseFilters(value, (filter) => {
+    const { kind } = filter;
+    if (!filter.value.trim()) return null;
+    if (kind === "operation")
+      return {
+        ...filter,
+        kind,
+        value: canonicalOperation(filter.value),
+        label: runLabel(filter.value),
+      };
+    if (
+      kind === "integration" ||
+      (kind === "status" &&
+        statuses.some((status) => status.value === filter.value))
     )
-    .map((filter) =>
-      filter.kind === "operation"
-        ? {
-            ...filter,
-            value: canonicalOperation(filter.value),
-            label: runLabel(filter.value),
-          }
-        : filter,
-    )
-    .filter(
-      (filter, index, all) =>
-        all.findIndex((other) => sameFilter(other, filter)) === index,
-    );
+      return { ...filter, kind };
+    return null;
+  });
 }
 
 export function useActivityFilters() {
@@ -111,50 +100,6 @@ function integrationOptions(
       keywords: [value],
     }))
     .sort((a, b) => a.filter.label.localeCompare(b.filter.label));
-}
-
-function ActivityPicker({
-  label,
-  pluralLabel,
-  options,
-  filters,
-  onAdd,
-  unavailable,
-  retry,
-}: {
-  label: string;
-  pluralLabel: string;
-  options: FilterOption<ActivityKind>[];
-  filters: ActivityFilterValue[];
-  onAdd: (filter: FilterValue<ActivityKind | "contains">) => void;
-  unavailable?: boolean;
-  retry?: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  return (
-    <FilterPicker<ActivityKind>
-      label={label}
-      pluralLabel={pluralLabel}
-      options={options}
-      filters={filters}
-      onAdd={onAdd}
-      open={open}
-      onOpenChange={setOpen}
-      search={search}
-      onSearchChange={setSearch}
-      showOnEmpty
-      searchable={false}
-      allowContains={false}
-      error={unavailable}
-      retry={retry}
-      notice={
-        unavailable
-          ? "Integration list unavailable. Recorded names and exact-name search are still available."
-          : undefined
-      }
-    />
-  );
 }
 
 export function ActivityFilters({
@@ -260,27 +205,32 @@ export function ActivityFilters({
           filters={filters}
           onChange={onChange}
         >
-          <ActivityPicker
+          <FilterChoicePicker<ActivityKind>
             label="Operation"
             pluralLabel="Operations"
             options={operations}
             filters={filters}
             onAdd={add}
           />
-          <ActivityPicker
+          <FilterChoicePicker<ActivityKind>
             label="Status"
             pluralLabel="Statuses"
             options={statusOptions}
             filters={filters}
             onAdd={add}
           />
-          <ActivityPicker
+          <FilterChoicePicker<ActivityKind>
             label="Integration"
             pluralLabel="Integrations"
             options={integrations}
             filters={filters}
             onAdd={add}
-            unavailable={plugins.isError}
+            error={plugins.isError}
+            notice={
+              plugins.isError
+                ? "Integration list unavailable. Recorded names and exact-name search are still available."
+                : undefined
+            }
             retry={() => void plugins.refetch()}
           />
         </FilterBar>

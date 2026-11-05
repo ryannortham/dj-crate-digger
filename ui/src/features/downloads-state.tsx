@@ -1,3 +1,4 @@
+import { providerLabel } from "@/lib/providers";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, json, readStorage, writeStorage, queryClient } from "@/lib/api";
@@ -167,7 +168,7 @@ function audioSummary(audio: DownloadAudio | undefined) {
 }
 
 function downloadStageDetail(job: DownloadJob, key: string) {
-  const provider = job.provider === "tidal" ? "Tidal" : job.provider;
+  const provider = providerLabel(job.provider);
   if (key === "download")
     return job.detail.download
       ? `Received audio from ${provider}${job.detail.verify_download?.size ? ` · ${(job.detail.verify_download.size / 1_000_000).toFixed(1)} MB` : ""}.`

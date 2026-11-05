@@ -1,3 +1,4 @@
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { EmptyState } from "@/components/empty-state";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { showErrorToast } from "@/components/error-toast";
@@ -536,21 +537,13 @@ function RecentSearches({
   const focused = useRef(false);
   const restoredScroll = useRef(false);
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
-  useEffect(() => {
-    const sentinel = more.current;
-    if (!active || !sentinel || !hasNextPage || isFetching || isError) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          observer.disconnect();
-          void fetchNextPage();
-        }
-      },
-      { root: sentinel.closest("main"), rootMargin: "0px 0px 400px 0px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [active, hasNextPage, isFetching, isError, fetchNextPage]);
+  useInfiniteScroll(more, {
+    enabled: active,
+    hasNextPage,
+    isFetching,
+    isError,
+    onLoad: fetchNextPage,
+  });
   const people =
     query.data?.pages
       .flatMap((page) => page.items)

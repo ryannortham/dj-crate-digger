@@ -1,3 +1,5 @@
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import { providerLabel } from "@/lib/providers";
 import { EmptyState } from "@/components/empty-state";
 import {
   LibraryTrackRow,
@@ -664,21 +666,13 @@ export function TrackList({
   const root = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLDivElement>(null);
   const { hasMore, loading, error, load } = library;
-  useEffect(() => {
-    const sentinel = more.current;
-    if (!sentinel || !hasMore || loading || error) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          observer.disconnect();
-          void load(true);
-        }
-      },
-      { root: sentinel.closest("main"), rootMargin: "0px 0px 400px 0px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [hasMore, loading, error, load]);
+  const loadMore = useCallback(() => load(true), [load]);
+  useInfiniteScroll(more, {
+    hasNextPage: hasMore,
+    isFetching: loading,
+    isError: !!error,
+    onLoad: loadMore,
+  });
   const scope = `${library.listView}:${library.search}`;
   const restoration = useRef({
     scope,
@@ -985,14 +979,7 @@ export function Inspector({
           className="flex items-center gap-1"
         >
           {providerLinks.map((link) => {
-            const label =
-              link.label ||
-              ({
-                tidal: "Tidal",
-                beatport: "Beatport",
-                soundcloud: "SoundCloud",
-              }[link.provider] ??
-                link.provider);
+            const label = providerLabel(link.provider, link.label);
             return (
               <Hint key={link.provider} content={`Open in ${label}`}>
                 <Button variant="ghost" size="icon" className="size-9" asChild>

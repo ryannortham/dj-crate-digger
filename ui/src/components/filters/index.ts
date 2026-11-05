@@ -6,7 +6,7 @@
  * appliedFilters to the screen's query. FilterPanel belongs inside Collapsible.
  */
 export { FilterSearch } from "./filter-search";
-export { FilterPicker } from "./filter-picker";
+export { FilterPicker, FilterChoicePicker } from "./filter-picker";
 export { FilterBar } from "./filter-bar";
 export { FilterPanel } from "./filter-panel";
 export type { FilterValue, FilterOption, FilterGroup } from "@/lib/filters";

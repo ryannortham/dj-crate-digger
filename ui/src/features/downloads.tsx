@@ -1,3 +1,4 @@
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { filterControlsDisabled } from "@/lib/filters";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArtworkMural } from "@/components/artwork-mural";
@@ -7,13 +8,7 @@ import { artworkUrl } from "@/components/artwork";
 import { Download } from "lucide-react";
 import { useScreenTransition } from "@/components/screen-transition";
 import { EmptyState } from "@/components/empty-state";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { useCallback, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
   useInfiniteQuery,
@@ -199,21 +194,13 @@ export function Downloads({
   }
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
   const data = flattenPages(query.data);
-  useEffect(() => {
-    const element = sentinel.current;
-    if (!element || !hasNextPage || isFetching || isError) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          observer.disconnect();
-          void fetchNextPage();
-        }
-      },
-      { root: element.closest("main"), rootMargin: "0px 0px 400px 0px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [tab, params, hasNextPage, isFetching, isError, fetchNextPage]);
+  useInfiniteScroll(sentinel, {
+    scope: `${tab}:${params}`,
+    hasNextPage,
+    isFetching,
+    isError,
+    onLoad: fetchNextPage,
+  });
   const [submitting, setSubmitting] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   const shown = progressJobs(useSelectedJobs(chosen, jobs), chosen);

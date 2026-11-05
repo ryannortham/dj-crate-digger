@@ -9,11 +9,14 @@ export interface FilterValue<Kind extends string = string> {
 export interface FilterOption<Kind extends string = string> {
   filter: FilterValue<Kind>;
   icon?: ReactNode;
-  badge?: boolean;
+  presentation?: "badge" | "badge-plain";
   keywords?: string[];
 }
 
+export const FILTER_OPTION_LIMIT = 50;
+
 export interface FilterGroup<Kind extends string = string> {
+  kind?: Kind;
   label: string;
   options: FilterOption<Kind>[];
 }
@@ -61,4 +64,35 @@ export function filterControlsDisabled(
   initialLoading = false,
 ) {
   return initialLoading || (total === 0 && filters.length === 0);
+}
+
+/** Validate stored values, migrate domain-specific kinds, then keep the first equivalent filter. */
+export function parseFilters<Kind extends string>(
+  value: unknown,
+  migrate: (filter: FilterValue) => FilterValue<Kind> | null,
+): FilterValue<Kind>[] {
+  if (!Array.isArray(value)) return [];
+  const result: FilterValue<Kind>[] = [];
+  for (const item of value as unknown[]) {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      !("kind" in item) ||
+      !("value" in item) ||
+      !("label" in item) ||
+      typeof item.kind !== "string" ||
+      typeof item.value !== "string" ||
+      !item.value ||
+      typeof item.label !== "string"
+    )
+      continue;
+    const filter = migrate({
+      kind: item.kind,
+      value: item.value,
+      label: item.label,
+    });
+    if (filter && !result.some((other) => sameFilter(other, filter)))
+      result.push(filter);
+  }
+  return result;
 }

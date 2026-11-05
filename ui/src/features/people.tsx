@@ -1,3 +1,4 @@
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { EmptyState } from "@/components/empty-state";
 import { useAlignedMediaCards } from "@/hooks/use-aligned-media-cards";
 import {
@@ -453,17 +454,15 @@ function ProfileRows({
     if (tracks.length) void requestArtwork(tracks);
   }, [tracks]);
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
-  useEffect(() => {
-    if (!hasNextPage || isFetching || isError || !sentinel.current) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) void fetchNextPage();
-      },
-      { root: scroll.current?.closest("main"), rootMargin: "80px" },
-    );
-    observer.observe(sentinel.current);
-    return () => observer.disconnect();
-  }, [hasNextPage, isFetching, isError, fetchNextPage]);
+  useInfiniteScroll(sentinel, {
+    hasNextPage,
+    isFetching,
+    isError,
+    onLoad: fetchNextPage,
+    rootRef: scroll,
+    rootMargin: "80px",
+    disconnectOnIntersect: false,
+  });
   const savedCount = useRef(
     readLibraryLocation(`artist-${id}-${section}`).count ?? 0,
   );
@@ -997,21 +996,13 @@ export function People({
     if (!personId && people.length) void requestArtwork([], people);
   }, [personId, people]);
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
-  useEffect(() => {
-    const sentinel = more.current;
-    if (personId || !sentinel || !hasNextPage || isFetching || isError) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          observer.disconnect();
-          void fetchNextPage();
-        }
-      },
-      { root: sentinel.closest("main"), rootMargin: "0px 0px 400px 0px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [personId, hasNextPage, isFetching, isError, fetchNextPage]);
+  useInfiniteScroll(more, {
+    enabled: !personId,
+    hasNextPage,
+    isFetching,
+    isError,
+    onLoad: fetchNextPage,
+  });
   useLayoutEffect(() => {
     const state = restoration.current;
     if (personId || query.isPending || state.done || isFetching || isError)

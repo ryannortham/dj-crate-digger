@@ -1,5 +1,6 @@
+import { providerLabel } from "@/lib/providers";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { Track } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
@@ -39,14 +40,9 @@ export function LibraryTrackRow({
 }) {
   const people = track.facts?.dj_people || [];
   const provider = primaryProviderLink(track);
-  const providerLabel =
-    provider?.label ||
-    ({
-      tidal: "Tidal",
-      beatport: "Beatport",
-      soundcloud: "SoundCloud",
-    }[provider?.provider ?? ""] ??
-      provider?.provider);
+  const label = provider
+    ? providerLabel(provider.provider, provider.label)
+    : undefined;
   const latestSets = (
     track.facts?.latest_sets ??
     (track.facts?.latest_set ? [track.facts.latest_set] : [])
@@ -129,11 +125,11 @@ export function LibraryTrackRow({
       <div className="track-providers">
         {providerControl ??
           (provider?.url && (
-            <Hint content={`Open in ${providerLabel}`}>
+            <Hint content={`Open in ${label}`}>
               <Button variant="ghost" size="icon" className="size-9" asChild>
                 <ExternalLink
                   href={provider.url}
-                  aria-label={`Open ${track.title} in ${providerLabel}`}
+                  aria-label={`Open ${track.title} in ${label}`}
                 >
                   <ProviderIcon provider={provider.provider} />
                 </ExternalLink>
@@ -201,12 +197,13 @@ export function LibraryTrackRow({
 export function LibraryTrackHeading({
   dateHeading = "Last played",
   actionHeading = "Review",
-}: {
+  ...props
+}: ComponentProps<"div"> & {
   dateHeading?: string;
   actionHeading?: string;
 }) {
   return (
-    <div className="list-heading">
+    <div className="list-heading" {...props}>
       <span className="column-track">Track</span>
       <span className="column-genre">Genre</span>
       <span className="column-djs">Played by</span>
@@ -231,14 +228,11 @@ export function LibraryTrackSkeleton({
       className="track-skeleton"
     >
       <span className="sr-only">Preparing your tracks…</span>
-      <div className="list-heading" aria-hidden="true">
-        <span className="column-track">Track</span>
-        <span className="column-genre">Genre</span>
-        <span className="column-djs">Played by</span>
-        <span className="column-set">Latest sets</span>
-        <span id="date-heading">{dateHeading}</span>
-        <span>{actionHeading}</span>
-      </div>
+      <LibraryTrackHeading
+        aria-hidden="true"
+        dateHeading={dateHeading}
+        actionHeading={actionHeading}
+      />
       {Array.from({ length: 6 }, (_, index) => (
         <div
           className="track-row-skeleton pointer-events-none"

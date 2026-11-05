@@ -1,3 +1,4 @@
+import { providerLabel } from "@/lib/providers";
 import { PlayQueue } from "./play-queue";
 import { useErrorToast } from "@/components/error-toast";
 import { useVisibleGenre } from "@/lib/visible-genres";
@@ -1093,12 +1094,12 @@ export function Player({
                   variant="ghost"
                   size="icon"
                   className="player-provider-link"
-                  aria-label={`Open in ${link.label || (link.provider === "tidal" ? "Tidal" : link.provider)}`}
+                  aria-label={`Open in ${providerLabel(link.provider, link.label)}`}
                   asChild
                 >
                   <ExternalLink
                     href={link.url}
-                    aria-label={`Open in ${link.label || (link.provider === "tidal" ? "Tidal" : link.provider)}`}
+                    aria-label={`Open in ${providerLabel(link.provider, link.label)}`}
                   >
                     <ProviderIcon
                       provider={link.provider}

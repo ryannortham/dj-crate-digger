@@ -1,3 +1,5 @@
+import { ArtistGenreFilterPicker } from "./artist-filters";
+import { FilterOptionContent } from "./filter-option-content";
 import { useState } from "react";
 import {
   cleanup,
@@ -111,7 +113,11 @@ function CatalogueFilters({
             {
               label: "Labels",
               options: [
-                { filter: house, badge: true, keywords: ["catalogue-house"] },
+                {
+                  filter: house,
+                  presentation: "badge" as const,
+                  keywords: ["catalogue-house"],
+                },
               ],
             },
             { label: "Formats", options: [{ filter: vinyl }] },
@@ -243,4 +249,65 @@ it("supports grouped suggestions, contains, and selection without a screen-speci
   expect(
     screen.getByRole("option", { name: "Contains “HOUSE”" }),
   ).toHaveAttribute("aria-disabled", "true");
+});
+
+it("uses explicit option presentation independently of kind and value", () => {
+  const { rerender, container } = render(
+    <FilterOptionContent
+      option={{ filter: vinyl, presentation: "badge-plain" }}
+    />,
+  );
+  expect(screen.getByText("Vinyl")).toHaveAttribute("data-variant", "plain");
+  rerender(
+    <FilterOptionContent option={{ filter: vinyl, presentation: "badge" }} />,
+  );
+  expect(screen.getByText("Vinyl")).toHaveAttribute(
+    "data-variant",
+    "secondary",
+  );
+  rerender(
+    <FilterOptionContent
+      option={{ filter: { kind: "genres", value: "0", label: "Unset" } }}
+    />,
+  );
+  expect(container.querySelector("[data-slot=badge]")).toBeNull();
+});
+
+it("preserves picker metadata and explicit visibility after renaming its label", () => {
+  const onRequest = vi.fn();
+  const onAdd = vi.fn();
+  mount(
+    <ArtistGenreFilterPicker<Kind>
+      label="Medium"
+      showOnEmpty
+      options={[
+        {
+          filter: vinyl,
+          presentation: "badge-plain",
+          keywords: ["analogue"],
+          icon: <span data-testid="option-icon" />,
+        },
+      ]}
+      chips={[]}
+      onAdd={onAdd}
+      onRequest={onRequest}
+      loading={false}
+      error={false}
+      retry={() => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Filter mediums" }));
+  expect(onRequest).toHaveBeenCalledOnce();
+  expect(screen.getByRole("option", { name: "Vinyl" })).toBeVisible();
+  fireEvent.change(screen.getByPlaceholderText("Search mediums…"), {
+    target: { value: "analogue" },
+  });
+  const option = screen.getByRole("option", { name: "Vinyl" });
+  expect(within(option).getByTestId("option-icon")).toBeInTheDocument();
+  expect(within(option).getByText("Vinyl")).toHaveAttribute(
+    "data-variant",
+    "plain",
+  );
+  fireEvent.click(option);
+  expect(onAdd).toHaveBeenCalledWith(vinyl);
 });

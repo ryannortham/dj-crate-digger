@@ -9,7 +9,12 @@ import { useFilterWorkflow } from "@/hooks/use-filter-workflow";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, readStorage, writeStorage } from "@/lib/api";
-import { addFilter, sameFilter, type FilterValue } from "@/lib/filters";
+import {
+  addFilter,
+  parseFilters,
+  sameFilter,
+  type FilterValue,
+} from "@/lib/filters";
 import {
   readLibraryLocation,
   saveLibraryLocation,
@@ -17,7 +22,7 @@ import {
 import { useStoredFilters } from "@/hooks/use-stored-filters";
 import {
   FilterSearch,
-  FilterPicker,
+  FilterChoicePicker,
   FilterBar,
   type FilterGroup,
 } from "@/components/filters";
@@ -36,33 +41,19 @@ const statusOptions = statuses.map((filter) => ({
   icon: <ReviewIcon verdict={filter.value} />,
 }));
 function parse(value: unknown): TrackFilter[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((v: unknown): v is TrackFilter => {
-      if (
-        !v ||
-        typeof v !== "object" ||
-        !("kind" in v) ||
-        !("value" in v) ||
-        !("label" in v)
-      )
-        return false;
-      if (
-        typeof v.value !== "string" ||
-        !v.value.trim() ||
-        typeof v.label !== "string"
-      )
-        return false;
-      return (
-        v.kind === "contains" ||
-        (v.kind === "artists" && /^[1-9]\d*$/.test(v.value)) ||
-        (v.kind === "genres" && /^\d+$/.test(v.value)) ||
-        (v.kind === "verdicts" && statuses.some((s) => s.value === v.value))
-      );
-    })
-    .filter(
-      (v, i, all) => all.findIndex((other) => sameFilter(v, other)) === i,
-    );
+  return parseFilters(value, (filter) => {
+    const { kind, value } = filter;
+    if (!value.trim()) return null;
+    if (
+      kind === "contains" ||
+      (kind === "artists" && /^[1-9]\d*$/.test(value)) ||
+      (kind === "genres" && /^\d+$/.test(value)) ||
+      (kind === "verdicts" && statuses.some((status) => status.value === value))
+    ) {
+      return { ...filter, kind };
+    }
+    return null;
+  });
 }
 export function useDownloadFilters(history = false) {
   return useStoredFilters(
@@ -127,28 +118,34 @@ function groupsFor(
 ): FilterGroup<TrackFilterKind>[] {
   return [
     {
+      kind: "artists",
       label: "Artists",
       options: (options?.filter_options?.artists ?? []).map((a) => ({
         filter: { kind: "artists", value: String(a.id), label: a.name },
       })),
     },
     {
+      kind: "genres",
       label: "Genres",
       options: [
-        { filter: { kind: "genres", value: "0", label: "Unset" } },
+        {
+          filter: { kind: "genres", value: "0", label: "Unset" },
+          presentation: "badge-plain",
+        },
         ...(options?.filter_options?.genres ?? []).map((g) => ({
           filter: {
             kind: "genres" as const,
             value: String(g.id),
             label: g.name,
           },
-          badge: true,
+          presentation: "badge" as const,
         })),
       ],
     },
     ...(tab === "reviewed"
       ? [
           {
+            kind: "verdicts" as const,
             label: "Review statuses",
             options: statusOptions,
           },
@@ -207,31 +204,6 @@ export function TrackFilterSearch({
     </div>
   );
 }
-function ReviewPicker({
-  filters,
-  onAdd,
-}: {
-  filters: TrackFilter[];
-  onAdd: (filter: TrackFilter) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <FilterPicker<TrackFilterKind>
-      label="Review"
-      pluralLabel="Review"
-      options={statusOptions}
-      filters={filters}
-      onAdd={onAdd}
-      open={open}
-      onOpenChange={setOpen}
-      search=""
-      onSearchChange={() => {}}
-      showOnEmpty
-      searchable={false}
-      allowContains={false}
-    />
-  );
-}
 export function TrackFilters({
   tab,
   filters,
@@ -272,12 +244,13 @@ export function TrackFilters({
       }
     >
       {groups
-        .filter((group) => group.label !== "Review statuses")
+        .filter((group) => group.kind !== "verdicts")
         .map((group) => (
           <ArtistGenreFilterPicker<TrackFilterKind>
             key={group.label}
-            label={group.label === "Artists" ? "Artist" : "Genre"}
-            values={group.options.map((option) => option.filter)}
+            label={group.kind === "artists" ? "Artist" : "Genre"}
+            showOnEmpty={group.kind === "genres"}
+            options={group.options}
             chips={filters}
             onAdd={(filter) => onChange(addFilter(filters, filter))}
             onRequest={() => setRequested(true)}
@@ -287,7 +260,10 @@ export function TrackFilters({
           />
         ))}
       {tab === "reviewed" && (
-        <ReviewPicker
+        <FilterChoicePicker<TrackFilterKind>
+          label="Review"
+          pluralLabel="Review"
+          options={statusOptions}
           filters={filters}
           onAdd={(filter) => onChange(addFilter(filters, filter))}
         />

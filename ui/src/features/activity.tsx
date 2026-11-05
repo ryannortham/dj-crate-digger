@@ -1,3 +1,4 @@
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { EmptyState } from "@/components/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Hint } from "@/components/ui/tooltip";
@@ -403,17 +404,14 @@ export function Activity({ onConnections }: ConnectionNavigation) {
     staleTime: 0,
   });
   const { hasNextPage, isFetching, isError, fetchNextPage } = runs;
-  useEffect(() => {
-    if (!hasNextPage || isFetching || isError || !sentinel.current) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) void fetchNextPage();
-      },
-      { root: sentinel.current.closest("main"), rootMargin: "160px" },
-    );
-    observer.observe(sentinel.current);
-    return () => observer.disconnect();
-  }, [hasNextPage, isFetching, isError, fetchNextPage]);
+  useInfiniteScroll(sentinel, {
+    hasNextPage,
+    isFetching,
+    isError,
+    onLoad: fetchNextPage,
+    rootMargin: "160px",
+    disconnectOnIntersect: false,
+  });
   useEffect(() => {
     const active = runs.data?.pages
       .flat()

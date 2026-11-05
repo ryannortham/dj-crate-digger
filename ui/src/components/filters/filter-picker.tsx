@@ -1,6 +1,7 @@
 import { Check, PlusCircle } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import {
+  FILTER_OPTION_LIMIT,
   type FilterOption,
   type FilterValue,
   containsFilter,
@@ -129,7 +130,7 @@ export function FilterPicker<Kind extends string>({
                   Contains “{term}”
                 </CommandItem>
               )}
-              {matches.slice(0, 50).map((option) => {
+              {matches.slice(0, FILTER_OPTION_LIMIT).map((option) => {
                 const selected = filters.some((filter) =>
                   sameFilter(filter, option.filter),
                 );
@@ -147,7 +148,7 @@ export function FilterPicker<Kind extends string>({
                 );
               })}
             </CommandGroup>
-            {matches.length > 50 && (
+            {matches.length > FILTER_OPTION_LIMIT && (
               <p className="px-3 py-2 text-xs text-muted-foreground">
                 Type to find more {pluralLabel.toLowerCase()}.
               </p>
@@ -156,5 +157,33 @@ export function FilterPicker<Kind extends string>({
         </Command>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Fixed choices use the same controlled picker with local popover state. */
+export function FilterChoicePicker<Kind extends string>(
+  props: Omit<
+    ComponentProps<typeof FilterPicker<Kind>>,
+    | "open"
+    | "onOpenChange"
+    | "search"
+    | "onSearchChange"
+    | "showOnEmpty"
+    | "searchable"
+    | "allowContains"
+  >,
+) {
+  const [open, setOpen] = useState(false);
+  return (
+    <FilterPicker<Kind>
+      {...props}
+      open={open}
+      onOpenChange={setOpen}
+      search=""
+      onSearchChange={() => {}}
+      showOnEmpty
+      searchable={false}
+      allowContains={false}
+    />
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Funnel } from "lucide-react";
 import {
+  FILTER_OPTION_LIMIT,
   type FilterGroup,
   type FilterValue,
   addFilter,
@@ -80,7 +81,7 @@ export function FilterSearch<Kind extends string>({
             ({ filter }) =>
               !filters.some((selected) => sameFilter(selected, filter)),
           )
-          .slice(0, 50)
+          .slice(0, FILTER_OPTION_LIMIT)
       : [],
   }));
   const first = matches.flatMap((group) => group.options)[0]?.filter;

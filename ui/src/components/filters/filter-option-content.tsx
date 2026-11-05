@@ -5,20 +5,15 @@ export function FilterOptionContent({ option }: { option: FilterOption }) {
   return (
     <>
       {option.icon}
-      {option.badge ? (
-        <Badge variant="secondary" className="max-w-full truncate">
+      {option.presentation ? (
+        <Badge
+          variant={option.presentation === "badge" ? "secondary" : "plain"}
+          className="max-w-full truncate"
+        >
           {option.filter.label}
         </Badge>
       ) : (
-        <span
-          className={
-            option.filter.kind === "genres" && option.filter.value === "0"
-              ? "min-w-0 truncate border border-transparent px-2 py-0.5 text-xs font-medium"
-              : "min-w-0 truncate"
-          }
-        >
-          {option.filter.label}
-        </span>
+        <span className="min-w-0 truncate">{option.filter.label}</span>
       )}
     </>
   );
