@@ -1,0 +1,128 @@
+"""Library filtering preserves eligibility, ordering and fresh cached facts."""
+
+from pathlib import Path
+
+import pytest
+from conftest import add_set, cache_assessments, review, track_id
+from fastapi.testclient import TestClient
+
+from crate_digger.app.config import AppConfig
+from crate_digger.app.services import Services
+from crate_digger.interfaces.api.app import create_app
+
+
+@pytest.fixture
+def services(tmp_path: Path):
+    return Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+
+
+def test_track_filters_search_all_artist_roles_and_text_before_paging(services):
+    db = services.db
+    names = ["Producer - Midnight (Remixer Remix)", "Other - Daylight"]
+    add_set(db, "https://test/night", ["Selector", *[f"DJ {i}" for i in range(8)]], names)
+    first = track_id(db, names[0])
+    with db.connect() as conn:
+        conn.execute("UPDATE tracks SET genre='Deep House' WHERE id=?", (first,))
+        conn.execute("UPDATE tracklists SET title='Warehouse Sessions', event='Festival'")
+    cache_assessments(services)
+    full = services.queue_list(offline=True)
+    ids = [row["track_id"] for row in full["items"]]
+    for name in ("Producer", "Remixer", "Selector", "DJ 7"):
+        with db.read() as conn:
+            pid = db.people.find(conn, name)["id"]
+        result = services.queue_list(1, offline=True, artists=[pid])
+        assert result["items"] and result["total"] == (1 if name in ("Producer", "Remixer") else 2)
+    for term in ("MIDNIGHT", " remixer ", "deep house"):
+        result = services.queue_list(offline=True, contains=[term])
+        assert [row["track_id"] for row in result["items"]] == [first]
+    for term in ("warehouse sessions", "festival", "DJ 7"):
+        result = services.queue_list(1, offline=True, offset=1, contains=[term])
+        assert result["total"] == 2
+        assert [row["track_id"] for row in result["items"]] == ids[1:]
+        assert result["items"][0]["score"] == full["items"][1]["score"]
+    assert services.queue_list(offline=True, contains=["missing", "midnight"])["total"] == 1
+    options = services.queue_list(1, offline=True, filter_options=True)["filter_options"]
+    assert {"Producer", "Remixer", "Selector", "DJ 7"} <= {a["name"] for a in options["artists"]}
+
+
+def test_warm_filters_do_not_rerank_and_delivery_does_not_invalidate(services, monkeypatch):
+    add_set(services.db, "https://test/one", ["Selector"], ["Producer - Song"])
+    cache_assessments(services)
+    first = services.queue_list(offline=True)
+    monkeypatch.setattr(
+        services, "_queue_list", lambda *a, **kw: pytest.fail("Unexpected reranking")
+    )
+    services.delivered(first, "web", session="test")
+    with services.db.connect() as conn:
+        services.db.runs.start(conn, "digs-prepare", {})
+    result = services.queue_list(1, offline=True, contains=["song"])
+    result["items"][0]["title"] = "Mutated client response"
+    assert services.queue_list(offline=True)["items"][0]["title"] == "Song"
+
+
+def test_review_and_metadata_changes_invalidate_both_views(services):
+    db = services.db
+    add_set(db, "https://test/one", ["Selector"], ["Producer - Song"])
+    cache_assessments(services)
+    assert services.queue_list(offline=True)["total"] == 1
+    assert services.tracks_reviewed()["total"] == 0
+    review(db, "Producer - Song", "up")
+    assert services.queue_list(offline=True)["total"] == 0
+    assert services.tracks_reviewed(verdicts=["up", "down"])["total"] == 1
+    assert services.tracks_reviewed(verdicts=["dismiss"])["total"] == 0
+    with db.connect() as conn:
+        conn.execute("UPDATE tracks SET genre='Techno'")
+    assert services.tracks_reviewed(contains=["techno"])["total"] == 1
+    review(db, "Producer - Song", "down")
+    assert services.tracks_reviewed(verdicts=["up"])["total"] == 0
+    assert services.tracks_reviewed(verdicts=["down"])["total"] == 1
+    with db.connect() as conn:
+        db.reviews.clear(conn, track_id(db, "Producer - Song"))
+    assert services.tracks_reviewed()["total"] == 0
+    assert services.queue_list(offline=True)["total"] == 1
+
+
+def test_filter_api_and_review_status_validation(services):
+    add_set(services.db, "https://test/one", ["Selector"], ["Producer - Song"])
+    review(services.db, "Producer - Song", "dismiss")
+    with TestClient(create_app(services, token="test")) as client:
+        headers = {"Authorization": "Bearer test"}
+        result = client.get(
+            "/api/tracks/reviewed?verdicts=dismiss&contains=selector", headers=headers
+        )
+        assert result.status_code == 200 and result.json()["total"] == 1
+        assert client.get("/api/tracks/reviewed?verdicts=clear", headers=headers).status_code == 422
+        assert client.get("/api/queue?artists=1").status_code == 401
+
+
+def test_a_write_during_snapshot_build_cannot_publish_a_stale_cache(services, monkeypatch):
+    db = services.db
+    add_set(db, "https://test/one", ["Selector"], ["Producer - Song"])
+    cache_assessments(services)
+    original = services._queue_list
+
+    def build(*args, **kwargs):
+        result = original(*args, **kwargs)
+        review(db, "Producer - Song", "up")
+        return result
+
+    monkeypatch.setattr(services, "_queue_list", build)
+    services.queue_list(offline=True)
+    monkeypatch.setattr(services, "_queue_list", original)
+    assert services.queue_list(offline=True)["total"] == 0
+
+
+def test_saved_genres_are_searchable_and_filterable_before_paging(services):
+    db = services.db
+    add_set(db, "https://test/one", ["Selector"], ["Producer - Song", "Other - Song"])
+    cache_assessments(services)
+    tid = track_id(db, "Producer - Song")
+    with db.connect() as conn:
+        bid = db.genres.bucket(conn, None, {"name": "House"})
+        db.genres.assign(conn, [tid], bid, "exact_provider_bucket", {})
+    result = services.queue_list(
+        1, offline=True, genres=[bid], contains=["house"], filter_options=True
+    )
+    assert result["total"] == 1 and result["items"][0]["track_id"] == tid
+    assert result["filter_options"]["genres"] == [{"id": bid, "name": "House"}]
+    assert services.queue_list(offline=True, genres=[0])["total"] == 1

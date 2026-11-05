@@ -1,0 +1,182 @@
+"""Choosing whom to search from collection evidence, explicit preferences and exploration."""
+
+from __future__ import annotations
+
+import math
+import re
+import sqlite3
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+
+from crate_digger.db.people import PeopleRepository
+from crate_digger.db.settings import TasteSettings
+from crate_digger.discovery.source import FetchConfig
+from crate_digger.text.recordings import recording_title
+from crate_digger.text.timeutil import parse
+
+
+def cooldown_hours(config: FetchConfig, outcome: str | None) -> int:
+    return {
+        "productive": config.search_target_cooldown_productive_hours,
+        "empty": config.search_target_cooldown_empty_hours,
+    }.get(outcome or "", config.search_target_cooldown_error_hours)
+
+
+def search_candidates(
+    conn: sqlite3.Connection,
+    config: FetchConfig,
+    settings: TasteSettings,
+    source: str,
+    at: datetime | None = None,
+    *,
+    include_cooling: bool = False,
+) -> list[dict]:
+    """Collection credits and positive DJ preferences, filtered by blocks and cooldowns."""
+    at = at or datetime.now(UTC)
+    recent = (at - timedelta(days=365)).date().isoformat()
+    from crate_digger.ranking.corpus import Corpus
+
+    corpus = Corpus(conn, settings)
+    collection = defaultdict(float)
+    collection_people = set()
+    # One fact per recording/person, including remixer-only collection relationships.
+    for representative, members in corpus.identity.groups.items():
+        owned = [corpus.identity.tracks[t] for t in members if corpus.identity.tracks[t]["owned"]]
+        if not owned:
+            continue
+        plays = max((t["play_count"] or 0) for t in owned)
+        rating = max((t["rating"] or 0) for t in owned)
+        added = max((t["date_added"] or "") for t in owned)
+        score = (1 + plays * 0.25 + rating * 0.2) * (1 if added >= recent else 0.5)
+        credits = corpus.credits[representative]
+        people = {p for p, _ in credits}
+        collection_people.update(people)
+        versions = recording_title(corpus.tracks[representative]["title"])[1]
+        remixed = any(
+            re.search(r"\b(remix|edit|bootleg|rework|flip|refix)\b", v)
+            and v not in {"radio edit", "clean edit", "dirty edit"}
+            for v in versions
+        )
+        # Ownership of someone else's version supports its credited maker, not an
+        # assumed endorsement of the original artist's selections. All credit names
+        # remain in the full assessment population, including unknown remix credits.
+        supported = {p for p, role in credits if role != "artist"} if remixed else people
+        for person in supported:
+            collection[person] += score
+    prefs = dict(conn.execute("SELECT person_id, preference FROM person_prefs WHERE role = 'dj'"))
+    people = dict(conn.execute("SELECT id, name FROM people").fetchall())
+    checks = PeopleRepository().search_target_checks(conn, source)
+    skipped = {
+        row["person_id"]: parse(row["until"])
+        for row in conn.execute(
+            "SELECT person_id, until FROM selector_cooldowns WHERE source=?", (source,)
+        )
+    }
+
+    candidates = []
+    population = sorted(
+        collection_people | {p for p, pref in prefs.items() if pref in ("more", "favourite")}
+    )
+    for person_id in population:
+        preference = prefs.get(person_id)
+        check = checks.get(person_id)
+        checked = parse(check["checked_at"]) if check else None
+        due = (
+            checked + timedelta(hours=cooldown_hours(config, check["outcome"]))
+            if check is not None and checked is not None
+            else None
+        )
+        skip_until = skipped.get(person_id)
+        if skip_until is not None and (due is None or skip_until > due):
+            due = skip_until
+        cooling = due is not None and due > at
+        if preference == "block" or (cooling and not include_cooling):
+            continue
+        collection_score = math.log1p(collection.get(person_id, 0.0))
+        adjustment = settings.search_target_dj_adjustments.get(preference or "", 0.0)
+        candidates.append(
+            {
+                "person_id": person_id,
+                "name": people[person_id],
+                "preference": preference,
+                "adjustment": adjustment,
+                "score": round(collection_score + adjustment, 3),
+                "collection": round(collection_score, 3),
+                "collection_credit": person_id in collection_people,
+                "waiting_until": due.isoformat() if cooling else None,
+            }
+        )
+
+    return candidates
+
+
+def rank_candidates(candidates: list[dict]) -> list[dict]:
+    """Rank collection support plus the explicit DJ adjustment, without rotation."""
+    return sorted(candidates, key=lambda a: (-a["score"], -a["collection"], a["name"]))
+
+
+def choose_searches(
+    candidates: list[dict],
+    settings: TasteSettings,
+    limit: int,
+) -> list[dict]:
+    """Order collection support and DJ preferences, reserving collection exploration slots."""
+    ranked = rank_candidates(
+        [a for a in candidates if a["collection"] > 0 or a["preference"] in ("more", "favourite")]
+    )
+    # Start outside the ordinary plan, with the weakest collection familiarity.
+    # DJ feedback still acts once: positive feedback encourages a search and
+    # negative feedback discourages it. Indirect remix credits remain eligible.
+    regular_ids = {a["person_id"] for a in ranked[:limit]}
+    explore_pool = sorted(
+        (a for a in candidates if a.get("collection_credit")),
+        key=lambda a: (
+            a["person_id"] in regular_ids,
+            a["collection"] - a["adjustment"],
+            a["collection"],
+            a["name"],
+            a["person_id"],
+        ),
+    )
+    share = settings.search_target_exploration_share
+    chosen: list[dict] = []
+    used: set[int] = set()
+    for index in range(min(limit, len(candidates))):
+        search_target = None
+        if math.floor((index + 1) * share) > math.floor(index * share):
+            search_target = next((a for a in explore_pool if a["person_id"] not in used), None)
+            if search_target:
+                chosen.append(search_target | {"pool": "explore"})
+        if search_target is None:
+            search_target = next((a for a in ranked if a["person_id"] not in used), None)
+            if search_target is not None:
+                chosen.append(search_target | {"pool": "yield"})
+            if search_target is None:
+                continue
+        chosen[-1]["position"] = index + 1
+        used.add(search_target["person_id"])
+    for search_target in chosen:
+        search_target["reason"] = (
+            "Explore a less familiar person credited in your collection."
+            if search_target["pool"] == "explore" and search_target.get("collection_credit")
+            else "Explore a person with little evidence."
+            if search_target["pool"] == "explore"
+            else "Chosen from collection support and explicit DJ preferences."
+        )
+        if search_target["preference"]:
+            search_target["reason"] += f" DJ preference: {search_target['preference']}."
+        if search_target["collection"]:
+            search_target["reason"] += " Their music is in your collection."
+    return chosen
+
+
+def plan_searches(
+    conn: sqlite3.Connection,
+    config: FetchConfig,
+    settings: TasteSettings,
+    limit: int,
+    source: str,
+    at: datetime | None = None,
+) -> list[dict]:
+    """Local collection ordering with explicit preferences and collection exploration."""
+    return choose_searches(search_candidates(conn, config, settings, source, at), settings, limit)

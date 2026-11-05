@@ -1,83 +1,82 @@
-.PHONY: help venv install init init-db reset-db reset-local scan import status \
-	dig demo test lint format shell
+.PHONY: init check check-change verify lock-check test test-unit test-browser lint typecheck deadcode duplicates security format build serve web
+.DEFAULT_GOAL := init
 
-VENV := .venv
-PYTHON := $(VENV)/bin/python
-PIP := $(VENV)/bin/pip
-CRATE_DIGGER := $(VENV)/bin/crate-digger
-RUFF := $(PYTHON) -m ruff
-PYTEST := $(PYTHON) -m pytest
+# Keep the existing web-test browser without overriding Camoufox's runtime dependency.
+WEB_PLAYWRIGHT = playwright==1.63.0
 
-help:
-	@printf '%s\n' \
-		'Available targets:' \
-		'  make init              Create .venv and install project + dev deps' \
-		'  make init-db           Create or migrate the local SQLite schema' \
-		'  make reset-db          Delete only .local/crate_digger.db and re-init schema' \
-		'  make reset-local       Delete all local state under .local' \
-		'  make scan              Scan the local music library' \
-		'  make import            Import Rekordbox data into the local DB' \
-		'  make status            Show current database counts' \
-		'  make dig               Run the guided end-to-end workflow' \
-		'  make demo              Seed and run the local demo flow' \
-		'  make test              Run pytest via the venv Python module' \
-		'  make lint              Run Ruff checks' \
-		'  make format            Format with Ruff' \
-		'  make shell             Enter a shell with the venv activated'
+# Supply task files explicitly; CHECK_ARGS supports --plan, --format and --test.
+check-change:
+	uv run --frozen python scripts/check_change.py $(FILES) $(CHECK_ARGS)
 
-$(PYTHON):
-	python3 -m venv $(VENV)
+# One full integration checkpoint: unit tests, browser tests and one web build.
+verify: check test-browser
 
-venv: $(PYTHON)
+init: acquisition-runtime
+	npm --prefix ui ci
+	uv sync
+	uv run camoufox fetch
+	uv run --with $(WEB_PLAYWRIGHT) playwright install chromium firefox --no-remove
+	npm --prefix ui run build
 
-install: $(PYTHON)
-	$(PIP) install -e '.[dev]'
+test: web acquisition-runtime
+	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest
+	npm --prefix ui test
 
-init: install
+# Non-mutating verification; full browser coverage remains in `make test`.
+check: lock-check lint typecheck deadcode duplicates security test-unit
 
-init-db: $(PYTHON)
-	$(CRATE_DIGGER) init-db
+lock-check:
+	uv lock --check
+	npm --prefix ui ci --dry-run --ignore-scripts --no-audit --no-fund
 
-reset-db: $(PYTHON)
-	rm -f .local/crate_digger.db
-	$(CRATE_DIGGER) init-db
+test-unit: acquisition-runtime
+	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest --ignore-glob='tests/test_web*.py'
+	npm --prefix ui test
 
-reset-local: $(PYTHON)
-	rm -rf .local
+test-browser: web
+	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest tests/test_web*.py --durations=10
 
-scan: $(PYTHON)
-	$(CRATE_DIGGER) scan-library
+lint:
+	uv run --frozen ruff check .
+	uv run --frozen ruff check crate_digger --preview --select PLR1702
+	uv run --frozen ruff format --check .
+	npm --prefix ui run lint
 
-import: $(PYTHON)
-	$(CRATE_DIGGER) import-rekordbox
+typecheck:
+	uv run --frozen ty check --error-on-warning
 
-status: $(PYTHON)
-	$(CRATE_DIGGER) status
+deadcode:
+	uv run --frozen python scripts/check_deadcode.py
+	npm --prefix ui run deadcode
 
-dig: $(PYTHON)
-	$(CRATE_DIGGER) dig
+duplicates:
+	npm --prefix ui run duplicates
 
-demo: $(PYTHON)
-	$(CRATE_DIGGER) demo --config config.local.example.yaml
+security: acquisition-runtime
+	@requirements=$$(mktemp); \
+	trap 'rm -f "$$requirements"' EXIT HUP INT TERM; \
+	uv export --frozen --all-groups --no-emit-project --format requirements-txt > "$$requirements" && \
+	uv run --frozen pip-audit --require-hashes --disable-pip --requirement "$$requirements"
+	uv run --frozen pip-audit --path .local/acquisition-runtime/lib/python3.12/site-packages
+	npm --prefix ui run audit
 
-test: $(PYTHON)
-	$(PYTEST)
+format:
+	uv run ruff format .
+	npm --prefix ui run format
 
-lint: $(PYTHON)
-	$(RUFF) check .
+web:
+	npm --prefix ui run build
 
-format: $(PYTHON)
-	$(RUFF) format .
+build:
+	docker build -t local/crate-digger:latest .
 
-shell: $(PYTHON)
-	. $(VENV)/bin/activate && exec $$SHELL
+serve: web
+	uv run crate-digger serve
 
-.PHONY: web
-web: ## Run both FastAPI backend and Vite frontend concurrently
-	@echo "Starting Crate Digger Web Server..."
-	@echo "Backend: http://localhost:8000"
-	@echo "Frontend: http://localhost:5173"
-	@echo "Press Ctrl+C to stop both."
-	@npx concurrently -k -c "blue,green" \
-		"uv run uvicorn crate_digger.api:app --host 0.0.0.0 --port 8000 --reload" \
-		"cd ui && npm run dev"
+# Isolated downloader/importer environment used by disposable integration tests.
+acquisition-runtime: .local/acquisition-runtime/.installed
+
+.local/acquisition-runtime/.installed: requirements-acquisition.txt requirements-acquisition-overrides.txt
+	uv venv --allow-existing .local/acquisition-runtime
+	uv pip install --python .local/acquisition-runtime/bin/python -r requirements-acquisition.txt --override requirements-acquisition-overrides.txt
+	touch $@

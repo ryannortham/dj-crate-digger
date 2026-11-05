@@ -1,0 +1,336 @@
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api, json, readStorage, writeStorage, queryClient } from "@/lib/api";
+import { toast } from "@/components/ui/toast";
+import { streamDownloads, type DownloadMessage } from "@/lib/download-stream";
+import type { Run, RunStage } from "@/lib/types";
+
+interface DownloadAudio {
+  path?: string;
+  duration?: number;
+  size?: number;
+  codec_name?: string;
+  sample_rate?: string;
+}
+
+export interface DownloadJob {
+  id: string;
+  track_id: number;
+  provider: string;
+  external_id: string;
+  status:
+    "queued" | "running" | "blocked" | "failed" | "cancelled" | "succeeded";
+  stage: string;
+  revision: number;
+  created_at: string;
+  finished_at?: string;
+  artist?: string;
+  title?: string;
+  error?: string;
+  detail: {
+    stages?: Record<
+      string,
+      { status: RunStage["status"]; started_at?: string; finished_at?: string }
+    >;
+    transfer?: { bytes: number; total_bytes?: number };
+    download?: { provider?: string };
+    verify_download?: DownloadAudio;
+    import?: { path: string; genre?: { label?: string }; committed?: boolean };
+    verify_import?: DownloadAudio;
+  };
+}
+interface State {
+  jobs: DownloadJob[];
+  connection: string;
+  enabled: boolean;
+  loaded?: boolean;
+}
+const Context = createContext<State>({
+  jobs: [],
+  connection: "connecting",
+  enabled: false,
+});
+export function DownloadsProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<State>({
+    jobs: [],
+    connection: "connecting",
+    enabled: false,
+  });
+  useEffect(() => {
+    const controller = new AbortController();
+    let cursor = "";
+    let delay = 1000;
+    let wake: (() => void) | undefined;
+    const abort = () => wake?.();
+    controller.signal.addEventListener("abort", abort);
+    const summaries = new Map<string, string>();
+    const update = (message: DownloadMessage) => {
+      const job = message.job;
+      const summary = job ? `${job.status}:${job.stage}` : "";
+      const refresh =
+        !!message.jobs || (!!job && summaries.get(job.id) !== summary);
+      if (job) summaries.set(job.id, summary);
+      cursor = message.cursor;
+      setState((previous) => {
+        const jobs = message.jobs ?? [...previous.jobs];
+        if (message.job) {
+          const index = jobs.findIndex((j) => j.id === message.job!.id);
+          if (index < 0) jobs.unshift(message.job);
+          else if (jobs[index].revision < message.job.revision)
+            jobs[index] = message.job;
+        }
+        return {
+          jobs,
+          connection: "live",
+          enabled: message.enabled ?? previous.enabled,
+        };
+      });
+      if (refresh) {
+        void queryClient.invalidateQueries({ queryKey: ["downloads"] });
+        void queryClient.invalidateQueries({ queryKey: ["runs", "activity"] });
+        void queryClient.invalidateQueries({ queryKey: ["run"] });
+      }
+    };
+    async function listen() {
+      while (!controller.signal.aborted) {
+        try {
+          await streamDownloads(cursor, controller.signal, (message) => {
+            delay = 1000;
+            update(message);
+          });
+          return;
+        } catch {
+          if (controller.signal.aborted) return;
+          setState((previous) => ({ ...previous, connection: "reconnecting" }));
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, delay);
+            wake = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+          });
+          wake = undefined;
+          delay = Math.min(delay * 2, 15000);
+        }
+      }
+    }
+    void listen();
+    return () => {
+      controller.abort();
+    };
+  }, []);
+  const enabledQuery = useQuery({
+    queryKey: ["downloads-enabled"],
+    queryFn: async () => {
+      const rows =
+        await api<import("@/lib/types").Integration[]>("/api/integrations");
+      return rows.some((row) =>
+        row.fields?.some(
+          (field) =>
+            field.key === "acquisition.enabled" && field.value === true,
+        ),
+      );
+    },
+  });
+  return (
+    <Context.Provider
+      value={{
+        ...state,
+        enabled: enabledQuery.data ?? state.enabled,
+        loaded: enabledQuery.isSuccess,
+      }}
+    >
+      {children}
+    </Context.Provider>
+  );
+}
+export function useDownloads() {
+  return useContext(Context);
+}
+export const activeDownload = (job: DownloadJob) =>
+  ["queued", "running"].includes(job.status);
+export const attentionDownload = (job: DownloadJob) =>
+  ["failed", "blocked"].includes(job.status);
+
+function audioSummary(audio: DownloadAudio | undefined) {
+  if (!audio) return "";
+  return [
+    audio.codec_name?.toUpperCase(),
+    audio.sample_rate ? `${Number(audio.sample_rate) / 1000} kHz` : "",
+    audio.size ? `${(audio.size / 1_000_000).toFixed(1)} MB` : "",
+    audio.duration
+      ? `${Math.floor(audio.duration / 60)}:${String(Math.round(audio.duration % 60)).padStart(2, "0")}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function downloadStageDetail(job: DownloadJob, key: string) {
+  const provider = job.provider === "tidal" ? "Tidal" : job.provider;
+  if (key === "download")
+    return job.detail.download
+      ? `Received audio from ${provider}${job.detail.verify_download?.size ? ` · ${(job.detail.verify_download.size / 1_000_000).toFixed(1)} MB` : ""}.`
+      : `Receiving audio from ${provider}.`;
+  if (key === "verify_download")
+    return job.detail.verify_download
+      ? `${audioSummary(job.detail.verify_download)}. Audio decoded successfully and matched the expected duration.`
+      : "Checking the downloaded audio can be decoded and matches the expected duration.";
+  if (key === "import")
+    return job.detail.import
+      ? `${job.detail.import.genre?.label ? `Genre: ${job.detail.import.genre.label}. ` : ""}Saved to ${job.detail.import.path}`
+      : "Applying your track genre and saving the tagged file to your download location.";
+  return job.detail.verify_import
+    ? `${audioSummary(job.detail.verify_import)}. Saved file verified at the download location.`
+    : "Checking the saved file and its tags at your download location.";
+}
+
+export function downloadRun(job: DownloadJob): Run {
+  const names = [
+    "Downloading",
+    "Checking audio",
+    "Importing and tagging",
+    "Checking library file",
+  ];
+  const keys = ["download", "verify_download", "import", "verify_import"];
+  const start = Date.parse(job.created_at);
+  const stages: RunStage[] = keys.map((key, i) => {
+    const saved = job.detail.stages?.[key];
+    return {
+      id: `acquisition:${key}`,
+      name: names[i],
+      status:
+        key === job.stage && attentionDownload(job)
+          ? job.status === "blocked"
+            ? "blocked"
+            : "failed"
+          : (saved?.status ?? "pending"),
+      started_elapsed: saved?.started_at
+        ? (Date.parse(saved.started_at) - start) / 1000
+        : undefined,
+      finished_elapsed: saved?.finished_at
+        ? (Date.parse(saved.finished_at) - start) / 1000
+        : undefined,
+      detail: downloadStageDetail(job, key),
+      error: key === job.stage ? job.error : undefined,
+    };
+  });
+  return {
+    id: 0,
+    kind: "downloads-add",
+    status:
+      job.status === "succeeded"
+        ? "done"
+        : job.status === "queued" || job.status === "running"
+          ? "running"
+          : job.status === "blocked"
+            ? "blocked"
+            : "failed",
+    started_at: job.created_at,
+    finished_at: job.finished_at,
+    progress: { stages, sequence: job.revision },
+  } as Run;
+}
+
+function downloadRequestKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) =>
+    value.toString(16).padStart(2, "0"),
+  ).join("");
+}
+function pendingRequestKey(storageKey: string) {
+  const saved = readStorage(storageKey);
+  if (/^[a-f0-9]{32}$/.test(saved)) return saved;
+  const key = downloadRequestKey();
+  writeStorage(storageKey, key);
+  return key;
+}
+function clearPendingRequest(storageKey: string) {
+  try {
+    localStorage.removeItem(storageKey);
+  } catch {
+    /* Storage can be unavailable in private browsing. */
+  }
+}
+export async function mutateDownload(
+  jobId: string,
+  action: "retry" | "cancel",
+) {
+  const storageKey = `download-mutation:${jobId}:${action}`;
+  const result = await api<DownloadJob>(
+    `/api/downloads/${jobId}/${action}`,
+    json("POST", { request_key: pendingRequestKey(storageKey) }),
+  );
+  clearPendingRequest(storageKey);
+  void queryClient.invalidateQueries({ queryKey: ["downloads"] });
+  return result;
+}
+export async function submitDownloads(trackIds: number[], again = false) {
+  const signature = JSON.stringify({ track_ids: trackIds, again });
+  const storageKey = `download-request:${signature}`;
+  const key = pendingRequestKey(storageKey);
+  const result = await api<{
+    items: { job?: DownloadJob; reason?: string; existing?: boolean }[];
+  }>(
+    "/api/downloads",
+    json("POST", { track_ids: trackIds, request_key: key, again }),
+  );
+  clearPendingRequest(storageKey);
+  void queryClient.invalidateQueries({ queryKey: ["downloads"] });
+  const accepted = result.items.filter(
+    (item) => item.job && !item.existing,
+  ).length;
+  const skipped = result.items.length - accepted;
+  toast.add({
+    description: `${accepted} queued${skipped ? ` · ${skipped} skipped or unavailable` : ""}`,
+    type: "success",
+    timeout: 5000,
+  });
+  return result;
+}
+
+export function DownloadsToast({
+  visible,
+  open,
+}: {
+  visible: boolean;
+  open: () => void;
+}) {
+  const { jobs, connection } = useDownloads();
+  const current = useRef<string | null>(null);
+  const observed = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const active = jobs.filter(activeDownload);
+    for (const job of active) observed.current.add(job.id);
+    if (visible) {
+      if (current.current) toast.close(current.current);
+      current.current = null;
+      return;
+    }
+    const tracked = jobs.filter((job) => observed.current.has(job.id));
+    if (!tracked.length) return;
+    const errors = tracked.filter(attentionDownload).length;
+    const complete = tracked.filter((job) => job.status === "succeeded").length;
+    const options = {
+      description: active.length
+        ? connection !== "live"
+          ? "Reconnecting… Downloads continue."
+          : `Downloading tracks · ${complete} complete · ${active.length} pending`
+        : errors
+          ? `${complete} downloaded · ${errors} need attention`
+          : `${complete} tracks downloaded`,
+      type: active.length ? "loading" : errors ? "error" : "success",
+      timeout: active.length || errors ? 0 : 5000,
+      actionProps: { children: "View downloads", onClick: open },
+    };
+    if (current.current) toast.update(current.current, options);
+    else current.current = toast.add(options);
+    if (!active.length) observed.current.clear();
+  }, [jobs, connection, visible, open]);
+  useEffect(
+    () => () => {
+      if (current.current) toast.close(current.current);
+    },
+    [],
+  );
+  return null;
+}

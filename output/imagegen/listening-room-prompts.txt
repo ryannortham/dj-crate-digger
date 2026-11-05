@@ -1,0 +1,25 @@
+Built-in image generation tool
+
+Teal and magenta:
+Use case: ui-mockup
+Asset type: high-fidelity desktop web app UI concept screenshot, 16:9 landscape, 2K 2048x1152.
+Create a single full-bleed screenshot of "Crate Digger", a personal tool a DJ uses to review tracks other DJs are playing that they do not own yet. Listening room concept: one track at a time, led by its artwork, review by ear and who played it. Modern 2026 product design, Mobbin/Dribbble quality, pixel-perfect, crisp legible text, realistic content. Render the UI straight-on, no laptop, no browser chrome, no surrounding mockup, no annotation.
+Dark theme. Whole background is a soft heavily blurred colour wash sampled from the current album cover: deep teal fading into magenta, over near-black. Depth from translucent layered surfaces, not borders. Typeface modern geometric grotesk like Satoshi or General Sans, not Inter. Sentence-case labels. No scores, no percentages, no AI or model jargon.
+Minimal top bar: small wordmark "Crate Digger" top left; text nav "This week", "Crates", "People", "Tuning" with "This week" active; sun/moon theme toggle icon and small avatar top right.
+Left half: large square album cover, about 520px in a 1440px-wide reference layout, slightly rounded, soft coloured glow behind it. Abstract dark artwork with teal light streaks and restrained magenta accents.
+Right half left-aligned: very large bold title "Slow Burner"; below "Interplanetary Criminal" in lighter weight. Then small heading "Played in 4 sets" and exactly four rows each with small circular DJ portrait and the text:
+"Sherelle · Hospitality on the Beach · 6 Oct"
+"Nia Archives · Boiler Room London · 21 Sep"
+"Bou · Let It Roll · 2 Aug"
+"Sherelle · BBC Radio 1 · 14 Jul"
+One quiet line beneath: "Often played next to It Gets Better by Kettama, which you own."
+Under that: three large round buttons in a row, "Dislike" with thumbs-down icon, "Skip" with arrow, "Like" with heart and accent-colour fill. Tiny keyboard hints "D", "S", "L", respectively. Balance these controls with the large artwork.
+Above bottom bar: horizontal strip of exactly eight small upcoming album covers, labelled "Up next in This week, 18 left".
+Bottom: slim persistent now-playing bar with play/pause, thin waveform scrubber at "0:42" of "5:18", volume and a small Tidal logo.
+Calm immersive mood, like a listening booth in a record shop at night. Spacious intentional alignment and beautiful typographic hierarchy. Preserve every specified label, avoid additional copy.
+
+Burnt orange and indigo:
+Use case: style-transfer
+Create a colour variant of the UI concept just generated. Output 16:9 landscape, 2K 2048x1152.
+Change ONLY the palette: swap teal for burnt orange and magenta for indigo. The current large cover should have burnt-orange light streaks with indigo accents on near-black. The soft blurred background wash must visibly inherit burnt orange and indigo from the cover, warm orange on the left and deep indigo on the right. The heart, active waveform and related accent highlights should become burnt orange. Keep the near-black dark theme and high text contrast.
+Preserve the exact layout, all text, portraits, artwork composition, sizing, typography, spacing, navigation, four played-in-set rows, three round review controls, exactly eight upcoming covers, and bottom playback bar. Preserve times 0:42 and 5:18. No new content, no annotations. Calm immersive record-shop listening-booth mood.

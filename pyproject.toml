@@ -1,39 +1,42 @@
 [project]
 name = "dj-crate-digger"
-version = "0.1.0"
-description = "Automated DJ crate digging pipeline for local-library anchored discovery."
+version = "2.0.0"
+description = "Find tracks DJs play that are missing from your collection, ranked by your own reviews."
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "beautifulsoup4>=4.12.3",
+    "camoufox==0.5.8",
+    "fastapi>=0.115.0",
     "httpx>=0.27.2",
-    "langchain-core>=0.3.0",
-    "langchain-openai>=0.2.0",
     "lxml>=5.3.0",
-    "mutagen>=1.47.0",
-    "playwright>=1.49.0",
-    "playwright-stealth>=2.0.3",
+    "mcp>=1.9.0",
+    "numpy>=2,<3",
+    "opencv-python-headless>=4.10,<5",
+    "playwright>=1.49.0,<1.63",
     "pydantic>=2.9.0",
     "pyrekordbox>=0.4.4",
     "pyyaml>=6.0.2",
     "rapidfuzz>=3.9.7",
-    "rich>=13.8.0",
+    "requests>=2.32.0",
+    "sqlcipher3-wheels>=0.5.4",
     "tidalapi>=0.8.2",
     "typer>=0.12.5",
-    "fastapi>=0.115.0",
     "uvicorn>=0.32.0",
-    "sse-starlette>=2.1.3",
-    "discogs-client>=2.3.0",
+    "yt-dlp>=2026.10.26",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
-    "mypy>=1.11.2",
+    "pip-audit>=2.10.1",
     "pytest>=8.3.3",
     "ruff>=0.6.8",
+    "ty>=0.0.94",
+    "vulture>=2.16",
 ]
 
 [project.scripts]
-crate-digger = "crate_digger.cli:app"
+crate-digger = "crate_digger.interfaces.cli.commands:app"
 
 [build-system]
 requires = ["hatchling"]
@@ -47,17 +50,36 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+select = ["E", "F", "I", "UP", "B", "SIM", "S", "TID251", "RUF100", "C901"]
 ignore = ["E501"]
 
-[tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Query"]
+# Vendor libraries are imported only under crate_digger/integrations/.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"streamrip".msg = "Vendor library: import it only under crate_digger/integrations/."
+"beets".msg = "Vendor library: import it only under crate_digger/integrations/."
+"playwright".msg = "Vendor library: import it only under crate_digger/integrations/."
+"camoufox".msg = "Vendor library: import it only under crate_digger/integrations/."
+"pyrekordbox".msg = "Vendor library: import it only under crate_digger/integrations/."
+"sqlalchemy".msg = "Vendor library (via pyrekordbox): import it only under crate_digger/integrations/."
+"tidalapi".msg = "Vendor library: import it only under crate_digger/integrations/."
+"yt_dlp".msg = "Vendor library: import it only under crate_digger/integrations/."
 
-[tool.mypy]
-python_version = "3.12"
-warn_return_any = true
-warn_unused_configs = true
-ignore_missing_imports = true
+[tool.ruff.lint.per-file-ignores]
+"crate_digger/integrations/**" = ["TID251"]
+# Tests deliberately use assertions, fixture credentials, subprocesses and local HTTP servers.
+"tests/**" = ["TID251", "S101", "S105", "S106", "S108", "S311", "S603", "S608", "C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.pylint]
+max-nested-blocks = 5
+
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+include = ["crate_digger"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

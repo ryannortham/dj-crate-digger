@@ -1,3 +1,113 @@
-const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+import { QueryClient } from "@tanstack/react-query";
 
-export const apiUrl = (path: string) => `${apiBase}${path}`;
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: false, refetchOnWindowFocus: false, staleTime: 30_000 },
+    mutations: { retry: false },
+  },
+});
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function apiResponse(
+  path: string,
+  options: RequestInit = {},
+): Promise<Response> {
+  const request = () =>
+    fetch(path, {
+      credentials: "same-origin",
+      ...options,
+      headers: {
+        "X-Crate-Digger-Web": "1",
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  let response = await request();
+  if (response.status === 401) {
+    await fetch(import.meta.env.MODE === "development" ? "/session" : "/", {
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    response = await request();
+  }
+  if (response.status === 401)
+    throw new Error(
+      "Could not connect to your library. Allow cookies, then try again.",
+    );
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const detail: unknown =
+      body && typeof body === "object" && "detail" in body ? body.detail : null;
+    if (
+      response.status === 422 &&
+      Array.isArray(detail) &&
+      /^\/api\/people\/(history|search)\?/.test(path) &&
+      detail.some((item: unknown) => {
+        if (!item || typeof item !== "object" || !("loc" in item)) return false;
+        return (
+          Array.isArray(item.loc) &&
+          item.loc[0] === "path" &&
+          item.loc[1] === "person_id"
+        );
+      })
+    )
+      throw new Error(
+        "Restart Crate Digger to finish this update, then refresh the page.",
+      );
+    throw new ApiError(
+      response.status === 409
+        ? "Another task is running. Wait for it to finish, then try again."
+        : [422, 502].includes(response.status)
+          ? (typeof detail === "string"
+              ? detail
+              : Array.isArray(detail)
+                ? detail
+                    .map((item: unknown) =>
+                      item &&
+                      typeof item === "object" &&
+                      "msg" in item &&
+                      typeof item.msg === "string"
+                        ? item.msg
+                        : "",
+                    )
+                    .filter(Boolean)
+                    .join("; ")
+                : "") || "Check the values and try again."
+          : "The request could not be completed. Try again or check Settings → Activity.",
+      response.status,
+    );
+  }
+  return response;
+}
+export async function api<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  return (await apiResponse(path, options)).json() as Promise<T>;
+}
+export const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  body: JSON.stringify(body),
+});
+export function readStorage(key: string, fallback = "") {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+export function writeStorage(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* The app also works without browser storage. */
+  }
+}

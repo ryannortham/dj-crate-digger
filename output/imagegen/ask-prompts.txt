@@ -1,0 +1,39 @@
+Built-in image generation tool
+
+Fetching state:
+Use case: ui-mockup
+Asset type: high-fidelity desktop web app UI screenshot. 16:9 landscape, requested 2K 2048x1152.
+Create a full-bleed screenshot of "Crate Digger", a personal tool a DJ uses to review tracks other DJs are playing that they don't own yet. Ask concept: a command palette that jumps to tracks/selectors or makes crates from plain-language requests. Modern 2026 product design in spirit of Raycast and Linear. Mobbin/Dribbble quality, pixel-perfect, crisp legible text, realistic content. No laptop, no browser frame, no external annotations.
+Dark theme: deep navy-black. Behind everything the app's dense track library is visible but dimmed and blurred: slim left sidebar, central tracks, right inspector and bottom player. Background should establish context without competing with palette text.
+In centre a large command palette, approximately 720px wide in a 1440px-wide reference layout, frosted glass surface with soft shadow and generous padding. Keep all groups and footer fully visible, precise alignment, airy but efficient vertical rhythm, subtle cyan-to-indigo accent. Typeface modern geometric grotesk like Satoshi or General Sans, not Inter. Sentence-case labels, no all-caps, no scores, no percentages, no AI or model jargon.
+Palette content:
+Top input with small search icon reads exactly "find me new drum and bass from selectors I like", with a visible caret after the final word. Right of input a quiet "esc" keycap if room permits.
+Small muted group heading "Ask".
+One highlighted row with a small sparkle icon, title "Make a crate: new drum and bass". Beneath title, a thin progress line partially filled in cyan-to-indigo, and muted text "Fetching new sets from Sherelle, Kanine and Bou…". Highlight has subtle cyan-to-indigo glow. Keyboard hint "↵" at right.
+Small muted group heading "Crates".
+Row with crate icon: "Let It Roll 2026" and muted secondary text "12 tracks to review", shortcut "⌘1" at right.
+Row with crate icon: "This week" and muted secondary text "18 left", shortcut "⌘2" at right.
+Small muted group heading "Selectors".
+Two rows with circular DJ portraits: "Sherelle" and muted "Favourite", shortcut "↵"; "Kanine" and muted "More", shortcut "↵".
+Small muted group heading "Tracks".
+Two rows with small square album thumbnails: "Prism" and muted "Kanine", shortcut "↵"; "Closer" and muted "Bou", shortcut "↵".
+Footer exact text: "↑↓ to move, ↵ to open, esc to close".
+Ensure the highlighted Ask row looks actively working through a calm progress indicator, not a chat bubble. All rows are single clean interactive targets, all typography sharply readable. Keep focus on the central palette.
+
+Completed state:
+Use case: precise-object-edit
+Asset type: completed-state variant of the immediately preceding Crate Digger Ask desktop UI concept. 16:9 landscape, requested 2048x1152.
+Keep the same command palette position, size, frosted navy glass, typography, spacing, input text, all grouped search results, portraits, covers, keyboard hints, and footer. Keep the same background library composition.
+Change the highlighted Ask row from running to finished:
+- Replace the title "Make a crate: new drum and bass" with exactly "New drum and bass, 25 tracks ready".
+- Remove the progress line and the text about fetching new sets.
+- Replace the sparkle with a small completion checkmark.
+- Place a clearly legible compact cyan-to-indigo action button labelled exactly "Open crate" at the right end of this highlighted row. Use balanced text size and enough space to avoid collision with title. The row may use its existing second text line space to fit the completion title cleanly.
+Retain the subtle cyan-to-indigo glow.
+Input still reads exactly "find me new drum and bass from selectors I like".
+Other groups remain:
+"Crates": "Let It Roll 2026" / "12 tracks to review", "This week" / "18 left".
+"Selectors": "Sherelle" / "Favourite", "Kanine" / "More".
+"Tracks": "Prism" / "Kanine", "Closer" / "Bou".
+Footer "↑↓ to move, ↵ to open, esc to close".
+Increase soft defocus blur of the background library so only palette text is sharply legible. Preserve background tones, shapes and placement. No extra content, no scores, no percentages, no AI or model jargon.

@@ -1,0 +1,42 @@
+Built-in image generation tool
+
+Selectors and tuning:
+Use case: ui-mockup
+Asset type: high-fidelity desktop web app UI design screenshot, 16:9 landscape, requested 2K 2048x1152.
+Create a full-bleed screenshot of "Crate Digger", a personal DJ tool for reviewing tracks played by other DJs that the owner doesn't own yet. People and tuning concept: selectors as faces on a drag-and-drop preference board, with plain-language tuning in a right slide-over sheet. Modern 2026 product design, Mobbin/Dribbble quality, pixel-perfect, crisp legible text, realistic content. Straight-on UI only, no device or browser frame, no annotations.
+Dark theme: deep olive-black surfaces in subtle tonal layers, no visible borders, warm amber accent #F5B544. Modern geometric grotesk type such as Satoshi or General Sans, not Inter. Sentence-case labels, no all-caps, no scores, no percentages, no AI or model jargon.
+Minimal top bar with small "Crate Digger" wordmark and navigation "This week", "Crates", "People", "Tuning", People active. Main board occupies left two thirds, right Tuning sheet occupies one third. Ensure every named card is visible and legible: use compact, carefully sized cards and generous but efficient lane spacing.
+Main area title "Selectors", with segmented switch "Selectors" / "Producers", Selectors active.
+Four horizontal lanes, arranged vertically. Each lane consists of a muted lane heading and a horizontal row of cards. Every person card has a large square DJ portrait, name below, short liked/sets caption, latest set in smaller muted text. Long names wrap cleanly.
+Lane 1 "Favourites": card "Sherelle" / "14 liked from 14 sets" / "Hospitality on the Beach, 6 Oct"; and a clear soft amber drop gap for the card being dragged.
+Lane 2 "More": card "Fabio & Grooverider" / "8 liked from 10 sets" / "fabric London, 10 Oct"; plus the original spot for "Kanine".
+Lane 3 "Everyone else, best first": exactly five compact cards, "Interplanetary Criminal" / "7 liked from 6 sets"; "Nia Archives" / "6 liked from 9 sets"; "Bou" / "3 liked from 4 sets"; "Dimension" / "4 liked from 7 sets"; "Hybrid Minds" / "3 liked from 6 sets". Latest-set captions include "Warehouse Project, 12 Oct", "Boiler Room, 5 Oct", "Let It Roll, 2 Oct", "Printworks, 1 Oct", "Hospitality, 26 Sep".
+Lane 4 "Less": card "Andy C" / "1 liked from 8 sets" / "Let It Roll, 3 Oct".
+A "Kanine" card with square portrait, caption "5 liked from 5 sets" and latest set "Warehouse Project, 12 Oct" is visibly being dragged upwards from More into the Favourites drop gap: raised above other cards with soft shadow and a slight 5-degree tilt, small pointer on its edge. Position it between first two lanes without covering other people's names. Exactly one visible full Kanine card.
+Right slide-over sheet titled "Tuning", with subtle elevated olive-black surface, close icon top right, generous padding. All controls, textarea and Save visible without scrolling.
+Plain-language controls:
+"Tracks per crate: 30", with minus and plus stepper buttons.
+"Wildcards" segmented "None" / "A few" / "Lots", A few active.
+"Recent plays" segmented "Any age" / "Prefer recent" / "Only fresh", Prefer recent active.
+"Jump-up" segmented "Never" / "Less" / "Don't mind" / "More", Less active.
+"Rolling basslines" segmented "Never" / "Less" / "Don't mind" / "More", More active.
+Text area labelled "In your words" containing exactly "Rolling, warm 170 with real basslines. Less jump-up."
+Bottom sticky action area with chip "4 tracks would change this week" next to warm amber "Save" button.
+Use tonal fills rather than borders for cards, controls and textarea. Calm, tactile, sophisticated record-library aesthetic.
+
+Producers variation:
+Use case: precise-object-edit
+Asset type: Producers-tab variant of the immediately preceding Crate Digger People and Tuning desktop screenshot. 16:9 landscape, requested 2K 2048x1152.
+Change the main title from "Selectors" to "Producers", and activate "Producers" in the segmented switch, leaving "Selectors" inactive.
+Replace every person's portrait image on the board with distinct square album-cover artwork representing that producer. Use abstract and photographic record sleeves, varied but cohesive, without invented readable titles or portrait headshots. Make card cover artwork square where possible without compromising the four-lane layout. The dragged Kanine card should clearly display record-cover artwork. Its dimmed original-position ghost should match.
+Keep the exact same people, names, captions, latest-set text, card order and lane assignments, drag state, tilted lifted Kanine card, Favourites drop gap, main navigation and warm amber accent. Keep four lanes labelled "Favourites", "More", "Everyone else, best first", "Less".
+Preserve the entire right Tuning sheet exactly, its layout, controls, selected options, counts and copy:
+"Tuning"
+"Tracks per crate: 30"
+"Wildcards": "None" / "A few" / "Lots", A few selected.
+"Recent plays": "Any age" / "Prefer recent" / "Only fresh", Prefer recent selected.
+"Jump-up": "Never" / "Less" / "Don't mind" / "More", Less selected.
+"Rolling basslines": "Never" / "Less" / "Don't mind" / "More", More selected.
+"In your words": "Rolling, warm 170 with real basslines. Less jump-up."
+"4 tracks would change this week" and "Save".
+Same deep olive-black surfaces, modern geometric grotesk typography, crisp legible text, no AI jargon, no scores, no percentages. Only change active tab/title and portraits to covers, with minimal card adjustments needed for square covers.

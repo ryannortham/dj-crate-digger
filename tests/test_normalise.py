@@ -1,4 +1,5 @@
-from crate_digger.normalise import canonical_key, normalise_artist, normalise_title
+from crate_digger.text.normalise import normalise_artist
+from crate_digger.text.recordings import recording_title
 
 
 def test_artist_order_and_features_are_normalised() -> None:
@@ -7,16 +8,12 @@ def test_artist_order_and_features_are_normalised() -> None:
 
 
 def test_title_strips_throwaway_mix_terms() -> None:
-    assert normalise_title("Track Title (Original Mix)") == "track title"
-    assert normalise_title("Track Title - Extended Mix") == "track title"
+    assert recording_title("Track Title (Original Mix)") == ("track title", ())
+    assert recording_title("Track Title - Extended Mix") == ("track title", ())
 
 
 def test_title_preserves_remix_signal() -> None:
-    assert normalise_title("Track Title (Underground Remix)") == "track title underground remix"
-
-
-def test_canonical_key_matches_reordered_artists() -> None:
-    assert (
-        canonical_key("Artist A feat. Artist B", "Track Title (Original Mix)")[2]
-        == canonical_key("artist b & artist a", "track title")[2]
+    assert recording_title("Track Title (Underground Remix)") == (
+        "track title",
+        ("underground remix",),
     )

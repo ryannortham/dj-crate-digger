@@ -4,17 +4,14 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
-.mypy_cache/
 
 .local/
 *.db
 *.db-*
 *.sqlite
 *.sqlite3
-!tests/fixtures/phase0_representative.sqlite
-
+config.yaml
 tidal-session.json
-debug/
 logs/
-*.html
-output.json
+
+**/node_modules/

@@ -1,0 +1,114 @@
+import { toast } from "@/components/ui/toast";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, expect, it, vi } from "vitest";
+import { queryClient } from "@/lib/api";
+import type { Track } from "@/lib/types";
+import { useLibrary } from "./library";
+import { adjacentPlayableTrack } from "./playback";
+
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  sessionStorage.clear();
+});
+
+it("continues from the top recommendations when navigation loses playback context", () => {
+  const first: Track = {
+    track_id: 1,
+    title: "First",
+    artist: "Artist",
+    links: [{ provider: "tidal", url: "https://tidal.com/track/1" }],
+  };
+  const playing: Track = { track_id: 2, title: "Playing", artist: "Artist" };
+  queryClient.setQueryData(["library", "queue"], {
+    items: [first, playing],
+    scanned: 2,
+    exhausted: true,
+  });
+  queryClient.setQueryData(["library", "reviewed"], {
+    items: [],
+    scanned: 0,
+    exhausted: true,
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise(() => {})),
+  );
+  const { result, rerender } = renderHook(
+    ({ view }: { view: "queue" | "reviewed" }) => useLibrary(view),
+    {
+      initialProps: { view: "queue" },
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    },
+  );
+  act(() => result.current.playTrack(2));
+  rerender({ view: "reviewed" });
+  expect(result.current.playbackTrack?.track_id).toBe(2);
+  expect(result.current.playbackTracks.map((track) => track.track_id)).toEqual([
+    2, 1,
+  ]);
+  expect(result.current.playingRelated).toBe(true);
+  expect(adjacentPlayableTrack(result.current.playbackTracks, 2, 1)).toBe(
+    first,
+  );
+  expect(
+    adjacentPlayableTrack(result.current.playbackTracks, 2, -1),
+  ).toBeUndefined();
+  act(() => result.current.playRelated(first, result.current.playbackTracks));
+  expect(result.current.playbackTrack?.track_id).toBe(1);
+});
+
+it("publishes player reviews for dig snapshots and reconciles a failed save", async () => {
+  let respond!: (response: Response) => void;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          respond = resolve;
+        }),
+    ),
+  );
+  const { result } = renderHook(() => useLibrary("dig"), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+  const track: Track = {
+    track_id: 7,
+    title: "Track",
+    artist: "Artist",
+    verdict: "down",
+  };
+  const notify = vi.spyOn(toast, "add");
+  let saving!: Promise<void>;
+  await act(async () => {
+    saving = result.current.review(track, "up");
+  });
+  expect(queryClient.getQueryData(["track-reviews"])).toEqual({
+    7: { verdict: "up" },
+  });
+  await act(async () => {
+    respond(new Response("{}", { status: 500 }));
+  });
+  await act(async () => {
+    respond(new Response(JSON.stringify({ review: "down" })));
+    await saving;
+  });
+  expect(queryClient.getQueryData(["track-reviews"])).toEqual({
+    7: { verdict: "down" },
+  });
+  expect(notify).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "error",
+      description: "Review not saved.",
+    }),
+  );
+});

@@ -1,0 +1,97 @@
+"""Missing current assessments must never become freshness-only recommendations."""
+
+import pytest
+from conftest import FakeApi, add_set, judge
+from fastapi.testclient import TestClient
+
+from crate_digger.app.config import AppConfig
+from crate_digger.app.services import Services
+from crate_digger.interfaces.api.app import create_app
+
+AUTH = {"Authorization": "Bearer fixture"}
+
+
+@pytest.fixture
+def assessed_app(tmp_path, monkeypatch):
+    app = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    add_set(app.db, "https://test/set", ["Selector"], ["Artist - First", "Artist - Second"])
+    api = FakeApi(fit=3)
+    monkeypatch.setattr(app, "judge", lambda **kwargs: judge(app.db, api, **kwargs))
+    return app, api
+
+
+def test_api_withholds_missing_assessments_and_preserves_older_activity_fits(
+    assessed_app, monkeypatch
+):
+    app, api = assessed_app
+
+    with TestClient(create_app(app, token="fixture")) as client:
+
+        def read():
+            with app.db.read() as conn:
+                before = list(conn.iterdump())
+            calls = len(api.requests)
+            response = client.get("/api/queue?limit=1", headers=AUTH)
+            assert response.status_code == 200
+            assert len(api.requests) == calls
+            with app.db.read() as conn:
+                assert list(conn.iterdump()) == before
+            return response.json()
+
+        missing = read()
+        assert missing["items"] == [] and missing["total"] == 0
+        assert missing["assessment"]["status"] == "blocked"
+        assert missing["assessment"]["withheld"] == 2
+        assert missing["fit_coverage"] == {"eligible": 2, "known": 0, "unknown": 2}
+
+        app.queue_list()
+        assert read()["assessment"]["status"] == "ready"
+        with app.db.connect() as conn:
+            # Refused answers are unknown; zero is assessed but not recommended.
+            conn.execute(
+                "UPDATE judgements SET value = NULL WHERE rowid = (SELECT MIN(rowid) FROM judgements)"
+            )
+            conn.execute("UPDATE judgements SET value = 0 WHERE value IS NOT NULL")
+        partial = read()
+        assert partial["total"] == len(partial["items"]) == 0
+        assert partial["assessment"]["status"] == "partial"
+        assert partial["assessment"]["withheld"] == 1
+        assert partial["assessment"]["ready"] == 1
+        assert partial["assessment"]["not_recommended"] == 1
+
+        from crate_digger.ranking import taste
+
+        monkeypatch.setattr(taste, "ASSESSMENT_POLICY", "Updated internal assessment policy")
+        stale = read()
+        assert stale["assessment"]["status"] == "partial"
+        assert stale["assessment"]["retained"] == 1
+        assert stale["assessment"]["withheld"] == 1
+        assert stale["items"] == []
+
+
+@pytest.mark.parametrize("failure", ["refusal", "unavailable", "disabled"])
+def test_no_freshness_fallback_when_assessment_fails(assessed_app, failure):
+    app, api = assessed_app
+    if failure == "refusal":
+        api.refuse = True
+    elif failure == "unavailable":
+        api.status = 401
+    else:
+        app.settings_set("judge_enabled", False)
+    result = app.queue_list()
+    assert result["items"] == []
+    assert result["assessment"]["status"] == "blocked"
+    assert result["assessment"]["withheld"] == 2
+    assert result["notes"]
+
+
+def test_valid_cached_assessments_work_without_api_credentials(assessed_app):
+    app, _ = assessed_app
+    expected = app.queue_list()["items"]
+    # A new production service has no configured key in the isolated test environment.
+    restarted = Services(app.config)
+    assert not restarted.judge_backend().available()
+    result = restarted.queue_list(offline=True)
+    assert result["items"] == expected
+    assert result["assessment"]["status"] == "ready"
+    assert result["spend"]["requests"] == 0

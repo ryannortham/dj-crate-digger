@@ -1,0 +1,123 @@
+aiodns==3.6.1
+    # via streamrip
+aiofiles==0.7.0
+    # via streamrip
+aiohappyeyeballs==2.7.1
+    # via aiohttp
+aiohttp==3.14.5
+    # via streamrip
+aiolimiter==1.3.0
+    # via streamrip
+aiosignal==1.4.0
+    # via aiohttp
+appdirs==1.4.4
+    # via streamrip
+attrs==26.1.0
+    # via aiohttp
+beets==2.14.1
+    # via -r requirements-acquisition.in
+certifi==2026.10.23
+    # via requests
+cffi==2.1.1
+    # via pycares
+charset-normalizer==3.5.2
+    # via requests
+click==8.5.0
+    # via click-help-colors
+click-help-colors==0.9.4
+    # via streamrip
+confuse==2.3.1
+    # via beets
+deezer-py==1.3.6
+    # via streamrip
+filetype==1.2.0
+    # via mediafile
+frozenlist==1.8.0
+    # via
+    #   aiohttp
+    #   aiosignal
+idna==3.20
+    # via
+    #   requests
+    #   yarl
+iso8601==2.1.0
+    # via m3u8
+jellyfish==1.3.0
+    # via beets
+lap==0.5.14
+    # via beets
+m3u8==0.9.0
+    # via streamrip
+markdown-it-py==4.2.0
+    # via rich
+mdurl==0.1.2
+    # via markdown-it-py
+mediafile==0.17.0
+    # via beets
+multidict==7.2.1
+    # via
+    #   aiohttp
+    #   yarl
+mutagen==1.48.1
+    # via
+    #   mediafile
+    #   streamrip
+numpy==2.5.4
+    # via
+    #   beets
+    #   lap
+packaging==26.3
+    # via beets
+pathvalidate==2.5.2
+    # via streamrip
+pillow==13.0.0
+    # via
+    #   --override requirements-acquisition-overrides.txt
+    #   streamrip
+platformdirs==4.14.5
+    # via beets
+propcache==0.5.4
+    # via
+    #   aiohttp
+    #   yarl
+pycares==4.11.0
+    # via aiodns
+pycparser==3.12
+    # via cffi
+pycryptodomex==3.24.1
+    # via streamrip
+pygments==2.21.0
+    # via rich
+pyrate-limiter==4.5.1
+    # via requests-ratelimiter
+pyyaml==6.0.3
+    # via
+    #   beets
+    #   confuse
+requests==2.34.2
+    # via
+    #   beets
+    #   deezer-py
+    #   requests-ratelimiter
+requests-ratelimiter==0.10.0
+    # via beets
+rich==13.9.4
+    # via streamrip
+simple-term-menu==1.6.6
+    # via streamrip
+streamrip @ git+https://github.com/nathom/streamrip.git@189acda489927719aa8591f6acdd7d67aecf929b
+    # via -r requirements-acquisition.in
+tomlkit==0.7.2
+    # via streamrip
+typing-extensions==4.16.0
+    # via
+    #   aiohttp
+    #   aiosignal
+    #   beets
+    #   confuse
+unidecode==1.4.0
+    # via beets
+urllib3==2.8.0
+    # via requests
+yarl==1.25.1
+    # via aiohttp

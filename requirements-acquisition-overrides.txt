@@ -1,0 +1,2 @@
+# Streamrip 2.2.0 caps Pillow below patched releases. Its artwork API is compatibility-tested.
+pillow==13.0.0

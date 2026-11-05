@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<DJ_PLAYLISTS Version="1.0.0">
-  <COLLECTION Entries="4">
-    <TRACK TrackID="1" Name="Late Tune" Artist="Sammy Virji" Genre="UKG" AverageBpm="132.00" DateAdded="2024-11-30" PlayCount="9" Rating="0" Location="file://localhost/Users/Ryan/Music/Collection/Sammy%20Virji/Late%20Tune.m4a" Tonality="8A" Year="2024" />
-    <TRACK TrackID="2" Name="Do You Know" Artist="Anti Up, Chris Lake" Genre="Tech House" AverageBpm="128.00" DateAdded="2024-11-30" PlayCount="6" Rating="255" Location="file://localhost/Users/Ryan/Music/Collection/Anti%20Up/Do%20You%20Know.m4a" Tonality="7A" Year="2024" />
-    <TRACK TrackID="3" Name="Baddadan" Artist="Chase &amp; Status" Genre="Drum &amp; Bass" AverageBpm="174.00" DateAdded="2024-10-06" PlayCount="4" Rating="0" Location="file://localhost/Users/Ryan/Music/Collection/Chase%20%26%20Status/Baddadan.m4a" Tonality="4A" Year="2023" />
-    <TRACK TrackID="4" Name="Older Tune" Artist="Gorgon City" Genre="House" AverageBpm="124.00" DateAdded="2024-10-06" PlayCount="11" Rating="0" Location="file://localhost/Users/Ryan/Music/Collection/Gorgon%20City/Older%20Tune.m4a" Tonality="6A" Year="2023" />
-  </COLLECTION>
-</DJ_PLAYLISTS>

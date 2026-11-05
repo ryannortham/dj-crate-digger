@@ -1,0 +1,56 @@
+"""Optional full-playback capability; credentials and media locations stay with the provider."""
+
+import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+
+
+class PlaybackUnavailable(Exception):
+    """A safe, user-facing playback failure without upstream credentials or URLs."""
+
+
+def validate_range(value: str | None) -> None:
+    if value is None:
+        return
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", value)
+    if not match or not any(match.groups()):
+        raise ValueError("Use one byte range")
+    start, end = match.groups()
+    if len(start) > 20 or len(end) > 20 or (start and end and int(start) > int(end)):
+        raise ValueError("Invalid byte range")
+
+
+@dataclass
+class PlaybackResponse:
+    status: int
+    headers: dict[str, str]
+    chunks: Iterator[bytes] = field(repr=False)
+    close: Callable[[], None] = field(repr=False)
+    provider: str = ""
+    label: str = ""
+    mode: str = "full"
+    format: str = "audio"
+    attribution: dict[str, str] = field(default_factory=dict)
+    complete: Callable[[], bool] | None = field(default=None, repr=False)
+
+
+class PlaybackSource:
+    """An enabled provider can relay a stored match, never an arbitrary client-supplied URL."""
+
+    playback_mode = "full"
+
+    def playback(self, external_id: str, byte_range: str | None = None) -> PlaybackResponse:
+        raise NotImplementedError
+
+
+class HLSPlaybackSource(PlaybackSource):
+    """Relays opaque resources discovered in a provider's prepared HLS playlists."""
+
+    def playback_cache_identity(self) -> str | None:
+        """Opt into short-lived relay buffering with a credential-scoped identity."""
+        return None
+
+    def playback_resource(
+        self, external_id: str, resource: str, byte_range: str | None = None
+    ) -> PlaybackResponse:
+        raise NotImplementedError

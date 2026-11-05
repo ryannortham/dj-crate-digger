@@ -1,14 +1,18 @@
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from bs4 import BeautifulSoup
 
-from crate_digger.config import Tracklists1001Config
-from crate_digger.extractors.tracklists_1001 import (
-    ExtractionStats,
+from crate_digger.integrations.tracklists_1001 import extractor as tracklists_1001
+from crate_digger.integrations.tracklists_1001.extractor import (
     OneThousandOneTracklistsExtractor,
     TracklistsAbortedError,
+    TracklistsBlockedError,
     TracklistSearchResult,
+    TracklistsTimeoutError,
 )
+from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001, Tracklists1001Config
 
 HTML = """
 <html>
@@ -24,6 +28,10 @@ HTML = """
 """
 
 
+def extractor(**config) -> OneThousandOneTracklistsExtractor:
+    return OneThousandOneTracklistsExtractor(Tracklists1001Config(**config), [])
+
+
 def test_parse_tracklist_extracts_discovery() -> None:
     discoveries = OneThousandOneTracklistsExtractor.parse_tracklist(
         HTML, "https://www.1001tracklists.com/tracklist/example"
@@ -35,61 +43,32 @@ def test_parse_tracklist_extracts_discovery() -> None:
     assert discoveries[0].context["cue"] == "12:34"
 
 
+def test_parse_tracklist_reads_global_play_counts() -> None:
+    html = """
+    <div class="tlpItem">
+      <span class="trackValue">FISHER - Losing It</span>
+      <span class="badge playC" title="total tracklist plays"><i></i><span>2,974</span></span>
+    </div>
+    <div class="tlpItem">
+      <span class="trackValue">Chris Lake - ID</span>
+    </div>
+    <div class="tlpItem">
+      <span class="trackValue">Pending - Badge</span>
+      <span class="badge playC" title="total tracklist plays"></span>
+    </div>
+    """
+    discoveries = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")
+    assert [d.context["plays"] for d in discoveries] == [2974, None, None]
+
+
 def test_parse_tracklist_cleans_bracketed_whitespace() -> None:
     html = """
-    <html>
-      <body>
-        <div class="tlpItem">
-          <span class="trackValue">Artist - Title ( Remix )</span>
-        </div>
-      </body>
-    </html>
+    <div class="tlpItem">
+      <span class="trackValue">Artist - Title ( Remix )</span>
+    </div>
     """
     discoveries = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")
     assert discoveries[0].title == "Title (Remix)"
-
-
-def test_parse_tracklist_extracts_soundcloud_media_reference() -> None:
-    html = """
-    <div class="tlpItem">
-      <span class="trackValue">Artist - Track</span>
-      <button title="SoundCloud" class="media"
-        onclick="new MediaViewer(this, null, {idObject: 5, idItem: 941368, idSource: '10', viewSource: 1})">
-      </button>
-    </div>
-    """
-
-    discovery = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")[0]
-
-    assert discovery.media_references == {"soundcloud": "941368"}
-
-
-def test_parse_tracklist_finds_media_viewer_in_changed_attribute_order() -> None:
-    html = """
-    <div class="tlpItem">
-      <span class="trackValue">Artist - Track</span>
-      <i aria-label="play"
-        data-action="MediaViewer(this,null,{idObject:5,idItem:12345,idSource:'10'})"
-        class="soundcloud"></i>
-    </div>
-    """
-
-    discovery = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")[0]
-
-    assert discovery.media_references["soundcloud"] == "12345"
-
-
-def test_parse_tracklist_ignores_absent_or_malformed_media_viewer() -> None:
-    html = """
-    <div class="tlpItem"><span class="trackValue">A - One</span></div>
-    <div class="tlpItem">
-      <span class="trackValue">B - Two</span><i onclick="MediaViewer(nope)"></i>
-    </div>
-    """
-
-    discoveries = OneThousandOneTracklistsExtractor.parse_tracklist(html, "https://example.test")
-
-    assert [discovery.media_references for discovery in discoveries] == [{}, {}]
 
 
 def test_detects_cloudflare_turnstile_block() -> None:
@@ -102,6 +81,47 @@ def test_normal_tracklist_html_is_not_blocked() -> None:
     assert not OneThousandOneTracklistsExtractor._looks_blocked(HTML, "DJ Example @ Warehouse")
 
 
+def test_turnstile_artist_is_not_a_challenge() -> None:
+    html = HTML.replace(
+        "Artist A & Artist B - Track Title (Original Mix)",
+        "Turnstile - Look Out For Me (KETTAMA Remix)",
+    )
+    assert not OneThousandOneTracklistsExtractor._looks_blocked(
+        html, "Turnstile @ Warehouse", "https://www.1001tracklists.com/tracklist/turnstile.html"
+    )
+
+
+def test_turnstile_widget_still_blocks_a_page_with_tracks() -> None:
+    html = HTML + '<div class="cf-turnstile" data-sitekey="example"></div>'
+    assert OneThousandOneTracklistsExtractor._looks_blocked(html, "DJ Example @ Warehouse")
+
+
+def test_normal_page_verification_scripts_do_not_trigger_challenge_wait() -> None:
+    html = (
+        HTML
+        + """
+    <script>const captcha = 'https://challenges.cloudflare.com/turnstile/v0/api.js';</script>
+    <!-- cloudflare security check -->
+    <template><div>Verify you are human</div></template>
+    """
+    )
+    assert not OneThousandOneTracklistsExtractor._looks_blocked(html, "DJ Example @ Warehouse")
+    assert not OneThousandOneTracklistsExtractor._looks_blocked(
+        '<input id="sBoxInput">' + html[html.index("<script>") :], "Search"
+    )
+
+
+def test_challenge_script_references_are_not_usable_page_content() -> None:
+    assert not OneThousandOneTracklistsExtractor._looks_usable(
+        '<script>const selectors = ["tlpItem", "/tracklist/"];</script>'
+    )
+
+
+@pytest.mark.parametrize("message", ["Access denied", "Checking your browser", "Just a moment"])
+def test_verification_interstitial_text_is_blocked(message: str) -> None:
+    assert OneThousandOneTracklistsExtractor._looks_blocked(f"<h1>{message}</h1>", message)
+
+
 def test_search_or_tracklist_content_is_usable_after_manual_redirect() -> None:
     assert OneThousandOneTracklistsExtractor._looks_usable('<input id="sBoxInput">')
     assert OneThousandOneTracklistsExtractor._looks_usable('<div class="tlpItem"></div>')
@@ -112,9 +132,7 @@ def test_tracklist_links_parse_dates_from_urls() -> None:
     <a href="/tracklist/abc/artist-set-united-states-2026-05-31.html">Recent set</a>
     <a href="/tracklist/def/artist-set-united-states-2024-08-03.html">Old set</a>
     """
-    results = OneThousandOneTracklistsExtractor(Tracklists1001Config(), [])._tracklist_links(
-        BeautifulSoup(html, "lxml")
-    )
+    results = extractor()._tracklist_links(BeautifulSoup(html, "lxml"))
 
     assert [result.recorded_at.isoformat() for result in results] == [
         "2026-05-31",
@@ -122,215 +140,223 @@ def test_tracklist_links_parse_dates_from_urls() -> None:
     ]
 
 
-def test_old_tracklist_result_is_skipped_before_loading() -> None:
-    extractor = OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(max_tracklist_age_days=92), []
-    )
-    old_date = datetime.now(UTC).date() - timedelta(days=120)
-    recent_date = datetime.now(UTC).date() - timedelta(days=10)
+def test_search_matches_credited_djs_not_event_names_or_partial_names():
+    html = """
+    <a href="/tracklist/event/set.html">Bruno Furlan @ Northern Lights Music Festival</a>
+    <a href="/tracklist/other/set.html">Lights Out @ Warehouse</a>
+    <a href="/tracklist/solo/set.html">LIGHTS @ Warehouse</a>
+    <a href="/tracklist/b2b/set.html">Other DJ b2b Lights @ Warehouse</a>
+    <a href="/tracklist/radio/set.html">Lights - Radio Show 001</a>
+    <a href="/tracklist/duo/set.html">Lights &amp; Other DJ @ Warehouse</a>
+    """
+    results = extractor()._tracklist_links(BeautifulSoup(html, "lxml"), "Lights")
+    assert [result.url.split("/")[-2] for result in results] == ["solo", "b2b", "radio", "duo"]
+    duo = extractor()._tracklist_links(BeautifulSoup(html, "lxml"), "Lights & Other DJ")
+    assert [result.url.split("/")[-2] for result in duo] == ["duo"]
 
-    assert extractor._skip_tracklist_result(
-        TracklistSearchResult("https://example.test/old", old_date)
+
+def test_search_submits_the_name_and_filters_the_actual_results(browser_page):
+    page = browser_page
+    submitted = []
+
+    def route(request):
+        if "/search?" in request.request.url:
+            submitted.append(request.request.url)
+            return request.fulfill(
+                body="""
+                <div id="csMiddle">
+                <a href="/tracklist/wrong/set.html">Bruno Furlan @ Northern Lights Festival</a>
+                <a href="/tracklist/right/set.html">Lights @ Warehouse</a>
+                </div>
+            """,
+                content_type="text/html",
+            )
+        request.fulfill(
+            body="""
+            <form action="/search">
+                <select id="sBoxSel" name="search_selection"><option value="9">Sets</option></select>
+                <input id="sBoxInput" name="main_search" value="previous search">
+            </form>
+        """,
+            content_type="text/html",
+        )
+
+    page.route("**/*", route)
+    results = extractor()._search_artist(page, "Lights")
+    assert len(submitted) == 1
+    assert "main_search=Lights" in submitted[0]
+    assert [r.url for r in results] == ["https://www.1001tracklists.com/tracklist/right/set.html"]
+
+
+def test_browser_read_retries_a_timeout_once_and_reports_it(monkeypatch):
+    attempts, events, delays = [], [], []
+
+    def read():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise TracklistsTimeoutError("temporary timeout")
+        return "loaded"
+
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_pause", delays.append)
+    result = extractor()._read_with_retry(read, lambda e, p: events.append((e, p)), "Layton")
+    assert result == "loaded"
+    assert len(attempts) == 2 and delays == [2.0]
+    assert events == [("source_retry", {"target": "Layton", "reason": "temporary timeout"})]
+
+
+@pytest.mark.parametrize(
+    "error,expected_attempts",
+    [
+        (TracklistsTimeoutError("timeout"), 2),
+        (TracklistsBlockedError("verification"), 1),
+        (TracklistsAbortedError("browser page was closed"), 1),
+    ],
+)
+def test_browser_retry_is_bounded_and_never_retries_challenges(
+    monkeypatch, error, expected_attempts
+):
+    attempts = []
+
+    def read():
+        attempts.append(1)
+        raise error
+
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_pause", lambda _: None)
+    with pytest.raises(type(error)):
+        extractor()._read_with_retry(read, None, "selector")
+    assert len(attempts) == expected_attempts
+
+
+@pytest.mark.parametrize("challenge", [False, True])
+def test_navigation_timeout_checks_for_a_challenge_before_retrying(challenge):
+    class Page:
+        url = "https://www.1001tracklists.com/"
+
+        def goto(self, *args, **kwargs):
+            raise tracklists_1001.TimeoutError("navigation timed out")
+
+        def is_closed(self):
+            return False
+
+        def content(self):
+            return '<div class="cf-turnstile"></div>' if challenge else '<input id="sBoxInput">'
+
+        def title(self):
+            return "1001tracklists"
+
+    error = TracklistsBlockedError if challenge else TracklistsTimeoutError
+    with pytest.raises(error):
+        extractor(save_debug_artifacts=False, challenge_wait_timeout_seconds=0)._search_artist(
+            Page(), "Layton Giordani"
+        )
+
+
+def test_search_without_a_results_container_is_not_cached_as_empty(browser_page):
+    page = browser_page
+    page.route(
+        "**/*",
+        lambda r: r.fulfill(
+            body="""
+        <form action="/search">
+            <select id="sBoxSel"><option value="9">Sets</option></select>
+            <input id="sBoxInput" name="main_search">
+        </form>
+    """,
+            content_type="text/html",
+        ),
     )
-    assert not extractor._skip_tracklist_result(
-        TracklistSearchResult("https://example.test/recent", recent_date)
-    )
+    with pytest.raises(TracklistsTimeoutError, match="results did not load"):
+        extractor(save_debug_artifacts=False)._search_artist(page, "Layton Giordani")
+
+
+def test_set_rows_timing_out_are_not_an_empty_success():
+    class Page:
+        url = "https://www.1001tracklists.com/tracklist/test/set.html"
+
+        def goto(self, *args, **kwargs): ...
+
+        def wait_for_selector(self, *args, **kwargs):
+            raise tracklists_1001.TimeoutError("rows did not load")
+
+        def is_closed(self):
+            return False
+
+        def content(self):
+            return '<input id="sBoxInput">'
+
+        def title(self):
+            return "Layton Giordani @ Warehouse"
+
+    with pytest.raises(TracklistsTimeoutError, match="set page timed out"):
+        extractor(save_debug_artifacts=False)._load_tracklist(Page(), Page.url)
+
+
+def test_incomplete_page_is_retryable_without_claiming_a_verification_challenge():
+    class Page:
+        url = "https://www.1001tracklists.com/"
+
+        def content(self):
+            return "<html><title>Temporarily unavailable</title><body></body></html>"
+
+        def title(self):
+            return "Temporarily unavailable"
+
+    with pytest.raises(TracklistsTimeoutError, match="incomplete page"):
+        extractor(save_debug_artifacts=False)._detect_block(Page(), "search")
+
+
+def test_old_tracklist_result_is_skipped_before_loading() -> None:
+    today = datetime.now(UTC).date()
+    old = TracklistSearchResult("https://example.test/old", today - timedelta(days=120))
+    recent = TracklistSearchResult("https://example.test/recent", today - timedelta(days=10))
+
+    assert extractor(max_tracklist_age_days=92)._tracklist_result_skip_reason(old) == "old"
+    assert extractor(max_tracklist_age_days=92)._tracklist_result_skip_reason(recent) is None
 
 
 def test_undated_tracklist_policy_is_configurable() -> None:
     undated = TracklistSearchResult("https://example.test/undated", None)
 
-    assert OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(skip_undated_tracklists=True), []
-    )._skip_tracklist_result(undated)
-    assert not OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(skip_undated_tracklists=False), []
-    )._skip_tracklist_result(undated)
+    skip = extractor(skip_undated_tracklists=True)._tracklist_result_skip_reason(undated)
+    keep = extractor(skip_undated_tracklists=False)._tracklist_result_skip_reason(undated)
+
+    assert skip == "undated" and keep is None
 
 
 def test_known_tracklist_is_skipped_before_loading() -> None:
     known_url = "https://www.1001tracklists.com/tracklist/abc/test-2026-05-31.html"
-    extractor = OneThousandOneTracklistsExtractor(
+    known = OneThousandOneTracklistsExtractor(
         Tracklists1001Config(skip_known_tracklists=True),
         [],
         known_source_urls={f"{known_url}?utm=ignored#anchor"},
     )
-
-    assert extractor._skip_known_tracklist(known_url)
-
-
-def test_known_tracklist_policy_is_configurable() -> None:
-    known_url = "https://www.1001tracklists.com/tracklist/abc/test-2026-05-31.html"
-    extractor = OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(skip_known_tracklists=False),
-        [],
-        known_source_urls={known_url},
+    unchecked = OneThousandOneTracklistsExtractor(
+        Tracklists1001Config(skip_known_tracklists=False), [], known_source_urls={known_url}
     )
 
-    assert not extractor._skip_known_tracklist(known_url)
+    assert known._skip_known_tracklist(known_url)
+    assert not unchecked._skip_known_tracklist(known_url)
 
 
 def test_successfully_loaded_url_is_known_immediately_for_later_searches() -> None:
-    extractor = OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(skip_known_tracklists=True),
-        [],
+    loader = extractor(skip_known_tracklists=True)
+
+    loader._remember_loaded_tracklist(
+        "https://www.1001tracklists.com/tracklist/abc/example.html?utm_source=search"
     )
-    loaded = "https://www.1001tracklists.com/tracklist/abc/example.html?first=1"
 
-    extractor._remember_loaded_tracklist(loaded)
-
-    assert extractor._skip_known_tracklist(
+    assert loader._skip_known_tracklist(
         "https://www.1001tracklists.com/tracklist/abc/example.html#different-selector"
     )
 
 
-def test_tracklist_url_normalisation_strips_query_fragment_and_slash() -> None:
+def test_tracklist_url_normalisation_strips_tracking_fragment_and_slash() -> None:
     assert (
         OneThousandOneTracklistsExtractor._normalise_tracklist_url(
-            "https://www.1001tracklists.com/tracklist/abc/test.html/?x=1#cue"
+            "https://www.1001tracklists.com/tracklist/abc/test.html/?utm_source=search#cue"
         )
         == "https://www.1001tracklists.com/tracklist/abc/test.html"
     )
-
-
-def test_known_tracklist_does_not_count_towards_search_limit() -> None:
-    known = TracklistSearchResult(
-        "https://www.1001tracklists.com/tracklist/known/set-2026-05-30.html"
-    )
-    fresh = TracklistSearchResult(
-        "https://www.1001tracklists.com/tracklist/fresh/set-2026-05-31.html"
-    )
-    extractor = OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(max_tracklists_per_search=1),
-        [],
-        known_source_urls={known.url},
-    )
-    loaded = 0
-    selected: list[str] = []
-
-    for result in [known, fresh]:
-        if loaded >= extractor.config.max_tracklists_per_search:
-            break
-        if extractor._skip_known_tracklist(result.url):
-            continue
-        selected.append(result.url)
-        loaded += 1
-
-    assert selected == [fresh.url]
-
-
-def test_unproductive_anchor_does_not_count_towards_anchor_limit() -> None:
-    extractor = OneThousandOneTracklistsExtractor(
-        Tracklists1001Config(
-            max_anchor_artists=1,
-            max_anchor_backfill_artists=1,
-            max_tracklists_per_search=1,
-        ),
-        ["Empty Artist", "Productive Artist"],
-    )
-    searched: list[str] = []
-    productive = 0
-
-    for artist in extractor.anchor_artists:
-        if productive >= extractor.config.max_anchor_artists:
-            break
-        searched.append(artist)
-        loaded = 1 if artist == "Productive Artist" else 0
-        if loaded > 0:
-            productive += 1
-
-    assert searched == ["Empty Artist", "Productive Artist"]
-
-
-def test_anchor_priority_and_backfill_gap_filling() -> None:
-    """
-    Test scenario:
-    - max_anchor = 10
-    - max_backfill = 5
-    - 5 anchors available, 5 anchors on cooldown.
-
-    Requirement:
-    - System should prioritize the 5 available anchors.
-    - System should then fill the remaining 5 slots with backfill artists.
-    - Total scan count: 10 (hard ceiling).
-    """
-    max_anchor = 10
-
-    # Mocking the database logic to fulfill the requirement
-    # We need a function that knows about anchor vs backfill status
-    def get_eligible_artists(available_anchors, available_backfill, limit):
-        # Logic to be implemented in DB:
-        # 1. Take available_anchors
-        # 2. If len < limit, fill with available_backfill
-        # 3. Cap at limit
-        return (available_anchors + available_backfill)[:limit]
-
-    available_anchors = [f"Anchor {i}" for i in range(5)]
-    available_backfill = [f"Backfill {i}" for i in range(10)]
-
-    eligible = get_eligible_artists(available_anchors, available_backfill, max_anchor)
-
-    assert len(eligible) == 10
-    # First 5 should be the available anchors
-    assert eligible[:5] == available_anchors
-    # Next 5 should be backfill
-    assert eligible[5:] == available_backfill[:5]
-
-
-def test_all_anchors_cooldown_backfill_limit() -> None:
-    """
-    Test scenario:
-    - max_anchor = 10
-    - max_backfill = 5
-    - 0 anchors available, 10 backfill artists available.
-
-    Requirement:
-    - System should fill slots with backfill artists, but capped by max_backfill.
-    """
-    max_anchor = 10
-    max_backfill = 5
-
-    def get_eligible_artists(available_anchors, available_backfill, limit, backfill_cap):
-        # Logic:
-        # 1. Take available_anchors
-        # 2. Fill with available_backfill up to backfill_cap
-        # 3. Cap at limit
-        anchors = available_anchors[:limit]
-        needed = limit - len(anchors)
-        backfill = available_backfill[: min(needed, backfill_cap)]
-        return anchors + backfill
-
-    available_anchors = []  # All on cooldown
-    available_backfill = [f"Backfill {i}" for i in range(10)]
-
-    eligible = get_eligible_artists(available_anchors, available_backfill, max_anchor, max_backfill)
-
-    # Requirement: "scan up to an additional max backfill"
-    # If 0 anchors, we should be able to scan up to `max_backfill` (5)
-    assert len(eligible) == 5
-    assert eligible == available_backfill[:5]
-
-
-def test_extractor_search_limit_implementation() -> None:
-    max_anchor = 2
-    max_backfill = 1
-    config = Tracklists1001Config(
-        max_anchor_artists=max_anchor,
-        max_anchor_backfill_artists=max_backfill,
-    )
-
-    artists = [f"Artist {i}" for i in range(5)]
-    OneThousandOneTracklistsExtractor(config, artists)
-
-    stats = ExtractionStats()
-    for _artist in artists:
-        if stats.productive_artists >= config.max_anchor_artists:
-            break
-        if stats.searched_artists >= config.max_anchor_artists:
-            break
-        stats.searched_artists += 1
-
-    assert stats.searched_artists == max_anchor
 
 
 def test_closed_browser_page_aborts_extraction_loop() -> None:
@@ -346,74 +372,423 @@ def test_closed_browser_page_aborts_extraction_loop() -> None:
         raise AssertionError("closed page did not abort extraction")
 
 
-def test_skip_reason_updates_extraction_stats() -> None:
-    stats = ExtractionStats()
+def test_empty_artist_list_returns_without_browser() -> None:
+    result = extractor().search()
 
-    OneThousandOneTracklistsExtractor._count_skip(stats, "old")
-    OneThousandOneTracklistsExtractor._count_skip(stats, "undated")
-
-    assert stats.skipped_old_sets == 1
-    assert stats.skipped_undated_sets == 1
+    assert result.discoveries == [] and result.stats.artist_checks == []
 
 
-def test_empty_anchor_list_returns_without_browser() -> None:
-    result = OneThousandOneTracklistsExtractor(Tracklists1001Config(), []).extract_with_stats()
+def test_challenge_page_ends_search_as_blocked_without_input(monkeypatch) -> None:
+    class Page:
+        url = "https://www.1001tracklists.com/"
 
-    assert result.discoveries == []
-    assert result.stats.searched_artists == 0
+        def goto(self, *args, **kwargs) -> None: ...
+        def is_closed(self) -> bool:
+            return False
+
+        def content(self) -> str:
+            return '<iframe src="https://challenges.cloudflare.com/turnstile"></iframe>'
+
+        def title(self) -> str:
+            return "Just a moment..."
+
+        def set_default_timeout(self, timeout) -> None: ...
+
+    class Browser:
+        def new_page(self) -> Page:
+            return Page()
+
+        def close(self) -> None: ...
+
+    @contextmanager
+    def fake_playwright():
+        yield None
+
+    def no_input(*args):
+        raise AssertionError("must not wait for input")
+
+    monkeypatch.setattr(tracklists_1001, "sync_playwright", fake_playwright)
+    monkeypatch.setattr(
+        OneThousandOneTracklistsExtractor, "_launch_browser", lambda self, pw: Browser()
+    )
+    monkeypatch.setattr("builtins.input", no_input)
+    config = Tracklists1001Config(
+        save_debug_artifacts=False,
+        delay_between_artists_seconds=0,
+        challenge_wait_timeout_seconds=0,
+    )
+
+    result = OneThousandOneTracklistsExtractor(config, ["Search target"]).search()
+
+    assert result.stats.blocked
+    assert [check["outcome"] for check in result.stats.artist_checks] == ["blocked"]
 
 
-def test_pipeline_extract_respects_overrides(tmp_path) -> None:
-    from crate_digger.config import AppConfig
-    from crate_digger.pipeline import Pipeline
+@pytest.mark.parametrize("final_html,clears", [(HTML, True), ("<html></html>", False)])
+def test_automatic_challenge_wait_requires_usable_content(monkeypatch, final_html, clears):
+    clock, events = [0.0], []
 
-    config = AppConfig()
-    config.database.path = tmp_path / "crate_digger.db"
-    config.tracklists_1001.enabled = True
-    config.tracklists_1001.max_anchor_artists = 25
-    config.tracklists_1001.max_anchor_backfill_artists = 5
-    config.tracklists_1001.max_tracklists_per_search = 2
+    class Page:
+        url = "https://www.1001tracklists.com/tracklist/test/set.html"
 
-    pipeline = Pipeline(config)
-    pipeline.init_db()
+        def is_closed(self):
+            return False
 
-    # Create dummy records in DB so eligible_anchor_artists has something to return
-    with pipeline.db.connect() as conn:
-        conn.execute(
-            "INSERT INTO artist_scores (canonical_artist, display_artist, track_count, total_plays, rated_tracks, in_recent_window, priority_score, updated_at) VALUES ('artist a', 'Artist A', 1, 1, 1, 1, 100.0, '2020-01-01')"
+        def content(self):
+            return '<div class="cf-turnstile"></div>' if clock[0] < 0.5 else final_html
+
+        def title(self):
+            return "1001tracklists"
+
+        def wait_for_timeout(self, milliseconds):
+            clock[0] += milliseconds / 1000
+
+    monkeypatch.setattr(tracklists_1001.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("Headless must never prompt"))
+    loader = extractor(save_debug_artifacts=False, challenge_wait_timeout_seconds=0.75)
+    loader.progress = lambda event, payload: events.append(event)
+    if clears:
+        assert loader._detect_block(Page(), "set") is True
+        assert clock[0] == 0.5
+        assert events == ["source_challenge_wait", "source_challenge_cleared"]
+    else:
+        with pytest.raises(TracklistsBlockedError):
+            loader._detect_block(Page(), "set")
+        assert clock[0] == 0.75
+        assert events == ["source_challenge_wait"]
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_challenge_wait_handles_navigation_races_and_aborts_closed_pages(monkeypatch, closed):
+    clock = [0.0]
+
+    class Page:
+        url = "https://www.1001tracklists.com/tracklist/test/set.html"
+
+        def is_closed(self):
+            return closed and clock[0] >= 0.25
+
+        def content(self):
+            if clock[0] == 0:
+                return '<div class="cf-turnstile"></div>'
+            if clock[0] < 0.5:
+                raise tracklists_1001.Error("Execution context was destroyed during navigation")
+            return HTML
+
+        def title(self):
+            return "1001tracklists"
+
+        def wait_for_timeout(self, milliseconds):
+            clock[0] += milliseconds / 1000
+
+    monkeypatch.setattr(tracklists_1001.time, "monotonic", lambda: clock[0])
+    loader = extractor(save_debug_artifacts=False, challenge_wait_timeout_seconds=1)
+    if closed:
+        with pytest.raises(TracklistsAbortedError, match="closed"):
+            loader._detect_block(Page(), "set")
+    else:
+        assert loader._detect_block(Page(), "set") is True
+    assert clock[0] < 1
+
+
+def test_persistent_challenge_wait_has_a_fixed_deadline_before_manual_fallback(monkeypatch):
+    clock, manual = [0.0], []
+
+    class Page:
+        url = "https://www.1001tracklists.com/"
+
+        def is_closed(self):
+            return False
+
+        def content(self):
+            return HTML if manual else '<div class="cf-turnstile"></div>'
+
+        def title(self):
+            return "1001tracklists"
+
+        def wait_for_timeout(self, milliseconds):
+            clock[0] += milliseconds / 1000
+
+    monkeypatch.setattr(tracklists_1001.time, "monotonic", lambda: clock[0])
+    loader = extractor(
+        save_debug_artifacts=False, challenge_wait_timeout_seconds=0.6, pause_for_captcha=True
+    )
+    monkeypatch.setattr(loader, "_wait_for_manual_captcha", lambda *_: manual.append(clock[0]))
+    assert loader._detect_block(Page(), "home") is True
+    assert manual == [0.6]
+
+
+@pytest.mark.parametrize("operation", ["load", "check"])
+def test_challenge_redirect_can_complete_after_an_initial_http_403(
+    browser_page, monkeypatch, operation
+):
+    page = browser_page
+
+    def route(request):
+        if request.request.url.endswith("/ready"):
+            request.fulfill(body=HTML + '<input id="sBoxInput">', content_type="text/html")
+        else:
+            request.fulfill(
+                status=403,
+                content_type="text/html",
+                body="""<div class="cf-turnstile"></div>
+                <script>setTimeout(() => location.href='/ready', 300)</script>""",
+            )
+
+    page.route("**/*", route)
+    loader = extractor(save_debug_artifacts=False, challenge_wait_timeout_seconds=2)
+    if operation == "load":
+        html = loader._load_tracklist(page, "https://www.1001tracklists.com/test")
+        assert len(loader.parse_tracklist(html, page.url)) == 1
+    else:
+        from types import SimpleNamespace
+
+        @contextmanager
+        def playwright():
+            yield None
+
+        monkeypatch.setattr(tracklists_1001, "sync_playwright", playwright)
+        monkeypatch.setattr(
+            loader,
+            "_launch_browser",
+            lambda _: SimpleNamespace(new_page=lambda: page, close=lambda: None),
         )
-        conn.execute(
-            "INSERT INTO artist_scores (canonical_artist, display_artist, track_count, total_plays, rated_tracks, in_recent_window, priority_score, updated_at) VALUES ('artist b', 'Artist B', 1, 1, 1, 1, 100.0, '2020-01-01')"
+        loader.check_connection()
+    assert page.url == "https://www.1001tracklists.com/ready"
+
+
+@pytest.mark.parametrize("seconds", [-1, 61, float("inf"), float("nan")])
+def test_challenge_wait_configuration_is_bounded(seconds):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Tracklists1001Config(challenge_wait_timeout_seconds=seconds)
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_camoufox_launch_uses_native_identity_and_a_separate_profile(
+    tmp_path, monkeypatch, persistent
+):
+    from types import SimpleNamespace
+
+    from crate_digger.integrations.browser import BrowserConfig, launch
+
+    calls = []
+    monkeypatch.setattr("camoufox.pkgman.installed_verstr", lambda: "156.0.1-test")
+    browser = object()
+    monkeypatch.setattr(
+        "camoufox.fingerprints.get_random_preset",
+        lambda **_: {"navigator": {"userAgent": "Firefox test identity"}},
+    )
+    monkeypatch.setattr("camoufox.NewBrowser", lambda pw, **kwargs: calls.append(kwargs) or browser)
+    profile = tmp_path / "profile" if persistent else None
+    if profile:
+        profile.mkdir()
+        (profile / "chromium-marker").write_text("keep")
+    assert launch(SimpleNamespace(), BrowserConfig(), profile) is browser
+    assert calls[0]["headless"] is True
+    assert calls[0]["os"] in {"macos", "linux", "windows"}
+    assert "user_agent" not in calls[0]
+    assert "fingerprint" not in calls[0]
+    assert "i_know_what_im_doing" not in calls[0]
+    assert calls[0]["enable_cache"] is True
+    if persistent:
+        assert calls[0]["persistent_context"] is True
+        assert calls[0]["user_data_dir"] == str(profile / "camoufox")
+        assert (profile / "chromium-marker").read_text() == "keep"
+    else:
+        assert "persistent_context" not in calls[0]
+        assert "user_data_dir" not in calls[0]
+
+
+@pytest.mark.parametrize("platform", ["Darwin", "Linux", "Windows"])
+@pytest.mark.parametrize("headless", [False, True])
+def test_headless_mac_browser_keeps_select_menus_off_the_desktop(monkeypatch, platform, headless):
+    from types import SimpleNamespace
+
+    from crate_digger.integrations.browser import BrowserConfig, launch
+
+    launches = []
+    monkeypatch.setattr("crate_digger.integrations.browser.system", lambda: platform)
+    monkeypatch.setattr("camoufox.NewBrowser", lambda _, **kwargs: launches.append(kwargs))
+    launch(SimpleNamespace(), BrowserConfig(headless=headless), None)
+    if platform == "Darwin" and headless:
+        assert launches[0]["firefox_user_prefs"] == {"widget.macos.allow-native-select": False}
+    else:
+        assert "firefox_user_prefs" not in launches[0]
+    assert launches[0]["headless"] is headless
+
+
+def test_saved_profile_keeps_one_builtin_preset_across_restarts(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from crate_digger.integrations.browser import BrowserConfig, launch
+
+    generated, launches = [], []
+    monkeypatch.setattr("camoufox.pkgman.installed_verstr", lambda: "156.0.1-test")
+
+    def generate(**kwargs):
+        generated.append(kwargs)
+        return {"navigator": {"userAgent": "Firefox test identity"}, "screen": {"width": 1920}}
+
+    monkeypatch.setenv("CRATE_DIGGER_OPENAI_API_KEY", "must-not-enter-browser-identity")
+    monkeypatch.setattr("camoufox.fingerprints.get_random_preset", generate)
+    monkeypatch.setattr("camoufox.NewBrowser", lambda _, **kwargs: launches.append(kwargs))
+    for _ in range(2):
+        launch(SimpleNamespace(), BrowserConfig(), tmp_path)
+    assert len(generated) == 1
+    assert launches[0]["fingerprint_preset"] == launches[1]["fingerprint_preset"]
+    saved = (tmp_path / "camoufox" / "identity.json").read_text()
+    assert json.loads(saved)["preset"] == launches[0]["fingerprint_preset"]
+    assert "must-not-enter-browser-identity" not in saved
+
+
+def test_overuse_limit_stops_immediately_without_automatic_wait_or_input(monkeypatch):
+    class Page:
+        url = "https://www.1001tracklists.com/info/unblock_ip.html"
+
+        def content(self):
+            return "<p>Your IP or guest/user account has been limited due to overuse.</p>"
+
+        def title(self):
+            return "1001tracklists"
+
+        def wait_for_timeout(self, _):
+            pytest.fail("A hard overuse limit cannot clear automatically")
+
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("Headless must not prompt"))
+    with pytest.raises(TracklistsBlockedError, match="due to overuse.*unblock verification"):
+        extractor(save_debug_artifacts=False)._detect_block(Page(), "search")
+
+
+def test_preparation_session_reuses_browser_and_searches_from_the_current_page(
+    browser_page, monkeypatch
+):
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs, urlsplit
+
+    page = browser_page
+    calls = {"launch": 0, "home": 0, "close": 0}
+    pauses = []
+    form = """<form action="/search"><select id="sBoxSel"><option value="9">Sets</option>
+    </select><input id="sBoxInput" name="person"></form>"""
+
+    def route(request):
+        url = urlsplit(request.request.url)
+        if url.path == "/":
+            calls["home"] += 1
+            body = form
+        elif url.path == "/search":
+            name = parse_qs(url.query)["person"][0]
+            body = (
+                form
+                + '<div id="csMiddle">'
+                + "".join(
+                    f'<a href="/tracklist/{name}/set-{index}.html">{name} @ Venue</a>'
+                    for index in (1, 2)
+                )
+                + "</div>"
+            )
+        else:
+            body = form + HTML
+        request.fulfill(body=body, content_type="text/html")
+
+    def close():
+        calls["close"] += 1
+
+    def launch(*_):
+        calls["launch"] += 1
+        return SimpleNamespace(new_page=lambda: page, close=close)
+
+    @contextmanager
+    def playwright():
+        yield None
+
+    page.route("**/*", route)
+    monkeypatch.setattr(tracklists_1001, "sync_playwright", playwright)
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_launch_browser", launch)
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_pause", pauses.append)
+    source = Tracklists1001(
+        Tracklists1001Config(
+            delay_between_artists_seconds=3,
+            delay_between_tracklists_seconds=5,
         )
-        conn.execute(
-            "INSERT INTO artist_scores (canonical_artist, display_artist, track_count, total_plays, rated_tracks, in_recent_window, priority_score, updated_at) VALUES ('artist c', 'Artist C', 1, 1, 1, 0, 100.0, '2020-01-01')"
+    )
+    with source.prepare_session():
+        assert len(source.prepare("First", set(), {}).tracklists) == 2
+        assert len(source.prepare("Second", set(), {}).tracklists) == 2
+        assert calls["close"] == 0
+    assert calls == {"launch": 1, "home": 1, "close": 1}
+    assert pauses == [5, 3, 5]
+
+
+def test_empty_preparation_session_does_not_launch_a_browser(monkeypatch):
+    monkeypatch.setattr(
+        OneThousandOneTracklistsExtractor,
+        "_launch_browser",
+        lambda *_: pytest.fail("Cached preparation does not need a browser"),
+    )
+    source = Tracklists1001(Tracklists1001Config())
+    with source.prepare_session():
+        pass
+
+
+def test_the_source_reads_curators_event_date_and_plays_from_the_page() -> None:
+    html = """
+    <html><head><title>Odd Mob &amp; OMNOM @ Desert Sky, Coachella 2026-04-09</title></head>
+    <body><div class="tlpItem">
+      <span class="trackValue">FISHER - Losing It</span>
+      <span class="badge playC" title="total tracklist plays"><span>2,974</span></span>
+    </div></body></html>
+    """
+    url = "https://www.1001tracklists.com/tracklist/x/odd-mob.html"
+    source = Tracklists1001(Tracklists1001Config(), duos=["Odd Mob & OMNOM"])
+
+    [tracklist] = source._tracklists(OneThousandOneTracklistsExtractor.parse_tracklist(html, url))
+
+    assert (tracklist.source, tracklist.kind, tracklist.recorded_at) == (
+        "1001tracklists",
+        "set",
+        "2026-04-09",
+    )
+    assert tracklist.curators == ["Odd Mob & OMNOM"] and tracklist.event == "Desert Sky, Coachella"
+    assert tracklist.entries[0].signals == {"plays": 2974}
+    assert source.handles(url) and not source.handles("https://crates.test/chart/1")
+
+
+def test_preparation_reuses_downloaded_set_contents_during_search_refresh(monkeypatch):
+    from types import SimpleNamespace
+
+    import pytest
+
+    source = Tracklists1001(
+        Tracklists1001Config(
+            delay_between_artists_seconds=0,
+            delay_between_tracklists_seconds=0,
         )
+    )
+    url = "https://www.1001tracklists.com/tracklist/test/set.html"
+    [cached] = source._tracklists(OneThousandOneTracklistsExtractor.parse_tracklist(HTML, url))
+    page = SimpleNamespace(is_closed=lambda: False, set_default_timeout=lambda value: None)
+    browser = SimpleNamespace(new_page=lambda: page, close=lambda: None)
 
-    # Mock extract_with_stats of OneThousandOneTracklistsExtractor to prevent real browser launch and to inspect config
-    called_config = None
+    @contextmanager
+    def playwright():
+        yield None
 
-    class MockExtractor:
-        def __init__(self, cfg, anchors, *args, **kwargs):
-            nonlocal called_config
-            called_config = cfg
-
-        def extract_with_stats(self, progress=None):
-            from crate_digger.extractors.tracklists_1001 import ExtractionResult, ExtractionStats
-
-            return ExtractionResult(discoveries=[], stats=ExtractionStats())
-
-    import crate_digger.pipeline
-
-    original_extractor = crate_digger.pipeline.OneThousandOneTracklistsExtractor
-    crate_digger.pipeline.OneThousandOneTracklistsExtractor = MockExtractor
-
-    try:
-        pipeline.extract_1001tracklists_with_stats(
-            extract_anchors=1, extract_backfill=0, sets_per_anchor=1
-        )
-        assert called_config is not None
-        assert called_config.max_anchor_artists == 1
-        assert called_config.max_anchor_backfill_artists == 0
-        assert called_config.max_tracklists_per_search == 1
-    finally:
-        crate_digger.pipeline.OneThousandOneTracklistsExtractor = original_extractor
+    monkeypatch.setattr(tracklists_1001, "sync_playwright", playwright)
+    monkeypatch.setattr(OneThousandOneTracklistsExtractor, "_launch_browser", lambda *args: browser)
+    monkeypatch.setattr(
+        OneThousandOneTracklistsExtractor,
+        "_search_artist",
+        lambda *args: [TracklistSearchResult(url, datetime.now(UTC).date())],
+    )
+    monkeypatch.setattr(
+        OneThousandOneTracklistsExtractor,
+        "_load_tracklist",
+        lambda *args: pytest.fail("Prepared set must not be downloaded again"),
+    )
+    result = source.prepare("Selector", set(), {url: cached})
+    assert result.tracklists == [cached]
+    assert result.checks[0]["outcome"] == "productive"

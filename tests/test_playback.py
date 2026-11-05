@@ -1,0 +1,198 @@
+import base64
+import json
+from types import SimpleNamespace
+
+import pytest
+from conftest import add_set, track_id
+from fastapi.testclient import TestClient
+
+from crate_digger.app.config import AppConfig
+from crate_digger.app.services import Services
+from crate_digger.integrations.tidal.playback import playback
+from crate_digger.integrations.tidal.plugin import Tidal
+from crate_digger.interfaces.api.app import create_app
+from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable
+
+
+class Reply:
+    def __init__(self, body=None, status=206):
+        self.body = body
+        self.status_code = status
+        self.headers = {
+            "Content-Length": "3",
+            "Content-Range": "bytes 0-2/10",
+            "Accept-Ranges": "bytes",
+            "Location": "secret",
+        }
+        self.closed = False
+
+    def json(self):
+        return self.body
+
+    def close(self):
+        self.closed = True
+
+    def iter_content(self, size):
+        yield b"abc"
+
+
+def manifest(**changes):
+    value = {
+        "mimeType": "audio/mp4",
+        "codecs": "mp4a.40.2",
+        "encryptionType": "NONE",
+        "urls": ["https://audio.tidal.com/file?secret=hidden"],
+    } | changes
+    return {
+        "assetPresentation": "FULL",
+        "manifestMimeType": "application/vnd.tidal.bts",
+        "manifest": base64.b64encode(json.dumps(value).encode()).decode(),
+    }
+
+
+def session(data):
+    return SimpleNamespace(request=SimpleNamespace(request=lambda *args: Reply(data)))
+
+
+def test_relay_forwards_range_without_credentials_and_closes(monkeypatch):
+    upstream = Reply()
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append(kwargs)
+        return upstream
+
+    monkeypatch.setattr("crate_digger.integrations.tidal.playback.requests.get", get)
+    result = playback(session(manifest()), "7", "bytes=0-2")
+    assert list(result.chunks) == [b"abc"]
+    assert upstream.closed
+    assert result.status == 206 and result.headers["Content-Range"] == "bytes 0-2/10"
+    assert "Location" not in result.headers
+    assert calls[0]["headers"] == {"Range": "bytes=0-2"}
+    assert calls[0]["allow_redirects"] is False
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"urls": ["http://audio.tidal.com/file"]},
+        {"urls": ["https://127.0.0.1/file"]},
+        {"urls": ["https://tidal.com.evil.test/file"]},
+        {"urls": ["https://secret@audio.tidal.com/file"]},
+        {"encryptionType": "AES"},
+        {"keyId": "secret"},
+        {"codecs": "flac"},
+    ],
+)
+def test_unsupported_streams_never_reach_cdn(monkeypatch, change):
+    monkeypatch.setattr(
+        "crate_digger.integrations.tidal.playback.requests.get",
+        lambda *a, **kw: pytest.fail("CDN called"),
+    )
+    with pytest.raises(PlaybackUnavailable):
+        playback(session(manifest(**change)), "7", None)
+
+
+@pytest.mark.parametrize("presentation", [None, "PREVIEW"])
+def test_missing_presentation_is_not_treated_as_full(presentation):
+    data = manifest() | {"assetPresentation": presentation}
+    with pytest.raises(PlaybackUnavailable, match="full playback"):
+        playback(session(data), "7", None)
+
+
+def test_errors_redact_upstream_urls_and_close_redirects(monkeypatch):
+    upstream = Reply(status=302)
+    monkeypatch.setattr(
+        "crate_digger.integrations.tidal.playback.requests.get", lambda *a, **kw: upstream
+    )
+    with pytest.raises(PlaybackUnavailable) as error:
+        playback(session(manifest()), "7", None)
+    assert upstream.closed and "secret" not in str(error.value)
+
+
+def test_playback_api_authentication_ranges_and_no_writes(tmp_path, monkeypatch):
+    services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
+    add_set(services.db, "https://example.test/set", ["DJ"], ["A - Track"])
+    tid = track_id(services.db, "A - Track")
+    with services.db.connect() as conn:
+        services.db.links.set(conn, tid, "tidal", "7", "https://tidal.com/track/7", 100)
+    calls, closed = [], []
+
+    def relay(self, external_id, byte_range):
+        calls.append((external_id, byte_range))
+        return PlaybackResponse(
+            206,
+            {"Content-Type": "audio/mp4", "Content-Range": "bytes 0-2/10"},
+            iter([b"abc"]),
+            lambda: closed.append(True),
+        )
+
+    monkeypatch.setattr(Tidal, "playback", relay)
+    path = f"/api/tracks/{tid}/playback"
+    media = {"Sec-Fetch-Dest": "audio", "Sec-Fetch-Site": "same-origin"}
+    with TestClient(create_app(services, token="secret")) as client:
+        assert client.get(path, headers=media).status_code == 401
+        client.get("/")
+        for headers in [
+            {},
+            media | {"Sec-Fetch-Site": "cross-site"},
+            media | {"Origin": "https://evil.test"},
+        ]:
+            assert client.get(path, headers=headers).status_code == 401
+        assert not calls
+        assert client.post(path, headers={"X-Crate-Digger-Web": "1"}).json() == {
+            "url": path + "?provider=tidal",
+            "provider": "tidal",
+            "label": "Tidal",
+            "mode": "full",
+        }
+        response = client.get(path, headers=media | {"Range": "bytes=0-2"})
+        assert response.content == b"abc" and response.status_code == 206
+        assert response.headers["cache-control"] == "no-store"
+        assert len(closed) >= 2 and calls == [("7", "bytes=0-0"), ("7", "bytes=0-2")]
+        assert client.get("/api/queue", headers=media).status_code == 401
+        assert client.post(path, headers=media).status_code == 401
+        assert client.get(path, headers=media | {"Range": "bytes=0-1,4-6"}).status_code == 422
+        assert len(calls) == 2
+        assert client.head(path, headers={"Authorization": "Bearer secret"}).content == b""
+        services.config.providers["tidal"].enabled = False
+        assert client.get(path, headers=media).status_code == 502
+        with services.db.connect() as conn:
+            assert conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 0
+            assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0
+
+
+def test_relay_unsatisfiable_range_closes_without_body(monkeypatch):
+    upstream = Reply(status=416)
+    monkeypatch.setattr(
+        "crate_digger.integrations.tidal.playback.requests.get", lambda *a, **kw: upstream
+    )
+    result = playback(session(manifest()), "7", "bytes=100-200")
+    assert result.status == 416 and list(result.chunks) == []
+    assert "Content-Length" not in result.headers and upstream.closed
+
+
+def test_relay_closes_on_send_failure():
+    import asyncio
+
+    from starlette.requests import ClientDisconnect
+
+    from crate_digger.interfaces.api.app import PlaybackStreamingResponse
+
+    closed = []
+    stream = PlaybackResponse(200, {}, iter([b"audio"]), lambda: closed.append(True))
+
+    async def fail(message):
+        raise OSError("Disconnected")
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def run():
+        await PlaybackStreamingResponse(stream, {})(
+            {"type": "http", "asgi": {"spec_version": "2.4"}}, receive, fail
+        )
+
+    with pytest.raises(ClientDisconnect):
+        asyncio.run(run())
+    assert closed == [True]

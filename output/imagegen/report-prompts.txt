@@ -1,0 +1,37 @@
+Festival report:
+Use case: ui-mockup
+Asset type: high-fidelity mobile web report page shown on one modern iPhone. Portrait 9:16 canvas, requested 2K 1152x2048.
+Create a single front-facing modern iPhone screen with a slim dark hardware frame, entirely visible, filling most of the portrait canvas, on a plain dark presentation background. It shows a standalone report page from "Crate Digger" that the user opened from a link sent by Hermes. Focus only on this report, no main-app navigation or tabs. Modern 2026 mobile product design, Mobbin quality, crisp legible text, realistic content, pixel-perfect spacing.
+Dark theme: deep ink-blue background, tonal layered surfaces, no borders, hot pink accent #FF4FA3. Typeface modern geometric grotesk like Satoshi or General Sans, not Inter. Sentence-case labels, no all-caps, no scores, no percentages, no AI or model jargon.
+Fit the entire requested content within one long mobile viewport using compact but readable rows, sensible hierarchy and a restrained hero height. Each section and all six tracks must be visible above the sticky bottom action bar. No extra annotation or presentation title.
+Top: discreet small "Crate Digger" wordmark. Hero banner with blurred night-time festival crowd photo with pink and blue stage light, fading naturally into ink-blue background. Over hero large bold title "Let It Roll 2026", smaller line "You asked Hermes: what good songs got played?" and muted "15 Oct". Readable contrast over photo.
+Below hero plain stats in one row: "38 sets", "412 tracks", "61 you don't own yet".
+Section heading "Worth a listen".
+Exactly six track rows. Each row has small square album-cover artwork at left, readable title and artist stacked, a smaller muted played-by line, then round play control and three tiny but clear icon buttons: thumbs down, skip arrow, heart. Use a second line of controls if necessary for clean fit; prioritise readable text. All six rows must remain fully visible.
+1. "Watercolour" / "Pendulum" / "Played by Dimension, Kanine and Hedex" — currently playing, pause icon in circular control and thin hot pink progress line along the bottom of this row.
+2. "Prism" / "Kanine" / "Played by Bou and Hedex"
+3. "Closer" / "Bou" / "Played by Kanine and Dimension"
+4. "Offender" / "Dimension" / "Played by Hedex and Bou"
+5. "Baianá" / "Nia Archives" / "Played by Kanine and Bou"
+6. "Illuminate" / "Sub Focus, Wilkinson" / "Played by Dimension and Hedex"
+Section heading "Who played them".
+A compact horizontal scroll row with four circular DJ portraits, names "Dimension", "Kanine", "Bou", "Hedex". Each has a small "Follow" button; Kanine has "Following". Portraits should read as real artist promo photos.
+Sticky bottom bar: text "12 to review" at left and hot pink rounded button "Review one by one" at right. Keep bottom safe-area padding.
+A practical beautiful shareable report page for listening and reviewing on the phone. No percentages, rankings, explanation of algorithms, chat bubbles or assistant avatars.
+
+Kanine report variation:
+Use case: precise-object-edit
+Asset type: artist-request variant of the immediately preceding Crate Digger standalone mobile report. Portrait 9:16, requested 1152x2048.
+Preserve the same single modern iPhone composition, entire phone visible, dark ink-blue theme, hot pink #FF4FA3 accent, sharp typography, six readable track rows with playback and review buttons, portraits section and sticky review bar.
+Change the hero from a festival report to an artist report:
+- Replace the festival crowd/stage photo with a large dramatic portrait hero of Kanine, a male electronic music DJ wearing a dark baseball cap and dark jacket. Use the Kanine portrait already visible in the source image as the identity reference. Atmospheric pink and blue rim lighting, dark background, portrait fades softly into the ink-blue page. Position the portrait face above/right of the text so title remains legible.
+- Replace hero title with exactly "Kanine, last 90 days", naturally wrapping onto two lines if needed.
+- Replace request line with exactly "You asked Hermes: what has Kanine been playing?" wrapping cleanly as needed.
+- Keep date "15 Oct".
+Keep stats "38 sets", "412 tracks", "61 you don't own yet" as illustrative report content.
+Keep heading "Worth a listen", same six tracks "Watercolour" / "Pendulum"; "Prism" / "Kanine"; "Closer" / "Bou"; "Offender" / "Dimension"; "Baianá" / "Nia Archives"; "Illuminate" / "Sub Focus, Wilkinson".
+Update every played-by caption so it includes Kanine: "Played by Kanine and Dimension", "Played by Kanine and Hedex", "Played by Kanine and Bou", "Played by Kanine and Hedex", "Played by Kanine and Bou", "Played by Kanine and Dimension", respectively.
+First row still playing with pause icon and thin hot pink progress line.
+Keep "Who played them" section, four portraits/names Dimension, Kanine, Bou, Hedex, Follow buttons with Kanine Following.
+Keep sticky bottom "12 to review" and pink "Review one by one".
+Make only those content/hero substitutions while preserving layout and polish. No scores, no percentages, no AI or model jargon, no extra annotations.

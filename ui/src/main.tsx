@@ -1,14 +1,25 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/inter'
-import './index.css'
-import App from './App.tsx'
-import { ThemeProvider } from './components/theme-provider'
+import { createRoot } from "react-dom/client";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "@/lib/api";
+import App from "./App";
+import { ErrorBoundary } from "@/components/error-boundary";
+import { Toaster } from "@/components/ui/toast";
+import "./styles.css";
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ThemeProvider defaultBaseColor="slate" defaultAccentColor="cyan">
+// Retire the former browser token storage; HTTP-only session cookies provide access.
+try {
+  localStorage.removeItem("crate-digger-token");
+  localStorage.removeItem("crate-digger-return-path");
+} catch {
+  /* Storage is optional. */
+}
+if (new URLSearchParams(location.hash.slice(1)).has("token"))
+  history.replaceState(null, "", location.pathname + location.search);
+createRoot(document.getElementById("root")!).render(
+  <QueryClientProvider client={queryClient}>
+    <Toaster />
+    <ErrorBoundary>
       <App />
-    </ThemeProvider>
-  </StrictMode>,
-)
+    </ErrorBoundary>
+  </QueryClientProvider>,
+);

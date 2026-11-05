@@ -1,0 +1,11 @@
+.git
+.venv
+.local
+.pytest_cache
+.ruff_cache
+**/__pycache__
+config.yaml
+tests
+skills
+
+**/node_modules/
