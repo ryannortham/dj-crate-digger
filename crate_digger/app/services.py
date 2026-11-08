@@ -18,6 +18,7 @@ from crate_digger.acquisition.service import check_connection
 from crate_digger.app import connections, digs, outcomes, prepared_digs, review_history
 from crate_digger.app.config import AppConfig, migrate_composites
 from crate_digger.app.diagnostics import inspect as inspect_diagnostics
+from crate_digger.app.installation import check_storage
 from crate_digger.app.progress import Progress, stage
 from crate_digger.app.reads import LibraryReads, page
 from crate_digger.app.redaction import Redactor
@@ -49,6 +50,8 @@ from crate_digger.ranking.scorer import Model, Ranker, priors
 class Services:
     def __init__(self, config: AppConfig, *, migrate: bool = True):
         self.config = config
+        if migrate:
+            check_storage(config)
         self.download_coordinator: Any = None
         from crate_digger.providers.playback_cache import PlaybackCache
 
@@ -343,7 +346,29 @@ class Services:
                 },
                 "last_runs": self.db.runs.recent(conn, 5),
             }
+            has_history = conn.execute(
+                "SELECT EXISTS(SELECT 1 FROM tracks UNION ALL SELECT 1 FROM dig_selectors "
+                "UNION ALL SELECT 1 FROM person_prefs UNION ALL SELECT 1 FROM artist_profiles)"
+            ).fetchone()[0]
         status["next_steps"] = self._next_steps(status)
+        steps = [
+            {
+                "kind": row["kind"],
+                "name": row["name"],
+                "label": row["label"],
+                "configured": row["enabled"] and not row["hints"],
+            }
+            for row in self.integrations_list()
+            if (row["kind"] == "judge" and row["name"] == self.config.judge.backend)
+            or (
+                row["kind"] == "collection"
+                and (row["enabled"] or not self.config.enabled_collections())
+            )
+        ]
+        status["setup"] = {
+            "needed": not has_history and any(not step["configured"] for step in steps),
+            "steps": steps,
+        }
         return status
 
     def _next_steps(self, status: dict) -> list[str]:

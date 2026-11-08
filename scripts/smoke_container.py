@@ -1,0 +1,190 @@
+"""Exercise a built image with disposable volumes; never use live credentials or music."""
+
+import argparse
+import json
+import shutil
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from uuid import uuid4
+
+# Smoke-test assertions intentionally fail the CI job.
+# ruff: noqa: S101
+
+ENGINE = shutil.which("docker")
+
+
+def docker(*args, input_text: str | None = None):
+    if not ENGINE:
+        raise RuntimeError("Docker CLI is required for the container smoke test")
+    return subprocess.check_output(  # noqa: S603 - Fixed container CLI and structured arguments.
+        [ENGINE, *args], text=True, input=input_text, stderr=subprocess.STDOUT
+    ).strip()
+
+
+def request(port, path, token, method="GET", data=None):
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        headers=headers,
+        method=method,
+        data=None if data is None else json.dumps(data).encode(),
+    )
+    with urllib.request.urlopen(req, timeout=15) as response:  # noqa: S310 - Fixed loopback HTTP endpoint.
+        return json.load(response)
+
+
+def launch(image, name, volumes, *, managed=False):
+    args = [
+        "run",
+        "--detach",
+        "--init",
+        "--name",
+        name,
+        "--shm-size",
+        "1g",
+        "--security-opt",
+        "no-new-privileges:true",
+    ]
+    args += ["--publish", "127.0.0.1::8000"]
+    for target, source in volumes.items():
+        args += ["--volume", f"{source}:/{target}"]
+    if managed:
+        args += ["--env", "CRATE_DIGGER_OPENAI_API_KEY=container-smoke-fixture"]
+    docker(*args, image)
+    port = docker("port", name, "8000/tcp").splitlines()[0].rsplit(":", 1)[1]
+    for _ in range(120):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as response:
+                if response.status == 200:
+                    return port
+        except (OSError, urllib.error.URLError):
+            if docker("inspect", "--format", "{{.State.Running}}", name) != "true":
+                raise RuntimeError(docker("logs", name)) from None
+            time.sleep(0.5)
+    raise RuntimeError("Container did not become healthy")
+
+
+def check(image):
+    prefix = "crate-digger-smoke-" + uuid4().hex[:10]
+    names = [prefix + "-first", prefix + "-replacement", prefix + "-missing"]
+    volumes = {key: prefix + "-" + key for key in ("config", "data", "music")}
+    empty = prefix + "-empty"
+    for volume in [*volumes.values(), empty]:
+        docker("volume", "create", volume)
+    try:
+        port = launch(image, names[0], volumes)
+        assert docker("exec", names[0], "id", "-u") != "0"
+        token = docker("exec", names[0], "cat", "/data/secrets/crate_digger_token")
+        assert request(port, "/api/status", token)["setup"]["needed"]
+        request(port, "/api/settings", token, "PATCH", {"freshness_weight": 1.7})
+        request(
+            port,
+            "/api/integrations/downloader/streamrip",
+            token,
+            "PATCH",
+            {"field": "quality", "value": 2},
+        )
+        # Real Beets/ffmpeg with generated audio; no provider requests or real media.
+        fixture = Path(__file__).with_name("smoke_acquisition.py")
+        docker(
+            "exec", "-i", names[0], "python", "-", input_text=fixture.read_text(encoding="utf-8")
+        )
+        browser = """from tempfile import TemporaryDirectory
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from crate_digger.integrations.browser import BrowserConfig, launch
+with TemporaryDirectory() as directory, sync_playwright() as p:
+    context = launch(p, BrowserConfig(), Path(directory))
+    try:
+        context.new_page().goto('about:blank')
+    finally:
+        context.close()
+"""
+        docker("exec", names[0], "python", "-c", browser)
+        held_run = docker(
+            "exec",
+            names[0],
+            "python",
+            "-c",
+            """from crate_digger.app.config import load_config
+from crate_digger.app.services import Services
+s = Services(load_config())
+with s.db.connect() as c:
+    print(s.db.runs.start(c, 'container-smoke', {}))
+""",
+        )
+        stream = urllib.request.urlopen(
+            urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/runs/{held_run}/events",
+                headers={"Authorization": "Bearer " + token},
+            ),
+            timeout=30,
+        )
+        try:
+            docker("stop", "--time", "60", names[0])
+        finally:
+            stream.close()
+        exit_code = docker("inspect", "--format", "{{.State.ExitCode}}", names[0])
+        assert exit_code in ("0", "143"), f"Shutdown exited {exit_code}: {docker('logs', names[0])}"
+        docker("rm", names[0])
+        port = launch(image, names[1], volumes, managed=True)
+        assert docker("exec", names[1], "cat", "/data/secrets/crate_digger_token") == token
+        assert request(port, "/api/settings", token)["freshness_weight"] == 1.7
+        assert request(port, "/api/runs/" + held_run, token)["status"] == "failed"
+        integrations = request(port, "/api/integrations", token)
+        downloader = next(row for row in integrations if row["kind"] == "downloader")
+        assert (
+            next(field for field in downloader["fields"] if field["key"] == "quality")["value"] == 2
+        )
+        judge = next(row for row in integrations if row["kind"] == "judge")
+        assert next(field for field in judge["fields"] if field["type"] == "password")["readonly"]
+        try:
+            request(
+                port,
+                "/api/integrations/judge/" + judge["name"],
+                token,
+                "PATCH",
+                {"field": "api_key", "value": "ignored-fixture"},
+            )
+        except urllib.error.HTTPError as error:
+            assert error.code == 422
+        else:
+            raise AssertionError("Managed credential was editable")
+        docker("stop", "--time", "60", names[1])
+        docker("rm", names[1])
+        broken = volumes | {"data": empty}
+        try:
+            launch(image, names[2], broken)
+        except RuntimeError as error:
+            assert "saved installation's data is missing" in str(error)
+        else:
+            raise AssertionError("Missing data volume silently created a fresh installation")
+        docker(
+            "run",
+            "--rm",
+            "--entrypoint",
+            "sh",
+            "--volume",
+            empty + ":/check",
+            image,
+            "-c",
+            "test ! -e /check/crate_digger.db",
+        )
+        print(
+            "Container verified: cold start, non-root browser/audio, persisted settings/token, managed secrets and missing-volume protection."
+        )
+    finally:
+        for name in names:
+            subprocess.run(  # noqa: S603 - Disposable, explicitly named smoke containers.
+                [ENGINE or "docker", "rm", "--force", name], capture_output=True, check=False
+            )
+        docker("volume", "rm", *volumes.values(), empty)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", help="Already built image to test")
+    check(parser.parse_args().image)

@@ -2,6 +2,10 @@
 # Values shown are for the container; omit a key to use the Mac defaults in
 # crate_digger/app/config.py and each integration's crate_digger/integrations/<name>/plugin.py.
 
+# App-owned paths and secret-file fallbacks use CRATE_DIGGER_DATA_DIR (/data in Docker).
+# Omit them here so relocating the data directory preserves the same layout.
+# Credentials use their documented environment variable, /run/secrets or /data/secrets.
+
 # Shared by every collection.
 library:
   ignored_artists: []
@@ -12,10 +16,6 @@ collections:
   rekordbox:
     enabled: true
     db_dir: /rekordbox
-    copy_dir: /data/rekordbox # databases are copied here; only the copy is opened
-
-database:
-  path: /data/crate_digger.db
 
 # Limits every tracklist source shares.
 fetch:
@@ -28,8 +28,6 @@ sources:
     enabled: true
     max_tracklists_per_search: 2
     max_tracklist_age_days: 92
-    user_data_dir: /data/browser/1001tracklists
-    debug_dir: /data/debug/1001tracklists
     browser:
       browser: camoufox
       headless: true
@@ -40,9 +38,6 @@ judge:
     model: gpt-6-luna
     max_concurrency: 16   # parallel requests; every candidate is judged
     max_retries: 4        # on 429 and 5xx, honouring Retry-After
-    api_key:              # the environment variable wins; otherwise the first file that exists
-      env: CRATE_DIGGER_OPENAI_API_KEY
-      files: [/run/secrets/openai_api_key]
 
 # Track providers: listening links from queue tracks.
 providers:
@@ -50,31 +45,27 @@ providers:
     enabled: true
     queue_tracks: 50          # top queue tracks to match for listening
     match_threshold: 85
-    session_path: /config/tidal-session.json
   soundcloud:
     enabled: false           # Source-backed links and account sign-in for native playback
     fallback_only: true
-    session_path: /data/soundcloud-session.json  # Keep this on the persistent writable data mount
     parsing:
       model: gpt-6-luna
-      cache_dir: /data/soundcloud-parses  # Reuse metadata parses across container restarts
   beatport:
     enabled: false           # Uses your Beatport account login
     fallback_only: true      # Prefer other saved sources during automatic playback
     queue_tracks: 50
-    session_path: /config/beatport-session.json
     username: "" # Ordinary account setting; editable in Connections.
-    password:
-      env: CRATE_DIGGER_BEATPORT_PASSWORD
-      files: [/run/secrets/beatport_password]
 
 api:
   host: 0.0.0.0
   port: 8000
-  token:
-    env: CRATE_DIGGER_TOKEN
-    files: [/run/secrets/crate_digger_token]
 
 # Optional covers and people photos; bounds catalogue searches only, never judging or crates.
 enrichment:
   lookup_budget: 200  # Per provider per run; listening links use requests before artwork.
+
+# The base Compose music volume is private to this app. Confirm ownership before using
+# an override that points /music at an existing shared collection.
+acquisition:
+  enabled: false
+  exclusive_imports: true

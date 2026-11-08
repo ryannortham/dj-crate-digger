@@ -1192,24 +1192,26 @@ def serve(
 
     The browser connects automatically; API clients and Hermes use the bearer token.
 
-    **Reads** the token from CRATE_DIGGER_TOKEN or .local/secrets/crate_digger_token, and each
-    integration's secrets (`integrations list` shows any that are missing).
+    **Reads** saved configuration, its installation identity and configured secrets.
+    CRATE_DIGGER_CONFIG_TEMPLATE supplies defaults only when configuration is missing.
 
-    **Writes** a random token to .local/secrets/crate_digger_token when none is set, then
-    whatever the page and API ask for, as the matching commands would.
+    **Writes** missing configuration, a database, an installation identity and a random API token
+    in persistent storage on first startup, then changes requested by the page and API.
 
     **Prints** a review page link that signs the browser in, then the server log.
     """
     import uvicorn
 
+    from crate_digger.app.installation import prepare, record
     from crate_digger.interfaces.api.app import create_app
 
-    config = services().config
-    token = config.api.token.ensure()
-    api = attempt(lambda: create_app(services(), token))
+    config = attempt(lambda: prepare(state.get("config")))
+    state["services"] = attempt(lambda: Services(config))
+    attempt(lambda: record(config))
+    api = attempt(lambda: create_app(services(), config.api.token.read()))
     host, port = host or config.api.host, port or config.api.port
     typer.echo(f"Review page: http://{host}:{port}/", err=True)
-    uvicorn.run(api, host=host, port=port, proxy_headers=True)
+    uvicorn.run(api, host=host, port=port, proxy_headers=True, timeout_graceful_shutdown=20)
 
 
 @groups["genres"].command("list")

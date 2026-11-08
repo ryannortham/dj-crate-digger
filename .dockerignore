@@ -9,3 +9,8 @@ tests
 skills
 
 **/node_modules/
+
+.env
+.env.*
+*.installation.json
+*.installation-id

@@ -166,6 +166,9 @@ Long tasks start a run and return it at once: `sync` (collection, then tracklist
 
 Assessment runs reuse exact-input answers. Results include `spend` for new requests and tokens, with a configured cost estimate.
 
+`status.setup` reports cache-only first-install guidance from the same integration health hints.
+Use Settings → Connections for setup; do not test credentials or run a dig automatically.
+
 If a run fails or `status` lists next steps, `integrations_list` shows each collection and the judge backend with any setup it still needs; pass those hints to the owner rather than guessing. A failed `collection_sync` names the collection it could not read; the others were still saved.
 
 For an explicit connection configuration request, read `integrations_list` for editable `fields`,

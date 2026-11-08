@@ -1,4 +1,5 @@
 import { FolderPicker } from "@/components/folder-picker";
+import { SetupChecklist } from "@/components/setup";
 import { ConnectionLogo } from "@/components/connection-logo";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -586,6 +587,7 @@ export function Connections() {
   });
   return (
     <div className="connections-list">
+      <SetupChecklist />
       {query.isPending ? (
         <Loading text="Loading connections…">
           {[...kinds, "downloads"].map((kind) => (

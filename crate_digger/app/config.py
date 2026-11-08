@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import yaml
-from pydantic import Field, PrivateAttr, TypeAdapter, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, TypeAdapter, field_validator, model_validator
 
 from crate_digger.acquisition.config import AcquisitionConfig
 from crate_digger.collection.source import LibraryConfig
@@ -86,6 +86,7 @@ MOVED_KEYS = {
 
 
 class AppConfig(ConfigModel):
+    _loaded: bool = PrivateAttr(default=False)
     _legacy_composites: list[str] | None = PrivateAttr(default=None)
     _path: Path = PrivateAttr(
         default_factory=lambda: Path(os.environ.get("CRATE_DIGGER_CONFIG", "config.yaml")).resolve()
@@ -153,7 +154,7 @@ class AppConfig(ConfigModel):
 
 def load_config(path: Path | None = None) -> AppConfig:
     """Load config from the given path, CRATE_DIGGER_CONFIG or ./config.yaml."""
-    config_path = path or Path(os.environ.get("CRATE_DIGGER_CONFIG", "config.yaml"))
+    config_path = (path or Path(os.environ.get("CRATE_DIGGER_CONFIG", "config.yaml"))).expanduser()
     raw = {}
     if config_path.exists():
         raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
@@ -164,9 +165,48 @@ def load_config(path: Path | None = None) -> AppConfig:
         else None
     )
     config = AppConfig.model_validate(raw)
-    config._path = config_path.resolve()
+    resolve_paths(config, config_path)
     config._legacy_composites = legacy
     return config
+
+
+def resolve_paths(config: AppConfig, path: Path) -> None:
+    """Anchor explicit relative paths to configuration; defaults use the data directory."""
+    config._path = path.expanduser().resolve()
+    config._loaded = True
+    parent = config._path.parent
+    data = Path(os.environ.get("CRATE_DIGGER_DATA_DIR", str(parent / LOCAL))).expanduser()
+    data_dir = data.resolve() if data.is_absolute() else (parent / data).resolve()
+
+    def resolved(value: Path, explicit: bool) -> Path:
+        value = value.expanduser()
+        if not explicit:
+            for root, destination in (
+                (LOCAL, data_dir),
+                (Path("/data"), data_dir),
+                (Path("/config"), parent),
+            ):
+                if value.is_relative_to(root):
+                    return destination / value.relative_to(root)
+        return value if value.is_absolute() else (parent / value).resolve()
+
+    def walk(value: Any, explicit: bool) -> Any:
+        if isinstance(value, Path):
+            return resolved(value, explicit)
+        if isinstance(value, BaseModel):
+            for key in type(value).model_fields:
+                setattr(
+                    value,
+                    key,
+                    walk(getattr(value, key), explicit and key in value.model_fields_set),
+                )
+        elif isinstance(value, dict):
+            return {key: walk(item, explicit) for key, item in value.items()}
+        elif isinstance(value, list):
+            return [walk(item, explicit) for item in value]
+        return value
+
+    walk(config, True)
 
 
 def migrate_composites(config: AppConfig, db: Database) -> None:

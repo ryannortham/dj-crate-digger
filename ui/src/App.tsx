@@ -1,4 +1,5 @@
 import { filterControlsDisabled } from "@/lib/filters";
+import { SetupPrompt, useSetup } from "@/components/setup";
 import {
   readLibraryLocation,
   saveLibraryLocation,
@@ -379,6 +380,10 @@ function Workspace({
   setPreset: (names?: string[]) => void;
 }) {
   const downloads = useDownloads();
+  const setup = useSetup(view === "dig" || view === "connections");
+  const [setupSkipped, setSetupSkipped] = useState(
+    () => readStorage("setup-skipped") === "true",
+  );
   const mobile = useMobile(),
     library = useLibrary(view),
     runs = useRuns();
@@ -750,7 +755,21 @@ function Workspace({
               </Loading>
             }
           >
-            {view === "dig" ? (
+            {view === "dig" &&
+            (setup.isPending ||
+              (setup.isFetching &&
+                setup.data?.setup?.needed &&
+                !setupSkipped)) ? (
+              <Loading text="Checking your setup…" />
+            ) : view === "dig" && setup.data?.setup?.needed && !setupSkipped ? (
+              <SetupPrompt
+                onConnections={() => navigate("connections")}
+                onSkip={() => {
+                  writeStorage("setup-skipped", "true");
+                  setSetupSkipped(true);
+                }}
+              />
+            ) : view === "dig" ? (
               <Dig
                 sidebarTarget={digSidebar}
                 inlineControls={mobile}

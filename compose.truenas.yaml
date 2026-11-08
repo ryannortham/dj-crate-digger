@@ -1,0 +1,42 @@
+# Apply with: docker compose -f compose.yaml -f compose.truenas.yaml up -d
+# Prepare writable host folders for UID/GID 568. CRATE_DIGGER_HOST_MUSIC must be app-managed.
+services:
+  crate-digger:
+    user: "${CRATE_DIGGER_UID:-568}:${CRATE_DIGGER_GID:-568}"
+    environment:
+      TZ: Australia/Melbourne
+      FORWARDED_ALLOW_IPS: ${CRATE_DIGGER_TRUSTED_PROXIES:-127.0.0.1,::1}
+    volumes:
+      - type: bind
+        source: ${CRATE_DIGGER_HOST_CONFIG:?Set CRATE_DIGGER_HOST_CONFIG}
+        target: /config
+        read_only: false
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CRATE_DIGGER_HOST_DATA:?Set CRATE_DIGGER_HOST_DATA}
+        target: /data
+        read_only: false
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CRATE_DIGGER_HOST_REKORDBOX:?Set CRATE_DIGGER_HOST_REKORDBOX}
+        target: /rekordbox
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CRATE_DIGGER_HOST_MUSIC:?Set CRATE_DIGGER_HOST_MUSIC to an app-managed destination}
+        target: /music
+        read_only: false
+        bind:
+          create_host_path: false
+    networks:
+      - hermes_default
+      - caddy_default
+
+networks:
+  hermes_default:
+    external: true
+  caddy_default:
+    external: true

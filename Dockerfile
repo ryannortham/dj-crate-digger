@@ -20,25 +20,33 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg git \
     && rm -rf /var/lib/apt/lists/* \
     && uv venv /opt/acquisition \
     && uv pip install --python /opt/acquisition/bin/python -r /opt/requirements-acquisition.txt --override /opt/requirements-acquisition-overrides.txt
+COPY --chmod=0644 config.example.yaml /opt/crate-digger/config.defaults.yaml
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 RUN uv run --no-sync camoufox fetch \
-    && chmod -R a+rX /opt/browser-cache \
+    && find /opt/browser-cache -mindepth 1 -maxdepth 1 ! -name uv -exec chmod -R a+rX {} + \
     && mkdir -p /opt/browser-cache/camoufox/fontconfig \
     && chmod 1777 /opt/browser-cache/camoufox/fontconfig
-COPY crate_digger ./crate_digger
+COPY --chmod=0755 crate_digger ./crate_digger
 COPY --from=web /build/crate_digger/interfaces/api/static/ ./crate_digger/interfaces/api/static/
 RUN uv sync --frozen --no-dev \
-    && chmod -R a+rX /app \
+    && uv run --no-sync python -m crate_digger.integrations.browser \
     && mkdir -p /opt/browser-cache/fontconfig /opt/browser-cache/dconf \
     && chmod 1777 /opt/browser-cache/fontconfig /opt/browser-cache/dconf
 
-# Browser profile, Tidal session and database live under /data; config and secrets under /config.
+RUN mkdir -p /config /data /music /rekordbox \
+    && chown 1000:1000 /config /data /music /rekordbox \
+    && chmod 1777 /opt/browser-cache
+
+USER 1000:1000
+# Mutable settings live under /config; sessions, secrets and database under /data.
 ENV PATH=/app/.venv/bin:$PATH \
     HOME=/data \
     PYTHONUNBUFFERED=1 \
-    CRATE_DIGGER_CONFIG=/config/config.yaml
+    CRATE_DIGGER_CONFIG=/config/config.yaml \
+    CRATE_DIGGER_DATA_DIR=/data \
+    CRATE_DIGGER_CONFIG_TEMPLATE=/opt/crate-digger/config.defaults.yaml
 
 EXPOSE 8000
 HEALTHCHECK --interval=60s --timeout=10s --retries=3 \

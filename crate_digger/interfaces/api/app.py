@@ -241,8 +241,8 @@ def _register_pages(app: FastAPI, services: Services, web_session: str) -> None:
 
     @app.get("/health")
     def health() -> dict:
-        with services.db.connect() as conn:
-            conn.execute("SELECT 1")
+        with services.db.read() as conn:
+            conn.execute("SELECT 1 FROM settings LIMIT 1")
         return {"status": "ok"}
 
 

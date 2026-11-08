@@ -15,3 +15,10 @@ tidal-session.json
 logs/
 
 **/node_modules/
+
+# Deployment-specific Compose interpolation values.
+.env
+.env.*
+!.env.example
+*.installation.json
+*.installation-id

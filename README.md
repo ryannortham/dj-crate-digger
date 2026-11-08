@@ -535,8 +535,9 @@ writes a random one to `.local/secrets/crate_digger_token`; give the same value 
 For a native installation that survives moving the checkout, keep configuration and persistent
 state outside the repository. Set `CRATE_DIGGER_CONFIG` to that configuration file (or link the
 checkout's ignored `config.yaml` to it), and configure absolute paths for the database, provider
-sessions, browser profiles, caches, secret files and download destination. Relative paths still
-resolve from the process's working directory. Recreate Python environments after relocating them;
+sessions, browser profiles, caches, secret files and download destination. Explicit relative paths
+resolve from the configuration file's directory. Default state paths use `CRATE_DIGGER_DATA_DIR`,
+or `.local/` beside the configuration when it is unset. Recreate Python environments after relocating them;
 browser profiles require a fresh profile when moving between macOS and Linux.
 
 
@@ -778,8 +779,93 @@ migration. The current verdict still controls learning and queue eligibility.
 
 ## Container
 
-[compose.yaml](compose.yaml) runs the image as UID/GID 568 with `/config`, `/data`, read-only
-music and rekordbox mounts, and the two secrets. Put `config.yaml` in `/config`.
+[compose.yaml](compose.yaml) runs one app instance as non-root UID/GID 1000 with persistent
+named volumes. Start a fresh installation with `docker compose up --build -d`, then open
+`http://localhost:8000`. On first startup the app writes missing settings from
+`config.example.yaml`, creates its database and saves a private API token. It opens a setup
+checklist using the existing Connections controls; optional provider credentials are not required
+to start, and fresh startup sends no assessment or provider requests. Existing settings are never
+replaced by the template. Configuration, account sessions and tokens survive container replacement.
+
+| Location | Contents |
+|---|---|
+| `/config` | Writable `config.yaml` and installation identity |
+| `/data` | Database, account sessions, browser profiles, caches, app-managed secrets and staging |
+| `/music` | App-managed completed downloads (writable) |
+| `/rekordbox` | Collection input (read-only) |
+| `/run/secrets` | Optional deployment-managed credentials (read-only) |
+
+Mount directories rather than individual mutable files: settings and session files are replaced
+atomically. Environment credentials take precedence over configured secret files; Connections
+shows those values as managed and prevents editing them. API tokens are generated once only when
+no deployment token exists. Keep both configuration and data in backups. Installation identity
+files protect an established installation against an empty/replaced data volume; startup refuses
+to create a fresh database when the saved identity is missing or mismatched. Losing all volumes
+cannot be distinguished from a genuinely new installation. Never remove volumes during upgrades.
+
+`CRATE_DIGGER_CONFIG` chooses the settings file. `CRATE_DIGGER_DATA_DIR` anchors default state
+paths. Explicit relative paths are relative to the settings file, including after UI edits.
+`CRATE_DIGGER_CONFIG_TEMPLATE` is optional and used only to initialise a missing settings file.
+The image supplies `/config/config.yaml`, `/data` and its bundled template respectively.
+
+For TrueNAS/Portainer, copy `.env.example` to ignored `.env` and set the host paths,
+then run `docker compose -f compose.yaml -f compose.truenas.yaml up --build -d`.
+The override adds UID/GID 568 and existing Caddy/Hermes networks; prepare the host directories
+with matching ownership. The music destination must be exclusively managed by this app before
+enabling downloads. All paths selected inside the app refer to container-visible mounted folders.
+The base deployment requires no existing proxy networks or host-specific folders.
+The rekordbox mount must contain a copied `master.db` (and any accompanying WAL), not an XML
+export or a music folder. Keep the source read-only and refresh its snapshot from the Mac
+before syncing collection changes. The TrueNAS bind mounts refuse missing host paths so a
+misspelt path cannot silently become an empty collection or replacement data directory.
+Set `CRATE_DIGGER_TRUSTED_PROXIES` to the proxy network subnets and preserve the original
+Host header so HTTPS browser requests retain their correct origin and secure session cookie.
+Check TrueNAS ACLs as well as ownership: inherited access can remain after `chmod`.
+Credentials remain optional during onboarding. To supply the two deployment-managed secret files,
+set their file paths in `.env` and append `-f compose.secrets.yaml` after the other Compose files.
+Otherwise enter the assessment key in Connections and let the app generate its persistent token.
+
+Run `python3 scripts/smoke_container.py local/crate-digger:latest` after building the image.
+The test uses disposable named volumes, fixture credentials and generated audio: it verifies
+cold startup, non-root browser execution, real ffmpeg/Beets import, settings and token persistence,
+managed-secret restrictions, graceful shutdown and missing-volume protection. It deletes only
+its own containers and volumes. The Container workflow runs on GitHub-hosted Linux runners for
+pull requests and main. Main publishes the tested image to GHCR with its full commit tag;
+version tags publish an additional version tag. Deploy a fixed image tag using
+`CRATE_DIGGER_IMAGE`; upgrades replace the container while retaining its volumes.
+
+### Private Portainer deployment
+
+The workflow's deployment job runs only after the main-branch image passes its container checks
+and is published. It advances the generated `deploy` branch with one `compose.yaml`, pinning
+the image by its immutable registry digest. That branch contains the merged NAS configuration,
+with no build instructions or credentials. Host paths and secret-file paths remain variables
+supplied by Portainer. An older workflow cannot promote after main has advanced; re-running an
+unchanged promotion leaves the deployment branch alone. Version tags do not change the NAS target.
+
+Configure a Git-backed Portainer stack to read `refs/heads/deploy`, Compose path `compose.yaml`,
+and enable source polling every five minutes using Portainer's
+[GitOps update settings](https://docs.portainer.io/user/docker/stacks/add#gitops-updates).
+Portainer makes outbound connections to GitHub and GHCR; it needs no
+public API, webhook, VPN or GitHub runner on the NAS. Supply read-only repository access and
+GHCR package access in Portainer, and load the NAS variables from `.env.example`. This deployment
+uses the existing deployment-owned secret files; keep `OPENAI_API_KEY_FILE` and
+`CRATE_DIGGER_TOKEN_FILE` pointed at those files. Do not put credential values in Git.
+
+An existing editor-created stack must be migrated deliberately: export its saved definition and
+environment, back up its configuration and database, and preserve its project name, mounts,
+networks, UID/GID and proxy settings. Portainer cannot turn an editor-created stack into a
+Git-backed stack merely by changing its Git settings. Keep the current app running until the
+tested image and deployment branch exist; verify the replacement through Portainer and the app's
+native health check. Do not run two app instances against the same database. Disable other image
+updaters for this stack so Git polling is its only deployment owner.
+
+The workflow needs `contents: write` only in its promotion job, and `packages: write` only in
+its image job. It uses the repository's automatic `GITHUB_TOKEN`, with no NAS credentials.
+Promotion means a tested image is available for Portainer to pull; it does not mean the private
+NAS deployment has completed. Check Portainer's deployment result and the NAS health monitor.
+For rollback, restore a previously reviewed deployment definition on `deploy`; if an upgrade
+changed the database schema, check compatibility or restore the matching data backup first.
 
 For SoundCloud account sign-in on a NAS, set
 `providers.soundcloud.session_path: /data/soundcloud-session.json`. Keep `/data` on a persistent

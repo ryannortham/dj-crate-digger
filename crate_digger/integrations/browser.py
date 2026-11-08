@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 from platform import system
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Literal
 
 from crate_digger.plugins import ConfigModel
@@ -73,3 +73,11 @@ def _profile_preset(profile: Path, native_os: str) -> dict:
         if temporary:
             temporary.unlink(missing_ok=True)
     return preset
+
+
+if __name__ == "__main__":
+    # Bake the fingerprint model into the image while its Python environment is writable.
+    with TemporaryDirectory() as directory:
+        _profile_preset(
+            Path(directory), {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}[system()]
+        )

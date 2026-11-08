@@ -28,6 +28,7 @@ records their removal. A misspelt path fails rather than passing with no checks.
 | --- | --- |
 | Markdown/docs | Review prose, examples and links; no executable checks |
 | Python tests | Selected files, Ruff lint and formatting; deleted tests widen to remaining Python tests |
+| Container workflow or deployment promotion script | Isolated deployment tests for digest pinning, preserved mounts, promotion failures and branch races; validate Compose with Docker separately |
 | Collection, discovery, genres, providers, ranking or judging | Functional Python group plus service/API/CLI contracts; changed-file Ruff and full production type checking |
 | Vendor integration | Vendor tests and adapter contracts; unfamiliar vendors widen to all non-browser Python tests |
 | Shared Python, database, app services or adapters | All Python and browser tests |

@@ -10,7 +10,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from crate_digger.app.config import AppConfig
+from crate_digger.app.config import AppConfig, resolve_paths
 from crate_digger.plugins import Plugin, SecretRef
 
 
@@ -47,6 +47,8 @@ def _secret_owner(ref: SecretRef) -> str | None:
     if os.environ.get(ref.env, "").strip():
         return f"Managed by the {ref.env} environment variable. Change it on the server."
     for path in ref.files:
+        if path.is_relative_to(Path("/run/secrets")) and (path.is_file() or path == ref.files[-1]):
+            return "Provided by deployment. Change this secret in the deployment settings."
         if path.is_file():
             if path != ref.files[-1]:
                 return f"Managed by the server secret at {path}. Change it on the server."
@@ -165,7 +167,7 @@ def configure(config: AppConfig, kind: str, name: str, key: str, value: Any) -> 
         raw = (
             yaml.safe_load(path.read_text(encoding="utf-8"))
             if path.exists()
-            else config.model_dump(mode="json")
+            else config.model_dump(mode="json", serialize_as_any=True)
         )
         raw = raw or {}
         AppConfig.model_validate(raw)
@@ -202,7 +204,7 @@ def configure(config: AppConfig, kind: str, name: str, key: str, value: Any) -> 
         raise ValueError(
             "Could not save configuration. Check the server's config file and permissions."
         ) from None
-    updated._path = path
+    resolve_paths(updated, path)
     return updated
 
 

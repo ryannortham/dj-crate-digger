@@ -21,6 +21,7 @@ async function saveJudgeEnabled(value: SettingValue) {
     settings = actual;
   }
   queryClient.setQueryData(["settings"], settings);
+  void queryClient.invalidateQueries({ queryKey: ["status"] });
   void queryClient.invalidateQueries({ queryKey: ["integrations"] });
   return settings.judge_enabled;
 }
@@ -49,6 +50,7 @@ export async function saveConnectionField(
     saved = row;
   }
   updateDownloadsEnabled(field, value);
+  void queryClient.invalidateQueries({ queryKey: ["status"] });
   if (integration.kind === "judge") {
     void queryClient.invalidateQueries({ queryKey: ["integrations"] });
     saved = {

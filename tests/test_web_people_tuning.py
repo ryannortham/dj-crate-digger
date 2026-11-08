@@ -1398,6 +1398,7 @@ def test_artist_filter_bar_motion(app_page, width, reduced):
     page.get_by_role("button", name="Artists", exact=True).click()
     page.evaluate("document.documentElement.style.setProperty('--motion-panel', '400ms')")
     header = page.locator(".artist-directory-header")
+    expect(header).to_be_visible()
     collapsed_height = header.bounding_box()["height"]
     toggle = page.get_by_role("button", name="Toggle artist filters", exact=True)
     panel = page.locator("#artist-filter-bar")
