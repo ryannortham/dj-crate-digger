@@ -1,0 +1,94 @@
+{
+  "networks": {
+    "caddy_default": {
+      "external": true
+    },
+    "hermes_default": {
+      "external": true
+    }
+  },
+  "secrets": {
+    "crate_digger_token": {
+      "file": "${CRATE_DIGGER_TOKEN_FILE:?Set CRATE_DIGGER_TOKEN_FILE}"
+    },
+    "openai_api_key": {
+      "file": "${OPENAI_API_KEY_FILE:?Set OPENAI_API_KEY_FILE}"
+    }
+  },
+  "services": {
+    "crate-digger": {
+      "environment": {
+        "FORWARDED_ALLOW_IPS": "${CRATE_DIGGER_TRUSTED_PROXIES:-127.0.0.1,::1}",
+        "TZ": "Australia/Melbourne"
+      },
+      "image": "ghcr.io/ryannortham/dj-crate-digger@sha256:402bdfc6cdf9c7427f01c97d1973b2d45358629787252d0059132c8500f0edd3",
+      "init": true,
+      "networks": {
+        "caddy_default": null,
+        "hermes_default": null
+      },
+      "ports": [
+        "127.0.0.1:${CRATE_DIGGER_PORT:-8000}:8000"
+      ],
+      "restart": "unless-stopped",
+      "secrets": [
+        {
+          "source": "openai_api_key",
+          "target": "/run/secrets/openai_api_key"
+        },
+        {
+          "source": "crate_digger_token",
+          "target": "/run/secrets/crate_digger_token"
+        }
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "shm_size": "1gb",
+      "stop_grace_period": "60s",
+      "user": "${CRATE_DIGGER_UID:-568}:${CRATE_DIGGER_GID:-568}",
+      "volumes": [
+        {
+          "bind": {
+            "create_host_path": false
+          },
+          "read_only": false,
+          "source": "${CRATE_DIGGER_HOST_CONFIG:?Set CRATE_DIGGER_HOST_CONFIG}",
+          "target": "/config",
+          "type": "bind"
+        },
+        {
+          "bind": {
+            "create_host_path": false
+          },
+          "read_only": false,
+          "source": "${CRATE_DIGGER_HOST_DATA:?Set CRATE_DIGGER_HOST_DATA}",
+          "target": "/data",
+          "type": "bind"
+        },
+        {
+          "bind": {
+            "create_host_path": false
+          },
+          "read_only": false,
+          "source": "${CRATE_DIGGER_HOST_MUSIC:?Set CRATE_DIGGER_HOST_MUSIC to an app-managed destination}",
+          "target": "/music",
+          "type": "bind"
+        },
+        {
+          "bind": {
+            "create_host_path": false
+          },
+          "read_only": true,
+          "source": "${CRATE_DIGGER_HOST_REKORDBOX:?Set CRATE_DIGGER_HOST_REKORDBOX}",
+          "target": "/rekordbox",
+          "type": "bind"
+        }
+      ],
+      "pull_policy": "always",
+      "labels": {
+        "org.opencontainers.image.revision": "8e8def684dc1df791712969a3228139a6c73f054"
+      }
+    }
+  }
+}
