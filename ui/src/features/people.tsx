@@ -117,7 +117,7 @@ function ArtistGenreTags({ genres }: { genres: string[] }) {
             <Hint content={genres.slice(visible).join(", ")}>
               <Badge variant="secondary" asChild>
                 <li aria-label={genres.slice(visible).join(", ")}>
-                  +{genres.length - visible}
+                  {`+${genres.length - visible}`}
                 </li>
               </Badge>
             </Hint>
@@ -135,7 +135,7 @@ function ArtistGenreTags({ genres }: { genres: string[] }) {
           ))}
           {genres.map((_, index) => (
             <Badge key={index} variant="secondary" asChild>
-              <li>+{index + 1}</li>
+              <li>{`+${index + 1}`}</li>
             </Badge>
           ))}
         </ul>

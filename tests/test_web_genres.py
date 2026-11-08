@@ -898,3 +898,38 @@ def test_approved_genre_becomes_a_variant_in_one_action(library_page, width):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     with services.db.read() as conn:
         assert conn.execute("SELECT count(*) FROM genre_answers").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_long_genre_pills_truncate_and_reveal_the_full_label(browser_page, width):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    label = "Progressive melodic underground house with extended genre context"
+    track = {
+        "track_id": 1,
+        "artist": "Producer",
+        "title": "Discovery",
+        "primary_genre": {"id": 1, "label": label, "basis": "contextual_inference"},
+    }
+    open_app(page, queue={"items": [track]})
+    page.route("**/api/tracks/1", lambda route: route.fulfill(json=track))
+    page.reload()
+    if width > 850:
+        pill = page.locator(".track-row .track-genre [data-slot=badge]")
+        expect(pill).to_be_visible()
+        pill.hover()
+        expect(page.get_by_role("tooltip")).to_have_text(label)
+        page.keyboard.press("Escape")
+    page.locator(".track-select").click()
+    pill = page.locator("#detail").get_by_role("combobox", name=f"Edit genre: {label}")
+    expect(pill).to_be_visible()
+    text = pill.locator('[data-slot="badge-label"]')
+    expect(text).to_have_css("white-space", "nowrap")
+    expect(text).to_have_css("text-overflow", "ellipsis")
+    assert text.evaluate("el => el.scrollWidth > el.clientWidth")
+    assert pill.bounding_box()["height"] < 32
+    pill.hover()
+    expect(page.get_by_role("tooltip")).to_have_text(label)
+    pill.press("Escape")
+    pill.click()
+    expect(page.get_by_role("listbox", name="Approved genres")).to_be_visible()

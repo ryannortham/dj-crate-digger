@@ -49,7 +49,7 @@ def test_icon_help_uses_theme_tokens_and_keyboard_dismissal(browser_page, theme)
     for selector, label in [
         ("#toggle-nav", "Collapse library sidebar"),
         ("#toggle-detail", "Collapse player sidebar"),
-        (".track-row .review-up", "Like"),
+        (".player .review-up", "Like"),
     ]:
         control = page.locator(selector)
         control.focus()
@@ -74,6 +74,7 @@ def test_icon_help_uses_theme_tokens_and_keyboard_dismissal(browser_page, theme)
 
 def test_review_hover_changes_to_undo_and_provider_link_keeps_semantics(web_browser):
     page, _, reviews, _, errors = open_review_page(web_browser)
+    page.set_viewport_size({"width": 1900, "height": 1000})
     like = page.locator(".track-row").first.get_by_role("button", name="Like Track 1", exact=True)
     like.click()
     expect(like).to_have_attribute("aria-pressed", "true")

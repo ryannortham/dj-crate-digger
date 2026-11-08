@@ -187,3 +187,22 @@ def test_background_list_refresh_keeps_filter_controls_enabled(library_page, wid
     for route in held:
         route.fallback()
     expect(page.locator(".track-row")).to_have_count(2)
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_long_filter_chip_truncates_with_hover_text_and_remains_removable(library_page, width):
+    page, _ = library_page
+    page.set_viewport_size({"width": width, "height": 950})
+    value = "a very long track search phrase " * 5
+    search = page.get_by_role("combobox", name="Search tracks", exact=True)
+    search.fill(value)
+    page.get_by_role("option", name=f"Contains “{value.strip()}”", exact=True).click()
+    label = f"Contains: {value.strip()}"
+    chip = page.get_by_role("button", name=f"Remove {label} filter", exact=True)
+    expect(chip).to_be_visible()
+    assert chip.bounding_box()["height"] < 32
+    chip.hover()
+    expect(page.get_by_role("tooltip")).to_have_text(label)
+    chip.press("Escape")
+    chip.click()
+    expect(chip).to_have_count(0)

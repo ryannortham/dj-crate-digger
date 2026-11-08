@@ -178,9 +178,9 @@ def test_review_removes_track_from_next_up_and_advancement(browser_page, verdict
     page.get_by_role("button", name="Play Discovery 1", exact=True).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
     row = page.locator('.track-row[data-outcome-track-id="2"]')
-    row.hover()
+    row.locator(".track-select").click()
     label = {"up": "Like", "down": "Dislike", "dismiss": "Skip"}[verdict]
-    row.get_by_role("button", name=f"{label} Discovery 2", exact=True).click()
+    page.locator("#detail").get_by_role("button", name=f"{label} Discovery 2", exact=True).click()
     page.get_by_role("button", name="Play queue", exact=True).click()
     drawer = page.get_by_role("dialog", name="Play queue", exact=True)
     expect(drawer.get_by_role("button", name="Discovery 2 Producer", exact=True)).to_have_count(0)

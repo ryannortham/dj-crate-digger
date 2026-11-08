@@ -240,7 +240,7 @@ def test_reselecting_track_preserves_row_artwork_and_player(browser_page):
 
 
 @pytest.mark.parametrize("width", [390, 900, 1136, 1440])
-def test_queue_long_names_wrap_without_clipping(browser_page, width):
+def test_queue_long_names_use_two_lines_and_preserve_full_text(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     item = {
@@ -253,16 +253,16 @@ def test_queue_long_names_wrap_without_clipping(browser_page, width):
     open_app(page, queue={"items": [item]})
     expect(page.locator(".track-title strong")).to_have_text(item["title"])
     for selector in [".track-title strong", ".track-title span"]:
-        assert page.locator(selector).evaluate(
-            "node => node.scrollWidth <= node.clientWidth && "
-            "node.scrollHeight <= node.clientHeight && "
-            "getComputedStyle(node).whiteSpace === 'normal'"
-        )
+        label = page.locator(selector)
+        expect(label).to_have_css("white-space", "nowrap")
+        expect(label).to_have_css("text-overflow", "ellipsis")
+    expect(page.locator(".track-title > span")).to_have_text(item["artist"])
+    assert page.locator(".track-row").bounding_box()["height"] <= 80
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if width == 1136:
         expect(page.locator(".column-set")).to_be_hidden()
     if width == 900:
-        expect(page.locator(".column-djs")).to_be_hidden()
+        expect(page.locator(".column-djs")).to_be_visible()
 
 
 def test_cover_recovers_using_same_image_smaller_rendition(browser_page):
@@ -521,6 +521,10 @@ def test_footer_does_not_invent_a_local_artist_profile_without_a_person_id(brows
 def assert_review_controls_fit(page):
     row_buttons = page.locator(".track-row").first.locator(".review-actions button")
     player_buttons = page.locator(".player .review-actions button")
+    if not row_buttons.first.is_visible():
+        for button in player_buttons.all():
+            expect(button).to_be_visible()
+        return
     for row_button, player_button in zip(row_buttons.all(), player_buttons.all(), strict=True):
         row = row_button.bounding_box()
         player = player_button.bounding_box()

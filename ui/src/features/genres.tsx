@@ -273,10 +273,7 @@ function GenreRow({
             >
               <span className="editable-list-heading">
                 <span>
-                  <Badge
-                    variant="secondary"
-                    className="max-w-full whitespace-normal break-words"
-                  >
+                  <Badge variant="secondary" className="min-w-0 max-w-full">
                     {bucket.name}
                   </Badge>
                 </span>

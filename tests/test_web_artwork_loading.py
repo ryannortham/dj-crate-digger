@@ -455,15 +455,11 @@ def test_background_artwork_arrives_during_review_and_after_pagination(browser_p
     expect(page.locator(".dj-profile .artwork-spinner")).to_have_count(50)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     expect(page.locator(".dj-profile img")).to_have_count(0)
-    page.locator(".track-row").first.get_by_role("button", name="Like Song 1", exact=True).click()
+    page.locator(".player").get_by_role("button", name="Like Song 1", exact=True).click()
     expect(page.locator(".track-row .review-up").first).to_have_attribute("aria-pressed", "true")
     state["photos"] = True
     expect(page.locator(".dj-profile img")).to_have_count(50)
-    if width > 1100:
-        expect(page.locator(".dj-profile").first.locator(".artwork-spinner")).to_have_count(0)
-    else:
-        # Hidden mobile portraits defer their lazy download until they become visible.
-        expect(page.locator(".dj-profile").first).not_to_be_visible()
+    expect(page.locator(".dj-profile").first.locator(".artwork-spinner")).to_have_count(0)
     expect(page.locator(".track-row .review-up").first).to_have_attribute("aria-pressed", "true")
     assert reads == [0]
     assert batches == [list(range(1, 51))]

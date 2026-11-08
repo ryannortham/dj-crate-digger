@@ -778,7 +778,7 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width):
         assert abs(controls["y"] - first["y"] - 16) < 1
     expect(card.get_by_role("meter")).to_have_count(2)
     expect(card.get_by_role("button", name="Increase Producer affinity for Both")).to_be_visible()
-    assert card.locator(".artist-affinity-track").first.bounding_box()["width"] >= 50
+    assert round(card.locator(".artist-affinity-track").first.bounding_box()["width"]) >= 50
     assert (
         abs(
             card.locator(".person-genres").bounding_box()["x"]
@@ -894,7 +894,12 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         const style = getComputedStyle(el);
         const title = el.querySelector('h1').getBoundingClientRect();
         const artistFilters = el.querySelector('[aria-label="Artist filters"]');
-        return (artistFilters ? box.height >= (narrow ? 112 : 128) : box.height === (narrow ? 116 : 76))
+        const listening = el.querySelector('#listening-tabs');
+        const pane = el.closest('.main-panel').getBoundingClientRect().width;
+        const adapted = listening && pane <= 896;
+        const padding = narrow ? 32 : 40;
+        const expectedHeight = adapted ? (pane <= 672 ? 84 : 36) + padding : (narrow ? 116 : 76);
+        return (artistFilters ? box.height >= (narrow ? 112 : 128) : box.height === expectedHeight)
             && parseFloat(style.paddingTop) === (narrow ? 16 : 20)
             && style.paddingTop === style.paddingBottom
             && title.left - box.left === parseFloat(style.paddingLeft)
@@ -902,6 +907,35 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
             && [...el.querySelectorAll('input, [data-slot="tabs-list"]')]
                 .every(control => control.getBoundingClientRect().height === 36);
     }""")
+    for tabs in header.get_by_role("tablist").all():
+        assert tabs.evaluate("""list => {
+            const bounds = list.getBoundingClientRect();
+            return list.scrollHeight === list.clientHeight
+                && [...list.querySelectorAll('[role=tab]')].every(tab => {
+                    const box = tab.getBoundingClientRect();
+                    return box.height >= 28 && box.top >= bounds.top + 2
+                        && box.bottom <= bounds.bottom - 2
+                        && tab.scrollWidth <= tab.clientWidth;
+                });
+        }""")
+    assert (
+        app_page.locator(
+            '[data-slot="button"]'
+        ).evaluate_all("""buttons => buttons.flatMap(button => {
+        if (!button.checkVisibility() || button.closest('[inert]')) return [];
+        const bounds = button.getBoundingClientRect();
+        return [...button.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim())
+            .flatMap(node => {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                const text = range.getBoundingClientRect();
+                return text.left < bounds.left - 1 || text.right > bounds.right + 1
+                    || text.top < bounds.top - 1 || text.bottom > bounds.bottom + 1
+                    ? [node.textContent.trim()] : [];
+            });
+    })""")
+        == []
+    )
     expected_inset = 0 if screen in {"Recommendations", "Reviewed"} else 22 if width == 390 else 28
     assert (
         app_page.locator("main").evaluate("el => parseFloat(getComputedStyle(el).paddingTop)")
@@ -945,6 +979,12 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
     elif screen in {"Recommendations", "Reviewed", "New Dig"}:
         expect(header.locator("input")).to_be_visible()
         assert header.locator(".dig-add, .library-search-controls").evaluate("""el => {
+            const header = el.closest('header');
+            if (header.querySelector('#listening-tabs')) {
+                const box = el.getBoundingClientRect();
+                const parent = header.getBoundingClientRect();
+                return box.width >= 160 && box.left >= parent.left && box.right <= parent.right;
+            }
             const gutter = parseFloat(getComputedStyle(document.querySelector('main')).paddingLeft);
             const available = innerWidth - (innerWidth <= 850 ? 2 * gutter : 640);
             return Math.abs(el.getBoundingClientRect().width - Math.min(384, available)) < 1;

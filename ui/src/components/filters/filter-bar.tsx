@@ -42,12 +42,14 @@ export function FilterBar<Kind extends string>({
           >
             <button
               type="button"
-              className="max-w-full whitespace-normal text-left hover:bg-secondary-hover"
+              className="min-w-0 max-w-full text-left hover:bg-secondary-hover"
               aria-label={`Remove ${filter.label} filter`}
               onClick={() => onChange(filters.filter((_, i) => i !== index))}
             >
               {renderIcon?.(filter)}
-              <span className="min-w-0 break-words">{filter.label}</span>
+              <span data-slot="badge-label" className="min-w-0 truncate">
+                {filter.label}
+              </span>
               <X className="shrink-0" />
             </button>
           </Badge>

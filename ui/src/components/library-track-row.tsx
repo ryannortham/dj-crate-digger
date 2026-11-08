@@ -72,22 +72,28 @@ export function LibraryTrackRow({
           </a>
         </Hint>
       ))}
-      {people.length > 5 && (
-        <Hint
-          content={people
-            .slice(5)
-            .map((person) => person.name)
-            .join(", ")}
-        >
-          <span
-            className="portrait-count"
-            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
-            tabIndex={0}
-            aria-label={`${people.length - 5} more DJs`}
-          >
-            +{people.length - 5}
-          </span>
-        </Hint>
+      {[2, 5].map(
+        (limit) =>
+          people.length > limit && (
+            <Hint
+              key={limit}
+              content={people
+                .slice(limit)
+                .map((person) => person.name)
+                .join(", ")}
+            >
+              <span
+                className={
+                  limit === 2 ? "compact-portrait-count" : "portrait-count"
+                }
+                // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
+                tabIndex={0}
+                aria-label={`${people.length - limit} more DJs`}
+              >
+                +{people.length - limit}
+              </span>
+            </Hint>
+          ),
       )}
       {!people.length && (track.facts?.djs?.join(", ") || "—")}
     </div>
@@ -185,8 +191,8 @@ export function LibraryTrackRow({
       }}
     >
       {renderTrackEntry()}
-      {renderGenre()}
       {renderSelectorFacts()}
+      {renderGenre()}
       {renderLatestSets()}
       {secondary}
       {actions}
@@ -205,11 +211,11 @@ export function LibraryTrackHeading({
   return (
     <div className="list-heading" {...props}>
       <span className="column-track">Track</span>
-      <span className="column-genre">Genre</span>
       <span className="column-djs">Played by</span>
+      <span className="column-genre">Genre</span>
       <span className="column-set">Latest sets</span>
       <span id="date-heading">{dateHeading}</span>
-      <span>{actionHeading}</span>
+      {actionHeading && <span className="column-review">{actionHeading}</span>}
     </div>
   );
 }
@@ -252,13 +258,13 @@ export function LibraryTrackSkeleton({
               </div>
             </div>
           </div>
-          <div className="track-genre">
-            <Skeleton className="h-[1.625rem] w-20 max-w-full rounded-full" />
-          </div>
           <div className="track-facts">
             {[0, 1, 2].map((person) => (
               <Skeleton key={person} className="portrait size-9 rounded-full" />
             ))}
+          </div>
+          <div className="track-genre">
+            <Skeleton className="h-[1.625rem] w-20 max-w-full rounded-full" />
           </div>
           <div className="latest-set space-y-2">
             <Skeleton className="h-3 w-full" />

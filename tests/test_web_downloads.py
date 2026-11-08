@@ -394,6 +394,17 @@ def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page, w
     })""")
     expect(panel.locator(".dig-run-counts > div").first).to_have_text("Tracks5")
     expect(panel.get_by_text("Active", exact=True)).to_have_count(0)
+    button = panel.get_by_role("button", name="Download tracks", exact=True)
+    expect(button.locator("svg")).to_have_count(0)
+    assert button.evaluate("""el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        const button = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return text.left >= button.left + parseFloat(style.paddingLeft)
+            && text.right <= button.right - parseFloat(style.paddingRight);
+    }""")
     page.screenshot(path=str(tmp_path / f"download-sidebar-{width}.png"), full_page=True)
     panel.get_by_role("button", name="Download tracks", exact=True).click()
     expect(panel.get_by_role("button", name="Download tracks", exact=True)).to_be_enabled()
@@ -689,3 +700,90 @@ def test_download_activity_shares_the_download_trace(download_page, width, statu
         expect(trace).to_contain_text("Final verification failed")
     assert not any(path.startswith("/api/runs/") and path.endswith("/events") for path in requests)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("tab", ["Current", "Reviewed", "Queue", "History"])
+def test_track_table_adapts_as_each_panel_closes(download_page, tab, tmp_path):
+    page, services, tid = download_page
+    listening = tab in {"Current", "Reviewed"}
+    if tab == "History":
+        job = services.downloads_add([tid], "initial")["items"][0]["job"]
+        services.download_coordinator.update(job["id"], status="succeeded")
+    if tab == "Current":
+        page.route(
+            "**/api/queue?*",
+            lambda route: route.fulfill(
+                json={
+                    "items": [
+                        {
+                            "track_id": tid,
+                            "title": "Liked Song",
+                            "artist": "Maker",
+                            "facts": {
+                                "dj_people": [
+                                    {"person_id": i, "name": f"DJ {i}"} for i in range(1, 6)
+                                ]
+                            },
+                        }
+                    ]
+                }
+            ),
+        )
+    page.set_viewport_size({"width": 1512, "height": 945})
+    view = "queue" if listening else "downloads"
+    page.goto(f"http://crate.test/?view={view}#token=fixture")
+    trigger = page.get_by_role("tab", name=tab, exact=True)
+    trigger.click()
+    row = page.locator(".track-row").first
+    expect(row).to_be_visible()
+    # Match the roomy sidebars in the laptop layout before exercising each toggle.
+    for handle, delta in [("#resize-nav", 96), ("#resize-detail", -32)]:
+        bounds = page.locator(handle).bounding_box()
+        x, y = bounds["x"] + bounds["width"] / 2, bounds["y"] + 60
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + delta, y, steps=5)
+        page.mouse.up()
+    right = "player" if listening else "downloads"
+    for toggle in [
+        None,
+        "Collapse library",
+        "Expand library",
+        f"Collapse {right}",
+        "Collapse library",
+    ]:
+        if toggle:
+            page.get_by_role("button", name=f"{toggle} sidebar", exact=True).click()
+            opposite = "Expand" if toggle.startswith("Collapse") else "Collapse"
+            expect(
+                page.get_by_role("button", name=f"{opposite} {toggle.split()[1]} sidebar")
+            ).to_be_visible()
+        assert row.bounding_box()["height"] <= 72
+        assert trigger.bounding_box()["height"] >= 28
+        assert trigger.evaluate("""el => {
+            const list = el.closest('[role=tablist]');
+            return list.clientWidth >= list.scrollWidth && list.clientHeight >= list.scrollHeight;
+        }""")
+        expect(row.locator(".track-facts")).to_be_visible()
+        expect(row.locator(".track-genre")).to_be_visible()
+        width = row.evaluate("el => el.offsetWidth")
+        if not toggle:
+            assert width <= 768
+            page.screenshot(path=str(tmp_path / f"{tab}-panels-open.png"))
+        if tab == "Current" and width <= 1088:
+            expect(row.locator(".dj-profile:visible")).to_have_count(2)
+            expect(row.locator(".compact-portrait-count")).to_have_text("+3")
+        assert row.locator(".track-providers").is_visible() == (width > 832)
+        assert row.locator(".last-seen").is_visible() == (width > 768)
+        if listening:
+            assert row.locator(".review-actions").is_visible() == (width > 928)
+        assert row.evaluate("el => el.scrollWidth <= el.clientWidth")
+
+    page.set_viewport_size({"width": 2560, "height": 1376})
+    page.get_by_role("button", name="Expand library sidebar").click()
+    page.get_by_role("button", name=f"Expand {right} sidebar").click()
+    sets = row.locator(".latest-set")
+    expect(sets).to_be_visible()
+    assert (
+        abs(row.locator(".track-title").bounding_box()["width"] - sets.bounding_box()["width"]) < 1
+    )

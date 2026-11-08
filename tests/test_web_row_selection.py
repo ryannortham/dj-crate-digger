@@ -23,6 +23,7 @@ def test_noninteractive_row_areas_select_the_track(web_browser):
 
 def test_row_controls_and_links_do_not_change_selection(web_browser):
     page, verdicts, _, _, errors = open_review_page(web_browser)
+    page.set_viewport_size({"width": 1900, "height": 1000})
     row = page.locator(".track-row").nth(1)
     row.get_by_role("button", name="Like Track 2", exact=True).click()
     expect(row.get_by_role("button", name="Like Track 2", exact=True)).to_have_attribute(

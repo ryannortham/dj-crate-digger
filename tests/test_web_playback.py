@@ -342,7 +342,7 @@ def test_owned_player_uses_detail_date_and_ignores_review_shortcuts(browser_page
     expect(actions.locator(".collection-status")).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [1800, 1440, 1150])
+@pytest.mark.parametrize("width", [1800, 1512, 1440, 1280, 1150])
 def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
@@ -367,11 +367,26 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
         assert abs(bounds["x"] - date_bounds["x"] + 4) <= 1
         assert abs(bounds["width"] - date_bounds["width"]) <= 1
     icon_bounds = control.locator("button svg").bounding_box()
+    assert (
+        abs((bounds["y"] + bounds["height"] / 2) - (icon_bounds["y"] + icon_bounds["height"] / 2))
+        < 1
+    )
+    assert bounds["width"] >= 44
     assert 6 <= bounds["x"] - icon_bounds["x"] - icon_bounds["width"] <= 12
     footer = page.locator(".player").bounding_box()
     assert footer["y"] <= bounds["y"]
     assert bounds["y"] + bounds["height"] <= footer["y"] + footer["height"]
     assert page.locator(".player-content").evaluate("node => node.scrollWidth <= node.clientWidth")
+    for toggle in ["#toggle-nav", "#toggle-detail", "#toggle-nav", "#toggle-detail"]:
+        page.locator(toggle).click()
+        expect(control).to_be_visible()
+        assert control.evaluate("""el => {
+            const icon = el.querySelector('button').getBoundingClientRect();
+            const rail = el.querySelector('[data-slot="slider"]').getBoundingClientRect();
+            return Math.abs(icon.y + icon.height / 2 - rail.y - rail.height / 2) < 1
+                && rail.width >= 40;
+        }""")
+    bounds = bar.bounding_box()
     page.mouse.move(0, 0)
     expect(slider).to_have_css("opacity", "0")
     page.mouse.move(bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2)

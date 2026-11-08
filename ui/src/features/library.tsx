@@ -998,6 +998,13 @@ export function Inspector({
       <DownloadShortcut
         track={{ ...track, review: detail?.review ?? track.review }}
       />
+      {track.track_id !== library.playbackTrack?.track_id &&
+        !track.owned &&
+        !detail?.owned && (
+          <div className="ml-auto">
+            <ReviewActions track={track} library={library} />
+          </div>
+        )}
     </div>
   );
   const renderRelatedSets = () => (

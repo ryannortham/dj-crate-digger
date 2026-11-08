@@ -431,19 +431,11 @@ main.library-view {
 #workspace[data-view="activity"] {
   max-width: 1100px;
 }
-#settings-tabs,
-#listening-tabs {
+#settings-tabs {
   min-width: 0;
   justify-content: flex-start;
   margin-left: auto;
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-/* Keep notification controls on the same timing as the rest of the app. */
-[data-slot="tabs-trigger"]::after,
-#listening-tabs [data-slot="tabs-trigger"]::after {
-  bottom: -3px;
 }
 .settings-section {
   margin-top: 32px;
@@ -1011,19 +1003,14 @@ main.library-view {
 .track-row,
 .track-row-skeleton {
   --track-leading-width: 146px;
-  --track-text-width: calc(
-    (
-        100% - var(--track-leading-width) - 120px - 196px -
-          var(--date-column-width) - var(--review-actions-width) - 60px
-      ) /
-      2
-  );
   cursor: pointer;
   display: grid;
   grid-template-columns:
-    calc(var(--track-text-width) + var(--track-leading-width))
-    120px 196px var(--track-text-width)
-    var(--date-column-width) var(--review-actions-width);
+    calc(var(--track-leading-width) - 12px) minmax(0, 1fr) 196px 120px minmax(
+      0,
+      1fr
+    )
+    var(--date-column-width) var(--action-column, var(--review-actions-width));
   gap: 12px;
   align-items: center;
 }
@@ -1147,7 +1134,9 @@ main.library-view {
 }
 .track-facts {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow: clip;
   align-items: center;
   padding-right: 12px;
   font-size: 0.875rem;
@@ -1175,7 +1164,8 @@ main.library-view {
   width: 40px;
   height: 40px;
 }
-.portrait-count {
+.portrait-count,
+.compact-portrait-count {
   padding: 4px;
   font-size: 0.8125rem;
   color: var(--muted-foreground);
@@ -1318,6 +1308,7 @@ aside#inspector {
   align-self: center;
   justify-self: end;
   min-width: 0;
+  max-width: 100%;
   text-align: right;
 }
 .detail-identity p {
@@ -1504,8 +1495,6 @@ main:has(#workspace[data-view="dig"]) {
   min-width: 0;
   max-width: 100%;
   justify-self: end;
-  overflow-x: auto;
-  overflow-y: hidden;
 }
 .settings-header > [data-slot="tabs-list"] {
   grid-column: 2 / -1;
@@ -1848,7 +1837,7 @@ main:has(#workspace[data-view="dig"]) {
   min-height: --spacing(9);
 }
 .dig-panel-controls > button {
-  width: 50%;
+  min-width: 50%;
 }
 .dig-run-panel .run-progress {
   margin: 0;
@@ -2089,7 +2078,10 @@ main:has(#workspace[data-view="dig"]) {
 }
 .player-content {
   display: grid;
-  grid-template-columns: minmax(100px, 1fr) minmax(200px, 1.3fr) minmax(0, 1fr);
+  grid-template-columns: minmax(100px, 1fr) minmax(200px, 1.3fr) minmax(
+      max-content,
+      1fr
+    );
   align-items: center;
   gap: 18px;
 }
@@ -2136,7 +2128,7 @@ main:has(#workspace[data-view="dig"]) {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr);
   width: calc(42px + var(--date-column-width));
-  min-width: 36px;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
   margin-right: var(--workspace-scrollbar, 0px);
@@ -2147,19 +2139,6 @@ main:has(#workspace[data-view="dig"]) {
 .volume-control > .playback-seek {
   width: 100%;
   margin-left: -4px;
-}
-/* Match a date label's text width, with 4px of overhang at each end. */
-.volume-control > .playback-seek::before {
-  content: "23 Oct 2026";
-  display: block;
-  visibility: hidden;
-  padding-inline: 4px;
-  font-size: 0.8125rem;
-  line-height: 1rem;
-}
-.volume-control .playback-slider {
-  position: absolute;
-  inset: 0;
 }
 .player-tools > #detail-actions {
   flex-shrink: 0;
@@ -2386,6 +2365,11 @@ main:has(#workspace[data-view="dig"]) {
   grid-column: 1 / -1;
   grid-row: 2;
 }
+@container (min-width: 551px) and (max-width: 40rem) {
+  .player .volume-control {
+    width: 86px;
+  }
+}
 @container (max-width: 550px) {
   .player .player-content {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -2433,50 +2417,12 @@ main:has(#workspace[data-view="dig"]) {
   :root {
     --date-column-width: 80px;
   }
-  .list-heading,
-  .track-row,
-  .track-row-skeleton {
-    grid-template-columns:
-      minmax(100px, 1fr)
-      90px minmax(60px, 0.2fr) var(--date-column-width) var(
-        --review-actions-width
-      );
-  }
-  .latest-set,
-  .column-set {
-    display: none;
-  }
   .player-content {
-    grid-template-columns: minmax(100px, 1fr) minmax(160px, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(100px, 1fr) minmax(160px, 1fr) minmax(
+        max-content,
+        1fr
+      );
     gap: 10px;
-  }
-}
-@media (max-width: 1150px) {
-  .list-heading,
-  .track-row,
-  .track-row-skeleton {
-    grid-template-columns: minmax(100px, 1fr) var(--review-actions-width);
-  }
-  .track-facts,
-  .track-genre,
-  .last-seen,
-  .column-genre,
-  .column-djs,
-  #date-heading {
-    display: none;
-  }
-}
-@media (min-width: 851px) and (max-width: 1000px) {
-  .list-heading,
-  .track-row,
-  .track-row-skeleton {
-    grid-template-columns: minmax(100px, 1fr) var(--review-actions-width);
-  }
-  .track-entry {
-    grid-template-columns: --spacing(8) minmax(0, 1fr);
-  }
-  .track-providers {
-    display: none;
   }
 }
 @media (max-width: 1100px) {
@@ -2565,31 +2511,6 @@ main:has(#workspace[data-view="dig"]) {
   .track-select-skeleton {
     grid-template-columns: 44px minmax(0, 1fr);
     gap: 9px;
-  }
-  .track-number {
-    display: none;
-  }
-  .track-entry {
-    position: relative;
-  }
-  .track-entry > button.track-number {
-    display: grid;
-    position: absolute;
-    z-index: 1;
-    top: 50%;
-    left: 42px;
-    transform: translateY(-50%);
-    width: 44px;
-    height: 44px;
-    border-radius: var(--radius-md);
-    background: rgb(0 0 0 / 40%);
-  }
-  .track-entry > button.track-number .track-position {
-    display: none;
-  }
-  .track-entry > button.track-number .track-play {
-    opacity: 1;
-    color: white;
   }
   :is(.row-cover, .media-card-cover-skeleton) {
     width: 44px;
@@ -2845,8 +2766,8 @@ main:has(#workspace[data-view="dig"]) {
 }
 .profile-genre-tags li {
   max-width: 100%;
-  overflow-wrap: anywhere;
-  white-space: normal;
+  min-width: 0;
+  white-space: nowrap;
 }
 .profile-facts .profile-person-metadata,
 .profile-controls .profile-person-metadata {
@@ -3651,10 +3572,7 @@ button.profile-track-select::after {
 .person-genres .profile-genre-tags {
   flex-wrap: nowrap;
 }
-.person-genres .profile-genre-tags li {
-  max-width: none;
-  white-space: nowrap;
-}
+
 .person-genre-measure {
   position: absolute;
   visibility: hidden;
@@ -4081,34 +3999,116 @@ button.profile-track-select::after {
   }
 }
 
-/* Downloads shares the library layout without row action controls. */
+/* Use the space inside the list after panel widths and workspace gutters. */
+#tracks,
 .downloads-list {
-  --review-actions-width: 0px;
+  container: track-list / inline-size;
 }
-.downloads-list .list-heading > span:last-child,
-.downloads-list .review-actions {
+.downloads-list {
+  --action-column: ;
+}
+.downloads-list .review-actions,
+.compact-portrait-count {
   display: none;
 }
-@media (min-width: 1001px) {
-  .downloads-list :is(.list-heading, .track-row, .track-row-skeleton) {
+.track-row .track-title > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Span the leading controls and title, leaving both text columns equal. */
+@container track-list (width > 68rem) {
+  .column-track,
+  .track-entry {
+    grid-column: span 2;
+  }
+}
+@container track-list (max-width: 68rem) {
+  :is(.list-heading, .track-row, .track-row-skeleton) {
     grid-template-columns:
-      calc(var(--track-text-width) + var(--track-leading-width))
-      120px 196px var(--track-text-width) var(--date-column-width);
+      minmax(0, 1fr) 7rem 7rem var(--date-column-width)
+      var(--action-column, var(--review-actions-width));
+  }
+  .column-set,
+  .latest-set,
+  .track-facts .dj-profile:nth-child(n + 3),
+  .track-facts .portrait-count,
+  .track-facts > [data-slot="skeleton"]:nth-child(n + 3) {
+    display: none;
+  }
+  .compact-portrait-count {
+    display: inline;
   }
 }
-.downloads-list .track-providers {
-  justify-content: center;
-}
-@media (min-width: 851px) and (max-width: 1000px) {
-  .downloads-list .track-entry {
-    grid-template-columns: 32px 28px minmax(0, 1fr);
+@container track-list (max-width: 58rem) {
+  :is(.list-heading, .track-row, .track-row-skeleton) {
+    --action-column: ;
   }
-  .downloads-list .track-providers {
-    display: flex;
+  .column-review,
+  .track-row .review-actions,
+  .track-row-skeleton .review-actions {
+    display: none;
   }
 }
-@media (max-width: 850px) {
-  .downloads-list .track-providers {
-    display: flex;
+@container track-list (max-width: 52rem) {
+  :is(.list-heading, .track-row, .track-row-skeleton) {
+    --track-leading-width: 100px;
+  }
+  .track-entry {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+  .track-providers {
+    display: none;
+  }
+}
+@container track-list (max-width: 48rem) {
+  :is(.list-heading, .track-row, .track-row-skeleton) {
+    grid-template-columns: minmax(0, 1fr) 7rem 7rem;
+  }
+  .last-seen,
+  #date-heading {
+    display: none;
+  }
+}
+@container track-list (max-width: 36rem) {
+  :is(.list-heading, .track-row, .track-row-skeleton) {
+    grid-template-columns: minmax(0, 1fr) 7rem;
+  }
+  .track-genre,
+  .column-genre {
+    display: none;
+  }
+}
+@container library-layout (max-width: 56rem) {
+  .workspace-header > header:has(#listening-tabs, #downloads-tabs) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 36px auto;
+    grid-template-areas: "heading search tabs" "filters filters filters";
+    gap: 0 16px;
+  }
+  .listening-header:has(#listening-tabs, #downloads-tabs) > .page-heading {
+    grid-area: heading;
+  }
+  .listening-header:has(#listening-tabs, #downloads-tabs)
+    > .library-search-controls {
+    grid-area: search;
+  }
+  .listening-header:has(#listening-tabs, #downloads-tabs) > .filter-panel {
+    grid-area: filters;
+  }
+  :is(#listening-tabs, #downloads-tabs) {
+    grid-area: tabs;
+  }
+}
+@container library-layout (max-width: 42rem) {
+  .workspace-header > header:has(#listening-tabs, #downloads-tabs) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 36px 48px auto;
+    grid-template-areas: "heading tabs" "search search" "filters filters";
+  }
+  .listening-header:has(#listening-tabs, #downloads-tabs)
+    > .library-search-controls {
+    align-self: end;
+    width: 100%;
   }
 }

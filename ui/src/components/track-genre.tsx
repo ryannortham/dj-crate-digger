@@ -15,10 +15,7 @@ export function TrackGenreLabel({ track }: { track: Track }) {
   const pending = useGenrePending(track.track_id);
   if (track.primary_genre)
     return (
-      <Badge
-        variant="secondary"
-        className="max-w-full whitespace-normal break-words"
-      >
+      <Badge variant="secondary" className="min-w-0 max-w-full">
         {track.primary_genre.label}
       </Badge>
     );
@@ -95,7 +92,7 @@ function GenrePicker({
         <Badge
           asChild
           variant="secondary"
-          className="max-w-full whitespace-normal break-words cursor-pointer hover:bg-secondary-hover motion-safe:animate-in motion-safe:fade-in duration-(--motion-content) ease-(--ease-standard)"
+          className="min-w-0 max-w-full cursor-pointer hover:bg-secondary-hover motion-safe:animate-in motion-safe:fade-in duration-(--motion-content) ease-(--ease-standard)"
         >
           <button type="button" disabled={saving} aria-busy={saving}>
             {genre.label}
@@ -147,7 +144,7 @@ export function TrackGenre({
             ) : (
               <Badge
                 variant="secondary"
-                className="max-w-full whitespace-normal break-words motion-safe:animate-in motion-safe:fade-in duration-(--motion-content) ease-(--ease-standard)"
+                className="min-w-0 max-w-full motion-safe:animate-in motion-safe:fade-in duration-(--motion-content) ease-(--ease-standard)"
               >
                 {genre.label}
               </Badge>

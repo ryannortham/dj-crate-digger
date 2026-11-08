@@ -255,7 +255,10 @@ def test_track_search_in_both_tabs_preserves_player_and_reviews(library_page, wi
     expect(page.locator(".track-row")).to_have_count(1)
     expect(page.locator(".track-row")).to_contain_text("Second")
     expect(page.locator("#playing strong")).to_have_text("First")
-    page.locator(".track-row .review-up").click()
+    page.locator(".track-select").click()
+    page.locator("#detail").get_by_role("button", name="Like Second", exact=True).click()
+    if width == 390:
+        page.locator("#close-detail").click()
     page.get_by_role("button", name="Remove Contains: SECOND filter", exact=True).click()
     search.fill("missing song")
     page.get_by_role("option", name="Contains “missing song”", exact=True).click()
@@ -266,7 +269,10 @@ def test_track_search_in_both_tabs_preserves_player_and_reviews(library_page, wi
     page.get_by_role("option", name="Contains “OTHER”", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(1)
     expect(page.locator(".track-row")).to_contain_text("Second")
-    page.locator(".track-row .review-up").click()
+    page.locator(".track-select").click()
+    page.locator("#detail").get_by_role("button", name="Like Second", exact=True).click()
+    if width == 390:
+        page.locator("#close-detail").click()
     expect(page.locator(".track-row .review-up")).to_have_attribute("aria-pressed", "false")
     page.get_by_role("button", name="Remove Contains: OTHER filter", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(0)

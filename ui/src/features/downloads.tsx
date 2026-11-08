@@ -5,7 +5,6 @@ import { ArtworkMural } from "@/components/artwork-mural";
 import { Accordion } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
 import { artworkUrl } from "@/components/artwork";
-import { Download } from "lucide-react";
 import { useScreenTransition } from "@/components/screen-transition";
 import { EmptyState } from "@/components/empty-state";
 import { useCallback, useRef, useState, type RefObject } from "react";
@@ -530,7 +529,6 @@ function DownloadProgress({
             }
             onClick={download}
           >
-            <Download className="size-4" />
             {submitting
               ? "Queuing…"
               : total > 500

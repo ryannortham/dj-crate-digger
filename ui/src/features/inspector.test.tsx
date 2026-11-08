@@ -74,6 +74,7 @@ function showInspector() {
   const play = vi.fn();
   const library = {
     selected: track,
+    playbackTrack: track,
     detail: { data: track, isPending: false },
   } as LibraryState;
   const result = render(

@@ -50,7 +50,10 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(
         page.goto("http://crate.test/?view=queue#token=fixture")
         expect(page.locator(".track-row")).to_have_count(6)
         row = page.locator(f'.track-row:has([data-track-id="{tid}"])')
-        up = row.locator(".review-up")
+        row.locator(".track-select").click()
+        if width == 390:
+            page.locator("#close-detail").click()
+        up = page.locator(".player .review-up")
         up.click()
         expect(up).to_have_attribute("aria-pressed", "true")
         expect(up).to_be_enabled()
@@ -59,7 +62,7 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(
         expect(up).to_have_attribute("aria-pressed", "false")
         expect(up).to_be_enabled()
         assert app.tracks_show(sibling)["score"] == baseline
-        down = row.locator(".review-down")
+        down = page.locator(".player .review-down")
         down.click()
         expect(down).to_have_attribute("aria-pressed", "true")
         expect(down).to_be_enabled()
@@ -81,7 +84,9 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(
         before_like = app.tracks_show(sibling)["score"]
         page.get_by_role("button", name="Recommendations", exact=True).click()
         page.get_by_role("tab", name="Reviewed", exact=True).click()
-        up = page.locator(f'.track-row:has([data-track-id="{tid}"]) .review-up')
+        row.locator(".track-select").click()
+        if width == 390:
+            page.locator("#close-detail").click()
         up.click()
         expect(up).to_have_attribute("aria-pressed", "true")
         expect(up).to_be_enabled()

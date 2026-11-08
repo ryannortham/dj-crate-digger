@@ -256,15 +256,17 @@ it("uses explicit option presentation independently of kind and value", () => {
     <FilterOptionContent
       option={{ filter: vinyl, presentation: "badge-plain" }}
     />,
+    { wrapper: TooltipProvider },
   );
-  expect(screen.getByText("Vinyl")).toHaveAttribute("data-variant", "plain");
+  expect(
+    screen.getByText("Vinyl").closest("[data-slot=badge]"),
+  ).toHaveAttribute("data-variant", "plain");
   rerender(
     <FilterOptionContent option={{ filter: vinyl, presentation: "badge" }} />,
   );
-  expect(screen.getByText("Vinyl")).toHaveAttribute(
-    "data-variant",
-    "secondary",
-  );
+  expect(
+    screen.getByText("Vinyl").closest("[data-slot=badge]"),
+  ).toHaveAttribute("data-variant", "secondary");
   rerender(
     <FilterOptionContent
       option={{ filter: { kind: "genres", value: "0", label: "Unset" } }}
@@ -304,10 +306,9 @@ it("preserves picker metadata and explicit visibility after renaming its label",
   });
   const option = screen.getByRole("option", { name: "Vinyl" });
   expect(within(option).getByTestId("option-icon")).toBeInTheDocument();
-  expect(within(option).getByText("Vinyl")).toHaveAttribute(
-    "data-variant",
-    "plain",
-  );
+  expect(
+    within(option).getByText("Vinyl").closest("[data-slot=badge]"),
+  ).toHaveAttribute("data-variant", "plain");
   fireEvent.click(option);
   expect(onAdd).toHaveBeenCalledWith(vinyl);
 });
