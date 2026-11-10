@@ -5,6 +5,15 @@ learned from the owner's own reviews. One user per install. Python CLI, FastAPI 
 built web app, and an MCP server for Hermes, all thin adapters over `app/services.py`.
 [README.md](README.md) is the user-facing command and config reference.
 
+## Project planning
+
+The shared Obsidian Vault holds project intent, decisions and implementation Plans.
+In hosted T3/Codex, use the user-level `vault` skill and start with
+`vault read "path=Personal/Projects/DJ Crate Digger/DJ Crate Digger.md"`.
+Read the live Vault `AGENTS.md` before editing its notes. This repository's guidance,
+docs and current code own implementation behaviour; dated vault records may describe
+superseded designs. Keep authorised documentation updates in the owning note or Plan.
+
 ## Where to work
 
 The canonical checkout is `~/Code/dj-crate-digger` on branch `main`. The v2 worktree is
