@@ -801,7 +801,7 @@ replaced by the template. Configuration, account sessions and tokens survive con
 | `/config` | Writable `config.yaml` and installation identity |
 | `/data` | Database, account sessions, browser profiles, caches, app-managed secrets and staging |
 | `/music` | App-managed completed downloads (writable) |
-| `/rekordbox` | Collection input (read-only) |
+| `/rekordbox` | Legacy copied collection input (read-only); retain until remote migration is accepted |
 | `/run/secrets` | Optional deployment-managed credentials (read-only) |
 
 Mount directories rather than individual mutable files: settings and session files are replaced
@@ -823,9 +823,11 @@ The override adds UID/GID 568 and existing Caddy/Hermes networks; prepare the ho
 with matching ownership. The music destination must be exclusively managed by this app before
 enabling downloads. All paths selected inside the app refer to container-visible mounted folders.
 The base deployment requires no existing proxy networks or host-specific folders.
-The rekordbox mount must contain a copied `master.db` (and any accompanying WAL), not an XML
-export or a music folder. Keep the source read-only and refresh its snapshot from the Mac
-before syncing collection changes. The TrueNAS bind mounts refuse missing host paths so a
+For the legacy local adapter, the rekordbox mount must contain a copied `master.db` (and any
+accompanying WAL), not an XML export or music folder. The native Mac service now provides the
+remote collection path; use [collection host setup and migration](docs/collection-hosts.md).
+Preserve the old read-only mount until that migration is accepted; the existing NAS Compose
+definition still requires its configured directory. The TrueNAS bind mounts refuse missing host paths so a
 misspelt path cannot silently become an empty collection or replacement data directory.
 Set `api.public_origin` to the exact HTTPS origin and `api.trusted_proxies` to the narrowly
 trusted proxy addresses/networks. Preserve the original Host header. Arbitrary forwarded headers
@@ -839,15 +841,18 @@ Run `python3 scripts/smoke_container.py local/crate-digger:latest` after buildin
 The test uses disposable named volumes, fixture credentials and generated audio: it verifies
 cold startup, non-root browser execution, real ffmpeg/Beets import, settings and token persistence,
 managed-secret restrictions, graceful shutdown and missing-volume protection. It deletes only
-its own containers and volumes. The Container workflow runs on GitHub-hosted Linux runners for
-pull requests and main. Main publishes the tested image to GHCR with its full commit tag;
-version tags publish an additional version tag. Deploy a fixed image tag using
+its own containers and volumes. The delivery workflow gates image publication on application
+verification and native Mac package builds, then tests the resulting container. The container
+includes owner-authenticated Apple silicon and Intel downloads. Main publishes the tested image
+to GHCR with its full commit tag; version tags publish a versioned image and native release
+assets. See [CI/CD and Mac installation/update](docs/releasing.md) for the exact gates, artifact
+retrieval, first owner setup, release credentials and rollback. Deploy a fixed image tag using
 `CRATE_DIGGER_IMAGE`; upgrades replace the container while retaining its volumes.
 
 ### Private Portainer deployment
 
-The workflow's deployment job runs only after the main-branch image passes its container checks
-and is published. It advances the generated `deploy` branch with one `compose.yaml`, pinning
+The workflow's deployment job runs only after the main-branch verification/native build gates
+and container smoke checks pass and the immutable image is published. It advances the generated `deploy` branch with one `compose.yaml`, pinning
 the image by its immutable registry digest. That branch contains the merged NAS configuration,
 with no build instructions or credentials. Host paths and secret-file paths remain variables
 supplied by Portainer. An older workflow cannot promote after main has advanced; re-running an

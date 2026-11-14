@@ -505,3 +505,35 @@ def test_migration_keeps_other_remote_ownership(enrolled):
     migrate(hosts, "rekordbox", connection, library, False)
     with hosts.db.read() as conn:
         assert conn.execute("SELECT owned FROM tracks WHERE id=?", (track,)).fetchone()[0] == 1
+
+
+def test_native_downloads_require_owner_and_serve_only_configured_packages(services, tmp_path):
+    from auth_helpers import create_owner_app, login_owner
+
+    package = tmp_path / "collection-host-macos-arm64.zip"
+    package.write_bytes(b"fixture native archive")
+    checksum = package.with_name(package.name + ".sha256")
+    checksum.write_text("fixture checksum")
+    services.config.collection_hosts.installers = {
+        "macos-arm64": package,
+        "macos-x86_64": tmp_path / "absent.zip",
+        "unexpected": package,
+    }
+    endpoint = "/api/collection-hosts/installers/macos-arm64"
+    with TestClient(create_owner_app(services, token="integration-only")) as client:
+        assert client.get(endpoint).status_code == 401
+        assert (
+            client.get(endpoint, headers={"Authorization": "Bearer integration-only"}).status_code
+            == 401
+        )
+        login_owner(client)
+        assert client.get("/api/collection-hosts").json()["installers"] == ["macos-arm64"]
+        response = client.get(endpoint)
+        assert response.content == package.read_bytes()
+        assert package.name in response.headers["content-disposition"]
+        assert response.headers["cache-control"] == "no-store"
+        assert client.get(endpoint + "?checksum=true").text == checksum.read_text()
+        checksum.unlink()
+        assert client.get(endpoint + "?checksum=true").status_code == 404
+        assert client.get("/api/collection-hosts/installers/unexpected").status_code == 404
+        assert client.get("/api/collection-hosts/installers/macos-x86_64").status_code == 404

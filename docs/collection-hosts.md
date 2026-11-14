@@ -18,16 +18,35 @@ provenance, not container paths. Existing local collection configuration remains
    migration instead of adding it as an independent library. The next normal collection sync
    imports every selected instance. Unavailable discovery entries stay selected.
 
-Same-host Docker Desktop normally reaches the host through `host.docker.internal`; a separate
-computer needs a reachable private hostname/IP, service port and firewall allowance. For example,
-the container can mount an installer directory read-only and configure the files below:
+The release container includes separate **Mac (Apple silicon)** and **Mac (Intel)** packages
+built from its exact source commit. Connections serves those archives and their checksums only
+to the signed-in owner. Download the package matching **About This Mac** (Apple chip or Intel
+processor), extract it and run `Install.command` as your normal Mac user. Use the same process
+for updates: the installer replaces the runtime while retaining the protected host/library IDs,
+certificate, connection credentials and configuration. See [building and releasing](releasing.md)
+and the [native service instructions](../collection_host/README.md) for verification, pairing,
+rollback and unsigned-build handling. Installing a new version does not import the library.
+
+A development image can omit native packages; the UI then explicitly says they are unavailable.
+Existing configuration inherits the packaged paths unless `collection_hosts.installers` is
+explicitly overridden. To use separately supplied artifacts, configure exact files:
 
 ```yaml
 collection_hosts:
   installers:
-    macos: /opt/collection-host/installers/collection-host.pkg
-    windows: /opt/collection-host/installers/collection-host.msi
+    macos-arm64: /opt/crate-digger/installers/collection-host-macos-arm64.zip
+    macos-x86_64: /opt/crate-digger/installers/collection-host-macos-x86_64.zip
 ```
+
+Each checksum is the adjacent `<archive>.sha256`. An explicit empty `installers: {}` hides all
+downloads. Legacy `macos` and `windows` overrides remain supported for separately supplied
+packages; Windows is not advertised without a real supplied installer.
+
+Same-host Docker Desktop normally reaches the host through `host.docker.internal`; a separate
+Mac needs a reachable private hostname/IP, service port and firewall allowance. Pairing does not
+change the listener's default loopback binding. Configure its protected `config.json` to bind an
+appropriate private interface and restart it before testing from the server. Keep that listener
+private even when Crate Digger's frontend is exposed through HTTPS.
 
 No library mount is required for a new remote instance. An existing local instance keeps its old
 mount until its explicit migration is accepted. NAT,

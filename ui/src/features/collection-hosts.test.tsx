@@ -14,7 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mount(local = false) {
+function mount(local = false, installers: string[] = []) {
   const host = {
     id: local ? "host-migrate" : "host-test",
     label: "Laptop",
@@ -37,7 +37,7 @@ function mount(local = false) {
       new Response(
         JSON.stringify({
           hosts: [host],
-          installers: [],
+          installers,
           local_collections: local ? ["rekordbox"] : [],
         }),
       ),
@@ -101,4 +101,21 @@ it("requires an explicit separate-library choice when a local collection exists"
       screen.getByRole("button", { name: "Save selected libraries" }),
     ).toBeEnabled(),
   );
+});
+
+it("offers the supplied Mac architectures with authenticated checksum links", async () => {
+  mount(false, ["macos-arm64", "macos-x86_64"]);
+  expect(
+    await screen.findByRole("link", { name: "Download Mac (Apple silicon)" }),
+  ).toHaveAttribute("href", "/api/collection-hosts/installers/macos-arm64");
+  expect(
+    screen.getByRole("link", { name: "Download Mac (Intel)" }),
+  ).toHaveAttribute("href", "/api/collection-hosts/installers/macos-x86_64");
+  expect(
+    screen.getByRole("link", { name: "Checksum for Mac (Apple silicon)" }),
+  ).toHaveAttribute(
+    "href",
+    "/api/collection-hosts/installers/macos-arm64?checksum=true",
+  );
+  expect(screen.queryByText("Download Windows")).not.toBeInTheDocument();
 });

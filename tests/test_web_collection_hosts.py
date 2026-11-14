@@ -43,11 +43,21 @@ def test_host_test_save_and_disconnect(browser_page, width):
                 host["status"] = "connected"
             if path.endswith("/disconnect"):
                 host["status"] = "revocation_pending"
-        request.fulfill(json={"hosts": [host], "installers": [], "local_collections": []})
+        request.fulfill(
+            json={
+                "hosts": [host],
+                "installers": ["macos-arm64", "macos-x86_64"],
+                "local_collections": [],
+            }
+        )
 
     page.route("**/api/collection-hosts**", route)
     open_connections(page)
     section = page.get_by_role("region", name="Collection hosts")
+    expect(section.get_by_role("link", name="Download Mac (Apple silicon)")).to_have_attribute(
+        "href", "/api/collection-hosts/installers/macos-arm64"
+    )
+    expect(section.get_by_role("link", name="Download Mac (Intel)")).to_be_visible()
     section.get_by_label("Address for Native laptop").fill("https://native.local:8743")
     expect(section.get_by_role("button", name="Save selected libraries")).to_be_disabled()
     section.get_by_role("button", name="Test", exact=True).click()

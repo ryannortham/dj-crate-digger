@@ -69,10 +69,20 @@ class HostConnections:
             ],
             "installers": [
                 platform
-                for platform, path in self.services.config.collection_hosts.installers.items()
-                if platform in {"macos", "windows"} and path.is_file()
+                for platform in self.services.config.collection_hosts.installers
+                if self.installer(platform) is not None
             ],
         }
+
+    def installer(self, platform: str, *, checksum: bool = False) -> Path | None:
+        if platform not in {"macos", "macos-arm64", "macos-x86_64", "windows"}:
+            return None
+        path = self.services.config.collection_hosts.installers.get(platform)
+        if path is None or not path.is_file():
+            return None
+        if checksum:
+            path = path.with_name(path.name + ".sha256")
+        return path if path.is_file() else None
 
     def pairing(self, origin: str) -> dict:
         host_transport.destination(origin)

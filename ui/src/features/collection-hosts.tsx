@@ -35,6 +35,12 @@ type Listing = {
   local_collections: string[];
   installers: string[];
 };
+const installerLabels: Record<string, string> = {
+  "macos-arm64": "Mac (Apple silicon)",
+  "macos-x86_64": "Mac (Intel)",
+  macos: "macOS",
+  windows: "Windows",
+};
 // Non-secret address/selection drafts survive navigation without saving unrelated fields.
 const drafts = new Map<string, { address: string; selected: string[] }>();
 
@@ -396,11 +402,22 @@ export function CollectionHosts() {
         host, then open the temporary pairing file on that computer.
       </p>
       {query.data?.installers.map((platform) => (
-        <Button asChild variant="outline" key={platform}>
-          <a href={`/api/collection-hosts/installers/${platform}`}>
-            Download {platform === "macos" ? "macOS" : "Windows"} installer
-          </a>
-        </Button>
+        <div key={platform} className="flex flex-wrap items-center gap-3">
+          <Button asChild variant="outline">
+            <a href={`/api/collection-hosts/installers/${platform}`}>
+              Download {installerLabels[platform] ?? platform}
+            </a>
+          </Button>
+          {platform.startsWith("macos-") && (
+            <a
+              href={`/api/collection-hosts/installers/${platform}?checksum=true`}
+              className="text-sm underline"
+              aria-label={`Checksum for ${installerLabels[platform] ?? platform}`}
+            >
+              Checksum
+            </a>
+          )}
+        </div>
       ))}
       {query.data && !query.data.installers.length && (
         <p className="text-sm text-muted-foreground">

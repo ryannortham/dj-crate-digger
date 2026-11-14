@@ -82,9 +82,9 @@ def register(app, services, owner_gate=owner_session) -> None:
         return hosts.list()
 
     @router.get("/installers/{platform}")
-    def installer(platform: str):
-        path = services.config.collection_hosts.installers.get(platform)
-        if platform not in {"macos", "windows"} or path is None or not path.is_file():
+    def installer(platform: str, checksum: bool = False):
+        path = hosts.installer(platform, checksum=checksum)
+        if path is None:
             raise HTTPException(404, "This native installer is not included in this release")
         return FileResponse(path, filename=path.name)
 
