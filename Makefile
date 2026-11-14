@@ -9,7 +9,7 @@ check-change:
 	uv run --frozen python scripts/check_change.py $(FILES) $(CHECK_ARGS)
 
 # One full integration checkpoint: unit tests, browser tests and one web build.
-verify: check test-browser
+verify: check test-browser collection-host-check
 
 init: acquisition-runtime
 	npm --prefix ui ci
@@ -80,3 +80,8 @@ acquisition-runtime: .local/acquisition-runtime/.installed
 	uv venv --allow-existing .local/acquisition-runtime
 	uv pip install --python .local/acquisition-runtime/bin/python -r requirements-acquisition.txt --override requirements-acquisition-overrides.txt
 	touch $@
+
+.PHONY: collection-host-check
+collection-host-check:
+	uv lock --project collection_host --check
+	$(MAKE) -C collection_host check

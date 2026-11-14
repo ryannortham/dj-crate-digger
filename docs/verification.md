@@ -51,6 +51,7 @@ existing isolated databases and API doubles; the selector never uses the local a
 ## Full verification and output
 
 Run `rtk make verify` at integration checkpoints, for widespread changes or when requested.
+It also checks the standalone collection host lockfile and runs its independent lint/format/tests.
 It runs lockfile checks, full lint/type/dead-code/duplication/security checks, all Python and
 frontend unit tests, one web build and the full browser suite. Audits need network access.
 `make check`, `make test`, and individual check targets remain available.
