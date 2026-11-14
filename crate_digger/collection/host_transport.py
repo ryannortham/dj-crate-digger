@@ -10,7 +10,7 @@ import socket
 import ssl
 from urllib.parse import urlsplit
 
-MAX_RESPONSE = 64 * 1024 * 1024
+MAX_RESPONSE = 256 * 1024 * 1024
 PRIVATE_NETWORKS = tuple(
     ipaddress.ip_network(value)
     for value in (
@@ -83,6 +83,7 @@ def request(
     try:
         raw.connect(sockaddr)
         secure = context.wrap_socket(raw, server_hostname=host)
+        secure.settimeout(130)  # Allow the native 120-second capture deadline plus transfer slack.
         client.sock = secure
         if secure.getpeercert(binary_form=True) != expected:
             raise ValueError("Host certificate changed; pair this host again")

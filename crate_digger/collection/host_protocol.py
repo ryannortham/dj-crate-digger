@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -13,7 +13,7 @@ from crate_digger.models.owned import ListeningEntry, OwnedTrack
 
 
 class Wire(BaseModel):
-    model_config = ConfigDict(extra="ignore", strict=True)
+    model_config = ConfigDict(extra="ignore", strict=True, allow_inf_nan=False)
 
     @model_validator(mode="before")
     @classmethod
@@ -52,14 +52,14 @@ class Enumeration(Wire):
 
 
 class Track(Wire):
-    source_id: str = Field(min_length=1, max_length=1000)
-    artist: str
-    title: str
+    source_id: str = Field(min_length=1, max_length=1024)
+    artist: str = Field(min_length=1)
+    title: str = Field(min_length=1)
     location: str | None = None
     genre: str | None = None
-    bpm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    bpm: float | None = Field(default=None, ge=0, le=1000, allow_inf_nan=False)
     key: str | None = None
-    year: int | None = None
+    year: int | None = Field(default=None, ge=0, le=9999)
     date_added: str | None = None
     play_count: int | None = Field(default=None, ge=0)
     rating: int | None = Field(default=None, ge=0, le=5)
@@ -67,19 +67,29 @@ class Track(Wire):
 
     @model_validator(mode="after")
     def credit_pairs(self):
-        if any(len(pair) != 2 for pair in self.credits):
+        if self.date_added is not None:
+            date.fromisoformat(self.date_added)
+        if any(len(pair) != 2 or not all(pair) for pair in self.credits):
             raise ValueError("Credits require name/role pairs")
         return self
 
 
 class History(Wire):
-    entry_id: str = Field(min_length=1)
-    session_id: str
-    source_track_id: str
-    position: int
+    entry_id: str = Field(min_length=1, max_length=1024)
+    session_id: str = Field(min_length=1, max_length=1024)
+    source_track_id: str = Field(min_length=1, max_length=1024)
+    position: int = Field(ge=0)
     played_on: str | None
     raw_date: str | None
-    date_precision: Literal["unknown", "session_day", "day", "second", "minute", "date", "datetime"]
+    date_precision: Literal["unknown", "session_day"]
+
+    @model_validator(mode="after")
+    def precision(self):
+        if self.played_on is not None:
+            date.fromisoformat(self.played_on)
+        if (self.played_on is None) != (self.date_precision == "unknown"):
+            raise ValueError("Date precision disagrees with played_on")
+        return self
 
 
 class Source(Wire):

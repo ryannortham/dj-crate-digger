@@ -65,7 +65,7 @@ def _transition(hosts, conn, local: str, connection: str, snapshot: Snapshot):
     read = snapshot.collection_read(local, snapshot.host_id, snapshot.collection_id)
     count, history = replace_read(hosts.db, conn, local, read, hosts.services.config.library)
     # No config file write: the override and imported data commit in this same transaction.
-    hosts.db.owned.apply(conn, hosts.services.config.enabled_collections())
+    hosts.db.owned.apply(conn, hosts.enabled())
     return {"instance_id": local, "previous_library": previous, "tracks": count, "history": history}
 
 

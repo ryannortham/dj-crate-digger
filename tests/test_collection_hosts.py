@@ -183,7 +183,19 @@ def test_test_save_import_null_history_and_disconnect(enrolled):
 
 
 @pytest.mark.parametrize(
-    "change", ["fallback", "duplicate", "future", "older", "identity", "version", "boolean"]
+    "change",
+    [
+        "fallback",
+        "duplicate",
+        "future",
+        "older",
+        "identity",
+        "version",
+        "boolean",
+        "date",
+        "precision",
+        "empty_artist",
+    ],
 )
 def test_bad_snapshot_preserves_import(enrolled, change):
     hosts, _, _, connection, library, snapshot, _ = enrolled
@@ -203,6 +215,12 @@ def test_bad_snapshot_preserves_import(enrolled, change):
         snapshot["schema_version"] = 2
     if change == "boolean":
         snapshot["schema_version"] = True
+    if change == "date":
+        snapshot["tracks"][0]["date_added"] = "not-a-date"
+    if change == "precision":
+        snapshot["history"][0]["date_precision"] = "unknown"
+    if change == "empty_artist":
+        snapshot["tracks"][0]["artist"] = ""
     with pytest.raises(CollectionSyncError):
         hosts.services.collection_sync()
     with hosts.db.read() as conn:
@@ -465,3 +483,24 @@ def test_real_tls_pin_before_credentials_and_redirect(tmp_path, monkeypatch, val
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+def test_migration_keeps_other_remote_ownership(enrolled):
+    hosts, _, payload, connection, library, _, _ = enrolled
+    hosts.services.config.collections["rekordbox"].enabled = True
+    hosts.test(connection, "https://native.local")
+    other = str(uuid4())
+    with hosts.db.connect() as conn:
+        conn.execute(
+            "INSERT INTO collection_instances(id,connection_id,host_id,collection_id,label) "
+            "VALUES(?,?,?,?,?)",
+            (other, connection, payload["host_id"], str(uuid4()), "Other"),
+        )
+        track = hosts.db.tracks.upsert(conn, "Other artist", "Other song")
+        hosts.db.owned.replace(
+            conn, other, {track: {"artist": "Other artist", "title": "Other song"}}
+        )
+        hosts.db.owned.apply(conn, [other])
+    migrate(hosts, "rekordbox", connection, library, False)
+    with hosts.db.read() as conn:
+        assert conn.execute("SELECT owned FROM tracks WHERE id=?", (track,)).fetchone()[0] == 1

@@ -68,7 +68,7 @@ remote import has been accepted; remove them only as an explicit deployment chan
 
 Imports reject incompatible versions, duplicate IDs, identity mismatches, truncated/oversized
 responses, fallback copies, older captures and clocks more than five minutes ahead. The bounded
-response limit is 64 MiB, 500,000 tracks and 2,000,000 history rows. Every import requests the
+response limit is 256 MiB, 500,000 tracks and 2,000,000 history rows. Every import requests the
 snapshot endpoint again, even if source modification time has not changed. Repeated snapshots
 do not duplicate history. Null history preserves previous rows; empty history withdraws them.
 Each instance saves transactionally; another instance failing does not discard healthy imports.
