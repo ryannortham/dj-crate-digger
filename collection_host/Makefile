@@ -8,4 +8,14 @@ check:
 wheel:
 	uv build --project .
 bundle:
-	uv run --project . pyinstaller --clean --noconfirm --name collection-host --onedir --collect-all pyrekordbox --collect-all sqlcipher3 --collect-all cryptography native/entry.py
+	uv run --frozen --project . pyinstaller --clean --noconfirm --name collection-host --onedir --collect-all pyrekordbox --collect-all sqlcipher3 --collect-all cryptography native/entry.py
+
+.PHONY: release smoke
+release:
+	uv run --frozen --python 3.12 python native/release.py --version "$(VERSION)"
+smoke:
+	uv run --frozen python native/smoke.py dist/collection-host/collection-host
+
+.PHONY: install-smoke
+install-smoke:
+	uv run --frozen python native/install_smoke.py dist/collection-host

@@ -13,15 +13,93 @@ The bundled Python, pyrekordbox, SQLCipher, cryptography and transitive dependen
 with the executable. A native build must fail if its dependency wheels are unavailable.
 Do not substitute an unencrypted SQLite reader or silently omit Windows dependencies.
 
-macOS: run `bash native/install-macos.sh /path/to/dist/collection-host` as the DJ user.
-Windows: run `native/install-windows.ps1 -Bundle C:\path\to\dist\collection-host` as that
-user. Both install a runtime independently of state, stop the previous listener and replace
-its runtime, preserving a previous runtime directory. They initialise protected state and
-register per-user login startup (LaunchAgent or interactive, limited Scheduled Task).
-No system account, owner password or app API key is used. Signing/notarisation is a release
-operation requiring the publisher's signing identity; unsigned local builds are not a signed
-public installer. Rollback stops startup, restores `runtime.previous` to `runtime`, and reruns
-the installer with that restored bundle. Do not run two listeners against the same state.
+### macOS release and delivery
+
+On **each native macOS runner** (Apple silicon `arm64`, Intel `x86_64`), with uv and
+Xcode command-line tools available, run from the repository root:
+
+```sh
+make -C collection_host release VERSION=1.0.0
+```
+
+The frozen standalone lockfile and Python 3.12 select the runtime dependencies. The command
+rejects other platforms and Rosetta, builds the runtime, checks the Mach-O architecture,
+runs disposable HTTPS/spawned-capture and installation lifecycle smoke checks, and produces:
+
+- `collection_host/dist/release/collection-host-macos-arm64.zip` and `.zip.sha256`
+- or `collection_host/dist/release/collection-host-macos-x86_64.zip` and `.zip.sha256`
+
+CI must upload both files from each native job unchanged; combine the two architecture pairs
+in the delivery job. No signing credentials, app tokens, DJ library or LaunchAgent GUI session
+are required for these fixture checks. The archive contains `runtime/collection-host`, bundled
+Python/dependencies, `runtime/release.json` (version, architecture, platform, wire version,
+unsigned status), `Install.command`, `Rollback.command`, `Uninstall.command` and `README.txt`.
+Archive ordering, timestamps and modes are normalised; identical input trees yield identical
+archives. Rebuilding native executables on different OS/toolchain versions is not claimed to
+be byte-identical. Record runner/toolchain versions alongside release evidence.
+
+On the Mac, download the correct architecture and its checksum, then verify in that directory:
+
+```sh
+shasum -a 256 -c collection-host-macos-arm64.zip.sha256
+# Intel: substitute x86_64 above.
+```
+
+Extract the entire zip using Archive Utility or `ditto -x -k archive.zip destination` (preserve
+framework symlinks and executable modes). Open **Install.command** as the logged-in DJ user.
+Use the same command for first installation and every update. No Python installation or sudo
+is needed. For optional pairing, run `./Install.command --pairing-file /path/to/pairing.json`
+in Terminal. Only the filename is passed in arguments; the service consumes the credential file
+after durable saving. Pairing runs after installation commits; a failed pairing does not undo
+a working runtime. Re-run `pair` with a fresh file if necessary.
+
+These are unsigned personal/homelab builds, not signed/notarised public installers. Gatekeeper
+may block downloaded code; follow [Apple's per-app approval guidance](https://support.apple.com/en-us/102445)
+only for a build whose origin you trust. The installer does not disable Gatekeeper or remove
+quarantine. A checksum detects corruption, not publisher authenticity. PyInstaller's required
+[symlink preservation](https://pyinstaller.org/en/latest/common-issues-and-pitfalls.html)
+is built into the archive writer.
+
+### macOS update, recovery and removal
+
+Installation is serialised by a per-user file lock. The replacement is copied into a unique
+private `releases/` directory; architecture, native dependencies, SQLCipher and TLS key/certificate
+loading are validated against a **temporary copy** of existing state before the old service is
+stopped. Missing identity files fail closed. Activation atomically switches the `runtime` symlink
+and writes the LaunchAgent plist. A bounded, certificate-trusted HTTPS readiness check and
+launchd running-state check must succeed. Existing state is never replaced or restored from a
+stale snapshot: host/library IDs, verifiers, pending pairing, custom settings and TLS identity
+remain in the protected state directory. The loopback default and source-library read-only
+behaviour are unchanged. Nothing configures public access, networking or automatic updates.
+
+A startup failure restores the previous runtime and LaunchAgent. An interrupted transaction
+keeps a journal; rerunning Install.command first attempts recovery. If recovery cannot restart
+the old service, the journal remains for another attempt after fixing the local launchd issue.
+Legacy directory installations are retained under `releases/legacy-*` when converted to a
+symlink. Existing backups and releases remain on disk until uninstall. Keep a secure state
+backup before manually modifying configuration or identities.
+
+Open **Rollback.command** to switch to the preceding runtime, with current state retained.
+Rollback validates state compatibility and fails without stopping the active service if it
+cannot read that state. Open **Uninstall.command** to stop/remove the per-user LaunchAgent and
+installed runtimes; state is retained for reinstall. These commands use the extracted archive's
+runtime, so retain the archive for recovery even if an installed runtime becomes damaged.
+Terminal equivalents using a healthy installed runtime are:
+
+```sh
+"$HOME/Library/Application Support/CollectionHost/runtime/collection-host" macos-rollback
+"$HOME/Library/Application Support/CollectionHost/runtime/collection-host" macos-uninstall
+```
+
+The compatibility wrapper `bash native/install-macos.sh /path/to/runtime [pairing-file]` uses
+the same transaction. A newly built runtime needs `release.json`; prefer the release archive.
+Uninstall never deletes DJ source libraries. Explicit deletion of `CollectionHost/state` resets
+identities and requires re-pairing and consumer remapping; it is not part of update or uninstall.
+
+Windows remains `native/install-windows.ps1 -Bundle C:\path\to\dist\collection-host` as the
+DJ user. Its existing limited Scheduled Task flow and previous-runtime recovery are separate
+from the macOS transaction. Signing/notarisation requires a publisher identity and is not
+performed by these commands.
 
 State defaults to `~/Library/Application Support/CollectionHost/state` on macOS and
 `%LOCALAPPDATA%\CollectionHost\state` on Windows. POSIX directories/files use 0700/0600;
