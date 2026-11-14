@@ -42,6 +42,7 @@ without it the queue reflects only freshness and preferences."""
 
 app = typer.Typer(help=HELP, no_args_is_help=True, rich_markup_mode="markdown")
 GROUPS = {
+    "collection-hosts": "Native collection host status and identity-preserving migration.",
     "downloads": "Explicit track acquisitions, progress and import history.",
     "genres": "Personal genre buckets, evidence and bounded enrichment.",
     "outcomes": "Factual discovery, collection and recommendation observations.",
@@ -115,6 +116,55 @@ def printer() -> Progress:
         typer.echo(f"[{datetime.now():%H:%M:%S}] {describe(event, payload)}", err=True)
 
     return progress
+
+
+@groups["collection-hosts"].command("list")
+def collection_hosts_list(as_json: JsonOption = False) -> None:
+    """**Reads** stored collection host and library status without network requests.
+
+    **Writes** nothing. **Prints** host status and local instance identities, never credentials.
+    """
+    show(
+        attempt(lambda: services().collection_hosts_list()),
+        as_json,
+        lambda result: json.dumps(result, indent=2),
+    )
+
+
+@groups["collection-hosts"].command("migrate")
+def collection_hosts_migrate(
+    local: str,
+    connection: str,
+    collection: str,
+    apply: Annotated[bool, typer.Option("--apply")] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """**Reads** one fresh remote snapshot and rehearses migration on a disposable database.
+
+    **Writes** a backup, instance mapping and imported data only with --apply.
+    **Prints** rehearsal or migration result. Pair, Test and Save the host in Connections first.
+    """
+    show(
+        attempt(
+            lambda: services().collection_hosts_migrate(local, connection, collection, not apply)
+        ),
+        as_json,
+        lambda result: json.dumps(result, indent=2),
+    )
+
+
+@groups["collection-hosts"].command("rollback")
+def collection_hosts_rollback(instance: str, as_json: JsonOption = False) -> None:
+    """**Reads** the saved migration mapping.
+
+    **Writes** the restored local adapter and history namespace, preserving reviews and tracks.
+    **Prints** restored instance and backup location. No collection sources are changed.
+    """
+    show(
+        attempt(lambda: services().collection_hosts_rollback(instance)),
+        as_json,
+        lambda result: json.dumps(result, indent=2),
+    )
 
 
 @groups["outcomes"].command("history")

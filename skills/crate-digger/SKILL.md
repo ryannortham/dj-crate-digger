@@ -37,6 +37,12 @@ sets, sync collections or retrain. Report any remaining withheld tracks.
 
 ## Identity and data quality
 
+`collection_hosts_list` reads saved native host status and stable local collection instance IDs.
+It never contacts hosts or returns credentials. Pairing, testing, library selection and disconnect
+belong in the owner's Connections screen, not MCP. `collection_sync(collection=...)` accepts the
+local instance ID from this list. Offline/disconnected hosts retain their previous imported data;
+remote revocation pending is not confirmation that remote access has been revoked.
+
 For split composite names or duplicate artist names, use `names_list`, then preview
 `names_set(name="Truth x Lies", dry_run=true)` to keep the full name together. For variants,
 pass explicit complete names in `variants`, for example `name="Hyperbeam"` with

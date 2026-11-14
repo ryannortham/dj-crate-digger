@@ -128,10 +128,12 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         async with mcp.session_manager.run():
             worker.start()
+            services.collection_hosts.start()
             runner.wake_digs()
             try:
                 yield
             finally:
+                await anyio.to_thread.run_sync(services.collection_hosts.close)
                 await anyio.to_thread.run_sync(worker.close)
 
     app = FastAPI(
@@ -154,6 +156,9 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
     _register_genres(app, services)
     _register_runs(app, services, runner)
     register_downloads(app, services, worker)
+    from crate_digger.interfaces.api.collection_hosts import register as register_collection_hosts
+
+    register_collection_hosts(app, services)
 
     app.mount("/", mcp_app)
     return app
@@ -162,7 +167,11 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
 def _register_auth(app: FastAPI, token: str, web_session: str) -> None:
     @app.middleware("http")
     async def require_token(request: Request, call_next: Any) -> Any:
-        public = request.url.path in PUBLIC_PATHS or request.url.path.startswith("/assets/")
+        public = (
+            request.url.path in PUBLIC_PATHS
+            or request.url.path.startswith("/assets/")
+            or (request.method == "POST" and request.url.path == "/api/collection-hosts/register")
+        )
         if not public:
             supplied = request.headers.get("authorization", "")
             # The web app is available to anyone who can reach this server.

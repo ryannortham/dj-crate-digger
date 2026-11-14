@@ -90,6 +90,8 @@ def open_app(
                 body = {**item, "review": saved["verdict"], "appearances": []}
             elif path == "/api/integrations":
                 body = integrations or []
+            elif path == "/api/collection-hosts":
+                body = {"hosts": [], "installers": [], "local_collections": []}
             elif path == "/api/runs" and request.request.method == "GET":
                 body = [{"id": 1, "kind": run_state["kind"], "status": run_status}]
             elif path == "/api/runs":

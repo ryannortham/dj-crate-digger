@@ -7,7 +7,7 @@ from crate_digger.genres.resolver import Resolution
 
 
 def labels(services, conn, identity):
-    order = services.config.enabled_collections()
+    order = services.collection_hosts.enabled()
     copies = defaultdict(lambda: defaultdict(dict))
     for row in conn.execute(
         "SELECT track_id,collection,genre FROM owned_copies WHERE genre IS NOT NULL"

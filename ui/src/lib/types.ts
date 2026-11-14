@@ -227,6 +227,7 @@ export interface ConnectionField {
   choices?: string[];
 }
 export interface Integration {
+  managed_by_host?: boolean;
   kind: string;
   name: string;
   label: string;

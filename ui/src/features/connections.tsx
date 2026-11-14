@@ -1,4 +1,5 @@
 import { FolderPicker } from "@/components/folder-picker";
+import { CollectionHosts } from "@/features/collection-hosts";
 import { SetupChecklist } from "@/components/setup";
 import { ConnectionLogo } from "@/components/connection-logo";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -588,6 +589,7 @@ export function Connections() {
   return (
     <div className="connections-list">
       <SetupChecklist />
+      <CollectionHosts />
       {query.isPending ? (
         <Loading text="Loading connections…">
           {[...kinds, "downloads"].map((kind) => (
@@ -636,7 +638,8 @@ export function Connections() {
             query.data
               .filter(
                 (item) =>
-                  item.kind === kind || (!item.kind && kind === "provider"),
+                  !item.managed_by_host &&
+                  (item.kind === kind || (!item.kind && kind === "provider")),
               )
               .map((item) => (
                 <div className="connection-section" key={keyOf(item)}>

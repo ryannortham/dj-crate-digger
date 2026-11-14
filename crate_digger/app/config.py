@@ -32,6 +32,11 @@ class DatabaseConfig(ConfigModel):
     path: Path = LOCAL / "crate_digger.db"
 
 
+class CollectionHostsConfig(ConfigModel):
+    # Release packaging may mount native installers here; no downloads are fetched by the server.
+    installers: dict[str, Path] = Field(default_factory=dict)
+
+
 def _default_backend() -> str:
     return REGISTRY.of_kind("judge")[0].name
 
@@ -96,6 +101,7 @@ class AppConfig(ConfigModel):
     # Collections by plugin name, in precedence order; unlisted ones follow with defaults.
     collections: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
+    collection_hosts: CollectionHostsConfig = Field(default_factory=CollectionHostsConfig)
     fetch: FetchConfig = Field(default_factory=FetchConfig)
     # Tracklist sources by plugin name; `tracklists fetch` runs the enabled ones in this order.
     sources: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
