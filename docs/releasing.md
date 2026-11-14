@@ -109,8 +109,9 @@ Never blindly downgrade state or re-enrol to resolve a version mismatch.
 ## Acceptance still required
 
 Local static checks do not establish GitHub Actions acceptance until an authorised push runs it.
-The existing local baseline has eight Firefox media failures reproducible with the old frontend;
-they remain failures, and hosted-runner behaviour is unverified. Native macOS arm64/Intel
+Earlier local verification left eight Firefox media cases unresolved; four representative
+failures were also reproduced with the old frontend. They remain failures, and hosted-runner
+behaviour is unverified. Native macOS arm64/Intel
 packaging, bundled dependencies, unsigned Gatekeeper prompts, launchd installation, real library
 access and owner-to-host setup require actual Actions/physical Mac acceptance. No Mac was
 connected and no image, release or deployment was published by this work.

@@ -121,8 +121,7 @@ none was exercised against a live library or deployed by this app-side implement
 The integrated verification and its remaining Firefox/runtime limitations are recorded in
 [owner login acceptance](owner-login.md#integration-seams-and-acceptance-handoff); native platform
 evidence remains in [the service acceptance record](../collection_host/ACCEPTANCE.md).
-The three implementation Plans remain active. Their post-implementation Vault body publication
-was refused by the guarded helper because the pending revisions overlap the native lifecycle
-change to active; the authentication Plan also has an unresolved upstream creation/deletion
-classification. Preserve those pending drafts and use the supported reconciliation workflow.
-Repository implementation and acceptance records describe the current code while that is resolved.
+The three implementation Plans remain active until their remaining deployment and physical
+platform acceptance is complete. Their Vault records distinguish implemented and fixture-tested
+behaviour from those outstanding checks. See [release operations](releasing.md) for the CI gates,
+same-commit Mac packages and install/update delivery.
