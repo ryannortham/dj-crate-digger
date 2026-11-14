@@ -138,9 +138,15 @@ def make_plan(files: list[str]) -> Plan:
             else:
                 plan.all_python = plan.all_browser = True
                 reason = "shared Python or adapter: all Python and browser tests"
-        elif name in {"scripts/promote_deployment.py", ".github/workflows/container.yaml"}:
-            plan.tests.add("tests/test_deployment.py")
-            reason = "deployment promotion: isolated branch, image and race regression tests"
+        elif name in {
+            "scripts/promote_deployment.py",
+            "scripts/verify_installers.py",
+            ".github/workflows/container.yaml",
+        }:
+            plan.tests.update({"tests/test_deployment.py", "tests/test_release_pipeline.py"})
+            reason = (
+                "delivery pipeline: artifact integrity, branch, image and race regression tests"
+            )
         elif name == "scripts/check_change.py" or name == "tests/test_check_change.py":
             plan.tests.add("tests/test_check_change.py")
             reason = "check selector: selector regression tests"

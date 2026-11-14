@@ -146,3 +146,10 @@ def test_authentication_checks_include_browser_and_adapter_contracts():
     ui = CHECK["make_plan"](["ui/src/features/security.tsx"])
     assert "tests/test_web_owner_auth.py" in ui.tests
     assert "tests/test_web_roundtrip.py" in ui.tests
+
+
+def test_delivery_checks_include_native_artifact_validation():
+    for path in (".github/workflows/container.yaml", "scripts/verify_installers.py"):
+        plan = CHECK["make_plan"]([path])
+        assert {"tests/test_deployment.py", "tests/test_release_pipeline.py"} <= plan.tests
+        assert not plan.full
