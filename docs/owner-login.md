@@ -90,7 +90,29 @@ persistence, rotation failures, production cookie flags on an HTTP hop, idle-str
 Chromium owner flows at desktop/phone widths. Existing library browser fixtures now sign in through
 real owner endpoints; fully mocked UI fixtures explicitly model the authenticated state.
 
-Before public cut-over, run the disposable container smoke target and test the actual HTTPS proxy:
+Integrated container acceptance on 14 November 2026 built image
+`sha256:a2f278526924a696afb5e4724161395e3393d90942cf67d62bc1a7cde61bd430`
+and passed `scripts/smoke_container.py` with disposable volumes: non-root browser/audio,
+persisted owner session/key/settings, managed secrets and missing-volume protection. The smoke
+controller used the Docker host network because this workspace cannot reach the daemon host’s
+published loopback ports. All smoke containers and volumes were removed.
+
+Integrated verification also passed Python/UI lint and type checks, dead-code and duplication
+checks, dependency audits (including the independent host lockfile), 220 frontend unit tests and
+16 standalone-host tests. The 1,328-case backend run required fixture corrections and was stopped
+when browser setup stalled under this workspace’s task limit; corrected scopes passed 185 tests,
+and the remaining read/extractor scope passed 77. These reruns retain the read-only assertions.
+
+The 832-case browser scope was exercised in batches: 824 cases passed across runs and corrected
+reruns. Eight Firefox media cases remain unresolved: six HLS cache cases, paused refresh and
+next-track preloading. Firefox needed test-only `MOZ_DISABLE_CONTENT_SANDBOX=1` and
+`MOZ_DISABLE_RDD_SANDBOX=1` to get beyond restricted-container startup crashes; these are not
+application/deployment defaults. Four representative media failures also reproduced using the
+pre-change frontend assets from `37746b1` with the same disposable backend fixtures. Chromium HLS
+and owner desktop/phone flows passed. Do not describe this as a clean `make verify` or completed
+Firefox/native-device acceptance.
+
+Before public cut-over, test the actual HTTPS proxy:
 review every route, trusted proxy addresses, cookie flags, exposed ports, authenticated audio ranges
 and idle/reconnecting SSE. Verify password-manager filling and playback on physical desktop/phone
 browsers, container recreation and both remembered lifetimes. Those deployment/hardware checks are

@@ -155,6 +155,8 @@ def mock_app(page):
                 return
             else:
                 body = data["settings"]
+        elif path == "/api/collection-hosts":
+            body = {"hosts": [], "local_collections": [], "installers": []}
         elif path == "/api/integrations":
             body = [
                 {
@@ -894,9 +896,15 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         ).click()
     else:
         app_page.get_by_role("button", name=screen, exact=True).click()
-    header = app_page.locator(".dig-page-header" if screen == "New Dig" else ".page-header")
+    header_selector = (
+        ".main-panel .dig-page-header" if screen == "New Dig" else ".main-panel .page-header"
+    )
+    header = app_page.locator(header_selector)
     expect(header).to_be_visible()
-    assert header.evaluate("""el => {
+    app_page.wait_for_function(
+        """selector => {
+        const el = document.querySelector(selector);
+        if (!el?.closest(".main-panel") || !el.querySelector("h1")) return false;
         const narrow = window.innerWidth <= 1400;
         const box = el.getBoundingClientRect();
         const style = getComputedStyle(el);
@@ -914,7 +922,9 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
             && title.height === 36
             && [...el.querySelectorAll('input, [data-slot="tabs-list"]')]
                 .every(control => control.getBoundingClientRect().height === 36);
-    }""")
+    }""",
+        arg=header_selector,
+    )
     for tabs in header.get_by_role("tablist").all():
         assert tabs.evaluate("""list => {
             const bounds = list.getBoundingClientRect();

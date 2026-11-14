@@ -98,3 +98,12 @@ The integrated owner-route test covers setup/login, CSRF, API-key denial, exact-
 retry, credential-error redaction and logout. Pairing requires the configured public origin. macOS/Windows native installation, Docker Desktop networking and
 separate-machine firewall/sleep behaviour require native acceptance by the coordinating task;
 none was exercised against a live library or deployed by this app-side implementation.
+
+The integrated verification and its remaining Firefox/runtime limitations are recorded in
+[owner login acceptance](owner-login.md#integration-seams-and-acceptance-handoff); native platform
+evidence remains in [the service acceptance record](../collection_host/ACCEPTANCE.md).
+The three implementation Plans remain active. Their post-implementation Vault body publication
+was refused by the guarded helper because the pending revisions overlap the native lifecycle
+change to active; the authentication Plan also has an unresolved upstream creation/deletion
+classification. Preserve those pending drafts and use the supported reconciliation workflow.
+Repository implementation and acceptance records describe the current code while that is resolved.

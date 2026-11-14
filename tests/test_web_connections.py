@@ -402,10 +402,7 @@ def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, 
             response = client.request(
                 request.request.method,
                 url.removeprefix("http://fixture.test"),
-                headers={
-                    "Authorization": "Bearer fixture",
-                    "Content-Type": request.request.headers.get("content-type", "application/json"),
-                },
+                headers=request.request.headers,
                 content=request.request.post_data,
             )
             fulfil_web_response(request, response)

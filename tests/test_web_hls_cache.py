@@ -164,7 +164,7 @@ def test_hls_refresh_uses_relay_buffers_and_saved_position(hls_page, relay, nati
     page.wait_for_function("window.relayState?.['/track/segment3.m4s'] === 1")
     before = requests.copy()
     page.reload()
-    page.wait_for_function("document.querySelector('audio').currentTime >= 21")
+    page.wait_for_function("document.querySelector('audio')?.currentTime >= 21")
     if paused:
         assert page.locator("audio").evaluate("audio => audio.paused")
     else:

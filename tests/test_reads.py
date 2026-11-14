@@ -189,7 +189,9 @@ def test_profile_genre_tags_follow_current_collection_without_judging(services, 
         OwnedTrack(artist="Artist", title="Five", genre="  ", collection="rekordbox"),
     ]
     source = SimpleNamespace(
-        name="rekordbox", label="Collection", read=lambda: CollectionRead(songs, "test")
+        instance_id="rekordbox",
+        collection_label="Collection",
+        read=lambda: CollectionRead(songs, "test"),
     )
 
     def refresh():
