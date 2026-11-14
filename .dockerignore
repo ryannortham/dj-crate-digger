@@ -19,3 +19,9 @@ skills
 **/*.api-key
 **/*.api-key.lock
 **/.api-key-*
+
+# Verification evidence and native build environments are not image inputs.
+ci-results/
+collection_host/.venv/
+collection_host/build/
+collection_host/dist/

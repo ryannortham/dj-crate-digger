@@ -21,6 +21,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg git \
     && uv venv /opt/acquisition \
     && uv pip install --python /opt/acquisition/bin/python -r /opt/requirements-acquisition.txt --override /opt/requirements-acquisition-overrides.txt
 COPY --chmod=0644 config.example.yaml /opt/crate-digger/config.defaults.yaml
+COPY installers/ /opt/crate-digger/installers/
+COPY scripts/verify_installers.py /opt/crate-digger/verify_installers.py
+ARG REQUIRE_NATIVE_INSTALLERS=0
+RUN if [ "$REQUIRE_NATIVE_INSTALLERS" = 1 ]; then \
+      python /opt/crate-digger/verify_installers.py /opt/crate-digger/installers; \
+    fi
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
