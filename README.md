@@ -10,6 +10,9 @@ Song assessment uses collection and listening evidence with [immediate local fee
 Likes, dislikes, undo and independent Producer/Selector bar edits make no paid API calls.
 Existing exact song assessments are reused. Song assessment with immediate local feedback is the only taste engine.
 
+Docker installations can connect to [native collection hosts](docs/collection-hosts.md) through
+Connections, including a rehearsed migration that preserves collection and history identity.
+
 ## Setup
 
 ```sh
@@ -48,6 +51,9 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `sync [--headed] [--dry-run]` | `identity repair [--dry-run]` | Preview or repair recording keys and credits; report aliases/conflicts and save a backup before applying |
 | `collection sync`, then `tracklists fetch`, as one run |
 | `collection sync [--collection NAME]` | Owned tracks from every enabled collection, or just one |
+| `collection-hosts list` | Stored native host and collection instance status, without network calls |
+| `collection-hosts migrate LOCAL CONNECTION COLLECTION [--apply]` | Rehearse, or back up and apply, a local-to-remote collection migration |
+| `collection-hosts rollback INSTANCE` | Restore the previous local adapter and history namespace |
 | `tracklists fetch [--source NAME] [--artist NAME]... [--dry-run] [--headed]` | Search people in each source's plan order, then read followed feeds; store new tracklists. `--dry-run` shows each plan and the feeds due |
 | `tracklists add (--url URL \| --file PATH\|-) [--title TEXT]` | One tracklist from a link (read by the source whose URLs match) or a DJ set's `Artist - Title` lines |
 | `tracklists list [--limit N]` | Stored tracklists with their kind, newest first |

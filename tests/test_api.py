@@ -343,6 +343,7 @@ def test_mcp_lists_tools_and_reads_the_queue(client: TestClient) -> None:
     assert init.status_code == 200
     read_only = {tool["name"] for tool in tools if tool["annotations"].get("readOnlyHint")}
     assert read_only == {
+        "collection_hosts_list",
         "downloads_list",
         "downloads_show",
         "affinities_show",

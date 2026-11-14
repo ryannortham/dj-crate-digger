@@ -67,6 +67,9 @@ class Services:
         if migrate:
             self.db.migrate()
             migrate_composites(config, self.db)
+        from crate_digger.app.collection_hosts import HostConnections
+
+        self.collection_hosts = HostConnections(self)
 
     def identity_repair(self, dry_run: bool = True, progress: Progress | None = None) -> dict:
         """Preview without writes; apply atomically after saving a recoverable SQLite backup."""
@@ -158,15 +161,34 @@ class Services:
 
     # Plugins
 
+    def collection_hosts_list(self) -> dict:
+        """Stored host status only: no networking, import or credential disclosure."""
+        return self.collection_hosts.list()
+
+    def collection_hosts_migrate(
+        self, local: str, connection: str, collection: str, dry_run: bool = True
+    ) -> dict:
+        from crate_digger.app.collection_host_migration import migrate
+
+        return migrate(self.collection_hosts, local, connection, collection, dry_run)
+
+    def collection_hosts_rollback(self, instance: str) -> dict:
+        from crate_digger.app.collection_host_migration import rollback
+
+        return rollback(self.collection_hosts, instance)
+
     def collection_sources(self, only: str | None = None) -> list[CollectionSource]:
         """Enabled collections in config order, or just the one named."""
-        enabled = self.config.enabled_collections()
+        enabled = self.collection_hosts.enabled()
         if only is not None and only not in enabled:
             names = ", ".join(enabled) or "none"
             raise ValueError(f"Collection {only!r} is not enabled; enabled: {names}")
         return [self._collection(name) for name in ([only] if only is not None else enabled)]
 
     def _collection(self, name: str) -> CollectionSource:
+        remote = self.collection_hosts.source(name)
+        if remote is not None:
+            return remote
         plugin = REGISTRY.get("collection", name)
         return plugin(self.config.collections[name])
 
@@ -247,6 +269,11 @@ class Services:
     def integrations_list(self) -> list[dict]:
         """Every registered plugin, whether it is enabled, its capabilities and setup hints."""
         rows = []
+        migrated = {
+            item["replaces_plugin"]
+            for item in self.collection_hosts.instances()
+            if item["replaces_plugin"]
+        }
         for (kind, name), plugin in REGISTRY.plugins.items():
             enabled = self._enabled(kind, name)
             instance = self._plugin(kind, name)
@@ -256,6 +283,7 @@ class Services:
                     "name": name,
                     "label": plugin.label,
                     "enabled": enabled,
+                    "managed_by_host": kind == "collection" and name in migrated,
                     "capabilities": list(plugin.capabilities),
                     "hints": instance.health() if enabled else [],
                     "description": plugin.setup_description,
@@ -1071,7 +1099,10 @@ class Services:
             return {
                 "dry_run": True,
                 "collection": {
-                    source.name: {"label": source.label, "reads": source.describe()}
+                    source.instance_id: {
+                        "label": source.collection_label,
+                        "reads": source.describe(),
+                    }
                     for source in self.collection_sources()
                 },
                 "tracklists": self.tracklists_fetch(
@@ -1238,7 +1269,7 @@ class Services:
         self, collection: str | None = None, progress: Progress | None = None
     ) -> dict:
         sources = self.collection_sources(collection)
-        enabled = self.config.enabled_collections()
+        enabled = self.collection_hosts.enabled()
         from crate_digger.genres.collection import admit
         from crate_digger.genres.engine import recompute
 

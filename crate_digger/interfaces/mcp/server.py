@@ -351,6 +351,12 @@ def _register_settings(server: MCPServer, services: Services, runner: Runner) ->
 
 
 def _register_discovery(server: MCPServer, services: Services, runner: Runner) -> None:
+    @server.tool(annotations=READ)
+    def collection_hosts_list() -> dict[str, Any]:
+        """Read stored native collection host status and instance IDs, without network requests or secrets.
+        Pairing and connection management require the owner's browser session in Connections."""
+        return services.collection_hosts_list()
+
     @server.tool(annotations=WRITE)
     def sync(
         artists: list[str] | None = None, source: str | None = None, prepare_only: bool = False

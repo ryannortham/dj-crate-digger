@@ -35,6 +35,7 @@ PYTHON_GROUPS = {
     "judging": ("*decisions*", "judge*", "*assessment*", "ranking", "single_taste_engine"),
 }
 UI_GROUPS = {
+    "collection-hosts": ("collection_hosts", "connections"),
     "downloads": ("downloads",),
     "download-stream": ("downloads",),
     "genres": ("genres", "grouping"),
