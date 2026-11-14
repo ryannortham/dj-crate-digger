@@ -19,6 +19,7 @@ export class Draft {
   private pending?: Promise<boolean>;
   private stored: SettingValue;
   private dirty = false;
+  private discarded = false;
   private uncertain = false;
   private snapshot: Snapshot;
   constructor(
@@ -28,6 +29,14 @@ export class Draft {
     this.stored = value;
     this.uncertain = false;
     this.snapshot = { value, saving: false, error: "" };
+  }
+  cancel() {
+    clearTimeout(this.timer);
+    this.dirty = false;
+    this.discarded = true;
+  }
+  suspend() {
+    clearTimeout(this.timer);
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -59,7 +68,10 @@ export class Draft {
       return true;
     }
     this.update({ saving: true, error: "" });
-    this.pending = serialise(() => this.write(sent))
+    this.pending = serialise(() => {
+      if (this.discarded) throw new Error("Signed out");
+      return this.write(sent);
+    })
       .then((value) => {
         this.stored = value;
         this.uncertain = false;
@@ -99,4 +111,13 @@ export async function flushDrafts(prefix = "") {
         .map(([, draft]) => draft.flush()),
     )
   ).every(Boolean);
+}
+
+export function clearDrafts() {
+  drafts.forEach((draft) => draft.cancel());
+  drafts.clear();
+}
+
+export function suspendDrafts() {
+  drafts.forEach((draft) => draft.suspend());
 }

@@ -5,8 +5,9 @@ from urllib.parse import urlsplit
 
 import httpx
 import pytest
+from auth_helpers import OwnerClient as TestClient
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set
-from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from test_soundcloud_playback import account_stream
 from test_web_browser import open_app
@@ -17,7 +18,6 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.plugin import SoundCloud
-from crate_digger.interfaces.api.app import create_app
 
 
 @pytest.fixture(params=["chromium", "firefox"])
@@ -164,7 +164,7 @@ def test_hls_refresh_uses_relay_buffers_and_saved_position(hls_page, relay, nati
     page.wait_for_function("window.relayState?.['/track/segment3.m4s'] === 1")
     before = requests.copy()
     page.reload()
-    page.wait_for_function("document.querySelector('audio').currentTime >= 21")
+    page.wait_for_function("document.querySelector('audio')?.currentTime >= 21")
     if paused:
         assert page.locator("audio").evaluate("audio => audio.paused")
     else:

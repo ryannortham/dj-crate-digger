@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import FakeApi, add_set, judge, legacy_track, track_id
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
@@ -13,7 +14,6 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.collection.source import CollectionRead, CollectionSource, LibraryConfig
 from crate_digger.collection.sync import sync
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.interfaces.cli.commands import app
 from crate_digger.models.owned import OwnedTrack
 from crate_digger.ranking import artists

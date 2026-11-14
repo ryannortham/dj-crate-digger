@@ -3,6 +3,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set, track_id
 from fastapi.testclient import TestClient
 
@@ -10,7 +11,6 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.integrations.tidal.playback import playback
 from crate_digger.integrations.tidal.plugin import Tidal
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable
 
 
@@ -132,15 +132,13 @@ def test_playback_api_authentication_ranges_and_no_writes(tmp_path, monkeypatch)
     media = {"Sec-Fetch-Dest": "audio", "Sec-Fetch-Site": "same-origin"}
     with TestClient(create_app(services, token="secret")) as client:
         assert client.get(path, headers=media).status_code == 401
-        client.get("/")
-        for headers in [
-            {},
-            media | {"Sec-Fetch-Site": "cross-site"},
-            media | {"Origin": "https://evil.test"},
-        ]:
-            assert client.get(path, headers=headers).status_code == 401
+        from auth_helpers import login_owner
+
+        web = login_owner(client)
+        assert client.post(path).status_code == 403
+        assert client.post(path, headers=web | {"Origin": "https://evil.test"}).status_code == 403
         assert not calls
-        assert client.post(path, headers={"X-Crate-Digger-Web": "1"}).json() == {
+        assert client.post(path, headers=web).json() == {
             "url": path + "?provider=tidal",
             "provider": "tidal",
             "label": "Tidal",
@@ -150,8 +148,8 @@ def test_playback_api_authentication_ranges_and_no_writes(tmp_path, monkeypatch)
         assert response.content == b"abc" and response.status_code == 206
         assert response.headers["cache-control"] == "no-store"
         assert len(closed) >= 2 and calls == [("7", "bytes=0-0"), ("7", "bytes=0-2")]
-        assert client.get("/api/queue", headers=media).status_code == 401
-        assert client.post(path, headers=media).status_code == 401
+        assert client.get("/api/queue", headers=media).status_code == 200
+        assert client.post(path, headers=media).status_code == 403
         assert client.get(path, headers=media | {"Range": "bytes=0-1,4-6"}).status_code == 422
         assert len(calls) == 2
         assert client.head(path, headers={"Authorization": "Bearer secret"}).content == b""

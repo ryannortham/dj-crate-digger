@@ -3,13 +3,12 @@
 from urllib.parse import urlsplit
 
 import pytest
+from auth_helpers import OwnerClient as TestClient
+from auth_helpers import create_owner_app as create_app
 from conftest import FakeApi, track_id
-from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from test_local_feedback import songs as songs
 from web_helpers import fulfil_web_response
-
-from crate_digger.interfaces.api.app import create_app
 
 
 @pytest.mark.parametrize("width", [390, 1440])

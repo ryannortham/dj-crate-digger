@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import stat
 import sys
 from collections.abc import Callable
 from datetime import datetime
@@ -42,6 +44,8 @@ without it the queue reflects only freshness and preferences."""
 
 app = typer.Typer(help=HELP, no_args_is_help=True, rich_markup_mode="markdown")
 GROUPS = {
+    "collection-hosts": "Native collection host status and identity-preserving migration.",
+    "owner": "Container-side owner setup and password recovery.",
     "downloads": "Explicit track acquisitions, progress and import history.",
     "genres": "Personal genre buckets, evidence and bounded enrichment.",
     "outcomes": "Factual discovery, collection and recommendation observations.",
@@ -115,6 +119,55 @@ def printer() -> Progress:
         typer.echo(f"[{datetime.now():%H:%M:%S}] {describe(event, payload)}", err=True)
 
     return progress
+
+
+@groups["collection-hosts"].command("list")
+def collection_hosts_list(as_json: JsonOption = False) -> None:
+    """**Reads** stored collection host and library status without network requests.
+
+    **Writes** nothing. **Prints** host status and local instance identities, never credentials.
+    """
+    show(
+        attempt(lambda: services().collection_hosts_list()),
+        as_json,
+        lambda result: json.dumps(result, indent=2),
+    )
+
+
+@groups["collection-hosts"].command("migrate")
+def collection_hosts_migrate(
+    local: str,
+    connection: str,
+    collection: str,
+    apply: Annotated[bool, typer.Option("--apply")] = False,
+    as_json: JsonOption = False,
+) -> None:
+    """**Reads** one fresh remote snapshot and rehearses migration on a disposable database.
+
+    **Writes** a backup, instance mapping and imported data only with --apply.
+    **Prints** rehearsal or migration result. Pair, Test and Save the host in Connections first.
+    """
+    show(
+        attempt(
+            lambda: services().collection_hosts_migrate(local, connection, collection, not apply)
+        ),
+        as_json,
+        lambda result: json.dumps(result, indent=2),
+    )
+
+
+@groups["collection-hosts"].command("rollback")
+def collection_hosts_rollback(instance: str, as_json: JsonOption = False) -> None:
+    """**Reads** the saved migration mapping.
+
+    **Writes** the restored local adapter and history namespace, preserving reviews and tracks.
+    **Prints** restored instance and backup location. No collection sources are changed.
+    """
+    show(
+        attempt(lambda: services().collection_hosts_rollback(instance)),
+        as_json,
+        lambda result: json.dumps(result, indent=2),
+    )
 
 
 @groups["outcomes"].command("history")
@@ -1190,7 +1243,7 @@ def serve(
 ) -> None:
     """Run the review page, HTTP API and MCP server until stopped.
 
-    The browser connects automatically; API clients and Hermes use the bearer token.
+    The browser requires owner setup/login; API clients and Hermes use the instance API key.
 
     **Reads** saved configuration, its installation identity and configured secrets.
     CRATE_DIGGER_CONFIG_TEMPLATE supplies defaults only when configuration is missing.
@@ -1198,7 +1251,7 @@ def serve(
     **Writes** missing configuration, a database, an installation identity and a random API token
     in persistent storage on first startup, then changes requested by the page and API.
 
-    **Prints** a review page link that signs the browser in, then the server log.
+    **Prints** a review page link, then the server log. No credentials appear in the link.
     """
     import uvicorn
 
@@ -1211,7 +1264,14 @@ def serve(
     api = attempt(lambda: create_app(services(), config.api.token.read()))
     host, port = host or config.api.host, port or config.api.port
     typer.echo(f"Review page: http://{host}:{port}/", err=True)
-    uvicorn.run(api, host=host, port=port, proxy_headers=True, timeout_graceful_shutdown=20)
+    uvicorn.run(
+        api,
+        host=host,
+        port=port,
+        proxy_headers=True,
+        forwarded_allow_ips=",".join(services().config.api.trusted_proxies),
+        timeout_graceful_shutdown=20,
+    )
 
 
 @groups["genres"].command("list")
@@ -1422,3 +1482,39 @@ def downloads_cancel(
         lambda: download_request("POST", f"/{job_id}/cancel", {"request_key": request_key})
     )
     show(result, as_json, display.downloads_show)
+
+
+@groups["owner"].command("setup-code")
+def owner_setup_code(as_json: JsonOption = False) -> None:
+    """**Reads** owner state. **Writes** a single-use 15-minute setup code.
+
+    **Prints** the code only to stdout for the operator.
+    """
+    from crate_digger.app.auth import OwnerAuth
+
+    code = attempt(lambda: OwnerAuth(services().db).setup_code())
+    show({"setup_code": code, "expires_in": 900}, as_json, lambda data: data["setup_code"])
+
+
+@groups["owner"].command("reset-password")
+def owner_reset_password(as_json: JsonOption = False) -> None:
+    """**Reads** a password from redirected stdin. **Writes** its hash and revokes sessions.
+
+    **Prints** completion status.
+
+    Supply a protected file through stdin. Interactive terminal input and password arguments
+    are refused; this command never prompts or echoes the password.
+    """
+    from crate_digger.app.auth import OwnerAuth
+
+    if sys.stdin.isatty():
+        fail("Redirect a protected password file to stdin")
+    try:
+        metadata = os.fstat(sys.stdin.fileno())
+    except (OSError, ValueError):
+        metadata = None
+    if metadata and stat.S_ISREG(metadata.st_mode) and metadata.st_mode & 0o077:
+        fail("Password input files must be private (mode 0600)")
+    password = sys.stdin.read(1027).rstrip("\r\n")
+    attempt(lambda: OwnerAuth(services().db).change(password=password))
+    show({"reset": True}, as_json, lambda _: "Password replaced; all browsers logged out.")

@@ -7,7 +7,13 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from conftest import choose_setting
 from playwright.sync_api import expect
-from web_helpers import PreparedDigDouble, choose, fulfil_disabled_download_stream, fulfil_web_asset
+from web_helpers import (
+    PreparedDigDouble,
+    choose,
+    fulfil_disabled_download_stream,
+    fulfil_owner_auth,
+    fulfil_web_asset,
+)
 
 
 @pytest.fixture
@@ -32,6 +38,8 @@ def mock_app(page):
     item = {"track_id": 1, "artist": "Both", "title": "Discovery", "facts": {}, "links": []}
 
     def route(request):
+        if fulfil_owner_auth(request):
+            return
         url = urlparse(request.request.url)
         path, method, query = url.path, request.request.method, parse_qs(url.query)
         # These scenarios assert taste/discovery writes; artwork is covered separately.
@@ -147,6 +155,8 @@ def mock_app(page):
                 return
             else:
                 body = data["settings"]
+        elif path == "/api/collection-hosts":
+            body = {"hosts": [], "local_collections": [], "installers": []}
         elif path == "/api/integrations":
             body = [
                 {
@@ -886,9 +896,15 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         ).click()
     else:
         app_page.get_by_role("button", name=screen, exact=True).click()
-    header = app_page.locator(".dig-page-header" if screen == "New Dig" else ".page-header")
+    header_selector = (
+        ".main-panel .dig-page-header" if screen == "New Dig" else ".main-panel .page-header"
+    )
+    header = app_page.locator(header_selector)
     expect(header).to_be_visible()
-    assert header.evaluate("""el => {
+    app_page.wait_for_function(
+        """selector => {
+        const el = document.querySelector(selector);
+        if (!el?.closest(".main-panel") || !el.querySelector("h1")) return false;
         const narrow = window.innerWidth <= 1400;
         const box = el.getBoundingClientRect();
         const style = getComputedStyle(el);
@@ -906,7 +922,9 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
             && title.height === 36
             && [...el.querySelectorAll('input, [data-slot="tabs-list"]')]
                 .every(control => control.getBoundingClientRect().height === 36);
-    }""")
+    }""",
+        arg=header_selector,
+    )
     for tabs in header.get_by_role("tablist").all():
         assert tabs.evaluate("""list => {
             const bounds = list.getBoundingClientRect();

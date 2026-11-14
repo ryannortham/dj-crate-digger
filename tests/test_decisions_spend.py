@@ -1,6 +1,7 @@
 """Count actual mock Decisions requests through the owner-facing service paths."""
 
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import FakeApi, add_set, judge, legacy_track, track_id
 from fastapi.testclient import TestClient
 
@@ -8,7 +9,6 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.db import Database
 from crate_digger.db.migrations import MIGRATIONS
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.judging.questions import FIT
 
 

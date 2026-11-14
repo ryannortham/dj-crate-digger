@@ -128,3 +128,21 @@ def test_full_fallback_still_formats_only_selected_files():
     commands = CHECK["commands"](CHECK["make_plan"](files), files, format_files=True)
     assert commands[0] == (*CHECK["UV"], "ruff", "format", "scripts/check_change.py")
     assert commands[-1] == ("make", "verify")
+
+
+def test_standalone_collection_host_uses_its_own_checks():
+    files = [
+        "collection_host/src/collection_host/service.py",
+        "collection_host/native/install-windows.ps1",
+    ]
+    plan = CHECK["make_plan"](files)
+    assert not plan.full
+    assert CHECK["commands"](plan, files) == [("make", "-C", "collection_host", "check")]
+
+
+def test_authentication_checks_include_browser_and_adapter_contracts():
+    plan = CHECK["make_plan"](["crate_digger/app/auth.py"])
+    assert plan.all_browser and plan.all_python
+    ui = CHECK["make_plan"](["ui/src/features/security.tsx"])
+    assert "tests/test_web_owner_auth.py" in ui.tests
+    assert "tests/test_web_roundtrip.py" in ui.tests

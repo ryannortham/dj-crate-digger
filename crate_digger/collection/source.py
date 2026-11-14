@@ -24,12 +24,23 @@ class CollectionRead:
     # None means unavailable, not an empty/deleted history.
     history: list[ListeningEntry] | None = None
     library_id: str | None = None
+    captured_at: str | None = None
+    snapshot_id: str | None = None
 
 
 class CollectionSource(Plugin):
     """A collection of owned tracks. It only reads: sources are never opened for writing."""
 
     kind: ClassVar[Kind] = "collection"
+
+    @property
+    def instance_id(self) -> str:
+        """Ownership identity; legacy local collections retain their plugin name."""
+        return self.name
+
+    @property
+    def collection_label(self) -> str:
+        return self.label
 
     def describe(self) -> str:
         """What read() would read, for dry runs."""

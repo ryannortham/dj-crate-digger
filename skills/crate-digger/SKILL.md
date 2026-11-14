@@ -37,6 +37,12 @@ sets, sync collections or retrain. Report any remaining withheld tracks.
 
 ## Identity and data quality
 
+`collection_hosts_list` reads saved native host status and stable local collection instance IDs.
+It never contacts hosts or returns credentials. Pairing, testing, library selection and disconnect
+belong in the owner's Connections screen, not MCP. `collection_sync(collection=...)` accepts the
+local instance ID from this list. Offline/disconnected hosts retain their previous imported data;
+remote revocation pending is not confirmation that remote access has been revoked.
+
 For split composite names or duplicate artist names, use `names_list`, then preview
 `names_set(name="Truth x Lies", dry_run=true)` to keep the full name together. For variants,
 pass explicit complete names in `variants`, for example `name="Hyperbeam"` with
@@ -276,3 +282,11 @@ Crate Digger's genre tags; it does not establish rekordbox ownership or current 
 Use `downloads_retry(job_id, request_key)` or `downloads_cancel(job_id, request_key)` only
 on the owner's request. Retry reconciles retained checkpoints; cancellation preserves imported music.
 A blocked job may need connection setup. These tools never start login or change deployment ownership.
+
+## Owner authentication
+
+MCP requires the instance API key in `Authorization: Bearer <key>`; browser cookies never
+authorise MCP. The owner must finish container-side setup first. Key rotation in Settings →
+Security invalidates the old key immediately, including existing streams. Ask the owner to
+update the configured credential after rotation; never request their browser password. Owner
+setup, recovery and account/key administration are deliberately unavailable through MCP.

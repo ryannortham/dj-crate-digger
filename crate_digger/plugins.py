@@ -8,7 +8,6 @@ reports setup hints through health(). The registry in `integrations/__init__.py`
 from __future__ import annotations
 
 import os
-import secrets
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, overload
@@ -47,18 +46,6 @@ class SecretRef(ConfigModel):
 
     def sources(self) -> str:
         return " or ".join([self.env, *(str(path) for path in self.files)])
-
-    def ensure(self) -> str:
-        """Read the secret, generating a random one in the last file when none is set."""
-        value = self.read()
-        if value or not self.files:
-            return value
-        path = self.files[-1]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        value = secrets.token_urlsafe(24)
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
-            file.write(value + "\n")
-        return value
 
 
 def secret(env: str, name: str) -> SecretRef:

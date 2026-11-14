@@ -1,6 +1,7 @@
 export type Verdict = "up" | "down" | "dismiss";
 export type Role = "dj" | "producer" | "remixer";
 export type View =
+  | "security"
   | "downloads"
   | "dig"
   | "queue"
@@ -227,6 +228,7 @@ export interface ConnectionField {
   choices?: string[];
 }
 export interface Integration {
+  managed_by_host?: boolean;
   kind: string;
   name: string;
   label: string;

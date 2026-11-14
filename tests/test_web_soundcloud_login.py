@@ -5,7 +5,8 @@ import threading
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
+from auth_helpers import OwnerClient as TestClient
+from auth_helpers import create_owner_app as create_app
 from playwright.sync_api import expect
 from web_helpers import fulfil_web_response
 
@@ -13,7 +14,6 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.plugin import SoundCloud
-from crate_digger.interfaces.api.app import create_app
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -99,10 +99,7 @@ def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
             response = client.request(
                 request.request.method,
                 url.removeprefix("http://fixture.test"),
-                headers={
-                    "Authorization": "Bearer fixture",
-                    "Content-Type": request.request.headers.get("content-type", "application/json"),
-                },
+                headers=request.request.headers,
                 content=request.request.post_data,
             )
             fulfil_web_response(request, response)

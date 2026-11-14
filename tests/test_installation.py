@@ -4,12 +4,13 @@ from pathlib import Path
 
 import pytest
 import yaml
+from auth_helpers import create_owner_app as create_app
 from fastapi.testclient import TestClient
 
+from crate_digger.app.auth import InstanceKey
 from crate_digger.app.config import load_config
 from crate_digger.app.installation import prepare, record
 from crate_digger.app.services import Services
-from crate_digger.interfaces.api.app import create_app
 
 
 def start(path):
@@ -68,7 +69,7 @@ def test_fresh_start_opens_setup_without_credentials_or_network(tmp_path, monkey
     monkeypatch.setenv("CRATE_DIGGER_DATA_DIR", str(tmp_path / "data"))
     path = tmp_path / "config/settings.yaml"
     services = start(path)
-    token = services.config.api.token.read()
+    token = InstanceKey(services.db, services.config.api.token.read()).reveal()
     assert token
     assert services.config.database.path.is_file()
     assert services.status()["setup"]["needed"]
@@ -83,13 +84,13 @@ def test_restart_keeps_configuration_taste_and_generated_token(tmp_path, monkeyp
     monkeypatch.setenv("CRATE_DIGGER_DATA_DIR", str(tmp_path / "data"))
     path = tmp_path / "config/settings.yaml"
     services = start(path)
-    token = services.config.api.token.read()
+    token = InstanceKey(services.db, services.config.api.token.read()).reveal()
     services.integrations_configure("downloader", "streamrip", "quality", 2)
     with services.db.connect() as conn:
         services.db.settings.set_taste(conn, "freshness_weight", 1.7)
     saved = path.read_bytes()
     restarted = start(path)
-    assert restarted.config.api.token.read() == token
+    assert InstanceKey(restarted.db, restarted.config.api.token.read()).reveal() == token
     assert restarted.config.downloaders["streamrip"].quality == 2
     assert restarted.settings_list()["freshness_weight"] == 1.7
     assert path.read_bytes() == saved
@@ -161,8 +162,6 @@ def test_deployment_secret_is_read_only_even_when_it_is_the_only_file(tmp_path):
 
 @pytest.mark.parametrize("managed", [False, True])
 def test_invalid_existing_or_deployment_token_is_not_replaced(tmp_path, monkeypatch, managed):
-    from crate_digger.plugins import SecretRef
-
     path = tmp_path / "settings.yaml"
     token = Path("/run/secrets/missing-crate-digger-fixture") if managed else tmp_path / "token"
     if not managed:
@@ -172,13 +171,11 @@ def test_invalid_existing_or_deployment_token_is_not_replaced(tmp_path, monkeypa
     )
     monkeypatch.delenv("FIXTURE_TOKEN", raising=False)
 
-    def no_replacement(_):
-        pytest.fail("Startup must not generate a replacement for a configured token")
-
-    monkeypatch.setattr(SecretRef, "ensure", no_replacement)
     with pytest.raises(ValueError, match="token is empty or missing"):
         prepare(path)
     assert not (tmp_path / ".local/crate_digger.db").exists()
+    if not managed:
+        assert token.read_text() == "\n"
 
 
 def test_configuration_and_data_can_move_together(tmp_path, monkeypatch):
@@ -186,11 +183,11 @@ def test_configuration_and_data_can_move_together(tmp_path, monkeypatch):
     new = tmp_path / "new"
     monkeypatch.setenv("CRATE_DIGGER_DATA_DIR", str(old / "data"))
     services = start(old / "config/settings.yaml")
-    token = services.config.api.token.read()
+    token = InstanceKey(services.db, services.config.api.token.read()).reveal()
     old.rename(new)
     monkeypatch.setenv("CRATE_DIGGER_DATA_DIR", str(new / "data"))
     moved = start(new / "config/settings.yaml")
-    assert moved.config.api.token.read() == token
+    assert InstanceKey(moved.db, moved.config.api.token.read()).reveal() == token
     assert moved.db.path == new / "data/crate_digger.db"
     assert not old.exists()
 

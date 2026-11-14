@@ -23,7 +23,6 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      "/session": { target: "http://127.0.0.1:8000", rewrite: () => "/" },
       "/api": "http://127.0.0.1:8000",
       "/health": "http://127.0.0.1:8000",
     },

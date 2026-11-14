@@ -1,3 +1,4 @@
+import { Security } from "@/features/security";
 import { filterControlsDisabled } from "@/lib/filters";
 import { SetupPrompt, useSetup } from "@/components/setup";
 import {
@@ -133,9 +134,11 @@ const settingsViews: View[] = [
   "discovery",
   "connections",
   "grouping",
+  "security",
   "activity",
 ];
 const viewTitles: Record<View, string> = {
+  security: "Security",
   downloads: "Downloads",
   dig: "New Dig",
   queue: "Current",
@@ -719,6 +722,11 @@ function Workspace({
       onPerson={selectPerson}
     />
   );
+  const settingsContent = {
+    security: <Security />,
+    connections: <Connections />,
+    grouping: <Grouping />,
+  }[view as "security" | "connections" | "grouping"];
   const renderScreen = () => (
     <div key={view} className="screen-content">
       {listening ? (
@@ -806,12 +814,10 @@ function Workspace({
                 <Discovery />
                 <Shortcuts />
               </div>
-            ) : view === "connections" ? (
-              <Connections />
-            ) : view === "grouping" ? (
-              <Grouping />
             ) : (
-              <Activity onConnections={() => navigate("connections")} />
+              (settingsContent ?? (
+                <Activity onConnections={() => navigate("connections")} />
+              ))
             )}
           </Suspense>
         </div>

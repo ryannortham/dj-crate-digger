@@ -32,6 +32,18 @@ class DatabaseConfig(ConfigModel):
     path: Path = LOCAL / "crate_digger.db"
 
 
+class CollectionHostsConfig(ConfigModel):
+    # CI embeds same-commit packages; absent files are hidden in development builds.
+    # Explicit configuration can override these paths, or {} can disable downloads.
+    installers: dict[str, Path] = Field(
+        default_factory=lambda: {
+            architecture: Path("/opt/crate-digger/installers")
+            / f"collection-host-{architecture}.zip"
+            for architecture in ("macos-arm64", "macos-x86_64")
+        }
+    )
+
+
 def _default_backend() -> str:
     return REGISTRY.of_kind("judge")[0].name
 
@@ -68,11 +80,26 @@ class JudgeConfig(ConfigModel):
 
 
 class ApiConfig(ConfigModel):
+    public_origin: str = "https://localhost"
+    development: bool = False
+    trusted_proxies: list[str] = Field(default_factory=list)
+
     host: str = "127.0.0.1"
     port: int = 8000
     token: SecretRef = Field(
         default_factory=lambda: secret("CRATE_DIGGER_TOKEN", "crate_digger_token")
     )
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _trusted_addresses(cls, values: list[str]) -> list[str]:
+        from ipaddress import ip_network
+
+        for value in values:
+            network = ip_network(value, strict=False)
+            if network.prefixlen == 0:
+                raise ValueError("Trust only the reverse proxy addresses or narrow networks")
+        return values
 
 
 # Shared keys that moved; each plugin declares its own in `moved_keys`.
@@ -96,6 +123,7 @@ class AppConfig(ConfigModel):
     # Collections by plugin name, in precedence order; unlisted ones follow with defaults.
     collections: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
+    collection_hosts: CollectionHostsConfig = Field(default_factory=CollectionHostsConfig)
     fetch: FetchConfig = Field(default_factory=FetchConfig)
     # Tracklist sources by plugin name; `tracklists fetch` runs the enabled ones in this order.
     sources: dict[str, PluginConfig] = Field(default_factory=dict, validate_default=True)

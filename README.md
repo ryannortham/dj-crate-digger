@@ -10,6 +10,9 @@ Song assessment uses collection and listening evidence with [immediate local fee
 Likes, dislikes, undo and independent Producer/Selector bar edits make no paid API calls.
 Existing exact song assessments are reused. Song assessment with immediate local feedback is the only taste engine.
 
+Docker installations can connect to [native collection hosts](docs/collection-hosts.md) through
+Connections, including a rehearsed migration that preserves collection and history identity.
+
 ## Setup
 
 ```sh
@@ -48,6 +51,9 @@ Run `crate-digger --help`, or `--help` on any command for what it reads, writes 
 | `sync [--headed] [--dry-run]` | `identity repair [--dry-run]` | Preview or repair recording keys and credits; report aliases/conflicts and save a backup before applying |
 | `collection sync`, then `tracklists fetch`, as one run |
 | `collection sync [--collection NAME]` | Owned tracks from every enabled collection, or just one |
+| `collection-hosts list` | Stored native host and collection instance status, without network calls |
+| `collection-hosts migrate LOCAL CONNECTION COLLECTION [--apply]` | Rehearse, or back up and apply, a local-to-remote collection migration |
+| `collection-hosts rollback INSTANCE` | Restore the previous local adapter and history namespace |
 | `tracklists fetch [--source NAME] [--artist NAME]... [--dry-run] [--headed]` | Search people in each source's plan order, then read followed feeds; store new tracklists. `--dry-run` shows each plan and the feeds due |
 | `tracklists add (--url URL \| --file PATH\|-) [--title TEXT]` | One tracklist from a link (read by the source whose URLs match) or a DJ set's `Artist - Title` lines |
 | `tracklists list [--limit N]` | Stored tracklists with their kind, newest first |
@@ -541,10 +547,12 @@ or `.local/` beside the configuration when it is unset. Recreate Python environm
 browser profiles require a fresh profile when moving between macOS and Linux.
 
 
-The web app automatically creates a browser session, with no token entry. Anyone who can reach
-the web app can use your library, so keep it on a trusted network or behind an authenticated proxy.
-Browser API calls use an HttpOnly, SameSite cookie and same-origin request checks. API clients
-and MCP still use `Authorization: Bearer <token>`; the browser session cannot access MCP.
+The web app requires one-owner setup and login. Issue a single-use 15-minute code with
+`crate-digger owner setup-code`, then choose the owner credentials in the browser. Settings →
+Security manages passwords, sessions and the instance API key. API/MCP clients use
+`Authorization: Bearer <key>`; browser cookies never authorise MCP. The first upgrade imports the
+existing integration key once, then a private app-managed file becomes authoritative. See
+[owner login and security](docs/owner-login.md) for recovery, proxy configuration and acceptance.
 Runs go one at a time,
 with statuses `running`, `done`, `blocked` and `failed`; `--headed` is CLI-only.
 
@@ -781,9 +789,10 @@ migration. The current verdict still controls learning and queue eligibility.
 
 [compose.yaml](compose.yaml) runs one app instance as non-root UID/GID 1000 with persistent
 named volumes. Start a fresh installation with `docker compose up --build -d`, then open
-`http://localhost:8000`. On first startup the app writes missing settings from
-`config.example.yaml`, creates its database and saves a private API token. It opens a setup
-checklist using the existing Connections controls; optional provider credentials are not required
+your configured HTTPS origin (or explicitly configure loopback development as described in
+[owner login](docs/owner-login.md)). On first startup the app writes missing settings from
+`config.example.yaml`, creates its database and saves a private API token. Issue an owner setup code at the container terminal; after owner login, the setup
+checklist uses the existing Connections controls; optional provider credentials are not required
 to start, and fresh startup sends no assessment or provider requests. Existing settings are never
 replaced by the template. Configuration, account sessions and tokens survive container replacement.
 
@@ -792,13 +801,13 @@ replaced by the template. Configuration, account sessions and tokens survive con
 | `/config` | Writable `config.yaml` and installation identity |
 | `/data` | Database, account sessions, browser profiles, caches, app-managed secrets and staging |
 | `/music` | App-managed completed downloads (writable) |
-| `/rekordbox` | Collection input (read-only) |
+| `/rekordbox` | Legacy copied collection input (read-only); retain until remote migration is accepted |
 | `/run/secrets` | Optional deployment-managed credentials (read-only) |
 
 Mount directories rather than individual mutable files: settings and session files are replaced
 atomically. Environment credentials take precedence over configured secret files; Connections
-shows those values as managed and prevents editing them. API tokens are generated once only when
-no deployment token exists. Keep both configuration and data in backups. Installation identity
+shows those values as managed and prevents editing them. The instance API key imports an existing deployment value once; subsequent rotations use the
+protected app-managed file beside the database and ignore legacy inputs. Keep both configuration and data in backups. Installation identity
 files protect an established installation against an empty/replaced data volume; startup refuses
 to create a fresh database when the saved identity is missing or mismatched. Losing all volumes
 cannot be distinguished from a genuinely new installation. Never remove volumes during upgrades.
@@ -814,12 +823,15 @@ The override adds UID/GID 568 and existing Caddy/Hermes networks; prepare the ho
 with matching ownership. The music destination must be exclusively managed by this app before
 enabling downloads. All paths selected inside the app refer to container-visible mounted folders.
 The base deployment requires no existing proxy networks or host-specific folders.
-The rekordbox mount must contain a copied `master.db` (and any accompanying WAL), not an XML
-export or a music folder. Keep the source read-only and refresh its snapshot from the Mac
-before syncing collection changes. The TrueNAS bind mounts refuse missing host paths so a
+For the legacy local adapter, the rekordbox mount must contain a copied `master.db` (and any
+accompanying WAL), not an XML export or music folder. The native Mac service now provides the
+remote collection path; use [collection host setup and migration](docs/collection-hosts.md).
+Preserve the old read-only mount until that migration is accepted; the existing NAS Compose
+definition still requires its configured directory. The TrueNAS bind mounts refuse missing host paths so a
 misspelt path cannot silently become an empty collection or replacement data directory.
-Set `CRATE_DIGGER_TRUSTED_PROXIES` to the proxy network subnets and preserve the original
-Host header so HTTPS browser requests retain their correct origin and secure session cookie.
+Set `api.public_origin` to the exact HTTPS origin and `api.trusted_proxies` to the narrowly
+trusted proxy addresses/networks. Preserve the original Host header. Arbitrary forwarded headers
+do not influence origin checks; production cookies remain Secure on the internal HTTP hop.
 Check TrueNAS ACLs as well as ownership: inherited access can remain after `chmod`.
 Credentials remain optional during onboarding. To supply the two deployment-managed secret files,
 set their file paths in `.env` and append `-f compose.secrets.yaml` after the other Compose files.
@@ -829,15 +841,18 @@ Run `python3 scripts/smoke_container.py local/crate-digger:latest` after buildin
 The test uses disposable named volumes, fixture credentials and generated audio: it verifies
 cold startup, non-root browser execution, real ffmpeg/Beets import, settings and token persistence,
 managed-secret restrictions, graceful shutdown and missing-volume protection. It deletes only
-its own containers and volumes. The Container workflow runs on GitHub-hosted Linux runners for
-pull requests and main. Main publishes the tested image to GHCR with its full commit tag;
-version tags publish an additional version tag. Deploy a fixed image tag using
+its own containers and volumes. The delivery workflow gates image publication on application
+verification and native Mac package builds, then tests the resulting container. The container
+includes owner-authenticated Apple silicon and Intel downloads. Main publishes the tested image
+to GHCR with its full commit tag; version tags publish a versioned image and native release
+assets. See [CI/CD and Mac installation/update](docs/releasing.md) for the exact gates, artifact
+retrieval, first owner setup, release credentials and rollback. Deploy a fixed image tag using
 `CRATE_DIGGER_IMAGE`; upgrades replace the container while retaining its volumes.
 
 ### Private Portainer deployment
 
-The workflow's deployment job runs only after the main-branch image passes its container checks
-and is published. It advances the generated `deploy` branch with one `compose.yaml`, pinning
+The workflow's deployment job runs only after the main-branch verification/native build gates
+and container smoke checks pass and the immutable image is published. It advances the generated `deploy` branch with one `compose.yaml`, pinning
 the image by its immutable registry digest. That branch contains the merged NAS configuration,
 with no build instructions or credentials. Host paths and secret-file paths remain variables
 supplied by Portainer. An older workflow cannot promote after main has advanced; re-running an

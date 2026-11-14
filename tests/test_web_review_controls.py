@@ -5,7 +5,12 @@ from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import expect
-from web_helpers import PreparedDigDouble, fulfil_disabled_download_stream, fulfil_web_asset
+from web_helpers import (
+    PreparedDigDouble,
+    fulfil_disabled_download_stream,
+    fulfil_owner_auth,
+    fulfil_web_asset,
+)
 
 
 def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
@@ -39,8 +44,17 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
     reviews = []
     provider_requests = []
     errors = []
+    authenticated = True
 
     def route(request):
+        nonlocal authenticated
+        if not authenticated and urlsplit(request.request.url).path == "/api/auth/state":
+            request.fulfill(
+                json={"configured": True, "authenticated": False, "csrf": "fixture-csrf"}
+            )
+            return
+        if fulfil_owner_auth(request):
+            return
         url = urlsplit(request.request.url)
         if url.netloc == "tidal.com":
             # This proves the link opens its intended target without contacting Tidal.
@@ -76,6 +90,8 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
             request.fulfill(json={"id": 0, "kind": "artwork-enrich", "status": "done"})
         elif path in {"/api/settings", "/api/integrations", "/api/runs"}:
             request.fulfill(json={} if path == "/api/settings" else [])
+        elif path == "/api/collection-hosts":
+            request.fulfill(json={"hosts": [], "local_collections": [], "installers": []})
         elif path == "/api/prefs":
             request.fulfill(json=[])
         elif path == "/api/people/7":
@@ -105,6 +121,7 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
                 verdicts[track_id] = None if body["verdict"] == "clear" else body["verdict"]
                 request.fulfill(json={"track_id": track_id, "verdict": body["verdict"]})
             elif track_id == auth_on_track:
+                authenticated = False
                 request.fulfill(status=401, json={"detail": "unauthorised"})
             else:
                 request.fulfill(
@@ -302,19 +319,16 @@ def test_inspector_profile_back_returns_to_recommendations(web_browser, phone):
     assert errors == []
 
 
-def test_failed_reconnection_keeps_phone_inspector_usable(web_browser):
+def test_expired_owner_session_hides_phone_inspector_and_offers_login(web_browser):
     page, _, _, _, errors = open_review_page(web_browser, phone=True, auth_on_track=2)
     page.locator('[data-track-id="1"]').click()
     page.keyboard.press("ArrowDown")
-    expect(page.locator("#auth")).to_have_count(0)
-    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text("Allow cookies")
-    page.keyboard.press("Tab")
-    page.wait_for_function("document.querySelector('#inspector').contains(document.activeElement)")
-    # Moving off the provider link lets its tooltip finish closing before Escape.
-    page.locator("#close-detail").focus()
-    expect(page.locator('[data-slot="tooltip-content"]')).to_have_count(0)
-    page.keyboard.press("Escape")
-    expect(page.locator('[data-track-id="2"]')).to_be_focused()
+    expect(page.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
+    expect(page.locator("#inspector")).to_have_count(0)
+    expect(page.locator(".track-row")).to_have_count(0)
+    assert page.locator("[inert]").count() == 0
+    page.get_by_label("Username", exact=True).focus()
+    expect(page.get_by_label("Username", exact=True)).to_be_focused()
     assert errors == []
 
 
@@ -329,6 +343,8 @@ def test_review_controls_leave_date_visible_and_use_same_order(web_browser, widt
     )
     row = page.locator(".track-row").first
     date = row.locator(".last-seen")
+    if date.is_visible():
+        date.hover(trial=True)
     before = date.bounding_box()
     row.hover()
     assert date.bounding_box() == before

@@ -77,7 +77,28 @@ def check(image):
     try:
         port = launch(image, names[0], volumes)
         assert docker("exec", names[0], "id", "-u") != "0"
-        token = docker("exec", names[0], "cat", "/data/secrets/crate_digger_token")
+        token = docker("exec", names[0], "cat", "/data/crate_digger.db.api-key")
+        # Explicit operator claim through the same persisted owner store; no live credentials.
+        owner = json.loads(
+            docker(
+                "exec",
+                "-i",
+                names[0],
+                "python",
+                "-",
+                input_text="""
+import json, secrets
+from crate_digger.app.config import load_config
+from crate_digger.app.services import Services
+from crate_digger.app.auth import OwnerAuth
+s = Services(load_config())
+auth = OwnerAuth(s.db)
+password = secrets.token_urlsafe(32)
+auth.setup(auth.setup_code(), 'smoke-owner', password)
+print(json.dumps({'session': auth.login(True, 'smoke-owner', password)}))
+""",
+            )
+        )
         assert request(port, "/api/status", token)["setup"]["needed"]
         request(port, "/api/settings", token, "PATCH", {"freshness_weight": 1.7})
         request(
@@ -131,8 +152,15 @@ with s.db.connect() as c:
         assert exit_code in ("0", "143"), f"Shutdown exited {exit_code}: {docker('logs', names[0])}"
         docker("rm", names[0])
         port = launch(image, names[1], volumes, managed=True)
-        assert docker("exec", names[1], "cat", "/data/secrets/crate_digger_token") == token
+        assert docker("exec", names[1], "cat", "/data/crate_digger.db.api-key") == token
         assert request(port, "/api/settings", token)["freshness_weight"] == 1.7
+        browser = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/status",
+            headers={"Cookie": "crate-digger-session=" + owner["session"]},
+        )
+        with urllib.request.urlopen(browser, timeout=15) as response:  # noqa: S310 - Fixed disposable loopback endpoint.
+            assert response.status == 200
+
         assert request(port, "/api/runs/" + held_run, token)["status"] == "failed"
         integrations = request(port, "/api/integrations", token)
         downloader = next(row for row in integrations if row["kind"] == "downloader")

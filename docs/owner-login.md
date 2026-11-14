@@ -1,0 +1,120 @@
+# Owner login and API security
+
+One owner controls this installation. Authentication is always required, including direct backend
+requests. The public shell, static assets, health check and authentication bootstrap expose no
+library data. An unconfigured installation refuses library access even with its integration key.
+
+## First setup and recovery
+
+Configure `api.public_origin` to the exact HTTPS origin (scheme, hostname and optional port, with
+no trailing slash). Terminate TLS at your existing reverse proxy. Set `api.trusted_proxies` to
+only its addresses or narrowly scoped networks. Forwarded headers from other addresses are ignored;
+origin validation uses the configured origin, never a forwarded Host. Keep the backend port private.
+Cookies remain Secure on the proxy's internal HTTP hop. No local-address authentication bypass exists.
+
+Issue a claim code at the container terminal:
+
+```sh
+docker compose exec crate-digger crate-digger owner setup-code
+```
+
+The random code expires in 15 minutes, works once and is only printed to that terminal. A new code
+invalidates the old one. Open the configured origin, enter the code and choose a username and a
+password of at least 12 characters. Setup signs you in. No public registration is available once
+configured. Paste and password managers are supported. Login and setup use generic credential
+errors and temporary five-minute throttles by account and address.
+
+For recovery, prepare a private password file (mode 0600) using your local secret manager, then
+redirect it without putting the password in command arguments, shell history or logs:
+
+```sh
+docker compose exec -T crate-digger crate-digger owner reset-password < /private/new-password
+```
+
+Remove that local file after use. Recovery never disables authentication and revokes every browser
+session. Both owner commands support `--json`; only setup-code prints a secret. Commands never prompt.
+
+For explicit loopback development only, set `api.development: true` and
+`api.public_origin: http://127.0.0.1:8000`. Vite development uses the same setting with its browser
+port (normally 5173); its API proxy remains on port 8000. Production defaults require HTTPS.
+
+## Sessions and Security
+
+Unremembered sessions expire after 12 hours and use a browser-session cookie. Remember me sets a
+persistent cookie and a fixed 30-day lifetime. Neither lifetime slides. SQLite stores only hashed
+opaque verifiers, so unexpired sessions survive container recreation. Passwords use individually
+salted Argon2id hashes. Cookie mutations require both an origin match and a CSRF token; login and
+setup first obtain a short-lived signed bootstrap CSRF token from `/api/auth/state`.
+
+Settings → Security contains username and password changes, deliberate API-key reveal/copy/rotation,
+logout and Log out all browsers. Current-password confirmation is reusable for five minutes for
+account changes and key operations. Ordinary settings do not require repeated confirmation.
+Changing/resetting the password or logging out all browsers revokes all sessions. Logout revokes
+only the current session. The integration key cannot perform owner/security operations, and cookies
+cannot authenticate MCP.
+
+Session expiry hides the app and returns to login, keeping the intended URL and in-memory settings
+drafts. Explicit logout clears drafts and query caches across tabs, and stops playback and reconnects.
+The server checks active audio/SSE credentials every ten seconds, including idle responses, and
+terminates revoked or expired streams within the required 30-second bound. Audio already delivered
+cannot be recalled. Background digging, downloads and collection credentials are independent.
+
+## Instance API key and upgrades
+
+API and MCP clients continue using `Authorization: Bearer <key>`. The one integration key grants
+administrator API access; it has no client scopes. On first startup of this version, the resolved
+legacy `api.token` value (including an explicit application-factory override) is imported once.
+Otherwise a random key is generated. The authoritative file is beside the database, named
+`<database filename>.api-key`, mode 0600. Keep the database and this file together in private backups.
+A SQLite migration marker prevents re-import after rotation; a missing managed file fails startup
+instead of silently restoring an old credential. The adjacent lock file serialises file operations
+between processes.
+
+Rotation writes a private temporary file, flushes it and atomically replaces the authoritative file.
+Failed writes preserve the old active key. Verification reads the managed file, so rotation takes
+effect immediately across workers and after restart, without a grace period. Raw keys are never
+stored in SQLite or returned by ordinary endpoints. Security shows when a legacy input is ignored;
+remove `CRATE_DIGGER_TOKEN` or the obsolete token mount after migration. Other integration secrets
+retain environment-before-file precedence. Fresh installations generate only the app-managed key; legacy key inputs are never regenerated.
+
+## Integration seams and acceptance handoff
+
+`require_browser_owner(request, recent_password=False)` guards host-management routes. The optional
+`create_app(..., enrolment_verifier=...)` callback can authenticate only the exact
+`POST /api/collection-hosts/register` route. The default collection-host verifier checks the
+short-lived enrolment bearer before parsing registration credentials. Registration supports
+idempotent retries of the same attempt; no callback grants access to other paths/methods or Security.
+
+Automated tests exercise isolated SQLite setup races, expiry, CSRF/origin rejection, session and key
+persistence, rotation failures, production cookie flags on an HTTP hop, idle-stream termination and
+Chromium owner flows at desktop/phone widths. Existing library browser fixtures now sign in through
+real owner endpoints; fully mocked UI fixtures explicitly model the authenticated state.
+
+Integrated container acceptance on 14 November 2026 built image
+`sha256:a2f278526924a696afb5e4724161395e3393d90942cf67d62bc1a7cde61bd430`
+and passed `scripts/smoke_container.py` with disposable volumes: non-root browser/audio,
+persisted owner session/key/settings, managed secrets and missing-volume protection. The smoke
+controller used the Docker host network because this workspace cannot reach the daemon host’s
+published loopback ports. All smoke containers and volumes were removed.
+
+Integrated verification also passed Python/UI lint and type checks, dead-code and duplication
+checks, dependency audits (including the independent host lockfile), 220 frontend unit tests and
+16 standalone-host tests. The 1,328-case backend run required fixture corrections and was stopped
+when browser setup stalled under this workspace’s task limit; corrected scopes passed 185 tests,
+and the remaining read/extractor scope passed 77. These reruns retain the read-only assertions.
+
+The 832-case browser scope was exercised in batches: 824 cases passed across runs and corrected
+reruns. Eight Firefox media cases remain unresolved: six HLS cache cases, paused refresh and
+next-track preloading. Firefox needed test-only `MOZ_DISABLE_CONTENT_SANDBOX=1` and
+`MOZ_DISABLE_RDD_SANDBOX=1` to get beyond restricted-container startup crashes; these are not
+application/deployment defaults. Four representative media failures also reproduced using the
+pre-change frontend assets from `37746b1` with the same disposable backend fixtures. Chromium HLS
+and owner desktop/phone flows passed. Do not describe this as a clean `make verify` or completed
+Firefox/native-device acceptance.
+
+Before public cut-over, test the actual HTTPS proxy:
+review every route, trusted proxy addresses, cookie flags, exposed ports, authenticated audio ranges
+and idle/reconnecting SSE. Verify password-manager filling and playback on physical desktop/phone
+browsers, container recreation and both remembered lifetimes. Those deployment/hardware checks are
+separate from synthetic browser acceptance and require the deployment owner; this change does not
+activate ingress or access live library data.

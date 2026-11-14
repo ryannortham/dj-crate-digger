@@ -10,6 +10,7 @@ def check(root: Path) -> int:
     analyser = Vulture(
         ignore_decorators=[
             "@app.*",
+            "@router.*",
             "@server.tool",
             "@*.command",
             "@app.callback",

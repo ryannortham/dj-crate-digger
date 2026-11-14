@@ -922,3 +922,45 @@ CREATE TRIGGER download_activity_update AFTER UPDATE ON download_jobs BEGIN
  WHERE kind='downloads-add' AND json_extract(params,'$.download_id')=NEW.id;
 END;
 """)
+
+
+# Persistent owner credentials, setup claims, browser sessions and key migration marker.
+MIGRATIONS.append("""
+CREATE TABLE auth_owner (
+ id INTEGER PRIMARY KEY CHECK(id=1), username TEXT NOT NULL, password TEXT NOT NULL
+);
+CREATE TABLE auth_setup (
+ id INTEGER PRIMARY KEY CHECK(id=1), verifier TEXT NOT NULL, expires REAL NOT NULL
+);
+CREATE TABLE auth_sessions (
+ verifier TEXT PRIMARY KEY, expires REAL NOT NULL, verified_until REAL NOT NULL
+);
+CREATE TABLE auth_attempts (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires REAL NOT NULL);
+CREATE TABLE auth_key_migration (id INTEGER PRIMARY KEY CHECK(id=1));
+""")
+
+# Collection host enrolment and stable local ownership instances.
+MIGRATIONS.append("""
+CREATE TABLE collection_hosts (
+ id TEXT PRIMARY KEY, host_id TEXT NOT NULL, label TEXT NOT NULL,
+ certificate TEXT NOT NULL, address TEXT,
+ status TEXT NOT NULL DEFAULT 'registered', tested_address TEXT,
+ discovered TEXT, error TEXT, revoke_attempts INTEGER NOT NULL DEFAULT 0,
+ retry_at REAL NOT NULL DEFAULT 0
+);
+CREATE TABLE collection_host_attempts (
+ id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, expires_at REAL NOT NULL,
+ connection_id TEXT NOT NULL, binding TEXT
+);
+CREATE TABLE collection_instances (
+ id TEXT PRIMARY KEY, connection_id TEXT NOT NULL REFERENCES collection_hosts(id),
+ host_id TEXT NOT NULL, collection_id TEXT NOT NULL, label TEXT NOT NULL,
+ enabled INTEGER NOT NULL DEFAULT 1, replaces_plugin TEXT UNIQUE,
+ last_capture TEXT, snapshot_id TEXT, error TEXT,
+ UNIQUE(host_id, collection_id)
+);
+CREATE TABLE collection_host_migrations (
+ instance_id TEXT PRIMARY KEY, previous_library TEXT, backup TEXT NOT NULL,
+ migrated_at TEXT NOT NULL
+);
+""")
