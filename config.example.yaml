@@ -57,6 +57,9 @@ providers:
     username: "" # Ordinary account setting; editable in Connections.
 
 api:
+  public_origin: https://localhost # Set your exact public HTTPS origin before owner setup.
+  development: false # Explicit HTTP loopback only; see docs/owner-login.md.
+  trusted_proxies: [] # Only your reverse proxy addresses or narrow networks.
   host: 0.0.0.0
   port: 8000
 

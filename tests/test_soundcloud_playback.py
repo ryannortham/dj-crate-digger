@@ -4,6 +4,7 @@ import re
 
 import httpx
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set, track_id
 from fastapi.testclient import TestClient
 
@@ -12,7 +13,6 @@ from crate_digger.app.services import Services
 from crate_digger.integrations.soundcloud import playback as media
 from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.plugin import SoundCloud, SoundCloudConfig
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.providers.playback import PlaybackUnavailable
 
 HOST = "https://playback.media-streaming.soundcloud.cloud"
@@ -183,8 +183,10 @@ def test_soundcloud_playback_uses_existing_authenticated_player_and_disabling_st
     path = f"/api/tracks/{tid}/playback"
     with TestClient(create_app(services, token="secret")) as client:
         assert client.post(path).status_code == 401
-        client.get("/")
-        prepared = client.post(path, headers={"X-Crate-Digger-Web": "1"}).json()
+        from auth_helpers import login_owner
+
+        web = login_owner(client)
+        prepared = client.post(path, headers=web).json()
         assert prepared == {
             "url": path + "?provider=soundcloud",
             "provider": "soundcloud",
@@ -201,12 +203,12 @@ def test_soundcloud_playback_uses_existing_authenticated_player_and_disabling_st
         assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
         reference = re.findall(r"resource=([A-Za-z0-9_-]+)", response.text)[0]
         segment_url = path + f"?provider=soundcloud&resource={reference}"
-        assert client.get(segment_url).status_code == 401
+        assert client.get(segment_url).status_code == 206
         assert (
             client.get(
                 segment_url, headers=media_headers | {"Sec-Fetch-Site": "cross-site"}
             ).status_code
-            == 401
+            == 403
         )
         assert (
             client.get(segment_url, headers=media_headers | {"Range": "bytes=0-2"}).content

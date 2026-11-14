@@ -4,6 +4,7 @@ import json
 import sqlite3
 
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import FakeApi, add_set, cache_assessments, enable, judge, track_id
 from fastapi.testclient import TestClient
 from test_collection import services, shelf_track
@@ -14,7 +15,6 @@ from crate_digger.app.runner import Runner
 from crate_digger.collection.sync import CollectionSyncError
 from crate_digger.db import Database, outcomes
 from crate_digger.db.migrations import MIGRATIONS
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.ranking.evaluation import evaluate
 from crate_digger.ranking.scorer import Ranker
 

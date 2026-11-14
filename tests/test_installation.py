@@ -4,12 +4,13 @@ from pathlib import Path
 
 import pytest
 import yaml
+from auth_helpers import create_owner_app as create_app
 from fastapi.testclient import TestClient
 
+from crate_digger.app.auth import InstanceKey
 from crate_digger.app.config import load_config
 from crate_digger.app.installation import prepare, record
 from crate_digger.app.services import Services
-from crate_digger.interfaces.api.app import create_app
 
 
 def start(path):
@@ -68,7 +69,7 @@ def test_fresh_start_opens_setup_without_credentials_or_network(tmp_path, monkey
     monkeypatch.setenv("CRATE_DIGGER_DATA_DIR", str(tmp_path / "data"))
     path = tmp_path / "config/settings.yaml"
     services = start(path)
-    token = services.config.api.token.read()
+    token = InstanceKey(services.db, services.config.api.token.read()).reveal()
     assert token
     assert services.config.database.path.is_file()
     assert services.status()["setup"]["needed"]
@@ -83,13 +84,13 @@ def test_restart_keeps_configuration_taste_and_generated_token(tmp_path, monkeyp
     monkeypatch.setenv("CRATE_DIGGER_DATA_DIR", str(tmp_path / "data"))
     path = tmp_path / "config/settings.yaml"
     services = start(path)
-    token = services.config.api.token.read()
+    token = InstanceKey(services.db, services.config.api.token.read()).reveal()
     services.integrations_configure("downloader", "streamrip", "quality", 2)
     with services.db.connect() as conn:
         services.db.settings.set_taste(conn, "freshness_weight", 1.7)
     saved = path.read_bytes()
     restarted = start(path)
-    assert restarted.config.api.token.read() == token
+    assert InstanceKey(restarted.db, restarted.config.api.token.read()).reveal() == token
     assert restarted.config.downloaders["streamrip"].quality == 2
     assert restarted.settings_list()["freshness_weight"] == 1.7
     assert path.read_bytes() == saved
@@ -186,11 +187,11 @@ def test_configuration_and_data_can_move_together(tmp_path, monkeypatch):
     new = tmp_path / "new"
     monkeypatch.setenv("CRATE_DIGGER_DATA_DIR", str(old / "data"))
     services = start(old / "config/settings.yaml")
-    token = services.config.api.token.read()
+    token = InstanceKey(services.db, services.config.api.token.read()).reveal()
     old.rename(new)
     monkeypatch.setenv("CRATE_DIGGER_DATA_DIR", str(new / "data"))
     moved = start(new / "config/settings.yaml")
-    assert moved.config.api.token.read() == token
+    assert InstanceKey(moved.db, moved.config.api.token.read()).reveal() == token
     assert moved.db.path == new / "data/crate_digger.db"
     assert not old.exists()
 

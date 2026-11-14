@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import FakeApi, add_set, judge, legacy_track, track_id
 from fastapi.testclient import TestClient
 from test_artist_taste import collect
@@ -10,7 +11,6 @@ from test_evolving_taste import entry, save_history
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.models.owned import OwnedTrack
 from crate_digger.ranking.requests import fit_requests
 

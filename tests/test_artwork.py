@@ -510,9 +510,8 @@ def test_spending_budget_without_completing_an_image_is_not_progress(svc, monkey
 def test_page_artwork_api_returns_arrivals_before_run_finishes(svc, monkeypatch, outcome):
     import threading
 
+    from auth_helpers import create_owner_app as create_app
     from fastapi.testclient import TestClient
-
-    from crate_digger.interfaces.api.app import create_app
 
     tid = track_id(svc.db, "Artist - One")
     if outcome == "missed":
@@ -802,9 +801,8 @@ def test_standalone_people_save_tidal_portraits_profiles_and_cooldowns(svc, monk
         assert saved["outcome"] == "matched"
     svc.artwork_enrich(person_ids=[pid, missing])
     assert len(calls) == 2
+    from auth_helpers import create_owner_app as create_app
     from fastapi.testclient import TestClient
-
-    from crate_digger.interfaces.api.app import create_app
 
     with TestClient(create_app(svc, token="fixture")) as client:
         url = f"/api/artwork?person_ids={pid}"

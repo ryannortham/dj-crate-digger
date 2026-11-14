@@ -1,3 +1,4 @@
+import { authHeaders, expireAuth, hasOwnerSession, authEpoch } from "./auth";
 import { QueryClient } from "@tanstack/react-query";
 
 export const queryClient = new QueryClient({
@@ -20,28 +21,26 @@ export async function apiResponse(
   path: string,
   options: RequestInit = {},
 ): Promise<Response> {
+  if (!hasOwnerSession()) throw new ApiError("Sign in to continue.", 401);
+  const epoch = authEpoch();
   const request = () =>
     fetch(path, {
       credentials: "same-origin",
       ...options,
       headers: {
         "X-Crate-Digger-Web": "1",
+        ...authHeaders(),
         "Content-Type": "application/json",
         ...options.headers,
       },
     });
-  let response = await request();
+  const response = await request();
+  if (epoch !== authEpoch())
+    throw new ApiError("This request belongs to a previous session.", 401);
   if (response.status === 401) {
-    await fetch(import.meta.env.MODE === "development" ? "/session" : "/", {
-      credentials: "same-origin",
-      cache: "no-store",
-    });
-    response = await request();
+    expireAuth();
+    throw new ApiError("Sign in to continue.", 401);
   }
-  if (response.status === 401)
-    throw new Error(
-      "Could not connect to your library. Allow cookies, then try again.",
-    );
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     const detail: unknown =

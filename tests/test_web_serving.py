@@ -2,12 +2,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+from auth_helpers import create_owner_app as create_app
 from fastapi.testclient import TestClient
 from web_helpers import fulfil_web_response, web_assets
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
-from crate_digger.interfaces.api.app import STATIC, create_app
+from crate_digger.interfaces.api.app import STATIC
 
 
 def test_browser_asset_snapshot_keeps_lazy_chunks_across_rebuilds(

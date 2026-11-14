@@ -1,4 +1,5 @@
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set, cache_assessments, own, review, track_id
 from fastapi.testclient import TestClient
 
@@ -6,7 +7,6 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.db import searches
 from crate_digger.db.identity import TrackIdentity
-from crate_digger.interfaces.api.app import create_app
 
 
 def test_person_recommendations_filter_before_paging_and_keep_queue_order(tmp_path, monkeypatch):

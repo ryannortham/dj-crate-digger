@@ -8,8 +8,9 @@ from urllib.parse import urlsplit
 
 import httpx
 import pytest
+from auth_helpers import OwnerClient as TestClient
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set, cache_assessments, track_id
-from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from test_api import AUTH, finished_run
 from test_soundcloud_search import parsed, upload
@@ -21,7 +22,6 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.plugin import SoundCloud
-from crate_digger.interfaces.api.app import create_app
 
 FIXTURES = Path(__file__).parent / "fixtures" / "hls"
 

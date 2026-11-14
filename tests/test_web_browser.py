@@ -5,7 +5,12 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from playwright.sync_api import expect
-from web_helpers import PreparedDigDouble, fulfil_disabled_download_stream, fulfil_web_asset
+from web_helpers import (
+    PreparedDigDouble,
+    fulfil_disabled_download_stream,
+    fulfil_owner_auth,
+    fulfil_web_asset,
+)
 
 
 def open_app(
@@ -25,6 +30,11 @@ def open_app(
     run_state = {"kind": "sync"}
 
     def route(request):
+        if unauthorised and urlsplit(request.request.url).path == "/api/auth/state":
+            request.fulfill(json={"configured": True, "authenticated": False, "csrf": "fixture"})
+            return
+        if fulfil_owner_auth(request):
+            return
         if request.request.url.startswith("https://embed.tidal.com/"):
             request.fulfill(body="<button>Play</button>", content_type="text/html")
             return
@@ -276,12 +286,10 @@ def test_sync_terminal_states(browser_page, status, message):
     expect(browser_page.locator("#inspector #run")).to_have_count(0)
 
 
-def test_failed_reconnection_shows_cookie_help(browser_page):
+def test_expired_session_returns_to_login(browser_page):
     open_app(browser_page, unauthorised=True)
-    expect(browser_page.locator("#auth")).to_have_count(0)
-    expect(browser_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
-        "Allow cookies"
-    )
+    expect(browser_page.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
+    expect(browser_page.locator("#workspace")).to_have_count(0)
 
 
 def test_review_saved_before_server_error_is_reconciled(browser_page):

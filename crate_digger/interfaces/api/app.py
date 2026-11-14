@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import re
-import secrets
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -22,7 +20,6 @@ from crate_digger.interfaces.mcp.server import create_mcp
 from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable
 
 STATIC = Path(__file__).parent / "static"
-PUBLIC_PATHS = {"/", "/health"}
 
 
 class PlaybackStreamingResponse(StreamingResponse):
@@ -105,17 +102,22 @@ class DigAddBody(DigPrepareBody):
     artwork: list[dict] | None = None
 
 
-def create_app(services: Services, token: str | None = None) -> FastAPI:
-    token = token if token is not None else services.config.api.token.read()
-    if not token:
-        raise RuntimeError(f"Set an API token in {services.config.api.token.sources()}")
-    web_session = secrets.token_urlsafe(32)
+def create_app(
+    services: Services,
+    token: str | None = None,
+    *,
+    enrolment_verifier: Callable[[Request], bool] | None = None,
+) -> FastAPI:
+    from crate_digger.app.auth import InstanceKey, OwnerAuth
+    from crate_digger.interfaces.api.auth import register as register_auth
+
+    key = InstanceKey(services.db, token if token is not None else services.config.api.token.read())
     from crate_digger.acquisition.worker import Coordinator
     from crate_digger.interfaces.api.downloads import register as register_downloads
 
     worker = Coordinator(services)
     services.download_coordinator = worker
-    runner = Runner(services, secrets=(token, web_session))
+    runner = Runner(services, secrets=(key.reveal(),))
     mcp = create_mcp(services, runner)
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/mcp",
@@ -138,9 +140,9 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
         title="Crate Digger", version="2", lifespan=lifespan, docs_url=None, redoc_url=None
     )
 
-    _register_auth(app, token, web_session)
+    register_auth(app, OwnerAuth(services.db), key, services.config.api, enrolment_verifier)
     _register_errors(app)
-    _register_pages(app, services, web_session)
+    _register_pages(app, services)
     _register_status(app, services)
     _register_integrations(app, services, runner)
     _register_history(app, services)
@@ -157,40 +159,6 @@ def create_app(services: Services, token: str | None = None) -> FastAPI:
 
     app.mount("/", mcp_app)
     return app
-
-
-def _register_auth(app: FastAPI, token: str, web_session: str) -> None:
-    @app.middleware("http")
-    async def require_token(request: Request, call_next: Any) -> Any:
-        public = request.url.path in PUBLIC_PATHS or request.url.path.startswith("/assets/")
-        if not public:
-            supplied = request.headers.get("authorization", "")
-            # The web app is available to anyone who can reach this server.
-            # A custom header plus a strict cookie prevents cross-site form requests.
-            browser = (
-                request.url.path.startswith("/api/")
-                and (
-                    request.headers.get("x-crate-digger-web") == "1"
-                    or (
-                        request.method in {"GET", "HEAD"}
-                        and re.fullmatch(r"/api/tracks/\d+/playback", request.url.path)
-                        and request.headers.get("sec-fetch-dest") in {"audio", "empty"}
-                        and request.headers.get("sec-fetch-site") == "same-origin"
-                    )
-                )
-                and request.headers.get("sec-fetch-site", "same-origin") == "same-origin"
-                and request.headers.get("origin", str(request.base_url).rstrip("/"))
-                == str(request.base_url).rstrip("/")
-                and secrets.compare_digest(
-                    request.cookies.get("crate-digger-session", "").encode(),
-                    web_session.encode(),
-                )
-            )
-            if not browser and not secrets.compare_digest(
-                supplied.encode(), f"Bearer {token}".encode()
-            ):
-                return JSONResponse({"detail": "unauthorised"}, status_code=401)
-        return await call_next(request)
 
 
 def _register_errors(app: FastAPI) -> None:
@@ -221,21 +189,10 @@ def _register_errors(app: FastAPI) -> None:
         return JSONResponse({"detail": str(error)}, 502, headers={"Cache-Control": "no-store"})
 
 
-def _register_pages(app: FastAPI, services: Services, web_session: str) -> None:
-    def browser_page(request: Request) -> FileResponse:
-        response = FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
-        response.set_cookie(
-            "crate-digger-session",
-            web_session,
-            httponly=True,
-            secure=request.url.scheme == "https",
-            samesite="strict",
-        )
-        return response
-
+def _register_pages(app: FastAPI, services: Services) -> None:
     @app.get("/", include_in_schema=False)
-    def page(request: Request) -> FileResponse:
-        return browser_page(request)
+    def page() -> FileResponse:
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
     app.mount("/assets", StaticFiles(directory=STATIC / "assets", check_dir=False), name="assets")
 

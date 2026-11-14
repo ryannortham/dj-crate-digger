@@ -1,6 +1,10 @@
+import { setAuth } from "./auth";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "./api";
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  setAuth({ configured: true, authenticated: true, csrf: "fixture" });
+});
 it("uses cookie authentication and marks web mutations", async () => {
   const fetch = vi
     .fn<typeof window.fetch>()
@@ -20,27 +24,17 @@ it("uses cookie authentication and marks web mutations", async () => {
     new Headers(fetch.mock.calls[0][1]!.headers).get("X-Crate-Digger-Web"),
   ).toBe("1");
 });
-it("re-establishes a cookie once after a 401", async () => {
-  const fetch = vi
-    .fn<typeof window.fetch>()
-    .mockResolvedValueOnce(new Response("", { status: 401 }))
-    .mockResolvedValueOnce(new Response(""))
-    .mockResolvedValueOnce(new Response('{"ok":true}'));
-  vi.stubGlobal("fetch", fetch);
-  await expect(api("/api/queue")).resolves.toEqual({ ok: true });
-  expect(fetch.mock.calls.map((call) => call[0])).toEqual([
-    "/api/queue",
-    "/",
-    "/api/queue",
-  ]);
-});
-it("explains cookie problems without an infinite retry", async () => {
+it("expires owner authentication on 401 without retrying a mutation", async () => {
+  const expired = vi.fn();
+  window.addEventListener("owner-expired", expired);
   const fetch = vi
     .fn<typeof window.fetch>()
     .mockResolvedValue(new Response("", { status: 401 }));
   vi.stubGlobal("fetch", fetch);
-  await expect(api("/api/queue")).rejects.toThrow("Allow cookies");
-  expect(fetch).toHaveBeenCalledTimes(3);
+  await expect(api("/api/queue")).rejects.toThrow("Sign in to continue");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(expired).toHaveBeenCalledTimes(1);
+  window.removeEventListener("owner-expired", expired);
 });
 it("preserves validation messages", async () => {
   vi.stubGlobal(
@@ -89,4 +83,24 @@ it("preserves structured validation messages", async () => {
   await expect(api("/api/settings")).rejects.toThrow(
     "Use a positive number; Choose a source",
   );
+});
+
+it("discards late responses from a previous owner session", async () => {
+  const { expireAuth, hasOwnerSession } = await import("./auth");
+  let finish!: (response: Response) => void;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    ),
+  );
+  const pending = api("/api/queue");
+  expireAuth();
+  setAuth({ configured: true, authenticated: true, csrf: "new-session" });
+  finish(new Response('{"private":"old session"}'));
+  await expect(pending).rejects.toThrow("previous session");
+  expect(hasOwnerSession()).toBe(true);
 });

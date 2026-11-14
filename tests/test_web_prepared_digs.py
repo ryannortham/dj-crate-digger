@@ -4,14 +4,13 @@ import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from auth_helpers import OwnerClient as TestClient
+from auth_helpers import create_owner_app as create_app
 from conftest import own
-from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from test_prepared_digs import prepared as prepared
 from test_web_browser import open_app
 from web_helpers import PreparedDigDouble, fulfil_web_response
-
-from crate_digger.interfaces.api.app import create_app
 
 
 def test_dig_sidebars_show_skeletons_until_their_data_arrives(browser_page):

@@ -1,0 +1,172 @@
+import { useEffect, useState } from "react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { authRequest, broadcastLogout, type AuthState } from "@/lib/auth";
+
+export function Security() {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [current, setCurrent] = useState("");
+  const [verifiedUntil, setVerifiedUntil] = useState(0);
+  const [key, setKey] = useState("");
+  const [legacy, setLegacy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void authRequest<AuthState>("state").then((state) => {
+      setUsername(state.username ?? "");
+      setLegacy(!!state.legacy_key_ignored);
+    });
+  }, []);
+  async function run(work: () => Promise<void>, verify = true) {
+    setBusy(true);
+    setMessage("");
+    try {
+      if (verify && Date.now() >= verifiedUntil) {
+        await authRequest("verify", { password: current });
+        setVerifiedUntil(Date.now() + 295_000);
+        setCurrent("");
+      }
+      await work();
+    } catch (e) {
+      setMessage((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function logout(all: boolean) {
+    await authRequest(all ? "logout-all" : "logout", {});
+    broadcastLogout();
+  }
+  return (
+    <section className="mx-auto flex w-full max-w-xl flex-col gap-5 p-6">
+      <h2 className="text-xl font-semibold">Security</h2>
+      <p>
+        One owner account. Confirm your current password for account and API-key
+        changes; verification lasts five minutes.
+      </p>
+      <label>
+        Current password
+        <Input
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+        />
+      </label>
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(async () => {
+            await authRequest("owner", { username }, "PATCH");
+            setMessage("Username saved.");
+          });
+        }}
+      >
+        <label>
+          Username
+          <Input
+            autoComplete="username"
+            required
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+        </label>
+        <Button disabled={busy}>Save username</Button>
+      </form>
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(async () => {
+            await authRequest("owner", { password }, "PATCH");
+            setPassword("");
+            broadcastLogout();
+          });
+        }}
+      >
+        <label>
+          New password
+          <Input
+            type="password"
+            autoComplete="new-password"
+            required
+            minLength={12}
+            maxLength={1024}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        <Button disabled={busy}>
+          Change password and log out all browsers
+        </Button>
+      </form>
+      <h3 className="font-semibold">Integration API key</h3>
+      {legacy && (
+        <p>
+          The legacy environment or mounted key is ignored after migration.
+          Remove that input from your deployment.
+        </p>
+      )}
+      <p>Regenerating disconnects existing API and MCP clients immediately.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          disabled={busy}
+          onClick={() =>
+            void run(async () =>
+              setKey(
+                (await authRequest<{ key: string }>("key/reveal", {})).key,
+              ),
+            )
+          }
+        >
+          Reveal API key
+        </Button>
+        <Button
+          disabled={busy}
+          onClick={() =>
+            void run(async () =>
+              setKey(
+                (await authRequest<{ key: string }>("key/rotate", {})).key,
+              ),
+            )
+          }
+        >
+          Regenerate API key
+        </Button>
+      </div>
+      {key && (
+        <div className="flex flex-col gap-2">
+          <Input aria-label="Integration API key" readOnly value={key} />
+          <Button
+            onClick={() =>
+              void run(async () => {
+                await navigator.clipboard.writeText(key);
+                setMessage("Copied.");
+              })
+            }
+          >
+            Copy API key
+          </Button>
+          <Button onClick={() => setKey("")}>Hide API key</Button>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          disabled={busy}
+          onClick={() => void run(() => logout(false), false)}
+        >
+          Log out
+        </Button>
+        <Button
+          disabled={busy}
+          onClick={() => void run(() => logout(true), false)}
+        >
+          Log out all browsers
+        </Button>
+      </div>
+      {message && <p role="status">{message}</p>}
+    </section>
+  );
+}

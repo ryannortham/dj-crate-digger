@@ -1,0 +1,80 @@
+"""Real owner HTTP flow rendered at desktop and phone widths, with no external traffic."""
+
+from urllib.parse import urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+from playwright.sync_api import expect
+from web_helpers import fulfil_web_response
+
+from crate_digger.app.config import AppConfig
+from crate_digger.app.services import Services
+from crate_digger.interfaces.api.app import create_app
+
+PASSWORD = "browser fixture password"
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser, width):
+    services = Services(
+        AppConfig.model_validate(
+            {
+                "database": {"path": str(tmp_path / "db")},
+                "api": {"public_origin": "https://crate.test"},
+            }
+        )
+    )
+    app = create_app(services, token="fixture")
+    context = web_browser.new_context(viewport={"width": width, "height": 844})
+    with TestClient(app, base_url="https://crate.test") as client:
+
+        def route(route):
+            url = urlsplit(route.request.url)
+            assert url.netloc == "crate.test"
+            client.cookies.clear()  # Only the actual browser cookie authenticates each request.
+            response = client.request(
+                route.request.method,
+                url.path + ("?" + url.query if url.query else ""),
+                headers=route.request.headers,
+                content=route.request.post_data,
+            )
+            fulfil_web_response(route, response)
+
+        context.route("**/*", route)
+        page = context.new_page()
+        page.goto("https://crate.test/?view=security")
+        expect(page.get_by_role("heading", name="Set up owner")).to_be_visible()
+        expect(page.locator('[name="password"]')).to_have_attribute("autocomplete", "new-password")
+        page.get_by_label("Setup code").fill(app.state.owner_auth.setup_code())
+        page.get_by_label("Username", exact=True).fill("owner")
+        page.get_by_label("Password", exact=True).fill(PASSWORD)
+        page.get_by_label("Remember me for 30 days").check()
+        page.get_by_role("button", name="Create owner").click()
+        expect(page.get_by_role("heading", name="Security", exact=True, level=2)).to_be_visible()
+        cookie = next(c for c in context.cookies() if c["name"] == "crate-digger-session")
+        assert cookie["httpOnly"] and cookie["secure"] and cookie["sameSite"] == "Lax"
+        assert cookie["expires"] > 0
+        page.get_by_label("Current password").fill(PASSWORD)
+        page.get_by_role("button", name="Reveal API key").click()
+        expect(page.get_by_label("Integration API key", exact=True)).to_have_value("fixture")
+        page.get_by_role("button", name="Regenerate API key").click()
+        expect(page.get_by_label("Integration API key", exact=True)).not_to_have_value("fixture")
+        second = context.new_page()
+        second.goto("https://crate.test/?view=security")
+        expect(second.get_by_role("heading", name="Security", exact=True, level=2)).to_be_visible()
+        page.get_by_role("button", name="Log out", exact=True).click()
+        for tab in (page, second):
+            expect(tab.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
+            expect(tab.get_by_role("heading", name="Security", exact=True, level=2)).to_have_count(
+                0
+            )
+        page.get_by_label("Username", exact=True).fill("owner")
+        page.get_by_label("Password", exact=True).fill(PASSWORD)
+        expect(page.locator('[name="password"]')).to_have_attribute(
+            "autocomplete", "current-password"
+        )
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        expect(page.get_by_role("heading", name="Security", exact=True, level=2)).to_be_visible()
+        cookie = next(c for c in context.cookies() if c["name"] == "crate-digger-session")
+        assert cookie["expires"] == -1
+        context.close()

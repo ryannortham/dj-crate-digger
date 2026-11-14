@@ -3,14 +3,14 @@
 from urllib.parse import urlsplit
 
 import pytest
+from auth_helpers import OwnerClient as TestClient
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set, cache_assessments, choose_setting, own
-from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from web_helpers import fulfil_web_asset, fulfil_web_response
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
-from crate_digger.interfaces.api.app import create_app
 
 
 @pytest.mark.parametrize("width", [1280, 390])
@@ -130,7 +130,7 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="General", exact=True).click()
     expect(page.locator("#settings-tabs [role=tab]")).to_have_text(
-        ["General", "Connections", "Grouping", "Activity"]
+        ["General", "Connections", "Grouping", "Security", "Activity"]
     )
     expect(page.get_by_role("tab", name="Taste", exact=True)).to_have_count(0)
     expect(

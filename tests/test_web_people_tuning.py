@@ -7,7 +7,13 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from conftest import choose_setting
 from playwright.sync_api import expect
-from web_helpers import PreparedDigDouble, choose, fulfil_disabled_download_stream, fulfil_web_asset
+from web_helpers import (
+    PreparedDigDouble,
+    choose,
+    fulfil_disabled_download_stream,
+    fulfil_owner_auth,
+    fulfil_web_asset,
+)
 
 
 @pytest.fixture
@@ -32,6 +38,8 @@ def mock_app(page):
     item = {"track_id": 1, "artist": "Both", "title": "Discovery", "facts": {}, "links": []}
 
     def route(request):
+        if fulfil_owner_auth(request):
+            return
         url = urlparse(request.request.url)
         path, method, query = url.path, request.request.method, parse_qs(url.query)
         # These scenarios assert taste/discovery writes; artwork is covered separately.

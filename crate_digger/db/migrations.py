@@ -922,3 +922,19 @@ CREATE TRIGGER download_activity_update AFTER UPDATE ON download_jobs BEGIN
  WHERE kind='downloads-add' AND json_extract(params,'$.download_id')=NEW.id;
 END;
 """)
+
+
+# Persistent owner credentials, setup claims, browser sessions and key migration marker.
+MIGRATIONS.append("""
+CREATE TABLE auth_owner (
+ id INTEGER PRIMARY KEY CHECK(id=1), username TEXT NOT NULL, password TEXT NOT NULL
+);
+CREATE TABLE auth_setup (
+ id INTEGER PRIMARY KEY CHECK(id=1), verifier TEXT NOT NULL, expires REAL NOT NULL
+);
+CREATE TABLE auth_sessions (
+ verifier TEXT PRIMARY KEY, expires REAL NOT NULL, verified_until REAL NOT NULL
+);
+CREATE TABLE auth_attempts (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires REAL NOT NULL);
+CREATE TABLE auth_key_migration (id INTEGER PRIMARY KEY CHECK(id=1));
+""")

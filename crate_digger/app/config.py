@@ -68,11 +68,26 @@ class JudgeConfig(ConfigModel):
 
 
 class ApiConfig(ConfigModel):
+    public_origin: str = "https://localhost"
+    development: bool = False
+    trusted_proxies: list[str] = Field(default_factory=list)
+
     host: str = "127.0.0.1"
     port: int = 8000
     token: SecretRef = Field(
         default_factory=lambda: secret("CRATE_DIGGER_TOKEN", "crate_digger_token")
     )
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _trusted_addresses(cls, values: list[str]) -> list[str]:
+        from ipaddress import ip_network
+
+        for value in values:
+            network = ip_network(value, strict=False)
+            if network.prefixlen == 0:
+                raise ValueError("Trust only the reverse proxy addresses or narrow networks")
+        return values
 
 
 # Shared keys that moved; each plugin declares its own in `moved_keys`.

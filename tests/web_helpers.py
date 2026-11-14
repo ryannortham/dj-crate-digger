@@ -44,8 +44,13 @@ def fulfil_web_response(route, response, *, status=None):
         headers={
             name: value
             for name, value in response.headers.items()
-            if name.lower() not in {"content-length", "content-encoding"}
-        },
+            if name.lower() not in {"content-length", "content-encoding", "set-cookie"}
+        }
+        | (
+            {"set-cookie": "\n".join(response.headers.get_list("set-cookie"))}
+            if response.headers.get_list("set-cookie")
+            else {}
+        ),
     )
 
 
@@ -172,3 +177,18 @@ def fulfil_disabled_download_stream(route):
         content_type="text/event-stream",
         body='event: snapshot\ndata: {"cursor":"fixture:0","jobs":[],"enabled":false}\n\n',
     )
+
+
+def fulfil_owner_auth(route):
+    """HTTP auth double only for UI tests whose entire backend is already mocked."""
+    if urlsplit(route.request.url).path == "/api/auth/state":
+        route.fulfill(
+            json={
+                "configured": True,
+                "authenticated": True,
+                "username": "owner",
+                "csrf": "fixture-csrf",
+            }
+        )
+        return True
+    return False

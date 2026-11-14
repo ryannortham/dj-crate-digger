@@ -541,10 +541,12 @@ or `.local/` beside the configuration when it is unset. Recreate Python environm
 browser profiles require a fresh profile when moving between macOS and Linux.
 
 
-The web app automatically creates a browser session, with no token entry. Anyone who can reach
-the web app can use your library, so keep it on a trusted network or behind an authenticated proxy.
-Browser API calls use an HttpOnly, SameSite cookie and same-origin request checks. API clients
-and MCP still use `Authorization: Bearer <token>`; the browser session cannot access MCP.
+The web app requires one-owner setup and login. Issue a single-use 15-minute code with
+`crate-digger owner setup-code`, then choose the owner credentials in the browser. Settings →
+Security manages passwords, sessions and the instance API key. API/MCP clients use
+`Authorization: Bearer <key>`; browser cookies never authorise MCP. The first upgrade imports the
+existing integration key once, then a private app-managed file becomes authoritative. See
+[owner login and security](docs/owner-login.md) for recovery, proxy configuration and acceptance.
 Runs go one at a time,
 with statuses `running`, `done`, `blocked` and `failed`; `--headed` is CLI-only.
 
@@ -781,9 +783,10 @@ migration. The current verdict still controls learning and queue eligibility.
 
 [compose.yaml](compose.yaml) runs one app instance as non-root UID/GID 1000 with persistent
 named volumes. Start a fresh installation with `docker compose up --build -d`, then open
-`http://localhost:8000`. On first startup the app writes missing settings from
-`config.example.yaml`, creates its database and saves a private API token. It opens a setup
-checklist using the existing Connections controls; optional provider credentials are not required
+your configured HTTPS origin (or explicitly configure loopback development as described in
+[owner login](docs/owner-login.md)). On first startup the app writes missing settings from
+`config.example.yaml`, creates its database and saves a private API token. Issue an owner setup code at the container terminal; after owner login, the setup
+checklist uses the existing Connections controls; optional provider credentials are not required
 to start, and fresh startup sends no assessment or provider requests. Existing settings are never
 replaced by the template. Configuration, account sessions and tokens survive container replacement.
 
@@ -797,8 +800,8 @@ replaced by the template. Configuration, account sessions and tokens survive con
 
 Mount directories rather than individual mutable files: settings and session files are replaced
 atomically. Environment credentials take precedence over configured secret files; Connections
-shows those values as managed and prevents editing them. API tokens are generated once only when
-no deployment token exists. Keep both configuration and data in backups. Installation identity
+shows those values as managed and prevents editing them. The instance API key imports an existing deployment value once; subsequent rotations use the
+protected app-managed file beside the database and ignore legacy inputs. Keep both configuration and data in backups. Installation identity
 files protect an established installation against an empty/replaced data volume; startup refuses
 to create a fresh database when the saved identity is missing or mismatched. Losing all volumes
 cannot be distinguished from a genuinely new installation. Never remove volumes during upgrades.
@@ -818,8 +821,9 @@ The rekordbox mount must contain a copied `master.db` (and any accompanying WAL)
 export or a music folder. Keep the source read-only and refresh its snapshot from the Mac
 before syncing collection changes. The TrueNAS bind mounts refuse missing host paths so a
 misspelt path cannot silently become an empty collection or replacement data directory.
-Set `CRATE_DIGGER_TRUSTED_PROXIES` to the proxy network subnets and preserve the original
-Host header so HTTPS browser requests retain their correct origin and secure session cookie.
+Set `api.public_origin` to the exact HTTPS origin and `api.trusted_proxies` to the narrowly
+trusted proxy addresses/networks. Preserve the original Host header. Arbitrary forwarded headers
+do not influence origin checks; production cookies remain Secure on the internal HTTP hop.
 Check TrueNAS ACLs as well as ownership: inherited access can remain after `chmod`.
 Credentials remain optional during onboarding. To supply the two deployment-managed secret files,
 set their file paths in `.env` and append `-f compose.secrets.yaml` after the other Compose files.

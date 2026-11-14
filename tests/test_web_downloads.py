@@ -7,8 +7,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
+from auth_helpers import OwnerClient as TestClient
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set, track_id
-from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from test_web_playback import item, local_audio
 from web_helpers import fulfil_web_asset, fulfil_web_response
@@ -16,7 +17,6 @@ from web_helpers import fulfil_web_asset, fulfil_web_response
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.db import downloads
-from crate_digger.interfaces.api.app import create_app
 
 
 @pytest.fixture
