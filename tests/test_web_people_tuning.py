@@ -1410,6 +1410,15 @@ def test_directory_contains_filter_matches_artist_names_or_genres(app_page, widt
 @pytest.mark.parametrize("reduced", [False, True])
 def test_artist_filter_bar_motion(app_page, width, reduced):
     page = app_page
+
+    def settle_navigation():
+        # React can briefly hide the live header while capturing the route transition.
+        # Measure filter geometry only after that separate transition has finished.
+        page.evaluate(
+            "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+        )
+        page.wait_for_function("!document.activeViewTransition")
+
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     mock_app(page)
@@ -1417,6 +1426,7 @@ def test_artist_filter_bar_motion(app_page, width, reduced):
     page.evaluate("document.documentElement.style.setProperty('--motion-panel', '400ms')")
     header = page.locator(".artist-directory-header")
     expect(header).to_be_visible()
+    settle_navigation()
     collapsed_height = header.bounding_box()["height"]
     toggle = page.get_by_role("button", name="Toggle artist filters", exact=True)
     panel = page.locator("#artist-filter-bar")
@@ -1441,6 +1451,7 @@ def test_artist_filter_bar_motion(app_page, width, reduced):
     toggle.click()
     page.get_by_role("button", name="Recommendations", exact=True).click()
     page.get_by_role("button", name="Artists", exact=True).click()
+    settle_navigation()
     expect(toggle).to_have_attribute("aria-expanded", "false")
     expect(filters).to_have_count(0)
     assert header.bounding_box()["height"] == collapsed_height
