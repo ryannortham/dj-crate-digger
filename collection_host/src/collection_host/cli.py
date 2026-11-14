@@ -4,6 +4,7 @@ import argparse
 import json
 import multiprocessing
 import os
+import subprocess
 import sys
 import threading
 from datetime import UTC, datetime
@@ -38,13 +39,39 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", type=Path, default=default_directory())
     parser.add_argument(
-        "action", choices=["init", "serve", "pair", "diagnostics", "renew-certificate"]
+        "action",
+        choices=[
+            "init",
+            "serve",
+            "pair",
+            "diagnostics",
+            "renew-certificate",
+            "validate-runtime",
+            "macos-install",
+            "macos-rollback",
+            "macos-uninstall",
+        ],
     )
     parser.add_argument("--pairing-file", type=Path, help="Temporary pairing JSON; '-' reads stdin")
+    parser.add_argument("--bundle", type=Path, help="Unpacked native runtime")
     args = parser.parse_args()
     try:
+        if args.action.startswith("macos-"):
+            from collection_host.macos import main as macos_main
+
+            macos_main(args.action, args.bundle, args.pairing_file)
+            return 0
         state = State(args.state)
-        if args.action == "pair":
+        if args.action == "validate-runtime":
+            import ssl
+
+            from collection_host.integrations.rekordbox import validate_dependencies
+
+            validate_dependencies()
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(state.cert, state.key)
+            print("Runtime and isolated state validated")
+        elif args.action == "pair":
             if args.pairing_file is None:
                 parser.error("pair requires --pairing-file (or '-' for stdin)")
             raw = (
@@ -95,7 +122,7 @@ def main():
                 stop.set()
         else:
             print("Initialised. Set the private listening address in config.json before pairing.")
-    except (ValueError, OSError, RuntimeError):
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
         print(
             "Collection host operation failed. Check protected configuration and pairing expiry.",
             file=sys.stderr,

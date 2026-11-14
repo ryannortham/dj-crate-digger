@@ -149,3 +149,14 @@ def validate_copy(path):
             raise RuntimeError("copied database failed integrity check")
     finally:
         db.close()
+
+
+def validate_dependencies():
+    """Load bundled native dependencies without opening a DJ library."""
+    import pyrekordbox
+    import sqlcipher3
+
+    assert pyrekordbox is not None
+    with sqlcipher3.connect(":memory:") as connection:
+        if not connection.execute("PRAGMA cipher_version").fetchone():
+            raise RuntimeError("SQLCipher runtime unavailable")

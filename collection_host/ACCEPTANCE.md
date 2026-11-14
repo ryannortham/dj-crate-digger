@@ -30,3 +30,30 @@ reader, verify unchanged source bytes, then exercise installer, startup, relocat
 collection UUID, restart/upgrade identity continuity, offline/wake errors and uninstall. Verify
 wrong certificate denial before bearer transmission from the consumer on each deployed network.
 Do not infer platform support from mocks or Linux success.
+
+
+## macOS delivery implementation — 15 November 2026
+
+Portable fixture evidence adds initial installation, update, rollback, uninstall/reinstall,
+unchanged identity/state bytes, invalid dependency/architecture/incomplete-state rejection
+before service stop, failed startup restoration, interrupted activation recovery and legacy
+runtime directory conversion. Archive tests verify repeatable bytes from identical inputs,
+Unix executable modes and framework symlink preservation. The Linux bundled executable also
+runs TLS/spawned fixture capture and the full process-supervised install/update/failure recovery/
+rollback/uninstall lifecycle using disposable fixture state. None of these checks touches a DJ
+source or activates a system LaunchAgent.
+
+Native CI contract: `make -C collection_host release VERSION=<version>` on separate native
+macOS arm64 and x86_64 runners. Upload `collection_host/dist/release/*.zip` and `*.zip.sha256`.
+The target checks architecture, dependencies, HTTPS/spawned capture and process-supervised
+installation; it must fail if any of these checks fail. `make -C collection_host install-smoke`
+can repeat the installation fixture against `dist/collection-host` after a bundle build.
+The process supervisor substitutes only launchd; it executes the actual bundled binary,
+reads the generated plist and verifies fixture snapshots and exact retained state.
+
+**Still pending:** execution of both macOS architecture jobs; downloaded-archive Gatekeeper
+experience; LaunchAgent GUI bootstrap/login, logout/login and sleep/wake; initial install and
+update on the owner's Mac; physical rekordbox unlocking/extraction and unchanged source bytes;
+private-network reachability. The Mac was not connected. No native release archive was built
+on Linux, no release was published and no signing/notarisation is claimed. OS/toolchain and
+rekordbox versions must be recorded when those checks are performed.
