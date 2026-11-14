@@ -110,10 +110,20 @@ Never blindly downgrade state or re-enrol to resolve a version mismatch.
 
 ## Acceptance still required
 
-Local static checks do not establish GitHub Actions acceptance until an authorised push runs it.
-Earlier local verification left eight Firefox media cases unresolved; four representative
-failures were also reproduced with the old frontend. They remain failures, and hosted-runner
-behaviour is unverified. Native macOS arm64/Intel
-packaging, bundled dependencies, unsigned Gatekeeper prompts, launchd installation, real library
-access and owner-to-host setup require actual Actions/physical Mac acceptance. No Mac was
-connected and no image, release or deployment was published by this work.
+All task branches are merged into local `main`. Local verification passed 1,335 backend tests,
+221 UI unit tests, 25 host tests, static/security checks, the Linux bundled lifecycle and disposable
+container replacement. A separate fixture-image smoke passed both owner-only installer downloads
+and checksum verification. These fixture archives are not Mac executables and were removed.
+
+The full browser run had 822 passes and ten failures. Two filter-motion test races were corrected;
+all four variants passed twice on rerun. Eight Firefox media failures remain unresolved, so this
+is not a clean `make verify`. Four representative failures were also reproduced earlier with the
+old frontend. Firefox remains a blocking CI gate; hosted-runner behaviour is unverified.
+
+Local checks do not establish GitHub Actions acceptance until an authorised push runs it. Native
+macOS arm64/Intel packaging, bundled dependencies, unsigned Gatekeeper prompts, launchd installation,
+real library access and owner-to-host setup require actual Actions/physical Mac acceptance.
+No Mac was connected and no application push, image publication, release or deployment occurred.
+The project overview and three owning Vault Plans were updated and published through the guarded
+helper; their physical/deployment acceptance stays open. See [integrated acceptance](owner-login.md#integration-seams-and-acceptance-handoff)
+and [native evidence](../collection_host/ACCEPTANCE.md) for the exact boundaries.

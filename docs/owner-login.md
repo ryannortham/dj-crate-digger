@@ -90,27 +90,36 @@ persistence, rotation failures, production cookie flags on an HTTP hop, idle-str
 Chromium owner flows at desktop/phone widths. Existing library browser fixtures now sign in through
 real owner endpoints; fully mocked UI fixtures explicitly model the authenticated state.
 
-Integrated container acceptance on 14 November 2026 built image
-`sha256:a2f278526924a696afb5e4724161395e3393d90942cf67d62bc1a7cde61bd430`
+Integrated local-main verification on 15 November 2026 built development image
+`sha256:1e045ac2ab909befcc3f2f995292b60194361a04c5c6411c1fb953f4f1eff1f5`
 and passed `scripts/smoke_container.py` with disposable volumes: non-root browser/audio,
 persisted owner session/key/settings, managed secrets and missing-volume protection. The smoke
 controller used the Docker host network because this workspace cannot reach the daemon host’s
-published loopback ports. All smoke containers and volumes were removed.
+published loopback ports. A second disposable image added **fixture archives**, then passed the
+release smoke gate requiring both owner-only downloads, denial of anonymous/integration-key
+access and matching SHA-256 checksums after container replacement. This establishes HTTP delivery,
+not native Mac packaging. All smoke containers/volumes and the fixture image were removed.
 
-Integrated verification also passed Python/UI lint and type checks, dead-code and duplication
-checks, dependency audits (including the independent host lockfile), 220 frontend unit tests and
-16 standalone-host tests. The 1,328-case backend run required fixture corrections and was stopped
-when browser setup stalled under this workspace’s task limit; corrected scopes passed 185 tests,
-and the remaining read/extractor scope passed 77. These reruns retain the read-only assertions.
+Verification passed Python/UI lint and type checks, dead-code and duplication checks, dependency
+audits, the full 1,335-case backend run, 221 frontend unit tests and 25 standalone-host tests.
+Focused selector/release/deployment verification passed 32 tests plus four subtests. The actual
+Linux host bundle also passed HTTPS capture and process-supervised install/update/failure recovery/
+rollback/uninstall with unchanged identity. These process-supervisor checks do not exercise launchd.
 
-The 832-case browser scope was exercised in batches: 824 cases passed across runs and corrected
-reruns. Eight Firefox media cases remain unresolved: six HLS cache cases, paused refresh and
-next-track preloading. Firefox needed test-only `MOZ_DISABLE_CONTENT_SANDBOX=1` and
-`MOZ_DISABLE_RDD_SANDBOX=1` to get beyond restricted-container startup crashes; these are not
-application/deployment defaults. Four representative media failures also reproduced using the
-pre-change frontend assets from `37746b1` with the same disposable backend fixtures. Chromium HLS
-and owner desktop/phone flows passed. Do not describe this as a clean `make verify` or completed
-Firefox/native-device acceptance.
+The complete 832-case browser run finished with 822 passes and ten failures. Two filter-motion
+failures were a test measurement race with React's separate route transition; the test now waits
+for that transition before measuring filter geometry, preserving animation and interruption
+assertions. All four ordinary/reduced-motion viewport variants passed twice after the correction.
+That gives 824 passing cases across the full run and corrected reruns, with **eight Firefox media
+cases unresolved**: six HLS cache cases, paused refresh and next-track preloading. `make verify`
+therefore did **not** pass. CI retains all these cases as blocking checks.
+
+Firefox needed test-only `MOZ_DISABLE_CONTENT_SANDBOX=1` and `MOZ_DISABLE_RDD_SANDBOX=1`
+to get beyond restricted-container startup crashes; these are not application/deployment defaults.
+Four representative media failures previously reproduced using pre-change frontend assets from
+`37746b1` with the same disposable backend fixtures. Chromium HLS and owner desktop/phone flows
+passed. Actual GitHub Actions execution and physical Mac/Windows acceptance remain unverified.
+See [release operations](releasing.md) for the required gates and Mac build/install/update path.
 
 Before public cut-over, test the actual HTTPS proxy:
 review every route, trusted proxy addresses, cookie flags, exposed ports, authenticated audio ranges

@@ -14,7 +14,7 @@ No live DJ library, live service or paid API was accessed.
 | Independent wheel/sdist | Built successfully |
 | Linux bundled runtime | Built; disposable initialisation, pinned-trust HTTPS and spawned fixture capture passed |
 | Integrated consumer | Actual native HTTPS service paired, snapshot imported twice and connection revoked using disposable fixture data |
-| Standalone tests | Contract, source-copy, adaptation, pairing, revocation, resource and renewal tests |
+| Standalone tests | 25 passed on merged main, including contracts, transport and transactional Mac lifecycle fixtures |
 | macOS shell installers | Bash syntax checked; LaunchAgent execution unavailable |
 | Windows scripts / Job Object | Implemented; PowerShell/native execution unavailable |
 | Actual rekordbox version/library | Unavailable; no physical unlock or real extraction claimed |
