@@ -64,6 +64,7 @@ class Plan:
     all_browser: bool = False
     full: bool = False
     ui: bool = False
+    collection_host: bool = False
 
 
 def select_tests(plan: Plan, patterns: tuple[str, ...], *, browser: bool = False) -> None:
@@ -85,6 +86,9 @@ def make_plan(files: list[str]) -> Plan:
         if name.startswith("crate_digger/interfaces/api/static/"):
             plan.ui = plan.all_browser = True
             reason = "generated web assets: all browser tests"
+        elif name.startswith("collection_host/") and path.suffix != ".md":
+            plan.collection_host = True
+            reason = "standalone collection host: independent lint, contract and transport tests"
         elif path.suffix == ".md":
             reason = "documentation: review prose and links; no executable checks"
         elif name.startswith("tests/test_") and path.suffix == ".py":
@@ -125,11 +129,9 @@ def make_plan(files: list[str]) -> Plan:
                 select_tests(plan, patterns)
                 select_tests(plan, ("api", "cli", "services"))
                 reason = f"integration {vendor}: vendor and adapter tests"
-                if not any((ROOT / "tests").glob(f"test_{vendor}*.py")) and vendor not in {
-                    "openai_decisions",
-                    "tracklists_1001",
-                }:
-                    plan.all_python = True
+                plan.all_python |= not any(
+                    (ROOT / "tests").glob(f"test_{vendor}*.py")
+                ) and vendor not in {"openai_decisions", "tracklists_1001"}
             else:
                 plan.all_python = plan.all_browser = True
                 reason = "shared Python or adapter: all Python and browser tests"
@@ -169,7 +171,11 @@ def commands(plan: Plan, files: list[str], *, format_files: bool = False) -> lis
         return [*(selected_formatting(files) if format_files else []), ("make", "verify")]
     result: list[tuple[str, ...]] = []
     existing = [name for name in files if (ROOT / name).is_file()]
-    python = [name for name in existing if name.endswith(".py")]
+    python = [
+        name
+        for name in existing
+        if name.endswith(".py") and not name.startswith("collection_host/")
+    ]
     if python:
         result.extend(
             [
@@ -185,6 +191,8 @@ def commands(plan: Plan, files: list[str], *, format_files: bool = False) -> lis
                     (*UV, "ty", "check", "--error-on-warning"),
                 ]
             )
+    if plan.collection_host:
+        result.append(("make", "-C", "collection_host", "check"))
     if plan.ui:
         ui_files = [
             name.removeprefix("ui/")

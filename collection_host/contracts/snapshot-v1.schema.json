@@ -1,0 +1,301 @@
+{
+  "$defs": {
+    "History": {
+      "properties": {
+        "entry_id": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Entry Id",
+          "type": "string"
+        },
+        "session_id": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Session Id",
+          "type": "string"
+        },
+        "source_track_id": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Source Track Id",
+          "type": "string"
+        },
+        "position": {
+          "minimum": 0,
+          "title": "Position",
+          "type": "integer"
+        },
+        "played_on": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Played On"
+        },
+        "raw_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Date"
+        },
+        "date_precision": {
+          "default": "unknown",
+          "enum": [
+            "unknown",
+            "session_day"
+          ],
+          "title": "Date Precision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entry_id",
+        "session_id",
+        "source_track_id",
+        "position"
+      ],
+      "title": "History",
+      "type": "object"
+    },
+    "Source": {
+      "properties": {
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "modified_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Modified At"
+        },
+        "fallback": {
+          "title": "Fallback",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "description",
+        "modified_at",
+        "fallback"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "Track": {
+      "properties": {
+        "source_id": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "artist": {
+          "minLength": 1,
+          "title": "Artist",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location"
+        },
+        "genre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Genre"
+        },
+        "bpm": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bpm"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "maximum": 9999,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year"
+        },
+        "date_added": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Date Added"
+        },
+        "play_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Play Count"
+        },
+        "rating": {
+          "anyOf": [
+            {
+              "maximum": 5,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rating"
+        },
+        "credits": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Credits",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source_id",
+        "artist",
+        "title"
+      ],
+      "title": "Track",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "host_id": {
+      "title": "Host Id",
+      "type": "string"
+    },
+    "collection_id": {
+      "title": "Collection Id",
+      "type": "string"
+    },
+    "snapshot_id": {
+      "title": "Snapshot Id",
+      "type": "string"
+    },
+    "captured_at": {
+      "title": "Captured At",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "tracks": {
+      "items": {
+        "$ref": "#/$defs/Track"
+      },
+      "title": "Tracks",
+      "type": "array"
+    },
+    "history": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/History"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "History"
+    }
+  },
+  "required": [
+    "schema_version",
+    "host_id",
+    "collection_id",
+    "snapshot_id",
+    "captured_at",
+    "source",
+    "tracks",
+    "history"
+  ],
+  "title": "Snapshot",
+  "type": "object"
+}
