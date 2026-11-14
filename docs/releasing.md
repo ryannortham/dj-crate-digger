@@ -48,6 +48,8 @@ installer downloads are unavailable until real packages are supplied. This is no
 fallback. Generated installer payloads are ignored by Git. Do not copy configuration, pairing
 files or native service state into this directory.
 
+Container smoke also requires both packages to appear in owner Connections, rejects anonymous
+and integration-key downloads, and verifies the downloaded bytes against their checksums.
 After container smoke succeeds, a separate privileged job loads the exact tested image
 artifact and publishes it without rebuilding. Native release assets are uploaded to a draft
 release before it becomes visible. A failed upload leaves a draft for inspection/removal;

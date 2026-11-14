@@ -1,6 +1,7 @@
 """Exercise a built image with disposable volumes; never use live credentials or music."""
 
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
@@ -67,7 +68,42 @@ def launch(image, name, volumes, *, managed=False):
     raise RuntimeError("Container did not become healthy")
 
 
-def check(image):
+def check_installers(port, session, token, *, required=False):
+    origin = f"http://127.0.0.1:{port}/api/collection-hosts"
+    headers = {"Cookie": "crate-digger-session=" + session}
+    with urllib.request.urlopen(
+        urllib.request.Request(origin, headers=headers), timeout=15
+    ) as response:
+        platforms = json.load(response)["installers"]
+    if required:
+        assert set(platforms) == {"macos-arm64", "macos-x86_64"}, platforms
+    for platform in platforms:
+        url = origin + "/installers/" + platform
+        for denied in ({}, {"Authorization": "Bearer " + token}):
+            try:
+                urllib.request.urlopen(urllib.request.Request(url, headers=denied), timeout=15)  # noqa: S310 - Fixed disposable loopback endpoint.
+            except urllib.error.HTTPError as error:
+                assert error.code == 401
+            else:
+                raise AssertionError("Native package accessible without an owner session")
+        with urllib.request.urlopen(  # noqa: S310 - Fixed disposable loopback endpoint.
+            urllib.request.Request(url + "?checksum=true", headers=headers),  # noqa: S310
+            timeout=15,
+        ) as response:
+            expected = response.read().decode().split()[0]
+        digest = hashlib.sha256()
+        with urllib.request.urlopen(  # noqa: S310 - Fixed disposable loopback endpoint.
+            urllib.request.Request(url, headers=headers),  # noqa: S310
+            timeout=60,
+        ) as response:
+            assert response.headers["Cache-Control"] == "no-store"
+            while chunk := response.read(1024 * 1024):
+                digest.update(chunk)
+        assert digest.hexdigest() == expected, platform
+    print(f"Owner-only native downloads verified: {len(platforms)} packages")
+
+
+def check(image, *, require_native_installers=False):
     prefix = "crate-digger-smoke-" + uuid4().hex[:10]
     names = [prefix + "-first", prefix + "-replacement", prefix + "-missing"]
     volumes = {key: prefix + "-" + key for key in ("config", "data", "music")}
@@ -161,6 +197,8 @@ with s.db.connect() as c:
         with urllib.request.urlopen(browser, timeout=15) as response:  # noqa: S310 - Fixed disposable loopback endpoint.
             assert response.status == 200
 
+        check_installers(port, owner["session"], token, required=require_native_installers)
+
         assert request(port, "/api/runs/" + held_run, token)["status"] == "failed"
         integrations = request(port, "/api/integrations", token)
         downloader = next(row for row in integrations if row["kind"] == "downloader")
@@ -215,4 +253,6 @@ with s.db.connect() as c:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", help="Already built image to test")
-    check(parser.parse_args().image)
+    parser.add_argument("--require-native-installers", action="store_true")
+    args = parser.parse_args()
+    check(args.image, require_native_installers=args.require_native_installers)
