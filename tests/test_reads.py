@@ -3,6 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set, cache_assessments, own, review, track_id, tracklist
 from fastapi.testclient import TestClient
 
@@ -10,7 +11,6 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.collection.source import CollectionRead
 from crate_digger.collection.sync import sync
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.models.owned import OwnedTrack
 
 AUTH = {"Authorization": "Bearer secret"}
@@ -568,9 +568,8 @@ def test_people_chip_filters_combine_before_pagination(services, monkeypatch):
     assert services.people_list(role="dj", contains=["   "])["total"] == 70
     assert services.people_list(role="dj", genres=["Techno"], contains=["house"])["total"] == 0
 
+    from auth_helpers import create_owner_app as create_app
     from fastapi.testclient import TestClient
-
-    from crate_digger.interfaces.api.app import create_app
 
     with TestClient(create_app(services, token="secret")) as client:
         response = client.get(

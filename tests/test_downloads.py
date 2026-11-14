@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set, track_id
 from fastapi.testclient import TestClient
 
@@ -24,7 +25,6 @@ from crate_digger.app.services import Services
 from crate_digger.db import downloads
 from crate_digger.integrations.streamrip.plugin import Streamrip
 from crate_digger.integrations.tidal.plugin import Tidal
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.interfaces.api.downloads import events
 
 ROOT = Path(__file__).resolve().parents[1]

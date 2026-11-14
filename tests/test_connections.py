@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 import yaml
+from auth_helpers import create_owner_app as create_app
 from conftest import FakeApi
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
@@ -20,7 +21,6 @@ from crate_digger.integrations.rekordbox.plugin import Rekordbox
 from crate_digger.integrations.soundcloud.plugin import SoundCloudConfig
 from crate_digger.integrations.tidal.plugin import Tidal, TidalConfig
 from crate_digger.integrations.tracklists_1001.plugin import Tracklists1001, Tracklists1001Config
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.interfaces.cli.commands import app
 from crate_digger.judging.backend import JudgeError
 

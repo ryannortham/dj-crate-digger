@@ -4,12 +4,12 @@ import time
 from pathlib import Path
 
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set, cache_assessments
 from fastapi.testclient import TestClient
 
 from crate_digger.app.config import AppConfig, SecretRef
 from crate_digger.app.services import Services
-from crate_digger.interfaces.api.app import create_app
 
 AUTH = {"Authorization": "Bearer secret"}
 MCP = AUTH | {"Accept": "application/json, text/event-stream"}
@@ -221,14 +221,22 @@ def test_token_is_required_except_for_health_and_page(client: TestClient) -> Non
     assert mcp(client, "tools/list", {}, {"Accept": MCP["Accept"]}).status_code == 401
 
 
-@pytest.mark.parametrize("path", ["/"])
-def test_browser_connects_without_exposing_api_token(client: TestClient, path: str) -> None:
-    response = client.get(path)
+def test_browser_connects_only_after_owner_login(client: TestClient) -> None:
+    from auth_helpers import ORIGIN, PASSWORD
+
+    response = client.get("/")
+    assert "set-cookie" not in response.headers
+    csrf = client.get("/api/auth/state").json()["csrf"]
+    response = client.post(
+        "/api/auth/login",
+        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf},
+        json={"username": "owner", "password": PASSWORD},
+    )
+    assert response.status_code == 200
     cookie = response.headers["set-cookie"]
-    assert "HttpOnly" in cookie and "SameSite=strict" in cookie
-    assert response.headers["cache-control"] == "no-store"
-    assert "secret" not in cookie and "secret" not in response.text
-    web = {"X-Crate-Digger-Web": "1"}
+    assert "HttpOnly" in cookie and "SameSite=lax" in cookie
+    assert "secret" not in cookie
+    web = {"Origin": ORIGIN, "X-CSRF-Token": response.json()["csrf"]}
     assert client.get("/api/queue", headers=web).status_code == 200
     assert (
         client.patch(
@@ -236,32 +244,10 @@ def test_browser_connects_without_exposing_api_token(client: TestClient, path: s
         ).status_code
         == 200
     )
+    assert client.patch("/api/settings", json={"freshness_half_life_days": 25}).status_code == 403
     assert mcp(client, "tools/list", {}, web | {"Accept": MCP["Accept"]}).status_code == 401
     client.cookies.clear()
     assert client.get("/api/queue", headers=web).status_code == 401
-
-
-@pytest.mark.parametrize(
-    "headers",
-    [
-        {},
-        {"X-Crate-Digger-Web": "1", "Origin": "https://other.test"},
-        {"X-Crate-Digger-Web": "1", "Sec-Fetch-Site": "cross-site"},
-        {"X-Crate-Digger-Web": "1", "Sec-Fetch-Site": "same-site"},
-    ],
-)
-def test_browser_session_rejects_cross_site_writes(client: TestClient, headers: dict) -> None:
-    client.get("/")
-    assert (
-        client.patch(
-            "/api/settings", headers=headers, json={"freshness_half_life_days": 25}
-        ).status_code
-        == 401
-    )
-
-
-def test_https_browser_cookie_is_secure(client: TestClient) -> None:
-    assert "Secure" in client.get("https://testserver/").headers["set-cookie"]
 
 
 def test_queue_review_and_settings_round_trip(client: TestClient) -> None:
@@ -515,9 +501,10 @@ def test_current_ranking_pages_cover_all_candidates_without_read_writes(tmp_path
         services.db, "https://test/all", ["Selector"], [f"Producer {i} - Track" for i in range(121)]
     )
     cache_assessments(services)
+    app = create_app(services, token="secret")
     with services.db.read() as conn:
         before = list(conn.iterdump())
-    with TestClient(create_app(services, token="secret")) as client:
+    with TestClient(app) as client:
         pages = [
             client.get(f"/api/queue?limit=50&offset={offset}", headers=AUTH).json()
             for offset in (0, 50, 100)

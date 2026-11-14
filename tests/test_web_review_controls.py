@@ -5,7 +5,12 @@ from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import expect
-from web_helpers import PreparedDigDouble, fulfil_disabled_download_stream, fulfil_web_asset
+from web_helpers import (
+    PreparedDigDouble,
+    fulfil_disabled_download_stream,
+    fulfil_owner_auth,
+    fulfil_web_asset,
+)
 
 
 def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
@@ -41,6 +46,8 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
     errors = []
 
     def route(request):
+        if fulfil_owner_auth(request):
+            return
         url = urlsplit(request.request.url)
         if url.netloc == "tidal.com":
             # This proves the link opens its intended target without contacting Tidal.

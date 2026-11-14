@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set, cache_assessments, judge, legacy_track, track_id
 from fastapi.testclient import TestClient
 
@@ -17,7 +18,6 @@ from crate_digger.genres.engine import GenreModel
 from crate_digger.genres.enrichment import categorise, collect
 from crate_digger.genres.models import GenreTerm
 from crate_digger.genres.resolver import resolve
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.judging.backend import JudgeUnavailable
 from crate_digger.judging.questions import ChoiceAnswer
 from crate_digger.providers.provider import GenreProvider, LookupBudget, Provider, ProviderConfig

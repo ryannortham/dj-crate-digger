@@ -14,3 +14,8 @@ skills
 .env.*
 *.installation.json
 *.installation-id
+
+# App-managed instance API keys and atomic-write temporary files.
+**/*.api-key
+**/*.api-key.lock
+**/.api-key-*

@@ -36,6 +36,8 @@ PYTHON_GROUPS = {
 }
 UI_GROUPS = {
     "collection-hosts": ("collection_hosts", "connections"),
+    "security": ("owner_auth", "roundtrip", "connections"),
+    "auth": ("owner_auth", "roundtrip", "connections"),
     "downloads": ("downloads",),
     "download-stream": ("downloads",),
     "genres": ("genres", "grouping"),

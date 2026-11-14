@@ -84,6 +84,8 @@ def register(app, services, owner_gate=owner_session) -> None:
 
     @router.post("/pairing")
     def pairing(body: PairBody):
+        if body.origin.rstrip("/") != services.config.api.public_origin:
+            raise HTTPException(400, "Use the configured public HTTPS origin for pairing")
         return JSONResponse(
             hosts.pairing(body.origin),
             headers={

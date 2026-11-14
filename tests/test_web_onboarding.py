@@ -3,13 +3,13 @@
 from urllib.parse import urlsplit
 
 import pytest
-from fastapi.testclient import TestClient
+from auth_helpers import OwnerClient as TestClient
+from auth_helpers import create_owner_app as create_app
 from playwright.sync_api import expect
 from web_helpers import fulfil_disabled_download_stream, fulfil_web_asset, fulfil_web_response
 
 from crate_digger.app.installation import prepare, record
 from crate_digger.app.services import Services
-from crate_digger.interfaces.api.app import create_app
 
 
 @pytest.fixture

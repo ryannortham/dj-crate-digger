@@ -94,7 +94,7 @@ def test_api_rejects_invalid_names_without_changing_saved_rules(
 
 @pytest.fixture
 def client(tmp_path):
-    from crate_digger.interfaces.api.app import create_app
+    from auth_helpers import create_owner_app as create_app
 
     services = Services(AppConfig.model_validate({"database": {"path": str(tmp_path / "db")}}))
     with TestClient(create_app(services, token="secret")) as result:

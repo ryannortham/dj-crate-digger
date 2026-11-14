@@ -97,17 +97,19 @@ def prepare(path: Path | None = None) -> AppConfig:
                 probe.write(b"check")
                 probe.flush()
                 os.fsync(probe.fileno())
-        token = config.api.token
-        if not token.read() and (
-            any(file.is_file() for file in token.files)
-            or (token.files and token.files[-1].is_relative_to(Path("/run/secrets")))
-        ):
-            raise ValueError(
-                "The configured API token is empty or missing. "
-                "Restore its secret file before starting; it was not replaced."
-            )
-        if not token.ensure():
-            raise ValueError("Provide the API token through its configured deployment secret.")
+        # Once migrated, legacy environment/mount values no longer own the instance key.
+        from crate_digger.app.auth import InstanceKey
+
+        if not InstanceKey.migrated(config.database.path):
+            token = config.api.token
+            if not token.read() and (
+                any(file.is_file() for file in token.files)
+                or (token.files and token.files[-1].is_relative_to(Path("/run/secrets")))
+            ):
+                raise ValueError(
+                    "The configured API token is empty or missing. "
+                    "Restore its secret file before starting; it was not replaced."
+                )
     except OSError:
         raise ValueError(
             "Application storage is not accessible. Check the configuration, data and secret "

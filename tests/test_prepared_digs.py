@@ -6,6 +6,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import own, tracklist
 from fastapi.testclient import TestClient
 
@@ -19,7 +20,6 @@ from crate_digger.db.migrations import MIGRATIONS
 from crate_digger.discovery.search_plan import search_candidates
 from crate_digger.discovery.source import SearchResult, SourceBlocked, TracklistSource
 from crate_digger.integrations import REGISTRY
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.plugins import PluginConfig
 
 

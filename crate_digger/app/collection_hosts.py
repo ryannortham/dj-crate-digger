@@ -92,6 +92,20 @@ class HostConnections:
             "expires_at": datetime.fromtimestamp(expires, UTC).isoformat(),
         }
 
+    def enrolment_allowed(self, request) -> bool:
+        """Only an unexpired enrolment bearer reaches the registration body parser."""
+        authorization = request.headers.get("authorization", "")
+        if not authorization.startswith("Bearer ") or len(authorization) > 1024:
+            return False
+        with self.db.read() as conn:
+            return (
+                conn.execute(
+                    "SELECT 1 FROM collection_host_attempts WHERE token_hash=? AND expires_at>?",
+                    (hashlib.sha256(authorization[7:].encode()).hexdigest(), time.time()),
+                ).fetchone()
+                is not None
+            )
+
     def register(self, token: str, payload: dict) -> dict:
         attempt = str(UUID(payload["attempt_id"]))
         host_id = str(UUID(payload["host_id"]))

@@ -282,3 +282,11 @@ Crate Digger's genre tags; it does not establish rekordbox ownership or current 
 Use `downloads_retry(job_id, request_key)` or `downloads_cancel(job_id, request_key)` only
 on the owner's request. Retry reconciles retained checkpoints; cancellation preserves imported music.
 A blocked job may need connection setup. These tools never start login or change deployment ownership.
+
+## Owner authentication
+
+MCP requires the instance API key in `Authorization: Bearer <key>`; browser cookies never
+authorise MCP. The owner must finish container-side setup first. Key rotation in Settings →
+Security invalidates the old key immediately, including existing streams. Ask the owner to
+update the configured credential after rotation; never request their browser password. Owner
+setup, recovery and account/key administration are deliberately unavailable through MCP.

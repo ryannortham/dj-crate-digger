@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 import anyio
+from auth_helpers import create_owner_app as create_app
 from conftest import FakeApi, judge
 from fastapi.testclient import TestClient
 
@@ -11,7 +12,6 @@ from crate_digger.app.progress import stage
 from crate_digger.app.runner import Runner
 from crate_digger.app.services import Services
 from crate_digger.db import runs
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.interfaces.api.run_stream import events
 
 
@@ -290,7 +290,9 @@ def test_sse_authentication_replay_and_expired_cursor(tmp_path, monkeypatch):
         assert client.get(path + "?after=-1", headers=headers).status_code == 422
         assert client.get(path, headers=headers | {"Last-Event-ID": "invalid"}).status_code == 422
         assert client.get("/api/runs/99999/events", headers=headers).status_code == 404
-        client.get("/")
+        from auth_helpers import login_owner
+
+        login_owner(client)
         assert client.get(path, headers={"X-Crate-Digger-Web": "1"}).status_code == 200
 
 

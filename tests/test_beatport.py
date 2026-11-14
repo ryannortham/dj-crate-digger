@@ -7,6 +7,7 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import add_set, track_id
 from fastapi.testclient import TestClient
 
@@ -15,7 +16,6 @@ from crate_digger.app.services import Services
 from crate_digger.integrations.beatport.auth import BeatportError, read_session, write_session
 from crate_digger.integrations.beatport.plugin import Beatport, BeatportConfig, candidate, image_url
 from crate_digger.integrations.tidal.plugin import Tidal
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.models.tracklist import TrackRef
 from crate_digger.providers import artwork, links
 from crate_digger.providers.matching import best_match

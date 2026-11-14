@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
+from auth_helpers import create_owner_app as create_app
 from conftest import FakeApi, add_set, enable, judge, own, review, track_id, tracklist
 from fastapi.testclient import TestClient
 
@@ -13,7 +14,6 @@ from crate_digger.db import searches
 from crate_digger.db.identity import TrackIdentity
 from crate_digger.discovery.source import SearchResult
 from crate_digger.integrations.tidal.plugin import Tidal, TidalConfig
-from crate_digger.interfaces.api.app import create_app
 
 
 @pytest.fixture

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from auth_helpers import create_owner_app as create_app
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
@@ -16,7 +17,6 @@ from crate_digger.app.services import Services
 from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.plugin import SoundCloud
 from crate_digger.integrations.soundcloud.web_session import WebSession
-from crate_digger.interfaces.api.app import create_app
 from crate_digger.interfaces.cli.commands import app
 
 AUTH = {"Authorization": "Bearer fixture"}

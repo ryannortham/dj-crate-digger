@@ -138,3 +138,11 @@ def test_standalone_collection_host_uses_its_own_checks():
     plan = CHECK["make_plan"](files)
     assert not plan.full
     assert CHECK["commands"](plan, files) == [("make", "-C", "collection_host", "check")]
+
+
+def test_authentication_checks_include_browser_and_adapter_contracts():
+    plan = CHECK["make_plan"](["crate_digger/app/auth.py"])
+    assert plan.all_browser and plan.all_python
+    ui = CHECK["make_plan"](["ui/src/features/security.tsx"])
+    assert "tests/test_web_owner_auth.py" in ui.tests
+    assert "tests/test_web_roundtrip.py" in ui.tests
