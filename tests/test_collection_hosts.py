@@ -386,6 +386,7 @@ def test_healthy_instance_saves_when_other_is_invalid(enrolled):
 
 
 def test_routes_owner_only_and_enrolment_bearer(services, cert):
+    services.config.api.public_origin = "https://crate.example"
     app = FastAPI()
     register(app, services)
     client = TestClient(app)

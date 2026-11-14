@@ -162,8 +162,6 @@ def test_deployment_secret_is_read_only_even_when_it_is_the_only_file(tmp_path):
 
 @pytest.mark.parametrize("managed", [False, True])
 def test_invalid_existing_or_deployment_token_is_not_replaced(tmp_path, monkeypatch, managed):
-    from crate_digger.plugins import SecretRef
-
     path = tmp_path / "settings.yaml"
     token = Path("/run/secrets/missing-crate-digger-fixture") if managed else tmp_path / "token"
     if not managed:
@@ -173,13 +171,11 @@ def test_invalid_existing_or_deployment_token_is_not_replaced(tmp_path, monkeypa
     )
     monkeypatch.delenv("FIXTURE_TOKEN", raising=False)
 
-    def no_replacement(_):
-        pytest.fail("Startup must not generate a replacement for a configured token")
-
-    monkeypatch.setattr(SecretRef, "ensure", no_replacement)
     with pytest.raises(ValueError, match="token is empty or missing"):
         prepare(path)
     assert not (tmp_path / ".local/crate_digger.db").exists()
+    if not managed:
+        assert token.read_text() == "\n"
 
 
 def test_configuration_and_data_can_move_together(tmp_path, monkeypatch):

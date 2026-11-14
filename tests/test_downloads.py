@@ -740,8 +740,10 @@ def test_download_activity_migration_backfills_history_in_date_order(acquisition
         conn.execute("UPDATE download_jobs SET created_at='2020-01-01T00:00:00+00:00'")
         newest = services.db.runs.start(conn, "integrations-check", {"name": "tidal"})
         services.db.runs.finish(conn, newest, "done")
-        conn.execute(f"PRAGMA user_version={len(MIGRATIONS) - 1}")
-    services.db.migrate()
+        activity_migration = next(
+            script for script in MIGRATIONS if "CREATE TRIGGER download_activity_insert" in script
+        )
+        conn.executescript(activity_migration)
     page = services.runs_list(limit=1)
     assert page[0]["id"] == newest
     following = services.runs_list(limit=1, before=newest)

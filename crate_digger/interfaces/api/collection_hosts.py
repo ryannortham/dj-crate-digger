@@ -57,6 +57,12 @@ async def owner_session(request: Request):
         await result
 
 
+def pairing_material(services, origin: str) -> dict:
+    if origin.rstrip("/") != services.config.api.public_origin:
+        raise HTTPException(400, "Use the configured public HTTPS origin for pairing")
+    return services.collection_hosts.pairing(origin)
+
+
 def register(app, services, owner_gate=owner_session) -> None:
     hosts = services.collection_hosts
     router = APIRouter(prefix="/api/collection-hosts", dependencies=[Depends(owner_gate)])
@@ -84,10 +90,8 @@ def register(app, services, owner_gate=owner_session) -> None:
 
     @router.post("/pairing")
     def pairing(body: PairBody):
-        if body.origin.rstrip("/") != services.config.api.public_origin:
-            raise HTTPException(400, "Use the configured public HTTPS origin for pairing")
         return JSONResponse(
-            hosts.pairing(body.origin),
+            pairing_material(services, body.origin),
             headers={
                 "Cache-Control": "no-store",
                 "Content-Disposition": 'attachment; filename="crate-digger-pairing.json"',

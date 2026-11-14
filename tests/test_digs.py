@@ -175,6 +175,7 @@ def test_local_search_uses_current_selector_trust_without_network_or_writes(serv
     monkeypatch.setattr(
         services, "judge", lambda **kwargs: pytest.fail("Search constructed a judge")
     )
+    app = create_app(services, token="fixture")
     before = services.db.path.read_bytes()
     found = services.people_search("dom", catalogue=False)
     assert [p["person_id"] for p in found["items"]] == [trusted, exact, unknown]
@@ -185,7 +186,7 @@ def test_local_search_uses_current_selector_trust_without_network_or_writes(serv
             == detail.get("display_roles", detail["roles"])["selector"]["value"]
         )
     assert services.people_search("dom", limit=1, catalogue=False)["items"] == found["items"][:1]
-    with TestClient(create_app(services, token="fixture")) as client:
+    with TestClient(app) as client:
         response = client.get(
             "/api/people/search?query=dom&catalogue=false",
             headers={"Authorization": "Bearer fixture"},
@@ -256,6 +257,7 @@ def test_history_freezes_membership_and_reads_current_feedback(services, monkeyp
             {"queue": {"items": [{"track_id": one, "model_fit": 0.42}]}},
         )
     review(db, "A - One", "down")
+    app = create_app(services, token="fixture")
     before = db.path.read_bytes()
     row = services.people_history()["items"][0]
     assert services.people_history(artists=[row["person_id"]])["total"] == 1
@@ -268,7 +270,7 @@ def test_history_freezes_membership_and_reads_current_feedback(services, monkeyp
     assert [(t["title"], t["verdict"]) for t in row["recommendations"]] == [("One", "down")]
     assert row["recommendations"][0]["model_fit"] == model_fit
     assert row["waiting_until"] == "2026-10-25T00:00:00+00:00"
-    with TestClient(create_app(services, token="fixture")) as client:
+    with TestClient(app) as client:
         response = client.get("/api/people/history", headers={"Authorization": "Bearer fixture"})
         assert response.status_code == 200
         assert response.json()["items"][0]["recommendations"][0]["links"][0]["label"] == "Tidal"
@@ -323,8 +325,9 @@ def test_history_orders_by_saved_raw_model_fit_with_missing_values_last(services
                 "queue": {"items": items},
             },
         )
+    app = create_app(services, token="fixture")
     before = db.path.read_bytes()
-    with TestClient(create_app(services, token="fixture")) as client:
+    with TestClient(app) as client:
         response = client.get("/api/people/history", headers={"Authorization": "Bearer fixture"})
     assert response.status_code == 200
     recommendations = response.json()["items"][0]["recommendations"]

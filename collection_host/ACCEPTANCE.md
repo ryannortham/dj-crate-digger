@@ -13,6 +13,7 @@ No live DJ library, live service or paid API was accessed.
 | Bundler | PyInstaller 6.22.3 |
 | Independent wheel/sdist | Built successfully |
 | Linux bundled runtime | Built; disposable initialisation, pinned-trust HTTPS and spawned fixture capture passed |
+| Integrated consumer | Actual native HTTPS service paired, snapshot imported twice and connection revoked using disposable fixture data |
 | Standalone tests | Contract, source-copy, adaptation, pairing, revocation, resource and renewal tests |
 | macOS shell installers | Bash syntax checked; LaunchAgent execution unavailable |
 | Windows scripts / Job Object | Implemented; PowerShell/native execution unavailable |

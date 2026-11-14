@@ -115,6 +115,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
 - `interfaces/` – adapters only: `cli/` (`commands.py` + `display.py` summaries), `api/`
   (`app.py` + `static/index.html`), `mcp/server.py`
 - `db/` – `Database`, numbered `migrations.py`, one small repository per table area
+- `collection_host/` – independently packaged native snapshot service, reader plugins and native startup/build scripts; its README owns the versioned wire contract and ACCEPTANCE.md records physical-platform gaps.
 - `collection/` – `source.py` (`CollectionSource` and the shared `LibraryConfig`), `filters.py`
   (artist and genre exclusions), `sync.py` (per-collection copies and the merge)
 - `discovery/` – `source.py` (`TracklistSource`, `Feed`, `Signal`, the shared `FetchConfig`), `fetch.py`
@@ -230,7 +231,7 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   for the newest 100 runs, pruning only on writes; retain run summaries. Login instructions
   remain transient. `diagnostics show` opens read-only without migration, creation, pruning,
   judging or provider calls, and reports incompatible schemas. Replay is separate.
-- Secrets come from the environment variable named in config or, when unset, the first existing
+- The instance API key is app-managed beside the database after one-time legacy import; rotation never reimports an old environment/mounted key. Owner/session state is in SQLite. Other secrets come from the environment variable named in config or, when unset, the first existing
   file: `/run/secrets/...` in the container, git-ignored `.local/secrets/...` on the Mac.
 
 ## Conventions
@@ -255,8 +256,10 @@ Packages under `crate_digger/` by responsibility; vendor code lives only under `
   returning prepares the next dig. Review buttons toggle the saved verdict;
   pending settings drafts survive navigation.
   Preserve custom settings unless explicitly changed; save settings one field at a time.
-  Only the app shell, `/assets/` and `/health` are public; API and MCP requests require the bearer
-  token.
+  Owner login protects browser API/audio/events; the instance bearer key protects integrations and MCP.
+  The shell, assets, health and auth bootstrap are public, without library access. Only exact POST
+  `/api/collection-hosts/register` accepts a short-lived enrolment bearer. Host management requires
+  an owner browser session. See `docs/owner-login.md` for setup, recovery and proxy requirements.
 
 - British English. Python 3.12, Ruff (line length 100), uv for dependencies.
 - Tests share helpers and Decisions doubles (through the OpenAI backend) in `tests/conftest.py`; an autouse fixture removes any
@@ -341,3 +344,15 @@ ownership of the chosen destination; coordinate other writers only when sharing 
 Development checks use disposable audio
 and databases. The Downloads screen has On Deck and History; queued/running work uses the progress
 sidebar and shared Trace/toast primitives.
+
+## Remote collection hosts
+
+Read `docs/collection-hosts.md` for pairing, identity-preserving migration and revocation.
+Plugin names select local reader code; stable instance IDs own imported copies/history. Each
+remote library maps (host_id, collection_id) to one local instance. Disconnection preserves its
+last imported data; explicit confirmed disable removes its ownership contribution. Migrate only
+after rehearsal/backup and preserve IDs/reviews/history/acquisition state. The native service
+owns vendor parsing and the independently versioned snapshot contract. Snapshot reads validate
+pinned HTTPS identity before credentials, enforce destination/resource bounds and reject fallback,
+partial, mismatched or older captures. Test connection enumerates without importing or judging.
+Public deployment and physical macOS/Windows acceptance are separate from fixture verification.

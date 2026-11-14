@@ -81,8 +81,9 @@ retain environment-before-file precedence. Fresh installations generate only the
 
 `require_browser_owner(request, recent_password=False)` guards host-management routes. The optional
 `create_app(..., enrolment_verifier=...)` callback can authenticate only the exact
-`POST /api/collection-hosts/register` route. The collection-host implementation must verify its
-single-use enrolment token there; no callback grants access to other paths/methods or Security.
+`POST /api/collection-hosts/register` route. The default collection-host verifier checks the
+short-lived enrolment bearer before parsing registration credentials. Registration supports
+idempotent retries of the same attempt; no callback grants access to other paths/methods or Security.
 
 Automated tests exercise isolated SQLite setup races, expiry, CSRF/origin rejection, session and key
 persistence, rotation failures, production cookie flags on an HTTP hop, idle-stream termination and

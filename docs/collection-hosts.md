@@ -85,13 +85,16 @@ Browser logout, password changes and API-key rotation do not touch machine crede
 
 `interfaces/api/collection_hosts.register(app, services, owner_gate=...)` installs the routes.
 The default gate delegates to `app.state.owner_session_gate(request)` and fails closed if it is
-absent. The owner-auth module must install a gate that raises on absent/non-owner sessions and
-enforces its CSRF/origin policy. Instance API keys must not satisfy it. Only exact
+absent. The main application installs `require_browser_owner`; the authentication middleware
+enforces CSRF/origin policy. Instance API keys cannot satisfy the owner gate. Only exact
 `POST /api/collection-hosts/register` bypasses normal API auth; that route verifies its own
 short-lived enrolment bearer. The main app starts/stops host maintenance in its lifespan.
 MCP exposes stored status only; it cannot pair, change destinations or disconnect hosts.
 
-Tests use disposable application databases, generated certificates, a local TLS server and
-simulated host responses. macOS/Windows native installation, Docker Desktop networking and
+Tests use disposable application databases, generated certificates and a local TLS server.
+`tests/test_collection_host_roundtrip.py` also starts the actual standalone native service, pairs
+it with the application, imports its fixture-reader snapshot twice and revokes the connection.
+The integrated owner-route test covers setup/login, CSRF, API-key denial, exact-route enrolment,
+retry, credential-error redaction and logout. Pairing requires the configured public origin. macOS/Windows native installation, Docker Desktop networking and
 separate-machine firewall/sleep behaviour require native acceptance by the coordinating task;
 none was exercised against a live library or deployed by this app-side implementation.

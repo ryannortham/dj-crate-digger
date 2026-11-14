@@ -8,7 +8,7 @@ from auth_helpers import create_owner_app as create_app
 from conftest import add_set, cache_assessments
 from fastapi.testclient import TestClient
 
-from crate_digger.app.config import AppConfig, SecretRef
+from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 
 AUTH = {"Authorization": "Bearer secret"}
@@ -180,13 +180,14 @@ def test_api_reads_saved_events_after_application_restart(tmp_path, monkeypatch)
 
 
 def test_missing_token_is_generated_once_and_kept_private(tmp_path: Path) -> None:
-    path = tmp_path / "secrets" / "crate_digger_token"
-    ref = SecretRef(env="CRATE_DIGGER_UNSET_TOKEN", files=[path])
+    from crate_digger.app.auth import InstanceKey
 
-    token = ref.ensure()
-
-    assert len(token) >= 32 and ref.ensure() == token == ref.read()
-    assert path.stat().st_mode & 0o777 == 0o600
+    services = Services(AppConfig(database={"path": tmp_path / "app.db"}))
+    key = InstanceKey(services.db, None)
+    token = key.reveal()
+    assert len(token) >= 32
+    assert InstanceKey(services.db, None).reveal() == token
+    assert key.path.stat().st_mode & 0o777 == 0o600
 
 
 @pytest.fixture

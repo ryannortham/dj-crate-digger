@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import socket
 import threading
+from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
@@ -95,3 +96,81 @@ def test_native_pair_capture_import_and_revoke(tmp_path, monkeypatch):
         server.shutdown()
         server.server_close()
         worker.join(timeout=5)
+
+
+def test_owner_gate_and_enrolment_through_real_middleware(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "collection_host" / "src"))
+    from collection_host.state import State
+    from fastapi.testclient import TestClient
+
+    from crate_digger.app.auth import OwnerAuth
+    from crate_digger.interfaces.api.app import create_app
+
+    origin = "https://crate.example"
+    services = Services(
+        AppConfig(database={"path": tmp_path / "app.db"}, api={"public_origin": origin})
+    )
+    auth = OwnerAuth(services.db)
+    code = auth.setup_code()
+    app = create_app(services, "integration-key")
+    with (
+        TestClient(app, base_url=origin) as browser,
+        closing(TestClient(app, base_url=origin)) as machine,
+    ):
+        assert browser.get("/api/collection-hosts").status_code == 401
+        csrf = browser.get("/api/auth/state").json()["csrf"]
+        setup = browser.post(
+            "/api/auth/setup",
+            headers={"Origin": origin, "X-CSRF-Token": csrf},
+            json={"username": "owner", "password": "integration owner password", "code": code},
+        )
+        assert setup.status_code == 200
+        headers = {"Origin": origin, "X-CSRF-Token": setup.json()["csrf"]}
+        assert browser.get("/api/collection-hosts").status_code == 200
+        assert (
+            machine.get(
+                "/api/collection-hosts", headers={"Authorization": "Bearer integration-key"}
+            ).status_code
+            == 401
+        )
+        assert (
+            browser.post("/api/collection-hosts/pairing", json={"origin": origin}).status_code
+            == 403
+        )
+        assert (
+            browser.post(
+                "/api/collection-hosts/pairing",
+                headers=headers,
+                json={"origin": "https://other.example"},
+            ).status_code
+            == 400
+        )
+        material = browser.post(
+            "/api/collection-hosts/pairing", headers=headers, json={"origin": origin}
+        ).json()
+        native = State(tmp_path / "host")
+        payload = {
+            "attempt_id": material["attempt_id"],
+            "host_id": native.data["host_id"],
+            "certificate_pem": native.cert.read_text(),
+            "credential": "machine-secret-" * 4,
+            "label": "Laptop",
+        }
+        assert machine.post("/api/collection-hosts/register", json=payload).status_code == 401
+        enrolment = {"Authorization": "Bearer " + material["token"]}
+        invalid = machine.post(
+            "/api/collection-hosts/register",
+            headers=enrolment,
+            json=payload | {"credential": "sensitive-invalid-key" * 100},
+        )
+        assert invalid.status_code == 422
+        assert "sensitive-invalid-key" not in invalid.text
+        registered = machine.post("/api/collection-hosts/register", headers=enrolment, json=payload)
+        assert registered.status_code == 200
+        assert (
+            machine.post("/api/collection-hosts/register", headers=enrolment, json=payload).json()
+            == registered.json()
+        )
+        assert machine.get("/api/collection-hosts", headers=enrolment).status_code == 401
+        assert browser.post("/api/auth/logout", headers=headers).status_code == 200
+        assert browser.get("/api/collection-hosts").status_code == 401

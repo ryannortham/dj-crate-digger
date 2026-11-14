@@ -75,3 +75,14 @@ _ = (
     _streamrip.save_artwork,
     _streamrip.progress_bars,
 )
+
+# HTTPConnection owns sock; Starlette state and wire DTOs are consumed dynamically.
+_protocol = SimpleNamespace()
+_ = (
+    _protocol.schema_version,
+    _protocol.sock,
+    _protocol.instance_key,
+    _protocol.attempt_id,
+    _protocol.certificate_pem,
+)
+_ = (commands.owner_setup_code, commands.owner_reset_password)
