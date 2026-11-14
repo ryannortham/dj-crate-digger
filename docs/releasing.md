@@ -1,0 +1,116 @@
+# Releasing the server and native hosts
+
+The single `Container and native hosts` workflow builds one source commit across Linux,
+Apple silicon and Intel macOS. Pull requests run verification, native packaging and container
+smoke checks with read-only permissions. They never publish or receive publication secrets.
+`main` publishes the tested image and promotes its immutable registry digest to `deploy`;
+version tags (`v<version>`) also publish the tested native ZIPs and checksums as private GitHub
+Release assets. Tags do not promote the deployment branch. Creating/pushing tags, pushing main
+and enabling Portainer polling are separate owner-authorised operations.
+
+## Gates and artifact contract
+
+Linux runs `make check` (lockfiles, Python/UI lint, type checks, dead code, duplication,
+dependency security audits and Python/UI unit tests), followed by `make test-browser` with
+normal Chromium **and Firefox** coverage. Failures block publication; there is no Firefox
+exclusion or `continue-on-error`. Test logs, JUnit results and test temporary directories are
+retained as Actions artifacts, including on failure. Browser execution is attempted even if
+an earlier check fails, so its evidence remains available.
+
+Native jobs run lockfile validation, lint/format checks and all native tests, then
+`make -C collection_host release VERSION=<version>`, validate the archive checksum, extract it
+and run the bundled `collection-host --help`. These checks require no live library or pairing
+credential. Runner labels are `macos-15` (arm64) and `macos-15-intel` (x86_64), listed in
+[GitHub's private-repository runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-private-repositories).
+Both use Python 3.12.12 and uv 0.12.13. A tag supplies its version without `v`; other runs use
+`0.0.0+<full commit SHA>`.
+
+The image job waits for Linux verification and **both** native jobs. It downloads artifacts
+from that same workflow run, never from another branch or a previous successful run. The build
+context contract is the root `installers/` directory with these release payload names:
+
+```text
+installers/collection-host-macos-arm64.zip
+installers/collection-host-macos-arm64.zip.sha256
+installers/collection-host-macos-x86_64.zip
+installers/collection-host-macos-x86_64.zip.sha256
+```
+
+Each checksum is a standard SHA-256 record naming the adjacent ZIP basename. Docker copies
+these files to `/opt/crate-digger/installers/`. App configuration maps `macos-arm64` and
+`macos-x86_64` to those ZIPs; owner-authenticated routes serve ZIPs/checksums.
+CI passes `--build-arg REQUIRE_NATIVE_INSTALLERS=1`; missing, corrupt or mismatched archives
+fail before publication, both in workflow validation and inside the Docker build.
+
+For explicit **development only**, ordinary `make build` / `docker build .` defaults to
+`REQUIRE_NATIVE_INSTALLERS=0`. The tracked empty directory permits building without a Mac;
+installer downloads are unavailable until real packages are supplied. This is not a release
+fallback. Generated installer payloads are ignored by Git. Do not copy configuration, pairing
+files or native service state into this directory.
+
+After container smoke succeeds, a separate privileged job loads the exact tested image
+artifact and publishes it without rebuilding. Native release assets are uploaded to a draft
+release before it becomes visible. A failed upload leaves a draft for inspection/removal;
+remove that incomplete draft before rerunning the publication job. Do not replace assets of
+an already published version: issue a new version. Registry and Release publication are not
+an atomic cross-service transaction; a Release failure can leave the tested image published,
+but cannot promote a tag to the NAS. Deployment promotion retains serialisation, immutable
+digests and stale-main checks, and never force-updates the deployment branch.
+
+## Retrieval and installation
+
+For a versioned release in this private repository, authenticate GitHub CLI as an authorised
+repository reader, then download the matching architecture (`uname -m` on the Mac):
+
+```sh
+gh release download v1.0.0 --repo ryannortham/dj-crate-digger \
+  --pattern 'collection-host-macos-arm64.zip*' --dir ./native-release
+cd native-release
+shasum -a 256 -c collection-host-macos-arm64.zip.sha256
+unzip collection-host-macos-arm64.zip
+```
+
+Replace the example tag with the intended release and `arm64` with `x86_64` for Intel.
+Owners can instead sign in to the deployed app and use its Apple silicon / Intel download,
+which matches that server image's commit. Follow the packaged installation instructions and
+[collection-host setup](collection-hosts.md). Keep host identity, credentials, configuration
+and data outside the replaced application bundle; never enrol a new host merely to update its
+executable. Test snapshot access after updating before changing import ownership. Actions
+artifacts are short-lived development evidence, not the version archive.
+
+Bundles are not Developer ID signed or Apple notarised. PyInstaller's platform signing is not
+a trusted-publisher claim; a checksum establishes integrity, not Apple trust. The homelab path
+does not require a paid Apple account. Review the source and macOS security prompt using the
+packaged guidance. Developer ID signing/notarisation could later run before archiving using
+an ephemeral keychain and restricted release credentials, followed by `codesign --verify`,
+`notarytool` and stapling before checksums. It is not enabled or claimed here.
+
+## First deployment and rollback
+
+1. Back up configuration, SQLite, its adjacent managed API-key file and native host identity
+   state. Preserve existing mounts. Record the previous server digest and host version.
+2. Deploy the gated server digest, configure the exact HTTPS public origin and trusted reverse
+   proxy, and keep its backend private. Verify health and persistent volumes before pairing.
+3. Issue `crate-digger owner setup-code` at the container terminal, then claim the owner through
+   that HTTPS origin. Follow [owner setup and recovery](owner-login.md); never put the setup
+   code in Actions logs. Verify login before enabling automated deployment polling.
+4. Download the matching host, install/start it on the Mac and pair through the owner session.
+   Verify snapshot access, rehearse migration and back up before switching ownership. Fixture
+   and bundle checks do not establish physical rekordbox or launchd acceptance.
+
+For server rollback, pause Portainer Git polling first, then deliberately redeploy the recorded
+immutable digest with the same mounts. A newer automatic main promotion otherwise supersedes
+manual rollback. Do not push a historical commit merely to bypass stale-main guards.
+If a migration prevents downgrade, restore the corresponding offline database/config/key backup
+as a unit; retain the newer backup separately. Restore the previous native executable/archive
+while preserving external identity and configuration, subject to snapshot protocol compatibility.
+Never blindly downgrade state or re-enrol to resolve a version mismatch.
+
+## Acceptance still required
+
+Local static checks do not establish GitHub Actions acceptance until an authorised push runs it.
+The existing local baseline has eight Firefox media failures reproducible with the old frontend;
+they remain failures, and hosted-runner behaviour is unverified. Native macOS arm64/Intel
+packaging, bundled dependencies, unsigned Gatekeeper prompts, launchd installation, real library
+access and owner-to-host setup require actual Actions/physical Mac acceptance. No Mac was
+connected and no image, release or deployment was published by this work.
