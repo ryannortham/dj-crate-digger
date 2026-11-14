@@ -128,3 +128,13 @@ def test_full_fallback_still_formats_only_selected_files():
     commands = CHECK["commands"](CHECK["make_plan"](files), files, format_files=True)
     assert commands[0] == (*CHECK["UV"], "ruff", "format", "scripts/check_change.py")
     assert commands[-1] == ("make", "verify")
+
+
+def test_standalone_collection_host_uses_its_own_checks():
+    files = [
+        "collection_host/src/collection_host/service.py",
+        "collection_host/native/install-windows.ps1",
+    ]
+    plan = CHECK["make_plan"](files)
+    assert not plan.full
+    assert CHECK["commands"](plan, files) == [("make", "-C", "collection_host", "check")]

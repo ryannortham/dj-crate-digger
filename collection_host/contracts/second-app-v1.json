@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "host_id": "7d91f640-62ee-4bbd-b990-915c7ce55c80",
+  "collection_id": "31944649-5607-40aa-91ac-13d0719ba030",
+  "snapshot_id": "8aae573c-7553-4bc8-8bb7-c2ac9081c2eb",
+  "captured_at": "2026-11-14T12:00:00Z",
+  "source": {
+    "description": "second-app fixture",
+    "modified_at": null,
+    "fallback": false
+  },
+  "tracks": [
+    {
+      "source_id": "123",
+      "artist": "Example",
+      "title": "Track (Remix)",
+      "location": null,
+      "genre": null,
+      "bpm": 125.5,
+      "key": null,
+      "year": null,
+      "date_added": null,
+      "play_count": 3,
+      "rating": null,
+      "credits": [
+        [
+          "Remixer",
+          "remix"
+        ]
+      ]
+    }
+  ],
+  "history": null
+}
