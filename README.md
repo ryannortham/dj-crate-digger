@@ -16,7 +16,7 @@ Connections, including a rehearsed migration that preserves collection and histo
 ## Setup
 
 ```sh
-make init                            # Python packages, Chromium and the web app (Node 24+)
+make init                            # Python packages, test browsers and the web app (Node 24+)
 cp config.example.yaml config.yaml   # edit paths; omit keys to use Mac defaults
 # The judge's OpenAI Decisions backend (switches fit on): an OpenAI platform key, in a file
 mkdir -p .local/secrets && pbpaste > .local/secrets/openai_api_key && chmod 600 .local/secrets/openai_api_key

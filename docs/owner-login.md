@@ -100,26 +100,26 @@ release smoke gate requiring both owner-only downloads, denial of anonymous/inte
 access and matching SHA-256 checksums after container replacement. This establishes HTTP delivery,
 not native Mac packaging. All smoke containers/volumes and the fixture image were removed.
 
-Verification passed Python/UI lint and type checks, dead-code and duplication checks, dependency
-audits, the full 1,335-case backend run, 221 frontend unit tests and 25 standalone-host tests.
-Focused selector/release/deployment verification passed 32 tests plus four subtests. The actual
-Linux host bundle also passed HTTPS capture and process-supervised install/update/failure recovery/
-rollback/uninstall with unchanged identity. These process-supervisor checks do not exercise launchd.
+Full `make verify` passed on 15 November 2026 after correcting the Linux browser test
+runtime: **1,338 backend tests, 221 frontend unit tests, all 832 browser cases and 25 host tests**,
+plus lockfile, lint/type, dead-code, duplication and dependency-security checks. The prior
+filter-motion test race is fixed and passed in this complete run. Earlier Linux host bundle
+and disposable container checks remain valid; no application code changed in this follow-up.
 
-The complete 832-case browser run finished with 822 passes and ten failures. Two filter-motion
-failures were a test measurement race with React's separate route transition; the test now waits
-for that transition before measuring filter geometry, preserving animation and interruption
-assertions. All four ordinary/reduced-motion viewport variants passed twice after the correction.
-That gives 824 passing cases across the full run and corrected reruns, with **eight Firefox media
-cases unresolved**: six HLS cache cases, paused refresh and next-track preloading. `make verify`
-therefore did **not** pass. CI retains all these cases as blocking checks.
+The eight earlier Firefox media failures were runner failures, not playback regressions.
+A minimal generated-WAV page reproduced the stall independently of the app. Firefox's utility
+audio-decoder process crashed with `Sandbox: chroot: EPERM` and
+`NS_ERROR_DOM_MEDIA_REMOTE_CRASHED_UTILITY_ERR`; this workspace also had no usable audio output.
+The Linux browser fixture now starts an isolated PulseAudio null sink and cleans it up on success
+or failure. CI installs PulseAudio. All 57 focused media/fixture checks passed before the complete
+verification run, preserving real decoding, seeking, preloading and native ended-event assertions.
 
-Firefox needed test-only `MOZ_DISABLE_CONTENT_SANDBOX=1` and `MOZ_DISABLE_RDD_SANDBOX=1`
-to get beyond restricted-container startup crashes; these are not application/deployment defaults.
-Four representative media failures previously reproduced using pre-change frontend assets from
-`37746b1` with the same disposable backend fixtures. Chromium HLS and owner desktop/phone flows
-passed. Actual GitHub Actions execution and physical Mac/Windows acceptance remain unverified.
-See [release operations](releasing.md) for the required gates and Mac build/install/update path.
+This restricted workspace required test-only `MOZ_DISABLE_CONTENT_SANDBOX=1`,
+`MOZ_DISABLE_RDD_SANDBOX=1` and `MOZ_DISABLE_UTILITY_SANDBOX=1`. These are explicit command
+environment settings, not fixture, CI or deployment defaults. See
+[Linux verification setup](verification.md#linux-browser-audio-and-restricted-workspaces).
+No media tests are skipped or marked non-blocking. Actual GitHub Actions execution and physical
+Mac/Windows acceptance remain unverified; [release operations](releasing.md) owns that handoff.
 
 Before public cut-over, test the actual HTTPS proxy:
 review every route, trusted proxy addresses, cookie flags, exposed ports, authenticated audio ranges
