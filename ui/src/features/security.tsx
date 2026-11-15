@@ -92,7 +92,7 @@ export function Security() {
             type="password"
             autoComplete="new-password"
             required
-            minLength={12}
+            minLength={8}
             maxLength={1024}
             value={password}
             onChange={(e) => setPassword(e.target.value)}

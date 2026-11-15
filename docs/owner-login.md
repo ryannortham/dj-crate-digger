@@ -20,7 +20,7 @@ docker compose exec crate-digger crate-digger owner setup-code
 
 The random code expires in 15 minutes, works once and is only printed to that terminal. A new code
 invalidates the old one. Open the configured origin, enter the code and choose a username and a
-password of at least 12 characters. Setup signs you in. No public registration is available once
+password of at least 8 characters. Setup signs you in. No public registration is available once
 configured. Paste and password managers are supported. Login and setup use generic credential
 errors and temporary five-minute throttles by account and address.
 

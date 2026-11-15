@@ -147,7 +147,7 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
               name="password"
               type="password"
               required
-              minLength={state.configured ? undefined : 12}
+              minLength={state.configured ? undefined : 8}
               maxLength={1024}
               autoComplete={
                 state.configured ? "current-password" : "new-password"

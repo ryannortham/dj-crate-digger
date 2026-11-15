@@ -22,8 +22,8 @@ def digest(value: str) -> str:
 
 
 def password_hash(password: str) -> str:
-    if not 12 <= len(password) <= 1024:
-        raise ValueError("Use a password of 12 to 1024 characters")
+    if not 8 <= len(password) <= 1024:
+        raise ValueError("Use a password of 8 to 1024 characters")
     return HASHER.hash(password)
 
 

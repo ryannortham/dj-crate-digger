@@ -468,3 +468,24 @@ def test_concurrent_key_managers_publish_complete_keys(owner_app):
     assert all(manager.reveal() == active for manager in managers)
     assert all(manager.verify("Bearer " + active) for manager in managers)
     assert not any(manager.verify("Bearer legacy") for manager in managers)
+
+
+def test_eight_character_password_setup_and_recovery(owner_app):
+    _, app, client = owner_app
+    auth = app.state.owner_auth
+    code = auth.setup_code()
+    with pytest.raises(ValueError, match="8 to 1024"):
+        auth.setup(code, "owner", "seven77")
+    auth.setup(code, "owner", "eight888")
+    assert auth.verify("owner", "eight888")
+    with pytest.raises(ValueError, match="8 to 1024"):
+        auth.change(password="seven77")
+    assert auth.verify("owner", "eight888")
+    auth.change(password="newpass8")
+    csrf = client.get("/api/auth/state").json()["csrf"]
+    response = client.post(
+        "/api/auth/login",
+        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf},
+        json={"username": "owner", "password": "newpass8"},
+    )
+    assert response.status_code == 200
