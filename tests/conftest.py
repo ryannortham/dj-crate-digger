@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from audio_helpers import browser_audio
 
 from crate_digger.db import Database
 from crate_digger.integrations.openai_decisions.plugin import OpenAIDecisions, OpenAIDecisionsConfig
@@ -20,7 +21,7 @@ from crate_digger.text.set_titles import event_from_title, first_date
 def web_playwright():
     from playwright.sync_api import sync_playwright
 
-    with sync_playwright() as playwright:
+    with browser_audio(), sync_playwright() as playwright:
         yield playwright
 
 

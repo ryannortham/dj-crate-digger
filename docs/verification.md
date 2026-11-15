@@ -48,6 +48,36 @@ interrupted-navigation and reduced-motion regressions.
 Tests require installed browsers and fail if they are unavailable. Reads and tests retain the
 existing isolated databases and API doubles; the selector never uses the local application database.
 
+## Linux browser audio and restricted workspaces
+
+Install `pulseaudio` alongside the Playwright system dependencies and `ffmpeg` on Linux
+(for Debian/Ubuntu: `sudo apt-get install pulseaudio ffmpeg`). CI installs these packages.
+The session fixture starts one private PulseAudio server with a clocked null sink, a Unix
+socket in a mode-0700 temporary directory and isolated runtime/state. It restores `PULSE_SERVER`,
+stops the daemon and removes its files on completion or failure. It neither connects to the
+owner's audio server nor changes system audio configuration. macOS/Windows use native audio.
+Missing PulseAudio is an explicit setup failure, never a skipped playback test. HLS, decoded
+playback, seeking, preloading and native ended events still run in real browsers.
+
+Some hosted Linux workspaces prohibit the namespace/chroot operations Firefox uses for its
+content, RDD and utility processes. The utility process hosts audio decoders: its crash can
+leave media at `HAVE_METADATA` with no advancing playback, appearing as several unrelated
+player timeouts. Decoder logs show `Sandbox: chroot: EPERM` and
+`NS_ERROR_DOM_MEDIA_REMOTE_CRASHED_UTILITY_ERR` in that environment.
+
+Only for disposable fixture tests in such a restricted workspace, invoke:
+
+```sh
+MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 \
+MOZ_DISABLE_UTILITY_SANDBOX=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 make verify
+```
+
+All three Firefox overrides are test-process environment settings. They are not applied
+automatically by fixtures, included in CI, or added to the application/container. Ordinary
+hosts and GitHub runners retain browser sandbox defaults. Do not use these overrides for
+production scraping, public browsing or deployment. There are no media mocks or test exclusions
+in this restricted-workspace invocation.
+
 ## Full verification and output
 
 Run `rtk make verify` at integration checkpoints, for widespread changes or when requested.

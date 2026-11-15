@@ -591,6 +591,8 @@ Python/npm vulnerability audits, backend-focused tests and frontend unit tests.
 The audits require network access. `make test` adds the full browser suite and rebuilds
 the tracked web assets; `make format` applies formatting without rebuilding.
 `make verify` runs `make check` and the full browser suite, building assets once.
+On Linux, install `pulseaudio` and `ffmpeg` alongside Playwright system dependencies; browser
+tests use a private virtual audio output. See [verification setup](docs/verification.md#linux-browser-audio-and-restricted-workspaces).
 Run `make init` first to install dependencies and test browsers. Make-driven tests fail
 when Chromium is unavailable rather than silently skipping browser-dependent coverage.
 
