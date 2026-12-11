@@ -914,10 +914,9 @@ main.library-view {
   }
   .person-identity .person-metadata {
     /* Reserve the date column in both the placeholder and the loaded card. */
-    grid-template-columns: minmax(0, max-content) minmax(3ch, 1fr) minmax(
-        0,
-        max-content
-      ) minmax(6.5ch, 1fr);
+    grid-template-columns:
+      minmax(0, max-content) minmax(3ch, 1fr) minmax(0, max-content)
+      minmax(6.5ch, 1fr);
     column-gap: --spacing(3);
   }
   .person-identity .person-metadata > div {
