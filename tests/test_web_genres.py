@@ -170,10 +170,20 @@ def test_pending_genre_creation_accepts_variants_and_rename_across_navigation(li
     page.get_by_role("button", name="Settings", exact=True).click()
     open_grouping(page, "Merge genres")
     held = []
-    page.route(
-        "**/api/genres?*",
-        lambda route: held.append(route) if route.request.method == "PATCH" else route.fallback(),
-    )
+    released = set()
+
+    def hold_edit(route):
+        if route.request.method == "PATCH" and route.request.post_data not in released:
+            held.append(route)
+        else:
+            route.fallback()
+
+    def release(index):
+        route = held[index]
+        released.add(route.request.post_data)
+        route.fallback()
+
+    page.route("**/api/genres?*", hold_edit)
     page.get_by_label("New genre", exact=True).fill("Dance")
     page.get_by_role("button", name="Add genre", exact=True).click()
     page.get_by_label("Add a genre", exact=True).fill("Dance music")
@@ -190,21 +200,30 @@ def test_pending_genre_creation_accepts_variants_and_rename_across_navigation(li
     expect(
         page.get_by_role("button", name="Included genres for Dancefloor", exact=True)
     ).to_be_visible()
-    with page.expect_request(lambda request: request.method == "PATCH"):
-        held[0].fallback()
+    with page.expect_request(
+        lambda request: request.method == "PATCH" and request.post_data not in released
+    ):
+        release(0)
     expect(
         page.get_by_role("button", name="Included genres for Dancefloor", exact=True)
     ).to_be_visible()
     assert held[1].request.post_data_json["values"]["bucket_id"] > 0
-    with page.expect_request(lambda request: request.method == "PATCH"):
-        held[1].fallback()
+    with page.expect_request(
+        lambda request: request.method == "PATCH" and request.post_data not in released
+    ):
+        release(1)
     expect(
         page.get_by_role("button", name="Included genres for Dancefloor", exact=True)
     ).to_be_visible()
-    rename = held[2]
-    with page.expect_response(lambda response: response.request == rename.request) as saved:
-        rename.fallback()
-    assert saved.value.ok, saved.value.text()
+    rename = held[2].request.post_data
+    with page.expect_response(
+        lambda response: (
+            response.request.method == "PATCH"
+            and response.request.post_data == rename
+            and response.ok
+        )
+    ):
+        release(2)
     page.get_by_role("button", name="Included genres for Dancefloor", exact=True).click()
     expect(page.get_by_role("list", name="Genres included in Dancefloor")).to_contain_text(
         "Dance music"

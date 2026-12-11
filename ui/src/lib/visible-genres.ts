@@ -1,6 +1,6 @@
 import { notifyRunnerComplete, waitForRunner } from "./runner-wait";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useRef, useSyncExternalStore } from "react";
+import { QueryObserver } from "@tanstack/react-query";
 import { api, ApiError, json, queryClient } from "@/lib/api";
 import { loadGenres } from "@/lib/genres";
 import type { Run, Track } from "@/lib/types";
@@ -125,49 +125,75 @@ async function drain() {
   }
 }
 
+const observed = new Map<Element, number>();
+let intersection: IntersectionObserver | undefined;
+let unsubscribeCatalogue: (() => void) | undefined;
+
+function observeCatalogue(available: boolean) {
+  if (available === !!intersection) return;
+  if (!available) {
+    intersection?.disconnect();
+    intersection = undefined;
+    visible.clear();
+    document.removeEventListener("visibilitychange", schedule);
+    return;
+  }
+  intersection = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const id = observed.get(entry.target);
+      if (id != null && entry.isIntersecting && entry.intersectionRatio > 0) {
+        visible.set(entry.target, { track_id: id });
+        schedule();
+      } else visible.delete(entry.target);
+    }
+  });
+  for (const node of observed.keys()) intersection.observe(node);
+  document.addEventListener("visibilitychange", schedule);
+}
+
+function watchGenre(node: Element, id: number) {
+  observed.set(node, id);
+  if (unsubscribeCatalogue) {
+    intersection?.observe(node);
+  } else {
+    const catalogue = new QueryObserver(queryClient, {
+      queryKey: ["genres"],
+      queryFn: ({ signal }) => loadGenres(signal),
+      select: (data) =>
+        data.buckets.some(
+          (bucket) => bucket.id > 0 && bucket.state === "active",
+        ),
+    });
+    unsubscribeCatalogue = catalogue.subscribe(({ data }) =>
+      observeCatalogue(data === true),
+    );
+    observeCatalogue(catalogue.getCurrentResult().data === true);
+  }
+  return () => {
+    observed.delete(node);
+    visible.delete(node);
+    intersection?.unobserve(node);
+    if (!observed.size) {
+      unsubscribeCatalogue?.();
+      unsubscribeCatalogue = undefined;
+      observeCatalogue(false);
+    }
+  };
+}
+
 export function useVisibleGenre<T extends HTMLElement>(
   track?: GenreItem | null,
 ) {
-  const [node, setNode] = useState<T | null>(null);
-  const id = track?.track_id;
-  const tagged = !!track?.primary_genre;
-  const catalogue = useQuery(
-    {
-      queryKey: ["genres"],
-      queryFn: ({ signal }) => loadGenres(signal),
-      enabled:
-        id != null && !tagged && typeof IntersectionObserver !== "undefined",
+  const id = track?.primary_genre ? undefined : track?.track_id;
+  const stop = useRef<(() => void) | undefined>(undefined);
+  return useCallback(
+    (node: T | null) => {
+      stop.current?.();
+      stop.current =
+        node && id != null && typeof IntersectionObserver !== "undefined"
+          ? watchGenre(node, id)
+          : undefined;
     },
-    queryClient,
+    [id],
   );
-  const available =
-    catalogue.data?.buckets.some(
-      (bucket) => bucket.id > 0 && bucket.state === "active",
-    ) ?? false;
-  useEffect(() => {
-    if (
-      !node ||
-      id == null ||
-      tagged ||
-      !available ||
-      typeof IntersectionObserver === "undefined"
-    )
-      return;
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting && entry.intersectionRatio > 0) {
-          visible.set(node, { track_id: id });
-          schedule();
-        } else visible.delete(node);
-      }
-    });
-    observer.observe(node);
-    document.addEventListener("visibilitychange", schedule);
-    return () => {
-      observer.disconnect();
-      visible.delete(node);
-      document.removeEventListener("visibilitychange", schedule);
-    };
-  }, [node, id, tagged, available]);
-  return setNode;
 }

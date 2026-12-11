@@ -3461,7 +3461,12 @@ def test_profile_pickaxe_stays_in_sync_with_artists_and_on_deck(app_page, width)
     page.reload()
     expect(toggle).to_have_attribute("aria-pressed", "true")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.get_by_role("button", name="New Dig", exact=True).click()
+    with page.expect_response(
+        lambda response: (
+            response.request.method == "POST" and response.url.endswith("/api/digs/prepare")
+        )
+    ):
+        page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
     assert all(
         method == "GET" or path.startswith("/api/digs/selectors") or path == "/api/digs/prepare"

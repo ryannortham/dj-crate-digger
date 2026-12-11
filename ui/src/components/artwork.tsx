@@ -5,7 +5,7 @@ import {
   portraitKey,
   useArtworkPending,
 } from "@/lib/artwork-pending";
-import { memo, useState, useEffect, useRef } from "react";
+import { memo, useCallback, useState, useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 import type { Person, Track, PortraitCrop } from "@/lib/types";
 import { portraitPlacement } from "@/lib/portrait-crop";
@@ -63,6 +63,14 @@ export const Artwork = memo(function Artwork({
   className?: string;
 }) {
   const frame = useRef<HTMLSpanElement>(null);
+  const attachFrame = useCallback(
+    (element: HTMLSpanElement | null) => {
+      frame.current = element;
+      if (typeof visibilityRef === "function") visibilityRef(element);
+      else if (visibilityRef) visibilityRef.current = element;
+    },
+    [visibilityRef],
+  );
   const [size, setSize] = useState({ width: 0, height: 0 });
   const faceAware =
     /person-card-image|profile-hero-image|dig-mural-portrait/.test(
@@ -96,11 +104,7 @@ export const Artwork = memo(function Artwork({
   return (
     <Hint content={attribution ? `Artwork from ${attribution}` : undefined}>
       <span
-        ref={(element) => {
-          frame.current = element;
-          if (typeof visibilityRef === "function") visibilityRef(element);
-          else if (visibilityRef) visibilityRef.current = element;
-        }}
+        ref={attachFrame}
         className={cn("artwork", className)}
         aria-hidden="true"
         data-face-aware={faceAware || undefined}

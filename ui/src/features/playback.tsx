@@ -1179,6 +1179,7 @@ export function Player({
           </small>
         </span>
       </button>
+      {preferred && <PlayerProviderLink link={preferred} />}
       {renderTransport()}
       {playback && playback.state.duration > 0 && (
         <progress

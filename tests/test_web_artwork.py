@@ -593,10 +593,14 @@ def test_player_review_layout_stays_aligned_with_the_list_scrollbar(
         }
         for i in range(1, 51)
     ]
-    open_app(page, queue={"items": items})
-    page.add_style_tag(
-        content=f"main::-webkit-scrollbar, .player::-webkit-scrollbar {{width: {scrollbar_width}px}}"
+    page.add_init_script(
+        f"""document.addEventListener("readystatechange", () => {{
+            const style = document.createElement("style");
+            style.textContent = "main::-webkit-scrollbar, .player::-webkit-scrollbar {{width: {scrollbar_width}px}}";
+            document.head.append(style);
+        }}, {{once: true}})"""
     )
+    open_app(page, queue={"items": items})
     expect(page.locator(".track-row")).to_have_count(50)
     main = page.locator("main")
     assert main.evaluate("element => element.scrollHeight > element.clientHeight")

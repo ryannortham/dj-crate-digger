@@ -1094,9 +1094,10 @@ export function People({
                   <Button
                     variant="link"
                     className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
-                    onClick={() => onProfile(person.person_id)}
-                    onPointerEnter={() => prefetchProfile(person.person_id)}
-                    onFocus={() => prefetchProfile(person.person_id)}
+                    onClick={() => {
+                      prefetchProfile(person.person_id);
+                      onProfile(person.person_id);
+                    }}
                   >
                     {person.name}
                   </Button>

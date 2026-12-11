@@ -25,14 +25,11 @@ beforeEach(() => {
   vi.stubGlobal(
     "IntersectionObserver",
     class {
-      state: (typeof observers)[number];
-      constructor(notify: IntersectionObserverCallback) {
-        this.state = { notify };
-        observers.push(this.state);
-      }
+      constructor(private readonly notify: IntersectionObserverCallback) {}
       observe(node: Element) {
-        this.state.node = node;
+        observers.push({ node, notify: this.notify });
       }
+      unobserve() {}
       disconnect() {}
     },
   );
