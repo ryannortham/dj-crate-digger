@@ -20,7 +20,10 @@ def browser_audio():
         return
     executable = shutil.which("pulseaudio")
     if executable is None:
-        raise RuntimeError("Linux browser tests require PulseAudio: install the pulseaudio package")
+        local = Path(__file__).resolve().parents[1] / ".local/browser-audio/bin/pulseaudio"
+        if not os.access(local, os.X_OK):
+            raise RuntimeError("Linux browser tests require PulseAudio. Run make browser-audio.")
+        executable = str(local)
     with TemporaryDirectory(prefix="crate-audio-") as directory:
         root = Path(directory)
         for name in ("runtime", "state"):

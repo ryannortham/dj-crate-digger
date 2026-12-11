@@ -64,6 +64,8 @@ def test_beatport_only_preview_artwork_profile_and_native_audio(browser_page, wi
     page.route("https://geo-media.beatport.com/**", image)
     page.reload()
     expect(page.locator(".row-cover img")).to_be_visible()
+    if width <= 850:
+        page.locator(".mini-identity").click()
     audio_calls = local_audio(page, "beatport")
     expect(page.locator(".audio-player")).not_to_contain_text("Beatport preview")
     expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_be_visible()
@@ -102,6 +104,8 @@ def test_prepared_fallback_updates_brand_without_a_source_selector(browser_page,
         },
     )
     open_app(page, queue={"items": [track]})
+    if width <= 850:
+        page.locator(".mini-identity").click()
     calls = local_audio(page, "beatport")
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")

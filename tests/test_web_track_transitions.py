@@ -183,7 +183,7 @@ def test_initial_details_reserve_geometry_and_crossfade(browser_page, width, red
     page.reload()
     expect(page.locator("#playing strong")).to_have_text("Discovery")
     if width == 390:
-        page.locator(".track-select").first.click()
+        page.locator(".row-details").first.click()
         page.locator("#inspector").evaluate(
             "async node => await Promise.allSettled(node.getAnimations().map(a => a.finished))"
         )
@@ -302,8 +302,8 @@ def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduc
             lambda route: requests.__setitem__(int(route.request.url.rsplit("/", 1)[-1]), route),
         )
     if width == 390:
-        page.locator(".track-select").first.click()
-        expect(page.locator("#sheet-embed .player-content")).to_be_visible()
+        page.locator(".row-details").first.click()
+        expect(page.locator("#inspector .mobile-mini")).to_be_visible()
         page.locator("#inspector").evaluate(
             "async node => await Promise.allSettled(node.getAnimations().map(a => a.finished))"
         )
@@ -452,7 +452,7 @@ def test_list_tab_transition_never_paints_over_player(browser_page, width, tmp_p
     page.route("**/api/tracks/reviewed**", lambda route: route.fulfill(json={"items": reviewed}))
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '1500ms')")
     before = page.locator(".player").screenshot()
-    for tab in ["Reviewed", "Current"]:
+    for tab in ["Reviewed", "New"]:
         page.get_by_role("tab", name=tab, exact=True).click()
         page.wait_for_function(
             "document.getAnimations().some(a => a.animationName === 'screen-in')"
@@ -550,8 +550,8 @@ def test_recommendations_entry_crossfades_at_workspace_size(
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '1000ms')")
     workspace = page.locator(".main-panel" if width == 390 else "#workspace-layout")
     before = workspace.bounding_box()
-    page.get_by_role("button", name="Recommendations", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Current")
+    page.get_by_role("button", name="Listen", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("Listen")
     page.wait_for_function("document.getAnimations().some(a => a.animationName === 'screen-in')")
     snapshots = page.evaluate("""() => {
         for (const animation of document.getAnimations()) {

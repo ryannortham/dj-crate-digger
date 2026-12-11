@@ -8,9 +8,12 @@ export function useSidebarOverlayStyle() {
     let frame = 0;
     const update = () => {
       if (window.innerWidth <= 850) {
-        const navigation = document
-          .querySelector<HTMLElement>(".sidebar")
-          ?.getBoundingClientRect();
+        const player = document
+          .querySelector<HTMLElement>(".mobile-mini")
+          ?.closest("footer");
+        const navigation = (
+          player ?? document.querySelector<HTMLElement>(".sidebar")
+        )?.getBoundingClientRect();
         setStyle(
           navigation?.height
             ? {

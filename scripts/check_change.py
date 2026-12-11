@@ -284,6 +284,8 @@ def commands(plan: Plan, files: list[str], *, format_files: bool = False) -> lis
         selected.extend(
             str(path.relative_to(ROOT)) for path in sorted((ROOT / "tests").glob("test_web*.py"))
         )
+    if browser or any(name.split("::")[0] == "tests/test_browser_audio.py" for name in selected):
+        result.append(("make", "browser-audio"))
     if selected:
         result.append(
             (*UV, "--with", WEB_PLAYWRIGHT, "python", "-m", "pytest", "-q", "--tb=short", *selected)

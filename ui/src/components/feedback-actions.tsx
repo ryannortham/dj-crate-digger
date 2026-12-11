@@ -24,6 +24,7 @@ export function FeedbackActions({
   verdict,
   disabled = false,
   pending = false,
+  labelled = false,
   orientation = "horizontal",
   onReview,
 }: {
@@ -31,6 +32,7 @@ export function FeedbackActions({
   verdict?: Verdict | null;
   disabled?: boolean;
   pending?: boolean;
+  labelled?: boolean;
   orientation?: "horizontal" | "vertical";
   onReview: (verdict: Verdict) => void;
 }) {
@@ -64,6 +66,7 @@ export function FeedbackActions({
             }}
           >
             <Icon className="size-4" />
+            {labelled && <span>{label}</span>}
           </Button>
         ))}
     </div>

@@ -103,7 +103,7 @@ def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduce
         page.get_by_role("tab", name="History", exact=True).click()
         page.get_by_role("tab", name="On Deck", exact=True).click()
     else:
-        page.get_by_role("button", name="Recommendations", exact=True).click()
+        page.get_by_role("button", name="Listen", exact=True).click()
         page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator(".dig-selector .dig-person-name")).to_have_text(["Next selector"])
     expect(page.get_by_role("button", name="Next Dig", exact=True)).to_have_count(0)

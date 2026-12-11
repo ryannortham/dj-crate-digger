@@ -277,7 +277,7 @@ def test_track_search_in_both_tabs_preserves_player_and_reviews(library_page, wi
     page.get_by_role("button", name="Remove Contains: OTHER filter", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(0)
     expect(search).to_be_disabled()
-    page.get_by_role("tab", name="Current", exact=True).click()
+    page.get_by_role("tab", name="New", exact=True).click()
     expect(search).to_have_value("")
     page.get_by_role("button", name="Reset", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(2)

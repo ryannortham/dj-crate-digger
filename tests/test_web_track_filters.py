@@ -80,7 +80,7 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
         )
     ).to_be_visible()
     assert page.evaluate("document.querySelector('audio') === window.filterAudio")
-    page.get_by_role("tab", name="Current", exact=True).click()
+    page.get_by_role("tab", name="New", exact=True).click()
     expect(page.get_by_role("button", name="Filter review")).to_have_count(0)
     expect(page.get_by_role("button", name="Remove Alpha filter", exact=True)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

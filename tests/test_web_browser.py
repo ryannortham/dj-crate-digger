@@ -211,7 +211,7 @@ def test_related_tracks_use_song_cards_and_the_shared_player(browser_page, width
     )
     page.reload()
     if width <= 850:
-        page.locator(".track-select").click()
+        page.locator(".row-details").click()
     card = page.locator(".related-track").first
     expect(card.locator(".track-title strong")).to_have_text(related["title"])
     expect(card.locator(".track-title > span")).to_have_text(related["artist"])
@@ -229,13 +229,15 @@ def test_related_tracks_use_song_cards_and_the_shared_player(browser_page, width
         return audio.getAttribute('src') === '/api/tracks/2/playback'
             && !audio.paused && audio.currentTime > 0.2;
     }""")
-    expect(page.locator(".player-centre")).not_to_contain_text("No listening link yet")
+    expect(page.locator(".audio-player")).not_to_contain_text("No listening link yet")
     card.get_by_role("button", name=f"Pause {related['title']}", exact=True).click()
     page.wait_for_function("document.querySelector('audio').paused")
     card.get_by_role("button", name=f"Play {related['title']}", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
     expect(page.locator('.track-row.selected [data-track-id="1"]')).to_have_count(1)
     assert page.evaluate("window.relatedCard === document.querySelector('.related-track')")
+    if width <= 850:
+        page.locator("#inspector .mini-identity").click()
     page.locator("#compact-playback").get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text(following["title"])
     page.wait_for_function("""() => {
@@ -243,13 +245,14 @@ def test_related_tracks_use_song_cards_and_the_shared_player(browser_page, width
         return (audio.getAttribute('src') === '/api/tracks/3/playback' ||
             audio.src.startsWith('blob:')) && !audio.paused && audio.currentTime > 0.2;
     }""")
-    expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
+    if width > 850:
+        expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
     expect(page.locator('.track-row.selected [data-track-id="1"]')).to_have_count(1)
     expect(page.locator("audio")).to_have_count(1)
     assert audio_calls.count("POST") == 2
     if width <= 850:
         page.locator("#close-detail").click()
-    page.locator('[data-track-id="1"]').click()
+    page.locator(".row-details" if width <= 850 else '[data-track-id="1"]').click()
     expect(page.locator("#playing strong")).to_have_text(following["title"])
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
 
@@ -282,7 +285,7 @@ def test_sync_terminal_states(browser_page, status, message):
         expect(browser_page.locator("#run")).to_contain_text(message)
     expect(browser_page.locator("#sync")).to_be_enabled()
     assert ("POST", "/api/runs") in calls
-    browser_page.get_by_role("button", name="Recommendations", exact=True).click()
+    browser_page.get_by_role("button", name="Listen", exact=True).click()
     expect(browser_page.locator("main #run")).to_have_count(0)
     expect(browser_page.locator("#inspector #detail-heading")).to_be_visible()
     expect(browser_page.locator("#inspector #run")).to_have_count(0)
@@ -365,7 +368,7 @@ def test_failed_sync_keeps_progress_and_announces_one_error_toast(browser_page):
     page.clock.fast_forward(15000)
     expect(page.locator("#run")).to_be_visible()
     expect(page.get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator("#run")).to_have_count(0)
     page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator("#run")).to_contain_text("Dig failed")
@@ -396,7 +399,7 @@ def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
     expect(summary).to_be_focused()
     expect(summary).to_have_attribute("aria-expanded", "true")
     expect(page.locator("#run").get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator("main #run")).to_have_count(0)
     expect(page.locator("#inspector #detail-heading")).to_be_visible()
     expect(page.locator("#inspector #run")).to_have_count(0)
@@ -419,7 +422,7 @@ def test_missing_assessments_show_actionable_empty_state(browser_page):
     expect(page.locator("#tracks")).to_contain_text(
         "Complete the assessments to see your recommendations."
     )
-    expect(page.locator("#tracks")).to_contain_text("No recommendations available")
+    expect(page.locator("#tracks")).to_contain_text("No new tracks")
     assert not any(method == "POST" for method, _ in calls)
 
 
@@ -727,7 +730,7 @@ def test_recommendation_location_survives_refresh(browser_page, view, width):
     selected = page.locator('.track-select[data-track-id="65"]')
     selected.click()
     if width < 850:
-        page.get_by_role("button", name="Back to tracks", exact=True).click()
+        page.get_by_role("button", name="Close", exact=True).click()
     scroll = page.locator("main").evaluate("e => e.scrollTop")
     page.wait_for_function(
         "({view, scroll}) => Math.abs(JSON.parse(sessionStorage.getItem(`crate-digger-library-${view}`)).scrollTop - scroll) < 2",
@@ -742,8 +745,8 @@ def test_recommendation_location_survives_refresh(browser_page, view, width):
     if width < 850:
         selected.click()
         page.reload()
-        expect(page.get_by_role("button", name="Back to tracks", exact=True)).to_be_visible()
-        page.get_by_role("button", name="Back to tracks", exact=True).click()
+        expect(page.get_by_role("button", name="Close", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Close", exact=True).click()
     else:
         expect(page.locator("#inspector h2")).to_have_text("Track 65")
     page.get_by_role("combobox", name="Search tracks", exact=True).fill("Track")
@@ -766,7 +769,7 @@ def test_failed_screen_keeps_navigation_player_and_expandable_details(browser_pa
     page.get_by_role("tab", name="Grouping", exact=True).click()
     recovery = page.get_by_role("region", name="Error recovery")
     expect(recovery.get_by_role("heading")).to_have_text("Something went wrong")
-    expect(page.get_by_role("button", name="Recommendations", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="Listen", exact=True)).to_be_visible()
     expect(page.locator(".player")).to_be_visible()
     expect(recovery.locator("pre")).not_to_be_visible()
     recovery.get_by_text("Technical details", exact=True).click()
@@ -774,7 +777,7 @@ def test_failed_screen_keeps_navigation_player_and_expandable_details(browser_pa
     expect(recovery.locator("pre")).to_contain_text("Component trace")
     assert recovery.locator("pre").bounding_box()["width"] <= width
     expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(1)
     expect(recovery).to_have_count(0)
 

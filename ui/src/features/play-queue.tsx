@@ -23,6 +23,9 @@ export function PlayQueue({
 }) {
   const sidebarStyle = useSidebarOverlayStyle();
   const [open, setOpen] = useState(false);
+  const [sheetContainer, setSheetContainer] = useState<HTMLElement | null>(
+    null,
+  );
   const [bottom, setBottom] = useState(0);
   const popup = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -31,7 +34,11 @@ export function PlayQueue({
     const player = trigger.current?.closest("footer, #sheet-embed");
     if (!player) return;
     const measure = () =>
-      setBottom(window.innerHeight - player.getBoundingClientRect().top);
+      setBottom(
+        player.id === "sheet-embed"
+          ? 0
+          : window.innerHeight - player.getBoundingClientRect().top,
+      );
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(player);
@@ -69,7 +76,15 @@ export function PlayQueue({
   return (
     <Drawer.Root
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        if (next)
+          setSheetContainer(
+            trigger.current?.closest<HTMLElement>(
+              '[data-slot="sheet-content"]',
+            ) ?? null,
+          );
+        setOpen(next);
+      }}
       swipeDirection="right"
       modal="trap-focus"
     >
@@ -87,7 +102,7 @@ export function PlayQueue({
       >
         <ListMusic />
       </Drawer.Trigger>
-      <Drawer.Portal>
+      <Drawer.Portal container={sheetContainer ?? undefined}>
         <Drawer.Backdrop className="play-queue-backdrop" style={{ bottom }} />
         <Drawer.Viewport
           className="play-queue-viewport"

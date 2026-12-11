@@ -182,7 +182,7 @@ def test_player_title_returns_to_selected_recommendation(browser_page, width, re
     page.set_viewport_size({"width": width, "height": 1000})
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
-    page.locator('[data-track-id="2"]').click()
+    page.locator(".row-details" if width <= 850 else ".track-select").nth(1).click()
     if width <= 850:
         page.locator("#close-detail").click()
     if reviewed:
@@ -195,6 +195,11 @@ def test_player_title_returns_to_selected_recommendation(browser_page, width, re
         page.reload()
         page.wait_for_selector("#playing strong")
     page.get_by_role("button", name="Settings", exact=True).click()
+    if width <= 850:
+        page.locator(".mini-identity").click()
+        expect(page.get_by_role("dialog", name="Now playing")).to_be_visible()
+        expect(page.locator("#playing strong")).to_have_text("Discovery 1")
+        return
     page.locator("#playing button").click()
     target = "reviewed" if reviewed else "queue"
     expect(page).to_have_url(re.compile(f"view={target}"))
@@ -214,9 +219,10 @@ def test_highlighting_preserves_audio_until_double_click_or_play(browser_page, w
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0.2")
     page.evaluate("window.savedAudio = document.querySelector('audio')")
-    page.locator('[data-track-id="2"]').click()
+    page.locator(".row-details" if width <= 850 else ".track-select").nth(1).click()
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery 2")
-    expect(page.locator("#playing strong")).to_have_text("Discovery 1")
+    if width > 850:
+        expect(page.locator("#playing strong")).to_have_text("Discovery 1")
     expect(page.locator('.track-row.selected [data-track-id="2"]')).to_have_count(1)
     assert page.locator("audio").evaluate(
         "node => node === window.savedAudio && !node.paused && node.currentTime > 0.2"
@@ -233,11 +239,11 @@ def test_highlighting_preserves_audio_until_double_click_or_play(browser_page, w
         "data-playing", "false"
     )
     if width <= 850:
-        page.get_by_role("button", name="Play Discovery 3", exact=True).click()
         page.locator('[data-track-id="3"]').click()
     else:
         page.locator('[data-track-id="3"]').dblclick()
-    expect(page.locator("#detail-heading h2")).to_have_text("Discovery 3")
+    if width > 850:
+        expect(page.locator("#detail-heading h2")).to_have_text("Discovery 3")
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")
     page.wait_for_function("""() => {
         const audio = document.querySelector('audio');
@@ -307,23 +313,23 @@ def test_owned_player_uses_detail_date_and_ignores_review_shortcuts(browser_page
         lambda route: route.fulfill(json={**item(2), "owned": True, "date_added": "2026-09-01"}),
     )
     local_audio(page)
-    page.get_by_role("button", name="Play Discovery 1", exact=True).click()
+    page.locator(".track-select" if width <= 850 else ".track-number").first.click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
-    page.get_by_role("button", name="Play Discovery 2", exact=True).click()
+    page.locator(".track-select" if width <= 850 else ".track-number").nth(1).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
     if width == 390:
-        page.locator(".track-select").nth(1).click()
-        page.locator("#close-detail").click()
-    actions = page.locator(".player #detail-actions")
+        page.locator(".mini-identity").click()
+    actions = page.locator("#detail-actions")
     expect(actions.locator(".review-actions")).to_have_count(0)
     indicator = actions.get_by_role("img", name="Added to rekordbox: 1 Sept 2026")
     expect(indicator).to_be_visible()
-    footer = page.locator(".player").bounding_box()
-    provider = page.locator(".player .player-provider-link").bounding_box()
     status = indicator.bounding_box()
-    left_inset = provider["x"] - footer["x"]
-    right_inset = footer["x"] + footer["width"] - status["x"] - status["width"]
-    assert abs(left_inset - right_inset) < 1
+    if width > 850:
+        footer = page.locator(".player").bounding_box()
+        provider = page.locator(".player .player-provider-link").bounding_box()
+        left_inset = provider["x"] - footer["x"]
+        right_inset = footer["x"] + footer["width"] - status["x"] - status["width"]
+        assert abs(left_inset - right_inset) < 1
     page.add_style_tag(content="main::-webkit-scrollbar { width: 19px; }")
     page.evaluate(
         "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
@@ -515,12 +521,12 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
             "node => node === window.savedAudio && !node.paused && node.currentTime > 45"
         )
         assert page.locator(".audio-player").evaluate("node => node === window.savedControls")
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator("#detail h2")).to_have_text("Discovery 1")
     page.set_viewport_size({"width": 390, "height": 900})
-    page.locator(".track-select").first.click()
+    page.locator(".mini-identity").click()
     page.locator("#close-detail").click()
-    expect(page.locator("#compact-playback .audio-player")).to_be_visible()
+    expect(page.locator(".mobile-mini .audio-player")).to_be_visible()
     assert page.evaluate("window.savedAudio === document.querySelector('audio')")
     assert page.locator("audio").evaluate("node => !node.paused && node.currentTime > 45")
     page.get_by_role("button", name="Pause", exact=True).click()
@@ -532,6 +538,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     footer = page.locator(".player").bounding_box()
     workspace = page.locator("main").bounding_box()
     assert workspace["y"] + workspace["height"] <= footer["y"]
+    page.locator(".mini-identity").click()
     page.get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 2")
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
@@ -540,10 +547,11 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     expect(page.locator("#playing strong")).to_have_text("Discovery 1")
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Previous track", exact=True)).to_be_disabled()
+    page.locator("#close-detail").click()
     expect(page.get_by_role("tab", name="General", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator(".track-row.selected")).to_contain_text("Discovery 1")
 
 
@@ -605,7 +613,11 @@ def test_transport_skips_unplayable_tracks_and_disables_at_playable_ends(browser
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     page.route("**/api/tracks/5", lambda route: route.fulfill(json=preview))
     calls = local_audio(page)
-    page.get_by_role("button", name="Play Discovery 2", exact=True).click()
+    if width <= 850:
+        page.locator(".track-select").nth(1).click()
+        page.locator(".mini-identity").click()
+    else:
+        page.get_by_role("button", name="Play Discovery 2", exact=True).click()
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     previous = page.get_by_role("button", name="Previous track", exact=True)
     next_track = page.get_by_role("button", name="Next track", exact=True)
@@ -648,6 +660,29 @@ def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
     expect(page.locator("#playing strong")).to_have_text("Discovery 3")
     assert page.locator("audio").evaluate("node => node.ended && node.paused")
     assert calls.count("POST") == 2
+
+
+def test_mobile_track_end_keeps_audio_attached(browser_page):
+    page = browser_page
+    page.set_viewport_size({"width": 390, "height": 844})
+    open_app(page, queue={"items": [item(), item(2)]})
+    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
+    local_audio(page)
+    page.get_by_role("button", name="Play", exact=True).click()
+    audio = page.locator("audio")
+    page.wait_for_function("document.querySelector('audio').duration > 0")
+    audio.evaluate("""node => {
+        window.emptyLoads = 0;
+        const load = node.load.bind(node);
+        node.load = () => {
+            if (!node.getAttribute("src")) window.emptyLoads++;
+            load();
+        };
+        node.currentTime = node.duration - 0.1;
+    }""")
+    expect(page.locator(".mini-identity")).to_contain_text("Discovery 2")
+    page.wait_for_function("!document.querySelector('audio').paused")
+    assert page.evaluate("window.emptyLoads") == 0
 
 
 def test_playback_errors_retry_and_stale_selection(browser_page):
@@ -784,6 +819,7 @@ def test_phone_volume_uses_mute_and_preserves_saved_level(browser_page):
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     local_audio(page)
+    page.locator(".mini-identity").click()
     control = page.get_by_role("group", name="Volume control")
     expect(control.get_by_role("slider", name="Volume", exact=True)).to_have_count(0)
     control.get_by_role("button", name="Mute", exact=True).click()

@@ -64,7 +64,7 @@ def test_phone_row_background_opens_details(web_browser):
     # The rounded corner is outside the row's hit area; use its left padding.
     assert row.evaluate("node => node.scrollWidth <= node.clientWidth")
     row.click(position={"x": 2, "y": row.bounding_box()["height"] / 2})
-    expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
+    expect(page.get_by_role("dialog", name="Track details", exact=True)).to_be_visible()
     expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
     page.locator("#close-detail").click()
     expect(page.locator('[data-track-id="2"]')).to_be_focused()

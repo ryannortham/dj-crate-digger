@@ -320,6 +320,8 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page, w
     page.goto(f"http://crate.test/?view=downloads&tab={tab}#token=fixture")
     page.get_by_role("button", name="Play Discovery 2", exact=True).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    if width <= 850:
+        page.locator(".mini-identity").click()
     page.get_by_role("button", name="Play queue", exact=True).click()
     drawer = page.get_by_role("dialog", name="Play queue", exact=True)
     expect(drawer.locator(".play-queue-track")).to_have_count(3)
@@ -331,7 +333,11 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page, w
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
     expect(drawer.get_by_role("button", name="Discovery 4 Producer", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    if width <= 850:
+        page.locator("#close-detail").click()
+    page.get_by_role("button", name="Listen", exact=True).click()
+    if width <= 850:
+        page.locator(".mini-identity").click()
     page.get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 4")
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
@@ -702,14 +708,14 @@ def test_download_activity_shares_the_download_trace(download_page, width, statu
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("tab", ["Current", "Reviewed", "Queue", "History"])
+@pytest.mark.parametrize("tab", ["New", "Reviewed", "Queue", "History"])
 def test_track_table_adapts_as_each_panel_closes(download_page, tab, tmp_path):
     page, services, tid = download_page
-    listening = tab in {"Current", "Reviewed"}
+    listening = tab in {"New", "Reviewed"}
     if tab == "History":
         job = services.downloads_add([tid], "initial")["items"][0]["job"]
         services.download_coordinator.update(job["id"], status="succeeded")
-    if tab == "Current":
+    if tab == "New":
         page.route(
             "**/api/queue?*",
             lambda route: route.fulfill(
@@ -770,7 +776,7 @@ def test_track_table_adapts_as_each_panel_closes(download_page, tab, tmp_path):
         if not toggle:
             assert width <= 768
             page.screenshot(path=str(tmp_path / f"{tab}-panels-open.png"))
-        if tab == "Current" and width <= 1088:
+        if tab == "New" and width <= 1088:
             expect(row.locator(".dj-profile:visible")).to_have_count(2)
             expect(row.locator(".compact-portrait-count")).to_have_text("+3")
         assert row.locator(".track-providers").is_visible() == (width > 832)

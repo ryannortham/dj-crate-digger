@@ -146,17 +146,22 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(
     columns = row.evaluate("el => getComputedStyle(el).gridTemplateColumns")
     row_height = row.bounding_box()["height"]
     identity_x = row.locator(".track-select-skeleton").bounding_box()["x"]
-    player_x = page.locator(".player .playing").bounding_box()["x"]
+    identity = page.locator(".mini-text" if width == 390 else ".player .playing")
+    player_x = identity.bounding_box()["x"]
     player_height = page.locator(".player").bounding_box()["height"]
     player_controls = {
         selector: page.locator(f".player {selector}").bounding_box()
         for selector in (
-            ".transport",
-            ".playback-progress",
-            ".volume-control",
-            "#detail-actions",
-            ".player-centre",
-            ".playing",
+            ()
+            if width == 390
+            else (
+                ".transport",
+                ".playback-progress",
+                ".volume-control",
+                "#detail-actions",
+                ".player-centre",
+                ".playing",
+            )
         )
     }
     heading = loading.locator(".list-heading").bounding_box()
@@ -185,7 +190,7 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(
     assert loaded.evaluate("el => getComputedStyle(el).gridTemplateColumns") == columns
     assert abs(loaded.bounding_box()["height"] - row_height) < 1
     assert abs(loaded.locator(".track-select").bounding_box()["x"] - identity_x) < 1
-    assert abs(page.locator(".player .playing").bounding_box()["x"] - player_x) < 1
+    assert abs(identity.bounding_box()["x"] - player_x) < 1
     assert abs(page.locator(".player").bounding_box()["height"] - player_height) < 1
     for selector, before in player_controls.items():
         if not playable and selector in {".transport", ".playback-progress"}:

@@ -51,6 +51,9 @@ def test_fresh_app_opens_connections_without_preparing_a_dig(fresh_app, width):
     page, _, calls = fresh_app
     page.set_viewport_size({"width": width, "height": 1000})
     page.goto("http://crate.test/#token=fixture")
+    if width == 390:
+        expect(page.get_by_role("heading", name="Listen", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Start a dig", exact=True).click()
     expect(page.get_by_role("heading", name="Welcome to Crate Digger", exact=True)).to_be_visible()
     assert not any(method == "POST" for method, _ in calls)
     page.get_by_role("button", name="Open Connections", exact=True).click()

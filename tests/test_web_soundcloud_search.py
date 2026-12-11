@@ -133,7 +133,7 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(
         page.route("http://crate.test/**", bridge)
         page.route("https://**", lambda route: route.abort())
         page.goto("http://crate.test/")
-        page.get_by_role("button", name="Recommendations", exact=True).click()
+        page.get_by_role("button", name="Listen", exact=True).click()
         expect(page.locator(".track-row")).to_contain_text("That's Just Jazz!")
         page.get_by_role("button", name="Play", exact=True).click()
         page.wait_for_function("document.querySelector('audio').currentTime > 0.1")

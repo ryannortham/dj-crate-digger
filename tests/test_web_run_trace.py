@@ -402,7 +402,7 @@ def test_trace_survives_updates_navigation_and_reload(browser_page, width, motio
     expect(trigger).to_be_focused()
     expect(trigger).to_have_attribute("aria-expanded", "false")
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '0ms')")
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator("main #run")).to_have_count(0)
     page.locator("#sync").click()
     expect(banner).to_contain_text("0 recommendations available")

@@ -1,3 +1,4 @@
+import { Ellipsis } from "lucide-react";
 import { providerLabel } from "@/lib/providers";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ComponentProps, ReactNode } from "react";
@@ -20,6 +21,7 @@ export function LibraryTrackRow({
   index,
   selected,
   onSelect,
+  onDetails,
   onPlay,
   onPerson,
   actions,
@@ -31,6 +33,7 @@ export function LibraryTrackRow({
   index: number;
   selected: boolean;
   onSelect: () => void;
+  onDetails?: () => void;
   onPlay: (id: number) => void;
   onPerson: (id: number) => void;
   actions: ReactNode;
@@ -40,6 +43,11 @@ export function LibraryTrackRow({
 }) {
   const people = track.facts?.dj_people || [];
   const provider = primaryProviderLink(track);
+  const listeningMode = !isPlayable(track)
+    ? "No playback"
+    : provider?.playback_mode === "preview"
+      ? "Preview"
+      : undefined;
   const label = provider
     ? providerLabel(provider.provider, provider.label)
     : undefined;
@@ -153,7 +161,10 @@ export function LibraryTrackRow({
         }}
       >
         {cover ?? <Cover track={track} className="row-cover" />}
-        <TrackTitle track={track} />
+        <TrackTitle
+          track={track}
+          playbackLabel={onDetails ? listeningMode : undefined}
+        />
       </Button>
     </div>
   );
@@ -191,6 +202,17 @@ export function LibraryTrackRow({
       }}
     >
       {renderTrackEntry()}
+      {onDetails && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="row-details"
+          aria-label={`Track details: ${track.title}`}
+          onClick={onDetails}
+        >
+          <Ellipsis />
+        </Button>
+      )}
       {renderSelectorFacts()}
       {renderGenre()}
       {renderLatestSets()}

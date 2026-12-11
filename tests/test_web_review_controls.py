@@ -180,7 +180,7 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
     expect(page.locator("#undo, #refresh, #refresh-activity")).to_have_count(0)
     page.get_by_role("tab", name="Reviewed", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(3)
-    page.get_by_role("tab", name="Current", exact=True).click()
+    page.get_by_role("tab", name="New", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(9)
     expect(page.locator("#playing strong")).to_have_text("Track 1")
     expect(page.locator(".player .review-up")).to_have_attribute("aria-pressed", "true")
@@ -191,7 +191,7 @@ def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browse
 
 
 def swipe(page, start, end):
-    page.locator("#detail-heading h2").evaluate(
+    page.locator("#sheet-detail").evaluate(
         """(element, points) => {
             for (const [type, point] of [['touchstart', points[0]], ['touchend', points[1]]]) {
                 const event = new Event(type, {bubbles: true});
@@ -205,35 +205,30 @@ def swipe(page, start, end):
     )
 
 
-def test_phone_swipes_review_and_scroll_does_not(web_browser):
+def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):
     page, verdicts, reviews, _, errors = open_review_page(web_browser, phone=True)
     page.locator(".track-select").first.click()
-    expect(page.locator("#inspector")).to_be_visible()
-    # Predominantly vertical gestures must remain ordinary scrolling.
-    swipe(page, [80, 220], [110, 390])
-    assert reviews == []
+    expect(page.locator("#inspector")).to_be_hidden()
+    page.locator(".mini-identity").click()
     swipe(page, [80, 220], [260, 230])
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
-    assert verdicts[1] == "up"
-    page.keyboard.press("ArrowDown")
     swipe(page, [280, 220], [90, 230])
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
-    assert verdicts[2] == "dismiss"
-    expect(page.locator("#detail-actions .review-dismiss")).to_be_enabled()
-    page.keyboard.press("s")
-    expect(page.locator("#detail-actions .review-up")).to_have_attribute("aria-pressed", "true")
-    expect(
-        page.locator('.track-row:has([data-track-id="2"]) button[aria-pressed=true]')
-    ).to_have_count(0)
-    assert verdicts[2] is None
+    assert reviews == []
+    action = page.get_by_role("button", name="Skip Track 1", exact=True)
+    expect(action.locator(".lucide-skip-forward")).to_be_visible()
+    action.click()
+    expect(action).to_have_attribute("aria-pressed", "true")
+    assert verdicts[1] == "dismiss"
+    action.click()
+    expect(action).to_have_attribute("aria-pressed", "false")
+    assert verdicts[1] is None
     page.locator("#close-detail").click()
     expect(page.locator("#inspector")).to_be_hidden()
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert errors == []
 
 
 def test_external_tidal_fallback_opens_link_only_when_requested(web_browser):
     page, _, _, provider_requests, errors = open_review_page(web_browser, phone=True)
+    page.locator(".mini-identity").click()
     link = page.get_by_role("link", name="Open in Tidal", exact=True)
     expect(link).to_have_attribute("href", "https://tidal.com/browse/track/123")
     expect(link).to_have_attribute("rel", "noopener noreferrer")
@@ -245,18 +240,16 @@ def test_external_tidal_fallback_opens_link_only_when_requested(web_browser):
     expect(popup).to_have_title("Fixture provider")
     assert provider_requests == ["https://tidal.com/browse/track/123"]
     popup.close()
+    page.locator("#close-detail").click()
     page.locator(".track-select").nth(1).click()
     expect(page.locator("#detail-heading h2")).to_have_text("Track 2")
-    expect(page.locator("#playing strong")).to_have_text("Track 1")
-    expect(page.get_by_role("link", name="Open in Tidal", exact=True)).to_have_attribute(
-        "href", "https://tidal.com/browse/track/123"
-    )
+    expect(page.get_by_role("heading", name="Track details")).to_be_visible()
     assert errors == []
 
 
 def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browser):
     page, _, _, _, errors = open_review_page(web_browser, phone=True)
-    first = page.locator('[data-track-id="1"]')
+    first = page.locator(".mini-identity")
     first.click()
     expect(page.get_by_role("dialog", name="Now playing", exact=True)).to_be_visible()
     expect(page.locator("#close-detail")).to_be_focused()
@@ -266,7 +259,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
             "document.querySelector('#inspector').contains(document.activeElement)"
         )
     page.locator("#detail-actions").get_by_role("button", name="Like Track 1", exact=True).click()
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
+    expect(page.locator("#playing strong")).to_have_text("Track 1")
     page.wait_for_function("document.querySelector('#inspector').contains(document.activeElement)")
     page.locator("#detail-actions .review-up").click()
     expect(page.locator("#detail-actions button[aria-pressed=true]")).to_have_count(0)
@@ -280,6 +273,7 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
 def test_phone_inspector_resize_releases_background_in_connections(web_browser):
     page, _, _, _, errors = open_review_page(web_browser, phone=True)
     page.locator('[data-track-id="1"]').click()
+    page.locator(".mini-identity").click()
     expect(page.locator("#inspector")).to_have_attribute("aria-modal", "true")
     assert page.locator("[data-aria-hidden=true]").count() > 0
     page.set_viewport_size({"width": 1440, "height": 1000})
@@ -298,7 +292,7 @@ def test_phone_inspector_resize_releases_background_in_connections(web_browser):
 @pytest.mark.parametrize("phone", [False, True])
 def test_inspector_profile_back_returns_to_recommendations(web_browser, phone):
     page, _, _, _, errors = open_review_page(web_browser, phone=phone, people=True)
-    page.locator('[data-track-id="1"]').click()
+    page.locator(".row-details" if phone else '[data-track-id="1"]').first.click()
     page.get_by_role("link", name="Selector", exact=True).click()
     expect(page).to_have_url("http://crate.test/?view=people&person=7")
     expect(page.locator(".person-profile h1")).to_have_text("Selector")
@@ -313,7 +307,7 @@ def test_inspector_profile_back_returns_to_recommendations(web_browser, phone):
     expect(page.locator(".person-profile h1")).to_have_text("Selector")
     page.get_by_role("button", name="Back", exact=True).click()
     expect(page).to_have_url("http://crate.test/?view=queue")
-    page.locator('[data-track-id="1"]').click()
+    page.locator(".row-details" if phone else '[data-track-id="1"]').first.click()
     expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     expect(page.get_by_role("link", name="Selector", exact=True)).to_be_visible()
     assert errors == []

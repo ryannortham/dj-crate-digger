@@ -25,7 +25,7 @@ GitHub repository `ryannortham/dj-crate-digger`; push only when the owner asks.
 
 ## Commands
 
-- `make init` installs dependencies and browsers. For changes, use
+- `make init` installs dependencies and browsers. `make browser-audio` sets up Linux test audio. Rootless Debian-family checkouts reuse a runtime in `.local/browser-audio`; browser fixtures find it directly. For changes, use
   `make check-change FILES="path/to/changed.py ..." CHECK_ARGS="--format"` with this task's files;
   preview with `CHECK_ARGS="--plan"`. Read the selected scope and add affected callers using
   `--test tests/test_example.py` (repeatable). See [focused verification](docs/verification.md)

@@ -4112,3 +4112,141 @@ button.profile-track-select::after {
     width: 100%;
   }
 }
+
+.row-listening-mode,
+.row-details {
+  display: none;
+}
+@media (max-width: 850px) {
+  #tracks :is(.track-row, .track-row-skeleton) {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  #tracks .row-details {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+  }
+  #tracks .track-entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #tracks .track-entry > .track-number {
+    display: none;
+  }
+  #tracks
+    :is(.track-facts, .track-genre, .latest-set, .last-seen, .track-providers) {
+    display: none;
+  }
+  #tracks .track-row .track-title > strong,
+  .play-queue-track strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .mobile-mini {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .mini-identity {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+  }
+  .mini-identity .mini-text {
+    min-width: 0;
+    flex: 1;
+  }
+  .mini-identity #playing > * {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobile-mini .audio-player {
+    display: block;
+  }
+  .mobile-mini :is(.transport-secondary, .playback-progress) {
+    display: none;
+  }
+  .mobile-mini .transport button,
+  .mobile-now-playing .transport button {
+    width: 44px;
+    height: 44px;
+  }
+  .mobile-now-playing .player-sheet {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+    padding: 12px 0;
+  }
+  .mobile-now-playing .audio-player {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+  .mobile-now-playing .playback-progress {
+    width: 100%;
+  }
+  .mobile-now-playing .player-tools {
+    display: flex;
+    justify-content: center;
+  }
+  .mobile-now-playing .review-actions {
+    width: auto;
+  }
+  .mobile-now-playing .review-actions button {
+    width: auto;
+    height: 44px;
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 850px) {
+  .mobile-now-playing .player-tools > #detail-actions {
+    width: auto;
+  }
+  .mobile-now-playing .transport [data-playback-toggle] {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    width: 56px;
+    height: 56px;
+  }
+  .mobile-now-playing .transport {
+    gap: 16px;
+  }
+  .listening-header:has(#listening-tabs) .page-heading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .mini-identity small {
+    color: var(--muted-foreground);
+  }
+}
+
+.mobile-mini {
+  position: relative;
+}
+.mini-progress {
+  position: absolute;
+  bottom: -6px;
+  width: 100%;
+  height: 2px;
+  accent-color: var(--primary);
+}
+
+@media (max-width: 850px) {
+  .row-listening-mode {
+    display: inline;
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+  }
+  #tracks .track-title {
+    display: block;
+  }
+}

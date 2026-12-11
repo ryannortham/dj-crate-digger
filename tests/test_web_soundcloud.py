@@ -97,6 +97,8 @@ def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element
     page.wait_for_function("document.querySelector('audio').currentTime > 0.1")
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.locator("#playing")).not_to_contain_text("uploaded by")
+    if width <= 850:
+        page.locator(".mini-identity").click()
     logo = page.locator('svg[data-provider-logo="soundcloud"]')
     expect(logo).to_have_attribute("fill", "currentColor")
     expect(logo).to_have_css("width", "24px")
@@ -113,11 +115,15 @@ def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element
     page.wait_for_function("document.querySelector('audio').currentTime > 20")
     # Stay away from the end while checking responsive continuity.
     page.locator("audio").evaluate("element => element.currentTime = 5")
+    if width <= 850:
+        page.locator("#close-detail").click()
     page.get_by_role("button", name="Settings", exact=True).click()
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     page.set_viewport_size({"width": 390 if width == 1440 else 1440, "height": 900})
     assert page.evaluate("window.savedAudio === document.querySelector('audio')")
     assert page.locator("audio").evaluate("element => !element.paused")
+    if width == 1440:
+        page.locator(".mini-identity").click()
     page.get_by_role("button", name="Next track", exact=True).click()
     page.wait_for_function(
         """() => {
@@ -183,7 +189,7 @@ def test_cached_soundcloud_cover_is_visible_in_the_list_and_track_detail(browser
     )
     page.reload()
     expect(page.locator(".row-cover img")).to_be_visible()
-    page.locator(".track-select").first.click()
+    page.locator(".row-details" if width <= 850 else ".track-select").first.click()
     expect(page.locator(".hero-cover img")).to_be_visible()
     expect(page.locator(".hero-cover")).to_have_attribute("data-artwork", "ready")
     assert not page.locator("audio").get_attribute("src")

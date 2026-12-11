@@ -403,7 +403,7 @@ def test_genre_filter_reads_saved_tags_and_survives_navigation_without_replacing
     expect(page.locator(".track-row")).to_contain_text("First")
     assert page.evaluate("document.querySelector('audio') === window.filterAudio")
     page.get_by_role("tab", name="Reviewed", exact=True).click()
-    page.get_by_role("tab", name="Current", exact=True).click()
+    page.get_by_role("tab", name="New", exact=True).click()
     expect(page.get_by_role("button", name="Remove House filter", exact=True)).to_be_visible()
     expect(page.locator(".track-row")).to_have_count(1)
     if (
@@ -690,7 +690,7 @@ def test_sidebar_genre_replacement_round_trip(library_page, width):
         assert conn.execute("SELECT count(*) FROM genre_answers").fetchone()[0] == 0
     assert services.tracks_show(tid)["primary_genre"]["id"] == techno
     if width == 390:
-        page.get_by_role("button", name="Back to tracks", exact=True).click()
+        page.get_by_role("button", name="Close", exact=True).click()
     if (
         page.get_by_role("button", name="Toggle track filters").get_attribute("aria-expanded")
         != "true"
@@ -703,7 +703,7 @@ def test_sidebar_genre_replacement_round_trip(library_page, width):
     page.locator("#detail").get_by_role("combobox", name="Edit genre: Techno").click()
     page.get_by_role("option", name="House", exact=True).click()
     if width == 390:
-        page.get_by_role("button", name="Back to tracks", exact=True).click()
+        page.get_by_role("button", name="Close", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 

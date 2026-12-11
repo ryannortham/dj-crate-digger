@@ -39,7 +39,13 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     expect(page.locator("#playing strong")).to_have_text("Discovery")
     expect(row.locator("img")).to_have_count(0)
     assert row.bounding_box()["width"] == expected_width
-    page.locator(".track-select").click()
+    if width <= 850:
+        page.locator(".mini-identity").click()
+        expect(page.locator("#sheet-detail .hero-cover")).to_have_count(1)
+        page.get_by_role("button", name="Track details", exact=True).click()
+        expect(page.locator("#sheet-detail .hero-cover")).to_have_count(1)
+    else:
+        page.locator(".track-select").click()
     frame = page.locator(".audio-player")
     expect(frame).to_have_count(1)
     expect(frame).to_be_visible()
@@ -55,14 +61,18 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     else:
         expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_count(0)
         expect(page.get_by_role("button", name="Mute", exact=True)).to_be_visible()
-    tidal = page.get_by_role("link", name="Open in Tidal", exact=True)
+    tidal = page.get_by_role("link", name="Open Discovery in Tidal" if width <= 850 else "Open in Tidal", exact=True)
     expect(tidal).to_be_visible()
     expect(tidal).to_have_attribute("href", "https://tidal.com/track/7")
-    expect(tidal.locator("svg")).to_have_attribute("viewBox", "0 2.4 16 10.667")
-    title = page.locator("#playing").bounding_box()
+    if width > 850:
+        expect(tidal.locator("svg")).to_have_attribute("viewBox", "0 2.4 16 10.667")
+    title = page.locator("#detail-heading h2" if width <= 850 else "#playing").bounding_box()
     icon = tidal.bounding_box()
-    assert icon["x"] + icon["width"] <= title["x"]
-    expect(page.locator(".player-content .player-cover")).to_be_visible()
+    if width > 850:
+        assert icon["x"] + icon["width"] <= title["x"]
+    expect(
+        page.locator(".hero-cover" if width <= 850 else ".player-content .player-cover")
+    ).to_be_visible()
     expect(page.locator("iframe")).to_have_count(0)
     artwork = page.locator(".hero-cover").bounding_box()
     assert 200 <= artwork["width"] <= 360
@@ -116,8 +126,8 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         sheet = page.locator("#inspector").bounding_box()
         assert actions["y"] + actions["height"] <= sheet["y"] + sheet["height"]
         page.locator("#close-detail").click()
-        expect(page.locator("#compact-playback .audio-player")).to_have_count(1)
-        page.locator(".track-select").click()
+        expect(page.locator(".mobile-mini .audio-player")).to_have_count(1)
+        page.locator(".mini-identity").click()
         expect(page.locator("#sheet-embed .audio-player")).to_have_count(1)
         page.set_viewport_size({"width": 1440, "height": 900})
         expect(page.locator("#compact-playback .audio-player")).to_have_count(1)
@@ -134,7 +144,7 @@ def test_listening_workspace_keeps_reviews_visible_and_activity_reachable(browse
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
     if width <= 850:
-        page.locator(".track-select").click()
+        page.locator(".mini-identity").click()
     else:
         expect(page.locator(".player")).to_be_visible()
         expect(page.locator("#ask-form")).to_have_count(0)
@@ -158,9 +168,7 @@ def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     calls = open_app(page)
-    expect(page.locator(".sidebar nav button")).to_have_text(
-        ["New Dig", "Recommendations", "Artists"]
-    )
+    expect(page.locator(".sidebar nav button")).to_have_text(["New Dig", "Listen", "Artists"])
     nav_width = page.locator(".sidebar").bounding_box()["width"]
     page.get_by_role("button", name="Settings", exact=True).click()
     expect(page.get_by_role("radiogroup", name="Explore", exact=True)).to_be_visible()
@@ -172,7 +180,7 @@ def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):
     page.get_by_role("tab", name="Activity", exact=True).click()
     expect(page.locator("#heading")).to_have_text("Activity")
     assert page.locator(".sidebar").bounding_box() == sidebar
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator(".track-select")).to_be_visible()
     assert calls.count(("GET", "/api/crates")) == 0
 
@@ -254,10 +262,14 @@ def test_queue_long_names_use_two_lines_and_preserve_full_text(browser_page, wid
     expect(page.locator(".track-title strong")).to_have_text(item["title"])
     for selector in [".track-title strong", ".track-title span"]:
         label = page.locator(selector)
-        expect(label).to_have_css("white-space", "nowrap")
+        expect(label).to_have_css(
+            "white-space", "normal" if width == 390 and selector.endswith("strong") else "nowrap"
+        )
         expect(label).to_have_css("text-overflow", "ellipsis")
-    expect(page.locator(".track-title > span")).to_have_text(item["artist"])
-    assert page.locator(".track-row").bounding_box()["height"] <= 80
+    expect(page.locator(".track-title > span")).to_have_text(
+        f"No playback · {item['artist']}" if width <= 850 else item["artist"], use_inner_text=True
+    )
+    assert page.locator(".track-row").bounding_box()["height"] <= (120 if width == 390 else 80)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if width == 1136:
         expect(page.locator(".column-set")).to_be_hidden()
@@ -338,7 +350,7 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
         expect(toggle).to_be_visible()
         assert page.locator(selector).bounding_box()["width"] <= 64
         if name == "nav":
-            expect(page.get_by_role("button", name="Recommendations", exact=True)).to_be_visible()
+            expect(page.get_by_role("button", name="Listen", exact=True)).to_be_visible()
             expect(page.locator(".sidebar .nav-label").first).to_be_hidden()
         else:
             expect(page.locator("#detail")).to_be_hidden()
@@ -361,7 +373,7 @@ def test_panels_resize_collapse_and_restore_without_reloading_player(browser_pag
     page.locator("#toggle-detail").click()
     page.set_viewport_size({"width": 390, "height": 900})
     expect(page.locator(".sidebar")).to_be_visible()
-    page.locator(".track-select").click()
+    page.locator(".row-details").click()
     expect(page.locator("#inspector")).to_be_visible()
 
 
@@ -371,8 +383,8 @@ def test_collapsed_library_navigation_and_player_reopen(browser_page):
     page.locator("#toggle-nav").click()
     page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator("#heading")).to_have_text("On Deck")
-    page.get_by_role("button", name="Recommendations", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Current")
+    page.get_by_role("button", name="Listen", exact=True).click()
+    expect(page.locator("#heading")).to_have_text("Listen")
     page.locator("#toggle-detail").click()
     page.reload()
     expect(page.locator("#toggle-detail")).to_have_attribute("aria-expanded", "false")
@@ -474,12 +486,15 @@ def test_footer_links_track_to_tidal_and_credited_artists_to_local_profiles(brow
         },
     }
     calls = open_app(page, queue={"items": [item]})
-    title = page.locator("#playing").get_by_role("button", name="Discovery", exact=True)
+    if width == 390:
+        page.locator(".mini-identity").click()
+    identity = page.locator("#detail-heading" if width == 390 else "#playing")
+    title = identity.get_by_role("heading" if width == 390 else "button", name="Discovery", exact=True)
     expect(title).to_be_visible()
-    expect(page.locator("#player-link a")).to_have_attribute("href", "https://tidal.com/track/7")
-    expect(page.locator("#playing .player-artist")).to_have_text("Producer & Collaborator")
+    expect(page.locator(".detail-providers a" if width == 390 else "#player-link a").first).to_have_attribute("href", "https://tidal.com/track/7")
+    expect(identity.locator(".player-artist")).to_have_text("Producer & Collaborator")
     for name, person_id in [("Producer", 7), ("Collaborator", 8)]:
-        link = page.locator("#playing").get_by_role("link", name=name, exact=True)
+        link = identity.get_by_role("link", name=name, exact=True)
         expect(link).to_have_attribute("href", f"?view=people&person={person_id}")
     expect(page.locator("#player-artwork")).to_have_count(0)
     assert not any(path.startswith("/api/") and "playback" in path for _, path in calls)
@@ -499,7 +514,7 @@ def test_footer_links_track_to_tidal_and_credited_artists_to_local_profiles(brow
             }
         ),
     )
-    page.locator("#playing").get_by_role("link", name="Producer", exact=True).click()
+    identity.get_by_role("link", name="Producer", exact=True).click()
     expect(page).to_have_url("http://crate.test/?view=people&person=7")
     expect(page.locator(".person-profile h1")).to_have_text("Producer")
 
@@ -545,7 +560,13 @@ def test_player_review_controls_keep_table_button_sizes(browser_page, width, lin
         "links": [{"provider": "tidal", "url": "https://tidal.com/track/7"}] if linked else [],
     }
     open_app(page, queue={"items": [item]})
-    expect(page.locator(".player .review-actions")).to_be_visible()
+    if width == 390:
+        page.locator(".mini-identity").click()
+        expect(page.locator("#detail-actions .review-actions")).to_be_visible()
+        for action in page.locator("#detail-actions button").all():
+            assert action.bounding_box()["height"] >= 44
+    else:
+        expect(page.locator(".player .review-actions")).to_be_visible()
     assert_review_controls_fit(page)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -615,7 +636,7 @@ def test_related_set_titles_truncate_within_the_scroll_viewport(browser_page, wi
     )
     page.reload()
     if width == 390:
-        page.locator(".track-select").first.click()
+        page.locator(".row-details").first.click()
     link = page.locator("#detail-content .appearance-event")
     expect(link).to_be_visible()
     expect(link).not_to_have_attribute("title")

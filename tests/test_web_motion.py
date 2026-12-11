@@ -292,7 +292,7 @@ def test_player_height_is_stable_for_unlinked_tracks_and_errors(browser_page, wi
         before = page.locator("main").bounding_box()
         page.locator(".track-select").last.click()
         expect(page.locator("#detail-heading h2")).to_have_text("Unlinked")
-        expect(page.locator("#sheet-embed .player-content")).to_be_visible()
+        expect(page.locator("#inspector .mobile-mini")).to_be_visible()
         assert page.locator("main").bounding_box() == before
         page.locator("#close-detail").click()
         expect(page.locator(".player")).to_be_visible()
@@ -329,6 +329,21 @@ def test_player_geometry_survives_collection_and_recommendation_switches(
     local_audio(page)
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
+    if width <= 850:
+        # The expanded title can wrap; browsing always reserves one playback row.
+        mini = page.locator(".mobile-mini")
+        baseline = mini.bounding_box()
+        page.evaluate("window.originalPlayerAudio = document.querySelector('audio')")
+        for index in (1, 2, 0):
+            page.locator(".track-select").nth(index).click()
+            expect(mini.locator("strong")).to_have_text(tracks[index]["title"])
+            assert mini.bounding_box() == baseline
+            if index == 1:
+                pending[0].fulfill(json={**tracks[1], "owned": True})
+                expect(mini).to_contain_text("Preview")
+        assert page.evaluate("document.querySelector('audio') === window.originalPlayerAudio")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        return
     page.evaluate("""() => {
         document.documentElement.style.setProperty('--motion-content', '240ms');
         window.originalPlayerAudio = document.querySelector('audio');
@@ -371,19 +386,19 @@ def test_player_geometry_survives_collection_and_recommendation_switches(
     assert len(pending) == 1
     pending[0].fulfill(json={**tracks[1], "owned": True, "date_added": "2026-09-01"})
     assert_stable(page.evaluate("window.samplePlayerLayout()"))
-    expect(page.locator(".player .collection-status")).to_be_visible()
-    expect(page.locator(".player .review-actions")).to_have_count(0)
+    expect(page.locator("#detail-actions .collection-status")).to_be_visible()
+    expect(page.locator("#detail-actions .review-actions")).to_have_count(0)
     switch("Next track")
-    expect(page.locator(".player .review-actions button")).to_have_count(3)
+    expect(page.locator("#detail-actions .review-actions button")).to_have_count(3)
     switch("Previous track")
-    expect(page.locator(".player .collection-status")).to_be_visible()
+    expect(page.locator("#detail-actions .collection-status")).to_be_visible()
     switch("Previous track")
-    expect(page.locator(".player .review-actions button")).to_have_count(3)
+    expect(page.locator("#detail-actions .review-actions button")).to_have_count(3)
     interrupted = page.get_by_role("button", name="Next track", exact=True).evaluate("""async button => {
         button.click();
         await new Promise(requestAnimationFrame);
         const first = window.playerLayout();
-        document.querySelector('.player button[aria-label="Previous track"]').click();
+        document.querySelector('button[aria-label="Previous track"]').click();
         return [first, ...await window.samplePlayerLayout()];
     }""")
     assert_stable(interrupted)
@@ -439,7 +454,7 @@ def test_list_tabs_cache_rows_and_ignore_late_responses_without_changing_song(
         "aria-selected", "true"
     )
     expect(page.get_by_role("status", name="Preparing your tracks")).to_be_visible()
-    page.get_by_role("tab", name="Current", exact=True).click()
+    page.get_by_role("tab", name="New", exact=True).click()
     expect(page.locator(".track-select")).to_contain_text("Current song")
     expect(page.get_by_role("status", name="Preparing your tracks")).to_have_count(0)
     # The previous tab's slow response must populate only that tab's cache.
@@ -462,12 +477,12 @@ def test_list_tabs_cache_rows_and_ignore_late_responses_without_changing_song(
     expect(page.locator(".track-select")).to_contain_text("Current song")
     page.get_by_role("tab", name="Reviewed", exact=True).click()
     expect(page.locator(".track-select")).to_contain_text("Reviewed song")
-    page.get_by_role("tab", name="Current", exact=True).click()
+    page.get_by_role("tab", name="New", exact=True).click()
     expect(page.locator(".track-select")).to_contain_text("Current song")
     page.wait_for_function("!document.activeViewTransition")
     for label, title in [
         ("Reviewed", "Reviewed song"),
-        ("Current", "Current song"),
+        ("New", "Current song"),
         ("Reviewed", "Reviewed song"),
     ]:
         frames = page.get_by_role("tab", name=label, exact=True).evaluate("""async tab => {
@@ -557,7 +572,7 @@ def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_p
 @pytest.mark.parametrize(
     ("navigation", "group", "destination", "origin"),
     [
-        ("Recommendations", "Listening", "Reviewed", "Current"),
+        ("Listen", "Listening", "Reviewed", "New"),
         ("Settings", "Settings", "Activity", "General"),
         ("New Dig", "Dig views", "History", "On Deck"),
     ],
@@ -730,7 +745,7 @@ def test_navigation_preserves_resized_sidebars(browser_page, collapsed):
             }"""
         )
         assert all(abs(width - nav_width) < 1 for width in widths)
-        page.get_by_role("button", name="Recommendations", exact=True).click()
+        page.get_by_role("button", name="Listen", exact=True).click()
         expect(page.locator("#inspector-panel")).to_be_visible()
         assert abs(page.locator("#nav").bounding_box()["width"] - nav_width) < 1
         assert abs(page.locator("#inspector-panel").bounding_box()["width"] - detail_width) < 1
@@ -742,7 +757,7 @@ def test_navigation_preserves_resized_sidebars(browser_page, collapsed):
     page.reload()
     expect(page.get_by_role("tab", name="General", exact=True)).to_be_visible()
     assert abs(page.locator("#nav").bounding_box()["width"] - nav_width) < 1
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator("#inspector-panel")).to_be_visible()
     assert abs(page.locator("#inspector-panel").bounding_box()["width"] - detail_width) < 1
     page.set_viewport_size({"width": 1600, "height": 900})
@@ -768,7 +783,7 @@ def test_collapse_and_navigation_in_one_task_preserves_inspector_width(browser_p
     }""")
     assert width == 48
     expect(page.locator('#workspace[data-view="dig"]')).to_be_visible()
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator("#inspector-panel")).to_be_visible()
     assert page.locator("#inspector-panel").bounding_box()["width"] == width
 
@@ -782,7 +797,7 @@ def test_first_recommendations_load_reserves_player_height(browser_page, width):
     expect(page.locator("#heading")).to_have_text("On Deck")
     requests = []
     page.route("**/api/queue?*", lambda route: requests.append(route))
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.get_by_role("status", name="Preparing your tracks")).to_be_visible()
     pending = page.locator("main").bounding_box()
     player_height = page.locator(".player").bounding_box()["height"]
@@ -829,7 +844,7 @@ def test_browser_history_uses_shared_navigation_motion(
         "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
     )
     page.wait_for_function("!document.activeViewTransition")
-    for navigate, heading in [(page.go_back, "Current"), (page.go_forward, "General")]:
+    for navigate, heading in [(page.go_back, "Listen"), (page.go_forward, "General")]:
         navigate()
         expect(page.locator("#heading")).to_have_text(heading)
         if reduced:

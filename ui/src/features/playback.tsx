@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { providerLabel } from "@/lib/providers";
 import { PlayQueue } from "./play-queue";
 import { useErrorToast } from "@/components/error-toast";
@@ -354,7 +355,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
         (element.error || failedSources.current.length === sources.length)
       )
         failedSources.current = [];
-      if (!element.paused) {
+      if (!element.paused && !element.ended) {
         element.pause();
         return;
       }
@@ -449,7 +450,11 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
         }
       }
       try {
-        if (!element.getAttribute("src") || element.error) {
+        if (
+          !preparedSource.current ||
+          !element.getAttribute("src") ||
+          element.error
+        ) {
           await prepareSource(element, id);
         }
         if (version !== generation.current) return;
@@ -488,7 +493,11 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
     failedSources.current = [];
     setSource(null);
     const element = audio.current;
-    if (element) {
+    // Keep the native media session attached across a natural queue transition.
+    if (
+      element &&
+      !(id && element.ended && autoplay !== lastAutoplay.current)
+    ) {
       element.pause();
       element.removeAttribute("src");
       element.load();
@@ -504,13 +513,18 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
       duration: 0,
       playing: false,
     }));
+    // Autoplay is sampled only when the selected track changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, invalidate]);
+  useEffect(() => {
+    const element = audio.current;
     return () => {
       invalidate();
       element?.pause();
       element?.removeAttribute("src");
       element?.load();
     };
-  }, [id, invalidate]);
+  }, [invalidate]);
   useEffect(() => {
     const previous = previousSources.current;
     previousSources.current = { id, key: sourceKey };
@@ -538,7 +552,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
   useEffect(() => {
     if (autoplay !== lastAutoplay.current) {
       lastAutoplay.current = autoplay;
-      if (audio.current?.paused) void play();
+      if (audio.current?.paused || audio.current?.ended) void play();
     }
   }, [autoplay, play]);
   useEffect(() => {
@@ -804,7 +818,7 @@ export function PlaybackProvider({
         onVolumeChange={playback.syncVolume}
         onEnded={() => {
           playback.sync();
-          onEnded?.();
+          flushSync(() => onEnded?.());
         }}
         onError={playback.failed}
       />
@@ -1016,6 +1030,7 @@ export function Player({
   library,
   navigate,
   compact = false,
+  mini = false,
   onQueueSelect,
   onTrack,
   onPerson,
@@ -1023,6 +1038,7 @@ export function Player({
   library: LibraryState;
   navigate: (direction: -1 | 1) => void;
   compact?: boolean;
+  mini?: boolean;
   onQueueSelect?: (track: Track) => void;
   onTrack?: (track: Track) => void;
   onPerson?: (id: number) => void;
@@ -1077,68 +1093,111 @@ export function Player({
             </Hint>
           </div>
         ) : (
-          <ReviewActions library={library} track={track} />
+          <ReviewActions library={library} track={track} labelled={compact} />
         )}
       </div>
     </div>
   );
-  return (
-    <div className={`player-content ${compact ? "player-sheet" : ""}`}>
-      <TrackTransition trackId={track.track_id}>
-        <div className="player-identity">
-          {preferred ? (
-            <div id="player-link" className="flex shrink-0 items-center gap-2">
-              {[preferred].map((link) => (
-                <Button
-                  key={link.provider}
-                  variant="ghost"
-                  size="icon"
-                  className="player-provider-link"
+  const preview =
+    (playback?.source?.mode ?? preferred?.playback_mode) === "preview";
+  const renderTransport = () =>
+    isPlayable(track) ? (
+      <PlaybackControls library={library} navigate={navigate} />
+    ) : null;
+  const renderPlayback = () => (
+    <div className="player-centre" id="compact-playback">
+      {renderTransport()}
+      {!track.links?.length && (
+        <span
+          id="player-link"
+          className="flex h-full items-center justify-center text-xs text-muted-foreground"
+        >
+          No listening link yet
+        </span>
+      )}
+    </div>
+  );
+  const renderMini = () => (
+    <div className="mobile-mini">
+      <button
+        className="mini-identity"
+        onClick={() => onTrack?.(track)}
+        aria-label={`Now playing: ${track.title}`}
+      >
+        <Cover track={track} className="player-cover" />
+        <span id="playing" className="mini-text">
+          <strong>{track.title}</strong>
+          <small>
+            {preview && "Preview · "}
+            {track.artist}
+          </small>
+        </span>
+      </button>
+      {renderTransport()}
+      {playback && playback.state.duration > 0 && (
+        <progress
+          className="mini-progress"
+          aria-label="Playback progress"
+          max={playback.state.duration}
+          value={playback.state.time}
+        />
+      )}
+    </div>
+  );
+  const renderIdentity = () => (
+    <TrackTransition trackId={track.track_id}>
+      <div className="player-identity">
+        {preferred ? (
+          <div id="player-link" className="flex shrink-0 items-center gap-2">
+            {[preferred].map((link) => (
+              <Button
+                key={link.provider}
+                variant="ghost"
+                size="icon"
+                className="player-provider-link"
+                aria-label={`Open in ${providerLabel(link.provider, link.label)}`}
+                asChild
+              >
+                <ExternalLink
+                  href={link.url}
                   aria-label={`Open in ${providerLabel(link.provider, link.label)}`}
-                  asChild
                 >
-                  <ExternalLink
-                    href={link.url}
-                    aria-label={`Open in ${providerLabel(link.provider, link.label)}`}
-                  >
-                    <ProviderIcon
-                      provider={link.provider}
-                      className="player-brand-mark size-6"
-                      player
-                    />
-                  </ExternalLink>
-                </Button>
-              ))}
-            </div>
-          ) : (
-            <span className="player-provider-placeholder" aria-hidden="true" />
-          )}
-          <Cover track={track} className="player-cover" />
-          <div ref={genreRef} id="playing" className="playing">
-            <button
-              type="button"
-              className="block w-full min-w-0 text-left hover:underline focus-visible:underline"
-              onClick={() => onTrack?.(track)}
-            >
-              <strong>{track.title}</strong>
-            </button>
+                  <ProviderIcon
+                    provider={link.provider}
+                    className="player-brand-mark size-6"
+                    player
+                  />
+                </ExternalLink>
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <span className="player-provider-placeholder" aria-hidden="true" />
+        )}
+        <Cover track={track} className="player-cover" />
+        <div ref={genreRef} id="playing" className="playing">
+          <button
+            type="button"
+            className="block w-full min-w-0 text-left hover:underline focus-visible:underline"
+            disabled={!onTrack}
+            onClick={() => onTrack?.(track)}
+          >
+            <strong>{track.title}</strong>
+          </button>
+          <div className="flex min-w-0 items-baseline gap-1">
+            {preview && <small>Preview ·</small>}
             <ArtistLinks track={track} detail={detail} onPerson={onPerson} />
           </div>
         </div>
-      </TrackTransition>
-      <div className="player-centre" id="compact-playback">
-        {isPlayable(track) && (
-          <PlaybackControls library={library} navigate={navigate} />
-        )}
-        {!track.links?.length && (
-          <span
-            id="player-link"
-            className="flex h-full items-center justify-center text-xs text-muted-foreground"
-          >
-            No listening link yet
-          </span>
-        )}
       </div>
+    </TrackTransition>
+  );
+  if (mini) return renderMini();
+  return (
+    <div className={`player-content ${compact ? "player-sheet" : ""}`}>
+      {!compact && renderIdentity()}
+      {compact && preview && <small>Preview</small>}
+      {renderPlayback()}
       {renderPlayerTools()}
     </div>
   );

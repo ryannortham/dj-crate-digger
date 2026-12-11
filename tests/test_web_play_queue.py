@@ -20,7 +20,11 @@ def test_play_queue_dismissal_and_selection(browser_page, mobile, motion):
             lambda route, request, track_id=track_id: route.fulfill(json=item(track_id)),
         )
     local_audio(page)
-    page.get_by_role("button", name="Play Discovery 1", exact=True).click()
+    if mobile:
+        page.locator(".track-select").first.click()
+        page.locator(".mini-identity").click()
+    else:
+        page.get_by_role("button", name="Play Discovery 1", exact=True).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
     trigger = page.get_by_role("button", name="Play queue", exact=True)
     trigger.click()
@@ -42,7 +46,12 @@ def test_play_queue_dismissal_and_selection(browser_page, mobile, motion):
     expect(drawer).to_have_css("overflow", "hidden")
     backdrop = page.locator(".play-queue-backdrop")
     expect(backdrop).to_have_css("backdrop-filter", "blur(6px)")
-    assert backdrop.bounding_box()["height"] <= page.locator("footer.player").bounding_box()["y"]
+    if mobile:
+        assert backdrop.bounding_box()["height"] == page.viewport_size["height"]
+    else:
+        assert (
+            backdrop.bounding_box()["height"] <= page.locator("footer.player").bounding_box()["y"]
+        )
     drawer.get_by_role("button", name="Discovery 2 Producer", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 2")
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
@@ -67,7 +76,10 @@ def test_play_queue_dismissal_and_selection(browser_page, mobile, motion):
     expect(drawer).not_to_be_visible()
     expect(trigger).to_be_focused()
     trigger.click()
-    page.mouse.click(2, 2)
+    if mobile:
+        drawer.get_by_role("button", name="Close play queue").click()
+    else:
+        page.mouse.click(2, 2)
     expect(drawer).not_to_be_visible()
     expect(trigger).to_be_focused()
 
@@ -80,6 +92,8 @@ def test_play_queue_preserves_player_shortcuts(browser_page, mobile):
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     local_audio(page)
+    if mobile:
+        page.locator(".mini-identity").click()
     page.get_by_role("button", name="Play queue", exact=True).click()
     drawer = page.get_by_role("dialog", name="Play queue", exact=True)
     expect(drawer).to_be_focused()

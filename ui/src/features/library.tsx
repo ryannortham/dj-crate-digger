@@ -270,7 +270,9 @@ export function useLibrary(view: View) {
       track,
       tracks,
       related: false,
-      includeReviewed: !listening && playbackSelection?.includeReviewed,
+      includeReviewed: listening
+        ? view === "reviewed"
+        : playbackSelection?.includeReviewed,
     });
   };
   const detail = useQuery({
@@ -576,15 +578,18 @@ export function ReviewActions({
   track,
   library,
   orientation,
+  labelled,
 }: {
   track: Track;
   library: LibraryState;
   orientation?: "horizontal" | "vertical";
+  labelled?: boolean;
 }) {
   return (
     <FeedbackActions
       name={track.title}
       orientation={orientation}
+      labelled={labelled}
       verdict={track.verdict}
       pending={
         library.pending.has(track.track_id) ||
@@ -654,12 +659,14 @@ export function TrackList({
   library,
   reviewed,
   onOpen,
+  onStartDig,
   onPlay,
   onPerson,
 }: {
   library: LibraryState;
   reviewed: boolean;
-  onOpen: () => void;
+  onOpen: (track: Track, details?: boolean) => void;
+  onStartDig: () => void;
   onPlay: (id: number) => void;
   onPerson: (id: number) => void;
 }) {
@@ -751,9 +758,7 @@ export function TrackList({
           <p>No tracks match your search.</p>
         </EmptyState>
       ) : !library.tracks.length ? (
-        <EmptyState
-          title={reviewed ? undefined : "No recommendations available"}
-        >
+        <EmptyState title={reviewed ? undefined : "No new tracks"}>
           <p>
             {reviewed
               ? "Tracks you review will appear here."
@@ -764,6 +769,7 @@ export function TrackList({
                   ? "None of the assessed tracks are expected to suit your current taste."
                   : "Start a dig to discover tracks."}
           </p>
+          {!reviewed && <Button onClick={onStartDig}>Start a dig</Button>}
         </EmptyState>
       ) : (
         <>
@@ -778,7 +784,11 @@ export function TrackList({
               selected={library.selected?.track_id === track.track_id}
               onSelect={() => {
                 library.select(track.track_id);
-                onOpen();
+                onOpen(track);
+              }}
+              onDetails={() => {
+                library.select(track.track_id);
+                onOpen(track, true);
               }}
               onPlay={onPlay}
               onPerson={onPerson}
@@ -891,6 +901,8 @@ function DetailHeadingSkeleton() {
 }
 
 export function Inspector({
+  section = "all",
+  showPlayingReview = false,
   library,
   onPerson,
   play,
@@ -898,6 +910,8 @@ export function Inspector({
   library: LibraryState;
   onPerson: (id: number) => void;
   play: (track: Track, tracks: Track[]) => void;
+  section?: "all" | "heading" | "facts";
+  showPlayingReview?: boolean;
 }) {
   const incoming = useMemo(
     () => ({
@@ -911,14 +925,17 @@ export function Inspector({
   if (!library.detail.isPending && settled !== incoming) setSettled(incoming);
   // Keep the previous title, artwork and facts together until the next response
   // is complete. A loading skeleton between them creates two visible swaps.
-  const shown = library.detail.isPending && settled.data ? settled : incoming;
+  const shown =
+    section !== "heading" && library.detail.isPending && settled.data
+      ? settled
+      : incoming;
   const track = shown.track;
   if (!track)
     return (library.listPending || library.tracks?.length) && !library.error ? (
       <div id="detail" aria-busy="true">
         <TrackTransition trackId="pending" resetScroll>
           <div className="detail-display" inert>
-            <DetailHeadingSkeleton />
+            {section !== "facts" && <DetailHeadingSkeleton />}
             <div
               id="detail-content"
               className="detail-content mt-7 space-y-7"
@@ -938,9 +955,11 @@ export function Inspector({
       );
     const providerLinks = ["tidal", "beatport", "soundcloud"].flatMap(
       (provider) => {
-        const link = (detail?.links ?? facts.links ?? track.links ?? []).find(
-          (link) => link.provider === provider && link.url,
-        );
+        const link = [
+          ...(detail?.links ?? []),
+          ...(facts.links ?? []),
+          ...(track.links ?? []),
+        ].find((link) => link.provider === provider && link.url);
         return link ? [link] : [];
       },
     );
@@ -998,7 +1017,8 @@ export function Inspector({
       <DownloadShortcut
         track={{ ...track, review: detail?.review ?? track.review }}
       />
-      {track.track_id !== library.playbackTrack?.track_id &&
+      {(showPlayingReview ||
+        track.track_id !== library.playbackTrack?.track_id) &&
         !track.owned &&
         !detail?.owned && (
           <div className="ml-auto">
@@ -1092,13 +1112,15 @@ export function Inspector({
       </div>
     </div>
   );
+  if (section === "heading") return renderDetailHeading();
   const renderDetailDisplay = () => (
     <div className="detail-display" inert={library.detail.isPending}>
-      {!detail && !shown.error ? (
-        <DetailHeadingSkeleton />
-      ) : (
-        renderDetailHeading()
-      )}
+      {section !== "facts" &&
+        (!detail && !shown.error ? (
+          <DetailHeadingSkeleton />
+        ) : (
+          renderDetailHeading()
+        ))}
       <div
         id="detail-content"
         className="detail-content mt-7 space-y-7"

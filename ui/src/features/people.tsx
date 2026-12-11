@@ -60,7 +60,7 @@ import { artistFilterParams, type ArtistFilterChip } from "./artist-filters";
 
 type ProfileSection = "recommendations" | "collection" | "tracklists";
 const profileSections = [
-  ["recommendations", "Recommendations"],
+  ["recommendations", "Listen"],
   ["collection", "Collection"],
   ["tracklists", "Sets"],
 ] as const;

@@ -1,4 +1,4 @@
-.PHONY: init check check-change verify lock-check test test-unit test-browser lint typecheck deadcode duplicates security format build serve web
+.PHONY: browser-audio init check check-change verify lock-check test test-unit test-browser lint typecheck deadcode duplicates security format build serve web
 .DEFAULT_GOAL := init
 
 # Keep the existing web-test browser without overriding Camoufox's runtime dependency.
@@ -11,14 +11,17 @@ check-change:
 # One full integration checkpoint: unit tests, browser tests and one web build.
 verify: check test-browser collection-host-check
 
-init: acquisition-runtime
+browser-audio:
+	bash scripts/setup_browser_audio.sh
+
+init: acquisition-runtime browser-audio
 	npm --prefix ui ci
 	uv sync
 	uv run camoufox fetch
 	uv run --with $(WEB_PLAYWRIGHT) playwright install chromium firefox --no-remove
 	npm --prefix ui run build
 
-test: web acquisition-runtime
+test: web acquisition-runtime browser-audio
 	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest
 	npm --prefix ui test
 
@@ -29,11 +32,11 @@ lock-check:
 	uv lock --check
 	npm --prefix ui ci --dry-run --ignore-scripts --no-audit --no-fund
 
-test-unit: acquisition-runtime
+test-unit: acquisition-runtime browser-audio
 	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest --ignore-glob='tests/test_web*.py'
 	npm --prefix ui test
 
-test-browser: web
+test-browser: web browser-audio
 	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest tests/test_web*.py --durations=10
 
 lint:

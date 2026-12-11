@@ -869,7 +869,7 @@ def test_artist_dig_toggle_reconciles_failed_responses(app_page, saved):
 @pytest.mark.parametrize(
     "screen",
     [
-        "Recommendations",
+        "Listen",
         "Reviewed",
         "Artists",
         "New Dig",
@@ -954,7 +954,7 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
     })""")
         == []
     )
-    expected_inset = 0 if screen in {"Recommendations", "Reviewed"} else 22 if width == 390 else 28
+    expected_inset = 0 if screen in {"Listen", "Reviewed"} else 22 if width == 390 else 28
     assert (
         app_page.locator("main").evaluate("el => parseFloat(getComputedStyle(el).paddingTop)")
         == expected_inset
@@ -994,7 +994,7 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         expect(header.get_by_role("button", name="Filter artists", exact=True)).to_be_visible()
         expect(header.get_by_role("button", name="Filter genres", exact=True)).to_be_visible()
         assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    elif screen in {"Recommendations", "Reviewed", "New Dig"}:
+    elif screen in {"Listen", "Reviewed", "New Dig"}:
         expect(header.locator("input")).to_be_visible()
         assert header.locator(".dig-add, .library-search-controls").evaluate("""el => {
             const header = el.closest('header');
@@ -1449,7 +1449,7 @@ def test_artist_filter_bar_motion(app_page, width, reduced):
     assert header.bounding_box()["height"] == collapsed_height
     toggle.click()
     toggle.click()
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     page.get_by_role("button", name="Artists", exact=True).click()
     settle_navigation()
     expect(toggle).to_have_attribute("aria-expanded", "false")
@@ -1686,7 +1686,7 @@ def test_track_detail_cache_survives_navigation_without_duplicate_requests(app_p
     before = sum(path == "/api/tracks/1" for _, path, _ in data["calls"])
     for _ in range(2):
         app_page.get_by_role("button", name="Artists", exact=True).click()
-        app_page.get_by_role("button", name="Recommendations", exact=True).click()
+        app_page.get_by_role("button", name="Listen", exact=True).click()
         expect(app_page.locator("#detail h2")).to_have_text("Discovery")
     assert sum(path == "/api/tracks/1" for _, path, _ in data["calls"]) == before
 
@@ -1696,7 +1696,7 @@ def test_secondary_navigation_and_layout(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 844})
     data = mock_app(app_page)
     if width == 390:
-        expect(app_page.locator("#mobile-settings")).to_be_visible()
+        expect(app_page.get_by_role("button", name="Settings", exact=True)).to_be_visible()
     app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="New Dig").click()
     app_page.get_by_role("button", name="Artists", exact=True).click()
@@ -1725,6 +1725,9 @@ def test_dig_landing_selection_search_and_navigation(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 900})
     data = mock_app(app_page)
     app_page.goto("http://crate.test/")
+    if width == 390:
+        expect(app_page.locator("#heading")).to_have_text("Listen")
+        app_page.get_by_role("button", name="New Dig", exact=True).click()
     expect(app_page.locator("#heading")).to_have_text("On Deck")
     expect(app_page.locator(".sidebar nav button").first).to_have_text("New Dig")
     expect(app_page.locator(".dig-person-name")).to_have_text(["Both"])
@@ -2881,23 +2884,30 @@ def test_artist_collection_lookup_updates_covers_and_plays_in_shared_player(app_
     expect(app_page.locator("#playing strong")).to_have_text("Collection song 501")
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
     expect(app_page.locator(".player .review-actions")).to_have_count(0)
-    indicator = app_page.locator(".player .collection-status")
+    if width == 390:
+        app_page.locator(".mini-identity").click()
+    indicator = app_page.locator("#detail-actions .collection-status")
     expect(indicator).to_have_attribute("aria-label", "Added to rekordbox: 1 Sept 2026")
     icon_box = indicator.bounding_box()
-    provider_box = app_page.locator(".player .player-provider-link").bounding_box()
+    provider_box = app_page.locator(".player-provider-link").bounding_box()
     assert icon_box["width"] == provider_box["width"] == 36
     assert icon_box["height"] == provider_box["height"] == 36
-    assert abs(icon_box["y"] - provider_box["y"]) < 1
+    if width > 850:
+        assert abs(icon_box["y"] - provider_box["y"]) < 1
     indicator.hover()
     expect(app_page.locator('[role="tooltip"]:not([data-state="closed"])')).to_contain_text(
         "Added to rekordbox: 1 Sept 2026"
     )
     app_page.keyboard.press("Escape")
+    if width == 390 and app_page.locator("#close-detail").is_visible():
+        app_page.locator("#close-detail").click()
     app_page.evaluate("window.collectionAudio = document.querySelector('audio')")
     collection.get_by_role("button", name="Pause Collection song 501", exact=True).click()
     app_page.wait_for_function("document.querySelector('audio').paused")
     collection.get_by_role("button", name="Play Collection song 501", exact=True).click()
     app_page.wait_for_function("!document.querySelector('audio').paused")
+    if width == 390:
+        app_page.locator(".mini-identity").click()
     app_page.get_by_role("button", name="Next track", exact=True).click()
     expect(app_page.locator("#playing strong")).to_have_text("Collection song 502")
     expect(indicator).to_have_attribute("aria-label", "Added to rekordbox: Date unknown")
@@ -3043,7 +3053,7 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
     expect(profile_view.get_by_role("link", name="Catalogue")).to_have_attribute(
         "href", "https://example.test/artist/1"
     )
-    expect(profile_view.get_by_role("button", name="Recommendations 25")).to_have_attribute(
+    expect(profile_view.get_by_role("button", name="Listen 25")).to_have_attribute(
         "aria-expanded", "true"
     )
     expect(app_page.locator("h1:visible")).to_have_text("Both")
@@ -3104,7 +3114,7 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
     expect(
         profile_view.locator(".profile-section-recommendations .profile-item-card")
     ).to_have_count(20)
-    reviews = profile_view.get_by_role("region", name="Recommendations", exact=True)
+    reviews = profile_view.get_by_role("region", name="Listen", exact=True)
     expect(reviews.locator(".profile-item-card").first).to_contain_text("Liked")
     if width > 1000:
         assert reviews.evaluate("""el => {
@@ -3333,7 +3343,7 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
     ).to_have_text("Collection6")
     expect(
         app_page.locator(".profile-section-recommendations").get_by_role("button").first
-    ).to_have_text("Recommendations3")
+    ).to_have_text("Listen3")
     expect(
         app_page.locator(".profile-section-tracklists").get_by_role("button").first
     ).to_have_text("Sets4")
@@ -3704,7 +3714,7 @@ def test_artwork_tasks_never_show_notifications_across_screens(app_page, width):
         for label in ("General", "Connections"):
             page.get_by_role("tab", name=label, exact=True).click()
             quiet()
-        page.get_by_role("button", name="Recommendations", exact=True).click()
+        page.get_by_role("button", name="Listen", exact=True).click()
         quiet()
         page.get_by_role("tab", name="Reviewed", exact=True).click()
         quiet()
@@ -3781,7 +3791,7 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
     )
     page.get_by_role("button", name="Artist 61", exact=True).click()
     expect(page.locator(".person-profile h1")).to_have_text("Artist 61")
-    region = page.get_by_role("region", name="Recommendations", exact=True)
+    region = page.get_by_role("region", name="Listen", exact=True)
     region.scroll_into_view_if_needed()
     region.locator(".profile-track").last.scroll_into_view_if_needed()
     expect(region.locator(".profile-track")).to_have_count(40)

@@ -748,7 +748,7 @@ def test_reopening_partial_dig_tops_up_without_retrying_saved_selector(browser_p
     for _ in range(2):
         page.get_by_role("button", name="New Dig", exact=True).click()
         expect(page.locator(".dig-person-name")).to_have_text(["Saved selector", "Next selector"])
-        page.get_by_role("button", name="Recommendations", exact=True).click()
+        page.get_by_role("button", name="Listen", exact=True).click()
     page.get_by_role("button", name="New Dig", exact=True).click()
     page.reload()
     expect(page.locator(".dig-person-name")).to_have_text(["Saved selector", "Next selector"])
@@ -808,7 +808,7 @@ def test_opening_new_dig_still_prepares_a_draft_once(browser_page):
     page.route("**/api/digs/prepare", prepare)
     page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator(".dig-person-name")).to_have_text("Selector")
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     page.get_by_role("button", name="New Dig", exact=True).click()
     page.reload()
     expect(page.locator(".dig-person-name")).to_have_text("Selector")
@@ -981,7 +981,7 @@ def test_navigating_during_card_exit_still_saves_the_removal(browser_page):
     page.evaluate("document.documentElement.style.setProperty('--motion-panel', '5s')")
     page.get_by_role("button", name="Remove Odd Mob", exact=True).evaluate("e => e.click()")
     page.wait_for_function("document.getAnimations().some(a => a.id === 'dig-card-remove')")
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     page.wait_for_function("!document.querySelector('.dig-editor')")
     page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator(".dig-selector")).to_have_count(0)
@@ -1129,7 +1129,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     page.clock.fast_forward(1300)
     expect(page.locator("#run")).to_contain_text("Assessing new tracks")
     for _ in range(2):
-        page.get_by_role("button", name="Recommendations", exact=True).click()
+        page.get_by_role("button", name="Listen", exact=True).click()
         toast = page.locator('[data-slot="toast"]')
         expect(toast).to_have_attribute("data-type", "loading")
         expect(toast).to_contain_text("Assessing new tracks")
@@ -1154,7 +1154,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page, 
     expect(toggle.locator(".lucide-loader-circle")).to_be_visible()
     assert calls.count(("POST", "/api/digs/prepare")) == preparations
     assert state["submissions"] == 1
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator('[data-slot="toast"]')).to_have_attribute("data-type", "loading")
     state["status"] = "done"
     page.clock.fast_forward(1300)

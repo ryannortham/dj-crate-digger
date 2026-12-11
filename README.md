@@ -591,8 +591,7 @@ Python/npm vulnerability audits, backend-focused tests and frontend unit tests.
 The audits require network access. `make test` adds the full browser suite and rebuilds
 the tracked web assets; `make format` applies formatting without rebuilding.
 `make verify` runs `make check` and the full browser suite, building assets once.
-On Linux, install `pulseaudio` and `ffmpeg` alongside Playwright system dependencies; browser
-tests use a private virtual audio output. See [verification setup](docs/verification.md#linux-browser-audio-and-restricted-workspaces).
+On Linux, install `ffmpeg` alongside the Playwright system dependencies. `make browser-audio` prepares the private test audio runtime and runs automatically during `make init` and Make-driven audio tests. See [verification setup](docs/verification.md#linux-browser-audio-and-restricted-workspaces).
 Run `make init` first to install dependencies and test browsers. Make-driven tests fail
 when Chromium is unavailable rather than silently skipping browser-dependent coverage.
 
@@ -642,7 +641,7 @@ can try each remaining saved source once. Selecting a source pins playback to it
 starts a catalogue search or creates a missing match. Range requests stay pinned to the prepared
 source, and switching source or track cancels the previous player request.
 
-The recommendations page loads missing covers and portraits in the background on first load
+Listen loads missing covers and portraits in the background on first load
 and as more tracks are loaded. Images appear as each lookup completes, preserving list order,
 scroll position and reviews. Requests wait for any active run and use independent provider enrichment
 budgets. Repeated pages reuse stored results: genuine misses retry after the provider's
@@ -724,7 +723,7 @@ Remove excludes the selector's sets from this dig and lowers their DJ preference
 independently of producer/remixer taste.
 **Start dig**, at the bottom right, freezes the ready sets shown when
 clicked, updates ownership, imports those cached sets, assesses their tracks and refreshes
-Recommendations. Unfinished selectors stay in the draft for later; they do not block the button.
+Listen. Unfinished selectors stay in the draft for later; they do not block the button.
 The current source request finishes before import starts. Starting does not repeat source searches
 or set-page downloads. A failed assessment can retry the imported dig.
 Skipped sets remain prepared for later rather than being marked processed.
@@ -737,7 +736,7 @@ challenge stops the current preparation attempt; Retry and an explicit refresh c
 immediately. Successful preparation records source checks and pending sets; only completed digs
 appear in History. Ordinary reads stay cache-only.
 
-Recommendations contains the current ranked list and Reviewed. The current list includes every eligible recording, with 50 rows loaded at a time.
+Listen contains the New and Reviewed tabs. On phones, tap a playable track to listen, tap its more button for details, or tap the mini-player to review the track or open the playback queue. The current list includes every eligible recording, with 50 rows loaded at a time.
 Pagination is not a recommendation cap. Reviewed tracks stay visible until a browser refresh.
 Click an active review icon again to clear the verdict. Freshness uses the latest dated tracklist appearance, not a guessed release date.
 

@@ -70,7 +70,7 @@ def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page, width)
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert len(calls) == 3
     assert state == {"producer": 0.9, "selector": -0.9}
-    page.get_by_role("button", name="Recommendations", exact=True).click()
+    page.get_by_role("button", name="Listen", exact=True).click()
     assert len(held) == 1
     held[0].fulfill(
         json={

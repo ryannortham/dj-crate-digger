@@ -50,13 +50,19 @@ existing isolated databases and API doubles; the selector never uses the local a
 
 ## Linux browser audio and restricted workspaces
 
-Install `pulseaudio` alongside the Playwright system dependencies and `ffmpeg` on Linux
-(for Debian/Ubuntu: `sudo apt-get install pulseaudio ffmpeg`). CI installs these packages.
+On Linux, install `ffmpeg` and Playwright's system dependencies. `make init` and
+the Make-driven browser and audio tests run `make browser-audio`. They use a
+system `pulseaudio` when available. On Debian and Ubuntu hosts without one, setup
+downloads packages from the host's configured APT repositories and extracts a private
+runtime under `.local/browser-audio`. Initial setup needs repository access.
+Subsequent tests reuse the runtime offline, including direct pytest invocations
+from a different working directory. On other Linux distributions install PulseAudio
+using the system package manager. CI installs it in the runner image.
 The session fixture starts one private PulseAudio server with a clocked null sink, a Unix
 socket in a mode-0700 temporary directory and isolated runtime/state. It restores `PULSE_SERVER`,
 stops the daemon and removes its files on completion or failure. It neither connects to the
 owner's audio server nor changes system audio configuration. macOS/Windows use native audio.
-Missing PulseAudio is an explicit setup failure, never a skipped playback test. HLS, decoded
+A missing runtime produces a setup error with the standalone setup command. HLS, decoded
 playback, seeking, preloading and native ended events still run in real browsers.
 
 Some hosted Linux workspaces prohibit the namespace/chroot operations Firefox uses for its

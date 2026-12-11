@@ -19,12 +19,10 @@ import {
   ChevronLeft,
   ChevronRight,
   ListMusic,
-  Moon,
   Palette,
   Search,
   Pickaxe,
   Settings,
-  Sun,
   Users,
 } from "lucide-react";
 import {
@@ -123,6 +121,7 @@ import { Inspector, TrackList, useLibrary } from "@/features/library";
 import {
   Player,
   PlaybackProvider,
+  isPlayable,
   adjacentPlayableTrack,
 } from "@/features/playback";
 import { Loading } from "@/components/shared";
@@ -141,7 +140,7 @@ const viewTitles: Record<View, string> = {
   security: "Security",
   downloads: "Downloads",
   dig: "New Dig",
-  queue: "Current",
+  queue: "New",
   reviewed: "Reviewed",
   people: "Artists",
   discovery: "General",
@@ -151,7 +150,7 @@ const viewTitles: Record<View, string> = {
 };
 const navigation = [
   ["dig", "New Dig", Pickaxe],
-  ["queue", "Recommendations", ListMusic],
+  ["queue", "Listen", ListMusic],
   ["people", "Artists", Users],
   ["downloads", "Downloads", Download],
 ] as const;
@@ -166,7 +165,12 @@ function readRoute() {
     history.replaceState(null, "", `?${params}`);
   }
   return {
-    view: view && view in viewTitles ? (view as View) : ("dig" as View),
+    view:
+      view && view in viewTitles
+        ? (view as View)
+        : window.matchMedia("(max-width: 850px)").matches
+          ? ("queue" as const)
+          : ("dig" as const),
     person: Number(params.get("person")) || undefined,
   };
 }
@@ -211,21 +215,6 @@ function useRoute() {
     } else navigate("people");
   }, [navigate]);
   return { ...route, navigate, backFromPerson };
-}
-function ThemeButton({ id }: { id?: string }) {
-  const { resolvedTheme, setTheme } = useTheme();
-  const dark = resolvedTheme !== "light";
-  return (
-    <Button
-      id={id}
-      variant="ghost"
-      size="icon"
-      aria-label={dark ? "Light theme" : "Dark theme"}
-      onClick={() => setTheme(dark ? "light" : "dark")}
-    >
-      {dark ? <Sun /> : <Moon />}
-    </Button>
-  );
 }
 function NavigationButton({
   view,
@@ -417,10 +406,28 @@ function Workspace({
       () => !!readLibraryLocation(view).sheetOpen,
     ),
     [autoplay, setAutoplay] = useState(0);
-  function setSheet(value: boolean) {
+  const [inspectSelection, setInspectSelection] = useState(
+    () => !!readLibraryLocation(view).inspectSelection,
+  );
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  function setSheet(value: boolean, inspect = false) {
+    if (value) {
+      returnFocus.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      obscuredPlayerHeight.current =
+        playerFooter.current?.getBoundingClientRect().height;
+      setInspectSelection(inspect);
+      setDetailsOpen(false);
+    }
     setSheetState(value);
     if (view === "queue" || view === "reviewed")
-      saveLibraryLocation(view, { sheetOpen: value });
+      saveLibraryLocation(view, {
+        sheetOpen: value,
+        inspectSelection: inspect,
+      });
   }
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
   const [artistFilters] = useArtistFilters();
@@ -507,7 +514,6 @@ function Workspace({
     return { initialLayout, initialInspectorLayout };
   }
   const { initialLayout, initialInspectorLayout } = migratePanelLayout();
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const selectPlaybackTrack = (track: Track) => {
     const tracks = library.playbackTracks;
     const present = tracks.some((item) => item.track_id === track.track_id);
@@ -574,6 +580,12 @@ function Workspace({
         return;
       if (!listening) return;
       if (
+        sheet &&
+        !inspectSelection &&
+        !document.querySelector('[data-slot="play-queue"]')
+      )
+        return;
+      if (
         ["l", "s", "d"].includes(event.key.toLowerCase()) &&
         library.selected
       ) {
@@ -611,7 +623,7 @@ function Workspace({
     // Drawer primitives stop arrow-key bubbling; handle listening shortcuts in capture.
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [library, listening, navigate]);
+  }, [library, listening, sheet, inspectSelection]);
   const { load } = library;
   const refreshedRun = useRef<number | string | null>(null);
   useEffect(() => {
@@ -715,7 +727,8 @@ function Workspace({
   };
   const player = playbackLibrary.selected && (
     <Player
-      onTrack={openPlayingTrack}
+      mini={mobile}
+      onTrack={mobile ? () => setSheet(true) : openPlayingTrack}
       onQueueSelect={selectPlaybackTrack}
       library={playbackLibrary}
       navigate={navigatePlayback}
@@ -737,11 +750,13 @@ function Workspace({
             library.playTrack(id);
             setAutoplay((value) => value + 1);
           }}
-          onOpen={() => {
-            if (mobile) {
-              obscuredPlayerHeight.current =
-                playerFooter.current?.getBoundingClientRect().height;
-              setSheet(true);
+          onStartDig={openDig}
+          onOpen={(track, details) => {
+            if (mobile && !details && isPlayable(track)) {
+              library.playTrack(track.track_id);
+              setAutoplay((value) => value + 1);
+            } else if (mobile) {
+              setSheet(true, true);
             }
           }}
           onPerson={(id) => selectPerson(id)}
@@ -833,13 +848,11 @@ function Workspace({
   const tabOptions = tabViews.map(
     (target) => [target, viewTitles[target]] as const,
   );
+  const playerLoading = listening && library.listPending && !library.error;
   const renderPlayer = () => (
     <div
       className="player-slot"
-      data-open={
-        !!playbackLibrary.selected ||
-        (listening && library.listPending && !library.error)
-      }
+      data-open={!!playbackLibrary.selected || playerLoading}
     >
       <div className="player-clip">
         <footer
@@ -854,7 +867,19 @@ function Workspace({
         >
           {!(mobile && sheet) &&
             (player ||
-              (listening && library.listPending && !library.error && (
+              (mobile && playerLoading ? (
+                <div className="mobile-mini" aria-hidden="true">
+                  <div className="mini-identity">
+                    <Skeleton className="player-cover size-11 shrink-0 rounded-md" />
+                    <span className="mini-text space-y-1">
+                      <Skeleton className="h-4 w-32 max-w-full" />
+                      <Skeleton className="h-3 w-20 max-w-full" />
+                    </span>
+                  </div>
+                  <Skeleton className="size-11 rounded-full" />
+                </div>
+              ) : null) ||
+              (playerLoading && (
                 <div className="player-content" aria-hidden="true">
                   <div className="player-identity">
                     <span className="player-provider-placeholder" />
@@ -930,6 +955,9 @@ function Workspace({
     </ErrorBoundary>
   );
   const playerPanel = renderPlayerPanel();
+  const heading = view !== "dig" && (
+    <h1 id="heading">{listening ? "Listen" : viewTitles[view]}</h1>
+  );
   const renderHeader = () => (
     <Collapsible
       asChild
@@ -945,7 +973,17 @@ function Workspace({
         }
       >
         <div className="page-heading">
-          {view !== "dig" && <h1 id="heading">{viewTitles[view]}</h1>}
+          {heading}
+          {mobile && listening && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Settings"
+              onClick={() => navigate("discovery")}
+            >
+              <Settings />
+            </Button>
+          )}
         </div>
         {view === "people" && (
           <>
@@ -1110,6 +1148,14 @@ function Workspace({
     <SheetContent
       id="inspector"
       aria-modal="true"
+      onEscapeKeyDown={(event) => {
+        if (document.querySelector('[data-slot="play-queue"]'))
+          event.preventDefault();
+      }}
+      onInteractOutside={(event) => {
+        if (document.querySelector('[data-slot="play-queue"]'))
+          event.preventDefault();
+      }}
       onOpenAutoFocus={(event) => {
         event.preventDefault();
         document.getElementById("close-detail")?.focus();
@@ -1119,22 +1165,29 @@ function Workspace({
       showCloseButton={false}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
-        document
-          .querySelector<HTMLButtonElement>(
-            `.track-select[data-track-id="${library.selected?.track_id}"]`,
-          )
-          ?.focus();
+        const trigger = returnFocus.current;
+        if (trigger?.isConnected && trigger !== document.body) trigger.focus();
+        else if (inspectSelection)
+          document
+            .querySelector<HTMLButtonElement>(
+              `.track-select[data-track-id="${library.selected?.track_id}"]`,
+            )
+            ?.focus();
+        else
+          document.querySelector<HTMLButtonElement>(".mini-identity")?.focus();
       }}
     >
       <div className="flex items-center justify-between border-b px-5 py-3">
-        <SheetTitle>Now playing</SheetTitle>
-        <ThemeButton />
+        <SheetTitle>
+          {inspectSelection ? "Track details" : "Now playing"}
+        </SheetTitle>
+
         <Button
           id="close-detail"
           variant="ghost"
           onClick={() => setSheet(false)}
         >
-          Back to tracks
+          Close
         </Button>
       </div>
       <SheetDescription className="sr-only">
@@ -1142,51 +1195,65 @@ function Workspace({
       </SheetDescription>
       <ScrollArea
         id="sheet-detail"
-        onTouchStart={(event) => {
-          const p = event.changedTouches[0];
-          swipeStart.current = { x: p.clientX, y: p.clientY };
-        }}
-        onTouchEnd={(event) => {
-          const p = event.changedTouches[0],
-            start = swipeStart.current;
-          swipeStart.current = null;
-          if (!start || !library.selected) return;
-          const x = p.clientX - start.x,
-            y = p.clientY - start.y;
-          if (Math.abs(x) > 90 && Math.abs(x) > Math.abs(y) * 2)
-            void library.review(library.selected, x > 0 ? "up" : "dismiss");
-        }}
         className="min-h-0 flex-1"
         viewportClassName="px-5"
       >
-        <ErrorBoundary
-          scope="track details"
-          resetKey={library.selected?.track_id}
-        >
-          <Inspector
-            library={library}
-            onPerson={selectPerson}
-            play={playRelated}
-          />
-        </ErrorBoundary>
-      </ScrollArea>
-      <div id="sheet-embed" className="border-t p-4">
-        {mobile && sheet && playbackLibrary.selected && (
-          <ErrorBoundary
-            scope="the player"
-            resetKey={library.playbackTrack?.track_id}
-          >
-            <Player
-              onTrack={openPlayingTrack}
-              compact
+        {!inspectSelection && playbackLibrary.selected && (
+          <div id="sheet-embed" className="mobile-now-playing">
+            <Inspector
+              section="heading"
+              library={playbackLibrary}
               onPerson={selectPerson}
-              onQueueSelect={selectPlaybackTrack}
+              play={playRelated}
+            />
+            <Player
+              compact
               library={playbackLibrary}
               navigate={navigatePlayback}
+              onQueueSelect={selectPlaybackTrack}
+              onPerson={selectPerson}
+            />
+          </div>
+        )}
+        {!inspectSelection && (
+          <Button
+            variant="ghost"
+            className="w-full"
+            aria-expanded={detailsOpen}
+            onClick={() => setDetailsOpen(!detailsOpen)}
+          >
+            Track details
+          </Button>
+        )}
+        {(inspectSelection || detailsOpen) && (
+          <ErrorBoundary
+            scope="track details"
+            resetKey={library.selected?.track_id}
+          >
+            <Inspector
+              section={inspectSelection ? "all" : "facts"}
+              showPlayingReview={inspectSelection}
+              library={inspectSelection ? library : playbackLibrary}
+              onPerson={selectPerson}
+              play={playRelated}
             />
           </ErrorBoundary>
         )}
-      </div>
+      </ScrollArea>
+      {inspectSelection && playbackLibrary.selected && (
+        <div className="border-t px-4 py-2">
+          <Player
+            mini
+            library={playbackLibrary}
+            navigate={navigatePlayback}
+            onTrack={() => {
+              setInspectSelection(false);
+              setDetailsOpen(false);
+              saveLibraryLocation(view, { inspectSelection: false });
+            }}
+          />
+        </div>
+      )}
     </SheetContent>
   );
   const renderDesktopLayout = () => (
@@ -1336,7 +1403,7 @@ function Workspace({
           connection={runs.connection}
           onDigScreen={view === "dig"}
         />
-        {mobile && (
+        {mobile && !listening && (
           <div className="topbar">
             {brand}
             <div className="flex items-center gap-2">
@@ -1363,7 +1430,7 @@ function Workspace({
           renderDesktopLayout()
         )}
         {mobile && (
-          <Sheet open={sheet} onOpenChange={setSheet}>
+          <Sheet open={sheet} onOpenChange={(open) => setSheet(open)}>
             {renderMobileInspector()}
           </Sheet>
         )}

@@ -10,9 +10,11 @@ import {
 function TruncatedText({
   as: Tag,
   text,
+  prefix,
 }: {
   as: "strong" | "span";
   text: string;
+  prefix?: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
@@ -28,7 +30,10 @@ function TruncatedText({
       }}
     >
       <TooltipTrigger asChild>
-        <Tag ref={ref}>{text}</Tag>
+        <Tag ref={ref}>
+          {prefix && <small className="row-listening-mode">{prefix} · </small>}
+          {text}
+        </Tag>
       </TooltipTrigger>
       <TooltipContent>{text}</TooltipContent>
     </Tooltip>
@@ -37,14 +42,16 @@ function TruncatedText({
 
 export function TrackTitle({
   track,
+  playbackLabel,
 }: {
+  playbackLabel?: string;
   track: Pick<Track, "title" | "artist" | "track_id" | "primary_genre">;
 }) {
   const ref = useVisibleGenre<HTMLSpanElement>(track);
   return (
     <span ref={ref} className="track-title">
       <TruncatedText as="strong" text={track.title} />
-      <TruncatedText as="span" text={track.artist} />
+      <TruncatedText as="span" text={track.artist} prefix={playbackLabel} />
     </span>
   );
 }
