@@ -196,9 +196,10 @@ def test_player_title_returns_to_selected_recommendation(browser_page, width, re
         page.wait_for_selector("#playing strong")
     page.get_by_role("button", name="Settings", exact=True).click()
     if width <= 850:
-        page.locator(".mini-identity").click()
-        expect(page.get_by_role("dialog", name="Now playing")).to_be_visible()
-        expect(page.locator("#playing strong")).to_have_text("Discovery 1")
+        page.get_by_role("button", name="Now playing: Discovery 1", exact=True).click()
+        now_playing = page.get_by_role("dialog", name="Now playing")
+        expect(now_playing).to_be_visible()
+        expect(now_playing.get_by_role("heading", name="Discovery 1", exact=True)).to_be_visible()
         return
     page.locator("#playing button").click()
     target = "reviewed" if reviewed else "queue"
