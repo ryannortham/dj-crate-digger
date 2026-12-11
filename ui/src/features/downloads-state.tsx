@@ -68,8 +68,10 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     const update = (message: DownloadMessage) => {
       const job = message.job;
       const summary = job ? `${job.status}:${job.stage}` : "";
-      const refresh =
-        !!message.jobs || (!!job && summaries.get(job.id) !== summary);
+      // A reconnect can replay the same snapshot while the list is paging.
+      const refresh = message.jobs
+        ? message.cursor !== cursor
+        : !!job && summaries.get(job.id) !== summary;
       if (job) summaries.set(job.id, summary);
       cursor = message.cursor;
       setState((previous) => {

@@ -999,6 +999,7 @@ def test_dig_panel_hosts_controls_progress_and_results(browser_page, width):
     page.get_by_role("button", name="New Dig", exact=True).click()
     cards = page.locator(".dig-selector")
     expect(cards).to_have_count(6)
+    page.wait_for_function("!document.activeViewTransition")
     first, second = cards.nth(0).bounding_box(), cards.nth(1).bounding_box()
     if width > 2000:
         assert abs(first["y"] - second["y"]) < 1
