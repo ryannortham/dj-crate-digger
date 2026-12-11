@@ -2,9 +2,13 @@
 # Prepare writable host folders for UID/GID 568. CRATE_DIGGER_HOST_MUSIC must be app-managed.
 services:
   crate-digger:
+    container_name: crate-digger
+    labels:
+      wud.watch: "false"
     user: "${CRATE_DIGGER_UID:-568}:${CRATE_DIGGER_GID:-568}"
     environment:
       TZ: Australia/Melbourne
+      FORWARDED_ALLOW_IPS: ${CRATE_DIGGER_TRUSTED_PROXIES:-127.0.0.1,::1}
     volumes:
       - type: bind
         source: ${CRATE_DIGGER_HOST_CONFIG:?Set CRATE_DIGGER_HOST_CONFIG}

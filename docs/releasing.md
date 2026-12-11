@@ -8,6 +8,29 @@ version tags (`v<version>`) also publish the tested native ZIPs and checksums as
 Release assets. Tags do not promote the deployment branch. Creating/pushing tags, pushing main
 and enabling Portainer polling are separate owner-authorised operations.
 
+## Keeping the Mac and NAS in sync
+
+GitHub `main` is the shared source of truth. The Mac checkout is
+`~/Code/dj-crate-digger`; the T3 checkout is `/workspace/dj-crate-digger`.
+Before starting work, run `git fetch origin` and `git pull --ff-only` from a clean
+main checkout. Use a task branch when either machine has work in progress. Commit
+and push completed work before switching machines, then fetch and fast-forward on
+the other machine. A dirty checkout must be committed on a recovery/task branch
+before integration; never reset it to make a pull succeed. Do not synchronise the
+checkout, `.git`, virtual environments or node_modules with a file-sync service.
+
+Deployment follows successful GitHub verification, not the NAS working directory.
+Only the generated `deploy` branch controls Portainer. Do not build and deploy a
+local checkout over production: unfinished work belongs on a branch. Check the
+running image's `org.opencontainers.image.revision` against the successful Actions
+commit and its digest against the generated Compose file. A newer unverified main
+commit may legitimately be ahead of production while its checks run or fail.
+
+Configuration, SQLite, owner credentials, API keys, provider sessions, native host
+identity and downloaded music remain in their existing persistent locations.
+Pulling source or replacing the image must never overwrite them. Back up data
+before a deployment that changes its schema; rollback needs compatible code and data.
+
 ## Gates and artifact contract
 
 Linux runs `make check` (lockfiles, Python/UI lint, type checks, dead code, duplication,
@@ -130,3 +153,12 @@ No Mac was connected and no application push, image publication, release or depl
 The project overview and three owning Vault Plans were updated and published through the guarded
 helper; their physical/deployment acceptance stays open. See [integrated acceptance](owner-login.md#integration-seams-and-acceptance-handoff)
 and [native evidence](../collection_host/ACCEPTANCE.md) for the exact boundaries.
+
+## Dependency compatibility
+
+Camoufox and fpgen still require the unpatched `orjson` distribution. The root uv
+project excludes it and installs `meteorjson[orjson]`, whose compatibility hook
+redirects their imports to the patched implementation. Audits remain blocking.
+This is a temporary bridge: replace it with updated upstream dependencies before
+Meteorjson’s announced maintenance end on 31 May 2027. See the
+[security disclosure](https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/).

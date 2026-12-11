@@ -462,19 +462,22 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
         if (version === generation.current)
           setState((state) => ({ ...state, message: "" }));
       } catch (error) {
-        if (
-          version === generation.current &&
-          (error as Error).name === "NotAllowedError"
-        )
-          showAutoplayToast();
-        if (version === generation.current)
-          setState((state) => ({
-            ...state,
-            message:
-              (error as Error).name === "NotAllowedError"
-                ? ""
-                : (error as Error).message,
-          }));
+        function reportPlaybackError(error: unknown) {
+          if (
+            version === generation.current &&
+            (error as Error).name === "NotAllowedError"
+          )
+            showAutoplayToast();
+          if (version === generation.current)
+            setState((state) => ({
+              ...state,
+              message:
+                (error as Error).name === "NotAllowedError"
+                  ? ""
+                  : (error as Error).message,
+            }));
+        }
+        reportPlaybackError(error);
       } finally {
         if (version === generation.current)
           setState((state) => ({ ...state, loading: false }));
@@ -1047,16 +1050,20 @@ export function Player({
   const track = library.selected;
   const genreRef = useVisibleGenre<HTMLDivElement>(track);
   if (!track) return null;
-  const activeProvider = playback?.source?.provider;
-  const preferred =
-    track.links?.find((link) => link.provider === activeProvider) ||
-    primaryProviderLink(track);
-  const detail =
-    library.detail.data?.track_id === track.track_id
-      ? library.detail.data
-      : undefined;
-  const owned = track.owned || detail?.owned;
-  const collectionLabel = `Added to rekordbox: ${dateLabel(track.date_added ?? detail?.date_added)}`;
+  function playerContext(track: Track) {
+    const activeProvider = playback?.source?.provider;
+    const preferred =
+      track.links?.find((link) => link.provider === activeProvider) ||
+      primaryProviderLink(track);
+    const detail =
+      library.detail.data?.track_id === track.track_id
+        ? library.detail.data
+        : undefined;
+    const owned = track.owned || detail?.owned;
+    const collectionLabel = `Added to rekordbox: ${dateLabel(track.date_added ?? detail?.date_added)}`;
+    return { preferred, detail, owned, collectionLabel };
+  }
+  const { preferred, detail, owned, collectionLabel } = playerContext(track);
   const renderPlayerTools = () => (
     <div className="player-tools">
       <PlayQueue

@@ -966,24 +966,28 @@ export function Inspector({
     return { detail, facts, appearances, providerLinks };
   }
   const { detail, facts, appearances, providerLinks } = trackContext(track);
-  type CreditPerson = Pick<Person, "person_id" | "name" | "artwork">;
-  const credits = new Map<
-    number,
-    { person: CreditPerson; roles: Set<string> }
-  >();
-  const addCredit = (person: CreditPerson, role: string) => {
-    if (person.person_id == null) return;
-    let credit = credits.get(person.person_id);
-    if (!credit) {
-      credit = { person, roles: new Set() };
-      credits.set(person.person_id, credit);
-    }
-    credit.roles.add(role);
-  };
-  for (const credit of facts.credits ?? []) addCredit(credit, credit.role);
-  for (const appearance of appearances)
-    for (const person of appearance.curator_people ?? [])
-      addCredit(person, "selector");
+  function trackCredits() {
+    type CreditPerson = Pick<Person, "person_id" | "name" | "artwork">;
+    const credits = new Map<
+      number,
+      { person: CreditPerson; roles: Set<string> }
+    >();
+    const addCredit = (person: CreditPerson, role: string) => {
+      if (person.person_id == null) return;
+      let credit = credits.get(person.person_id);
+      if (!credit) {
+        credit = { person, roles: new Set() };
+        credits.set(person.person_id, credit);
+      }
+      credit.roles.add(role);
+    };
+    for (const credit of facts.credits ?? []) addCredit(credit, credit.role);
+    for (const appearance of appearances)
+      for (const person of appearance.curator_people ?? [])
+        addCredit(person, "selector");
+    return credits;
+  }
+  const credits = trackCredits();
   const renderProviderLinks = () => (
     <div className="detail-providers mb-2 flex min-h-9 items-center">
       {!detail && !shown.error ? (

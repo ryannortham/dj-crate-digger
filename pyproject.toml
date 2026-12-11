@@ -13,6 +13,7 @@ dependencies = [
     "httpx>=0.27.2",
     "lxml>=5.3.0",
     "mcp>=1.9.0",
+    "meteorjson[orjson]>=3.13,<4",
     "numpy>=2,<3",
     "opencv-python-headless>=4.10,<5",
     "playwright>=1.49.0,<1.63",
@@ -85,3 +86,7 @@ include = ["crate_digger"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv]
+# Camoufox/fpgen still import orjson; meteorjson supplies its patched compatibility hook.
+exclude-dependencies = ["orjson"]
