@@ -335,3 +335,10 @@ def test_explicit_certificate_renewal_retains_identity_and_revocations(state):
     assert restarted.config["collections"] == collections
     assert not restarted.authorised("test-credential")
     assert restarted.authorised("test-credential", revoke=True)
+
+
+def test_memory_limit_stops_capture(state):
+    state.limits["memory_bytes"] = 1
+    host = Host(state)
+    with pytest.raises(RuntimeError, match="memory|resource"):
+        host.snapshot(next(iter(host.collections)))

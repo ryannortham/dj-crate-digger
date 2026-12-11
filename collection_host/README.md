@@ -240,3 +240,9 @@ For planned certificate replacement or expiry, stop the listener, run the local
 `collection-host renew-certificate`, restart it, and issue new pairing files in the app.
 This explicit operation preserves host/library IDs, revokes all old connection verifiers,
 clears pending enrolment and writes a new key/certificate. It never runs automatically.
+
+On macOS the parent samples the extraction worker’s resident memory every 20 ms
+and terminates it above the configured limit; short-lived allocation peaks may
+exceed that threshold between samples. Linux uses RLIMIT_AS and Windows uses a
+Job Object memory ceiling. All platforms retain the extraction deadline and
+row/response limits.

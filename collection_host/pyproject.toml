@@ -2,7 +2,7 @@
 name = "collection-host"
 version = "1.0.0"
 requires-python = ">=3.12"
-dependencies = ["cryptography>=44", "pydantic>=2.9", "pyrekordbox>=0.4.4", "sqlcipher3-wheels>=0.5.4"]
+dependencies = ["psutil>=7.2", "cryptography>=44", "pydantic>=2.9", "pyrekordbox>=0.4.4", "sqlcipher3-wheels>=0.5.4"]
 [project.scripts]
 collection-host = "collection_host.cli:main"
 [build-system]

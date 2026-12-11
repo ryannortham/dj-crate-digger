@@ -1,9 +1,14 @@
-"""Hard per-extraction memory ceilings, including bundled Windows processes."""
+"""Extraction memory limits: OS ceilings, or monitored resident memory on macOS."""
 
 import os
+import sys
+import time
 
 
 def constrain_memory(max_bytes):
+    if sys.platform == "darwin":
+        # Darwin rejects RLIMIT_AS; the parent monitors the spawned worker instead.
+        return None
     if os.name != "nt":
         import resource
 
@@ -71,3 +76,25 @@ def constrain_memory(max_bytes):
         raise OSError("Cannot assign extraction memory limit")
     # Keep the handle live for the short-lived child; the OS closes it on exit.
     return job
+
+
+def wait_for_capture(process, seconds, max_bytes):
+    """Keep the deadline and terminate macOS workers that exceed resident memory."""
+    if sys.platform != "darwin":
+        process.join(seconds)
+        return
+    import psutil
+
+    worker = psutil.Process(process.pid)
+    deadline = time.monotonic() + seconds
+    while process.is_alive():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        try:
+            if worker.memory_info().rss > max_bytes:
+                raise RuntimeError("capture memory limit exceeded")
+        except psutil.NoSuchProcess:
+            break
+        process.join(min(remaining, 0.02))
+    process.join(0)

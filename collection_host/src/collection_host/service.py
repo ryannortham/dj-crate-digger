@@ -14,7 +14,7 @@ from socketserver import ThreadingMixIn
 from uuid import uuid4
 
 from collection_host.readers import READERS
-from collection_host.resources import constrain_memory
+from collection_host.resources import constrain_memory, wait_for_capture
 from collection_host.wire import Snapshot
 
 
@@ -99,7 +99,9 @@ class Host:
                 )
                 process.start()
                 try:
-                    process.join(self.state.limits["seconds"])
+                    wait_for_capture(
+                        process, self.state.limits["seconds"], self.state.limits["memory_bytes"]
+                    )
                     if process.is_alive():
                         raise RuntimeError("capture deadline exceeded")
                     if process.exitcode != 0 or not Path(output).exists():

@@ -587,6 +587,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "pip-audit" },
+    { name = "psutil" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "ty" },
@@ -622,6 +623,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "pip-audit", specifier = ">=2.10.1" },
+    { name = "psutil", specifier = ">=7.2" },
     { name = "pytest", specifier = ">=8.3.3" },
     { name = "ruff", specifier = ">=0.6.8" },
     { name = "ty", specifier = ">=0.0.94" },

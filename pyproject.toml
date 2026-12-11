@@ -33,6 +33,7 @@ dependencies = [
 dev = [
     "pip-audit>=2.10.1",
     "pytest>=8.3.3",
+    "psutil>=7.2",
     "ruff>=0.6.8",
     "ty>=0.0.94",
     "vulture>=2.16",
