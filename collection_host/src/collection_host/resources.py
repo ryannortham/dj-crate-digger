@@ -12,6 +12,10 @@ def constrain_memory(max_bytes):
     if os.name != "nt":
         import resource
 
+        # RLIMIT_AS only prevents future allocations. A small capture can finish
+        # entirely inside the memory already mapped by the Python worker.
+        if resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024 > max_bytes:
+            raise MemoryError("capture memory limit exceeded")
         resource.setrlimit(resource.RLIMIT_AS, (max_bytes, max_bytes))
         return None
     import ctypes

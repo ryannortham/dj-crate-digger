@@ -775,36 +775,38 @@ def test_standalone_people_save_tidal_portraits_profiles_and_cooldowns(svc, monk
 
     monkeypatch.setattr(provider, "session", lambda: SimpleNamespace(search=search))
     monkeypatch.setattr(svc, "providers", lambda: [provider])
-    monkeypatch.setattr(svc, "judge", lambda **kw: pytest.fail("Artwork must not judge"))
     with svc.db.connect() as conn:
         pid = svc.db.people.get_or_create(conn, "OOTORO")
         missing = svc.db.people.get_or_create(conn, "Unknown")
-    before = svc.db.path.read_bytes()
-    assert svc.artwork_show(person_ids=[pid, missing])["pending"] == {
-        "tracks": [],
-        "people": sorted([pid, missing]),
-    }
-    assert svc.db.path.read_bytes() == before
-    assert calls == []
-    run = Runner(svc).run("artwork-enrich", {"person_ids": [pid, missing, pid]})
-    assert run["status"] == "done"
-    assert sorted(calls) == ["OOTORO", "Unknown"]
-    snapshot = svc.artwork_show(person_ids=[pid, missing])
-    assert snapshot["items"] == []
-    assert snapshot["pending"] == {"tracks": [], "people": []}
-    person = next(p for p in snapshot["people"] if p["person_id"] == pid)
-    assert person["artwork"][0]["url"] == PHOTO
-    assert person["artwork"][0]["profile_url"] == "https://tidal.com/browse/artist/18308401"
-    with svc.db.read() as conn:
-        saved = conn.execute("SELECT * FROM person_artwork WHERE person_id=?", (pid,)).fetchone()
-        assert saved["external_id"] == "18308401"
-        assert saved["outcome"] == "matched"
-    svc.artwork_enrich(person_ids=[pid, missing])
-    assert len(calls) == 2
     from auth_helpers import create_owner_app as create_app
     from fastapi.testclient import TestClient
 
     with TestClient(create_app(svc, token="fixture")) as client:
+        monkeypatch.setattr(svc, "judge", lambda **kw: pytest.fail("Artwork must not judge"))
+        before = svc.db.path.read_bytes()
+        assert svc.artwork_show(person_ids=[pid, missing])["pending"] == {
+            "tracks": [],
+            "people": sorted([pid, missing]),
+        }
+        assert svc.db.path.read_bytes() == before
+        assert calls == []
+        run = Runner(svc).run("artwork-enrich", {"person_ids": [pid, missing, pid]})
+        assert run["status"] == "done"
+        assert sorted(calls) == ["OOTORO", "Unknown"]
+        snapshot = svc.artwork_show(person_ids=[pid, missing])
+        assert snapshot["items"] == []
+        assert snapshot["pending"] == {"tracks": [], "people": []}
+        person = next(p for p in snapshot["people"] if p["person_id"] == pid)
+        assert person["artwork"][0]["url"] == PHOTO
+        assert person["artwork"][0]["profile_url"] == "https://tidal.com/browse/artist/18308401"
+        with svc.db.read() as conn:
+            saved = conn.execute(
+                "SELECT * FROM person_artwork WHERE person_id=?", (pid,)
+            ).fetchone()
+            assert saved["external_id"] == "18308401"
+            assert saved["outcome"] == "matched"
+        svc.artwork_enrich(person_ids=[pid, missing])
+        assert len(calls) == 2
         url = f"/api/artwork?person_ids={pid}"
         assert client.get(url).status_code == 401
         response = client.get(url, headers={"Authorization": "Bearer fixture"})

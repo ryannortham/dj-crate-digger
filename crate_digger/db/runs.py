@@ -201,6 +201,7 @@ class RunRepository:
         kind: str | list[str] | None = None,
         status: str | list[str] | None = None,
         integration: str | list[str] | None = None,
+        summary: bool = False,
     ) -> list[dict]:
         conditions, values = [], []
         if before is not None:
@@ -247,8 +248,26 @@ class RunRepository:
                 values.extend([selected] * 10)
             conditions.append("(" + " OR ".join(integration_clauses) + ")")
         where = " WHERE " + " AND ".join(conditions) if conditions else ""
+        columns = "*"
+        if summary:
+            # Activity loads full diagnostics only when a row is expanded.
+            columns = """id,kind,params,status,started_at,finished_at,error,
+                json_object(
+                    'label',json_extract(result,'$.label'),
+                    'status',json_extract(result,'$.status'),
+                    'message',json_extract(result,'$.message'),
+                    'error',json_extract(result,'$.error'),
+                    'cancelled',json_extract(result,'$.cancelled'),
+                    'ranking_skipped',json_extract(result,'$.ranking_skipped'),
+                    'crate_skipped',json_extract(result,'$.crate_skipped'),
+                    'enrichment',json_object('failed',json_extract(result,'$.enrichment.failed')),
+                    'queue',json(CASE WHEN json_type(result,'$.queue')='object' THEN
+                        json_object('total',coalesce(json_extract(result,'$.queue.total'),
+                            json_array_length(result,'$.queue.items')),
+                            'assessment',json_extract(result,'$.queue.assessment')) END)
+                ) AS result"""
         rows = conn.execute(
-            f"SELECT * FROM runs{where} ORDER BY started_at DESC, id DESC LIMIT ?",  # noqa: S608 - Conditions are internal constants; all filter values are bound.
+            f"SELECT {columns} FROM runs{where} ORDER BY started_at DESC, id DESC LIMIT ?",  # noqa: S608 - Conditions are internal constants; all filter values are bound.
             [*values, limit],
         ).fetchall()
         return [self._decode(row, conn) for row in rows]

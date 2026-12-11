@@ -93,7 +93,7 @@ def test_search_target_migration_preserves_custom_settings_and_populated_history
         if key != "anchor_prior_sets"
     ]
     actual = snapshot(db)
-    expected["library_revision"] = [(1, 0)]
+    expected["library_revision"] = [(1, 0, 0, 0)]
     # Migration 22 additionally materialises the corrected Track age defaults.
     defaults = [
         row

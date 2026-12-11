@@ -82,7 +82,7 @@ def show(services: Services, source: str | None = None) -> dict:
             )
         }
         providers = {p.name: p for p in services.providers()}
-        corpus = digs._corpus(services, conn, providers)
+        corpus = services._library_cache.catalogue(conn)
         genre_tags = artist_genre_tags(
             conn, corpus.identity, corpus.credits, services.config.enabled_collections()
         )

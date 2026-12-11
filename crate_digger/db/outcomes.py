@@ -190,10 +190,12 @@ def presentation(
     surface: str,
     kind: str = "regular",
     presentation_id: str | None = None,
+    *,
+    identity: TrackIdentity | None = None,
 ) -> str:
     """An adapter's delivery receipt. It makes no claim about display or listening."""
     key = presentation_id or uuid4().hex
-    identity = TrackIdentity.load(conn)
+    identity = identity or TrackIdentity.load(conn)
     conn.execute(
         "INSERT OR IGNORE INTO recommendation_presentations "
         "(id, surface, kind, run_id, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -264,64 +266,84 @@ def adoption_conflicts(conn, identity) -> set[int]:
     return conflicts
 
 
-def history(conn, track_id: int | None = None) -> list[dict]:
-    identity = TrackIdentity.load(conn)
+_HISTORY_REFS = """
+    SELECT rowid AS ref, track_id, observed_at, 'discovery' AS event FROM discovery_observations
+    UNION ALL SELECT rowid, track_id, observed_at, 'collection' FROM collection_outcomes
+    UNION ALL SELECT rowid, track_id, observed_at, 'successful_find' FROM successful_finds
+    UNION ALL SELECT rowid, track_id, reviewed_at, 'review' FROM review_history
+    UNION ALL SELECT rowid, track_id, observed_at, stage FROM recommendation_exposures
+"""
+_HISTORY_DETAIL = {
+    "discovery": "SELECT * FROM discovery_observations WHERE rowid=?",
+    "collection": "SELECT * FROM collection_outcomes WHERE rowid=?",
+    "successful_find": "SELECT * FROM successful_finds WHERE rowid=?",
+    "review": "SELECT * FROM review_history WHERE rowid=?",
+}
+
+
+def history(conn, identity, track_id, limit, offset) -> dict:
     if track_id is not None and track_id not in identity.tracks:
         raise KeyError(f"No track {track_id}")
-    members = set(identity.members(track_id)) if track_id is not None else set(identity.tracks)
+    # Sort narrow event references first. Decode identity, basis and exposure evidence
+    # only for the page being returned.
+    source = f" FROM ({_HISTORY_REFS})"
+    params = ()
+    if track_id is not None:
+        source += " WHERE track_id IN (SELECT value FROM json_each(?))"
+        params = (json.dumps(identity.members(track_id)),)
+    total = conn.execute("SELECT count(*)" + source, params).fetchone()[0]
+    refs = conn.execute(
+        "SELECT ref,event"
+        + source
+        + " ORDER BY observed_at DESC,track_id DESC,event DESC,ref LIMIT ? OFFSET ?",
+        (*params, limit, offset),
+    )
     labels, conflicts = identity.reviews(conn.execute("SELECT * FROM reviews"))
     conflict_ids = {c["track_id"] for c in conflicts}
     collection_conflicts = adoption_conflicts(conn, identity)
     result = []
-    for table, event in (
-        ("discovery_observations", "discovery"),
-        ("collection_outcomes", "collection"),
-        ("successful_finds", "successful_find"),
-        ("review_history", "review"),
-    ):
-        for row in conn.execute(f"SELECT * FROM {table}"):  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
-            if row["track_id"] not in members:
-                continue
-            item = dict(row)
-            item["event"] = event
-            item["observed_at"] = item.get("observed_at", item.get("reviewed_at"))
-            for field in ("identity", "basis"):
-                if field in item:
-                    item[field] = json.loads(item[field])
-            item["current_identity"] = identity.describe(row["track_id"])
-            representative = identity.representative[row["track_id"]]
-            item["current_review"] = labels.get(representative)
-            item["review_conflict"] = representative in conflict_ids
-            if event == "collection":
-                item["current_adoption_status"] = (
-                    "contradicted_by_collection_date"
-                    if representative in collection_conflicts
-                    and item["classification"] == "observed_adoption"
-                    else item["classification"]
-                )
-            if event == "successful_find":
-                item["basis_status"] = "frozen_exact_assessment"
-                if item["basis"]["type"] == "review":
-                    latest = conn.execute(
-                        f"SELECT id FROM review_history WHERE track_id IN ({','.join('?' * len(identity.members(row['track_id'])))}) "  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
-                        "ORDER BY id DESC LIMIT 1",
-                        identity.members(row["track_id"]),
-                    ).fetchone()
-                    item["basis_status"] = (
-                        "current_review"
-                        if latest and latest[0] == item["basis"]["review_id"]
-                        else "superseded_review"
-                    )
-            result.append(item)
-    for row in conn.execute(
-        "SELECT e.*, p.surface, p.kind, p.run_id FROM recommendation_exposures e "
-        "JOIN recommendation_presentations p ON p.id = e.presentation_id"
-    ):
-        if row["track_id"] in members:
-            result.append(
-                dict(row) | {"event": row["stage"], "identity": json.loads(row["identity"])}
+    for ref, event in refs:
+        if event in ("delivered", "displayed"):
+            row = conn.execute(
+                "SELECT e.*,p.surface,p.kind,p.run_id FROM recommendation_exposures e "
+                "JOIN recommendation_presentations p ON p.id=e.presentation_id WHERE e.rowid=?",
+                (ref,),
+            ).fetchone()
+            result.append(dict(row) | {"event": event, "identity": json.loads(row["identity"])})
+            continue
+        row = conn.execute(_HISTORY_DETAIL[event], (ref,)).fetchone()
+        item = dict(row)
+        item["event"] = event
+        item["observed_at"] = item.get("observed_at", item.get("reviewed_at"))
+        for field in ("identity", "basis"):
+            if field in item:
+                item[field] = json.loads(item[field])
+        item["current_identity"] = identity.describe(row["track_id"])
+        representative = identity.representative[row["track_id"]]
+        item["current_review"] = labels.get(representative)
+        item["review_conflict"] = representative in conflict_ids
+        if event == "collection":
+            item["current_adoption_status"] = (
+                "contradicted_by_collection_date"
+                if representative in collection_conflicts
+                and item["classification"] == "observed_adoption"
+                else item["classification"]
             )
-    return sorted(result, key=lambda r: (r["observed_at"], r["track_id"], r["event"]), reverse=True)
+        if event == "successful_find":
+            item["basis_status"] = "frozen_exact_assessment"
+            if item["basis"]["type"] == "review":
+                latest = conn.execute(
+                    f"SELECT id FROM review_history WHERE track_id IN ({','.join('?' * len(identity.members(row['track_id'])))}) "  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
+                    "ORDER BY id DESC LIMIT 1",
+                    identity.members(row["track_id"]),
+                ).fetchone()
+                item["basis_status"] = (
+                    "current_review"
+                    if latest and latest[0] == item["basis"]["review_id"]
+                    else "superseded_review"
+                )
+        result.append(item)
+    return {"items": result, "total": total, "limit": limit, "offset": offset}
 
 
 def metrics(conn) -> dict:

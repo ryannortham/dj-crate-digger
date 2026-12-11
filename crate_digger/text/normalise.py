@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Sequence
+from functools import lru_cache
 
 ARTIST_SPLIT_RE = re.compile(
     r"\s+(?:feat\.?|ft\.?|featuring|with|vs\.?|x|pres\.?|presents)\s+|\s*&\s*|\s*,\s*", re.I
@@ -26,6 +27,16 @@ def artist_name_pattern(name: str) -> str:
     return r"(?<!\w)" + body + r"(?!\w)"
 
 
+@lru_cache(maxsize=32)
+def protected_name_patterns(names: tuple[str, ...]) -> tuple[re.Pattern[str], ...]:
+    """Compile each configured name once, preserving longest-name precedence."""
+    return tuple(
+        re.compile(artist_name_pattern(name), re.I)
+        for name in sorted(set(names), key=len, reverse=True)
+        if name.strip()
+    )
+
+
 def safe_split_artists(
     text: str, regex: re.Pattern | None = None, duos: Sequence[str] = ()
 ) -> list[str]:
@@ -38,16 +49,14 @@ def safe_split_artists(
 
     placeholders: dict[str, str] = {}
     current_text = text
-    for duo in sorted(set(duos), key=len, reverse=True):
-        if not duo.strip():
-            continue
 
-        def protect(match):
-            placeholder = f"__DUO_{len(placeholders)}__"
-            placeholders[placeholder] = match.group()
-            return placeholder
+    def protect(match):
+        placeholder = f"__DUO_{len(placeholders)}__"
+        placeholders[placeholder] = match.group()
+        return placeholder
 
-        current_text = re.sub(artist_name_pattern(duo), protect, current_text, flags=re.I)
+    for pattern in protected_name_patterns(tuple(duos)):
+        current_text = pattern.sub(protect, current_text)
 
     restored_parts = []
     for part in regex.split(current_text):
@@ -57,13 +66,15 @@ def safe_split_artists(
     return restored_parts
 
 
+_LATIN_LIGATURES = str.maketrans({"æ": "ae", "Æ": "AE"})
+
+
 def ascii_fold(value: str) -> str:
-    normalised = unicodedata.normalize(
-        "NFKD", value.translate(str.maketrans({"æ": "ae", "Æ": "AE"}))
-    )
+    normalised = unicodedata.normalize("NFKD", value.translate(_LATIN_LIGATURES))
     return normalised.encode("ascii", "ignore").decode("ascii")
 
 
+@lru_cache(maxsize=16384)
 def clean_token(value: str) -> str:
     value = ascii_fold(value).lower()
     value = value.replace("’", "'")
@@ -74,9 +85,7 @@ def clean_token(value: str) -> str:
 def normalise_artist(artist: str, split_on_joiners: bool = True, duos: Sequence[str] = ()) -> str:
     splitter = ARTIST_SPLIT_RE if split_on_joiners else ARTIST_SPLIT_NO_JOINERS_RE
     parts = [
-        clean_token(part)
-        for part in safe_split_artists(artist, splitter, duos)
-        if clean_token(part)
+        token for part in safe_split_artists(artist, splitter, duos) if (token := clean_token(part))
     ]
     unique = sorted(set(parts))
     return " ".join(unique)

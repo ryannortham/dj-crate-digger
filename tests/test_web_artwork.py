@@ -61,9 +61,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     else:
         expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_count(0)
         expect(page.get_by_role("button", name="Mute", exact=True)).to_be_visible()
-    tidal = page.get_by_role(
-        "link", name="Open Discovery in Tidal" if width <= 850 else "Open in Tidal", exact=True
-    )
+    tidal = page.get_by_role("link", name="Open in Tidal", exact=True)
     expect(tidal).to_be_visible()
     expect(tidal).to_have_attribute("href", "https://tidal.com/track/7")
     if width > 850:

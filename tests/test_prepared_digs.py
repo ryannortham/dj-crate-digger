@@ -689,21 +689,23 @@ def test_pause_removal_migration_releases_saved_timer_errors(prepared):
     with services.db.connect() as conn:
         for number, script in enumerate(MIGRATIONS[:25], 1):
             conn.executescript(f"{script}\nPRAGMA user_version={number};")
-    services.digs_add("Paused")
-    services.digs_add("Challenge")
-    with services.db.connect() as conn:
-        services.db.settings.put(conn, "backoff:test", "2099-10-23T00:00:00+00:00")
         conn.execute(
-            "UPDATE dig_selectors SET status='blocked', error=? WHERE person_id=?",
+            "INSERT INTO dig_drafts(source,created_at) VALUES ('test', ?)",
+            (datetime.now(UTC).isoformat(),),
+        )
+        for position, (name, error) in enumerate(
             (
-                "Searching is paused until 2099-10-23T00:00:00+00:00",
-                selector(services.digs_show(), "Paused")["person_id"],
-            ),
-        )
-        conn.execute(
-            "UPDATE dig_selectors SET status='blocked', error=? WHERE person_id=?",
-            ("Source challenge", selector(services.digs_show(), "Challenge")["person_id"]),
-        )
+                ("Paused", "Searching is paused until 2099-10-23T00:00:00+00:00"),
+                ("Challenge", "Source challenge"),
+            )
+        ):
+            pid = services.db.people.get_or_create(conn, name)
+            conn.execute(
+                "INSERT INTO dig_selectors(source, person_id, position, manual, status, error) "
+                "VALUES ('test', ?, ?, 1, 'blocked', ?)",
+                (pid, position, error),
+            )
+        services.db.settings.put(conn, "backoff:test", "2099-10-23T00:00:00+00:00")
     services.db.migrate()
     state = services.digs_show()
     assert selector(state, "Paused")["status"] == "queued"

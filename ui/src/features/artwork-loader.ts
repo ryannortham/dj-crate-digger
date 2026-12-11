@@ -1,5 +1,6 @@
+import { notifyRunnerComplete, waitForRunner } from "@/lib/runner-wait";
 import { api, ApiError, json, queryClient } from "@/lib/api";
-import type { InfiniteData } from "@tanstack/react-query";
+import { replaceEqualDeep, type InfiniteData } from "@tanstack/react-query";
 import type {
   HistoryPerson,
   Link,
@@ -133,6 +134,7 @@ export async function enrichArtwork(
   personIds: number[] = [],
 ) {
   let run: Run;
+  let conflicts = 0;
   for (;;) {
     try {
       run = await api<Run>(
@@ -149,16 +151,25 @@ export async function enrichArtwork(
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 409) throw error;
       // A dig or another browser owns the runner. Leave the list usable and wait our turn.
-      await pause();
+      await waitForRunner(conflicts++);
     }
   }
   const query = new URLSearchParams([
     ...trackIds.map((id) => ["track_ids", String(id)]),
     ...personIds.map((id) => ["person_ids", String(id)]),
   ]);
+  let previous: ArtworkSnapshot | undefined;
   for (;;) {
     const snapshot = await api<ArtworkSnapshot>(`/api/artwork?${query}`);
-    applyArtwork(snapshot);
+    const current = replaceEqualDeep(previous, snapshot);
+    if (
+      !previous ||
+      current.items !== previous.items ||
+      current.people !== previous.people
+    ) {
+      applyArtwork(current);
+    }
+    previous = current;
     if (snapshot.pending) {
       updateArtworkPending(
         requestIds(trackIds, personIds),
@@ -172,6 +183,7 @@ export async function enrichArtwork(
       );
     }
     if (run.status !== "running") {
+      notifyRunnerComplete();
       await Promise.all(
         personIds.map((id) =>
           queryClient.invalidateQueries({ queryKey: ["people", id] }),

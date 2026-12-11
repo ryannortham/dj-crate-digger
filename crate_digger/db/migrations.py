@@ -964,3 +964,76 @@ CREATE TABLE collection_host_migrations (
  migrated_at TEXT NOT NULL
 );
 """)
+
+# Track independent changes to votes and to display-only metadata. The existing
+# library revision still advances for every change, including changes from other processes.
+MIGRATIONS.append(
+    "ALTER TABLE library_revision ADD COLUMN reviews INTEGER NOT NULL DEFAULT 0;"  # noqa: S608 - Static migration identifiers.
+    "ALTER TABLE library_revision ADD COLUMN presentation INTEGER NOT NULL DEFAULT 0;"
+    "CREATE TRIGGER library_portrait_crops_delete AFTER DELETE ON portrait_crops "
+    "BEGIN UPDATE library_revision SET value=value+1 WHERE id=1; END;"
+    "CREATE TABLE prepared_queue (id INTEGER PRIMARY KEY CHECK (id=1), signature TEXT NOT NULL,"
+    " payload BLOB NOT NULL, evidence TEXT NOT NULL, ranking BLOB NOT NULL);"
+    + "".join(
+        f"CREATE TRIGGER revision_{table}_{action.lower()} AFTER {action} ON {table} "  # noqa: S608 - Static migration identifiers.
+        f"BEGIN UPDATE library_revision SET {column}={column}+1 WHERE id=1; END;"
+        for column, tables in (
+            ("reviews", ("reviews", "review_history")),
+            (
+                "presentation",
+                (
+                    "track_links",
+                    "track_artwork",
+                    "person_artwork",
+                    "person_biographies",
+                    "portrait_crops",
+                    "genre_assignments",
+                    "genre_overrides",
+                    "genre_buckets",
+                    "genre_memberships",
+                    "genre_concepts",
+                    "genre_aliases",
+                    "genre_parents",
+                    "genre_exclusions",
+                ),
+            ),
+        )
+        for table in tables
+        for action in ("INSERT", "UPDATE", "DELETE")
+    )
+)
+
+# Completed dig history only needs the recorded search receipts and the frozen ordering
+# and fit of its recommendations. Keep the full run result available for run details.
+MIGRATIONS.append("""
+CREATE TABLE completed_dig_history (
+    id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    finished_at TEXT NOT NULL,
+    sources TEXT,
+    queue TEXT
+);
+CREATE VIEW completed_dig_projection AS
+SELECT id,finished_at,json_extract(result,'$.tracklists.sources') AS sources,
+       CASE WHEN json_type(result,'$.queue.items')='array' THEN (
+           SELECT json_group_array(json_object(
+               'track_id',json_extract(item.value,'$.track_id'),
+               'model_fit',json_extract(item.value,'$.model_fit')
+           )) FROM json_each(result,'$.queue.items') item
+       ) END AS queue
+FROM runs
+WHERE kind IN ('sync','digs-start') AND status='done' AND finished_at IS NOT NULL
+  AND COALESCE(json_extract(result,'$.prepared'),0)=0;
+INSERT INTO completed_dig_history SELECT * FROM completed_dig_projection;
+CREATE TRIGGER completed_dig_insert AFTER INSERT ON runs
+WHEN NEW.kind IN ('sync','digs-start') AND NEW.status='done'
+BEGIN
+    INSERT INTO completed_dig_history SELECT * FROM completed_dig_projection WHERE id=NEW.id;
+END;
+CREATE TRIGGER completed_dig_update AFTER UPDATE OF kind,status,finished_at,result ON runs
+WHEN (NEW.kind IN ('sync','digs-start') AND NEW.status='done')
+  OR (OLD.kind IN ('sync','digs-start') AND OLD.status='done')
+BEGIN
+    DELETE FROM completed_dig_history WHERE id=OLD.id;
+    INSERT INTO completed_dig_history SELECT * FROM completed_dig_projection WHERE id=NEW.id;
+END;
+""")

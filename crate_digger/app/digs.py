@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -21,16 +20,9 @@ if TYPE_CHECKING:
     from crate_digger.app.services import Services
 
 
-def _corpus(services: Services, conn: sqlite3.Connection, providers: dict[str, Provider]) -> Corpus:
-    return Corpus(
-        conn,
-        services.db.settings.taste(conn),
-        providers={name: provider.label for name, provider in providers.items()},
-    )
-
-
 def person(corpus: Corpus, providers: dict[str, Provider], person_id: int) -> dict:
     result = corpus.person(person_id)
+    result["artwork"] = [dict(image) for image in result["artwork"]]
     for image in result["artwork"]:
         provider = providers.get(image["provider"])
         if isinstance(provider, PersonSearch):
@@ -42,7 +34,7 @@ def person(corpus: Corpus, providers: dict[str, Provider], person_id: int) -> di
 def decorate_plan(services: Services, result: dict) -> dict:
     providers = {p.name: p for p in services.providers()}
     with services.db.read() as conn:
-        corpus = _corpus(services, conn, providers)
+        corpus = services._library_cache.catalogue(conn)
         for source in result["sources"].values():
             for row in source.get("plan", []) + source.get("waiting", []):
                 pid = row.get("person_id")
@@ -60,7 +52,7 @@ def search(services: Services, query: str, limit: int, catalogue: bool = True) -
     page([], limit, 0)
     providers = {p.name: p for p in services.providers()}
     with services.db.read() as conn:
-        corpus = _corpus(services, conn, providers)
+        corpus = services._library_cache.catalogue(conn)
         name_aliases = aliases(conn)
         matching = {clean_token(v) for k, v in name_aliases.items() if query_key in k}
         split_parts = {
@@ -93,7 +85,7 @@ def search(services: Services, query: str, limit: int, catalogue: bool = True) -
             and (query_key in clean_token(name) or clean_token(name) in matching)
         ]
         if rows:
-            values = affinities.evidence(conn, corpus, display=True)
+            values = services._library_cache.artist_evidence(conn, corpus)
             for row in rows:
                 detail = affinities.detail(values, row["person_id"], row["name"])
                 row["selector_trust"] = detail.get("display_roles", detail["roles"])["selector"][
@@ -177,7 +169,7 @@ def history(
     sources = {s.name for s in services.tracklist_sources(source)}
     providers = {p.name: p for p in services.providers()}
     with services.db.read() as conn:
-        corpus = _corpus(services, conn, providers)
+        corpus = services._library_cache.catalogue(conn)
         checks = [
             row
             for row in searches.completed(conn, corpus.people)

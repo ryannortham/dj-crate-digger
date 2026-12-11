@@ -209,6 +209,18 @@ class OpenAIDecisions(JudgeBackend):
     def cache_material(self, question: Question | ChoiceQuestion, text: AssessmentInput) -> str:
         return json.dumps([self.config.model, question_payload(question), text], sort_keys=True)
 
+    def input_hashes(self, questions: list[Question], text: AssessmentInput) -> list[str]:
+        # json.dumps([model, question, text], sort_keys=True) has one shared suffix.
+        # Encode that potentially large input once without changing existing cache keys.
+        suffix = (", " + json.dumps(text, sort_keys=True) + "]").encode()
+        result = []
+        for question in questions:
+            prefix = json.dumps([self.config.model, question_payload(question)], sort_keys=True)
+            digest = hashlib.sha256(prefix[:-1].encode())
+            digest.update(suffix)
+            result.append(digest.hexdigest())
+        return result
+
     def cost(self, input_tokens: int) -> float:
         return input_tokens * self.config.usd_per_million_input_tokens / 1_000_000
 

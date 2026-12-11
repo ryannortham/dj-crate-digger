@@ -668,6 +668,7 @@ type PlaybackState = ReturnType<typeof usePlayback>;
 const PlaybackContext = createContext<
   (PlaybackState & { previous?: () => void }) | null
 >(null);
+const PlayingProviderContext = createContext<string | undefined>(undefined);
 const RowPlaybackContext = createContext<{
   trackId: number | undefined;
   playing: boolean;
@@ -825,7 +826,9 @@ export function PlaybackProvider({
         }}
         onError={playback.failed}
       />
-      <RowPlaybackContext value={rowPlayback}>{children}</RowPlaybackContext>
+      <PlayingProviderContext value={playback.source?.provider}>
+        <RowPlaybackContext value={rowPlayback}>{children}</RowPlaybackContext>
+      </PlayingProviderContext>
     </PlaybackContext>
   );
 }
@@ -1029,6 +1032,42 @@ export function PlaybackControls({
     </section>
   );
 }
+export function usePlayerLink(track: Track | null) {
+  const provider = useContext(PlayingProviderContext);
+  return (
+    track &&
+    (track.links?.find((entry) => entry.provider === provider) ??
+      primaryProviderLink(track))
+  );
+}
+
+export function PlayerProviderLink({ link }: { link?: Link | null }) {
+  if (!link)
+    return <span className="player-provider-placeholder" aria-hidden="true" />;
+  return (
+    <div id="player-link" className="flex shrink-0 items-center gap-2">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="player-provider-link"
+        aria-label={`Open in ${providerLabel(link.provider, link.label)}`}
+        asChild
+      >
+        <ExternalLink
+          href={link.url}
+          aria-label={`Open in ${providerLabel(link.provider, link.label)}`}
+        >
+          <ProviderIcon
+            provider={link.provider}
+            className="player-brand-mark size-6"
+            player
+          />
+        </ExternalLink>
+      </Button>
+    </div>
+  );
+}
+
 export function Player({
   library,
   navigate,
@@ -1154,33 +1193,7 @@ export function Player({
   const renderIdentity = () => (
     <TrackTransition trackId={track.track_id}>
       <div className="player-identity">
-        {preferred ? (
-          <div id="player-link" className="flex shrink-0 items-center gap-2">
-            {[preferred].map((link) => (
-              <Button
-                key={link.provider}
-                variant="ghost"
-                size="icon"
-                className="player-provider-link"
-                aria-label={`Open in ${providerLabel(link.provider, link.label)}`}
-                asChild
-              >
-                <ExternalLink
-                  href={link.url}
-                  aria-label={`Open in ${providerLabel(link.provider, link.label)}`}
-                >
-                  <ProviderIcon
-                    provider={link.provider}
-                    className="player-brand-mark size-6"
-                    player
-                  />
-                </ExternalLink>
-              </Button>
-            ))}
-          </div>
-        ) : (
-          <span className="player-provider-placeholder" aria-hidden="true" />
-        )}
+        <PlayerProviderLink link={preferred} />
         <Cover track={track} className="player-cover" />
         <div ref={genreRef} id="playing" className="playing">
           <button

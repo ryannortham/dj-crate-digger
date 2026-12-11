@@ -1089,7 +1089,22 @@ function Workspace({
       )}
     </main>
   );
-  const workspace = <WorkspacePanel>{renderMain()}</WorkspacePanel>;
+  const mobileHeader = mobile && !listening && (
+    <div className="topbar">
+      {brand}
+      <Button
+        variant="ghost"
+        id="mobile-settings"
+        aria-label="Settings"
+        onClick={() => navigate("discovery")}
+      >
+        <Settings /> Settings
+      </Button>
+    </div>
+  );
+  const workspace = (
+    <WorkspacePanel topbar={mobileHeader}>{renderMain()}</WorkspacePanel>
+  );
   const content = (
     <div className="content-column">
       {mobile ? <ScreenTransition>{workspace}</ScreenTransition> : workspace}
@@ -1202,6 +1217,7 @@ function Workspace({
           <div id="sheet-embed" className="mobile-now-playing">
             <Inspector
               section="heading"
+              onPlayingTrack={openPlayingTrack}
               library={playbackLibrary}
               onPerson={selectPerson}
               play={playRelated}
@@ -1403,24 +1419,6 @@ function Workspace({
           connection={runs.connection}
           onDigScreen={view === "dig"}
         />
-        {mobile && !listening && (
-          <div className="topbar">
-            {brand}
-            <div className="flex items-center gap-2">
-              {mobile && (
-                <Button
-                  variant="ghost"
-                  id="mobile-settings"
-                  aria-label="Settings"
-                  onClick={() => navigate("discovery")}
-                >
-                  <Settings />
-                  Settings
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
         {mobile ? (
           <div className="mobile-body">
             {content}

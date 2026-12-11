@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 from crate_digger.collection.genres import artist_genre_tags
 from crate_digger.discovery.search_plan import cooldown_hours, rank_candidates, search_candidates
-from crate_digger.ranking.corpus import Corpus
 from crate_digger.text.timeutil import parse
 
 if TYPE_CHECKING:
@@ -27,7 +26,7 @@ def page(items: list[dict], limit: int, offset: int) -> dict:
 
 
 class LibraryReads:
-    def __init__(self, services: Services, *, people: bool = False):
+    def __init__(self, services: Services, *, people: bool = False, profile_dates: bool = True):
         self.dj_order: dict[int, int] = {}
         with services.db.read() as conn:
             settings = services.db.settings.taste(conn)
@@ -37,12 +36,7 @@ class LibraryReads:
             self.artist_control_ids |= {
                 r["person_id"] for r in conn.execute("SELECT person_id FROM artist_profiles")
             }
-            self.corpus = Corpus(
-                conn,
-                settings,
-                signals=services.signals(),
-                providers={p.name: p.label for p in services.providers()},
-            )
+            self.corpus = services._library_cache.catalogue(conn)
             self.genre_tags = (
                 artist_genre_tags(
                     conn,
@@ -53,10 +47,8 @@ class LibraryReads:
                 if people
                 else {}
             )
-            from crate_digger.app import affinities
-
             self.artist_evidence = (
-                affinities.evidence(conn, self.corpus, display=True) if people else None
+                services._library_cache.artist_evidence(conn, self.corpus) if people else None
             )
             from crate_digger.ranking.artists import candidate
 
@@ -74,7 +66,7 @@ class LibraryReads:
                     "ORDER BY reviewed_at DESC, track_id DESC"
                 )
             ]
-            self._load_listening(services, conn, people, settings)
+            self._load_listening(services, conn, people, settings, profile_dates)
         self._index_people(people)
 
     def reviewed(
@@ -298,9 +290,9 @@ class LibraryReads:
             "reviews": self.reviewed(None, limit, offset, self.person_tracks[role][person_id]),
         }
 
-    def _load_listening(self, services, conn, people, settings):
+    def _load_listening(self, services, conn, people, settings, profile_dates):
         self.recommended_at: dict[int, str] = {}
-        if people:
+        if people and profile_dates:
             for exposure in conn.execute(
                 "SELECT track_id, MIN(observed_at) AS recommended_at "
                 "FROM ("
@@ -315,7 +307,7 @@ class LibraryReads:
                 stamp = exposure["recommended_at"]
                 self.recommended_at[track_id] = min(self.recommended_at.get(track_id, stamp), stamp)
         self.last_played: dict[int, str] = {}
-        if people:
+        if people and profile_dates:
             enabled_collections = set(services.config.enabled_collections())
             for entry in conn.execute(
                 "SELECT track_id, collection, played_on FROM listening_entries "
@@ -343,20 +335,25 @@ class LibraryReads:
                 settings,
                 source.name if source else "",
                 include_cooling=True,
+                corpus=self.corpus,
             )
             self.dj_order = {p["person_id"]: i for i, p in enumerate(rank_candidates(candidates))}
-            enabled = {s.name: s.label for s in sources}
-            for check in conn.execute("SELECT * FROM search_target_checks"):
-                checked = parse(check["checked_at"])
-                if checked is None or check["source"] not in enabled:
-                    continue
-                due = checked + timedelta(
-                    hours=cooldown_hours(services.config.fetch, check["outcome"])
+            self.search_waits = self.current_waits(services, conn)
+
+    @staticmethod
+    def current_waits(services, conn):
+        waits = defaultdict(list)
+        enabled = {s.name: s.label for s in services.tracklist_sources()}
+        for check in conn.execute("SELECT * FROM search_target_checks"):
+            checked = parse(check["checked_at"])
+            if checked is None or check["source"] not in enabled:
+                continue
+            due = checked + timedelta(hours=cooldown_hours(services.config.fetch, check["outcome"]))
+            if due > datetime.now(UTC):
+                waits[check["person_id"]].append(
+                    {"source": enabled[check["source"]], "until": due.isoformat()}
                 )
-                if due > datetime.now(UTC):
-                    self.search_waits[check["person_id"]].append(
-                        {"source": enabled[check["source"]], "until": due.isoformat()}
-                    )
+        return waits
 
     def _index_people(self, people):
         self.collection_tracks: dict[int, set[int]] = defaultdict(set)

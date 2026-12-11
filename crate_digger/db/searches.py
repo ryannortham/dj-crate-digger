@@ -20,9 +20,7 @@ def completed(conn: sqlite3.Connection, people: dict[int, str]) -> list[dict]:
         names.setdefault(clean_token(name), []).append(person_id)
     latest = {}
     for run in conn.execute(
-        "SELECT id, finished_at, json_extract(result, '$.tracklists.sources') AS sources "
-        "FROM runs WHERE kind IN ('sync', 'digs-start') AND status = 'done' "
-        "AND finished_at IS NOT NULL AND COALESCE(json_extract(result, '$.prepared'), 0) = 0 "
+        "SELECT id, finished_at, sources FROM completed_dig_history "
         "ORDER BY julianday(finished_at) DESC, id DESC"
     ):
         sources = json.loads(run["sources"] or "{}")
@@ -93,7 +91,7 @@ def completed_details(
         run_id, source = check["run_id"], check["source"]
         if run_id not in queues:
             row = conn.execute(
-                "SELECT json_extract(result, '$.queue.items') FROM runs WHERE id = ?", (run_id,)
+                "SELECT queue FROM completed_dig_history WHERE id = ?", (run_id,)
             ).fetchone()
             queues[run_id] = json.loads(row[0]) if row and row[0] is not None else None
             model_fits[run_id] = {}

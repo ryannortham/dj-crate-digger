@@ -1,3 +1,4 @@
+import { notifyRunnerComplete, waitForRunner } from "./runner-wait";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, ApiError, json, queryClient } from "@/lib/api";
@@ -33,6 +34,7 @@ export function applyGenres(items: GenreItem[]) {
       .filter((item) => item.primary_genre)
       .map((item) => [item.track_id, item.primary_genre]),
   );
+  if (!tags.size) return;
   function patch(value: unknown): unknown {
     if (!value || typeof value !== "object") return value;
     if (Array.isArray(value)) {
@@ -49,7 +51,22 @@ export function applyGenres(items: GenreItem[]) {
       ? Object.fromEntries(entries)
       : value;
   }
-  queryClient.setQueriesData({}, patch);
+  for (const key of [
+    "library",
+    "track",
+    "people",
+    "dig",
+    "downloads",
+    "search-history",
+  ]) {
+    queryClient.setQueriesData({ queryKey: [key] }, patch);
+  }
+  for (const id of tags.keys()) {
+    void queryClient.invalidateQueries({
+      queryKey: ["track", id],
+      exact: true,
+    });
+  }
 }
 
 function pendingIds() {
@@ -69,6 +86,7 @@ function schedule() {
 
 async function drain() {
   working = true;
+  let conflicts = 0;
   try {
     while (pendingIds().length) {
       const ids = pendingIds();
@@ -86,11 +104,13 @@ async function drain() {
           await new Promise((resolve) => setTimeout(resolve, 1000));
           run = await api<Run>(`/api/runs/${run.id}`);
         }
+        conflicts = 0;
+        notifyRunnerComplete();
         applyGenres(run.result?.items ?? []);
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) {
           // Recheck visibility after waiting for the shared runner.
-          await new Promise((resolve) => setTimeout(resolve, 1200));
+          await waitForRunner(conflicts++);
           continue;
         }
         // Optional metadata must leave the listening controls usable.

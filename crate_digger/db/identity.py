@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
+from functools import lru_cache
 from itertools import combinations
 
 from rapidfuzz import fuzz
 
 from crate_digger.text.normalise import normalise_artist
 from crate_digger.text.recordings import recording_title
+
+_artist_key = lru_cache(maxsize=32768)(normalise_artist)
 
 
 class TrackIdentity:
@@ -21,7 +24,7 @@ class TrackIdentity:
         artists = {}
         for t, track in tracks.items():
             title = recording_title(track["title"])
-            artists[t] = normalise_artist(track["artist"])
+            artists[t] = _artist_key(track["artist"])
             if title[0] and artists[t]:
                 buckets[title].append(t)
         for bucket in buckets.values():

@@ -20,22 +20,21 @@ def filter_page(services, result, genre_id, limit, offset):
 
 
 def recommended_ids(services, track_ids=None):
+    if track_ids is None:
+        result, _ = services._library_cache.snapshot("queue")
+        return [row["track_id"] for row in result["items"]]
     ranker = services.ranker(services.judge(offline=True))
     identity = ranker.corpus.identity
-    selected = None if track_ids is None else {identity.representative[tid] for tid in track_ids}
+    selected = {identity.representative[tid] for tid in track_ids}
     rows = ranker.queue(track_ids=selected)["items"]
     allowed = {row["track_id"] for row in rows}
-    if track_ids is None:
-        return [row["track_id"] for row in rows]
     return [tid for tid in dict.fromkeys(track_ids) if identity.representative[tid] in allowed]
 
 
 def untagged_ids(services, track_ids):
     """Select explicit visible recordings, independently of review or recommendation status."""
-    from crate_digger.db.identity import TrackIdentity
-
     with services.db.read() as conn:
-        identity = TrackIdentity.load(conn)
+        identity = services._library_cache.catalogue(conn).identity
         selected = list(dict.fromkeys(identity.representative[tid] for tid in track_ids))
         return [
             tid

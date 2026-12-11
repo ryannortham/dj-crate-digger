@@ -130,6 +130,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         async with mcp.session_manager.run():
+            await anyio.to_thread.run_sync(services.prepare_library)
             worker.start()
             services.collection_hosts.start()
             runner.wake_digs()
@@ -218,8 +219,8 @@ def _register_pages(app: FastAPI, services: Services) -> None:
 
 def _register_status(app: FastAPI, services: Services) -> None:
     @app.get("/api/status")
-    def status() -> dict:
-        return services.status()
+    def status(request: Request) -> dict:
+        return services.status(setup_only=request.headers.get("prefer") == "return=minimal")
 
     @app.get("/api/diagnostics")
     def diagnostics_show() -> dict:
@@ -551,6 +552,7 @@ def _register_names(app: FastAPI, services: Services) -> None:
 def _register_runs(app: FastAPI, services: Services, runner: Runner) -> None:
     @app.get("/api/runs")
     def runs_list(
+        request: Request,
         limit: Annotated[int, Query(ge=1, le=1000)] = 20,
         before: Annotated[int | None, Query(ge=1)] = None,
         kind: Annotated[
@@ -565,7 +567,12 @@ def _register_runs(app: FastAPI, services: Services, runner: Runner) -> None:
     ) -> list[dict]:
         statuses: list[str] | None = list(status) if status is not None else None
         return services.runs_list(
-            limit, before=before, kind=kind, status=statuses, integration=integration
+            limit,
+            before=before,
+            kind=kind,
+            status=statuses,
+            integration=integration,
+            summary=request.headers.get("prefer") == "return=minimal",
         )
 
     @app.post("/api/runs", status_code=202)

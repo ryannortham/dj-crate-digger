@@ -503,9 +503,10 @@ def test_current_ranking_pages_cover_all_candidates_without_read_writes(tmp_path
     )
     cache_assessments(services)
     app = create_app(services, token="secret")
-    with services.db.read() as conn:
-        before = list(conn.iterdump())
     with TestClient(app) as client:
+        # Startup prepares the library index. Paginating the running API stays read-only.
+        with services.db.read() as conn:
+            before = list(conn.iterdump())
         pages = [
             client.get(f"/api/queue?limit=50&offset={offset}", headers=AUTH).json()
             for offset in (0, 50, 100)

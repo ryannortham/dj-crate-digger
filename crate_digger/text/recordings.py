@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Sequence
+from functools import lru_cache
 
 from crate_digger.text.normalise import BRACKET_RE, clean_token, normalise_artist
 
@@ -31,6 +32,7 @@ def _version(content: str) -> str:
     return f"{credit} {kind}"
 
 
+@lru_cache(maxsize=32768)
 def recording_title(title: str) -> tuple[str, tuple[str, ...]]:
     versions = []
 

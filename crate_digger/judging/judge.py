@@ -185,18 +185,36 @@ class Judge:
                     },
                 )
 
+        def complete(index, answer):
+            nonlocal done, reported
+            results[index] = answer
+            if on_result:
+                on_result(index, answer)
+            done += weights[index]
+            if done - reported >= max(1, total // 100) or done == total:
+                report()
+                reported = done
+
         report()
-        with self.backend.session(), ThreadPoolExecutor(max_workers=self.workers) as pool:
-            pending = {pool.submit(self.ask, *request): i for i, request in enumerate(requests)}
-            for future in as_completed(pending):
-                index = pending[future]
-                results[index] = future.result()
-                if on_result:
-                    on_result(index, results[index])
-                done += weights[index]
-                if done - reported >= max(1, total // 100) or done == total:
-                    report()
-                    reported = done
+        if self.offline:
+            batch_hashes = getattr(self.backend, "input_hashes", None)
+            with self.db.read() as conn:
+                for index, (_, text, questions) in enumerate(requests):
+                    hashes = (
+                        batch_hashes(questions, text)
+                        if batch_hashes
+                        else [self.input_hash(q, text) for q in questions]
+                    )
+                    cached = self.db.judgements.get_many(conn, hashes)
+                    complete(
+                        index,
+                        {q.name: cached.get(h) for q, h in zip(questions, hashes, strict=True)},
+                    )
+        else:
+            with self.backend.session(), ThreadPoolExecutor(max_workers=self.workers) as pool:
+                pending = {pool.submit(self.ask, *request): i for i, request in enumerate(requests)}
+                for future in as_completed(pending):
+                    complete(pending[future], future.result())
         return results
 
     @property

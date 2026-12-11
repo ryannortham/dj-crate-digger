@@ -536,8 +536,8 @@ def test_profile_review_counts_follow_current_verdicts_across_pages(services):
 
 def test_people_chip_filters_combine_before_pagination(services, monkeypatch):
     own(services.db, *(f"Artist {i:03d} - Song" for i in range(70)))
-    rows = services.people_list(role="dj", limit=200)["items"]
-    ids = {row["name"]: row["person_id"] for row in rows}
+    with services.db.read() as conn:
+        ids = dict(conn.execute("SELECT name, id FROM people"))
     monkeypatch.setattr(
         "crate_digger.app.reads.artist_genre_tags",
         lambda *args: {

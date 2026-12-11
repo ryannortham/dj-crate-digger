@@ -17,16 +17,18 @@ class Support(TypedDict):
     taxonomy: bool
 
 
-def support(services, conn):
+def support(services, conn, identity=None):
     repo = services.db.genres
-    identity = TrackIdentity.load(conn)
+    identity = identity or TrackIdentity.load(conn)
     lookup = repo.lookup(conn)
     providers = {p.name for p in services.providers()}
     duos = services.db.tracks.preserved(conn)
     evidence: dict[int, Support] = defaultdict(
         lambda: dict(recordings=set(), artists=set(), providers=set(), taxonomy=False)
     )
-    for tid in identity.groups:
+    observed = conn.execute("SELECT DISTINCT track_id FROM genre_observations")
+    for tid in dict.fromkeys(identity.representative[row[0]] for row in observed):
+        credited = None
         for observation in repo.observations(conn, identity.members(tid), providers):
             for term in observation["terms"]:
                 cid = lookup.get(
@@ -39,11 +41,14 @@ def support(services, conn):
                 item["recordings"].add(tid)
                 item["providers"].add(observation["provider"])
                 item["taxonomy"] |= bool(observation["priority"] and term.get("external_id"))
-                for artist, role in parse_credits(
-                    identity.tracks[tid]["artist"], identity.tracks[tid]["title"], duos
-                ):
-                    if role != "featured":
-                        item["artists"].add(clean_token(artist))
+                if credited is None:
+                    track = identity.tracks[tid]
+                    credited = {
+                        clean_token(artist)
+                        for artist, role in parse_credits(track["artist"], track["title"], duos)
+                        if role != "featured"
+                    }
+                item["artists"].update(credited)
     return evidence
 
 

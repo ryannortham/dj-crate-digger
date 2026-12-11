@@ -1,3 +1,4 @@
+import { notifyRunnerComplete } from "@/lib/runner-wait";
 import { showErrorToast, useErrorToast } from "@/components/error-toast";
 import {
   createContext,
@@ -133,6 +134,7 @@ export function RunsProvider({
         if (!mounted.current) return null;
         await queryClient.invalidateQueries({ queryKey: ["runs"] });
         await queryClient.invalidateQueries({ queryKey: ["run", next.id] });
+        notifyRunnerComplete();
         await complete.current(next);
         if (
           ["failed", "blocked"].includes(next.status) &&
@@ -172,9 +174,9 @@ export function RunsProvider({
     restoring.current = true;
     setError("");
     try {
-      const running = (await api<Run[]>("/api/runs")).filter(
-        (item) => item.status === "running",
-      );
+      const running = (
+        await api<Run[]>("/api/runs", { headers: { Prefer: "return=minimal" } })
+      ).filter((item) => item.status === "running");
       for (const item of running.filter((item) =>
         ["integrations-login", "integrations-check"].includes(item.kind),
       )) {

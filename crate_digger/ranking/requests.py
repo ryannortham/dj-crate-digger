@@ -23,7 +23,7 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def fit_requests(ranker, track_ids):
+def fit_groups(ranker, track_ids):
     shared, separate = [], []
     for tid in sorted(set(track_ids)):
         if ranker.assessment_members.intersection(ranker.corpus.identity.members(tid)):
@@ -31,8 +31,15 @@ def fit_requests(ranker, track_ids):
         else:
             shared.append(tid)
     groups = [shared[i : i + TRACKS_PER_REQUEST] for i in range(0, len(shared), TRACKS_PER_REQUEST)]
-    for group in groups + separate:
-        prefix = ranker.taste(group[0] if group in separate else None)
+    return groups + separate
+
+
+def fit_requests(ranker, track_ids):
+    for group in fit_groups(ranker, track_ids):
+        excluded = bool(
+            ranker.assessment_members.intersection(ranker.corpus.identity.members(group[0]))
+        )
+        prefix = ranker.taste(group[0] if excluded else None)
         cards = {tid: assessment_card(ranker.corpus, tid, complete=True) for tid in group}
         targets = [tid for tid in group if cards[tid] is not None]
         if targets:

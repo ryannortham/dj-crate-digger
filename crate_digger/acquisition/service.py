@@ -73,8 +73,8 @@ def check_connection(services, downloader):
     raise ValueError("Enable the provider connection used for downloads, then retry.")
 
 
-def selection(services, conn, track_id):
-    identity = TrackIdentity.load(conn)
+def selection(services, conn, track_id, identity=None):
+    identity = identity or TrackIdentity.load(conn)
     if track_id not in identity.representative:
         raise KeyError("Track not found")
     members = list(identity.members(track_id))
@@ -136,9 +136,10 @@ def add(services, track_ids, request_key, again=False):
             if c.enabled
         )
         result = {"items": []}
+        identity = services._library_cache.catalogue(conn).identity
         for tid in payload["track_ids"]:
             try:
-                members, key, match, reason = selection(services, conn, tid)
+                members, key, match, reason = selection(services, conn, tid, identity)
             except KeyError:
                 result["items"].append({"track_id": tid, "reason": "Track not found"})
                 continue
@@ -252,7 +253,7 @@ def listing(
             filter_options=filter_options,
         )
         with services.db.read() as conn:
-            identity = TrackIdentity.load(conn)
+            identity = services._library_cache.catalogue(conn).identity
             completed = {
                 identity.representative.get(row["track_id"], row["track_id"])
                 for row in conn.execute(
@@ -262,20 +263,20 @@ def listing(
                     "WHERE d.status='succeeded'"
                 )
             }
-        page["items"] = [
-            row
-            for row in page["items"]
-            if identity.representative.get(row["track_id"], row["track_id"]) not in completed
-            and any(
-                link.get("provider") == "tidal" and link.get("url") for link in row.get("links", [])
-            )
-        ]
-        page["total"] = len(page["items"])
-        page["items"] = page["items"][offset : offset + limit]
-        page["limit"], page["offset"] = limit, offset
-        with services.db.read() as conn:
+            page["items"] = [
+                row
+                for row in page["items"]
+                if identity.representative.get(row["track_id"], row["track_id"]) not in completed
+                and any(
+                    link.get("provider") == "tidal" and link.get("url")
+                    for link in row.get("links", [])
+                )
+            ]
+            page["total"] = len(page["items"])
+            page["items"] = page["items"][offset : offset + limit]
+            page["limit"], page["offset"] = limit, offset
             for row in page["items"]:
-                members, _, match, reason = selection(services, conn, row["track_id"])
+                members, _, match, reason = selection(services, conn, row["track_id"], identity)
                 job = related(conn, members, match, (*downloads.ACTIVE, "succeeded"))
                 row["download"] = job
                 row["download_reason"] = reason or ("Already owned" if row.get("owned") else None)

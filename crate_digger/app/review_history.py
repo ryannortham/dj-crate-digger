@@ -6,7 +6,6 @@ import re
 from typing import TYPE_CHECKING
 
 from crate_digger.app.reads import page
-from crate_digger.ranking.corpus import Corpus
 
 if TYPE_CHECKING:
     from crate_digger.app.services import Services
@@ -35,7 +34,7 @@ def history(
             clauses.append(f"{column} = ?")
             params.append(value)
     where = "WHERE " + " AND ".join(clauses) if clauses else ""
-    with services.db.connect() as conn:
+    with services.db.read() as conn:
         if track_id is not None and services.db.tracks.get(conn, track_id) is None:
             raise KeyError(f"No track {track_id}")
         rows = [
@@ -47,7 +46,7 @@ def history(
                 params,
             )
         ]
-        corpus = Corpus(conn, services.db.settings.taste(conn))
+        corpus = services._library_cache.catalogue(conn)
         for row in rows:
             row["current_verdict"] = corpus.reviews.get(row["track_id"])
             row["identity"] = corpus.identity.describe(row["track_id"])

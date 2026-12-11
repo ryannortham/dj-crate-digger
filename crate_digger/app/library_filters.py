@@ -2,35 +2,217 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
+import hashlib
+import json
+import zlib
+from contextlib import contextmanager
+from copy import copy, deepcopy
 from datetime import UTC, date, datetime
-from threading import Lock
-from typing import TYPE_CHECKING
+from threading import Lock, RLock
+from typing import TYPE_CHECKING, NamedTuple
 
 from crate_digger.app.reads import LibraryReads
 from crate_digger.ranking import taste
 from crate_digger.ranking.corpus import Corpus
+from crate_digger.ranking.library import LibraryRanker
 
 if TYPE_CHECKING:
     from crate_digger.app.services import Services
 
 
+class LibraryVersion(NamedTuple):
+    evidence: tuple
+    presentation: int
+    reviews: int
+
+
 class LibraryCache:
     def __init__(self, services: Services):
         self.services = services
-        self.lock = Lock()
+        self.lock = RLock()
         self.key: tuple | None = None
         self.snapshots: dict[str, tuple[dict, dict[int, tuple[set[int], str]]]] = {}
 
-    def revision(self):
-        with self.services.db.read() as conn:
-            revision = conn.execute("SELECT value FROM library_revision WHERE id=1").fetchone()[0]
-        return (
-            revision,
-            datetime.now(UTC).date(),
-            self.services.config.model_dump_json(),
-            taste.ASSESSMENT_POLICY,
+        self._directory_lock = Lock()
+        self._directories = {}
+        self._directory_key = None
+        self._catalogue_lock = Lock()
+        self._catalogue_key: tuple = ()
+        self._catalogue = None
+        self._artist_evidence = None
+        self._ranker: LibraryRanker | None = None
+        self._ranker_key: tuple | None = None
+        self._ranker_version = None
+
+    def revision(self, conn=None):
+        if conn is None:
+            with self.services.db.read() as reader:
+                return self.revision(reader)
+        value, reviews, presentation = conn.execute(
+            "SELECT value, reviews, presentation FROM library_revision"
+        ).fetchone()
+        return LibraryVersion(
+            (
+                value - reviews - presentation,
+                datetime.now(UTC).date(),
+                self.services.config.model_dump_json(),
+                taste.ASSESSMENT_POLICY,
+            ),
+            presentation,
+            reviews,
         )
+
+    def catalogue(self, conn):
+        """Share factual data from a read transaction. Published objects stay immutable."""
+        if not conn.in_transaction:
+            with self.services.db.read() as reader:
+                return self.catalogue(reader)
+        if conn.total_changes:
+            # A later rollback would let another writer reuse this revision number.
+            return self._load_catalogue(conn)
+        key = self.revision(conn)
+        with self._catalogue_lock:
+            if self._catalogue is None or self._catalogue_key[:2] != key[:2]:
+                corpus = self._load_catalogue(conn)
+            elif self._catalogue_key != key:
+                corpus = copy(self._catalogue)
+                corpus.load_reviews(conn)
+            else:
+                return self._catalogue
+            self._catalogue_key, self._catalogue = key, corpus
+            return corpus
+
+    def artist_evidence(self, conn, corpus):
+        from crate_digger.app import affinities
+
+        with self._catalogue_lock:
+            if self._artist_evidence is None or self._artist_evidence[0] is not corpus:
+                evidence = affinities.evidence(conn, corpus, display=True)
+                self._artist_evidence = corpus, evidence
+            return self._artist_evidence[1]
+
+    def _load_catalogue(self, conn):
+        return Corpus(
+            conn,
+            self.services.db.settings.taste(conn),
+            signals=self.services.signals(),
+            providers={p.name: p.label for p in self.services.providers()},
+        )
+
+    def directory(self, role):
+        # Directory order depends on collection support and preferences. Search cooldowns
+        # change independently and are applied to the requested page when it is served.
+        with self._directory_lock:
+            key = self.revision()
+            if key != self._directory_key:
+                self._directories.clear()
+                self._directory_key = key
+            if role not in self._directories:
+                reads = LibraryReads(self.services, people=True, profile_dates=False)
+                self._directories[role] = reads.directory(role, None, "")
+            return self._directories[role]
+
+    def _ranking(self):
+        # Read model, inputs and saved index at the same SQLite snapshot.
+        with self.services.db.read() as conn:
+            key = self.revision(conn)
+            if self._ranker is None or self._ranker_key != key.evidence:
+                ranker = LibraryRanker(
+                    self.services.db,
+                    self.services.judge(offline=True),
+                    signals=self.services.signals(),
+                    corpus=self.catalogue(conn),
+                    reader=conn,
+                )
+                saved = conn.execute(
+                    "SELECT ranking FROM prepared_queue WHERE evidence=?",
+                    (self._signature(key.evidence),),
+                ).fetchone()
+                if saved and (checkpoint := self._unpack(saved[0])) is not None:
+                    ranker.restore(checkpoint)
+                self._ranker = ranker
+                self._ranker_key = key.evidence
+            elif self._ranker_version != key:
+                self._ranker.refresh_reviews(self.catalogue(conn))
+            self._ranker_version = key
+            return self._ranker
+
+    @staticmethod
+    def _unpack(data):
+        # A damaged derived index can always be rebuilt from the source tables.
+        try:
+            return json.loads(zlib.decompress(data))
+        except (zlib.error, ValueError):
+            return None
+
+    @contextmanager
+    def ranking(self):
+        """Keep local scoring consistent while serving a single library request."""
+        with self.lock:
+            yield self._ranking()
+
+    def track(self, track_id):
+        from crate_digger.genres.catalogue import detail
+
+        with self.ranking() as ranker:
+            result = ranker.breakdown(track_id)
+            result["primary_genre"] = detail(self.services, track_id, ranker.corpus.identity)
+            return deepcopy(result)
+
+    @staticmethod
+    def _signature(key):
+        # Bump the format when changing ranking, filter semantics, or the saved row shape.
+        material = json.dumps(["library-queue-v1", key], default=str).encode()
+        return hashlib.sha256(material).hexdigest()
+
+    def prepare(self):
+        """Checkpoint the current queue on a maintenance path. Ordinary reads stay read-only."""
+        with self.lock:
+            key = self.revision()
+            signature = self._signature(key)
+            prepared = self._prepared_queue(key)
+            if prepared is not None:
+                if self.key != key:
+                    self.snapshots.clear()
+                    self.key = key
+                self.snapshots["queue"] = prepared
+                self._ranking()
+                return
+            result, index = self.snapshot("queue")
+            payload = zlib.compress(
+                json.dumps(
+                    [
+                        result,
+                        [[tid, sorted(people), terms] for tid, (people, terms) in index.items()],
+                    ],
+                    separators=(",", ":"),
+                ).encode(),
+                level=1,
+            )
+            ranking = zlib.compress(
+                json.dumps(self._ranking().export_index(), separators=(",", ":")).encode(),
+                level=1,
+            )
+            with self.services.db.connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if self.revision(conn) == key:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO prepared_queue VALUES (1,?,?,?,?)",
+                        (signature, payload, self._signature(key.evidence), ranking),
+                    )
+
+    def _prepared_queue(self, key):
+        with self.services.db.read() as conn:
+            row = conn.execute(
+                "SELECT payload FROM prepared_queue WHERE signature=?", (self._signature(key),)
+            ).fetchone()
+        if row is None:
+            return None
+        payload = self._unpack(row[0])
+        if payload is None:
+            return None
+        result, index = payload
+        return result, {tid: (set(people), terms) for tid, people, terms in index}
 
     def snapshot(self, view: str):
         with self.lock:
@@ -41,15 +223,19 @@ class LibraryCache:
             if view in self.snapshots:
                 return self.snapshots[view]
             if view == "queue":
-                result = self.services._queue_list(offline=True)
+                if (prepared := self._prepared_queue(key)) is not None:
+                    self.snapshots[view] = prepared
+                    return prepared
+                ranker = self._ranking()
+                corpus = ranker.corpus
+                result = self.services._queue_list(offline=True, ranker=ranker)
             else:
                 reads = LibraryReads(self.services)
                 result = reads.reviewed(None, 200, 0)
                 while len(result["items"]) < result["total"]:
                     result["items"].extend(reads.reviewed(None, 200, len(result["items"]))["items"])
-                result = self.services._genre_labels(result)
-            with self.services.db.read() as conn:
-                corpus = Corpus(conn, self.services.db.settings.taste(conn))
+                corpus = reads.corpus
+                result = self.services._genre_labels(result, corpus.identity)
             index = self._index_items(result["items"], corpus)
             snapshot = result, index
             # A concurrent review/enrichment must never publish an obsolete cache entry.

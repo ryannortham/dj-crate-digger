@@ -16,7 +16,11 @@ import { TrackTitle } from "@/components/track-title";
 import { SetLink } from "@/components/set-link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, type InfiniteData } from "@tanstack/react-query";
-import { TrackPlaybackButton } from "./playback";
+import {
+  PlayerProviderLink,
+  TrackPlaybackButton,
+  usePlayerLink,
+} from "./playback";
 import { DownloadShortcut } from "@/components/download-shortcut";
 import { FeedbackActions } from "@/components/feedback-actions";
 import { api, json, queryClient } from "@/lib/api";
@@ -609,25 +613,27 @@ function useVisibleOutcomes(
   useEffect(() => {
     if (!presentation || !root.current) return;
     const visible = new Set<number>();
-    async function send(id: number) {
-      const key = `${presentation}:${id}`;
-      if (
-        document.visibilityState !== "visible" ||
-        sent.current.has(key) ||
-        pending.current.has(key)
-      )
-        return;
-      pending.current.add(key);
-      try {
-        await api(
-          "/api/outcomes/display",
-          json("POST", { presentation_id: presentation, track_ids: [id] }),
-        );
-        sent.current.add(key);
-      } catch {
-        /* A later observation retries; the server also deduplicates. */
-      } finally {
-        pending.current.delete(key);
+    async function send(ids: number[]) {
+      if (document.visibilityState !== "visible") return;
+      const unsent = ids.filter((id) => {
+        const key = `${presentation}:${id}`;
+        return !sent.current.has(key) && !pending.current.has(key);
+      });
+      for (let offset = 0; offset < unsent.length; offset += 500) {
+        const batch = unsent.slice(offset, offset + 500);
+        const keys = batch.map((id) => `${presentation}:${id}`);
+        keys.forEach((key) => pending.current.add(key));
+        try {
+          await api(
+            "/api/outcomes/display",
+            json("POST", { presentation_id: presentation, track_ids: batch }),
+          );
+          keys.forEach((key) => sent.current.add(key));
+        } catch {
+          /* A later observation retries; the server also deduplicates. */
+        } finally {
+          keys.forEach((key) => pending.current.delete(key));
+        }
       }
     }
     const observer = new IntersectionObserver(
@@ -638,16 +644,16 @@ function useVisibleOutcomes(
           );
           if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
             visible.add(id);
-            void send(id);
           } else visible.delete(id);
         });
+        void send([...visible]);
       },
       { threshold: 0.5 },
     );
     root.current
       .querySelectorAll<HTMLElement>(".track-row")
       .forEach((node) => observer.observe(node));
-    const resume = () => visible.forEach((id) => void send(id));
+    const resume = () => void send([...visible]);
     document.addEventListener("visibilitychange", resume);
     return () => {
       observer.disconnect();
@@ -903,6 +909,7 @@ function DetailHeadingSkeleton() {
 export function Inspector({
   section = "all",
   showPlayingReview = false,
+  onPlayingTrack,
   library,
   onPerson,
   play,
@@ -912,6 +919,7 @@ export function Inspector({
   play: (track: Track, tracks: Track[]) => void;
   section?: "all" | "heading" | "facts";
   showPlayingReview?: boolean;
+  onPlayingTrack?: (track: Track) => void;
 }) {
   const incoming = useMemo(
     () => ({
@@ -930,6 +938,7 @@ export function Inspector({
       ? settled
       : incoming;
   const track = shown.track;
+  const playerLink = usePlayerLink(onPlayingTrack ? track : null);
   if (!track)
     return (library.listPending || library.tracks?.length) && !library.error ? (
       <div id="detail" aria-busy="true">
@@ -990,6 +999,7 @@ export function Inspector({
   const credits = trackCredits();
   const renderProviderLinks = () => (
     <div className="detail-providers mb-2 flex min-h-9 items-center">
+      {playerLink && <PlayerProviderLink link={playerLink} />}
       {!detail && !shown.error ? (
         <div className="flex gap-1" aria-hidden="true">
           {[0, 1, 2].map((provider) => (
@@ -1001,21 +1011,28 @@ export function Inspector({
           aria-label="Listen on providers"
           className="flex items-center gap-1"
         >
-          {providerLinks.map((link) => {
-            const label = providerLabel(link.provider, link.label);
-            return (
-              <Hint key={link.provider} content={`Open in ${label}`}>
-                <Button variant="ghost" size="icon" className="size-9" asChild>
-                  <ExternalLink
-                    href={link.url}
-                    aria-label={`Open ${track.title} in ${label}`}
+          {providerLinks
+            .filter((link) => link.provider !== playerLink?.provider)
+            .map((link) => {
+              const label = providerLabel(link.provider, link.label);
+              return (
+                <Hint key={link.provider} content={`Open in ${label}`}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-9"
+                    asChild
                   >
-                    <ProviderIcon provider={link.provider} />
-                  </ExternalLink>
-                </Button>
-              </Hint>
-            );
-          })}
+                    <ExternalLink
+                      href={link.url}
+                      aria-label={`Open ${track.title} in ${label}`}
+                    >
+                      <ProviderIcon provider={link.provider} />
+                    </ExternalLink>
+                  </Button>
+                </Hint>
+              );
+            })}
         </nav>
       ) : null}
       <DownloadShortcut
@@ -1101,9 +1118,20 @@ export function Inspector({
   const renderDetailHeading = () => (
     <div id="detail-heading" className="detail-heading">
       <Cover track={track} className="hero-cover" />
-      <div className="detail-identity">
+      <div
+        className="detail-identity"
+        id={onPlayingTrack ? "playing" : undefined}
+      >
         {renderProviderLinks()}
-        <h2>{track.title}</h2>
+        <h2>
+          {onPlayingTrack ? (
+            <button type="button" onClick={() => onPlayingTrack(track)}>
+              <strong>{track.title}</strong>
+            </button>
+          ) : (
+            track.title
+          )}
+        </h2>
         <p className="text-muted-foreground">
           <ArtistLinks track={track} detail={detail} onPerson={onPerson} />
         </p>

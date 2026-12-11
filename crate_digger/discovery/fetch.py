@@ -6,8 +6,9 @@ from datetime import UTC, datetime, timedelta
 
 from crate_digger.app.progress import Progress
 from crate_digger.db import Database, searches
-from crate_digger.discovery.search_plan import plan_searches, search_candidates
+from crate_digger.discovery.search_plan import choose_searches, plan_searches, search_candidates
 from crate_digger.discovery.source import FetchConfig, SourceBlocked, TracklistSource
+from crate_digger.ranking.corpus import Corpus
 from crate_digger.text.timeutil import parse
 
 
@@ -31,6 +32,8 @@ def fetch(
     progress: Progress | None = None,
     dry_run: bool = False,
     prepare_only: bool = False,
+    *,
+    catalogue=None,
 ) -> dict:
     """Run each source in turn; one blocked source does not stop the others.
 
@@ -41,7 +44,9 @@ def fetch(
     if prepare_only and artists is not None:
         raise ValueError("Preparing suggestions cannot include an explicit artist list.")
     results = {
-        source.name: fetch_source(db, config, source, artists, progress, dry_run, prepare_only)
+        source.name: fetch_source(
+            db, config, source, artists, progress, dry_run, prepare_only, catalogue=catalogue
+        )
         for source in sources
     }
     if dry_run:
@@ -68,6 +73,20 @@ def _due(feed: dict, config: FetchConfig, now: datetime) -> bool:
     return checked + timedelta(hours=config.feed_cooldown_hours) <= now
 
 
+def _people_plan(conn, config, settings, source, now, corpus, limit, include_waiting):
+    if not include_waiting:
+        return plan_searches(conn, config, settings, limit, source, now, corpus=corpus), []
+    candidates = search_candidates(
+        conn, config, settings, source, now, include_cooling=True, corpus=corpus
+    )
+    plan = choose_searches([row for row in candidates if not row["waiting_until"]], settings, limit)
+    waiting = sorted(
+        (row for row in candidates if row["waiting_until"]),
+        key=lambda row: (-row["collection"], row["name"]),
+    )
+    return plan, waiting
+
+
 def fetch_source(
     db: Database,
     config: FetchConfig,
@@ -76,6 +95,8 @@ def fetch_source(
     progress: Progress | None = None,
     dry_run: bool = False,
     prepare_only: bool = False,
+    *,
+    catalogue=None,
 ) -> dict:
     """Search people for one source (if it can), then read its followed feeds that are due.
 
@@ -86,10 +107,15 @@ def fetch_source(
     searches_people = "people" in source.capabilities
     reads_feeds = "feeds" in source.capabilities and not artists
     now = datetime.now(UTC)
+
+    def load_corpus(conn):
+        return catalogue(conn) if catalogue else Corpus(conn, db.settings.taste(conn))
+
     selection = {"method": "requested"}
-    before_tracks = set()
     waiting = []
     with db.read() as conn:
+        corpus = load_corpus(conn)
+        before_tracks = corpus.identity.groups.keys()
         plan: list[dict] = []
         if artists and searches_people:
             plan = [
@@ -98,30 +124,17 @@ def fetch_source(
             ]
         elif searches_people:
             settings = db.settings.taste(conn)
-            plan = plan_searches(
+            plan, waiting = _people_plan(
                 conn,
                 config,
                 settings,
-                stop_after if prepare_only else stop_after * 3,
                 source.name,
                 now,
+                corpus,
+                stop_after if prepare_only else stop_after * 3,
+                dry_run or prepare_only,
             )
             selection = {"method": "deterministic"}
-            if dry_run or prepare_only:
-                waiting = sorted(
-                    (
-                        row
-                        for row in search_candidates(
-                            conn, config, settings, source.name, now, include_cooling=True
-                        )
-                        if row["waiting_until"]
-                    ),
-                    key=lambda row: (-row["collection"], row["name"]),
-                )
-        from crate_digger.ranking.corpus import Corpus
-
-        before_corpus = Corpus(conn, db.settings.taste(conn))
-        before_tracks = set(before_corpus.identity.groups)
         known = db.tracklists.known_urls(conn, source.name)
         followed = db.feeds.followed(conn, source.name) if reads_feeds else []
     due = [feed for feed in followed if _due(feed, config, now)]
@@ -191,7 +204,7 @@ def fetch_source(
     if not names and not followed:
         reason = reason or "no people to search and no followed feeds"
     with db.read() as conn:
-        corpus = Corpus(conn, db.settings.taste(conn))
+        corpus = load_corpus(conn)
         found = {
             corpus.identity.representative[t]
             for sid in stored_ids

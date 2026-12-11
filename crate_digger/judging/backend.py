@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from contextlib import AbstractContextManager, nullcontext
 from typing import ClassVar
 
@@ -42,6 +43,11 @@ class JudgeBackend(Plugin):
     def cache_material(self, question: Question | ChoiceQuestion, text: AssessmentInput) -> str:
         """Everything that determines an answer; cached judgements are keyed by its hash."""
         raise NotImplementedError
+
+    def input_hashes(self, questions: list[Question], text: AssessmentInput) -> list[str]:
+        return [
+            hashlib.sha256(self.cache_material(q, text).encode()).hexdigest() for q in questions
+        ]
 
     def ask(
         self, text: AssessmentInput, questions: list[Question]

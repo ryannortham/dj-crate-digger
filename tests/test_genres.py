@@ -741,6 +741,9 @@ def test_rechecking_same_match_preserves_genre_failure_cooldown(setup):
 
 @pytest.mark.parametrize("mode", ["failure", "unavailable", "budget", "missing_answer"])
 def test_retained_genre_tag_does_not_complete_a_deferred_model_refresh(setup, monkeypatch, mode):
+    # Provider evidence can be observed again while the model refresh is deferred.
+    # Hold its timestamp fixed so equality checks the complete retained tag.
+    monkeypatch.setattr("crate_digger.db.genres.now", lambda: "2026-10-01T00:00:00+00:00")
     services, store, tid = setup
     store.result = []
     bucket(services, "Dance")

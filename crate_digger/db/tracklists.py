@@ -142,32 +142,31 @@ class TracklistRepository:
         rows = conn.execute("SELECT url FROM tracklists WHERE source = ?", (source,)).fetchall()
         return {canonical_url(source, row["url"]) for row in rows}
 
-    def recent(self, conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
-        """Stored tracklists, most recently fetched first, with track and owned counts."""
+    def recent(self, conn: sqlite3.Connection, limit: int = 20, *, identity=None) -> list[dict]:
+        """Stored tracklists, most recently fetched first, with logical recording counts."""
         rows = conn.execute(
-            """
-            SELECT s.id, s.title, s.source, s.kind, s.feed, s.url, s.recorded_at, s.fetched_at,
-                   COUNT(st.track_id) AS tracks, COALESCE(SUM(t.owned), 0) AS owned
-            FROM tracklists s
-            LEFT JOIN tracklist_tracks st ON st.tracklist_id = s.id
-            LEFT JOIN tracks t ON t.id = st.track_id
-            GROUP BY s.id ORDER BY s.fetched_at DESC, s.id DESC LIMIT ?
-            """,
+            "SELECT id, title, source, kind, feed, url, recorded_at, fetched_at "
+            "FROM tracklists ORDER BY fetched_at DESC, id DESC LIMIT ?",
             (limit,),
         ).fetchall()
-        identity = TrackIdentity.load(conn)
-        result = []
-        for row in rows:
-            item = dict(row)
-            members = {
-                identity.representative[r[0]]
-                for r in conn.execute(
-                    "SELECT track_id FROM tracklist_tracks WHERE tracklist_id = ?", (row["id"],)
-                )
+        if not rows:
+            return []
+        identity = identity or TrackIdentity.load(conn)
+        members = {row["id"]: set() for row in rows}
+        for list_id, tid in conn.execute(
+            "SELECT tracklist_id, track_id FROM tracklist_tracks "
+            "WHERE tracklist_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(members)),),
+        ):
+            members[list_id].add(identity.representative[tid])
+        return [
+            dict(row)
+            | {
+                "tracks": len(members[row["id"]]),
+                "owned": len(members[row["id"]] & identity.owned.keys()),
             }
-            item.update(tracks=len(members), owned=sum(t in identity.owned for t in members))
-            result.append(item)
-        return result
+            for row in rows
+        ]
 
     def tracks_in(self, conn: sqlite3.Connection, tracklist_id: int) -> list[dict]:
         rows = conn.execute(

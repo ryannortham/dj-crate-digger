@@ -6,8 +6,8 @@ from collections.abc import Sequence
 
 from crate_digger.db.people import PeopleRepository
 from crate_digger.text.normalise import (
-    artist_name_pattern,
     extract_title_credits,
+    protected_name_patterns,
     safe_split_artists,
 )
 from crate_digger.text.recordings import recording_key
@@ -56,16 +56,14 @@ def parse_credits(artist: str, title: str, duos: Sequence[str] = ()) -> list[tup
 
     # Protect complete names before interpreting bracket qualifiers as extra credits.
     protected = {}
-    for name in sorted(set(duos), key=len, reverse=True):
-        if not name.strip():
-            continue
 
-        def protect(match):
-            token = f"__NAME{len(protected)}__"
-            protected[token] = match.group()
-            return token
+    def protect(match):
+        token = f"__NAME{len(protected)}__"
+        protected[token] = match.group()
+        return token
 
-        artist = re.sub(artist_name_pattern(name), protect, artist, flags=re.I)
+    for pattern in protected_name_patterns(tuple(duos)):
+        artist = pattern.sub(protect, artist)
     artist = re.sub(r"[\[(]([^\])]+)[\])]", qualifier, artist)
     for token, name in protected.items():
         artist = artist.replace(token, name)

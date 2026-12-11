@@ -122,6 +122,9 @@ class Corpus:
         for t, lists in appearances.items():
             for list_id in sorted(lists):
                 self.list_tracks[list_id].append(t)
+        self.owned_in_set = {
+            sid: [t for t in tids if self.owned(t)] for sid, tids in self.list_tracks.items()
+        }
         credits = defaultdict(dict)
         for row in conn.execute(
             "SELECT track_id, person_id, role FROM track_credits UNION ALL "
@@ -150,6 +153,9 @@ class Corpus:
         for row in conn.execute("SELECT person_id, role, preference, scope FROM person_prefs"):
             self.prefs[row["role"]][row["person_id"]] = row["preference"]
             self.pref_scopes[(row["person_id"], row["role"])] = row["scope"]
+        self.load_reviews(conn)
+
+    def load_reviews(self, conn):
         review_rows = list(conn.execute("SELECT track_id, verdict FROM reviews"))
         self.review_labels, self.review_conflicts = self.identity.reviews(review_rows)
         self.reviewed_ids = {
@@ -304,8 +310,8 @@ class Corpus:
         return Counter(
             other
             for set_id in self.counted_sets(track_id)
-            for other in self.list_tracks[set_id]
-            if other != self.identity.representative[track_id] and self.owned(other)
+            for other in self.owned_in_set.get(set_id, ())
+            if other != self.identity.representative[track_id]
         )
 
     def signal(self, track_id: int, signal: Signal) -> float | None:

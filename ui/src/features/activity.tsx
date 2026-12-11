@@ -397,7 +397,9 @@ export function Activity({ onConnections }: ConnectionNavigation) {
       for (const status of statuses) query.append("status", status);
       for (const integration of integrations)
         query.append("integration", integration);
-      return api<Run[]>(`/api/runs${query.size ? `?${query}` : ""}`);
+      return api<Run[]>(`/api/runs${query.size ? `?${query}` : ""}`, {
+        headers: { Prefer: "return=minimal" },
+      });
     },
     getNextPageParam: (page) =>
       page.length === 20 ? page.at(-1)?.id : undefined,

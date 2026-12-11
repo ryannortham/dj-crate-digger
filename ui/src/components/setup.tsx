@@ -16,7 +16,10 @@ interface Setup {
 export function useSetup(enabled = true) {
   return useQuery({
     queryKey: ["status"],
-    queryFn: () => api<{ setup?: Setup }>("/api/status"),
+    queryFn: () =>
+      api<{ setup?: Setup }>("/api/status", {
+        headers: { Prefer: "return=minimal" },
+      }),
     enabled,
     staleTime: 0,
   });

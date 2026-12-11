@@ -126,3 +126,55 @@ def test_saved_genres_are_searchable_and_filterable_before_paging(services):
     assert result["total"] == 1 and result["items"][0]["track_id"] == tid
     assert result["filter_options"]["genres"] == [{"id": bid, "name": "House"}]
     assert services.queue_list(offline=True, genres=[0])["total"] == 1
+
+
+def test_prepared_queue_survives_restart_and_tracks_external_changes(services):
+    names = ["Producer - First", "Producer - Second", "Other - Third"]
+    add_set(services.db, "test:cache", ["DJ"], names)
+    cache_assessments(services)
+    before = services.queue_list(offline=True, filter_options=True)
+    services.prepare_library()
+    restarted = Services(services.config)
+    assert restarted.queue_list(offline=True, filter_options=True) == before
+
+    tid = track_id(services.db, names[0])
+    services.tracks_review(tid, "up")
+    changed = restarted.queue_list(offline=True, filter_options=True)
+    assert tid not in {r["track_id"] for r in changed["items"]}
+    detail = restarted.tracks_show(track_id(services.db, names[1]))
+
+    # Rebuild from just the source tables to check the incremental result, including
+    # shared producer feedback, the selection order, facets and the complete breakdown.
+    with services.db.connect() as conn:
+        conn.execute("DELETE FROM prepared_queue")
+    fresh = Services(services.config)
+    assert changed == fresh.queue_list(offline=True, filter_options=True)
+    assert detail == fresh.tracks_show(track_id(services.db, names[1]))
+    services.tracks_review(tid, "clear")
+    assert restarted.queue_list(offline=True, filter_options=True) == before
+
+
+def test_damaged_derived_queue_is_rebuilt_from_library(services):
+    add_set(services.db, "test:cache", ["DJ"], ["Artist - Tune"])
+    cache_assessments(services)
+    expected = services.queue_list(offline=True)
+    services.prepare_library()
+    with services.db.connect() as conn:
+        conn.execute("UPDATE prepared_queue SET payload=x'01', ranking=x'02'")
+    restarted = Services(services.config)
+    restarted.prepare_library()
+    assert restarted.queue_list(offline=True) == expected
+
+
+def test_rolled_back_facts_cannot_enter_shared_catalogue(services):
+    db = services.db
+    add_set(db, "test:rollback", ["DJ"], ["Artist - Original"])
+    tid = track_id(db, "Artist - Original")
+    with db.connect() as conn:
+        conn.execute("UPDATE tracks SET title='Temporary' WHERE id=?", (tid,))
+        assert services._library_cache.catalogue(conn).tracks[tid]["title"] == "Temporary"
+        conn.rollback()
+    with db.connect() as conn:
+        conn.execute("UPDATE tracks SET title='Committed' WHERE id=?", (tid,))
+    with db.read() as conn:
+        assert services._library_cache.catalogue(conn).tracks[tid]["title"] == "Committed"

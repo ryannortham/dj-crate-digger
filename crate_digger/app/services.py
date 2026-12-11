@@ -10,6 +10,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+from copy import copy, deepcopy
 from typing import Any, cast
 from uuid import uuid4
 
@@ -42,7 +43,6 @@ from crate_digger.providers.provider import (
     ReferenceResolver,
     TrackArtworkProvider,
 )
-from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.evaluation import evaluate
 from crate_digger.ranking.scorer import Model, Ranker, priors
 
@@ -342,14 +342,18 @@ class Services:
             if needs_operation_lock:
                 self.operation_lock.release()
 
-    def status(self) -> dict:
-        with self.db.connect() as conn:
+    def status(self, *, setup_only=False) -> dict:
+        integrations = self.integrations_list()
+        with self.db.read() as conn:
+            setup = self._setup(conn, integrations)
+            if setup_only:
+                return {"setup": setup}
             model = Model.load(conn, self.db, self.ranker_priors())
             taste = self.db.settings.taste(conn)
             backend = self.judge_backend()
             ready = backend.available()
             judge = ready if taste.judge_enabled is None else taste.judge_enabled
-            corpus = Corpus(conn, taste, signals=self.signals())
+            corpus = self._library_cache.catalogue(conn)
             status = {
                 "owned_tracks": sum(corpus.owned(t) for t in corpus.identity.groups),
                 "candidates": len(corpus.candidates()),
@@ -374,11 +378,15 @@ class Services:
                 },
                 "last_runs": self.db.runs.recent(conn, 5),
             }
-            has_history = conn.execute(
-                "SELECT EXISTS(SELECT 1 FROM tracks UNION ALL SELECT 1 FROM dig_selectors "
-                "UNION ALL SELECT 1 FROM person_prefs UNION ALL SELECT 1 FROM artist_profiles)"
-            ).fetchone()[0]
-        status["next_steps"] = self._next_steps(status)
+        status["next_steps"] = self._next_steps(status, integrations)
+        status["setup"] = setup
+        return status
+
+    def _setup(self, conn, integrations):
+        has_history = conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM tracks UNION ALL SELECT 1 FROM dig_selectors "
+            "UNION ALL SELECT 1 FROM person_prefs UNION ALL SELECT 1 FROM artist_profiles)"
+        ).fetchone()[0]
         steps = [
             {
                 "kind": row["kind"],
@@ -386,22 +394,20 @@ class Services:
                 "label": row["label"],
                 "configured": row["enabled"] and not row["hints"],
             }
-            for row in self.integrations_list()
+            for row in integrations
             if (row["kind"] == "judge" and row["name"] == self.config.judge.backend)
             or (
                 row["kind"] == "collection"
                 and (row["enabled"] or not self.config.enabled_collections())
             )
         ]
-        status["setup"] = {
+        return {
             "needed": not has_history and any(not step["configured"] for step in steps),
             "steps": steps,
         }
-        return status
 
-    def _next_steps(self, status: dict) -> list[str]:
+    def _next_steps(self, status: dict, integrations) -> list[str]:
         steps = []
-        integrations = self.integrations_list()
         source_hints = any(i["hints"] for i in integrations if i["kind"] == "source")
         if (not status["owned_tracks"] or not status["tracklists"]) and not source_hints:
             steps.append("Run `crate-digger sync` to load your collection and fetch sets.")
@@ -422,6 +428,19 @@ class Services:
         return Judge(
             self.db, backend, offline, persist, workers=backend.max_concurrency, progress=progress
         )
+
+    def prepare_library(self):
+        """Prepare the offline library projection after installation, refresh or restart."""
+        with self.db.read() as conn:
+            eligible = conn.execute(
+                "SELECT EXISTS(SELECT 1 FROM tracklist_tracks) AND "
+                "(EXISTS(SELECT 1 FROM judgements) OR EXISTS(SELECT 1 FROM track_assessments))"
+            ).fetchone()[0]
+        if not eligible:
+            # A factual-only installation has no offline assessment to prepare.
+            return
+        self._library_cache.prepare()
+        self._library_cache.directory("dj")
 
     def queue_list(
         self,
@@ -473,9 +492,9 @@ class Services:
         offset: int = 0,
         search: str = "",
         genre_id: int | None = None,
+        ranker: Ranker | None = None,
     ) -> dict:
-        judge = self.judge(progress=progress, offline=offline)
-        ranker = self.ranker(judge)
+        ranker = ranker or self.ranker(self.judge(progress=progress, offline=offline))
         result = ranker.queue(
             limit if genre_id is None else None,
             intent,
@@ -484,7 +503,7 @@ class Services:
         )
         if not offline:
             outcomes.assessments(ranker)
-        result = self._genre_labels(result)
+        result = self._genre_labels(result, ranker.corpus.identity)
         if genre_id is not None:
             from crate_digger.genres.selection import filter_page
 
@@ -496,19 +515,22 @@ class Services:
     ) -> dict:
         """Factual discovery, collection, exposure, success and review chronology."""
         page([], limit, offset)
-        with self.db.connect() as conn:
-            result = page(observations.history(conn, track_id), limit, offset)
+        with self.db.read() as conn:
+            identity = self._library_cache.catalogue(conn).identity
+            result = observations.history(conn, identity, track_id, limit, offset)
         assessments = [
             r
             for r in result["items"]
             if r["event"] == "successful_find" and r["basis"]["type"] == "assessment"
         ]
         if assessments:
-            ranker = self.ranker(self.judge(offline=True))
-            # Hash inspection remains possible when paid judging has been switched off.
-            ranker.judge = ranker.judge or self.judge(offline=True)
-            for event in assessments:
-                event["basis_status"] = outcomes.assessment_status(ranker, event)
+            with self._library_cache.ranking() as ranker:
+                if ranker.judge is None:
+                    # Inspect input hashes even when the owner has switched judging off.
+                    ranker = copy(ranker)
+                    ranker.judge = self.judge(offline=True)
+                for event in assessments:
+                    event["basis_status"] = outcomes.assessment_status(ranker, event)
         return result
 
     def outcomes_display(self, presentation_id: str, track_ids: list[int]) -> dict:
@@ -525,21 +547,19 @@ class Services:
             material = [surface, session]
             presentation_id = hashlib.sha256(json.dumps(material).encode()).hexdigest()
         with self.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             key = observations.presentation(
                 conn,
                 result["items"],
                 surface,
                 result.get("kind", "regular"),
                 presentation_id,
+                identity=self._library_cache.catalogue(conn).identity,
             )
         return result | {"presentation_id": key}
 
     def tracks_show(self, track_id: int) -> dict:
-        from crate_digger.genres.catalogue import detail
-
-        return self.ranker(self.judge(offline=True)).breakdown(track_id) | {
-            "primary_genre": detail(self, track_id)
-        }
+        return self._library_cache.track(track_id)
 
     def tracks_playback(
         self,
@@ -551,7 +571,6 @@ class Services:
         resource: str | None = None,
     ):
         """Relay an enabled provider's saved match on explicit playback; no judging or writes."""
-        from crate_digger.db.identity import TrackIdentity
         from crate_digger.providers.playback import (
             PlaybackSource,
             PlaybackUnavailable,
@@ -561,10 +580,10 @@ class Services:
         validate_range(byte_range)
         if resource is not None and provider_name is None:
             raise ValueError("HLS resources require a pinned provider")
-        with self.db.connect() as conn:
+        with self.db.read() as conn:
             if not conn.execute("SELECT 1 FROM tracks WHERE id=?", (track_id,)).fetchone():
                 raise KeyError("Track not found")
-            members = TrackIdentity.load(conn).members(track_id)
+            members = self._library_cache.catalogue(conn).identity.members(track_id)
             matches: dict[str, set[str]] = {}
             for row in conn.execute(
                 f"SELECT provider, external_id FROM track_links WHERE track_id IN ({','.join('?' for _ in members)}) AND external_id IS NOT NULL",  # noqa: S608 - Internal SQL identifiers and placeholders; values are bound separately.
@@ -743,8 +762,17 @@ class Services:
         contains: list[str] | None = None,
         filter_options: bool = False,
     ) -> dict:
-        reads = LibraryReads(self, people=True)
-        rows = reads.directory(role, preference, search)
+        if preference not in (None, "block", "less", "more", "favourite"):
+            raise ValueError("Unknown preference")
+        rows = self._library_cache.directory(role)
+        if preference or search:
+            term = search.casefold()
+            rows = [
+                row
+                for row in rows
+                if (not preference or row["preference"] == preference)
+                and term in row["name"].casefold()
+            ]
         options = None
         if filter_options:
             options = {
@@ -757,8 +785,18 @@ class Services:
                 ),
                 "genres": sorted({tag for row in rows for tag in row["genre_tags"]}),
             }
-        rows = reads.filter_people(rows, artists, name_contains, genres, genre_contains, contains)
+        rows = LibraryReads.filter_people(
+            rows, artists, name_contains, genres, genre_contains, contains
+        )
         result = page(rows, limit, offset)
+        with self.db.read() as conn:
+            waits = LibraryReads.current_waits(self, conn)
+        result["items"] = [
+            deepcopy(row | {"search_waits": waits.get(row["person_id"], [])})
+            if row["role"] == "dj"
+            else deepcopy(row)
+            for row in result["items"]
+        ]
         if options is not None:
             result["filter_options"] = options
         return result
@@ -773,23 +811,23 @@ class Services:
         reads = LibraryReads(self, people=True)
         result = reads.person(person_id, role, limit, offset)
         tracks = reads.person_tracks[result["role"]][person_id]
-        ranker = self.ranker(self.judge(offline=True))
-        recommendations = ranker.queue(track_ids=tracks)["items"]
-        reviewed = sorted(tracks & ranker.corpus.reviewed_ids)
-        assessments = ranker.judgements(reviewed)
-        for track_id in reviewed:
-            scored = ranker.score(track_id, assessments[track_id])
-            recommendations.append(
-                scored.as_dict()
-                | {
-                    "score": scored.score if scored.recommendation_score is not None else None,
-                    "verdict": ranker.corpus.reviews.get(track_id),
-                    "owned": ranker.corpus.owned(track_id),
-                    "date_added": ranker.corpus.date_added(track_id),
-                    "facts": ranker.corpus.facts(track_id),
-                    "links": ranker.corpus.links(track_id),
-                }
-            )
+        with self._library_cache.ranking() as ranker:
+            recommendations = ranker.queue(track_ids=tracks)["items"]
+            reviewed = sorted(tracks & ranker.corpus.reviewed_ids)
+            assessments = ranker.judgements(reviewed)
+            for track_id in reviewed:
+                scored = ranker.score(track_id, assessments[track_id])
+                recommendations.append(
+                    scored.as_dict()
+                    | {
+                        "score": scored.score if scored.recommendation_score is not None else None,
+                        "verdict": ranker.corpus.reviews.get(track_id),
+                        "owned": ranker.corpus.owned(track_id),
+                        "date_added": ranker.corpus.date_added(track_id),
+                        "facts": ranker.corpus.facts(track_id),
+                        "links": ranker.corpus.links(track_id),
+                    }
+                )
         recommendations.sort(
             key=lambda item: (
                 item["score"] is None,
@@ -826,8 +864,10 @@ class Services:
         )
 
     def tracklists_list(self, limit: int = 20) -> list[dict]:
-        with self.db.connect() as conn:
-            return self.db.tracklists.recent(conn, limit)
+        with self.db.read() as conn:
+            return self.db.tracklists.recent(
+                conn, limit, identity=self._library_cache.catalogue(conn).identity
+            )
 
     def feeds_list(self, source: str | None = None, available: bool = False) -> dict:
         """Followed feeds; with available, also every feed the enabled sources offer."""
@@ -892,10 +932,17 @@ class Services:
         kind: str | list[str] | None = None,
         status: str | list[str] | None = None,
         integration: str | list[str] | None = None,
+        summary: bool = False,
     ) -> list[dict]:
         with self.db.connect() as conn:
             return self.db.runs.recent(
-                conn, limit, before=before, kind=kind, status=status, integration=integration
+                conn,
+                limit,
+                before=before,
+                kind=kind,
+                status=status,
+                integration=integration,
+                summary=summary,
             )
 
     def diagnostics_show(self) -> dict:
@@ -930,12 +977,14 @@ class Services:
 
     def tracks_review(self, track_id: int, verdict: str) -> dict:
         with self.db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             track = self.db.tracks.get(conn, track_id)
             if not track:
                 raise KeyError(f"No track {track_id}")
             slot = "top"
             # A deliberate new review resolves aliases, without rewriting historical events.
-            members = TrackIdentity.load(conn).members(track_id)
+            catalogue = self._library_cache.catalogue(conn)
+            members = catalogue.identity.members(track_id)
             for member in members:
                 if member != track_id:
                     conn.execute("DELETE FROM reviews WHERE track_id = ?", (member,))
@@ -944,7 +993,8 @@ class Services:
             else:
                 self.db.reviews.set(conn, track_id, verdict, queue_slot=slot)
             if verdict == "up":
-                corpus = Corpus(conn, self.db.settings.taste(conn), signals=self.signals())
+                corpus = copy(catalogue)
+                corpus.load_reviews(conn)
                 review_id = conn.execute("SELECT MAX(id) FROM review_history").fetchone()[0]
                 observations.successful(
                     conn,
@@ -957,10 +1007,7 @@ class Services:
                         "verdict": "up",
                     },
                 )
-        ranker = self.ranker(self.judge(offline=True))
-        # Song assessments and their coefficients stay frozen between explicit refreshes.
-        # Review deltas rerank locally without retraining global weights on every click.
-        model = ranker.model.as_dict()
+            model = Model.load(conn, self.db, self.ranker_priors()).as_dict()
         return {
             "track_id": track_id,
             "artist": track["artist"],
@@ -1243,17 +1290,15 @@ class Services:
             recheck_track_ids=[item["track_id"] for item in queue["items"][:1000]],
         )
         with self.db.read() as conn:
-            corpus = Corpus(
-                conn,
-                self.db.settings.taste(conn),
-                providers={p.name: p.label for p in self.providers()},
-            )
+            corpus = self._library_cache.catalogue(conn)
             top_ids = set(dig_ids[:10])
             result["recommendations"] = [
                 item | {"links": corpus.links(item["track_id"])}
                 for item in queue["items"]
                 if item["track_id"] in top_ids
             ]
+
+        self.prepare_library()
 
     def _record_search_recommendations(self, fetched, queue):
         search_ids = [
@@ -1293,7 +1338,14 @@ class Services:
     ) -> dict:
         sources = self.tracklist_sources(source, headed)
         result = fetch(
-            self.db, self.config.fetch, sources, artists, progress, dry_run, prepare_only
+            self.db,
+            self.config.fetch,
+            sources,
+            artists,
+            progress,
+            dry_run,
+            prepare_only,
+            catalogue=self._library_cache.catalogue,
         )
         if dry_run or prepare_only:
             digs.decorate_plan(self, result)
@@ -1370,7 +1422,8 @@ class Services:
         """Read stored images and links for explicit tracks or people without network calls."""
         track_ids, person_ids = track_ids or [], person_ids or []
         self._artwork_ids(track_ids + person_ids)
-        corpus = LibraryReads(self).corpus
+        with self.db.read() as conn:
+            corpus = self._library_cache.catalogue(conn)
         people = set(person_ids)
         for pid in people:
             if pid not in corpus.people:
@@ -1552,11 +1605,11 @@ class Services:
         ids = [item["track_id"] for item in ranker.queue(max(sizes))["items"]]
         return {size: ids[:size] for size in sizes}
 
-    def _genre_labels(self, result):
+    def _genre_labels(self, result, identity=None):
         from crate_digger.db.identity import TrackIdentity
 
         with self.db.read() as conn:
-            identity = TrackIdentity.load(conn)
+            identity = identity or TrackIdentity.load(conn)
             for item in result.get("items", []):
                 tid = item.get("track_id", item.get("id"))
                 if tid in identity.representative:

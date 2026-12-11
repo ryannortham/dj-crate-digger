@@ -6,6 +6,7 @@ import json
 import math
 import sqlite3
 from collections.abc import Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -165,6 +166,9 @@ class Ranker:
         today: date | None = None,
         signals: Sequence[Signal] = (),
         providers: dict[str, str] | None = None,
+        *,
+        corpus: Corpus | None = None,
+        reader: sqlite3.Connection | None = None,
     ):
         self.db = db
         self.priors = priors(signals)
@@ -174,9 +178,9 @@ class Ranker:
         self._receipt_contexts = {}
         self._taste_hashes = {}
         self.checkpoint = None
-        with db.connect() as conn:
+        with nullcontext(reader) if reader is not None else db.read() as conn:
             self.settings: TasteSettings = db.settings.taste(conn)
-            self.corpus = Corpus(conn, self.settings, today, signals, providers)
+            self.corpus = corpus or Corpus(conn, self.settings, today, signals, providers)
             self.model = Model.load(conn, db, self.priors)
             self._activity_snapshot = activity_taste.load(conn)
             snapshot = self._activity_snapshot
@@ -202,7 +206,15 @@ class Ranker:
             )
         self.learned: tuple[str, ...] = (*self.corpus.feature_names, "fit")
         self.popularity_scales = policy.scales(
-            [self.corpus.features(t) for t in self.corpus.identity.groups],
+            [
+                {
+                    signal.feature: math.log1p(value)
+                    for signal in self.corpus.signals
+                    if signal.feature.startswith("popularity")
+                    and (value := self.corpus.signal(t, signal)) is not None
+                }
+                for t in self.corpus.identity.groups
+            ],
             [name for name in self.corpus.feature_names if name.startswith("popularity")],
         )
         enabled = self.settings.judge_enabled
@@ -346,9 +358,12 @@ class Ranker:
         contributions["popularity_preference"] = self.settings.popularity_preference * (
             values["popularity"] or 0.0
         )
-        blocked, _, matches = self.corpus.producer(track_id)
+        blocked = False
+        matches = []
         for role in ("producer", "remixer"):
-            matches_for_role = self.corpus.production_preference(track_id, role)[2]
+            role_blocked, _, matches_for_role = self.corpus.production_preference(track_id, role)
+            blocked |= role_blocked
+            matches.extend(matches_for_role)
             contributions[f"{role}_preferences"] = self.feedback.preference_adjustment(
                 matches_for_role, role
             )
@@ -414,40 +429,35 @@ class Ranker:
                 "Conflicting reviews on equivalent tracks are excluded from learning; run identity repair --dry-run for details."
             )
         intent_spend: dict | None = None
-        stage = [
-            self.score(track_id)
-            for track_id in self.corpus.candidates()
-            if track_ids is None or track_id in track_ids
+        candidates = [
+            tid for tid in self.corpus.candidates() if track_ids is None or tid in track_ids
         ]
-        excluded = [item for item in stage if item.excluded]
-        eligible = [item for item in stage if not item.excluded]
-        if self.judge:
-            judged = self.judgements([item.track_id for item in eligible])
-            if intent:
-                intent_spend = self._judge_intent(self.judge, intent, eligible, judged, notes)
-            rescored = [self.score(item.track_id, judged[item.track_id]) for item in eligible]
-            excluded += [item for item in rescored if item.excluded]
-            eligible = [item for item in rescored if not item.excluded]
+        eligible_ids = [tid for tid in candidates if not self.corpus.producer(tid)[0]]
+        judged = self.judgements(eligible_ids) if self.judge else {}
+        if intent and self.judge:
+            intent_spend = self._judge_intent(self.judge, intent, eligible_ids, judged, notes)
         elif intent:
             notes.append("intent ignored: the judge is disabled")
+        known = [tid for tid in eligible_ids if judged.get(tid, {}).get("fit") is not None]
         fit_coverage = {
-            "eligible": len(eligible),
-            "known": sum(item.values.get("fit") is not None for item in eligible),
-            "unknown": sum(item.values.get("fit") is None for item in eligible),
+            "eligible": len(eligible_ids),
+            "known": len(known),
+            "unknown": len(eligible_ids) - len(known),
         }
+        # Unknown answers still count towards coverage. Only a usable assessment
+        # can produce a recommendation, so calculate its score and feedback on demand.
         assessed = [
-            item
-            for item in eligible
-            if item.recommendation_score is not None
-            and (not intent or item.values.get("intent") is not None)
+            self.score(tid, judged[tid])
+            for tid in known
+            if not intent or judged[tid].get("intent") is not None
         ]
-        withheld = len(eligible) - len(assessed)
+        withheld = len(eligible_ids) - len(assessed)
         recommended = [item for item in assessed if item.recommended]
         assessment = {
             "status": ("partial" if assessed else "blocked")
             if withheld
             else ("ready" if assessed else "empty"),
-            "eligible": len(eligible),
+            "eligible": len(eligible_ids),
             "ready": len(assessed),
             "recommended": len(recommended),
             "not_recommended": len(assessed) - len(recommended),
@@ -465,8 +475,8 @@ class Ranker:
         if self._refresh_summary is not None:
             assessment["refresh"] = self._refresh_summary
             assessment["deferred"] = sum(
-                item.values.get("fit") is None and item.track_id not in self._refresh_retry_ids
-                for item in eligible
+                judged.get(tid, {}).get("fit") is None and tid not in self._refresh_retry_ids
+                for tid in eligible_ids
             )
         ranked = sorted(recommended, key=lambda s: (-s.score, s.track_id))
         if query := search.strip().casefold():
@@ -507,8 +517,8 @@ class Ranker:
             "total": len(ranked),
             "offset": offset,
             "limit": limit,
-            "candidates": len(stage),
-            "excluded": len(excluded),
+            "candidates": len(candidates),
+            "excluded": len(candidates) - len(eligible_ids),
             "exploration": 0,
             "model_version": self.model.version,
             "taste_coverage": activity_taste.profile(self._activity_snapshot, self.settings).get(
@@ -697,9 +707,9 @@ class Ranker:
         )
         question = intent_question(intent)
         requests = [
-            (item.track_id, evidence, [question])
-            for item in eligible
-            if (evidence := assessment_card(self.corpus, item.track_id))
+            (tid, evidence, [question])
+            for tid in eligible
+            if (evidence := assessment_card(self.corpus, tid))
         ]
         answered = 0
         for (track_id, _, _), answers in zip(

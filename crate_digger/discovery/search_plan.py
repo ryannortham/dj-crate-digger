@@ -30,13 +30,14 @@ def search_candidates(
     at: datetime | None = None,
     *,
     include_cooling: bool = False,
+    corpus=None,
 ) -> list[dict]:
     """Collection credits and positive DJ preferences, filtered by blocks and cooldowns."""
     at = at or datetime.now(UTC)
     recent = (at - timedelta(days=365)).date().isoformat()
     from crate_digger.ranking.corpus import Corpus
 
-    corpus = Corpus(conn, settings)
+    corpus = corpus or Corpus(conn, settings)
     collection = defaultdict(float)
     collection_people = set()
     # One fact per recording/person, including remixer-only collection relationships.
@@ -177,6 +178,10 @@ def plan_searches(
     limit: int,
     source: str,
     at: datetime | None = None,
+    *,
+    corpus=None,
 ) -> list[dict]:
     """Local collection ordering with explicit preferences and collection exploration."""
-    return choose_searches(search_candidates(conn, config, settings, source, at), settings, limit)
+    return choose_searches(
+        search_candidates(conn, config, settings, source, at, corpus=corpus), settings, limit
+    )

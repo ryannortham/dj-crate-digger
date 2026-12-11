@@ -3,11 +3,18 @@ import { createPortal } from "react-dom";
 
 const HeaderTarget = createContext<HTMLDivElement | null>(null);
 
-export function WorkspacePanel({ children }: { children: ReactNode }) {
+export function WorkspacePanel({
+  children,
+  topbar,
+}: {
+  children: ReactNode;
+  topbar?: ReactNode;
+}) {
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
   return (
     <HeaderTarget value={header}>
       <div className="main-panel">
+        {topbar}
         <div
           ref={setHeader}
           className="workspace-header group/tabs"

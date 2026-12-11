@@ -17,7 +17,7 @@ def read(services, *, details: bool = True) -> dict:
     with services.db.read() as conn:
         repo = services.db.genres
         buckets = [dict(r) for r in conn.execute("SELECT * FROM genre_buckets ORDER BY name_key")]
-        identity = TrackIdentity.load(conn)
+        identity = services._library_cache.catalogue(conn).identity
         counts = {}
         for row in conn.execute("SELECT * FROM genre_assignments"):
             if not accepted_assignment(row["basis"], json.loads(row["detail"])):
@@ -49,7 +49,7 @@ def read(services, *, details: bool = True) -> dict:
 
         from crate_digger.genres.learning import support
 
-        evidence = support(services, conn)
+        evidence = support(services, conn, identity)
         policy = repo.policy(conn)
         for row in concepts:
             count = evidence.get(row["id"], {})
@@ -267,9 +267,9 @@ def import_profile(services, profile: dict) -> dict:
         services.operation_lock.release()
 
 
-def detail(services, track_id) -> dict | None:
+def detail(services, track_id, identity=None) -> dict | None:
     with services.db.read() as conn:
-        identity = TrackIdentity.load(conn)
+        identity = identity or TrackIdentity.load(conn)
         if track_id not in identity.representative:
             raise KeyError("Track not found")
         members = identity.members(track_id)

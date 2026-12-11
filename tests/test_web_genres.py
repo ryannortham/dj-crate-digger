@@ -201,8 +201,10 @@ def test_pending_genre_creation_accepts_variants_and_rename_across_navigation(li
     expect(
         page.get_by_role("button", name="Included genres for Dancefloor", exact=True)
     ).to_be_visible()
-    with page.expect_response(lambda response: response.request.method == "PATCH"):
-        held[2].fallback()
+    rename = held[2]
+    with page.expect_response(lambda response: response.request == rename.request) as saved:
+        rename.fallback()
+    assert saved.value.ok, saved.value.text()
     page.get_by_role("button", name="Included genres for Dancefloor", exact=True).click()
     expect(page.get_by_role("list", name="Genres included in Dancefloor")).to_contain_text(
         "Dance music"

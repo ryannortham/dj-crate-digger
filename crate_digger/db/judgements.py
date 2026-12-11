@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 
 from crate_digger.text.timeutil import now
@@ -14,6 +15,17 @@ class JudgementRepository:
             "SELECT value FROM judgements WHERE input_hash = ?", (input_hash,)
         ).fetchone()
         return MISSING if row is None else row["value"]
+
+    def get_many(
+        self, conn: sqlite3.Connection, input_hashes: list[str]
+    ) -> dict[str, float | None]:
+        return dict(
+            conn.execute(
+                "SELECT input_hash, value FROM judgements "
+                "WHERE input_hash IN (SELECT value FROM json_each(?))",
+                (json.dumps(input_hashes),),
+            )
+        )
 
     def put(
         self,
