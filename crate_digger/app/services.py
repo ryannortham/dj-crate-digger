@@ -808,12 +808,15 @@ class Services:
 
         with self.db.read() as conn:
             person_id = canonical_person_id(conn, person_id)
-        reads = LibraryReads(self, people=True)
-        result = reads.person(person_id, role, limit, offset)
+            reads = self._library_cache.people(conn)
+            result = reads.person(person_id, role, limit, offset)
+            recommended_at = reads.recommendation_dates(conn)
+            if result["role"] == "dj":
+                result["search_waits"] = LibraryReads.current_waits(self, conn)[person_id]
         tracks = reads.person_tracks[result["role"]][person_id]
         with self._library_cache.ranking() as ranker:
             recommendations = ranker.queue(track_ids=tracks)["items"]
-            reviewed = sorted(tracks & ranker.corpus.reviewed_ids)
+            reviewed = sorted(tracks & ranker.corpus.reviewed_ids & recommended_at.keys())
             assessments = ranker.judgements(reviewed)
             for track_id in reviewed:
                 scored = ranker.score(track_id, assessments[track_id])
@@ -840,7 +843,7 @@ class Services:
             for row in reversed(reads.reviews)
         }
         for item in recommendations:
-            item["recommended_at"] = reads.recommended_at.get(item["track_id"])
+            item["recommended_at"] = recommended_at.get(item["track_id"])
             item["reviewed_at"] = reviewed_at.get(item["track_id"])
         result["recommendations"] = page(
             [item for item in recommendations if item["recommended_at"]], limit, offset

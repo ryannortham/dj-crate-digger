@@ -3794,7 +3794,14 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
         "y => { const e = document.querySelector('main'); return Math.abs(e.scrollTop - Math.min(y, e.scrollHeight - e.clientHeight)) < 2; }",
         arg=position,
     )
-    page.get_by_role("button", name="Artist 61", exact=True).click()
+    artist = page.get_by_role("button", name="Artist 61", exact=True)
+    artist.scroll_into_view_if_needed()
+    departure = page.locator("main").evaluate("e => e.scrollTop")
+    page.wait_for_function(
+        "y => JSON.parse(sessionStorage.getItem('crate-digger-library-artists')).scrollTop === y",
+        arg=departure,
+    )
+    artist.click()
     expect(page.locator(".person-profile h1")).to_have_text("Artist 61")
     region = page.get_by_role("region", name="Listen", exact=True)
     region.scroll_into_view_if_needed()
@@ -3809,11 +3816,6 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
     )
     section_position = region.evaluate("e => e.scrollTop")
     profile_position = page.locator("main").evaluate("e => e.scrollTop")
-    print(
-        "profilebefore",
-        profile_position,
-        page.evaluate("sessionStorage.getItem('crate-digger-library-artist-61')"),
-    )
     page.reload()
     expect(page.locator(".person-profile h1")).to_have_text("Artist 61")
     expect(region.locator(".profile-track")).to_have_count(45)
@@ -3824,12 +3826,6 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
     expect(
         page.locator(".person-profile").get_by_role("button", name=re.compile(r"^Collection"))
     ).to_have_attribute("aria-expanded", "false")
-    print(
-        "profileafter",
-        page.evaluate(
-            "({saved:sessionStorage.getItem('crate-digger-library-artist-61'), top:document.querySelector('main').scrollTop, max:document.querySelector('main').scrollHeight-document.querySelector('main').clientHeight})"
-        ),
-    )
     page.wait_for_function(
         "y => { const e = document.querySelector('main'); return Math.abs(e.scrollTop - Math.min(y, e.scrollHeight - e.clientHeight)) < 2; }",
         arg=profile_position,
@@ -3839,7 +3835,7 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
     expect(cards).to_have_count(61)
     page.wait_for_function(
         "y => { const e = document.querySelector('main'); return Math.abs(e.scrollTop - Math.min(y, e.scrollHeight - e.clientHeight)) < 2; }",
-        arg=position,
+        arg=departure,
     )
     page.get_by_role("button", name="Toggle artist filters", exact=True).click()
     page.get_by_role("button", name="Filter artists", exact=True).click()

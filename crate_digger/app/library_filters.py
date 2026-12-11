@@ -36,6 +36,7 @@ class LibraryCache:
         self._directory_lock = Lock()
         self._directories = {}
         self._directory_key = None
+        self._people: LibraryReads | None = None
         self._catalogue_lock = Lock()
         self._catalogue_key: tuple = ()
         self._catalogue = None
@@ -99,16 +100,24 @@ class LibraryCache:
             providers={p.name: p.label for p in self.services.providers()},
         )
 
+    def _people_index(self, conn):
+        key = self.revision(conn)
+        if self._people is None or key != self._directory_key:
+            self._people = LibraryReads(self.services, people=True, reader=conn)
+            self._directories.clear()
+            self._directory_key = key
+        return self._people
+
+    def people(self, conn):
+        with self._directory_lock:
+            return self._people_index(conn)
+
     def directory(self, role):
         # Directory order depends on collection support and preferences. Search cooldowns
         # change independently and are applied to the requested page when it is served.
-        with self._directory_lock:
-            key = self.revision()
-            if key != self._directory_key:
-                self._directories.clear()
-                self._directory_key = key
+        with self.services.db.read() as conn, self._directory_lock:
+            reads = self._people_index(conn)
             if role not in self._directories:
-                reads = LibraryReads(self.services, people=True, profile_dates=False)
                 self._directories[role] = reads.directory(role, None, "")
             return self._directories[role]
 

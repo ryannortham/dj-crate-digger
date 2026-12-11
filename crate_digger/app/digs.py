@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from crate_digger.app import affinities
-from crate_digger.app.reads import LibraryReads, page
+from crate_digger.app.reads import page
 from crate_digger.db import searches
 from crate_digger.db.names import aliases, rules
 from crate_digger.db.tracks import parse_credits
@@ -177,7 +177,7 @@ def history(
             and search.casefold() in corpus.people[row["person_id"]].casefold()
         ]
         if artists or genres or contains:
-            reads = LibraryReads(services, people=True)
+            reads = services._library_cache.people(conn)
             rows = reads.filter_people(
                 [
                     {

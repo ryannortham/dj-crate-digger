@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -26,9 +27,9 @@ def page(items: list[dict], limit: int, offset: int) -> dict:
 
 
 class LibraryReads:
-    def __init__(self, services: Services, *, people: bool = False, profile_dates: bool = True):
+    def __init__(self, services: Services, *, people: bool = False, reader=None):
         self.dj_order: dict[int, int] = {}
-        with services.db.read() as conn:
+        with nullcontext(reader) if reader is not None else services.db.read() as conn:
             settings = services.db.settings.taste(conn)
             from crate_digger.db.affinities import all_adjustments
 
@@ -66,7 +67,7 @@ class LibraryReads:
                     "ORDER BY reviewed_at DESC, track_id DESC"
                 )
             ]
-            self._load_listening(services, conn, people, settings, profile_dates)
+            self._load_listening(services, conn, people, settings)
         self._index_people(people)
 
     def reviewed(
@@ -290,24 +291,27 @@ class LibraryReads:
             "reviews": self.reviewed(None, limit, offset, self.person_tracks[role][person_id]),
         }
 
-    def _load_listening(self, services, conn, people, settings, profile_dates):
-        self.recommended_at: dict[int, str] = {}
-        if people and profile_dates:
-            for exposure in conn.execute(
-                "SELECT track_id, MIN(observed_at) AS recommended_at "
-                "FROM ("
-                "SELECT track_id, observed_at FROM recommendation_exposures "
-                "WHERE stage='delivered' UNION ALL "
-                "SELECT rec.value AS track_id, r.finished_at AS observed_at "
-                "FROM person_searches s JOIN json_each(s.recommendations) rec "
-                "JOIN runs r ON r.id=s.run_id WHERE r.finished_at IS NOT NULL"
-                ") GROUP BY track_id"
-            ):
-                track_id = self.corpus.identity.representative[exposure["track_id"]]
-                stamp = exposure["recommended_at"]
-                self.recommended_at[track_id] = min(self.recommended_at.get(track_id, stamp), stamp)
+    def recommendation_dates(self, conn):
+        # Delivery receipts are written independently of catalogue revisions.
+        dates: dict[int, str] = {}
+        for exposure in conn.execute(
+            "SELECT track_id, MIN(observed_at) AS recommended_at "
+            "FROM ("
+            "SELECT track_id, observed_at FROM recommendation_exposures "
+            "WHERE stage='delivered' UNION ALL "
+            "SELECT rec.value AS track_id, r.finished_at AS observed_at "
+            "FROM person_searches s JOIN json_each(s.recommendations) rec "
+            "JOIN runs r ON r.id=s.run_id WHERE r.finished_at IS NOT NULL"
+            ") GROUP BY track_id"
+        ):
+            track_id = self.corpus.identity.representative[exposure["track_id"]]
+            stamp = exposure["recommended_at"]
+            dates[track_id] = min(dates.get(track_id, stamp), stamp)
+        return dates
+
+    def _load_listening(self, services, conn, people, settings):
         self.last_played: dict[int, str] = {}
-        if people and profile_dates:
+        if people:
             enabled_collections = set(services.config.enabled_collections())
             for entry in conn.execute(
                 "SELECT track_id, collection, played_on FROM listening_entries "

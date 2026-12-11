@@ -124,10 +124,13 @@ def test_person_excludes_tracks_without_a_recorded_recommendation(tmp_path):
     cache_assessments(services)
     with db.read() as conn:
         person_id = db.people.find(conn, "Selector")["id"]
-    assert services.queue_list(offline=True)["total"] == 1
+    queue = services.queue_list(offline=True)
+    assert queue["total"] == 1
     assert services.people_show(person_id, "dj")["recommendations"]["total"] == 0
     review(db, "Artist - Song", "up")
     assert services.people_show(person_id, "dj")["recommendations"]["total"] == 0
+    services.delivered(queue, "web")
+    assert services.people_show(person_id, "dj")["recommendations"]["total"] == 1
 
 
 def test_person_recommendation_date_can_come_from_a_completed_dig(tmp_path):
