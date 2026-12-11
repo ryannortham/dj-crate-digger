@@ -141,7 +141,12 @@ def open_app(
 
     page.route("**/*", route)
     PreparedDigDouble(page, record=lambda method, path, body: calls.append((method, path)))
-    page.goto("http://crate.test/?view=queue#token=fixture-only")
+    url = "http://crate.test/?view=queue#token=fixture-only"
+    if unauthorised:
+        page.goto(url)
+    else:
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/queue"):
+            page.goto(url)
     if not unauthorised and (queue or {}).get("items", [item]):
         expect(page.locator("#playing strong")).to_have_text(
             (queue or {}).get("items", [item])[0]["title"]

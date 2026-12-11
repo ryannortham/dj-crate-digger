@@ -70,7 +70,8 @@ def library_page(tmp_path, browser_page):
             fulfil_web_response(request, response)
 
         page.route("**/*", route)
-        page.goto("http://crate.test/?view=queue#token=fixture")
+        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/queue"):
+            page.goto("http://crate.test/?view=queue#token=fixture")
         expect(page.locator(".track-row")).to_have_count(2)
         yield page, services
         page.context.close()
