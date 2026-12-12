@@ -1,0 +1,99 @@
+"""Run directly for a loopback preview, or via pytest for responsive screenshots."""
+
+import os
+import socket
+import threading
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+import uvicorn
+from auth_helpers import PASSWORD, create_owner_app
+from conftest import add_set, cache_assessments
+from playwright.sync_api import expect
+
+from crate_digger.app.config import AppConfig
+from crate_digger.app.services import Services
+
+OUTPUT = Path(__file__).resolve().parents[1] / ".local" / "visual-dev"
+HOST = "127.0.0.1"
+
+
+def preview_app(directory: Path, origin: str):
+    services = Services(
+        AppConfig.model_validate({"database": {"path": str(directory / "sample.sqlite")}})
+    )
+    add_set(
+        services.db,
+        "https://test/alpha",
+        ["Alpha"],
+        [
+            "Beta - First",
+            "Other - Second",
+            "Delta - Night Drive",
+        ],
+    )
+    cache_assessments(services)
+    app = create_owner_app(services)
+    services.config.api.public_origin = origin
+    return app
+
+
+@pytest.fixture
+def preview_origin(tmp_path):
+    """Use a private port so the capture never signs in to an existing server."""
+    with socket.socket() as listener:
+        listener.bind((HOST, 0))
+        origin = f"http://{HOST}:{listener.getsockname()[1]}"
+        server = uvicorn.Server(uvicorn.Config(preview_app(tmp_path, origin), log_level="warning"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 15
+            while not server.started:
+                if not thread.is_alive() or time.monotonic() >= deadline:
+                    pytest.fail("Preview server failed to start")
+                time.sleep(0.05)
+            yield origin
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+
+
+def test_visual_preview(browser_page, preview_origin):
+    page = browser_page
+    page.set_default_timeout(15000)
+    page.route(
+        "**/*",
+        lambda route: (
+            route.continue_()
+            if route.request.url.startswith(preview_origin + "/")
+            else route.abort()
+        ),
+    )
+    page.goto(preview_origin)
+    page.get_by_label("Username").fill("owner")
+    page.get_by_label("Password").fill(PASSWORD)
+    page.get_by_role("button", name="Sign in").click()
+    page.get_by_role("button", name="Listen", exact=True).click()
+    for name, width, height in (("desktop", 1440, 900), ("phone", 390, 844)):
+        page.set_viewport_size({"width": width, "height": height})
+        expect(page.locator(".track-row")).to_have_count(3, timeout=15000)
+        expect(page.locator(".track-row").last).to_be_visible()
+        expect(page.locator(".artwork-spinner")).to_have_count(0, timeout=15000)
+        page.evaluate("document.fonts.ready")
+        if os.environ.get("CRATE_DIGGER_SCREENSHOTS") == "1":
+            OUTPUT.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=OUTPUT / f"{name}.png", animations="disabled")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as directory, pytest.MonkeyPatch.context() as patch:
+        for key in list(os.environ):
+            if key.startswith("CRATE_DIGGER_") or key == "OPENAI_API_KEY":
+                patch.delenv(key)
+        patch.setenv("CRATE_DIGGER_TEST_KEY", "test-key")
+        patch.chdir(directory)
+        uvicorn.run(preview_app(Path(directory), f"http://{HOST}:8765"), host=HOST, port=8765)

@@ -34,6 +34,27 @@ GitHub repository `ryannortham/dj-crate-digger`; push only when the owner asks.
   verification. Report checks run and material omissions; expand scope when impact is uncertain.
 - `make build` builds the container image; `make serve` runs API, page and MCP on :8000
 
+## Visual checks
+
+After `make init`, run this from the repository root to rebuild the UI, start an
+isolated preview on a free loopback port, sign in and capture the populated Listen
+screen in Chromium. The server and database are temporary.
+
+```sh
+CRATE_DIGGER_SCREENSHOTS=1 CRATE_DIGGER_REQUIRE_BROWSERS=1 make check-change FILES="tests/test_web_visual_preview.py"
+```
+
+Open `.local/visual-dev/desktop.png` (1440×900) and `.local/visual-dev/phone.png`
+(390×844) after a passing run. Each capture overwrites the previous pair. For
+other screens, adapt the Playwright steps to the task and wait for the intended
+content. Run the focused checks for the actual changed files as well.
+
+For interactive inspection, run `make web` then
+`uv run --frozen --with playwright==1.63.0 python tests/test_web_visual_preview.py`.
+Open `http://127.0.0.1:8765` and sign in as `owner` using the fixture password
+in `tests/auth_helpers.py`. Use these details only on this disposable server.
+Stop with Ctrl+C. Each launch starts with fresh sample data.
+
 ## How it works
 
 1. `collection sync` reads each enabled collection plugin (rekordbox), stores
