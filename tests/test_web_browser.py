@@ -372,7 +372,8 @@ def test_failed_sync_keeps_progress_and_announces_one_error_toast(browser_page):
     expect(page.locator("#run")).to_contain_text("Dig failed")
     notification = page.locator('[data-slot="toast"][data-type="error"]')
     expect(notification).to_have_count(1)
-    expect(notification).to_contain_text("Library folder missing")
+    expect(notification).to_contain_text("Dig failed.")
+    expect(notification).not_to_contain_text("Library folder missing")
     page.clock.fast_forward(15000)
     expect(page.locator("#run")).to_be_visible()
     expect(page.get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
@@ -413,50 +414,34 @@ def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
     expect(page.locator("#inspector #run")).to_have_count(0)
 
 
-def test_missing_assessments_show_actionable_empty_state(browser_page):
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize(
+    "assessment",
+    [
+        {"ready": 0, "withheld": 120, "judge_enabled": True},
+        {"ready": 0, "withheld": 1, "judge_enabled": False},
+        {"ready": 12, "withheld": 0, "not_recommended": 12, "judge_enabled": True},
+        {},
+    ],
+    ids=["blocked", "disabled", "no-matches", "empty"],
+)
+def test_empty_listen_keeps_assessment_details_out_of_view(browser_page, width, assessment):
     page = browser_page
-    page.set_viewport_size({"width": 1280, "height": 844})
+    page.set_viewport_size({"width": width, "height": 844})
     calls = open_app(
         page,
         queue={
             "items": [],
             "total": 0,
-            "assessment": {"status": "blocked", "ready": 0, "withheld": 120, "judge_enabled": True},
+            "assessment": assessment,
+            "notes": ["assessment unavailable", "artwork lookup failed"],
         },
     )
-    expect(page.locator(".track-row")).to_have_count(0)
-    expect(page.locator("#notice")).to_be_visible()
-    expect(page.locator("#notice")).to_contain_text("120 tracks are hidden")
-    expect(page.locator("#tracks")).to_contain_text(
-        "Complete the assessments to see your recommendations."
-    )
-    expect(page.locator("#tracks")).to_contain_text("No new tracks")
-    assert not any(method == "POST" for method, _ in calls)
-
-
-def test_assessed_but_rejected_tracks_explain_empty_queue(browser_page):
-    page = browser_page
-    page.set_viewport_size({"width": 1280, "height": 844})
-    calls = open_app(
-        page,
-        queue={
-            "items": [],
-            "total": 0,
-            "assessment": {
-                "status": "ready",
-                "ready": 12,
-                "withheld": 0,
-                "recommended": 0,
-                "not_recommended": 12,
-                "judge_enabled": True,
-            },
-        },
-    )
-    expect(page.locator(".track-row")).to_have_count(0)
-    expect(page.locator("#tracks")).to_contain_text("None of the assessed tracks are expected")
-    expect(page.locator("#tracks")).not_to_contain_text(
-        "Complete the assessments to see your recommendations."
-    )
+    expect(page.locator("#tracks .empty-state h2")).to_have_text("No new tracks")
+    expect(page.locator("#tracks").get_by_role("button", name="Start a dig")).to_be_visible()
+    expect(page.locator("#tracks p, #notice")).to_have_count(0)
+    expect(page.locator("body")).not_to_contain_text("assessment")
+    expect(page.locator("body")).not_to_contain_text("artwork lookup failed")
     assert not any(method == "POST" for method, _ in calls)
 
 

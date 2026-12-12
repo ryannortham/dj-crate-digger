@@ -37,16 +37,17 @@ GitHub repository `ryannortham/dj-crate-digger`; push only when the owner asks.
 ## Visual checks
 
 After `make init`, run this from the repository root to rebuild the UI, start an
-isolated preview on a free loopback port, sign in and capture the populated Listen
-screen in Chromium. The server and database are temporary.
+isolated preview on a free loopback port, sign in and capture populated and empty
+screens in Chromium. The server and database are temporary.
 
 ```sh
-CRATE_DIGGER_SCREENSHOTS=1 CRATE_DIGGER_REQUIRE_BROWSERS=1 make check-change FILES="tests/test_web_visual_preview.py"
+CRATE_DIGGER_SCREENSHOTS=1 CRATE_DIGGER_REQUIRE_BROWSERS=1 make check-change FILES="tests/test_web_visual_preview.py tests/test_web_empty_states.py"
 ```
 
 Open `.local/visual-dev/desktop.png` (1440×900) and `.local/visual-dev/phone.png`
-(390×844) after a passing run. Each capture overwrites the previous pair. For
-other screens, adapt the Playwright steps to the task and wait for the intended
+(390×844) after a passing run. Check the empty states alongside them in
+`*-1440.png` and `*-390.png`. Look for blank sidebars, duplicate messages and raw
+errors. For other screens, adapt the Playwright steps to the task and wait for the intended
 content. Run the focused checks for the actual changed files as well.
 
 For interactive inspection, run `make web` then

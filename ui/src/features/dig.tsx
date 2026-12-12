@@ -1,5 +1,5 @@
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
-import { EmptyState } from "@/components/empty-state";
+import { EmptyState, RetryState } from "@/components/empty-state";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { showErrorToast } from "@/components/error-toast";
 import { Badge } from "@/components/ui/badge";
@@ -455,6 +455,7 @@ function historyLocation(): HistoryLocation | null {
   return state?.digHistory ?? null;
 }
 function RecentSearches({
+  onEmpty,
   source,
   play,
   search,
@@ -467,6 +468,7 @@ function RecentSearches({
   active,
   disabled,
 }: {
+  onEmpty: (empty: boolean) => void;
   source: string;
   play: (track: Track, tracks: Track[]) => void;
   search: string;
@@ -552,6 +554,10 @@ function RecentSearches({
           ? { ...person, artwork: portraits.data[person.person_id].artwork }
           : person,
       ) || [];
+  useLayoutEffect(() => {
+    onEmpty(!query.isPending && !people.length);
+    return () => onEmpty(false);
+  }, [onEmpty, query.isPending, people.length]);
   function historySelection() {
     const restoring = restored?.source === source && restored.search === search;
     const pagesReady =
@@ -646,12 +652,7 @@ function RecentSearches({
           onSectionsChange={setSections}
         />
       </TrackTransition>
-    ) : (
-      <p className="dig-history-prompt text-sm text-muted-foreground">
-        Select an artist to see the sets checked and recommendations from their
-        last completed dig.
-      </p>
-    );
+    ) : null;
     return { details };
   }
   const { details } = historyDetails();
@@ -670,7 +671,11 @@ function RecentSearches({
   if (query.error && !query.data)
     return (
       <div className="dig-history">
-        <Failure error={query.error} retry={() => void query.refetch()} />
+        {query.error instanceof ApiError ? (
+          <RetryState retry={() => void query.refetch()} />
+        ) : (
+          <Failure error={query.error} retry={() => void query.refetch()} />
+        )}
       </div>
     );
   const renderSearchHistory = () => (
@@ -732,7 +737,11 @@ function RecentSearches({
       )}
       {!query.data.pages[0].items.length && (
         <EmptyState>
-          <p>Your completed digs will appear here.</p>
+          <p>
+            {search === "[]"
+              ? "Your completed digs will appear here."
+              : "No digs match your filters."}
+          </p>
         </EmptyState>
       )}
       {query.error && (
@@ -764,6 +773,7 @@ function RecentSearches({
   return renderSearchHistory();
 }
 export function Dig({
+  onPanelHidden,
   sidebarTarget,
   inlineControls,
   openActivity,
@@ -773,6 +783,7 @@ export function Dig({
   onHistorySelect,
   onPerson,
 }: {
+  onPanelHidden: (hidden: boolean) => void;
   sidebarTarget: HTMLElement | null;
   inlineControls: boolean;
   openActivity: () => void;
@@ -962,6 +973,27 @@ export function Dig({
     return { ready, setCount, people, frozen };
   }
   const { ready, setCount, people, frozen } = deckPresentation();
+  const [historyEmpty, setHistoryEmpty] = useState(false);
+  function panelState() {
+    const emptyDeck =
+      !people.length &&
+      !data?.pending &&
+      !preparing &&
+      !resetting &&
+      !finished &&
+      !activeDraft &&
+      !foregroundBusy &&
+      !data?.locked;
+    const hidePanel =
+      !query.isPending &&
+      (!data?.sources.length || (tab === "history" ? historyEmpty : emptyDeck));
+    return { emptyDeck, hidePanel };
+  }
+  const { emptyDeck, hidePanel } = panelState();
+  useLayoutEffect(() => {
+    onPanelHidden(hidePanel);
+    return () => onPanelHidden(false);
+  }, [hidePanel, onPanelHidden]);
   useEffect(() => {
     if (tab !== "next" || addedPerson.current == null) return;
     const frame = requestAnimationFrame(() => {
@@ -1301,10 +1333,23 @@ export function Dig({
         </div>
       </Loading>
     );
-  if (query.error)
-    return <Failure error={query.error} retry={() => void query.refetch()} />;
-  if (!data?.sources.length)
-    return <p>Connect a tracklist source in Settings to start a dig.</p>;
+  function renderUnavailable() {
+    return (
+      <>
+        <WorkspaceHeader>
+          <header className="dig-page-header">
+            <h1 id="heading">New Dig</h1>
+          </header>
+        </WorkspaceHeader>
+        {query.error ? (
+          <RetryState retry={() => void query.refetch()} />
+        ) : (
+          <EmptyState title="No tracklist sources" />
+        )}
+      </>
+    );
+  }
+  if (!data?.sources.length) return renderUnavailable();
   async function nextDig() {
     if (resetPending.current) return;
     resetPending.current = true;
@@ -1393,11 +1438,11 @@ export function Dig({
         />
         <div className="detail-identity">
           <h2>New Dig</h2>
-          <p className="text-sm text-muted-foreground">
-            {finished
-              ? "Explore the tracks found in this dig."
-              : "Ready to explore your next tracks."}
-          </p>
+          {finished && (
+            <p className="text-sm text-muted-foreground">
+              Explore the tracks found in this dig.
+            </p>
+          )}
         </div>
       </header>
       <dl className="dig-run-counts">
@@ -1457,9 +1502,12 @@ export function Dig({
   };
   const renderOnDeck = () => (
     <TabsContent value="next">
-      {prepareError && (
-        <Failure error={prepareError} retry={() => void prepare()} />
-      )}
+      {prepareError &&
+        (emptyDeck ? (
+          <RetryState retry={() => void prepare()} />
+        ) : (
+          <Failure error={prepareError} retry={() => void prepare()} />
+        ))}
       <div
         ref={(node) => {
           selectorList.current = node;
@@ -1517,9 +1565,7 @@ export function Dig({
                         : "Couldn’t check this artist"}
                     </AlertTitle>
                     <AlertDescription>
-                      <Hint content={person.error || undefined}>
-                        <p>{sourceCheckMessage(person.status, person.error)}</p>
-                      </Hint>
+                      <p>{sourceCheckMessage(person.status, person.error)}</p>
                       <div className="flex flex-wrap items-center gap-2">
                         {person.status === "blocked" &&
                           data?.verification_url && (
@@ -1623,20 +1669,13 @@ export function Dig({
           <DigCardsSkeleton />
         </Loading>
       )}
-      {!people.length &&
-        !data.pending &&
-        !preparing &&
-        !resetting &&
-        !prepareError && (
-          <EmptyState title="No sets available">
-            <p>Add an artist or DJ to search for sets.</p>
-          </EmptyState>
-        )}
+      {emptyDeck && !prepareError && <EmptyState title="No sets available" />}
     </TabsContent>
   );
   const renderDigHistory = () => (
     <TabsContent value="history">
       <RecentSearches
+        onEmpty={setHistoryEmpty}
         disabled={frozen || !!adding}
         source={data.source}
         search={search}
@@ -1682,7 +1721,7 @@ export function Dig({
       {renderDigHistory()}
       {inlineControls ? (
         <footer className="dig-footer">
-          {!finished && controls}
+          {!finished && !emptyDeck && controls}
           {panelContent}
         </footer>
       ) : (

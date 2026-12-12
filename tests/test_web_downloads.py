@@ -414,8 +414,10 @@ def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page, w
     expect(panel.get_by_role("button", name="Download tracks", exact=True)).to_be_enabled()
     assert submitted == [[1, 2, 3, 4, 5]]
     page.get_by_role("tab", name="History", exact=True).click()
-    expect(panel.locator(".detail-heading h2")).to_have_text("History")
-    expect(panel.get_by_role("button", name="Download tracks", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Your download history will appear here.")).to_be_visible()
+    expect(panel).to_have_count(0)
+    page.get_by_role("tab", name="Queue", exact=True).click()
+    expect(panel.get_by_role("button", name="Download tracks", exact=True)).to_be_enabled()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -451,7 +453,8 @@ def test_download_count_uses_skeleton_while_loading(download_page, width):
     assert held
     held.pop().fulfill(json={"items": [], "total": 0})
     expect(panel.get_by_label("Loading track count")).to_have_count(0)
-    expect(panel.locator(".dig-run-counts dd")).to_have_text("0")
+    expect(page.locator(".downloads-list .empty-state")).to_be_visible()
+    expect(panel).to_have_count(0)
 
 
 @pytest.mark.parametrize("width", [1440, 390])

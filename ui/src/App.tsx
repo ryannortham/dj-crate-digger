@@ -139,7 +139,6 @@ import { Loading } from "@/components/shared";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
 
-const inspectorViews: View[] = ["queue", "reviewed", "dig", "downloads"];
 const settingsViews: View[] = [
   "discovery",
   "connections",
@@ -484,7 +483,20 @@ function Workspace({
   }, [detailCollapsed]);
   const listening = view === "queue" || view === "reviewed",
     settings = settingsViews.includes(view);
-  const hasInspector = inspectorViews.includes(view);
+  const [sidePanelHidden, setSidePanelHidden] = useState(false);
+  function showInspector() {
+    if (listening) {
+      return (
+        !!library.selected ||
+        !!library.tracks.length ||
+        (library.listPending && !library.error)
+      );
+    }
+    if (view === "dig")
+      return !sidePanelHidden && (setupSkipped || !setup.data?.setup?.needed);
+    return view === "downloads" && !sidePanelHidden;
+  }
+  const hasInspector = showInspector();
   const previousLayout = useDefaultLayout({
     id: "crate-digger-panels",
     panelIds: hasInspector
@@ -805,6 +817,7 @@ function Workspace({
               />
             ) : view === "dig" ? (
               <Dig
+                onPanelHidden={setSidePanelHidden}
                 sidebarTarget={digSidebar}
                 inlineControls={mobile}
                 openActivity={() => navigate("activity")}
@@ -819,6 +832,7 @@ function Workspace({
               />
             ) : view === "downloads" ? (
               <Downloads
+                onPanelHidden={setSidePanelHidden}
                 onConnections={() => navigate("connections")}
                 onPerson={selectPerson}
                 select={library.playHistory}

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import {
+  conciseErrorMessage,
   dateLabel,
-  queueNotice,
   readableMessage,
   runOutcome,
   runLabel,
@@ -87,7 +87,7 @@ it("labels a cancelled sign-in without claiming a successful connection", () => 
   expect(runToastMessage(run)).toBe("Sign-in cancelled.");
 });
 
-it("summarises pending assessments in toasts while preserving activity details", () => {
+it("keeps pending assessment details in activity", () => {
   for (const count of [1, 200]) {
     const error = `${count} track assessments could not be refreshed. Earlier usable results were kept; retry assessments to finish.`;
     const run = {
@@ -96,9 +96,7 @@ it("summarises pending assessments in toasts while preserving activity details",
       status: "failed" as const,
       result: { status: "partial", error },
     };
-    expect(runToastMessage(run)).toBe(
-      `${count} assessment${count === 1 ? "" : "s"} pending.`,
-    );
+    expect(runToastMessage(run)).toBe("Dig incomplete.");
     expect(runOutcome(run)).toContain(error);
   }
 });
@@ -120,7 +118,7 @@ it("announces completed digs with pending assessments without claiming failure",
         },
       },
     }),
-  ).toBe("Dig complete · 1 assessment pending.");
+  ).toBe("Dig complete.");
 });
 
 it("keeps connection toasts short and leaves diagnostics out", () => {
@@ -194,14 +192,6 @@ it("preserves secure provider URLs", () =>
 it.each([undefined, "", "invalid"])("does not invent a date for %s", (date) =>
   expect(dateLabel(date)).toBe("Date unknown"),
 );
-it("explains withheld recommendations without interrupting a usable queue", () => {
-  expect(
-    queueNotice({ ready: 0, withheld: 120, judge_enabled: true }),
-  ).toContain("120 tracks are hidden");
-  expect(queueNotice({ ready: 120, withheld: 1, judge_enabled: true })).toBe(
-    "",
-  );
-});
 it("keeps useful ordinary progress", () =>
   expect(readableMessage("Found 12 tracklists.", true)).toBe(
     "Found 12 tracklists.",
@@ -259,4 +249,16 @@ it("keeps server action diagnostics out of user-facing errors", () => {
   ).toBe(
     "This action is not available on the server yet. Refresh the app and try again.",
   );
+});
+
+it.each([
+  "RuntimeError: upstream unavailable at /var/tmp/local.sqlite [SQL: SELECT 1]",
+  "Connection failed: https://example.test/api",
+  "Traceback (most recent call last)\nValueError",
+  "C:\\Users\\owner\\library.db",
+])("keeps technical details out of notifications: %s", (error) => {
+  expect(conciseErrorMessage(error, "Couldn’t save")).toBe("Couldn’t save.");
+  expect(
+    runToastMessage({ id: 1, kind: "sync", status: "failed", error }),
+  ).toBe("Dig failed.");
 });

@@ -1,6 +1,6 @@
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { providerLabel } from "@/lib/providers";
-import { EmptyState } from "@/components/empty-state";
+import { EmptyState, RetryState } from "@/components/empty-state";
 import {
   LibraryTrackRow,
   LibraryTrackSkeleton,
@@ -24,7 +24,7 @@ import {
 import { DownloadShortcut } from "@/components/download-shortcut";
 import { FeedbackActions } from "@/components/feedback-actions";
 import { api, json, queryClient } from "@/lib/api";
-import { dateLabel, queueNotice } from "@/lib/format";
+import { dateLabel } from "@/lib/format";
 import type {
   Person,
   PersonProfile,
@@ -787,7 +787,6 @@ export function TrackList({
     };
   }, [library.listView, library.tracks.length]);
   useVisibleOutcomes(root, library.tracks, library.queue?.presentation_id);
-  const notice = queueNotice(library.queue?.assessment);
   const renderTrackSkeleton = () => (
     <LibraryTrackSkeleton dateHeading={reviewed ? "Reviewed" : "Last played"} />
   );
@@ -799,7 +798,9 @@ export function TrackList({
       aria-busy={library.listPending && !library.error}
     >
       {library.listPending ? (
-        library.error ? null : (
+        library.error ? (
+          <RetryState retry={() => void library.load()} />
+        ) : (
           renderTrackSkeleton()
         )
       ) : !library.tracks.length && library.search ? (
@@ -808,17 +809,11 @@ export function TrackList({
         </EmptyState>
       ) : !library.tracks.length ? (
         <EmptyState title={reviewed ? undefined : "No new tracks"}>
-          <p>
-            {reviewed
-              ? "Tracks you review will appear here."
-              : library.queue?.assessment?.withheld &&
-                  !library.queue.assessment.ready
-                ? "Complete the assessments to see your recommendations."
-                : library.queue?.assessment?.not_recommended
-                  ? "None of the assessed tracks are expected to suit your current taste."
-                  : "Start a dig to discover tracks."}
-          </p>
-          {!reviewed && <Button onClick={onStartDig}>Start a dig</Button>}
+          {reviewed ? (
+            <p>Tracks you review will appear here.</p>
+          ) : (
+            <Button onClick={onStartDig}>Start a dig</Button>
+          )}
         </EmptyState>
       ) : (
         <>
@@ -857,16 +852,9 @@ export function TrackList({
   );
   return (
     <>
-      {notice && (
-        <p id="notice" className="mb-5 text-sm text-muted-foreground">
-          {notice}
-        </p>
+      {library.error && !library.listPending && !library.appending && (
+        <Failure error={library.error} retry={() => void library.load()} />
       )}
-      <div id="error" hidden={!library.error || library.appending}>
-        {library.error && !library.appending && (
-          <Failure error={library.error} retry={() => void library.load()} />
-        )}
-      </div>
       {renderTracks()}
       {(library.hasMore || (library.appending && library.error)) && (
         <div ref={more} className="mt-5 min-h-8">

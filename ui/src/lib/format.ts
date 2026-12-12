@@ -20,11 +20,6 @@ export function dateLabel(value?: string | null) {
     ? "Date unknown"
     : calendarDate.format(date);
 }
-export function queueNotice(assessment?: Assessment) {
-  if (!assessment?.withheld || assessment.ready !== 0) return "";
-  const n = assessment.withheld;
-  return `${n} ${n === 1 ? "track is" : "tracks are"} hidden because ${n === 1 ? "its assessment is" : "their assessments are"} missing or incomplete for your current taste settings. ${assessment.judge_enabled ? "The cause is not available in this status." : "Taste assessments are switched off."} No assessed recommendations are available yet.`;
-}
 export const runNames: Record<string, string> = {
   "downloads-add": "Download",
   "identity-repair": "Repair recording identity",
@@ -115,8 +110,12 @@ export function conciseErrorMessage(
 ) {
   const message = readableMessage(value).trim();
   if (
+    value.length > 180 ||
+    /[\r\n]|<(!doctype|html|body)\b|\[SQL:|Traceback \(|\b(?:https?|file):\/\/|(?:^|\s)(?:[a-z]:[\\/]|\/[^ ]+\/)/i.test(
+      value,
+    ) ||
     message ===
-    "The request could not be completed. Try again or check Settings → Activity."
+      "The request could not be completed. Try again or check Settings → Activity."
   )
     return context === "Something went wrong"
       ? "Request failed."
@@ -154,17 +153,10 @@ export function runToastMessage(run: Run) {
     return run.kind === "downloads-add"
       ? "Download cancelled."
       : "Sign-in cancelled.";
-  const remaining = run.result?.queue?.assessment?.refresh?.failed;
-  if (run.status === "done" && remaining)
-    return `${runLabel(run.kind)} complete · ${remaining} assessment${remaining === 1 ? "" : "s"} pending.`;
   if (run.status === "done") return `${runLabel(run.kind)} complete.`;
-  const error = run.result?.error || run.error;
-  const pending = error?.match(
-    /^(\d+) track assessments could not be refreshed\./,
-  );
-  if (pending)
-    return `${pending[1]} assessment${Number(pending[1]) === 1 ? "" : "s"} pending.`;
-  return conciseErrorMessage(error || `${runFailureTitle(run)}.`);
+  if (run.result?.status === "partial")
+    return `${runLabel(run.kind)} incomplete.`;
+  return `${runFailureTitle(run)}.`;
 }
 
 export function runOutcome(run: Run) {

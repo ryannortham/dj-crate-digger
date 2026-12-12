@@ -1,5 +1,5 @@
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
-import { EmptyState } from "@/components/empty-state";
+import { EmptyState, RetryState } from "@/components/empty-state";
 import { useAlignedMediaCards } from "@/hooks/use-aligned-media-cards";
 import {
   readLibraryLocation,
@@ -1069,7 +1069,7 @@ export function People({
       {query.isPending ? (
         <PeopleSkeleton />
       ) : query.error && !query.data ? (
-        <Failure error={query.error} retry={() => void query.refetch()} />
+        <RetryState retry={() => void query.refetch()} />
       ) : (
         <>
           {!people.length && (

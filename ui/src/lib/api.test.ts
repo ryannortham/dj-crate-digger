@@ -104,3 +104,13 @@ it("discards late responses from a previous owner session", async () => {
   await expect(pending).rejects.toThrow("previous session");
   expect(hasOwnerSession()).toBe(true);
 });
+
+it("keeps malformed server responses out of user messages", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn<typeof window.fetch>()
+      .mockResolvedValue(new Response("<html>upstream failure</html>")),
+  );
+  await expect(api("/api/queue")).rejects.toThrow("Invalid response.");
+});

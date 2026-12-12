@@ -2063,9 +2063,6 @@ main:has(#workspace[data-view="dig"]) {
 .dig-history-content [data-slot="accordion-content"] {
   color: var(--muted-foreground);
 }
-.dig-history-prompt {
-  padding: --spacing(14) var(--sidebar-inset) var(--sidebar-inset);
-}
 .dig-history-sheet .dig-history-detail {
   --sidebar-inset: --spacing(5);
 }

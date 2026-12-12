@@ -6,8 +6,14 @@ import { Accordion } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
 import { artworkUrl } from "@/components/artwork";
 import { useScreenTransition } from "@/components/screen-transition";
-import { EmptyState } from "@/components/empty-state";
-import { useCallback, useRef, useState, type RefObject } from "react";
+import { EmptyState, RetryState } from "@/components/empty-state";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   useInfiniteQuery,
@@ -138,6 +144,7 @@ function useDownloadView(tab: string) {
 }
 
 export function Downloads({
+  onPanelHidden,
   sidebarTarget,
   mobile,
   play,
@@ -145,6 +152,7 @@ export function Downloads({
   onConnections,
   onPerson,
 }: {
+  onPanelHidden: (hidden: boolean) => void;
   sidebarTarget: HTMLElement | null;
   mobile: boolean;
   play: (track: Track, tracks: Track[]) => void;
@@ -242,7 +250,21 @@ export function Downloads({
       setSubmitting(false);
     }
   }
-  const progress = (
+  function needsOverview() {
+    return (
+      query.isPending ||
+      submitting ||
+      !!total ||
+      !!shown.length ||
+      !!data?.unavailable
+    );
+  }
+  const showOverview = needsOverview();
+  useLayoutEffect(() => {
+    onPanelHidden(!showOverview);
+    return () => onPanelHidden(false);
+  }, [showOverview, onPanelHidden]);
+  const progress = showOverview && (
     <DownloadProgress
       tracks={tracks}
       total={total}
@@ -335,10 +357,7 @@ export function Downloads({
         {query.isPending ? (
           <LibraryTrackSkeleton dateHeading="Reviewed" actionHeading="" />
         ) : query.isError && !data?.items.length ? (
-          <div role="alert" className="empty">
-            Couldn’t load downloads.{" "}
-            <Button onClick={() => void query.refetch()}>Retry</Button>
-          </div>
+          <RetryState retry={() => void query.refetch()} />
         ) : !data?.items.length ? (
           <EmptyState>
             <p>{emptyMessage(tab, params)}</p>
@@ -539,9 +558,9 @@ function DownloadProgress({
       )}
       <div className="dig-panel-content">
         {unavailable && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {unavailable}
-          </p>
+          <Button variant="ghost" size="sm" onClick={onConnections}>
+            Connection settings
+          </Button>
         )}
         {(submitting || shown.length > 0) && (
           <Accordion

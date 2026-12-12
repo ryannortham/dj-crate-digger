@@ -1,3 +1,5 @@
+import { ErrorDetails } from "@/components/error-details";
+import { conciseErrorMessage } from "@/lib/format";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, apiResponse, json } from "@/lib/api";
@@ -79,7 +81,11 @@ function HostCard({
       setMessage(success);
       refresh();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
+      setMessage(
+        conciseErrorMessage(
+          error instanceof Error ? error.message : String(error),
+        ),
+      );
     } finally {
       setBusy(false);
     }
@@ -97,7 +103,7 @@ function HostCard({
               ? "Connected"
               : "Ready to set up"}
       </p>
-      {host.error && <p role="status">{host.error}</p>}
+      {host.error && <ErrorDetails compact>{host.error}</ErrorDetails>}
       {host.certificate_expiring && (
         <p role="status">
           Host certificate expires{" "}
@@ -158,8 +164,7 @@ function HostCard({
                 }}
               />
               {library.label}
-              {!library.available &&
-                ` · unavailable${library.error ? `: ${library.error}` : ""}`}
+              {!library.available && " · unavailable"}
             </label>
           ))}
           <Button
@@ -259,7 +264,9 @@ function HostCard({
               ? `Last import ${new Date(instance.last_capture).toLocaleString()}`
               : "Not imported yet"}
           </p>
-          {instance.error && <p>{instance.error}</p>}
+          {instance.error && (
+            <ErrorDetails compact>{instance.error}</ErrorDetails>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -388,7 +395,11 @@ export function CollectionHosts() {
         "Pairing file downloaded. Open it with the native collection host within 15 minutes. This host will appear here after registration.",
       );
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
+      setMessage(
+        conciseErrorMessage(
+          error instanceof Error ? error.message : String(error),
+        ),
+      );
     }
   }
   return (
@@ -427,7 +438,11 @@ export function CollectionHosts() {
       )}
       <Button onClick={() => void pair()}>Add collection host</Button>
       {message && <p role="status">{message}</p>}
-      {query.error && <p role="alert">{query.error.message}</p>}
+      {query.error && !query.data && (
+        <Button variant="outline" onClick={() => void query.refetch()}>
+          Retry
+        </Button>
+      )}
       {query.data?.hosts.map((host) => (
         <HostCard
           key={host.id}

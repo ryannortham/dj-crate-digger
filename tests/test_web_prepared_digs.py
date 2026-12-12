@@ -447,7 +447,8 @@ def test_manual_background_card_updates_in_place_and_survives_reload(browser_pag
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     page.get_by_role("tab", name="History", exact=True).click()
     if width > 850:
-        expect(page.locator("#inspector")).to_contain_text("Select an artist")
+        expect(page.get_by_text("Your completed digs will appear here.")).to_be_visible()
+        expect(page.locator("#inspector")).to_have_count(0)
         expect(page.get_by_role("button", name="Start dig", exact=True)).to_have_count(0)
     else:
         expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_visible()
@@ -639,7 +640,7 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
     page.get_by_role("button", name="Remove Contains: anti filter", exact=True).click()
     field.fill("missing")
     page.get_by_role("option", name="Contains “missing”", exact=True).click()
-    expect(page.get_by_text("Your completed digs will appear here.")).to_be_visible()
+    expect(page.get_by_text("No digs match your filters.")).to_be_visible()
     page.get_by_role("button", name="Reset", exact=True).click()
     expect(page.locator(".dig-history-person")).to_have_count(3)
 
@@ -859,7 +860,7 @@ def test_blocked_search_can_retry_without_a_timed_pause(browser_page, error, mes
     expect(page.get_by_text("Complete it on the server", exact=False)).to_have_count(0)
     expect(status).not_to_have_attribute("title")
     status.locator("p").hover()
-    expect(page.get_by_role("tooltip")).to_have_text(error)
+    expect(page.get_by_role("tooltip")).to_have_count(0)
     page.keyboard.press("Escape")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     expect(page.get_by_text("Searching is paused", exact=False)).to_have_count(0)

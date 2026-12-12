@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { api, queryClient } from "@/lib/api";
 import { saveConnectionField } from "@/lib/connections";
-import { connectionToastMessage } from "@/lib/format";
+import { conciseErrorMessage, connectionToastMessage } from "@/lib/format";
 import { flushDrafts, serialise } from "@/lib/autosave";
 import type {
   Check,
@@ -200,7 +200,10 @@ function useConnectionCheck(
     const id = toast.add({
       id: `connection-check:${checkId}`,
       description: combined
-        ? `${label}: ${result.message}`
+        ? conciseErrorMessage(
+            `${label}: ${result.message}`,
+            success ? `${label} connected` : `Couldn’t connect to ${label}`,
+          )
         : connectionToastMessage(
             label,
             result.status,

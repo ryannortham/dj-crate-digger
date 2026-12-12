@@ -1,5 +1,5 @@
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
-import { EmptyState } from "@/components/empty-state";
+import { EmptyState, RetryState } from "@/components/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
@@ -462,7 +462,7 @@ export function Activity({ onConnections }: ConnectionNavigation) {
           </section>
         </Loading>
       ) : runs.error && !runs.data ? (
-        <Failure error={runs.error} retry={() => void runs.refetch()} />
+        <RetryState retry={() => void runs.refetch()} />
       ) : days.size ? (
         [...days].map(([day, group]) => (
           <section key={day} className="activity-day" aria-label={day}>

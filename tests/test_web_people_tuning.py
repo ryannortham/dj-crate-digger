@@ -1781,7 +1781,8 @@ def test_empty_dig_cannot_start_an_automatic_search(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="New Dig", exact=True).click()
     app_page.get_by_role("button", name="Remove Both", exact=True).click()
-    expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_disabled()
+    expect(app_page.get_by_text("No sets available", exact=True)).to_be_visible()
+    expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_have_count(0)
     assert not any(path == "/api/runs" and method == "POST" for method, path, _ in data["calls"])
 
 

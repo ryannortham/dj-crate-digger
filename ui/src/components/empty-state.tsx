@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { AudioLines } from "lucide-react";
 
 export function EmptyState({
@@ -14,5 +15,15 @@ export function EmptyState({
       {title && <h2>{title}</h2>}
       {children}
     </div>
+  );
+}
+
+export function RetryState({ retry }: { retry: () => void }) {
+  return (
+    <EmptyState>
+      <Button variant="outline" onClick={retry}>
+        Retry
+      </Button>
+    </EmptyState>
   );
 }

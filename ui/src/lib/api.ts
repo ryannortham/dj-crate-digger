@@ -90,7 +90,13 @@ export async function api<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
-  return (await apiResponse(path, options)).json() as Promise<T>;
+  const response = await apiResponse(path, options);
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    if ((error as Error)?.name !== "SyntaxError") throw error;
+    throw new ApiError("Invalid response.", response.status);
+  }
 }
 export const json = (method: string, body: unknown): RequestInit => ({
   method,
