@@ -560,7 +560,7 @@ def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_p
                 target.inner_text()
             )
             assert all(a["duration"] == 240 for a in animations)
-            assert any(0 < a["progress"] < 1 for a in animations)
+            assert any(0 < a["progress"] < 1 for a in animations if a["progress"] is not None)
             for animation in animations:
                 expected = {"0", "1"} if animation["name"] == "screen-in" else {"1"}
                 assert {frame["opacity"] for frame in animation["frames"]} == expected

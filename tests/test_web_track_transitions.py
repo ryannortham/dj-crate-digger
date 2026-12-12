@@ -270,7 +270,7 @@ def test_initial_details_reserve_geometry_and_crossfade(browser_page, width, red
     else:
         assert animations
         assert all(a["duration"] == 240 and a["easing"] == "linear" for a in animations)
-        assert any(0 < a["progress"] < 1 for a in animations)
+        assert any(0 < a["progress"] < 1 for a in animations if a["progress"] is not None)
     expect(page.locator(".detail-skeleton")).to_have_count(0)
     expect(page.locator(".detail-providers [data-slot=skeleton]")).to_have_count(0)
     expect(page.locator(".detail-providers a")).to_have_count(3)
@@ -371,7 +371,7 @@ def test_track_selection_and_loaded_details_crossfade(browser_page, width, reduc
             assert animations
             assert all(a["duration"] == 240 for a in animations)
             assert all(a["backdrop"] == "1" and a["hidden"] for a in animations)
-            assert any(0 < a["progress"] < 1 for a in animations)
+            assert any(0 < a["progress"] < 1 for a in animations if a["progress"] is not None)
     if not reduced:
         targets = {a["target"] for frame in selection_frames for a in frame["animations"]}
         assert not targets
