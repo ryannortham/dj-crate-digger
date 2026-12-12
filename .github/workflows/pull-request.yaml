@@ -1,0 +1,35 @@
+name: Pull request checks
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    name: Application tests
+    uses: ./.github/workflows/tests.yaml
+
+  installers:
+    name: Mac installers
+    uses: ./.github/workflows/installers.yaml
+
+  image:
+    name: Test Docker image
+    needs: [tests, installers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DOCKER_BUILD_RECORD_UPLOAD: false
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and smoke-test server
+        uses: ./.github/actions/build-image

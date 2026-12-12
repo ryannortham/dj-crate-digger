@@ -144,6 +144,9 @@ def make_plan(files: list[str]) -> Plan:
             "scripts/release_timing.py",
             "scripts/publish_image.py",
             ".github/actions/build-image/action.yaml",
+            ".github/workflows/tests.yaml",
+            ".github/workflows/installers.yaml",
+            ".github/workflows/pull-request.yaml",
             ".github/workflows/ci.yaml",
             ".github/workflows/release.yaml",
         }:

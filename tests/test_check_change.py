@@ -150,6 +150,9 @@ def test_authentication_checks_include_browser_and_adapter_contracts():
 def test_delivery_checks_include_native_artifact_validation():
     for path in (
         ".github/actions/build-image/action.yaml",
+        ".github/workflows/tests.yaml",
+        ".github/workflows/installers.yaml",
+        ".github/workflows/pull-request.yaml",
         ".github/workflows/ci.yaml",
         ".github/workflows/release.yaml",
         "scripts/verify_installers.py",

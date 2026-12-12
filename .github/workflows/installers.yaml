@@ -1,0 +1,87 @@
+name: Mac installers
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  macos-installers:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            platform: Apple Silicon
+          - runner: macos-15-intel
+            arch: x86_64
+            platform: Intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: '3.12.12'
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.12.13'
+          python-version: '3.12.12'
+      - name: Install Collection Host dependencies
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(uname -m)" = "$ARCH"
+          uv lock --project collection_host --check
+          uv sync --project collection_host --frozen
+      - name: Identify Collection Host sources
+        id: source
+        run: echo "tree=$(git rev-parse HEAD:collection_host)" >> "$GITHUB_OUTPUT"
+      - name: Restore Collection Host runtime
+        id: runtime
+        uses: actions/cache@v6
+        with:
+          path: collection_host/dist/collection-host
+          key: host-v1-${{ matrix.runner }}-${{ matrix.arch }}-${{ env.UV_PYTHON }}-${{ steps.source.outputs.tree }}
+      - name: Test Collection Host and prepare runtime
+        env:
+          PYTEST_ADDOPTS: --junitxml=ci-native-tests.xml
+          CACHE_HIT: ${{ steps.runtime.outputs.cache-hit }}
+        run: |
+          targets=(check)
+          if [[ "$CACHE_HIT" != true ]]; then targets+=(bundle); fi
+          make -C collection_host -j2 "${targets[@]}"
+      - name: Package and test Mac installer
+        working-directory: collection_host
+        run: |
+          version="0.0.0+${GITHUB_SHA}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; fi
+          uv run --frozen python native/release.py --prebuilt --version "$version"
+      - name: Verify installer archive
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          cd collection_host/dist/release
+          shasum -a 256 -c "collection-host-macos-$ARCH.zip.sha256"
+          unzip -q "collection-host-macos-$ARCH.zip" -d "$RUNNER_TEMP/native-smoke"
+          binary=$(find "$RUNNER_TEMP/native-smoke" -type f -name collection-host)
+          test -n "$binary"
+          "$binary" --help
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-package-${{ matrix.arch }}-${{ github.sha }}
+          compression-level: 0
+          path: |
+            collection_host/dist/release/collection-host-macos-${{ matrix.arch }}.zip
+            collection_host/dist/release/collection-host-macos-${{ matrix.arch }}.zip.sha256
+          if-no-files-found: error
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-tests-${{ matrix.arch }}-${{ github.sha }}
+          path: collection_host/ci-native-tests.xml

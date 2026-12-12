@@ -182,9 +182,8 @@ class TimingTests(unittest.TestCase):
         self.assertIn("publish: 10s before start", output.getvalue())
 
     def test_workflow_display_names_preserve_timing(self):
-        self.jobs[0]["name"] = "Validate CI results"
-        self.jobs.append({"name": "Test Docker image", "conclusion": "skipped"})
-        self.jobs[1]["name"] = "Collection Host for Mac · Intel"
+        self.jobs[0]["name"] = "Application tests / Validate CI results"
+        self.jobs[1]["name"] = "Mac installers / Intel"
         self.jobs[2]["name"] = "Publish Docker image"
         self.jobs[3]["name"] = "Update deployment branch"
         promote, record = self.jobs[3]["steps"]
@@ -192,7 +191,7 @@ class TimingTests(unittest.TestCase):
         record["name"] = "Record promoted image"
         workflow = (ROOT / ".github/workflows/ci.yaml").read_text()
         for item in [*self.jobs, promote, record]:
-            self.assertIn("name: " + item["name"].split(" · ")[0], workflow)
+            self.assertIn("name: " + item["name"].split(" / ")[0], workflow)
         with redirect_stdout(io.StringIO()) as output:
             self.assertTrue(report(self.run, self.jobs))
             promote["conclusion"] = "skipped"

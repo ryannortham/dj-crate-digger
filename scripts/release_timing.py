@@ -21,7 +21,7 @@ def seconds(item: dict) -> int:
 
 def report(run: dict, jobs: list[dict]) -> bool:
     print(run["html_url"], run["head_sha"])
-    # Main publishes on the image runner. Only the read-only alternative is skipped.
+    # Older main runs included skipped jobs for other triggers.
     jobs = [
         job
         for job in jobs
@@ -40,6 +40,7 @@ def report(run: dict, jobs: list[dict]) -> bool:
         print(f"+{offset:4}s {seconds(job):4}s {job['name']} ({job['conclusion']})")
         if job["name"] in PUBLISH | DEPLOY or job["name"].startswith(
             (
+                "Mac installers / ",
                 "Collection Host for Mac · ",
                 "Build server runtime",
                 "Package Docker image",

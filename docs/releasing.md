@@ -1,8 +1,12 @@
 # Releasing the server and native hosts
 
-[CI](../.github/workflows/ci.yaml) builds one source commit across Linux,
-Apple silicon and Intel macOS. Pull requests run verification, native packaging and container
-smoke checks with read-only permissions. They never publish or receive publication secrets.
+[CI](../.github/workflows/ci.yaml) and [Pull request checks](../.github/workflows/pull-request.yaml)
+run [application tests](../.github/workflows/tests.yaml) and
+[Mac installers](../.github/workflows/installers.yaml) in parallel at the same commit.
+Both must pass before Docker builds. Pull requests run the image smoke checks with
+read-only permissions. They never publish or receive publication secrets.
+For a manual branch build with container smoke tests, use Pull request checks.
+Use CI on main for a manual publication.
 `main` publishes the tested image and promotes its immutable registry digest to `deploy`.
 [Release](../.github/workflows/release.yaml) handles version tags (`v<version>`). It calls CI
 at the same commit and publishes the tested native ZIPs and checksums as private GitHub
@@ -85,7 +89,7 @@ job leaves the other jobs running for diagnostics. Each retains its own logs and
 jobs also retain JUnit results and the case inventory. See [verification](verification.md)
 for the timing baseline and how to reproduce one job.
 
-Each `Collection Host for Mac` job checks the lockfile and tests the sources.
+Each `Mac installers` job checks the lockfile and tests the sources.
 Only the unversioned PyInstaller directory is cached. Its key includes the full
 `collection_host` Git tree, runner label, architecture and Python version. A miss
 runs PyInstaller alongside the source checks. Bump the cache key prefix when build settings outside

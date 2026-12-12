@@ -112,7 +112,7 @@ def test_feature_matrices_select_each_case_once(monkeypatch):
 
     from scripts.ci_shard import BROWSER_AREAS
 
-    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yaml"
+    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/tests.yaml"
     jobs = yaml.safe_load(workflow.read_text())["jobs"]
     monkeypatch.delenv("SHARD_INDEX", raising=False)
     monkeypatch.delenv("SHARD_COUNT", raising=False)
@@ -156,16 +156,22 @@ def test_release_requires_complete_checks_and_the_smoke_tested_image():
     workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
     ci = yaml.safe_load((workflows / "ci.yaml").read_text())["jobs"]
     release = yaml.safe_load((workflows / "release.yaml").read_text())["jobs"]
-    assert set(ci["checks"]["needs"]) == {
+    pr = yaml.safe_load((workflows / "pull-request.yaml").read_text())["jobs"]
+    tests = yaml.safe_load((workflows / "tests.yaml").read_text())["jobs"]
+    assert set(tests["checks"]["needs"]) == {
         "verify",
         "security",
         "ui",
         "backend-tests",
         "browser-tests",
     }
-    for job in ("image", "publish"):
-        assert set(ci[job]["needs"]) == {"checks", "macos-installers"}
-    assert ci["image"]["permissions"] == {"contents": "read", "packages": "read"}
+    assert set(pr) == {"tests", "installers", "image"}
+    assert set(ci) == {"tests", "installers", "publish", "deployment"}
+    for workflow, job in ((pr, "image"), (ci, "publish")):
+        assert set(workflow[job]["needs"]) == {"tests", "installers"}
+        for lane in ("tests", "installers"):
+            assert workflow[lane]["uses"] == f"./.github/workflows/{lane}.yaml"
+    assert pr["image"]["permissions"] == {"contents": "read", "packages": "read"}
     assert "github.event_name != 'pull_request'" in ci["publish"]["if"]
     assert ci["publish"]["permissions"] == {"contents": "read", "packages": "write"}
     assert ci["deployment"]["needs"] == "publish"
@@ -180,9 +186,10 @@ def test_release_requires_complete_checks_and_the_smoke_tested_image():
     smoke = next(i for i, step in enumerate(steps) if "smoke_container.py" in step.get("run", ""))
     assert load < smoke
     assert action["outputs"]["digest"]["value"] == "${{ steps.loaded.outputs.digest }}"
-    build = ci["image"]["steps"][-1]
-    assert build["uses"] == "./.github/actions/build-image" and build["id"] == "image"
     publication = ci["publish"]["steps"]
+    build = next(step for step in publication if step.get("id") == "image")
+    assert pr["image"]["steps"][-1]["uses"] == build["uses"]
+    assert build["uses"] == "./.github/actions/build-image" and build["id"] == "image"
     push = next(step for step in publication if step.get("id") == "publish")
     assert publication.index(build) < publication.index(push)
     assert push["env"]["TESTED_DIGEST"] == "${{ steps.image.outputs.digest }}"
@@ -193,7 +200,7 @@ def test_mac_runtime_cache_never_skips_installer_validation():
 
     import yaml
 
-    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yaml"
+    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/installers.yaml"
     steps = yaml.safe_load(workflow.read_text())["jobs"]["macos-installers"]["steps"]
     cache = next(step for step in steps if step.get("id") == "runtime")
     assert cache["with"]["path"] == "collection_host/dist/collection-host"

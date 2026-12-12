@@ -1,0 +1,221 @@
+name: Application tests
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  web:
+    name: Build web app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - &checkout
+        name: Check out code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - &node
+        name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.15.0'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - &install-ui
+        name: Install UI dependencies
+        run: npm --prefix ui ci --no-audit --no-fund
+      # TypeScript is checked by lint. Build one bundle for every pytest runner.
+      - name: Compile web assets
+        run: npm exec -- vite build
+        working-directory: ui
+      - name: Upload web bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-${{ github.sha }}
+          path: crate_digger/interfaces/api/static/
+          if-no-files-found: error
+          retention-days: 1
+
+  verify:
+    name: Static checks
+    defaults:
+      run:
+        # Explicit bash enables pipefail for checks logged through tee.
+        shell: bash
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_PYTHON: '3.12.12'
+    steps:
+      - *checkout
+      - &uv
+        name: Set up Python
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.12.13'
+          python-version: '3.12.12'
+          # Linux workers share one key. The verify job populates it for all shards.
+          save-cache: ${{ github.job == 'verify' }}
+      - *node
+      - *install-ui
+      - &install-python
+        name: Install Python dependencies
+        run: uv sync --frozen
+      - name: Check lockfiles
+        run: |
+          mkdir -p ci-results
+          make lock-check 2>&1 | tee ci-results/locks.log
+      - name: Lint code
+        run: make lint 2>&1 | tee ci-results/lint.log
+      - name: Check types
+        run: make typecheck 2>&1 | tee ci-results/types.log
+      - name: Detect dead code
+        run: make deadcode 2>&1 | tee ci-results/deadcode.log
+      - name: Detect duplication
+        run: make duplicates 2>&1 | tee ci-results/duplicates.log
+      - &evidence
+        name: Upload check logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verification-${{ github.job }}-${{ github.sha }}
+          path: ci-results/*.log
+          retention-days: 14
+
+  security:
+    name: Scan for vulnerabilities
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_PYTHON: '3.12.12'
+    steps:
+      - *checkout
+      - *uv
+      - *node
+      - *install-ui
+      - *install-python
+      - name: Scan dependencies
+        shell: bash
+        run: |
+          mkdir -p ci-results
+          make security 2>&1 | tee ci-results/security.log
+      - *evidence
+
+  ui:
+    name: Run UI tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *node
+      - *install-ui
+      - name: Test React components
+        shell: bash
+        run: |
+          mkdir -p ci-results
+          make test-ui 2>&1 | tee ci-results/vitest.log
+      - *evidence
+
+  backend-tests:
+    name: Backend · ${{ matrix.area }}
+    needs: web
+    env:
+      TEST_SUITE: backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        area: [Application services, Discovery and ranking]
+    steps: &pytest
+      - *checkout
+      - *uv
+      - name: Install audio tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio
+      - *install-python
+      - name: Install Chromium and Firefox
+        if: github.job == 'browser-tests'
+        run: uv run --frozen --with playwright==1.63.0 playwright install --with-deps --only-shell chromium firefox --no-remove
+      - name: Clear checked-in assets
+        run: rm -rf crate_digger/interfaces/api/static
+      - name: Download web bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: web-${{ github.sha }}
+          path: crate_digger/interfaces/api/static
+      - name: Test ${{ matrix.area }}
+        env:
+          PYTHONHASHSEED: '0'
+          PYTEST_ADDOPTS: --test-area="${{ matrix.area }}" --inventory=ci-results/inventory.json --junitxml=ci-results/pytest.xml --basetemp=ci-results/tmp
+        run: |
+          mkdir -p ci-results
+          set -o pipefail
+          make "test-$TEST_SUITE-ci" 2>&1 | tee ci-results/pytest.log
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verification-${{ github.job }}-${{ strategy.job-index }}-${{ github.sha }}
+          path: |
+            ci-results/*.log
+            ci-results/*.xml
+            ci-results/*.json
+          retention-days: 14
+
+  browser-tests:
+    name: Browser · ${{ matrix.area }}
+    needs: web
+    env:
+      TEST_SUITE: browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        area:
+          - Artist profiles
+          - Artist navigation
+          - Library metadata
+          - Dig preparation
+          - Downloads
+          - Playback
+          - Music providers
+          - Track reviews
+          - Library browsing
+          - Layout and motion
+          - Workspace
+          - Source connections
+    steps: *pytest
+
+  checks:
+    name: Validate CI results
+    needs: [verify, security, ui, backend-tests, browser-tests]
+    # Surface failed or skipped prerequisites in a single required check.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check job outcomes
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        shell: python
+        run: |
+          import json, os
+          results = json.loads(os.environ["RESULTS"])
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              for job, status in results.items():
+                  print(f"- {job} — {status['result']}", file=summary)
+          if not results or any(status["result"] != "success" for status in results.values()):
+              raise SystemExit("Not all checks passed")
+      - *checkout
+      - name: Download test reports
+        uses: actions/download-artifact@v8
+        with:
+          pattern: verification-*-tests-*-${{ github.sha }}
+          path: results
+      - name: Check for missing or duplicate tests
+        run: |
+          set -o pipefail
+          python3 scripts/browser_report.py results | tee -a "$GITHUB_STEP_SUMMARY"
