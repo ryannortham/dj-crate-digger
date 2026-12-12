@@ -243,6 +243,8 @@ jobs:
         with:
           context: .
           builder: ${{ steps.builder.outputs.name }}
+          secrets: &browser-fetch |
+            github_token=${{ github.token }}
           target: runtime
           # The cache-only solve need not materialise layers. Import on both solves.
           cache-from: &server-cache |
@@ -287,6 +289,7 @@ jobs:
         with:
           context: .
           builder: ${{ steps.builder.outputs.name }}
+          secrets: *browser-fetch
           cache-from: *server-cache
           build-args: REQUIRE_NATIVE_INSTALLERS=1
           provenance: false
