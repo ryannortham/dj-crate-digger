@@ -113,7 +113,7 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
   }
   if (state?.authenticated) return children;
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 p-6">
+    <main className="owner-entry mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 p-6">
       <h1 className="flex items-center gap-2.5 text-2xl font-semibold">
         <BrandMark className="size-7 text-primary" />
         Crate Digger

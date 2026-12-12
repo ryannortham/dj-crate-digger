@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ChevronDown,
   Check as CheckIcon,
   CircleX,
   Download,
@@ -39,6 +40,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { SettingChoices } from "@/components/setting-choices";
 import { Choice, Failure, Loading, SaveFeedback } from "@/components/shared";
+import { useMedia } from "@/hooks/use-media";
 import { useRuns } from "./runs";
 
 const keyOf = (item: Integration) => `${item.kind}/${item.name}`;
@@ -396,6 +398,88 @@ function ConnectionTestButton({
     </Button>
   );
 }
+function ConnectionEditor({
+  integration,
+  enabled,
+  invalidate,
+  headingId,
+  children,
+}: {
+  integration: Integration;
+  enabled?: ConnectionField;
+  invalidate: () => void;
+  headingId: string;
+  children: ReactNode;
+}) {
+  const compact = useMedia("(max-width: 600px)");
+  // Keep first-run collection and judge fields in reach of checklist anchors.
+  const [expanded, setExpanded] = useState(
+    ["collection", "judge"].includes(integration.kind),
+  );
+  const connected = integration.connection?.connected;
+  const status = !integration.enabled
+    ? "Off"
+    : connected === undefined
+      ? "Enabled"
+      : connected
+        ? "Connected"
+        : "Sign in needed";
+  const label = (
+    <>
+      {integration.kind === "downloader" ? (
+        <Download className="size-6" />
+      ) : (
+        <ConnectionLogo name={integration.name} />
+      )}
+      {integration.label}
+    </>
+  );
+  return (
+    <FieldSet className="connection-editor" aria-labelledby={headingId}>
+      <div className="flex items-center gap-4">
+        {enabled && (
+          <ConnectionControl
+            integration={integration}
+            field={enabled}
+            invalidate={invalidate}
+            header
+          />
+        )}
+        <h3
+          id={headingId}
+          className="flex min-w-0 items-center gap-3 text-lg font-semibold"
+          aria-label={compact ? integration.label : undefined}
+        >
+          {compact ? (
+            <Button
+              variant="ghost"
+              aria-label={`${integration.label} settings`}
+              aria-expanded={expanded}
+              aria-controls={`${headingId}-fields`}
+              className="h-auto w-full justify-start gap-3 px-0 text-left"
+              onClick={() => setExpanded(!expanded)}
+            >
+              <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+                <span className="flex items-center gap-3 whitespace-normal font-semibold">
+                  {label}
+                </span>
+                <span className="pl-9 text-sm text-muted-foreground">
+                  {status}
+                </span>
+              </span>
+              <ChevronDown className={expanded ? "rotate-180" : undefined} />
+            </Button>
+          ) : (
+            label
+          )}
+        </h3>
+      </div>
+      <FieldGroup id={`${headingId}-fields`} hidden={compact && !expanded}>
+        {children}
+      </FieldGroup>
+    </FieldSet>
+  );
+}
 function ConnectionForm({
   integration,
   result,
@@ -433,37 +517,23 @@ function ConnectionForm({
     />
   );
   return (
-    <FieldSet className="connection-editor" aria-labelledby={headingId}>
-      <div className="flex items-center gap-4">
-        {enabled && (
-          <ConnectionControl
-            integration={integration}
-            field={enabled}
-            invalidate={invalidate}
-            header
-          />
-        )}
-        <h3
-          id={headingId}
-          className="flex min-w-0 items-center gap-3 text-lg font-semibold"
-        >
-          <ConnectionLogo name={integration.name} />
-          {integration.label}
-        </h3>
-      </div>
-      <FieldGroup>
-        {fields.map((field) => (
-          <ConnectionControl
-            key={field.key}
-            integration={integration}
-            field={field}
-            invalidate={invalidate}
-            action={inlineTest ? testButton : undefined}
-          />
-        ))}
-        {!inlineTest && renderActions(testButton)}
-      </FieldGroup>
-    </FieldSet>
+    <ConnectionEditor
+      integration={integration}
+      enabled={enabled}
+      invalidate={invalidate}
+      headingId={headingId}
+    >
+      {fields.map((field) => (
+        <ConnectionControl
+          key={field.key}
+          integration={integration}
+          field={field}
+          invalidate={invalidate}
+          action={inlineTest ? testButton : undefined}
+        />
+      ))}
+      {!inlineTest && renderActions(testButton)}
+    </ConnectionEditor>
   );
 }
 function DownloadConnections({
@@ -503,50 +573,35 @@ function DownloadConnections({
   );
   return (
     <div className="connection-section">
-      <FieldSet
-        className="connection-editor"
-        aria-labelledby="downloads-connection-heading"
+      <ConnectionEditor
+        integration={integration}
+        enabled={enabled}
+        invalidate={checks.invalidate}
+        headingId="downloads-connection-heading"
       >
-        <div className="flex items-center gap-4">
-          <ConnectionControl
-            integration={integration}
-            field={enabled}
-            invalidate={checks.invalidate}
-            header
-          />
-          <h3
-            id="downloads-connection-heading"
-            className="flex items-center gap-3 text-lg font-semibold"
-          >
-            <Download className="size-6" />
-            Downloads
-          </h3>
-        </div>
-        <FieldGroup>
-          {[downloader, importer].flatMap((item) =>
-            item
-              ? (item.fields ?? [])
-                  .filter(
-                    (field) =>
-                      !["enabled", "acquisition.enabled"].includes(field.key),
-                  )
-                  .map((field) => (
-                    <ConnectionControl
-                      key={`${keyOf(item)}/${field.key}`}
-                      integration={item}
-                      field={field}
-                      invalidate={checks.invalidate}
-                      action={
-                        item.kind === "importer" && field.directory
-                          ? testButton
-                          : undefined
-                      }
-                    />
-                  ))
-              : [],
-          )}
-        </FieldGroup>
-      </FieldSet>
+        {[downloader, importer].flatMap((item) =>
+          item
+            ? (item.fields ?? [])
+                .filter(
+                  (field) =>
+                    !["enabled", "acquisition.enabled"].includes(field.key),
+                )
+                .map((field) => (
+                  <ConnectionControl
+                    key={`${keyOf(item)}/${field.key}`}
+                    integration={item}
+                    field={field}
+                    invalidate={checks.invalidate}
+                    action={
+                      item.kind === "importer" && field.directory
+                        ? testButton
+                        : undefined
+                    }
+                  />
+                ))
+            : [],
+        )}
+      </ConnectionEditor>
     </div>
   );
 }

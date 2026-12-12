@@ -1,10 +1,10 @@
-"""Artist, selector and album images share the artwork fade on phones."""
+"""Phone portraits stay clear of text while albums retain their artwork fade."""
 
 from playwright.sync_api import expect
 from test_web_people_tuning import mock_app
 
 
-def test_artist_dig_and_album_cards_share_artwork_fade(browser_page):
+def test_phone_artist_and_dig_thumbnails_and_album_fade(browser_page):
     width = 390
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
@@ -72,7 +72,7 @@ def test_artist_dig_and_album_cards_share_artwork_fade(browser_page):
         ),
     )
 
-    def shape(image):
+    def shape(image, *, thumbnail=False):
         expect(image).to_have_attribute("data-artwork", "ready")
         expect(image).to_be_visible()
         result = image.evaluate("""image => ({
@@ -81,24 +81,23 @@ def test_artist_dig_and_album_cards_share_artwork_fade(browser_page):
             filter: getComputedStyle(image).filter,
         })""")
         assert 0 < result["width"] <= 220
-        assert "140px" in result["mask"]
-        assert result["mask"].count("linear-gradient") == 2
+        if thumbnail:
+            assert result["width"] == 44
+            assert result["mask"] == "none"
+        else:
+            assert "140px" in result["mask"]
+            assert result["mask"].count("linear-gradient") == 2
         assert result["filter"] == "none"
         return result
 
     page.get_by_role("button", name="Artists", exact=True).click()
-    reference = shape(page.locator(".person-row .artwork.person-card-image").first)
+    shape(page.locator(".person-row .artwork.person-card-image").first, thumbnail=True)
     page.get_by_role("button", name="Both", exact=True).click()
-    for selector in (".profile-recommendation .row-cover", ".profile-collection .row-cover"):
-        assert shape(page.locator(selector).first)["mask"] == reference["mask"]
+    reference = shape(page.locator(".profile-recommendation .row-cover").first)
+    assert shape(page.locator(".profile-collection .row-cover").first)["mask"] == reference["mask"]
     page.get_by_role("button", name="New Dig", exact=True).click()
-    assert (
-        shape(page.locator(".dig-selector .person-card-image").first)["mask"] == reference["mask"]
-    )
+    shape(page.locator(".dig-selector .person-card-image").first, thumbnail=True)
     page.get_by_role("tab", name="History", exact=True).click()
-    assert (
-        shape(page.locator(".dig-history-person .person-card-image").first)["mask"]
-        == reference["mask"]
-    )
+    shape(page.locator(".dig-history-person .person-card-image").first, thumbnail=True)
     page.get_by_role("button", name="View last dig for Both", exact=True).click()
     assert shape(page.locator(".dig-track .row-cover").first)["mask"] == reference["mask"]

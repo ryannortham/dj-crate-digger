@@ -15,6 +15,7 @@ import {
 } from "react";
 import {
   Download,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ListMusic,
@@ -137,8 +138,21 @@ import {
 } from "@/features/playback";
 import { Loading } from "@/components/shared";
 import { ErrorBoundary } from "@/components/error-boundary";
-import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
+import {
+  CompactSettings,
+  CompactShortcuts,
+  CompactTabLabel,
+} from "@/features/compact-settings";
+import { useMedia } from "@/hooks/use-media";
+import { usePhoneNavigation } from "@/hooks/use-phone-navigation";
+import {
+  WorkspaceHeader,
+  WorkspacePanel,
+  MobileSettingsButton,
+} from "@/components/workspace-panel";
 
+const tabletQuery =
+  "(min-width: 851px) and (max-width: 1100px) and (pointer: coarse)";
 const settingsViews: View[] = [
   "discovery",
   "connections",
@@ -420,6 +434,10 @@ function Workspace({
     () => !!readLibraryLocation(view).inspectSelection,
   );
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (detailsOpen) detailsToggle.current?.scrollIntoView({ block: "start" });
+  }, [detailsOpen]);
   const returnFocus = useRef<HTMLElement | null>(null);
   function setSheet(value: boolean, inspect = false) {
     if (value) {
@@ -461,6 +479,8 @@ function Workspace({
     return () => observer.disconnect();
   }, []);
   const obscuredPlayerHeight = useRef<number | undefined>(undefined);
+  const tablet = useMedia(tabletQuery);
+  const mobileBody = usePhoneNavigation(view, person);
   const [navCollapsed, setNavCollapsed] = useState(
       readStorage("crate-digger-nav-collapsed") === "true",
     ),
@@ -475,12 +495,27 @@ function Workspace({
   const inspectorGroup = useGroupRef();
   const inspectorWidth = useRef<number | undefined>(undefined);
   const inspectorPresent = useRef(false);
+  // Keep the last wide layout independent of temporary tablet constraints.
+  const wideSizes = useRef({ ...initialPanelSizes.current });
+  const adapting = useRef(false);
   useEffect(() => {
-    writeStorage("crate-digger-nav-collapsed", String(navCollapsed));
-  }, [navCollapsed]);
+    if (mobile) return;
+    if (tablet) {
+      adapting.current = true;
+      navRef.current?.collapse();
+      if (wideSizes.current.detail >= 100) detailRef.current?.resize(288);
+    } else if (adapting.current) {
+      navRef.current?.resize(wideSizes.current.nav);
+      detailRef.current?.resize(wideSizes.current.detail);
+      adapting.current = false;
+    }
+  }, [tablet, mobile, navRef, detailRef]);
   useEffect(() => {
-    writeStorage("crate-digger-detail-collapsed", String(detailCollapsed));
-  }, [detailCollapsed]);
+    if (!tablet && !mobile) {
+      writeStorage("crate-digger-nav-collapsed", String(navCollapsed));
+      writeStorage("crate-digger-detail-collapsed", String(detailCollapsed));
+    }
+  }, [navCollapsed, detailCollapsed, tablet, mobile]);
   const listening = view === "queue" || view === "reviewed",
     settings = settingsViews.includes(view);
   const [sidePanelHidden, setSidePanelHidden] = useState(false);
@@ -852,7 +887,9 @@ function Workspace({
               <div className="space-y-10">
                 <Appearance />
                 <Discovery />
-                <Shortcuts />
+                <CompactShortcuts>
+                  <Shortcuts />
+                </CompactShortcuts>
               </div>
             ) : (
               (settingsContent ?? (
@@ -983,6 +1020,16 @@ function Workspace({
   const heading = view !== "dig" && (
     <h1 id="heading">{listening ? "Listen" : viewTitles[view]}</h1>
   );
+  const settingsEntry = mobile && (
+    <CompactSettings
+      view={view}
+      navigate={navigate}
+      options={settingsViews.map(
+        (target) => [target, viewTitles[target]] as const,
+      )}
+    />
+  );
+  const directory = listening || (view === "people" && !person);
   const renderHeader = () => (
     <Collapsible
       asChild
@@ -990,25 +1037,13 @@ function Workspace({
       onOpenChange={listening ? library.setFiltersOpen : setArtistFiltersOpen}
     >
       <header
-        className={`page-header ${settings ? "settings-header" : listening || view === "people" ? "listening-header" : ""}${view === "people" || listening ? " artist-directory-header" : ""}`}
-        hidden={
-          view === "dig" ||
-          view === "downloads" ||
-          (view === "people" && !!person)
-        }
+        className={`page-header ${settings ? "settings-header" : directory ? "listening-header artist-directory-header" : ""}`}
+        hidden={!settings && !directory}
       >
         <div className="page-heading">
+          {settings && settingsEntry}
           {heading}
-          {mobile && listening && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Settings"
-              onClick={() => navigate("discovery")}
-            >
-              <Settings />
-            </Button>
-          )}
+          {directory && <MobileSettingsButton />}
         </div>
         {view === "people" && (
           <>
@@ -1066,7 +1101,11 @@ function Workspace({
                   });
                 }}
               >
-                {label}
+                {settings && mobile ? (
+                  <CompactTabLabel target={target} label={label} />
+                ) : (
+                  label
+                )}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -1114,21 +1153,10 @@ function Workspace({
       )}
     </main>
   );
-  const mobileHeader = mobile && !listening && (
-    <div className="topbar">
-      {brand}
-      <Button
-        variant="ghost"
-        id="mobile-settings"
-        aria-label="Settings"
-        onClick={() => navigate("discovery")}
-      >
-        <Settings /> Settings
-      </Button>
-    </div>
-  );
   const workspace = (
-    <WorkspacePanel topbar={mobileHeader}>{renderMain()}</WorkspacePanel>
+    <WorkspacePanel settingsEntry={settingsEntry}>
+      {renderMain()}
+    </WorkspacePanel>
   );
   const content = (
     <div className="content-column">
@@ -1136,6 +1164,16 @@ function Workspace({
       {playerPanel}
     </div>
   );
+  // A desktop percentage can fall below the collapse threshold on tablet mount.
+  function defaultInspectorLayout() {
+    if (tablet) return undefined;
+    return (
+      inspectorLayout.defaultLayout ??
+      (hasInspector && initialInspectorLayout
+        ? initialInspectorLayout
+        : undefined)
+    );
+  }
   const renderInspectorPanel = () => (
     <ResizablePanel
       id="inspector-panel"
@@ -1201,7 +1239,11 @@ function Workspace({
         document.getElementById("close-detail")?.focus();
       }}
       side="bottom"
-      className="h-[94dvh] rounded-t-2xl"
+      className={
+        inspectSelection
+          ? "h-[94dvh] rounded-t-2xl"
+          : "now-playing-sheet h-dvh gap-0"
+      }
       showCloseButton={false}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
@@ -1217,7 +1259,7 @@ function Workspace({
           document.querySelector<HTMLButtonElement>(".mini-identity")?.focus();
       }}
     >
-      <div className="flex items-center justify-between border-b px-5 py-3">
+      <div className="inspector-bar flex items-center justify-between border-b px-5 py-3">
         <SheetTitle>
           {inspectSelection ? "Track details" : "Now playing"}
         </SheetTitle>
@@ -1227,7 +1269,14 @@ function Workspace({
           variant="ghost"
           onClick={() => setSheet(false)}
         >
-          Close
+          {inspectSelection ? (
+            "Close"
+          ) : (
+            <>
+              <ChevronDown />
+              <span className="sr-only">Close</span>
+            </>
+          )}
         </Button>
       </div>
       <SheetDescription className="sr-only">
@@ -1259,11 +1308,12 @@ function Workspace({
         {!inspectSelection && (
           <Button
             variant="ghost"
-            className="w-full"
+            ref={detailsToggle}
+            className="details-toggle w-full"
             aria-expanded={detailsOpen}
             onClick={() => setDetailsOpen(!detailsOpen)}
           >
-            Track details
+            Track details <ChevronDown aria-hidden="true" />
           </Button>
         )}
         {(inspectSelection || detailsOpen) && (
@@ -1304,7 +1354,7 @@ function Workspace({
         orientation="horizontal"
         className="shell"
         defaultLayout={layout.defaultLayout ?? initialLayout}
-        onLayoutChanged={layout.onLayoutChanged}
+        onLayoutChanged={tablet ? undefined : layout.onLayoutChanged}
         onPointerDownCapture={(event) => {
           if (
             (event.target as HTMLElement).closest(
@@ -1332,8 +1382,13 @@ function Workspace({
           collapsedSize={64}
           collapsible
           onResize={(size) => {
-            const collapsed = size.inPixels < 100;
-            setNavCollapsed(collapsed);
+            if (
+              !adapting.current &&
+              !window.matchMedia(tabletQuery).matches &&
+              window.innerWidth > 850
+            )
+              wideSizes.current.nav = size.inPixels;
+            setNavCollapsed(size.inPixels < 100);
           }}
         >
           {sidebar}
@@ -1347,12 +1402,7 @@ function Workspace({
               elementRef={inspectorPanels.group}
               className="workspace-panels"
               orientation="horizontal"
-              defaultLayout={
-                inspectorLayout.defaultLayout ??
-                (hasInspector && initialInspectorLayout
-                  ? initialInspectorLayout
-                  : undefined)
-              }
+              defaultLayout={defaultInspectorLayout()}
               onLayoutChange={() => {
                 // Dragging must hide contents before the pointer is released.
                 const panel = detailRef.current;
@@ -1391,6 +1441,14 @@ function Workspace({
                     (width * value["inspector-panel"]) / 100;
                   setDetailCollapsed(inspectorWidth.current < 100);
                 }
+                if (
+                  tablet ||
+                  adapting.current ||
+                  window.matchMedia(tabletQuery).matches
+                )
+                  return;
+                if (present && inspectorWidth.current !== undefined)
+                  wideSizes.current.detail = inspectorWidth.current;
                 inspectorLayout.onLayoutChanged(value, {
                   ...meta,
                   requestedLayout: undefined,
@@ -1445,9 +1503,11 @@ function Workspace({
           onDigScreen={view === "dig"}
         />
         {mobile ? (
-          <div className="mobile-body">
+          <div className="mobile-body" ref={mobileBody}>
             {content}
-            {sidebar}
+            <div className="mobile-tabs">
+              <div>{sidebar}</div>
+            </div>
           </div>
         ) : (
           renderDesktopLayout()

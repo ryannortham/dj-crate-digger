@@ -1,9 +1,11 @@
+import { useMedia } from "@/hooks/use-media";
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { authRequest, broadcastLogout, type AuthState } from "@/lib/auth";
 
 export function Security() {
+  const compact = useMedia("(max-width: 600px)");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [current, setCurrent] = useState("");
@@ -39,8 +41,10 @@ export function Security() {
     broadcastLogout();
   }
   return (
-    <section className="mx-auto flex w-full max-w-xl flex-col gap-5 p-6">
-      <h2 className="text-xl font-semibold">Security</h2>
+    <section className="owner-security mx-auto flex w-full max-w-xl flex-col gap-5 p-6">
+      <h2 className="text-xl font-semibold">
+        {compact ? "Account" : "Security"}
+      </h2>
       <p>
         One owner account. Confirm your current password for account and API-key
         changes; verification lasts five minutes.
@@ -98,8 +102,18 @@ export function Security() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
-        <Button disabled={busy}>
-          Change password and log out all browsers
+        {compact && (
+          <p id="logout-warning" className="text-sm text-muted-foreground">
+            Changing your password signs you out of all browsers.
+          </p>
+        )}
+        <Button
+          disabled={busy}
+          aria-describedby={compact ? "logout-warning" : undefined}
+        >
+          {compact
+            ? "Change password"
+            : "Change password and log out all browsers"}
         </Button>
       </form>
       <h3 className="font-semibold">Integration API key</h3>
@@ -152,6 +166,7 @@ export function Security() {
           <Button onClick={() => setKey("")}>Hide API key</Button>
         </div>
       )}
+      {compact && <h3 className="font-semibold">Sessions</h3>}
       <div className="flex flex-wrap gap-2">
         <Button
           disabled={busy}

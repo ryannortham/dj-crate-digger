@@ -223,6 +223,7 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
     page.get_by_role("tab", name="Connections", exact=True).click()
 
     card = page.get_by_role("group", name="Beatport", exact=True)
+    card.get_by_role("button", name="Beatport settings", exact=True).click()
     expect(card.get_by_text("Not connected", exact=True)).to_have_count(0)
     expect(card.get_by_label("Login mode", exact=True)).to_have_count(0)
     expect(card.get_by_label("Application client ID", exact=True)).to_have_count(0)

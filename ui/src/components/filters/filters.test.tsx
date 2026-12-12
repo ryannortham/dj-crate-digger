@@ -312,3 +312,28 @@ it("preserves picker metadata and explicit visibility after renaming its label",
   fireEvent.click(option);
   expect(onAdd).toHaveBeenCalledWith(vinyl);
 });
+
+it("uses a dismissible picker sheet on a phone and keeps applied chips outside it", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("600px"),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  mount(<CatalogueFilters storageKey="phone" />);
+  fireEvent.click(screen.getByRole("button", { name: "Toggle phone filters" }));
+  const trigger = screen.getByRole("button", { name: "Filter formats" });
+  fireEvent.click(trigger);
+  const sheet = await screen.findByRole("dialog", { name: "Formats" });
+  fireEvent.click(within(sheet).getByRole("option", { name: "Vinyl" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByTestId("phone-applied")).toHaveTextContent("Vinyl");
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(
+    screen.getByRole("button", { name: "Remove Vinyl filter" }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+  await waitFor(() =>
+    expect(screen.getByTestId("phone-applied")).toBeEmptyDOMElement(),
+  );
+});

@@ -166,6 +166,10 @@ def test_provider_sign_ins_do_not_disable_other_connections(browser_page, tmp_pa
     page.get_by_role("tab", name="Connections", exact=True).click()
     tidal = page.get_by_role("group", name="Tidal", exact=True)
     soundcloud = page.get_by_role("group", name="SoundCloud", exact=True)
+    for card, name in [(tidal, "Tidal"), (soundcloud, "SoundCloud")]:
+        summary = card.get_by_role("button", name=f"{name} settings", exact=True)
+        expect(summary).to_have_attribute("aria-expanded", "false")
+        summary.click()
     width_before = tidal.get_by_role("button", name="Sign in to Tidal", exact=True).bounding_box()[
         "width"
     ]

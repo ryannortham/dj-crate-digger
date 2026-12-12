@@ -45,6 +45,31 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     expected_width = 44 if width <= 850 else 48
     assert row.bounding_box()["width"] == expected_width
     expect(row.locator("img")).to_be_visible()
+    if width <= 850:
+        page.locator(".mini-identity").click()
+        cover = page.locator("#sheet-detail .hero-cover")
+        expect(cover).to_have_attribute("data-artwork", "ready")
+        mark = page.locator(".playing-art-mark")
+        expect(mark).to_be_hidden()
+        bounds = cover.bounding_box()
+        assert 200 <= bounds["width"] <= 360
+        assert abs(bounds["width"] - bounds["height"]) < 1
+        page.set_viewport_size({"width": 375, "height": 667})
+        toggle = page.get_by_role("button", name="Track details", exact=True)
+        expect(toggle).to_be_in_viewport(ratio=1)
+        expect(page.locator("#detail-actions")).to_be_in_viewport(ratio=1)
+        transport = page.locator("#sheet-embed .transport")
+        centres = transport.locator("button:visible").evaluate_all(
+            "buttons => buttons.map(b => b.getBoundingClientRect().y + b.offsetHeight / 2)"
+        )
+        assert len(centres) == 5 and max(centres) - min(centres) < 1
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        expect(page.locator("#detail-content")).to_be_in_viewport()
+        toggle.click()
+        expect(cover).to_be_in_viewport(ratio=1)
+        page.set_viewport_size({"width": width, "height": 900})
+        page.locator("#close-detail").click()
     page.route("https://resources.tidal.com/**", lambda r: r.abort())
     page.reload()
     expect(page.locator("#playing strong")).to_have_text("Discovery")
@@ -52,7 +77,8 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     assert row.bounding_box()["width"] == expected_width
     if width <= 850:
         page.locator(".mini-identity").click()
-        expect(page.locator("#sheet-detail .hero-cover")).to_have_count(1)
+        expect(cover).to_be_hidden()
+        expect(mark).to_be_visible()
         page.get_by_role("button", name="Track details", exact=True).click()
         expect(page.locator("#sheet-detail .hero-cover")).to_have_count(1)
     else:
@@ -91,14 +117,12 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     icon = tidal.bounding_box()
     if width > 850:
         assert icon["x"] + icon["width"] <= title["x"]
-    expect(
-        page.locator(".hero-cover" if width <= 850 else ".player-content .player-cover")
-    ).to_be_visible()
     expect(page.locator("iframe")).to_have_count(0)
-    artwork = page.locator(".hero-cover").bounding_box()
-    assert 200 <= artwork["width"] <= 360
-    assert abs(artwork["width"] - artwork["height"]) < 1
     if width > 850:
+        expect(page.locator(".player-content .player-cover")).to_be_visible()
+        artwork = page.locator(".hero-cover").bounding_box()
+        assert 200 <= artwork["width"] <= 360
+        assert abs(artwork["width"] - artwork["height"]) < 1
         inspector = page.locator("#inspector").bounding_box()
         assert artwork["x"] == inspector["x"]
         assert artwork["y"] == inspector["y"]
@@ -138,6 +162,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
         assert controls["x"] >= player["x"]
         assert controls["x"] + controls["width"] <= player["x"] + player["width"]
     else:
+        expect(page.locator("#sheet-detail .hero-cover")).to_be_hidden()
         assert page.locator("#detail-actions").bounding_box()["y"] >= 0
     expect(page.locator("#detail-actions .review-actions")).to_be_visible()
     page.wait_for_function(

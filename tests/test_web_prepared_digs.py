@@ -168,24 +168,26 @@ def test_dig_panel_hosts_controls_progress_and_results(browser_page):
     page.wait_for_function("!document.activeViewTransition")
     first, second = cards.nth(0).bounding_box(), cards.nth(1).bounding_box()
     assert second["y"] > first["y"]
-    panel = page.locator(".dig-footer")
+    panel = page.locator(".dig-page-header")
     start = panel.get_by_role("button", name="Start dig", exact=True)
     expect(start).to_be_visible()
     expect(start).to_have_attribute("data-variant", "outline")
 
-    assert start.bounding_box()["width"] < panel.bounding_box()["width"] / 2
+    expect(start).to_have_accessible_description("12 sets")
+    assert start.bounding_box()["height"] >= 44
     expect(start).to_be_in_viewport()
     bounds, main = panel.bounding_box(), page.locator("main").bounding_box()
-    assert abs(bounds["y"] + bounds["height"] - main["y"] - main["height"]) < 2
+    assert abs(bounds["y"] + bounds["height"] - main["y"]) < 2
     page.locator("main").evaluate("e => e.scrollTop = e.scrollHeight")
     last = page.get_by_role("link", name="Selector 12 @ Test Venue")
     expect(last).to_be_in_viewport()
-    assert last.bounding_box()["y"] + last.bounding_box()["height"] <= panel.bounding_box()["y"]
+    expect(start).to_be_in_viewport()
+    assert last.bounding_box()["y"] + last.bounding_box()["height"] <= main["y"] + main["height"]
     start.click()
     expect(panel.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
     expect(page.locator("main > .screen-content > #run")).to_have_count(0)
     page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("On Deck")
+    expect(page.locator("#heading")).to_have_text("New Dig")
     result = page.locator("main #run")
     expect(page.locator("#inspector #run")).to_have_count(0)
     expect(result).to_have_count(0)
@@ -314,7 +316,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page):
     toast = page.locator('[data-slot="toast"]')
     expect(toast).to_contain_text("Dig complete.")
     page.get_by_role("button", name="New Dig", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("On Deck")
+    expect(page.locator("#heading")).to_have_text("New Dig")
     expect(toggle.locator(".lucide-pickaxe")).to_be_visible()
     expect(toggle).to_have_attribute("aria-busy", "false")
     result = page.locator("main #run")

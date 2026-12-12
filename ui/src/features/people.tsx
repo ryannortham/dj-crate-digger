@@ -17,6 +17,8 @@ import { MediaCard, type CardFact } from "@/components/media-card";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import "./people-loading.css";
+import "./compact-people.css";
+import { useMobile } from "@/hooks/use-mobile";
 import { TrackTitle } from "@/components/track-title";
 import { ArrowLeft } from "lucide-react";
 import {
@@ -287,6 +289,7 @@ function ProfileSkeleton({
   person?: Person;
 }) {
   const alignCards = useAlignedMediaCards();
+  const compact = useMobile();
   return (
     <>
       <header className="profile-heading profile-loading">
@@ -322,6 +325,13 @@ function ProfileSkeleton({
             )}
           </div>
         </div>
+        {compact && (
+          <div className="profile-jumps" aria-hidden="true">
+            {profileSections.map(([key]) => (
+              <Skeleton key={key} className="h-11 flex-1" />
+            ))}
+          </div>
+        )}
         <div className="profile-details" aria-hidden="true">
           <div className="profile-biography space-y-2 max-w-prose">
             <Skeleton className="my-1 h-3 w-8" />
@@ -441,6 +451,12 @@ function ProfileRows({
         ? offset + profilePageSize
         : undefined,
   });
+  const compact = useMobile();
+  const locationKey = `artist-${id}-${section}`;
+  const [showAll, setShowAll] = useState(
+    () => readLibraryLocation(locationKey).showAll ?? false,
+  );
+  const preview = compact && !showAll && initial[section].total > 3;
   const scroll = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const tracks = useMemo(
@@ -455,6 +471,7 @@ function ProfileRows({
   }, [tracks]);
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
   useInfiniteScroll(sentinel, {
+    enabled: !preview,
     hasNextPage,
     isFetching,
     isError,
@@ -523,7 +540,7 @@ function ProfileRows({
     };
   }, [id, section, loadedCount]);
   const total = query.data.pages[0][section].total;
-  let rows: ReactNode;
+  let rows: ReactNode[];
   if (section === "tracklists") {
     rows = query.data.pages
       .flatMap((page) => page.tracklists.items)
@@ -583,7 +600,19 @@ function ProfileRows({
           </p>
         </EmptyState>
       )}
-      {rows}
+      {preview ? rows.slice(0, 3) : rows}
+      {preview && (
+        <Button
+          variant="secondary"
+          className="min-h-11"
+          onClick={() => {
+            setShowAll(true);
+            saveLibraryLocation(locationKey, { showAll: true });
+          }}
+        >
+          Show all {total}
+        </Button>
+      )}
       {query.error && (
         <Failure
           error={query.error}
@@ -594,7 +623,7 @@ function ProfileRows({
           }
         />
       )}
-      {hasNextPage && (
+      {!preview && hasNextPage && (
         <div ref={sentinel} className="py-3">
           <Button
             variant="ghost"
@@ -624,6 +653,8 @@ function Profile({
   digSelection: ReturnType<typeof useDigSelection>;
 }) {
   const alignCards = useAlignedMediaCards();
+  const compact = useMobile();
+  const triggers = useRef(new Map<ProfileSection, HTMLButtonElement>());
   const query = useQuery({
     queryKey: ["people", id],
     queryFn: () => getProfile(id),
@@ -879,6 +910,28 @@ function Profile({
                   </h1>
                 </div>
               </div>
+              {compact && (
+                <nav
+                  className="profile-jumps"
+                  aria-label="Jump to artist section"
+                >
+                  {profileSections.map(([key, title]) => (
+                    <Button
+                      key={key}
+                      variant="secondary"
+                      onClick={() => {
+                        const trigger = triggers.current.get(key);
+                        if (!expanded.includes(key)) trigger?.click();
+                        trigger?.focus({ preventScroll: true });
+                        trigger?.scrollIntoView({ block: "start" });
+                      }}
+                    >
+                      <span className="sr-only">Go to </span>
+                      {title}
+                    </Button>
+                  ))}
+                </nav>
+              )}
               {renderProfileDetails()}
               {renderProfileFacts()}
               <div className="profile-controls">
@@ -903,7 +956,13 @@ function Profile({
                   key={section}
                   className={`profile-section profile-section-${section}`}
                 >
-                  <AccordionTrigger className="px-1 text-base font-semibold">
+                  <AccordionTrigger
+                    ref={(node) => {
+                      if (node) triggers.current.set(section, node);
+                      else triggers.current.delete(section);
+                    }}
+                    className="px-1 text-base font-semibold"
+                  >
                     <span className="flex items-baseline gap-3">
                       {title}
                       <span className="text-sm font-normal text-muted-foreground">

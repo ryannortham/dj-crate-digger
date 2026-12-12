@@ -161,6 +161,33 @@ it.each([
   },
 );
 
+it("groups verification by source and keeps each blocked artist retryable", async () => {
+  const state = {
+    ...draft([
+      selector(1, "A", "blocked"),
+      selector(2, "B", "blocked"),
+      selector(3, "C"),
+    ]),
+    verification_url: "https://example.test/unblock",
+  };
+  const { fetch } = mount(state);
+  await screen.findByText("Source needs verification");
+  expect(screen.getAllByRole("link", { name: "Restore access" })).toHaveLength(
+    1,
+  );
+  expect(screen.getAllByText("Verification required")).toHaveLength(2);
+  expect(
+    screen.getByRole("button", { name: "Start dig" }),
+  ).toHaveAccessibleDescription("1 set");
+  fireEvent.click(screen.getAllByRole("button", { name: "Retry" })[1]);
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.find(([url]) => url === "/api/digs/selectors")?.[1]
+        ?.body,
+    ).toContain('"name":"B"'),
+  );
+});
+
 it.each([200, 500])(
   "keeps empty manual results removable after a committed DELETE returns %i",
   async (status) => {

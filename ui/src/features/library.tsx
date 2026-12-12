@@ -1,5 +1,6 @@
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { providerLabel } from "@/lib/providers";
+import { BrandMark } from "@/components/brand-mark";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import {
   LibraryTrackRow,
@@ -1069,8 +1070,8 @@ export function Inspector({
       <DownloadShortcut
         track={{ ...track, review: detail?.review ?? track.review }}
       />
-      {(showPlayingReview ||
-        track.track_id !== library.playbackTrack?.track_id) &&
+      {!showPlayingReview &&
+        track.track_id !== library.playbackTrack?.track_id &&
         !track.owned &&
         !detail?.owned && (
           <div className="ml-auto">
@@ -1148,7 +1149,14 @@ export function Inspector({
   );
   const renderDetailHeading = () => (
     <div id="detail-heading" className="detail-heading">
-      <Cover track={track} className="hero-cover" />
+      {section === "heading" ? (
+        <div className="playing-art">
+          <Cover track={track} className="hero-cover" />
+          <BrandMark className="playing-art-mark" />
+        </div>
+      ) : (
+        <Cover track={track} className="hero-cover" />
+      )}
       <div
         className="detail-identity"
         id={onPlayingTrack ? "playing" : undefined}
@@ -1184,6 +1192,9 @@ export function Inspector({
         ) : (
           renderDetailHeading()
         ))}
+      {showPlayingReview && !track.owned && !detail?.owned && (
+        <ReviewActions track={track} library={library} labelled />
+      )}
       <div
         id="detail-content"
         className="detail-content mt-7 space-y-7"

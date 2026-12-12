@@ -1,4 +1,4 @@
-import { Ellipsis } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { providerLabel } from "@/lib/providers";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ComponentProps, ReactNode } from "react";
@@ -6,6 +6,7 @@ import type { Track } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
 import { Cover, Portrait } from "@/components/artwork";
+import { ReviewIcon } from "@/components/feedback-actions";
 import { TrackTitle } from "@/components/track-title";
 import { TrackGenreLabel } from "@/components/track-genre";
 import { ProviderIcon } from "@/components/provider-icon";
@@ -210,7 +211,21 @@ export function LibraryTrackRow({
           aria-label={`Track details: ${track.title}`}
           onClick={onDetails}
         >
-          <Ellipsis />
+          {track.verdict ? (
+            <span
+              role="img"
+              aria-label={
+                { up: "Liked", down: "Disliked", dismiss: "Skipped" }[
+                  track.verdict
+                ]
+              }
+              className="text-primary"
+            >
+              <ReviewIcon verdict={track.verdict} />
+            </span>
+          ) : (
+            <ChevronRight />
+          )}
         </Button>
       )}
       {renderSelectorFacts()}

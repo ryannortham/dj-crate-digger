@@ -61,8 +61,7 @@ def preview_origin(tmp_path):
             thread.join(timeout=10)
 
 
-def test_visual_preview(browser_page, preview_origin):
-    page = browser_page
+def open_preview(page, preview_origin):
     page.set_default_timeout(15000)
     page.route(
         "**/*",
@@ -78,8 +77,62 @@ def test_visual_preview(browser_page, preview_origin):
     page.get_by_label("Username").fill("owner")
     page.get_by_label("Password").fill(PASSWORD)
     page.get_by_role("button", name="Sign in").click()
-    expect(page.locator(".brand-logo use")).to_be_visible()
+    expect(page.locator(".brand-logo use")).to_be_visible(timeout=15000)
     page.get_by_role("button", name="Listen", exact=True).click()
+
+
+def test_touch_workspace_rotation(web_browser, preview_origin):
+    page = web_browser.new_page(
+        has_touch=True, reduced_motion="reduce", viewport={"width": 1440, "height": 900}
+    )
+    open_preview(page, preview_origin)
+    expect(page.locator(".track-row")).to_have_count(3)
+    audio = page.locator("audio").element_handle()
+    panels = page.locator("#nav, #inspector-panel")
+    original = panels.evaluate_all("els => els.map(el => el.clientWidth)")
+    assert len(original) == 2
+    for width in (1024, 851, 850, 768, 1024, 1440):
+        page.set_viewport_size({"width": width, "height": 844})
+        if width <= 850:
+            expect(page.locator("#mobile-settings")).to_be_visible()
+        elif width < 1440:
+            page.wait_for_function("""() => document.querySelector('#nav')?.clientWidth === 64
+                && document.querySelector('.playing strong')?.clientWidth > 100""")
+        else:
+            page.wait_for_function(
+                """([nav, detail]) =>
+                document.querySelector('#nav')?.clientWidth === nav
+                && document.querySelector('#inspector-panel')?.clientWidth === detail""",
+                arg=original,
+            )
+        assert audio.evaluate("el => el === document.querySelector('audio')")
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.get_by_role("button", name="Toggle track filters").tap()
+    trigger = page.get_by_role("button", name="Filter genres")
+    trigger.tap()
+    page.get_by_role("button", name="Close").tap()
+    expect(trigger).to_be_focused()
+    search = page.get_by_role("combobox", name="Search tracks")
+    search.fill("unfinished")
+    page.get_by_role("button", name="Artists", exact=True).tap()
+    page.get_by_role("button", name="Listen", exact=True).tap()
+    expect(search).to_have_value("unfinished")
+
+    # A desktop percentage can make the inspector too small on a fresh tablet mount.
+    page.set_viewport_size({"width": 1920, "height": 1080})
+    expect(page.locator("#inspector-panel")).to_be_visible()
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.reload()
+    expect(page.locator("#mobile-settings")).to_be_visible()
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.wait_for_function("document.querySelector('#inspector-panel')?.clientWidth >= 256")
+    expect(page.locator("#toggle-detail")).to_have_attribute("aria-expanded", "true")
+
+
+def test_visual_preview(browser_page, preview_origin):
+    page = browser_page
+    open_preview(page, preview_origin)
     for name, width, height in (("desktop", 1440, 900), ("phone", 390, 844)):
         page.set_viewport_size({"width": width, "height": height})
         expect(page.locator(".track-row")).to_have_count(3, timeout=15000)

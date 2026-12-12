@@ -66,6 +66,7 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(songs, browser
         page.get_by_role("button", name="Artists", exact=True).click()
         producer = page.get_by_role("meter", name="Producer affinity for Maker")
         expect(producer).to_have_attribute("aria-valuetext", "-0.33")
+        page.get_by_role("button", name="Maker", exact=True).click()
         with page.expect_response(lambda r: "/affinities/" in r.url and r.request.method == "POST"):
             page.get_by_role("button", name="Increase Producer affinity for Maker").click()
         expect(

@@ -940,9 +940,13 @@ function VolumeControl({
   );
 }
 export function PlaybackControls({
+  queue,
+  volume,
   library,
   navigate,
 }: {
+  queue?: ReactNode;
+  volume?: ReactNode;
   library: LibraryState;
   navigate: (direction: -1 | 1) => void;
 }) {
@@ -962,6 +966,7 @@ export function PlaybackControls({
         · {library.selected?.title}
       </span>
       <div className="transport flex flex-wrap items-center justify-center gap-2">
+        {queue}
         <Button
           variant="ghost"
           size="icon-sm"
@@ -1010,6 +1015,7 @@ export function PlaybackControls({
         >
           <SkipForward />
         </Button>
+        {volume}
       </div>
       <div className="playback-progress flex items-center gap-3">
         <span className="elapsed text-xs tabular-nums text-muted-foreground">
@@ -1103,18 +1109,23 @@ export function Player({
     return { preferred, detail, owned, collectionLabel };
   }
   const { preferred, detail, owned, collectionLabel } = playerContext(track);
+  const inlineTools = compact && isPlayable(track);
+  const queue = (
+    <PlayQueue
+      previous={playback?.previousPlayed}
+      tracks={library.tracks}
+      current={track}
+      includeReviewed={library.playbackIncludesReviewed}
+      onSelect={onQueueSelect}
+    />
+  );
+  const volume = playback && (
+    <VolumeControl playback={playback} available={isPlayable(track)} />
+  );
   const renderPlayerTools = () => (
     <div className="player-tools">
-      <PlayQueue
-        previous={playback?.previousPlayed}
-        tracks={library.tracks}
-        current={track}
-        includeReviewed={library.playbackIncludesReviewed}
-        onSelect={onQueueSelect}
-      />
-      {playback && (
-        <VolumeControl playback={playback} available={isPlayable(track)} />
-      )}
+      {!inlineTools && queue}
+      {!inlineTools && volume}
       <div id="detail-actions">
         {owned ? (
           <div className="collection-indicator flex w-[var(--review-actions-width)] justify-end">
@@ -1148,7 +1159,12 @@ export function Player({
     (playback?.source?.mode ?? preferred?.playback_mode) === "preview";
   const renderTransport = () =>
     isPlayable(track) ? (
-      <PlaybackControls library={library} navigate={navigate} />
+      <PlaybackControls
+        library={library}
+        navigate={navigate}
+        queue={inlineTools && queue}
+        volume={inlineTools && volume}
+      />
     ) : null;
   const renderPlayback = () => (
     <div className="player-centre" id="compact-playback">

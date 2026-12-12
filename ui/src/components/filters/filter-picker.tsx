@@ -1,3 +1,11 @@
+import { useMedia } from "@/hooks/use-media";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { Check, PlusCircle } from "lucide-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import {
@@ -68,93 +76,117 @@ export function FilterPicker<Kind extends string>({
     onSearchChange("");
     onOpenChange(false);
   }
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        onOpenChange(next);
-        if (!next) onSearchChange("");
-      }}
+  const compact = useMedia("(max-width: 600px)");
+  function changeOpen(next: boolean) {
+    onOpenChange(next);
+    if (!next) onSearchChange("");
+  }
+  const trigger = (
+    <Button
+      variant="outline"
+      size="sm"
+      className="border-dashed"
+      aria-label={`Filter ${pluralLabel.toLowerCase()}`}
     >
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className="border-dashed"
-          aria-label={`Filter ${pluralLabel.toLowerCase()}`}
+      <PlusCircle />
+      {pluralLabel}
+    </Button>
+  );
+  const choices = (
+    <Command shouldFilter={false} className="gap-2 p-2">
+      {searchable && (
+        <CommandInput
+          variant="search"
+          className="rounded-lg border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
+          aria-label={`Search ${label.toLowerCase()} filters`}
+          placeholder={`Search ${pluralLabel.toLowerCase()}…`}
+          value={search}
+          onValueChange={onSearchChange}
+          maxLength={200}
+        />
+      )}
+      <CommandList
+        hidden={!showMatches}
+        label={pluralLabel}
+        tabIndex={searchable ? undefined : 0}
+      >
+        <FilterStatus
+          loading={loading}
+          error={error}
+          retry={retry}
+          notice={notice}
+          empty={!matches.length && (!allowContains || !term)}
+          loadingMessage={`Loading ${pluralLabel.toLowerCase()}…`}
+          emptyMessage={`No ${pluralLabel.toLowerCase()} available.`}
+        />
+        <CommandGroup>
+          {allowContains && term && (
+            <CommandItem
+              value={`contains-${term}`}
+              onSelect={() => choose(contains)}
+              disabled={filters.some((filter) => sameFilter(filter, contains))}
+            >
+              Contains “{term}”
+            </CommandItem>
+          )}
+          {matches.slice(0, FILTER_OPTION_LIMIT).map((option) => {
+            const selected = filters.some((filter) =>
+              sameFilter(filter, option.filter),
+            );
+            return (
+              <CommandItem
+                key={`${option.filter.kind}:${option.filter.value}`}
+                value={`${option.filter.kind}:${option.filter.value}`}
+                aria-label={option.filter.label}
+                disabled={selected}
+                onSelect={() => choose(option.filter)}
+              >
+                <FilterOptionContent option={option} />
+                {selected && <Check className="ml-auto" />}
+              </CommandItem>
+            );
+          })}
+        </CommandGroup>
+        {matches.length > FILTER_OPTION_LIMIT && (
+          <p className="px-3 py-2 text-xs text-muted-foreground">
+            Type to find more {pluralLabel.toLowerCase()}.
+          </p>
+        )}
+      </CommandList>
+    </Command>
+  );
+  if (compact)
+    return (
+      <Sheet open={open} onOpenChange={changeOpen}>
+        <SheetTrigger asChild>{trigger}</SheetTrigger>
+        <SheetContent
+          side="bottom"
+          aria-describedby={undefined}
+          className="filter-sheet gap-0 rounded-t-2xl"
+          onKeyDownCapture={(event) => {
+            // Dismiss even when a focused listbox consumes Escape.
+            if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              changeOpen(false);
+            }
+          }}
         >
-          <PlusCircle />
-          {pluralLabel}
-        </Button>
-      </PopoverTrigger>
+          <SheetHeader>
+            <SheetTitle>{pluralLabel}</SheetTitle>
+          </SheetHeader>
+          {choices}
+        </SheetContent>
+      </Sheet>
+    );
+  return (
+    <Popover open={open} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
         align="start"
         className="w-96 max-w-[calc(100vw-2rem)] p-0"
         aria-label={`${label} filter`}
       >
-        <Command shouldFilter={false} className="gap-2 p-2">
-          {searchable && (
-            <CommandInput
-              variant="search"
-              className="rounded-lg border-transparent bg-card shadow-none hover:bg-accent dark:bg-card dark:hover:bg-accent"
-              aria-label={`Search ${label.toLowerCase()} filters`}
-              placeholder={`Search ${pluralLabel.toLowerCase()}…`}
-              value={search}
-              onValueChange={onSearchChange}
-              maxLength={200}
-            />
-          )}
-          <CommandList
-            hidden={!showMatches}
-            label={pluralLabel}
-            tabIndex={searchable ? undefined : 0}
-          >
-            <FilterStatus
-              loading={loading}
-              error={error}
-              retry={retry}
-              notice={notice}
-              empty={!matches.length && (!allowContains || !term)}
-              loadingMessage={`Loading ${pluralLabel.toLowerCase()}…`}
-              emptyMessage={`No ${pluralLabel.toLowerCase()} available.`}
-            />
-            <CommandGroup>
-              {allowContains && term && (
-                <CommandItem
-                  value={`contains-${term}`}
-                  onSelect={() => choose(contains)}
-                  disabled={filters.some((filter) =>
-                    sameFilter(filter, contains),
-                  )}
-                >
-                  Contains “{term}”
-                </CommandItem>
-              )}
-              {matches.slice(0, FILTER_OPTION_LIMIT).map((option) => {
-                const selected = filters.some((filter) =>
-                  sameFilter(filter, option.filter),
-                );
-                return (
-                  <CommandItem
-                    key={`${option.filter.kind}:${option.filter.value}`}
-                    value={`${option.filter.kind}:${option.filter.value}`}
-                    aria-label={option.filter.label}
-                    disabled={selected}
-                    onSelect={() => choose(option.filter)}
-                  >
-                    <FilterOptionContent option={option} />
-                    {selected && <Check className="ml-auto" />}
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-            {matches.length > FILTER_OPTION_LIMIT && (
-              <p className="px-3 py-2 text-xs text-muted-foreground">
-                Type to find more {pluralLabel.toLowerCase()}.
-              </p>
-            )}
-          </CommandList>
-        </Command>
+        {choices}
       </PopoverContent>
     </Popover>
   );

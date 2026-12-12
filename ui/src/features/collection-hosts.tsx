@@ -1,5 +1,6 @@
 import { ErrorDetails } from "@/components/error-details";
 import { conciseErrorMessage } from "@/lib/format";
+import { useMedia } from "@/hooks/use-media";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, apiResponse, json } from "@/lib/api";
@@ -373,6 +374,7 @@ function HostCard({
 }
 
 export function CollectionHosts() {
+  const compact = useMedia("(max-width: 600px)");
   const query = useQuery({
     queryKey: ["collection-hosts"],
     queryFn: () => api<Listing>("/api/collection-hosts"),
@@ -402,12 +404,8 @@ export function CollectionHosts() {
       );
     }
   }
-  return (
-    <section
-      className="connection-section space-y-4"
-      aria-label="Collection hosts"
-    >
-      <h2 className="text-xl font-semibold">Collection hosts</h2>
+  const setup = (
+    <>
       <p>
         Connect the computer holding your music library. Install the native
         host, then open the temporary pairing file on that computer.
@@ -442,6 +440,24 @@ export function CollectionHosts() {
         <Button variant="outline" onClick={() => void query.refetch()}>
           Retry
         </Button>
+      )}
+    </>
+  );
+  return (
+    <section
+      className="connection-section space-y-4"
+      aria-label="Collection hosts"
+    >
+      <h2 className="text-xl font-semibold">Collection hosts</h2>
+      {compact ? (
+        <details>
+          <summary className="cursor-pointer py-3 font-medium">
+            Set up a computer
+          </summary>
+          <div className="space-y-4">{setup}</div>
+        </details>
+      ) : (
+        setup
       )}
       {query.data?.hosts.map((host) => (
         <HostCard

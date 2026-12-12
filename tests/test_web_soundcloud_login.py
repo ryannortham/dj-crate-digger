@@ -106,6 +106,7 @@ def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
             page.goto("http://fixture.test/?view=connections")
 
             row = page.get_by_role("group", name="SoundCloud", exact=True)
+            row.get_by_role("button", name="SoundCloud settings", exact=True).click()
             for label in (
                 "Account session token",
                 "Upload parsing OpenAI API key",

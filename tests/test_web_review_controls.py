@@ -255,6 +255,19 @@ def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):
     assert verdicts[1] is None
     page.locator("#close-detail").click()
     expect(page.locator("#inspector")).to_be_hidden()
+    page.locator(".row-details").nth(1).click()
+    expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
+    like = page.get_by_role("button", name="Like Track 2", exact=True)
+    expect(like).to_have_text("Like")
+    assert like.bounding_box()["height"] >= 44
+    with page.expect_response("**/api/tracks/2/review"):
+        like.click()
+    expect(like).to_have_attribute("aria-pressed", "true")
+    assert verdicts[2] == "up"
+    assert verdicts[1] is None
+    expect(page.locator(".mini-identity")).to_have_accessible_name("Now playing: Track 1")
+    page.locator("#close-detail").click()
+    expect(page.locator(".row-details").nth(1).get_by_role("img", name="Liked")).to_be_visible()
     assert errors == []
 
 

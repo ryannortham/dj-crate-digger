@@ -54,6 +54,8 @@ def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page):
     selector = page.get_by_role("meter", name="Selector affinity for Both")
     expect(producer).to_have_attribute("aria-valuetext", "+0.9")
     expect(selector).to_have_attribute("aria-valuetext", "-1")
+    expect(page.get_by_role("button", name="Decrease Selector affinity for Both")).to_have_count(0)
+    page.get_by_role("button", name="Both", exact=True).click()
     expect(page.get_by_role("button", name="Decrease Selector affinity for Both")).to_be_disabled()
     # Both directions share the centre line, including the negative boundary.
     expect(page.locator(".artist-affinity-zero")).to_have_count(2)
@@ -69,7 +71,7 @@ def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page):
     increase.hover()
     expect(page.get_by_role("tooltip")).to_have_text("Trust more")
     box = increase.bounding_box()
-    assert box["width"] == box["height"] == 32
+    assert box["width"] == box["height"] == 44
     increase.click()
     expect(producer).to_have_attribute("aria-valuetext", "+1")
     expect(page.get_by_role("button", name="Increase Producer affinity for Both")).to_be_disabled()

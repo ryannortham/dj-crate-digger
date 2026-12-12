@@ -3,7 +3,11 @@ import { EmptyState, RetryState } from "@/components/empty-state";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { showErrorToast } from "@/components/error-toast";
 import { Badge } from "@/components/ui/badge";
-import { WorkspaceHeader } from "@/components/workspace-panel";
+import "./compact-people.css";
+import {
+  MobileSettingsButton,
+  WorkspaceHeader,
+} from "@/components/workspace-panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   useCallback,
@@ -1315,6 +1319,14 @@ export function Dig({
       });
     }
   }
+  const heading = inlineControls ? (
+    <div className="page-heading flex items-center gap-2">
+      <h1 id="heading">New Dig</h1>
+      <MobileSettingsButton />
+    </div>
+  ) : (
+    <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
+  );
   if (query.isPending)
     return (
       <Loading text="Loading your next dig…">
@@ -1327,7 +1339,7 @@ export function Dig({
             )}
           <WorkspaceHeader>
             <header className="dig-page-header">
-              <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
+              {heading}
               <div className="dig-add">
                 <Skeleton className="h-9 w-full" />
               </div>
@@ -1346,7 +1358,7 @@ export function Dig({
       <>
         <WorkspaceHeader>
           <header className="dig-page-header">
-            <h1 id="heading">New Dig</h1>
+            {inlineControls ? heading : <h1 id="heading">New Dig</h1>}
           </header>
         </WorkspaceHeader>
         {query.error ? (
@@ -1411,9 +1423,15 @@ export function Dig({
         </div>
       </TrackTransition>
     );
+    const batchCount = `${setCount} ${setCount === 1 ? "set" : "sets"}`;
     const renderStartDig = () => (
       <Button
         variant="outline"
+        aria-describedby={
+          inlineControls && !foregroundBusy && !data.locked
+            ? "dig-set-count"
+            : undefined
+        }
         disabled={
           foregroundBusy ||
           !!data.locked ||
@@ -1431,6 +1449,15 @@ export function Dig({
             ? "Task in progress…"
             : "Digging…"
           : "Start dig"}
+        {inlineControls && !foregroundBusy && !data.locked && (
+          <span
+            id="dig-set-count"
+            className="text-muted-foreground"
+            aria-hidden="true"
+          >
+            {batchCount}
+          </span>
+        )}
       </Button>
     );
     const controls = renderStartDig();
@@ -1487,18 +1514,23 @@ export function Dig({
         <header
           className={`dig-page-header ${tab === "history" ? "artist-directory-header" : ""}`}
         >
-          <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
+          {heading}
           {tab === "history" ? (
             renderHistorySearch()
           ) : (
-            <ArtistSearch
-              optionLabel={(person) => `Add ${person.name} to this dig`}
-              selected={selected}
-              add={add}
-              disabled={frozen}
-              text={artistQuery}
-              onTextChange={setArtistQuery}
-            />
+            <div
+              className={inlineControls ? "compact-dig-actions" : "contents"}
+            >
+              <ArtistSearch
+                optionLabel={(person) => `Add ${person.name} to this dig`}
+                selected={selected}
+                add={add}
+                disabled={frozen}
+                text={artistQuery}
+                onTextChange={setArtistQuery}
+              />
+              {inlineControls && !finished && !emptyDeck && controls}
+            </div>
           )}
           <TabsList aria-label="Dig views">
             <TabsTrigger value="next">On Deck</TabsTrigger>
@@ -1508,6 +1540,9 @@ export function Dig({
       </Collapsible>
     );
   };
+  const blocked = inlineControls
+    ? people.filter((person) => person.status === "blocked")
+    : [];
   const renderOnDeck = () => (
     <TabsContent value="next">
       {prepareError &&
@@ -1516,6 +1551,20 @@ export function Dig({
         ) : (
           <Failure error={prepareError} retry={() => void prepare()} />
         ))}
+      {!!blocked.length && (
+        <Alert variant="destructive" role="status" className="dig-verification">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>Source needs verification</AlertTitle>
+          <AlertDescription>
+            <p>{sourceCheckMessage("blocked", blocked[0].error)}</p>
+            {data.verification_url && (
+              <ExternalLink href={data.verification_url}>
+                Restore access
+              </ExternalLink>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
       <div
         ref={(node) => {
           selectorList.current = node;
@@ -1560,38 +1609,51 @@ export function Dig({
                     </ul>
                   </>
                 )}
-                {["failed", "blocked"].includes(person.status) && (
-                  <Alert
-                    variant="destructive"
-                    role="status"
-                    className="dig-selector-error"
-                  >
-                    <CircleAlert aria-hidden="true" />
-                    <AlertTitle>
-                      {person.status === "blocked"
-                        ? "Source needs verification"
-                        : "Couldn’t check this artist"}
-                    </AlertTitle>
-                    <AlertDescription>
-                      <p>{sourceCheckMessage(person.status, person.error)}</p>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {person.status === "blocked" &&
-                          data?.verification_url && (
-                            <ExternalLink href={data.verification_url}>
-                              Restore access
-                            </ExternalLink>
-                          )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={frozen}
-                          onClick={() => void add(person, true)}
-                        >
-                          Retry
-                        </Button>
-                      </div>
-                    </AlertDescription>
-                  </Alert>
+                {inlineControls && person.status === "blocked" ? (
+                  <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+                    Verification required
+                    <Button
+                      variant="ghost"
+                      disabled={frozen || !!adding}
+                      onClick={() => void add(person, true)}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                ) : (
+                  ["failed", "blocked"].includes(person.status) && (
+                    <Alert
+                      variant="destructive"
+                      role="status"
+                      className="dig-selector-error"
+                    >
+                      <CircleAlert aria-hidden="true" />
+                      <AlertTitle>
+                        {person.status === "blocked"
+                          ? "Source needs verification"
+                          : "Couldn’t check this artist"}
+                      </AlertTitle>
+                      <AlertDescription>
+                        <p>{sourceCheckMessage(person.status, person.error)}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {person.status === "blocked" &&
+                            data?.verification_url && (
+                              <ExternalLink href={data.verification_url}>
+                                Restore access
+                              </ExternalLink>
+                            )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={frozen}
+                            onClick={() => void add(person, true)}
+                          >
+                            Retry
+                          </Button>
+                        </div>
+                      </AlertDescription>
+                    </Alert>
+                  )
                 )}
                 {!person.sets.length && person.status === "empty" && (
                   <div className="dig-selector-empty">
@@ -1728,10 +1790,7 @@ export function Dig({
       {renderOnDeck()}
       {renderDigHistory()}
       {inlineControls ? (
-        <footer className="dig-footer">
-          {!finished && !emptyDeck && controls}
-          {panelContent}
-        </footer>
+        <footer className="dig-footer">{panelContent}</footer>
       ) : (
         tab === "next" &&
         sidebarTarget &&

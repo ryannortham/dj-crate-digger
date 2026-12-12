@@ -3,25 +3,32 @@ import { createPortal } from "react-dom";
 
 const HeaderTarget = createContext<HTMLDivElement | null>(null);
 
+const SettingsEntry = createContext<ReactNode>(null);
+
+export function MobileSettingsButton() {
+  return useContext(SettingsEntry);
+}
+
 export function WorkspacePanel({
   children,
-  topbar,
+  settingsEntry,
 }: {
   children: ReactNode;
-  topbar?: ReactNode;
+  settingsEntry?: ReactNode;
 }) {
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
   return (
     <HeaderTarget value={header}>
-      <div className="main-panel">
-        {topbar}
-        <div
-          ref={setHeader}
-          className="workspace-header group/tabs"
-          data-orientation="horizontal"
-        />
-        {children}
-      </div>
+      <SettingsEntry value={settingsEntry}>
+        <div className="main-panel">
+          <div
+            ref={setHeader}
+            className="workspace-header group/tabs"
+            data-orientation="horizontal"
+          />
+          {children}
+        </div>
+      </SettingsEntry>
     </HeaderTarget>
   );
 }

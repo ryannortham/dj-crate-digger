@@ -6,6 +6,8 @@ import App from "./App";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Toaster } from "@/components/ui/toast";
 import "./styles.css";
+import "./features/compact-settings.css";
+import "./features/compact-listening.css";
 
 // Retire the former browser token storage; HTTP-only session cookies provide access.
 try {

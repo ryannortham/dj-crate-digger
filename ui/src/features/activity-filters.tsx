@@ -1,3 +1,4 @@
+import { useFilterSearch } from "@/hooks/use-filter-search";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -119,7 +120,7 @@ export function ActivityFilters({
   enabled: boolean;
   onEnabledChange: (enabled: boolean) => void;
 }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useFilterSearch("activity");
   const [initialised, setInitialised] = useState(loaded);
   if (loaded && !initialised) setInitialised(true);
   const controlsDisabled = filterControlsDisabled(

@@ -1,0 +1,196 @@
+/* Keep wide cards and inline editing on tablets with room for them. */
+@media (max-width: 850px) {
+  .workspace-header > .dig-page-header:not(.artist-directory-header) {
+    grid-template-rows: 44px 52px;
+  }
+  .workspace-header .compact-dig-actions {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .compact-dig-actions .dig-add {
+    flex: 1;
+    min-width: 0;
+  }
+  .compact-dig-actions .dig-add [cmdk-input] {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+  .compact-dig-actions .dig-add .dig-matches {
+    width: calc(100vw - 2 * var(--workspace-gutter));
+    max-height: 42dvh;
+    z-index: 1;
+  }
+  .compact-dig-actions > button,
+  .dig-verification a,
+  .dig-selector-sets button,
+  .profile-jumps button {
+    min-height: 44px;
+  }
+  .dig-verification a {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: underline;
+  }
+  .dig-footer:has(.dig-panel-content:empty) {
+    display: none;
+  }
+  .profile-jumps {
+    display: flex;
+    gap: 0.375rem;
+    grid-column: 1;
+    grid-row: 2;
+    flex-wrap: wrap;
+  }
+  .profile-heading:has(.profile-jumps) {
+    grid-template-areas: "identity" "links" "details" "metadata" "controls";
+  }
+  .profile-heading-no-bio:has(.profile-jumps) {
+    grid-template-areas: "identity" "links" "metadata" "controls";
+  }
+  .profile-jumps button {
+    padding-inline: 0.5rem;
+    flex: 1;
+  }
+  .profile-controls .artist-affinity {
+    grid-template-columns: 4.5rem 44px minmax(0, 1fr) 44px;
+    gap: 0.25rem;
+  }
+  .profile-controls .artist-affinity button,
+  .person-profile :is(.profile-back, .profile-dig-toggle, .profile-links a),
+  .dig-person-card .dig-membership-toggle {
+    width: 44px;
+    height: 44px;
+  }
+  .profile-rows .appearance-event,
+  .dig-history-detail .dig-set-link,
+  .dig-selector .dig-set-link {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .dig-selector .dig-set-link,
+  .dig-history-detail .dig-set-link {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .dig-person-card .person-card-image {
+    position: relative;
+    grid-area: 1 / 1;
+    inset: auto;
+    align-self: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    mask-image: none;
+    z-index: 0;
+  }
+  .dig-selector.dig-person-card,
+  .dig-person-card .dig-history-summary {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    min-height: 0;
+    gap: 0.5rem 0.75rem;
+    padding: 0.75rem;
+  }
+  .dig-person-card .dig-selector-heading strong,
+  .dig-person-card .dig-history-heading {
+    grid-column: 2;
+  }
+  .dig-person-card .dig-selector-heading .review-actions {
+    grid-column: 3;
+  }
+  .dig-person-card .dig-person-name {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .dig-selector .dig-sets-label {
+    display: none;
+  }
+  .dig-selector .dig-found-sets {
+    list-style: none;
+    padding: 0;
+  }
+  .dig-selector .dig-prepared-set {
+    padding: 0;
+    border-top: 1px solid var(--border);
+  }
+  .dig-selector .dig-selector-genres {
+    padding-top: 0.25rem;
+  }
+  .dig-person-card .person-card-image > span:first-child {
+    display: grid;
+  }
+  .dig-person-card .artwork-spinner {
+    height: 100%;
+    width: 100%;
+  }
+}
+
+@media (max-width: 600px) {
+  .people-grid .person-row .person-card-image {
+    position: relative;
+    grid-area: 1 / 1;
+    inset: auto;
+    align-self: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    mask-image: none;
+    z-index: 0;
+    opacity: 1;
+  }
+  .people-grid .person-row .person-card-image > span:first-child {
+    display: grid;
+  }
+  .people-directory .people-grid {
+    gap: 0.5rem;
+  }
+  .people-directory .people-grid .person-row {
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    grid-template-rows: auto auto;
+    gap: 0.25rem 0.75rem;
+    min-height: 0;
+    padding: 0.75rem;
+  }
+  .people-grid .person-row .person-name {
+    grid-column: 2;
+    min-height: 44px;
+    line-height: 1.25;
+  }
+  .people-grid .person-row :is(.person-add, .person-add-skeleton) {
+    grid-column: 3;
+    align-self: center;
+    width: 44px;
+    height: 44px;
+  }
+  .people-grid .person-row .person-identity,
+  .people-grid .person-genres,
+  .people-grid .artist-affinity > :is(button, :nth-child(2), :nth-child(4)) {
+    display: none;
+  }
+  .people-grid .person-row .person-preference {
+    grid-row: 2;
+    z-index: auto;
+  }
+  .people-grid .person-preference .artist-affinities button {
+    position: relative;
+    z-index: 2;
+  }
+  .people-grid .person-preference .artist-affinities {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  .people-grid .person-preference .artist-affinity {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.375rem;
+    min-height: 24px;
+    font-size: var(--text-xs);
+  }
+  .profile-song-card :is(.row-cover, .media-card-cover-skeleton) {
+    opacity: 0.12;
+  }
+}

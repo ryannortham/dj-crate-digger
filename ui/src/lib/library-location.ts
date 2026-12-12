@@ -7,6 +7,7 @@ export interface LibraryLocation {
   scrollTop?: number;
   count?: number;
   sections?: string[];
+  showAll?: boolean;
   sheetOpen?: boolean;
   inspectSelection?: boolean;
 }

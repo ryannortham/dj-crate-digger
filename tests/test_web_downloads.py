@@ -92,6 +92,7 @@ def test_on_deck_history_and_progress_sidebar(download_page):
     resize_and_settle(page, 390, 900)
     page.get_by_role("button", name="Reset", exact=True).click()
     expect(page.locator(".downloads-list .track-row")).to_have_count(1)
+    expect(page.get_by_role("region", name="Downloads overview")).to_contain_text("1 ready")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     services.downloads_add([tid], "initial")
     with services.db.read() as conn:
@@ -116,6 +117,14 @@ def test_on_deck_history_and_progress_sidebar(download_page):
     page.get_by_role("tab", name="History", exact=True).click()
     expect(page.locator(".downloads-list .track-row")).to_have_count(1)
     assert page.get_by_role("button", name="Download again", exact=True).count() == 0
+    status = page.get_by_role("button", name="Liked Song · Complete", exact=True)
+    expect(status).to_be_visible()
+    expect(page.locator(".dig-mural")).to_have_count(0)
+    status.click()
+    expect(status).to_have_attribute("aria-expanded", "true")
+    expect(page.locator(".downloads-list article")).to_contain_text("Complete")
+    status.click()
+    expect(page.locator(".downloads-list article")).to_have_count(0)
     check_history_filters(page)
 
 
@@ -138,6 +147,8 @@ def test_download_toggle_updates_navigation_and_persists(download_page):
     expect(card.get_by_role("button", name="Sign in to Streamrip")).to_have_count(0)
     expect(card.get_by_role("button", name="Reconnect Streamrip")).to_have_count(0)
     expect(card.get_by_label("Saved Streamrip configuration")).to_have_count(0)
+    page.get_by_role("button", name="Tidal settings", exact=True).click()
+    page.get_by_role("button", name="Downloads settings", exact=True).click()
     expect(page.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_visible()
     expect(card.get_by_role("switch")).to_have_count(1)
     expect(page.get_by_role("heading", name="Streamrip", exact=True)).to_have_count(0)
@@ -182,7 +193,8 @@ def test_download_tabs_restore_titles_and_shared_motion(download_page):
     page.emulate_media(reduced_motion="no-preference")
     page.goto("http://crate.test/?view=downloads#token=fixture")
     tabs = page.get_by_role("tablist", name="Downloads", exact=True)
-    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
+    expect(page.get_by_role("heading", level=1)).to_have_text("Downloads")
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
     page.wait_for_function("!document.activeViewTransition")
     page.evaluate("""() => {
         document.documentElement.style.setProperty('--motion-content', '240ms');
@@ -199,28 +211,28 @@ def test_download_tabs_restore_titles_and_shared_motion(download_page):
         }
         return frames;
     }""")
-    expect(page.get_by_role("heading", level=1)).to_have_text("History")
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("History")
     assert {a["name"] for a in frames} == {"screen-in", "screen-out"}
     assert all(a["duration"] == 240 and a["easing"] == "linear" for a in frames)
     page.reload()
     expect(tabs.get_by_role("tab", name="History", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    expect(page.get_by_role("heading", level=1)).to_have_text("History")
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("History")
     page.wait_for_function("!document.activeViewTransition")
     page.evaluate("document.documentElement.style.setProperty('--motion-content', '700ms')")
     tabs.get_by_role("tab", name="Queue", exact=True).dispatch_event("mousedown", {"button": 0})
-    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
     tabs.get_by_role("tab", name="History", exact=True).dispatch_event("mousedown", {"button": 0})
-    expect(page.get_by_role("heading", level=1)).to_have_text("History")
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("History")
     page.wait_for_function("!document.activeViewTransition")
     tabs.get_by_role("tab", name="Queue", exact=True).click()
-    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
     page.reload()
     expect(tabs.get_by_role("tab", name="Queue", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
+    expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -373,8 +385,13 @@ def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page):
 
     check_mural()
     resize_and_settle(page, 390, 900)
-    check_mural()
-    panel.get_by_role("button", name="Download tracks", exact=True).click()
+    expect(panel.locator(".dig-mural")).to_have_count(0)
+    expect(panel).to_contain_text("5 tracks")
+    expect(panel).to_contain_text("ready")
+    download = panel.get_by_role("button", name="Download tracks", exact=True)
+    expect(download).to_be_in_viewport()
+    assert download.bounding_box()["y"] < page.locator(".track-row").first.bounding_box()["y"]
+    download.click()
     expect(panel.get_by_role("button", name="Download tracks", exact=True)).to_be_enabled()
     assert submitted == [[1, 2, 3, 4, 5]]
     page.get_by_role("tab", name="History", exact=True).click()
@@ -418,6 +435,19 @@ def test_download_lists_automatically_load_all_pages(download_page):
     page.goto("http://crate.test/?view=downloads&tab=history#token=fixture")
     rows = page.locator(".downloads-list .track-row")
     expect(rows).to_have_count(50)
+    tabs = page.locator(".mobile-tabs")
+    main = page.locator("main")
+    original_height = main.bounding_box()["height"]
+    main.hover()
+    page.mouse.wheel(0, 160)
+    expect(tabs).to_have_css("height", "0px")
+    assert main.bounding_box()["height"] > original_height
+    page.mouse.wheel(0, -50)
+    expect(tabs).to_be_visible()
+    page.mouse.wheel(0, 160)
+    expect(tabs).to_have_css("height", "0px")
+    page.get_by_role("button", name="Listen", exact=True).focus()
+    expect(tabs).to_be_visible()
     for offset, count in [(50, 100), (100, 105)]:
         with page.expect_request(
             lambda request, offset=offset: (
@@ -524,6 +554,7 @@ def test_download_location_has_one_combined_connection_check(download_check_page
 
     check_alignment()
     resize_and_settle(page, 390, 1000)
+    page.get_by_role("button", name="Downloads settings", exact=True).click()
     check_alignment()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     field.fill(str(folder))

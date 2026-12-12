@@ -152,14 +152,22 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     check_choice_layout(page)
     page.set_viewport_size({"width": 390, "height": 1000})
-    expect(page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
+    popularity = page.get_by_role("combobox", name="Popularity", exact=True)
+    expect(popularity).to_have_text("Prefer")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    check_choice_layout(page)
+    check_choice_layout(page, compact=True)
+    popularity.click()
+    with page.expect_response(lambda r: r.request.method == "PATCH"):
+        page.get_by_role("option", name="Avoid", exact=True).click()
+    expected["popularity_preference"] = -0.5
+    assert services.settings_list() == expected
+    page.reload()
+    expect(popularity).to_have_text("Avoid")
 
 
-def check_choice_layout(page):
+def check_choice_layout(page, *, compact=False):
     controls = page.locator(".setting-choices").all()
-    assert len(controls) == 5
+    assert len(controls) == (4 if compact else 5)
     bounds = [control.bounding_box() for control in controls]
     assert max(box["x"] for box in bounds) - min(box["x"] for box in bounds) < 1
     assert all(box["height"] >= 36 for box in bounds)

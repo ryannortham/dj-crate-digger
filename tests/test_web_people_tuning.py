@@ -231,16 +231,11 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     expect(loading.locator(".person-row")).to_have_count(6)
     expect(loading.locator(".people-grid")).to_have_attribute("aria-hidden", "true")
     card = loading.locator(".person-row").first
-    identity = card.locator(".person-identity").bounding_box()
-    controls = card.locator(".person-preference").bounding_box()
-    tags = card.locator(".profile-genre-tags")
-    expect(tags.locator("li")).to_have_count(4)
-    assert tags.bounding_box()["y"] >= (
-        card.locator(".artist-affinities").bounding_box()["y"]
-        + card.locator(".artist-affinities").bounding_box()["height"]
-    )
-    assert abs(card.locator(".person-genres").bounding_box()["x"] - controls["x"]) < 1
-    assert controls["y"] >= identity["y"] + identity["height"]
+    expect(card.locator(".person-identity")).to_be_hidden()
+    expect(card.locator(".person-genres")).to_be_hidden()
+    expect(card.locator(".artist-affinity")).to_have_count(2)
+    expect(loading.locator(".person-row").nth(3)).to_be_in_viewport(ratio=1)
+    loading_height = card.bounding_box()["height"]
     assert card.locator('[data-slot="skeleton"]').first.evaluate(
         "el => parseFloat(getComputedStyle(el).animationDuration) < 0.001"
     )
@@ -252,6 +247,8 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
         }
     )
     expect(loading).to_have_count(0)
+    expect(app_page.locator(".artist-affinity-meter").first).to_be_visible()
+    assert abs(app_page.locator(".person-row").bounding_box()["height"] - loading_height) < 1
     for control in filters:
         expect(control).to_be_enabled()
     profiles = []
@@ -315,6 +312,15 @@ def check_artist_card_layout(app_page, cards, width):
     else:
         assert second["y"] >= first["y"] + first["height"]
     card = cards.first
+    if width <= 600:
+        expect(card.get_by_role("meter")).to_have_count(2)
+        expect(card.get_by_role("button", name=re.compile("affinity for Both"))).to_have_count(0)
+        assert card.locator(".person-portrait").bounding_box()["width"] == 44
+        assert card.locator(".person-name").bounding_box()["height"] >= 44
+        assert card.locator("button.person-add").bounding_box()["width"] >= 44
+        assert card.locator(".artist-affinity-track").first.bounding_box()["width"] >= 50
+        assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
+        return
     tags = card.get_by_role("list", name="Genres", exact=True)
     expect(card.locator(".person-genres > span")).to_have_text("Genres:")
     expect(card.locator(".artist-affinity > span")).to_have_text(["Producer:", "Selector:"])
@@ -363,10 +369,7 @@ def check_artist_card_layout(app_page, cards, width):
     assert abs(name["x"] - first["x"] - 16) < 1
     assert abs(image["x"] - first["x"]) < 1
     assert abs(image["height"] - first["height"]) < 1
-    if width <= 576:
-        assert abs(name["y"] + name["height"] / 2 - add_box["y"] - add_box["height"] / 2) < 1
-    else:
-        assert abs(add_box["y"] - first["y"] - 16) < 1
+    assert abs(add_box["y"] - first["y"] - 16) < 1
     assert abs(first["x"] + first["width"] - add_box["x"] - add_box["width"] - 16) < 1
     control_box = controls.bounding_box()
     assert (
@@ -376,36 +379,19 @@ def check_artist_card_layout(app_page, cards, width):
     assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
     keys = card.locator(".person-metadata dt").all()
     values = card.locator(".person-metadata dd").all()
-    if width <= 576:
-        for cells in (keys, values):
-            boxes = [cell.bounding_box() for cell in cells]
-            centres = [box["y"] + box["height"] / 2 for box in boxes]
-            assert abs(centres[0] - centres[1]) < 1
-            assert abs(centres[2] - centres[3]) < 1
-            assert boxes[1]["x"] > boxes[0]["x"] + boxes[0]["width"]
-            assert boxes[2]["y"] > boxes[0]["y"]
-        for column in (values[::2], values[1::2]):
-            assert abs(column[0].bounding_box()["x"] - column[1].bounding_box()["x"]) < 1
-        for key, value in zip(keys, values, strict=True):
-            key_box, value_box = key.bounding_box(), value.bounding_box()
-            assert key_box["x"] + key_box["width"] <= value_box["x"]
-    else:
-        for cells in (keys, values):
-            centres = [
-                cell.bounding_box()["y"] + cell.bounding_box()["height"] / 2 for cell in cells
-            ]
-            gaps = [right - left for left, right in zip(centres, centres[1:], strict=False)]
-            assert max(gaps) - min(gaps) < 1
-        assert (
-            max(key.bounding_box()["x"] for key in keys)
-            - min(key.bounding_box()["x"] for key in keys)
-            < 1
-        )
-        assert (
-            max(value.bounding_box()["x"] for value in values)
-            - min(value.bounding_box()["x"] for value in values)
-            < 1
-        )
+    for cells in (keys, values):
+        centres = [cell.bounding_box()["y"] + cell.bounding_box()["height"] / 2 for cell in cells]
+        gaps = [right - left for left, right in zip(centres, centres[1:], strict=False)]
+        assert max(gaps) - min(gaps) < 1
+    assert (
+        max(key.bounding_box()["x"] for key in keys) - min(key.bounding_box()["x"] for key in keys)
+        < 1
+    )
+    assert (
+        max(value.bounding_box()["x"] for value in values)
+        - min(value.bounding_box()["x"] for value in values)
+        < 1
+    )
     if width >= 1440:
         identity = card.locator(".person-identity").bounding_box()
         controls = card.locator(".person-preference").bounding_box()
@@ -449,15 +435,17 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
                             },
                         },
                     }
-                    for index, name in enumerate(["Both", "Fisher", "Third"], 1)
+                    for index, name in enumerate(
+                        ["Both", "Fisher", "Third", "Fourth", "Fifth", "Sixth"], 1
+                    )
                 ],
-                "total": 3,
+                "total": 6,
             }
         ),
     )
     app_page.get_by_role("button", name="Artists", exact=True).click()
-    cards = app_page.locator(".person-row")
-    expect(cards).to_have_count(3)
+    cards = app_page.locator(".people-grid[aria-label=Artists] .person-row")
+    expect(cards).to_have_count(6)
     check_artist_card_layout(app_page, cards, 2700)
     resize_and_settle(app_page, 390, 620)
     check_artist_card_layout(app_page, cards, 390)
@@ -663,10 +651,8 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     reset_box = filter_bar.get_by_role("button", name="Reset", exact=True).bounding_box()
     bar_box = filter_bar.bounding_box()
     assert abs(reset_box["x"] + reset_box["width"] - bar_box["x"] - bar_box["width"]) <= 1
-    assert (
-        subheading.bounding_box()["x"]
-        < filter_bar.get_by_role("button", name="Filter artists", exact=True).bounding_box()["x"]
-    )
+    first_filter = filter_bar.get_by_role("button", name="Filter artists", exact=True)
+    assert first_filter.bounding_box()["x"] == bar_box["x"]
     page.mouse.move(0, 0)
     expect(toggle).to_have_css("background-color", active_background)
     expect(toggle).to_have_css("color", active_colour)
@@ -721,8 +707,10 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     search.fill("")
     expect(page.get_by_role("option")).to_have_count(0)
     search.fill("  ARTIST 61  ")
-    # Draft text only searches options; it does not filter the directory.
-    expect(page.get_by_role("button", name="Artist 1", exact=True)).to_be_visible()
+    # The modal sheet hides the directory from assistive technology, but
+    # typing a draft must leave the underlying result set unchanged.
+    expect(cards).to_have_count(12)
+    expect(cards.first).to_contain_text("Artist 1")
     expect(page.get_by_role("option", name="Contains “ARTIST 61”", exact=True)).to_be_visible()
     page.get_by_role("option", name="Artist 61", exact=True).click()
     expect(cards).to_have_count(1)
@@ -799,7 +787,7 @@ def test_dig_landing_selection_search_and_navigation(app_page):
     app_page.goto("http://crate.test/")
     expect(app_page.locator("#heading")).to_have_text("Listen")
     app_page.get_by_role("button", name="New Dig", exact=True).click()
-    expect(app_page.locator("#heading")).to_have_text("On Deck")
+    expect(app_page.locator("#heading")).to_have_text("New Dig")
     expect(app_page.locator(".sidebar nav button").first).to_have_text("New Dig")
     expect(app_page.locator(".dig-person-name")).to_have_text(["Both"])
     expect(app_page.get_by_role("button", name="Suggest people")).to_have_count(0)
@@ -1236,8 +1224,8 @@ def test_artist_collection_lookup_updates_covers_and_plays_in_shared_player(app_
     expect(indicator).to_have_attribute("aria-label", "Added to rekordbox: 1 Sept 2026")
     icon_box = indicator.bounding_box()
     provider_box = app_page.locator(".player-provider-link").bounding_box()
-    assert icon_box["width"] == provider_box["width"] == 36
-    assert icon_box["height"] == provider_box["height"] == 36
+    assert icon_box["width"] == provider_box["width"] == 44
+    assert icon_box["height"] == provider_box["height"] == 44
     indicator.hover()
     expect(app_page.locator('[role="tooltip"]:not([data-state="closed"])')).to_contain_text(
         "Added to rekordbox: 1 Sept 2026"
@@ -1925,7 +1913,9 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
     artist.click()
     expect(page.locator(".person-profile h1")).to_have_text("Artist 61")
     region = page.get_by_role("region", name="Listen", exact=True)
-    region.scroll_into_view_if_needed()
+    page.get_by_role("button", name="Go to Listen").click()
+    expect(region.locator(".profile-track")).to_have_count(3)
+    region.get_by_role("button", name="Show all 45").click()
     region.locator(".profile-track").last.scroll_into_view_if_needed()
     expect(region.locator(".profile-track")).to_have_count(40)
     region.locator(".profile-track").last.scroll_into_view_if_needed()
@@ -1977,12 +1967,15 @@ def test_general_appearance_follows_system_and_preserves_choice(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Settings", exact=True).click()
     appearance = app_page.get_by_role("radiogroup", name="Appearance", exact=True)
-    expect(app_page.locator('[data-slot="button-group"]')).to_have_count(4)
+    expect(app_page.locator('[data-slot="button-group"]')).to_have_count(3)
+    expect(
+        app_page.locator('[data-setting="popularity_preference"] [role="combobox"]')
+    ).to_be_visible()
     expect(app_page.get_by_role("slider")).to_have_count(0)
     expect(app_page.get_by_label("Fade over", exact=True)).to_have_count(0)
     expect(app_page.get_by_role("radiogroup", name="Track age")).to_have_count(0)
     expect(app_page.get_by_role("heading", name="Discovery", exact=True)).to_be_visible()
-    expect(app_page.get_by_role("radiogroup")).to_have_count(4)
+    expect(app_page.get_by_role("radiogroup")).to_have_count(3)
     expect(app_page.get_by_role("textbox")).to_have_count(0)
     expect(app_page.get_by_role("heading", name="Taste", exact=True)).to_have_count(0)
     expect(appearance.get_by_role("radio", name="Dark", exact=True)).to_be_checked()

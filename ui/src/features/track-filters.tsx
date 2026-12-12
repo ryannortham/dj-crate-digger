@@ -1,3 +1,4 @@
+import { useFilterSearch } from "@/hooks/use-filter-search";
 import { ReviewIcon } from "@/components/feedback-actions";
 import {
   ArtistGenreFilterPicker,
@@ -168,7 +169,7 @@ export function TrackFilterSearch({
   onEnabledChange: (value: boolean) => void;
   disabled?: boolean;
 }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useFilterSearch(tab);
   const [open, setOpen] = useState(false);
   const options = useOptions(tab, open && !!search.trim());
   const groups = useArtistFilterGroups(

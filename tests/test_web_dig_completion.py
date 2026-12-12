@@ -72,7 +72,7 @@ def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduce
         stage["status"] = "done"
     page.clock.fast_forward(1300)
     expect(page.get_by_role("button", name="Next Dig", exact=True)).to_be_visible()
-    expect(page.locator("#heading")).to_have_text("On Deck")
+    expect(page.locator("#heading")).to_have_text("New Dig" if width == 390 else "On Deck")
     expect(page.locator('[data-slot="toast"]')).to_have_count(0)
     expect(page.get_by_text("Old progress that belongs in Activity")).to_be_hidden()
     expect(page.locator(".dig-selector .dig-person-name")).to_have_text(["Selector"])

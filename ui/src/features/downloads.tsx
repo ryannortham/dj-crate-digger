@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { filterControlsDisabled } from "@/lib/filters";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,6 +9,7 @@ import { artworkUrl } from "@/components/artwork";
 import { useScreenTransition } from "@/components/screen-transition";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import {
+  Fragment,
   useCallback,
   useLayoutEffect,
   useRef,
@@ -28,7 +30,10 @@ import type { Track } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Collapsible } from "@/components/ui/collapsible";
-import { WorkspaceHeader } from "@/components/workspace-panel";
+import {
+  MobileSettingsButton,
+  WorkspaceHeader,
+} from "@/components/workspace-panel";
 import {
   LibraryTrackRow,
   LibraryTrackHeading,
@@ -98,9 +103,17 @@ function useSelectedJobs(chosen: string | null, jobs: DownloadJob[]) {
   });
   return detail.data ? [detail.data, ...jobs] : jobs;
 }
-function progressJobs(jobs: DownloadJob[], chosen: string | null) {
-  const pending = jobs.filter((j) => activeDownload(j) || attentionDownload(j));
-  const chosenJob = jobs.find((j) => j.id === chosen);
+function useProgressJobs(
+  jobs: DownloadJob[],
+  chosen: string | null,
+  inlineHistory: boolean,
+) {
+  const selected = useSelectedJobs(inlineHistory ? null : chosen, jobs);
+  if (inlineHistory) return jobs.filter(activeDownload);
+  const pending = selected.filter(
+    (j) => activeDownload(j) || attentionDownload(j),
+  );
+  const chosenJob = selected.find((j) => j.id === chosen);
   if (chosenJob && !pending.some((j) => j.id === chosenJob.id))
     return [chosenJob, ...pending];
   return pending;
@@ -210,7 +223,8 @@ export function Downloads({
   });
   const [submitting, setSubmitting] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
-  const shown = progressJobs(useSelectedJobs(chosen, jobs), chosen);
+  const inlineHistory = mobile && tab === "history";
+  const shown = useProgressJobs(jobs, chosen, inlineHistory);
   async function action(job: DownloadJob, kind: "retry" | "cancel") {
     try {
       await mutateDownload(job.id, kind);
@@ -266,7 +280,12 @@ export function Downloads({
   }, [showOverview, onPanelHidden]);
   const progress = showOverview && (
     <DownloadProgress
+      mobile={mobile}
       tracks={tracks}
+      ready={
+        tracks.filter((track) => "downloadable" in track && track.downloadable)
+          .length
+      }
       total={total}
       tab={tab}
       loading={query.isPending}
@@ -293,7 +312,10 @@ export function Downloads({
         >
           <header className="page-header listening-header artist-directory-header">
             <div className="page-heading">
-              <h1 id="heading">{tab === "history" ? "History" : "Queue"}</h1>
+              <h1 id="heading">
+                {mobile ? "Downloads" : tab === "history" ? "History" : "Queue"}
+              </h1>
+              <MobileSettingsButton />
             </div>
             <TrackFilterSearch
               key={tab}
@@ -353,6 +375,7 @@ export function Downloads({
           </header>
         </Collapsible>
       </WorkspaceHeader>
+      {mobile && progress}
       <TabsContent value={tab} id="workspace" className="downloads-list">
         {query.isPending ? (
           <LibraryTrackSkeleton dateHeading="Reviewed" actionHeading="" />
@@ -370,53 +393,83 @@ export function Downloads({
               const track = tracks[index];
               const readyTrack = item as ReadyTrack;
               const { live } = rowState(history, readyTrack, jobs);
+              const expanded = !!history && history.id === chosen;
+              const toggleHistory = () => {
+                if (history) setChosen(expanded ? null : history.id);
+              };
               return (
-                <LibraryTrackRow
-                  key={history?.id ?? track.track_id}
-                  track={track}
-                  index={index}
-                  selected={highlighted === track.track_id}
-                  onSelect={() => {
-                    setHighlighted(track.track_id);
-                    select(track, tracks);
-                    if (live) setChosen(live.id);
-                  }}
-                  onPlay={() => {
-                    setHighlighted(track.track_id);
-                    play(track, tracks);
-                  }}
-                  onPerson={onPerson}
-                  cover={
-                    <Artwork
-                      name={track.title}
-                      url={
-                        (track.links ?? track.facts?.links ?? []).find(
-                          (link) => link.artwork_url,
-                        )?.artwork_url
-                      }
-                      className="row-cover"
+                <Fragment key={history?.id ?? track.track_id}>
+                  <LibraryTrackRow
+                    track={track}
+                    index={index}
+                    selected={highlighted === track.track_id}
+                    onSelect={() => {
+                      if (inlineHistory) return toggleHistory();
+                      setHighlighted(track.track_id);
+                      select(track, tracks);
+                      if (live) setChosen(live.id);
+                    }}
+                    onPlay={() => {
+                      setHighlighted(track.track_id);
+                      play(track, tracks);
+                    }}
+                    onPerson={onPerson}
+                    cover={
+                      <Artwork
+                        name={track.title}
+                        url={
+                          (track.links ?? track.facts?.links ?? []).find(
+                            (link) => link.artwork_url,
+                          )?.artwork_url
+                        }
+                        className="row-cover"
+                      />
+                    }
+                    secondary={
+                      <div className="last-seen">
+                        {track.reviewed_at
+                          ? new Date(track.reviewed_at).toLocaleDateString(
+                              "en-GB",
+                            )
+                          : "—"}
+                      </div>
+                    }
+                    actions={
+                      inlineHistory && history ? (
+                        <Button
+                          variant="ghost"
+                          className="download-status"
+                          aria-expanded={expanded}
+                          aria-label={`${track.title} · ${statusLabels[history.status]}`}
+                          onClick={toggleHistory}
+                        >
+                          {statusLabels[history.status]}
+                          <ChevronDown
+                            className={expanded ? "rotate-180" : undefined}
+                          />
+                        </Button>
+                      ) : mobile && live ? (
+                        <span className="download-status">
+                          {statusLabels[live.status]}
+                        </span>
+                      ) : null
+                    }
+                  />
+                  {inlineHistory && history && expanded && (
+                    <DownloadDetails
+                      job={history}
+                      action={action}
+                      onConnections={onConnections}
                     />
-                  }
-                  secondary={
-                    <div className="last-seen">
-                      {track.reviewed_at
-                        ? new Date(track.reviewed_at).toLocaleDateString(
-                            "en-GB",
-                          )
-                        : "—"}
-                    </div>
-                  }
-                  actions={null}
-                />
+                  )}
+                </Fragment>
               );
             })}
           </>
         )}
         <DownloadPagination query={query} sentinel={sentinel} />
       </TabsContent>
-      {mobile
-        ? progress
-        : sidebarTarget && createPortal(progress, sidebarTarget)}
+      {!mobile && sidebarTarget && createPortal(progress, sidebarTarget)}
     </Tabs>
   );
 }
@@ -449,8 +502,79 @@ function DownloadPagination({
   );
 }
 
+const statusLabels = {
+  queued: "Queued",
+  running: "In progress",
+  blocked: "Needs attention",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  succeeded: "Complete",
+};
+type JobActions = {
+  onConnections: () => void;
+  action: (job: DownloadJob, kind: "retry" | "cancel") => Promise<void>;
+};
+
+type QueueControlProps = {
+  mobile: boolean;
+  ready: number;
+  total: number;
+  loading: boolean;
+  unavailable?: string;
+  submitting: boolean;
+  download: () => void;
+};
+
+function QueueControls({
+  mobile,
+  total,
+  ready,
+  complete,
+  unavailable,
+  loading,
+  submitting,
+  download,
+}: QueueControlProps & { complete: boolean }) {
+  return (
+    <div className="dig-panel-controls">
+      {mobile &&
+        (loading ? (
+          <Skeleton aria-label="Loading track count" className="h-5 w-20" />
+        ) : (
+          <span className="text-sm text-muted-foreground">
+            {total} {total === 1 ? "track" : "tracks"}
+            {!unavailable && (
+              <span className="block text-foreground">
+                {ready} ready{!complete && " so far"}
+              </span>
+            )}
+          </span>
+        ))}
+      <Button
+        variant="outline"
+        disabled={
+          loading ||
+          submitting ||
+          !total ||
+          !!unavailable ||
+          (!ready && complete)
+        }
+        onClick={download}
+      >
+        {submitting
+          ? "Queuing…"
+          : total > 500
+            ? "Download next 500"
+            : "Download tracks"}
+      </Button>
+    </div>
+  );
+}
+
 function DownloadProgress({
+  mobile,
   tracks,
+  ready,
   total,
   tab,
   loading,
@@ -461,20 +585,14 @@ function DownloadProgress({
   connection,
   onConnections,
   action,
-}: {
-  tracks: Track[];
-  total: number;
-  tab: string;
-  loading: boolean;
-  unavailable?: string;
-  submitting: boolean;
-  download: () => void;
-  shown: DownloadJob[];
-  connection: string;
-  onConnections: () => void;
-  action: (job: DownloadJob, kind: "retry" | "cancel") => Promise<void>;
-}) {
-  const covers = tracks
+}: JobActions &
+  QueueControlProps & {
+    tracks: Track[];
+    tab: string;
+    shown: DownloadJob[];
+    connection: string;
+  }) {
+  const covers = (mobile ? [] : tracks)
     .flatMap((track) => {
       const url = (track.links ?? track.facts?.links ?? []).find((link) =>
         artworkUrl(link.artwork_url),
@@ -488,73 +606,73 @@ function DownloadProgress({
     .slice(0, 16);
   const title = tab === "history" ? "History" : "Queue";
   const activeCount = shown.filter(activeDownload).length;
+  const complete = tracks.length >= total;
+  if (mobile && tab === "history" && !activeCount && !submitting) return null;
   return (
     <section className="dig-run-panel" aria-label="Downloads overview">
-      <header className="detail-heading dig-run-heading">
-        <ArtworkMural
-          seed={`downloads:${tab}`}
-          items={covers.map(({ track, url }) => ({
-            id: url,
-            name: track.title,
-            image: { url },
-          }))}
-        />
-        <div className="detail-identity">
-          <h2>{title}</h2>
-          <p className="text-sm text-muted-foreground">
-            {tab === "history"
-              ? "Your download history."
-              : "Download tracks to your collection."}
-          </p>
-        </div>
-      </header>
-      <dl className="dig-run-counts">
-        <div className={activeCount ? undefined : "col-span-2"}>
-          <dt>
-            {loading ? (
-              <Skeleton aria-hidden="true" className="mx-auto my-1 h-3 w-10" />
-            ) : (
-              "Tracks"
+      {!mobile && (
+        <>
+          <header className="detail-heading dig-run-heading">
+            <ArtworkMural
+              seed={`downloads:${tab}`}
+              items={covers.map(({ track, url }) => ({
+                id: url,
+                name: track.title,
+                image: { url },
+              }))}
+            />
+            <div className="detail-identity">
+              <h2>{title}</h2>
+              <p className="text-sm text-muted-foreground">
+                {tab === "history"
+                  ? "Your download history."
+                  : "Download tracks to your collection."}
+              </p>
+            </div>
+          </header>
+          <dl className="dig-run-counts">
+            <div className={activeCount ? undefined : "col-span-2"}>
+              <dt>
+                {loading ? (
+                  <Skeleton
+                    aria-hidden="true"
+                    className="mx-auto my-1 h-3 w-10"
+                  />
+                ) : (
+                  "Tracks"
+                )}
+              </dt>
+              <dd aria-busy={loading}>
+                {loading ? (
+                  <Skeleton
+                    aria-label="Loading track count"
+                    className="mx-auto h-8 w-12"
+                  />
+                ) : (
+                  total
+                )}
+              </dd>
+            </div>
+            {activeCount > 0 && (
+              <div>
+                <dt>Active</dt>
+                <dd>{activeCount}</dd>
+              </div>
             )}
-          </dt>
-          <dd aria-busy={loading}>
-            {loading ? (
-              <Skeleton
-                aria-label="Loading track count"
-                className="mx-auto h-8 w-12"
-              />
-            ) : (
-              total
-            )}
-          </dd>
-        </div>
-        {activeCount > 0 && (
-          <div>
-            <dt>Active</dt>
-            <dd>{activeCount}</dd>
-          </div>
-        )}
-      </dl>
+          </dl>
+        </>
+      )}
       {tab !== "history" && (
-        <div className="dig-panel-controls">
-          <Button
-            variant="outline"
-            disabled={
-              loading ||
-              submitting ||
-              !total ||
-              !!unavailable ||
-              !tracks.some((track) => (track as ReadyTrack).downloadable)
-            }
-            onClick={download}
-          >
-            {submitting
-              ? "Queuing…"
-              : total > 500
-                ? "Download next 500"
-                : "Download tracks"}
-          </Button>
-        </div>
+        <QueueControls
+          mobile={mobile}
+          total={total}
+          ready={ready}
+          complete={complete}
+          unavailable={unavailable}
+          loading={loading}
+          submitting={submitting}
+          download={download}
+        />
       )}
       <div className="dig-panel-content">
         {unavailable && (
@@ -576,59 +694,12 @@ function DownloadProgress({
                 <p className="text-muted-foreground">Queuing downloads…</p>
               )}
               {shown.map((job) => (
-                <article className="space-y-3 border-b pb-4" key={job.id}>
-                  <h3 className="font-medium">
-                    {job.artist
-                      ? `${job.artist} — ${job.title}`
-                      : `Track ${job.track_id}`}
-                  </h3>
-                  <p className="text-sm text-muted-foreground">
-                    {
-                      {
-                        queued: "Queued",
-                        running: "In progress",
-                        blocked: "Needs attention",
-                        failed: "Failed",
-                        cancelled: "Cancelled",
-                        succeeded: "Complete",
-                      }[job.status]
-                    }
-                  </p>
-                  {job.status !== "queued" && (
-                    <RunTrace run={downloadRun(job)} />
-                  )}
-                  {!!job.detail.transfer && job.status === "running" && (
-                    <p className="text-sm">
-                      {job.detail.transfer.total_bytes
-                        ? `${Math.min(100, Math.round((job.detail.transfer.bytes / job.detail.transfer.total_bytes) * 100))}% received`
-                        : `${(job.detail.transfer.bytes / 1_000_000).toFixed(1)} MB received`}
-                    </p>
-                  )}
-                  <div className="flex gap-2">
-                    {job.status === "blocked" && (
-                      <Button variant="ghost" size="sm" onClick={onConnections}>
-                        Connection settings
-                      </Button>
-                    )}
-                    {attentionDownload(job) && (
-                      <Button
-                        size="sm"
-                        onClick={() => void action(job, "retry")}
-                      >
-                        Retry
-                      </Button>
-                    )}
-                    {["queued", "running", "blocked"].includes(job.status) && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void action(job, "cancel")}
-                      >
-                        Cancel
-                      </Button>
-                    )}
-                  </div>
-                </article>
+                <DownloadDetails
+                  key={job.id}
+                  job={job}
+                  action={action}
+                  onConnections={onConnections}
+                />
               ))}
             </InspectorSection>
           </Accordion>
@@ -667,4 +738,50 @@ function emptyMessage(tab: string, params: string) {
   return tab === "on-deck"
     ? "Tracks you like will appear here."
     : "Your download history will appear here.";
+}
+
+function DownloadDetails({
+  job,
+  action,
+  onConnections,
+}: JobActions & { job: DownloadJob }) {
+  return (
+    <article className="space-y-3 border-b pb-4">
+      <h3 className="font-medium">
+        {job.artist ? `${job.artist} — ${job.title}` : `Track ${job.track_id}`}
+      </h3>
+      <p className="text-sm text-muted-foreground">
+        {statusLabels[job.status]}{" "}
+      </p>
+      {job.status !== "queued" && <RunTrace run={downloadRun(job)} />}
+      {!!job.detail.transfer && job.status === "running" && (
+        <p className="text-sm">
+          {job.detail.transfer.total_bytes
+            ? `${Math.min(100, Math.round((job.detail.transfer.bytes / job.detail.transfer.total_bytes) * 100))}% received`
+            : `${(job.detail.transfer.bytes / 1_000_000).toFixed(1)} MB received`}
+        </p>
+      )}
+      <div className="flex gap-2">
+        {job.status === "blocked" && (
+          <Button variant="ghost" size="sm" onClick={onConnections}>
+            Connection settings
+          </Button>
+        )}
+        {attentionDownload(job) && (
+          <Button size="sm" onClick={() => void action(job, "retry")}>
+            Retry
+          </Button>
+        )}
+        {["queued", "running", "blocked"].includes(job.status) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void action(job, "cancel")}
+          >
+            Cancel
+          </Button>
+        )}
+      </div>
+    </article>
+  );
 }

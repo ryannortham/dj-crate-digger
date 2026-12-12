@@ -1,3 +1,4 @@
+import { useFilterSearch } from "@/hooks/use-filter-search";
 import { useState } from "react";
 import {
   useQuery,
@@ -130,7 +131,7 @@ export function ArtistDirectorySearch({
   onToggleFilters: () => void;
   onOpenFilters: () => void;
 }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useFilterSearch(scope);
   const [open, setOpen] = useState(false);
   const [chips, setChips] = useArtistFilters(scope);
   const controlsDisabled = useArtistFiltersDisabled(

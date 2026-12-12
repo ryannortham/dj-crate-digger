@@ -1,3 +1,11 @@
+import { useMedia } from "@/hooks/use-media";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { api, json } from "@/lib/api";
@@ -36,6 +44,7 @@ function PreferenceSetting({
   saveValue: (value: SettingValue) => Promise<SettingValue>;
   draftKey?: string;
 }) {
+  const compact = useMedia("(max-width: 600px)");
   const draft = useAutosave(draftKey, value, saveValue);
   const nearest = spec.options.reduce((best, option) =>
     Math.abs(option[0] - Number(draft.value)) <
@@ -43,6 +52,12 @@ function PreferenceSetting({
       ? option
       : best,
   );
+  const choose = (value: number) => {
+    if (Number(draft.value) !== value) {
+      draft.edit(value);
+      void draft.flush();
+    }
+  };
   return (
     <Field
       className="discovery-group"
@@ -50,18 +65,41 @@ function PreferenceSetting({
       aria-busy={draft.saving}
     >
       <h3 id={`label-${spec.key}`}>{spec.label}</h3>
-      <SettingChoices
-        aria-labelledby={`label-${spec.key}`}
-        aria-describedby={`effect-${spec.key}`}
-        value={nearest[0]}
-        options={spec.options.map(([value, label]) => [value, label] as const)}
-        onValueChange={(value) => {
-          if (Number(draft.value) !== value) {
-            draft.edit(value);
-            void draft.flush();
-          }
-        }}
-      />
+      {compact && spec.key === "popularity_preference" ? (
+        <Select
+          value={String(nearest[0])}
+          onValueChange={(value) => choose(Number(value))}
+        >
+          <SelectTrigger
+            aria-labelledby={`label-${spec.key}`}
+            aria-describedby={`effect-${spec.key}`}
+            className="min-h-11 w-full"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {spec.options.map(([value, label]) => (
+              <SelectItem
+                className="min-h-11"
+                value={String(value)}
+                key={value}
+              >
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <SettingChoices
+          aria-labelledby={`label-${spec.key}`}
+          aria-describedby={`effect-${spec.key}`}
+          value={nearest[0]}
+          options={spec.options.map(
+            ([value, label]) => [value, label] as const,
+          )}
+          onValueChange={choose}
+        />
+      )}
       <SettingDescription spec={spec} selected={nearest[0]} />
       {draft.error && (
         <SaveFeedback

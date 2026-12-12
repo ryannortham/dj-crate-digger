@@ -48,7 +48,7 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         page.get_by_label("Password", exact=True).fill(PASSWORD)
         page.get_by_label("Remember me for 30 days").check()
         page.get_by_role("button", name="Create owner").click()
-        expect(page.get_by_role("heading", name="Security", exact=True, level=2)).to_be_visible()
+        expect(page.get_by_role("heading", name="Account", exact=True, level=2)).to_be_visible()
         cookie = next(c for c in context.cookies() if c["name"] == "crate-digger-session")
         assert cookie["httpOnly"] and cookie["secure"] and cookie["sameSite"] == "Lax"
         assert cookie["expires"] > 0
@@ -64,7 +64,7 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         page.get_by_role("button", name="Log out", exact=True).click()
         for tab in (page, second):
             expect(tab.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
-            expect(tab.get_by_role("heading", name="Security", exact=True, level=2)).to_have_count(
+            expect(tab.get_by_role("heading", name="Security", exact=True, level=1)).to_have_count(
                 0
             )
         page.get_by_label("Username", exact=True).fill("owner")
@@ -73,7 +73,7 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
             "autocomplete", "current-password"
         )
         page.get_by_role("button", name="Sign in", exact=True).click()
-        expect(page.get_by_role("heading", name="Security", exact=True, level=2)).to_be_visible()
+        expect(page.get_by_role("heading", name="Account", exact=True, level=2)).to_be_visible()
         cookie = next(c for c in context.cookies() if c["name"] == "crate-digger-session")
         assert cookie["expires"] == -1
         context.close()
