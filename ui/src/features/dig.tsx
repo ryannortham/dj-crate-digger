@@ -148,9 +148,13 @@ function HistoryRecommendations({
   return (
     <InspectorSection title="Recommended tracks">
       {tracks == null ? (
-        <p>Recommendations weren't recorded for this older dig.</p>
+        <EmptyState compact>
+          <p>Recommendations weren't recorded for this older dig.</p>
+        </EmptyState>
       ) : !tracks.length ? (
-        <p>No recommendations from this dig.</p>
+        <EmptyState compact>
+          <p>No recommendations from this dig.</p>
+        </EmptyState>
       ) : (
         <ul className="dig-recommendations">
           {currentTracks!.map((track) => {
@@ -407,9 +411,13 @@ function HistoryDetail({
       >
         <InspectorSection title="Sets checked">
           {person.sets == null ? (
-            <p>Set titles weren't saved for this older dig.</p>
+            <EmptyState compact>
+              <p>Set titles weren't saved for this older dig.</p>
+            </EmptyState>
           ) : !person.sets.length ? (
-            <p>No new sets checked.</p>
+            <EmptyState compact>
+              <p>No new sets checked.</p>
+            </EmptyState>
           ) : (
             <ul className="dig-found-sets space-y-3">
               {person.sets.map((set, index) => (

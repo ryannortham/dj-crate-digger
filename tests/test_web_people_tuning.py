@@ -2690,6 +2690,7 @@ def test_dig_history_empty_rows_show_search_outcomes_in_the_sidebar(app_page, wi
     app_page.locator(".dig-history-select").first.click()
     expect(app_page.get_by_text("No new sets checked.", exact=True)).to_be_visible()
     expect(app_page.get_by_text("No recommendations from this dig.", exact=True)).to_be_visible()
+    expect(app_page.locator(".dig-history-detail .empty-state-mark:visible")).to_have_count(2)
     if width < 850:
         app_page.get_by_role("button", name="Back to history").click()
     app_page.locator(".dig-history-select").nth(1).click()

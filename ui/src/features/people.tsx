@@ -573,13 +573,15 @@ function ProfileRows({
       aria-label={profileSections.find(([key]) => key === section)?.[1]}
     >
       {!total && (
-        <p className="py-4 text-sm text-muted-foreground">
-          {section === "recommendations"
-            ? "No recommendations or reviewed tracks."
-            : section === "collection"
-              ? "No tracks in your collection."
-              : "No sets yet."}
-        </p>
+        <EmptyState compact>
+          <p>
+            {section === "recommendations"
+              ? "No recommendations or reviewed tracks."
+              : section === "collection"
+                ? "No tracks in your collection."
+                : "No sets yet."}
+          </p>
+        </EmptyState>
       )}
       {rows}
       {query.error && (
@@ -838,7 +840,7 @@ function Profile({
       {query.isPending ? (
         <ProfileSkeleton onBack={onBack} person={summary} />
       ) : query.error && !person ? (
-        <Failure error={query.error} retry={() => void query.refetch()} />
+        <RetryState retry={() => void query.refetch()} />
       ) : (
         person && (
           <>

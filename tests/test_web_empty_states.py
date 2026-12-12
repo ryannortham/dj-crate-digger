@@ -11,11 +11,26 @@ from test_web_onboarding import fresh_app as fresh_app
 from web_helpers import PreparedDigDouble
 
 
+def check_watermark(region, size=72):
+    mark = region.locator("svg.empty-state-mark")
+    expect(mark).to_have_count(1)
+    expect(mark).to_be_visible()
+    expect(mark).to_have_attribute("aria-hidden", "true")
+    expect(mark).to_have_css("width", f"{size}px")
+    expect(mark).to_have_css("height", f"{size}px")
+    expect(mark).to_have_css("opacity", "0.18")
+
+
 def check_surface(page, name):
+    check_watermark(page.locator("main"))
     expect(page.locator("main .empty-state")).to_have_count(1)
     expect(page.locator("#inspector-panel, #resize-detail")).to_have_count(0)
     expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    capture(page, name)
+
+
+def capture(page, name):
     if os.environ.get("CRATE_DIGGER_SCREENSHOTS") == "1":
         folder = Path(__file__).resolve().parents[1] / ".local" / "visual-dev"
         folder.mkdir(parents=True, exist_ok=True)
@@ -83,6 +98,7 @@ def test_failed_queue_retries_without_leaking_provider_details(browser_page, wid
     page.reload()
     retry = page.get_by_role("button", name="Retry", exact=True)
     expect(retry).to_be_visible()
+    check_watermark(page.locator("main"))
     expect(page.get_by_text("No new tracks")).to_have_count(0)
     expect(page.locator("body")).not_to_contain_text("local.sqlite")
     expect(page.locator('[data-slot="toast"]')).to_have_count(0)
@@ -125,6 +141,7 @@ def test_directory_and_activity_recover_in_place(fresh_app, width):
     page.route("**/api/people?*", fail)
     page.get_by_role("button", name="Artists", exact=True).click()
     expect(retry).to_be_visible()
+    check_watermark(page.locator("main"))
     expect(page.locator("body")).not_to_contain_text("local.sqlite")
     check_surface(page, "artist-retry")
     page.unroute("**/api/people?*", fail)
@@ -134,7 +151,35 @@ def test_directory_and_activity_recover_in_place(fresh_app, width):
     page.route("**/api/runs", fail)
     page.get_by_role("tab", name="Activity").click()
     expect(retry).to_be_visible()
+    check_watermark(page.locator("main"))
     expect(page.locator("body")).not_to_contain_text("local.sqlite")
     page.unroute("**/api/runs", fail)
     retry.click()
     expect(page.get_by_text("Your activity will appear here.")).to_be_visible()
+
+
+@pytest.mark.parametrize(("width", "theme"), [(390, "light"), (1440, "dark")])
+def test_empty_artist_sections_use_compact_watermarks(browser_page, width, theme):
+    page = browser_page
+    page.set_viewport_size({"width": width, "height": 900})
+    page.add_init_script(f'localStorage.setItem("crate-digger-theme", "{theme}")')
+    open_app(page, queue={"items": [], "total": 0})
+    check_watermark(page.locator("main"))
+    empty = {"items": [], "total": 0}
+    page.route(
+        "**/api/people/7?*",
+        lambda route: route.fulfill(
+            json={
+                "person_id": 7,
+                "name": "Example artist",
+                "role": "dj",
+                "collection": empty,
+                "recommendations": empty,
+                "tracklists": empty,
+            }
+        ),
+    )
+    page.goto("http://crate.test/?view=people&person=7")
+    for section in ("recommendations", "collection", "tracklists"):
+        check_watermark(page.locator(f".profile-section-{section}"), size=36)
+    capture(page, "artist-profile")

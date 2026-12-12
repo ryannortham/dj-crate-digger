@@ -1082,9 +1082,9 @@ export function Inspector({
   const renderRelatedSets = () => (
     <InspectorSection title="Related sets" className="fact-section">
       {!appearances.length && (
-        <p className="mt-3 text-sm text-muted-foreground">
-          No set details available yet.
-        </p>
+        <EmptyState compact>
+          <p>No set details available yet.</p>
+        </EmptyState>
       )}
       {!!appearances.length && (
         <ul className="list-disc space-y-3 pl-5">
