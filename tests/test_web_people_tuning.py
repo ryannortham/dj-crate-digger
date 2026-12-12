@@ -1113,7 +1113,8 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
                 )
             ]
         offset = int(query["offset"][0])
-        route.fulfill(json={"items": selected[offset : offset + 30], "total": len(selected)})
+        limit = int(query["limit"][0])
+        route.fulfill(json={"items": selected[offset : offset + limit], "total": len(selected)})
 
     page = app_page
     page.route("**/api/people?*", people)
@@ -1152,7 +1153,7 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     expect(toggle).to_have_attribute("aria-expanded", "false")
     expect(page.get_by_role("group", name="Artist filters", exact=True)).to_have_count(0)
     directory_search.fill("Artist 61")
-    expect(cards).to_have_count(30)
+    expect(cards).to_have_count(12)
     suggestion = page.get_by_role("option", name="Artist 61", exact=True)
     expect(suggestion.locator(".portrait")).to_be_visible()
     page.screenshot(path=str(tmp_path / f"artist-filter-suggestions-{width}.png"))
@@ -1184,7 +1185,7 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     expect(directory_search).to_have_value("")
     page.get_by_role("button", name="Remove Artist 6 filter", exact=True).click()
     page.get_by_role("button", name="Remove Artist 61 filter", exact=True).click()
-    expect(cards).to_have_count(30)
+    expect(cards).to_have_count(12)
     toggle.click()
     expect(toggle).to_have_attribute("aria-expanded", "false")
     page.mouse.move(0, 0)
@@ -1270,7 +1271,7 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     expect(cards.first).to_contain_text("Artist 61")
     toggle.click()
     expect(page.get_by_role("group", name="Artist filters", exact=True)).to_have_count(0)
-    expect(cards).to_have_count(30)
+    expect(cards).to_have_count(12)
     toggle.focus()
     toggle.press("Enter")
     expect(page.get_by_role("button", name="Remove Deep House filter")).to_be_visible()
@@ -1644,7 +1645,8 @@ def test_people_pagination_keeps_loaded_cards_when_next_page_fails(app_page):
             route.fulfill(json={"filter_options": {"artists": [], "genres": []}})
             return
         offset = int(query["offset"][0])
-        reads.append(offset)
+        limit = int(query["limit"][0])
+        reads.append((offset, limit))
         if offset and state["fail"]:
             route.fulfill(status=503, json={"detail": "Could not load more people"})
             return
@@ -1652,7 +1654,7 @@ def test_people_pagination_keeps_loaded_cards_when_next_page_fails(app_page):
             json={
                 "items": [
                     {"person_id": pid, "name": f"Person {pid}"}
-                    for pid in range(1, 32)[offset : offset + 30]
+                    for pid in range(1, 32)[offset : offset + limit]
                 ],
                 "total": 31,
             }
@@ -1665,18 +1667,18 @@ def test_people_pagination_keeps_loaded_cards_when_next_page_fails(app_page):
     app_page.route("**/api/people?*", people)
     app_page.get_by_role("button", name="Artists", exact=True).click()
     cards = app_page.locator(".person-row")
-    expect(cards).to_have_count(30)
+    expect(cards).to_have_count(12)
     app_page.locator("main").evaluate("el => el.scrollTop = el.scrollHeight")
     expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
         "Request failed."
     )
-    expect(cards).to_have_count(30)
-    assert reads == [0, 30]
+    expect(cards).to_have_count(12)
+    assert reads == [(0, 12), (12, 30)]
     state["fail"] = False
     app_page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-action"]').click()
     expect(cards).to_have_count(31)
     expect(app_page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
-    assert reads == [0, 30, 30]
+    assert reads == [(0, 12), (12, 30), (12, 30)]
     expect(cards.last.get_by_role("button", name="Person 31", exact=True)).to_be_visible()
 
 
@@ -3751,9 +3753,10 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
     def directory(route):
         query = parse_qs(urlparse(route.request.url).query)
         offset = int(query["offset"][0])
+        limit = int(query["limit"][0])
         search = query.get("contains", [""])[0]
         matches = [artist for artist in artists if search.casefold() in artist["name"].casefold()]
-        route.fulfill(json={"items": matches[offset : offset + 30], "total": len(matches)})
+        route.fulfill(json={"items": matches[offset : offset + limit], "total": len(matches)})
 
     def profile(route):
         query = parse_qs(urlparse(route.request.url).query)
@@ -3776,9 +3779,9 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page, w
     )
     page.get_by_role("button", name="Artists", exact=True).click()
     cards = page.locator(".person-row")
-    expect(cards).to_have_count(30)
+    expect(cards).to_have_count(12)
     cards.last.scroll_into_view_if_needed()
-    expect(cards).to_have_count(60)
+    expect(cards).to_have_count(42)
     cards.last.scroll_into_view_if_needed()
     expect(cards).to_have_count(61)
     page.get_by_role("button", name="Artist 61", exact=True).scroll_into_view_if_needed()

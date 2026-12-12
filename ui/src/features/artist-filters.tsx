@@ -80,7 +80,7 @@ export function artistFilterParams(filters: ArtistFilterChip[], offset = 0) {
   const params = new URLSearchParams({
     role: "dj",
     offset: String(offset),
-    limit: "30",
+    limit: offset === 0 ? "12" : "30",
   });
   for (const filter of filters) params.append(filter.kind, filter.value);
   return params;
