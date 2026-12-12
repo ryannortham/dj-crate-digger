@@ -5,7 +5,7 @@ RUN npm --prefix ui ci
 COPY ui ./ui
 RUN npm --prefix ui run build
 
-FROM mcr.microsoft.com/playwright/python:v1.62.0-noble
+FROM ubuntu:24.04
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.13 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
@@ -16,7 +16,8 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 # Acquisition libraries are isolated from the API/browser dependencies.
 COPY requirements-acquisition.txt requirements-acquisition-overrides.txt /opt/
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg git \
+RUN --mount=type=cache,target=/opt/browser-cache/uv \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg git python3 python-is-python3 \
     && rm -rf /var/lib/apt/lists/* \
     && uv venv /opt/acquisition \
     && uv pip install --python /opt/acquisition/bin/python -r /opt/requirements-acquisition.txt --override /opt/requirements-acquisition-overrides.txt
@@ -29,15 +30,19 @@ RUN if [ "$REQUIRE_NATIVE_INSTALLERS" = 1 ]; then \
     fi
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev --no-install-project
-RUN uv run --no-sync camoufox fetch \
+RUN --mount=type=cache,target=/opt/browser-cache/uv \
+    uv sync --frozen --no-dev --no-install-project \
+    && /app/.venv/bin/playwright install-deps firefox \
+    && rm -rf /var/lib/apt/lists/*
+RUN /app/.venv/bin/camoufox fetch \
     && find /opt/browser-cache -mindepth 1 -maxdepth 1 ! -name uv -exec chmod -R a+rX {} + \
     && mkdir -p /opt/browser-cache/camoufox/fontconfig \
     && chmod 1777 /opt/browser-cache/camoufox/fontconfig
 COPY --chmod=0755 crate_digger ./crate_digger
 COPY --from=web /build/crate_digger/interfaces/api/static/ ./crate_digger/interfaces/api/static/
-RUN uv sync --frozen --no-dev \
-    && uv run --no-sync python -m crate_digger.integrations.browser \
+RUN --mount=type=cache,target=/opt/browser-cache/uv \
+    uv sync --frozen --no-dev \
+    && /app/.venv/bin/python -m crate_digger.integrations.browser \
     && mkdir -p /opt/browser-cache/fontconfig /opt/browser-cache/dconf \
     && chmod 1777 /opt/browser-cache/fontconfig /opt/browser-cache/dconf
 
