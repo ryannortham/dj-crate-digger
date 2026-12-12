@@ -24,9 +24,8 @@ def test_shared_database_selects_all_python_and_browser_tests():
     assert plan.all_python and plan.all_browser
     commands = CHECK["commands"](plan, [])
     pytest = commands[-1]
-    assert "tests/test_identity.py" in pytest
-    assert "tests/test_web_genres.py" in pytest
-    assert pytest.count("tests/test_web_genres.py") == 1
+    assert "scripts.ci_shard" in pytest
+    assert "--suite" not in pytest  # unfiltered collection includes both suites
     assert commands.count(("make", "web")) == 1
 
 

@@ -100,7 +100,7 @@ def make_plan(files: list[str]) -> Plan:
                 reason = "test file: run the selected file"
             else:
                 plan.all_python = True
-                plan.all_browser |= path.name.startswith("test_web")
+                plan.all_browser = True
                 reason = "deleted test file: verify remaining Python coverage"
         elif name.startswith("ui/src/") and ".test." in name:
             plan.ui = True
@@ -141,6 +141,8 @@ def make_plan(files: list[str]) -> Plan:
         elif name in {
             "scripts/promote_deployment.py",
             "scripts/verify_installers.py",
+            "scripts/release_timing.py",
+            "scripts/publish_image.py",
             ".github/workflows/container.yaml",
         }:
             plan.tests.update({"tests/test_deployment.py", "tests/test_release_pipeline.py"})
@@ -262,33 +264,48 @@ def commands(plan: Plan, files: list[str], *, format_files: bool = False) -> lis
             )
         else:
             result.append(("npm", "--prefix", "ui", "test"))
-    browser = plan.all_browser or any(Path(name).name.startswith("test_web") for name in plan.tests)
+    result.extend(test_commands(plan, files))
+    return result
+
+
+def test_commands(plan: Plan, files: list[str]) -> list[tuple[str, ...]]:
+    """Select whole suites or explicit nodes and prepare their prerequisites once."""
+    result: list[tuple[str, ...]] = []
     ui_source = any(name.startswith("ui/src/") and ".test." not in name for name in files)
-    if ui_source or browser:
+    build = ui_source or plan.all_browser
+    if build:
         result.append(("make", "web"))
     elif plan.ui:
         result.append(("npm", "--prefix", "ui", "exec", "--", "tsc", "--noEmit"))
-    selected = sorted(
-        name
-        for name in plan.tests
-        if not (plan.all_python and not Path(name).name.startswith("test_web"))
-        and not (plan.all_browser and Path(name).name.startswith("test_web"))
-    )
-    if plan.all_python:
-        selected.extend(
-            str(path.relative_to(ROOT))
-            for path in sorted((ROOT / "tests").glob("test_*.py"))
-            if not path.name.startswith("test_web")
-        )
-    if plan.all_browser:
-        selected.extend(
-            str(path.relative_to(ROOT)) for path in sorted((ROOT / "tests").glob("test_web*.py"))
-        )
-    if browser or any(name.split("::")[0] == "tests/test_browser_audio.py" for name in selected):
-        result.append(("make", "browser-audio"))
-    if selected:
+    selected = sorted(plan.tests)
+    if plan.all_python or plan.all_browser:
+        selected = []
+        if plan.all_python != plan.all_browser:
+            selected.extend(("--suite", "browser" if plan.all_browser else "backend"))
+            for name in sorted(plan.tests):
+                selected.extend(("--also", name))
+        if plan.all_browser:
+            result.append(("make", "browser-audio"))
+    if plan.tests or plan.all_python or plan.all_browser:
+        if not build:
+            # Resolve indirect browser fixtures before preparing a selected test file.
+            selected.insert(0, "--prepare-browser")
+        elif not plan.all_browser:
+            result.append(("make", "browser-audio"))
         result.append(
-            (*UV, "--with", WEB_PLAYWRIGHT, "python", "-m", "pytest", "-q", "--tb=short", *selected)
+            (
+                *UV,
+                "--with",
+                WEB_PLAYWRIGHT,
+                "python",
+                "-m",
+                "pytest",
+                "-q",
+                "--tb=short",
+                "-p",
+                "scripts.ci_shard",
+                *selected,
+            )
         )
     return result
 

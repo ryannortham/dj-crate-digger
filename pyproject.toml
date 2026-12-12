@@ -87,6 +87,7 @@ include = ["crate_digger"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["browser: launches a real browser outside the shared fixtures"]
 
 [tool.uv]
 # Camoufox/fpgen still import orjson; meteorjson supplies its patched compatibility hook.

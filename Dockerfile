@@ -1,7 +1,7 @@
 FROM node:24-alpine AS web
 WORKDIR /build
 COPY ui/package*.json ./ui/
-RUN npm --prefix ui ci
+RUN npm --prefix ui ci --no-audit --no-fund
 COPY ui ./ui
 RUN npm --prefix ui run build
 
@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/opt/browser-cache/uv \
     && uv venv /opt/acquisition \
     && uv pip install --python /opt/acquisition/bin/python -r /opt/requirements-acquisition.txt --override /opt/requirements-acquisition-overrides.txt
 WORKDIR /app
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/opt/browser-cache/uv \
     uv sync --frozen --no-dev --no-install-project \
     && /app/.venv/bin/playwright install-deps firefox \
@@ -49,8 +49,8 @@ find /opt/browser-cache -mindepth 1 -maxdepth 1 ! -name uv -exec chmod -R a+rX {
 mkdir -p /opt/browser-cache/camoufox/fontconfig
 chmod 1777 /opt/browser-cache/camoufox/fontconfig
 SETUP
+COPY README.md ./
 COPY --chmod=0755 crate_digger ./crate_digger
-COPY --from=web /build/crate_digger/interfaces/api/static/ ./crate_digger/interfaces/api/static/
 RUN --mount=type=cache,target=/opt/browser-cache/uv \
     uv sync --frozen --no-dev \
     && /app/.venv/bin/python -m compileall -q crate_digger \
@@ -61,6 +61,9 @@ RUN --mount=type=cache,target=/opt/browser-cache/uv \
 RUN install -d -m 0755 /opt/crate-digger /opt/crate-digger/installers /config /data /music /rekordbox \
     && chown 1000:1000 /config /data /music /rekordbox \
     && chmod 1777 /opt/browser-cache
+
+# The prebuilt UI can change independently of the installed Python application.
+COPY --from=web /build/crate_digger/interfaces/api/static/ ./crate_digger/interfaces/api/static/
 
 FROM runtime AS server
 # Per-commit installers must not invalidate the dependency and browser layers.

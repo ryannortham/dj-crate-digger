@@ -121,12 +121,27 @@ Local `make verify` runs every case without sharding. To reproduce one CI job af
 first if UI sources changed.
 
 ```sh
-PYTHONHASHSEED=0 SHARD_INDEX=0 SHARD_COUNT=12 PYTEST_ADDOPTS="-p scripts.ci_shard" make test-browser-ci
-PYTHONHASHSEED=0 SHARD_INDEX=0 SHARD_COUNT=2 PYTEST_ADDOPTS="-p scripts.ci_shard" make test-backend-ci
+PYTHONHASHSEED=0 SHARD_INDEX=0 SHARD_COUNT=12 make test-browser-ci
+PYTHONHASHSEED=0 SHARD_INDEX=0 SHARD_COUNT=2 make test-backend-ci
 ```
 
 The matrix supplies both values through GitHub's strategy context. Every job collects
-the same suite in the same order and takes every Nth item starting at its index.
+the same cases. The pytest plugin assigns cases that depend on `web_playwright` or
+`engine_page` to the browser suite, including indirect fixtures. Mark any direct launch
+outside those fixtures with `@pytest.mark.browser`. Each job takes every Nth item of its
+suite starting at its index. The optional `--inventory` output records the complete mapping
+and the selected node IDs. To inspect both suites locally without launching browsers, run
+
+```sh
+uv run --frozen --with playwright==1.63.0 python -m pytest -p scripts.ci_shard --collect-only -q --inventory=.local/inventory.json
+```
+
+The release timing helper requires a workflow with the `Record completed promotion` step.
+Once that step is enabled, use `python3 scripts/release_timing.py RUN_ID` with an authenticated GitHub CLI to
+report runner minutes and elapsed time from workflow creation through promotion.
+Only a successful first main push attempt with a recorded deployment update within
+300 seconds returns success. A PR run cannot establish publication or promotion.
+
 Keep collection deterministic across machines. Compare the union of the JUnit case
 names against the unsharded collection and check for duplicates when changing selection.
 

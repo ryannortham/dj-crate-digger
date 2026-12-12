@@ -518,10 +518,7 @@ def test_persistent_challenge_wait_has_a_fixed_deadline_before_manual_fallback(m
     assert manual == [0.6]
 
 
-@pytest.mark.parametrize("operation", ["load", "check"])
-def test_challenge_redirect_can_complete_after_an_initial_http_403(
-    browser_page, monkeypatch, operation
-):
+def test_challenge_redirect_can_complete_after_an_initial_http_403(browser_page):
     page = browser_page
 
     def route(request):
@@ -537,24 +534,48 @@ def test_challenge_redirect_can_complete_after_an_initial_http_403(
 
     page.route("**/*", route)
     loader = extractor(save_debug_artifacts=False, challenge_wait_timeout_seconds=2)
-    if operation == "load":
-        html = loader._load_tracklist(page, "https://www.1001tracklists.com/test")
-        assert len(loader.parse_tracklist(html, page.url)) == 1
-    else:
-        from types import SimpleNamespace
-
-        @contextmanager
-        def playwright():
-            yield None
-
-        monkeypatch.setattr(tracklists_1001, "sync_playwright", playwright)
-        monkeypatch.setattr(
-            loader,
-            "_launch_browser",
-            lambda _: SimpleNamespace(new_page=lambda: page, close=lambda: None),
-        )
-        loader.check_connection()
+    html = loader._load_tracklist(page, "https://www.1001tracklists.com/test")
+    assert len(loader.parse_tracklist(html, page.url)) == 1
     assert page.url == "https://www.1001tracklists.com/ready"
+
+
+@pytest.mark.parametrize("redirect", [True, False])
+def test_connection_requires_challenge_clearance_after_http_403(monkeypatch, redirect):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    class Page:
+        url = ""
+
+        def goto(self, url, *, wait_until):
+            assert url == "https://www.1001tracklists.com/"
+            assert wait_until == "domcontentloaded"
+            self.url = url
+            return SimpleNamespace(ok=False, status=403)
+
+        def is_closed(self):
+            return False
+
+        def content(self):
+            if redirect and not self.url.endswith("/ready"):
+                return '<div class="cf-turnstile"></div>'
+            return '<input id="sBoxInput">'
+
+        def title(self):
+            return ""
+
+        def wait_for_timeout(self, milliseconds):
+            self.url += "ready"
+
+    page = Page()
+    loader = extractor(save_debug_artifacts=False, challenge_wait_timeout_seconds=2)
+    monkeypatch.setattr(loader, "browser_session", lambda: nullcontext(page))
+    if redirect:
+        loader.check_connection()
+        assert page.url == "https://www.1001tracklists.com/ready"
+    else:
+        with pytest.raises(TracklistsAbortedError, match="successful page"):
+            loader.check_connection()
 
 
 @pytest.mark.parametrize("seconds", [-1, 61, float("inf"), float("nan")])
