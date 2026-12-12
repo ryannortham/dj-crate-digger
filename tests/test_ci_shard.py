@@ -112,7 +112,7 @@ def test_feature_matrices_select_each_case_once(monkeypatch):
 
     from scripts.ci_shard import BROWSER_AREAS
 
-    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/container.yaml"
+    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yaml"
     jobs = yaml.safe_load(workflow.read_text())["jobs"]
     monkeypatch.delenv("SHARD_INDEX", raising=False)
     monkeypatch.delenv("SHARD_COUNT", raising=False)
@@ -146,3 +146,42 @@ def test_feature_matrices_select_each_case_once(monkeypatch):
     options["test_area"] = "Missing"
     with pytest.raises(pytest.UsageError, match="No browser cases"):
         pytest_collection_modifyitems(config, cases.copy())
+
+
+def test_release_requires_complete_checks_and_the_smoke_tested_image():
+    from pathlib import Path
+
+    import yaml
+
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    ci = yaml.safe_load((workflows / "ci.yaml").read_text())["jobs"]
+    release = yaml.safe_load((workflows / "release.yaml").read_text())["jobs"]
+    assert set(ci["checks"]["needs"]) == {
+        "verify",
+        "security",
+        "ui",
+        "backend-tests",
+        "browser-tests",
+    }
+    assert set(ci["publish"]["needs"]) == {"checks", "image"}
+    assert ci["runtime"]["needs"] == "web"
+    assert set(ci["image"]["needs"]) == {"runtime", "macos-installers"}
+    assert ci["deployment"]["needs"] == "publish"
+    assert release["ci"]["uses"] == "./.github/workflows/ci.yaml"
+    assert release["ci"]["with"]["version_release"] is True
+    assert release["release"]["needs"] == "ci"
+    assert "release" not in ci
+
+    steps = ci["image"]["steps"]
+    load = next(i for i, step in enumerate(steps) if step.get("id") == "loaded")
+    smoke = next(i for i, step in enumerate(steps) if "smoke_container.py" in step.get("run", ""))
+    upload = next(
+        i
+        for i, step in enumerate(steps)
+        if step.get("uses", "").startswith("actions/upload-artifact")
+    )
+    assert load < smoke < upload
+    assert steps[upload]["if"] == ci["publish"]["if"]
+    assert ci["image"]["outputs"]["digest"] == "${{ steps.loaded.outputs.digest }}"
+    publish = next(step for step in ci["publish"]["steps"] if step.get("id") == "publish")
+    assert publish["env"]["TESTED_DIGEST"] == "${{ needs.image.outputs.digest }}"

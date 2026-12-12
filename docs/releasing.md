@@ -1,11 +1,13 @@
 # Releasing the server and native hosts
 
-The `Build, test and release` workflow builds one source commit across Linux,
+[CI](../.github/workflows/ci.yaml) builds one source commit across Linux,
 Apple silicon and Intel macOS. Pull requests run verification, native packaging and container
 smoke checks with read-only permissions. They never publish or receive publication secrets.
-`main` publishes the tested image and promotes its immutable registry digest to `deploy`;
-version tags (`v<version>`) also publish the tested native ZIPs and checksums as private GitHub
-Release assets. Tags do not promote the deployment branch. Creating/pushing tags, pushing main
+`main` publishes the tested image and promotes its immutable registry digest to `deploy`.
+[Release](../.github/workflows/release.yaml) handles version tags (`v<version>`). It calls CI
+at the same commit and publishes the tested native ZIPs and checksums as private GitHub
+Release assets only after image publication. For manual version releases, select the tag
+in Release. Tags do not promote the deployment branch. Creating/pushing tags, pushing main
 and enabling Portainer polling are separate owner-authorised operations.
 
 ## Local web update while Actions is unavailable
@@ -71,7 +73,9 @@ before a deployment that changes its schema; rollback needs compatible code and 
 
 ## Gates and artifact contract
 
-Linux builds the web bundle once for all pytest jobs. Three jobs run independently.
+Linux builds one web bundle for pytest and both Docker builds. Buildx supplies the
+bundle as the named `web` context at the path expected by the Dockerfile. Local
+Docker builds still compile the UI from source. Three checks run independently.
 `Static checks` runs lockfile validation, lint, type checking, dead code detection and
 duplication checks as separate steps. `Scan for vulnerabilities` checks dependencies.
 `Run UI tests` runs Vitest. All three must pass before publication.
@@ -89,7 +93,7 @@ credential. Runner labels are `macos-15` (arm64) and `macos-15-intel` (x86_64), 
 Both use Python 3.12.12 and uv 0.12.13. A tag supplies its version without `v`; other runs use
 `0.0.0+<full commit SHA>`.
 
-The server runtime builds alongside both Mac installers. BuildKit exports the runtime
+The server runtime starts after the web build. Mac packaging starts independently. BuildKit exports the runtime
 layers to the GitHub Actions cache. The packaging job depends on all three builds,
 imports that cache and can rebuild missing layers. Main pushes can also import the
 previous commit’s registry cache. Each installer comes from this run. The build
@@ -116,15 +120,18 @@ files or native service state into this directory.
 
 Container smoke also requires both packages to appear in owner Connections, rejects anonymous
 and integration-key downloads, and verifies the downloaded bytes against their checksums.
-Packaging uploads one compressed OCI layout with one-day retention on every run.
-A separate smoke job loads it with Skopeo and checks the Docker configuration digest
-against the OCI manifest. Publication requires a passing smoke job, validated test
-results, static checks, vulnerability scanning and UI tests.
-The publication job verifies the transferred manifest against the smoke job’s digest,
+The image runner exports one OCI layout, frees the BuildKit cache and loads the
+layout with Skopeo. It verifies Docker’s configuration digest against the manifest,
+then tests startup and replacement. Only publishable runs upload the tested layout
+with one-day retention. Pull requests run the same smoke tests without transferring the image.
+
+Publication requires both `Validate CI results` and `Build Docker image`. The former
+checks prerequisite outcomes and verifies that both pytest matrices ran every case
+exactly once. The latter supplies the smoke-tested manifest digest.
+The publication job verifies the downloaded manifest against that digest,
 copies it with ORAS and checks that each registry tag resolves to that same digest. A newer main push cancels
-superseded work. Version tags keep their own release runs. A separate tag-only job rechecks the tag
-and installer checksums before uploading native assets to a draft
-release before it becomes visible. A failed upload leaves a draft for inspection/removal;
+superseded work. Version tags keep their own release runs. The Release workflow rechecks the tag
+and installer checksums before publishing the draft release. A failed upload leaves a draft for inspection/removal;
 remove that incomplete draft before rerunning the installer release job. Do not replace assets of
 an already published version: issue a new version. Registry and Release publication are not
 an atomic cross-service transaction; a Release failure can leave the tested image published,

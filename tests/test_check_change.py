@@ -148,7 +148,15 @@ def test_authentication_checks_include_browser_and_adapter_contracts():
 
 
 def test_delivery_checks_include_native_artifact_validation():
-    for path in (".github/workflows/container.yaml", "scripts/verify_installers.py"):
+    for path in (
+        ".github/workflows/ci.yaml",
+        ".github/workflows/release.yaml",
+        "scripts/verify_installers.py",
+    ):
         plan = CHECK["make_plan"]([path])
-        assert {"tests/test_deployment.py", "tests/test_release_pipeline.py"} <= plan.tests
+        assert {
+            "tests/test_ci_shard.py",
+            "tests/test_deployment.py",
+            "tests/test_release_pipeline.py",
+        } <= plan.tests
         assert not plan.full

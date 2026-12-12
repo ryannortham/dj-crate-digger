@@ -1,0 +1,53 @@
+name: Release
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ci:
+    name: Verify release
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/ci.yaml
+    with:
+      version_release: true
+    permissions:
+      contents: write
+      packages: write
+
+  release:
+    name: Publish Mac installers
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Download Mac installers
+        uses: actions/download-artifact@v8
+        with:
+          pattern: native-package-*-${{ github.sha }}
+          path: installers
+          merge-multiple: true
+      - name: Verify Mac installers
+        run: python3 scripts/verify_installers.py installers
+      - name: Verify release tag
+        env:
+          IMAGE: ${{ needs.ci.outputs.image }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -n "$IMAGE"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" \
+            --notes "Native hosts and server built and tested from $GITHUB_SHA. Native bundles are not Developer ID signed or notarised." \
+            installers/*.zip installers/*.zip.sha256
+          gh release edit "$GITHUB_REF_NAME" --draft=false

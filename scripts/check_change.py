@@ -143,12 +143,17 @@ def make_plan(files: list[str]) -> Plan:
             "scripts/verify_installers.py",
             "scripts/release_timing.py",
             "scripts/publish_image.py",
-            ".github/workflows/container.yaml",
+            ".github/workflows/ci.yaml",
+            ".github/workflows/release.yaml",
         }:
-            plan.tests.update({"tests/test_deployment.py", "tests/test_release_pipeline.py"})
-            reason = (
-                "delivery pipeline: artifact integrity, branch, image and race regression tests"
+            plan.tests.update(
+                {
+                    "tests/test_ci_shard.py",
+                    "tests/test_deployment.py",
+                    "tests/test_release_pipeline.py",
+                }
             )
+            reason = "delivery pipeline: test selection, artifact integrity and deployment gates"
         elif name == "scripts/check_change.py" or name == "tests/test_check_change.py":
             plan.tests.add("tests/test_check_change.py")
             reason = "check selector: selector regression tests"

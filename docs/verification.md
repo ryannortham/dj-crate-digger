@@ -28,7 +28,7 @@ records their removal. A misspelt path fails rather than passing with no checks.
 | --- | --- |
 | Markdown/docs | Review prose, examples and links; no executable checks |
 | Python tests | Selected files, Ruff lint and formatting; deleted tests widen to remaining Python tests |
-| Container workflow, installer validator or deployment promotion script | Isolated release tests for archive/checksum integrity and deployment tests for digest pinning, preserved mounts, promotion failures and branch races; validate Compose with Docker separately |
+| CI and Release workflows, installer validator or deployment promotion script | Isolated release tests for archive/checksum integrity and deployment tests for digest pinning, preserved mounts, promotion failures and branch races; validate Compose with Docker separately |
 | Collection, discovery, genres, providers, ranking or judging | Functional Python group plus service/API/CLI contracts; changed-file Ruff and full production type checking |
 | Vendor integration | Vendor tests and adapter contracts; unfamiliar vendors widen to all non-browser Python tests |
 | Shared Python, database, app services or adapters | All Python and browser tests |
@@ -58,7 +58,7 @@ reload, history and measured layout. See the mappings for [People](browser-peopl
 [Setup and playback](browser-playback.md). Four source cases use Chromium for
 form submission, empty results, redirection and session reuse.
 
-The `Validate test results` job joins each shard's inventory with its JUnit file. It rejects
+The `Validate CI results` job checks static, vulnerability and UI test outcomes, then joins each shard's inventory with its JUnit file. It rejects
 missing, repeated or skipped cases, reports the ten slowest browser cases and
 sums case seconds. Its elapsed interval spans the first to last browser pytest
 session. Use the job timestamps for provisioning and runner minutes. To check
@@ -113,8 +113,10 @@ finished all test jobs 4m55s after the push, including 52s queued. JUnit contain
 unique browser cases and 1,326 unique backend cases. The longest browser test step took
 2m31s. Aggregate browser case time remained 25m48s. Image construction took 110s,
 Docker archive export 98s and Actions cache export 268s. Reloading the archive filled
-the runner disk. The current pipeline builds the runtime during native packaging and loads the
-packaged image on a separate smoke runner. Measure the full release separately from the test jobs.
+the runner disk. [Run 49031207840](https://github.com/ryannortham/dj-crate-digger/actions/runs/49031207840)
+took 8m14s through promotion. The separate smoke runner spent 85s downloading the image
+and 34s testing it. CI now smoke-tests on the packaging runner. Compare the next
+main push against this baseline, including queueing and cache export.
 
 In a local two-worker comparison the 41 Vitest files took 219.89s with the default pool
 and 58.79s with `vmThreads` and the two stream suites in Node. All 224 cases passed
