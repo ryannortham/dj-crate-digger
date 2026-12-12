@@ -49,8 +49,9 @@ credential. Runner labels are `macos-15` (arm64) and `macos-15-intel` (x86_64), 
 Both use Python 3.12.12 and uv 0.12.13. A tag supplies its version without `v`; other runs use
 `0.0.0+<full commit SHA>`.
 
-The image job starts after **both** native jobs and can overlap Linux tests. It downloads artifacts
-from that same workflow run, never from another branch or a previous successful run. The build
+The read-only image job builds the runtime concurrently with both native jobs. It waits
+for the two checked installers from the current workflow run before adding them to the
+image. Publication depends on both native jobs succeeding as well as all Linux checks. The build
 context contract is the root `installers/` directory with these release payload names:
 
 ```text
@@ -74,10 +75,11 @@ files or native service state into this directory.
 
 Container smoke also requires both packages to appear in owner Connections, rejects anonymous
 and integration-key downloads, and verifies the downloaded bytes against their checksums.
-BuildKit exports a Docker archive once. The image job loads it for smoke testing and
-uploads it only on publishable runs after smoke succeeds. A separate privileged job waits
-for all Linux checks and the tested image, then loads and publishes that same archive
-without rebuilding. Native release assets are uploaded to a draft
+BuildKit exports compressed OCI layers once. The job removes its temporary builder
+before loading the image into Docker for smoke testing. After smoke succeeds, only
+publishable runs upload the OCI directory. The isolated publication job uses Skopeo
+to copy that directory to GHCR with digest preservation. A newer main push cancels
+superseded work. Version tags keep their own release runs. Native release assets are uploaded to a draft
 release before it becomes visible. A failed upload leaves a draft for inspection/removal;
 remove that incomplete draft before rerunning the publication job. Do not replace assets of
 an already published version: issue a new version. Registry and Release publication are not

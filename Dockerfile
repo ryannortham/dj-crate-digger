@@ -5,7 +5,7 @@ RUN npm --prefix ui ci
 COPY ui ./ui
 RUN npm --prefix ui run build
 
-FROM ubuntu:24.04
+FROM ubuntu:24.04 AS runtime
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.13 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
@@ -27,10 +27,28 @@ RUN --mount=type=cache,target=/opt/browser-cache/uv \
     uv sync --frozen --no-dev --no-install-project \
     && /app/.venv/bin/playwright install-deps firefox \
     && rm -rf /var/lib/apt/lists/*
-RUN /app/.venv/bin/camoufox fetch \
-    && find /opt/browser-cache -mindepth 1 -maxdepth 1 ! -name uv -exec chmod -R a+rX {} + \
-    && mkdir -p /opt/browser-cache/camoufox/fontconfig \
-    && chmod 1777 /opt/browser-cache/camoufox/fontconfig
+# The container only launches the Linux preset. Check the vendor's group
+# manifest before omitting font bundles exclusive to macOS and Windows.
+RUN <<'SETUP'
+set -eu
+/app/.venv/bin/camoufox fetch
+python - <<'PYTHON'
+import json
+import shutil
+from pathlib import Path
+
+for manifest in Path("/opt/browser-cache/camoufox/browsers").glob("*/*/fonts/groups.json"):
+    linux = json.loads(manifest.read_text())["readBy"]["lin"]
+    if linux:
+        for group in ("M", "MW", "W"):
+            directory = manifest.parent / group
+            if group not in linux and directory.is_dir():
+                shutil.rmtree(directory)
+PYTHON
+find /opt/browser-cache -mindepth 1 -maxdepth 1 ! -name uv -exec chmod -R a+rX {} +
+mkdir -p /opt/browser-cache/camoufox/fontconfig
+chmod 1777 /opt/browser-cache/camoufox/fontconfig
+SETUP
 COPY --chmod=0755 crate_digger ./crate_digger
 COPY --from=web /build/crate_digger/interfaces/api/static/ ./crate_digger/interfaces/api/static/
 RUN --mount=type=cache,target=/opt/browser-cache/uv \
@@ -44,6 +62,7 @@ RUN mkdir -p /config /data /music /rekordbox \
     && chown 1000:1000 /config /data /music /rekordbox \
     && chmod 1777 /opt/browser-cache
 
+FROM runtime AS server
 # Per-commit installers must not invalidate the dependency and browser layers.
 COPY --chmod=0644 config.example.yaml /opt/crate-digger/config.defaults.yaml
 COPY installers/ /opt/crate-digger/installers/

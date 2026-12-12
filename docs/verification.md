@@ -74,14 +74,14 @@ can increase billed runner minutes. The five-minute limit and two-minute goal ap
 the complete workflow, including publication and promotion. Measure those from the run
 timestamps, including cold caches. The previous Intel job alone exceeded two minutes.
 
-Once the Intel job finishes in 180s, there are only 120s left for image assembly,
-container smoke, publication and promotion. Smoke and promotion used 45s of that.
-That leaves **75s** for all other image work, registry transfer and job handoffs.
-The new workflow reuses dependency layers, exports one archive directly from BuildKit
-and starts image work independently of Linux checks. The load and transfer costs still
-need measuring on GitHub. If they exceed that budget, prioritise transferring only changed
-layers between isolated build and publication jobs. Reducing browser coverage cannot
-shorten the native-to-publication path.
+[The first parallel run](https://github.com/ryannortham/dj-crate-digger/actions/runs/48962626973)
+finished all test jobs 4m55s after the push, including 52s queued. JUnit contained 804
+unique browser cases and 1,326 unique backend cases. The longest browser test step took
+2m31s. Aggregate browser case time remained 25m48s. Image construction took 110s,
+Docker archive export 98s and Actions cache export 268s. Reloading the archive filled
+the runner disk. The revised pipeline builds the runtime during native packaging,
+omits font groups the bundled manifest excludes from Linux, and frees builder storage
+before smoke. Measure the full release separately from the test jobs.
 
 In a local two-worker comparison the 41 Vitest files took 219.89s with the default pool
 and 58.79s with `vmThreads` and the two stream suites in Node. All 224 cases passed
