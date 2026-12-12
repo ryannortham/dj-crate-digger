@@ -38,7 +38,7 @@ Linux builds the web bundle once for all pytest jobs. A separate job runs static
 Two backend jobs and twelve browser jobs split the complete pytest collections by case,
 including Chromium, Firefox, real playback and all viewport combinations. A failure in one
 job leaves the other jobs running for diagnostics. Each retains its own logs and pytest
-jobs also retain JUnit results and temporary directories. See [verification](verification.md)
+jobs also retain JUnit results and the case inventory. See [verification](verification.md)
 for the timing baseline and how to reproduce one job.
 
 Native jobs run lockfile validation, lint/format checks and all native tests, then
@@ -75,10 +75,12 @@ files or native service state into this directory.
 
 Container smoke also requires both packages to appear in owner Connections, rejects anonymous
 and integration-key downloads, and verifies the downloaded bytes against their checksums.
-BuildKit exports compressed OCI layers once. The job removes its temporary builder
-before loading the image into Docker for smoke testing. After smoke succeeds, only
-publishable runs upload the OCI directory. The isolated publication job uses Skopeo
-to copy that directory to GHCR with digest preservation. A newer main push cancels
+Both BuildKit solves share the builder and cache imports. The final solve exports
+compressed OCI layers once. The image job removes its temporary builder, loads the image
+with Skopeo and checks the Docker configuration digest against the OCI manifest before
+smoke testing. After smoke succeeds, only publishable runs upload the OCI directory.
+The publication job verifies the transferred manifest against the smoke job’s digest,
+copies it with ORAS and checks that each registry tag resolves to that same digest. A newer main push cancels
 superseded work. Version tags keep their own release runs. Native release assets are uploaded to a draft
 release before it becomes visible. A failed upload leaves a draft for inspection/removal;
 remove that incomplete draft before rerunning the publication job. Do not replace assets of

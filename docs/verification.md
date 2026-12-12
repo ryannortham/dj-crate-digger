@@ -129,15 +129,14 @@ The matrix supplies both values through GitHub's strategy context. Every job col
 the same cases. The pytest plugin assigns cases that depend on `web_playwright` or
 `engine_page` to the browser suite, including indirect fixtures. Mark any direct launch
 outside those fixtures with `@pytest.mark.browser`. Each job takes every Nth item of its
-suite starting at its index. The optional `--inventory` output records the complete mapping
+suite starting at its index. The uploaded `inventory.json` records the complete mapping
 and the selected node IDs. To inspect both suites locally without launching browsers, run
 
 ```sh
 uv run --frozen --with playwright==1.63.0 python -m pytest -p scripts.ci_shard --collect-only -q --inventory=.local/inventory.json
 ```
 
-The release timing helper requires a workflow with the `Record completed promotion` step.
-Once that step is enabled, use `python3 scripts/release_timing.py RUN_ID` with an authenticated GitHub CLI to
+Use `python3 scripts/release_timing.py RUN_ID` with an authenticated GitHub CLI to
 report runner minutes and elapsed time from workflow creation through promotion.
 Only a successful first main push attempt with a recorded deployment update within
 300 seconds returns success. A PR run cannot establish publication or promotion.

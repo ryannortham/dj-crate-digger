@@ -65,6 +65,7 @@ jobs:
           path: |
             ci-results/*.log
             ci-results/*.xml
+            ci-results/*.json
           retention-days: 14
 
   backend:
@@ -85,7 +86,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio
           uv sync --frozen
-          uv run --frozen --with playwright==1.63.0 playwright install --with-deps --only-shell chromium firefox --no-remove
+      - name: Install browser engines only for real browser cases
+        if: github.job == 'browser'
+        run: uv run --frozen --with playwright==1.63.0 playwright install --with-deps --only-shell chromium firefox --no-remove
       - name: Require this run's web bundle after parallel dependency installation
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,7 +112,7 @@ jobs:
           SHARD_INDEX: ${{ strategy.job-index }}
           SHARD_COUNT: ${{ strategy.job-total }}
           PYTHONHASHSEED: '0'
-          PYTEST_ADDOPTS: -p scripts.ci_shard --junitxml=ci-results/pytest.xml --basetemp=ci-results/tmp
+          PYTEST_ADDOPTS: --inventory=ci-results/inventory.json --junitxml=ci-results/pytest.xml --basetemp=ci-results/tmp
         run: |
           mkdir -p ci-results
           set -o pipefail
@@ -188,8 +191,17 @@ jobs:
       packages: read
     env:
       DOCKER_BUILD_RECORD_UPLOAD: false
+    outputs:
+      digest: ${{ steps.loaded.outputs.digest }}
     steps:
       - *checkout
+      - name: Sample disk usage during build, export and smoke
+        run: |
+          (while true; do
+            df -B1 --output=used,avail "$RUNNER_TEMP" | tail -1
+            sleep 2
+          done) > "$RUNNER_TEMP/disk.log" 2>&1 < /dev/null &
+          echo "$!" > "$RUNNER_TEMP/sampler.pid"
       - name: Ensure OCI transport is available
         run: |
           if ! command -v skopeo; then
@@ -211,8 +223,10 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          builder: ${{ steps.builder.outputs.name }}
           target: runtime
-          cache-from: |
+          # The cache-only solve need not materialise layers. Import on both solves.
+          cache-from: &server-cache |
             type=gha,scope=server
             ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=registry,ref=ghcr.io/{0}:{1}', github.repository, github.event.before) || '' }}
           outputs: type=cacheonly
@@ -237,7 +251,8 @@ jobs:
           done
           echo "Missing native installers"
           exit 1
-      - uses: actions/download-artifact@v4
+      - name: Download both tested installers
+        uses: actions/download-artifact@v4
         with:
           pattern: native-package-*-${{ github.sha }}
           path: installers
@@ -252,6 +267,8 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          builder: ${{ steps.builder.outputs.name }}
+          cache-from: *server-cache
           build-args: REQUIRE_NATIVE_INSTALLERS=1
           provenance: false
           # Keep cache metadata with the tested image, without a second layer upload.
@@ -265,17 +282,32 @@ jobs:
           BUILDER: ${{ steps.builder.outputs.name }}
         run: |
           docker buildx rm "$BUILDER"
-          df -h /
-          skopeo copy "oci:$RUNNER_TEMP/image" "docker-daemon:local/crate-digger:$GITHUB_SHA"
+      - name: Load the exported image and verify its configuration
+        id: loaded
+        run: |
+          image="local/crate-digger:$GITHUB_SHA"
+          skopeo copy "oci:$RUNNER_TEMP/image" "docker-daemon:$image"
+          python3 scripts/publish_image.py "$RUNNER_TEMP/image" \
+            --loaded-config "$(docker image inspect --format '{{.Id}}' "$image")"
       - name: Verify cold start and container replacement
         run: python3 scripts/smoke_container.py "local/crate-digger:$GITHUB_SHA" --require-native-installers
-      - uses: actions/upload-artifact@v4
+      - name: Transfer the smoke-tested OCI layout
+        uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         with:
           name: image-${{ github.sha }}
           path: ${{ runner.temp }}/image
           retention-days: 1
           compression-level: 0
+
+      - name: Report sampled peak disk use
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/sampler.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/sampler.pid")" || true
+            awk 'NR == 1 || $1 > peak { peak = $1; free = $2 }
+                 END { print "Peak bytes used:", peak, "bytes available:", free }' "$RUNNER_TEMP/disk.log"
+          fi
 
   publish:
     needs: [web, verify, backend, browser, native, image]
@@ -295,11 +327,13 @@ jobs:
           curl -fsSL --retry 3 https://github.com/oras-project/oras/releases/download/v1.3.0/oras_1.3.0_linux_amd64.tar.gz -o oras.tgz
           echo '6cdc692f929100feb08aa8de584d02f7bcc30ec7d88bc2adc2054d782db57c64  oras.tgz' | sha256sum -c -
           tar -xzf oras.tgz oras
-      - uses: actions/download-artifact@v4
+      - name: Download the tested OCI layout
+        uses: actions/download-artifact@v4
         with:
           name: image-${{ github.sha }}
           path: ${{ runner.temp }}/image
-      - uses: actions/download-artifact@v4
+      - name: Download both tested installers
+        uses: actions/download-artifact@v4
         with:
           pattern: native-package-*-${{ github.sha }}
           path: installers
@@ -310,24 +344,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
-      - name: Revalidate release assets and publish the smoke-tested OCI digest
+      - name: Revalidate native assets
+        run: python3 scripts/verify_installers.py installers
+      - name: Publish the smoke-tested OCI digest
         id: publish
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TESTED_DIGEST: ${{ needs.image.outputs.digest }}
         run: |
-          python3 scripts/verify_installers.py installers
           oras="$RUNNER_TEMP/oras"
           printf '%s' "$REGISTRY_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          digest=$(jq -er '.manifests | select(length == 1) | .[0].digest' "$RUNNER_TEMP/image/index.json")
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          "$oras" cp --concurrency 8 --from-oci-layout "$RUNNER_TEMP/image@$digest" "$image:$GITHUB_SHA"
-          test "$("$oras" resolve "$image:$GITHUB_SHA")" = "$digest"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            "$oras" tag "$image@$digest" "$GITHUB_REF_NAME"
-            test "$("$oras" resolve "$image:$GITHUB_REF_NAME")" = "$digest"
-          fi
-          printf 'image=%s@%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
+          python3 scripts/publish_image.py "$RUNNER_TEMP/image" --tested-digest "$TESTED_DIGEST"
       - name: Publish native assets on version tags
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -360,9 +387,15 @@ jobs:
           config --no-interpolate --no-path-resolution --no-normalize --format json
           > "$RUNNER_TEMP/nas-compose.json"
       - name: Promote tested image for Portainer polling
+        id: promote
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEPLOYMENT_IMAGE: ${{ needs.publish.outputs.image }}
         run: >-
           python3 scripts/promote_deployment.py "$DEPLOYMENT_IMAGE" "$GITHUB_SHA" --publish
           < "$RUNNER_TEMP/nas-compose.json"
+      - name: Record completed promotion
+        if: steps.promote.outputs.promoted != ''
+        env:
+          IMAGE: ${{ steps.promote.outputs.promoted }}
+        run: echo "Promoted $IMAGE" >> "$GITHUB_STEP_SUMMARY"
