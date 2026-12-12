@@ -114,9 +114,10 @@ files or native service state into this directory.
 Container smoke also requires both packages to appear in owner Connections, rejects anonymous
 and integration-key downloads, and verifies the downloaded bytes against their checksums.
 Both BuildKit solves share the builder and cache imports. The final solve exports
-compressed OCI layers once. The image job removes its temporary builder, loads the image
+compressed OCI layers once. The image job prunes its temporary builder’s cache, loads the image
 with Skopeo and checks the Docker configuration digest against the OCI manifest before
-smoke testing. After smoke succeeds, only publishable runs upload the OCI directory.
+smoke testing. Buildx removes the builder after the build summaries finish.
+After smoke succeeds, only publishable runs upload the OCI directory.
 The publication job verifies the transferred manifest against the smoke job’s digest,
 copies it with ORAS and checks that each registry tag resolves to that same digest. A newer main push cancels
 superseded work. Version tags keep their own release runs. Native release assets are uploaded to a draft

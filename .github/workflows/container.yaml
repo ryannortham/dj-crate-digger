@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
       - &node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24.15.0'
           cache: npm
@@ -29,7 +29,7 @@ jobs:
       # TypeScript is checked by lint. Build one bundle for every pytest runner.
       - run: npm exec -- vite build
         working-directory: ui
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: web-${{ github.sha }}
           path: crate_digger/interfaces/api/static/
@@ -48,6 +48,9 @@ jobs:
         with:
           version: '0.12.13'
           python-version: '3.12.12'
+          # Linux workers share one key. The verify job populates it for all shards.
+          # Native runners have separate keys for each architecture.
+          save-cache: ${{ github.job == 'verify' || github.job == 'native' }}
       - *node
       - run: npm --prefix ui ci --no-audit --no-fund
       - run: uv sync --frozen
@@ -59,7 +62,7 @@ jobs:
       - &evidence
         name: Retain verification evidence, including failures
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: verification-${{ github.job }}-${{ strategy.job-index || 0 }}-${{ github.sha }}
           path: |
@@ -103,7 +106,7 @@ jobs:
           done
           echo "Web bundle unavailable for $GITHUB_SHA"
           exit 1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: web-${{ github.sha }}
           path: crate_digger/interfaces/api/static
@@ -135,11 +138,11 @@ jobs:
     timeout-minutes: 3
     steps:
       - *checkout
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: verification-browser-*-${{ github.sha }}
           path: results
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: verification-backend-*-${{ github.sha }}
           path: results
@@ -186,7 +189,7 @@ jobs:
           test -n "$binary"
           "$binary" --help
       - name: Upload tested native archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-package-${{ matrix.arch }}-${{ github.sha }}
           compression-level: 0
@@ -196,7 +199,7 @@ jobs:
           if-no-files-found: error
       - name: Retain native test evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-tests-${{ matrix.arch }}-${{ github.sha }}
           path: collection_host/ci-native-tests.xml
@@ -227,19 +230,17 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends skopeo
           fi
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
         id: builder
-        with:
-          cleanup: false
       - name: Read the previous main image's build cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Build server while native installers are being packaged
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           builder: ${{ steps.builder.outputs.name }}
@@ -273,7 +274,7 @@ jobs:
           echo "Missing native installers"
           exit 1
       - name: Download both tested installers
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: native-package-*-${{ github.sha }}
           path: installers
@@ -285,7 +286,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_release_pipeline.py
           docker compose config --quiet
       - name: Add installers and export one compressed OCI image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           builder: ${{ steps.builder.outputs.name }}
@@ -303,7 +304,8 @@ jobs:
         env:
           BUILDER: ${{ steps.builder.outputs.name }}
         run: |
-          docker buildx rm "$BUILDER"
+          # Both build actions need the builder for their post-job summaries.
+          docker buildx prune --builder "$BUILDER" --all --force
       - name: Load the exported image and verify its configuration
         id: loaded
         run: |
@@ -314,7 +316,7 @@ jobs:
       - name: Verify cold start and container replacement
         run: python3 scripts/smoke_container.py "local/crate-digger:$GITHUB_SHA" --require-native-installers
       - name: Transfer the smoke-tested OCI layout
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         with:
           name: image-${{ github.sha }}
@@ -350,12 +352,12 @@ jobs:
           echo '6cdc692f929100feb08aa8de584d02f7bcc30ec7d88bc2adc2054d782db57c64  oras.tgz' | sha256sum -c -
           tar -xzf oras.tgz oras
       - name: Download the tested OCI layout
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: image-${{ github.sha }}
           path: ${{ runner.temp }}/image
       - name: Download both tested installers
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: native-package-*-${{ github.sha }}
           path: installers
