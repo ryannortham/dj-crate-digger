@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { queryClient } from "@/lib/api";
 import type { Track } from "@/lib/types";
 import { useLibrary } from "./library";
-import { adjacentPlayableTrack } from "./playback";
+import { adjacentPlayableTrack, isQueuedTrack } from "./playback";
 
 afterEach(() => {
   cleanup();
@@ -112,3 +112,57 @@ it("publishes player reviews for dig snapshots and reconciles a failed save", as
     }),
   );
 });
+
+it.each(["up", "down", "dismiss"] as const)(
+  "keeps the row but skips a %s verdict in the queue even after a lost response",
+  async (verdict) => {
+    const tracks: Track[] = [1, 2, 3].map((track_id) => ({
+      track_id,
+      artist: "Producer",
+      title: "Discovery " + track_id,
+      links: [
+        { provider: "tidal", url: "https://tidal.com/track/" + track_id },
+      ],
+    }));
+    queryClient.setQueryData(["library", "queue"], {
+      items: tracks,
+      scanned: 3,
+      exhausted: true,
+    });
+    const fetch = vi.fn((url: string) => {
+      if (url === "/api/tracks/2/review")
+        return Promise.resolve(new Response("{}", { status: 500 }));
+      if (url === "/api/tracks/2")
+        return Promise.resolve(Response.json({ review: verdict }));
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal("fetch", fetch);
+    const notify = vi.spyOn(toast, "add");
+    const { result } = renderHook(() => useLibrary("queue"), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
+      ),
+    });
+    act(() => result.current.playTrack(1));
+    await act(() => result.current.review(tracks[1], verdict));
+    expect(
+      fetch.mock.calls.filter(([url]) => url.endsWith("/review")),
+    ).toHaveLength(1);
+    expect(fetch.mock.calls.some(([url]) => url === "/api/tracks/2")).toBe(
+      true,
+    );
+    expect(result.current.tracks.map((t) => t.track_id)).toEqual([1, 2, 3]);
+    expect(result.current.tracks[1].verdict).toBe(verdict);
+    expect(
+      result.current.playbackTracks
+        .filter((t) => isQueuedTrack(t))
+        .map((t) => t.track_id),
+    ).toEqual([1, 3]);
+    expect(
+      adjacentPlayableTrack(result.current.playbackTracks, 1, 1)?.track_id,
+    ).toBe(3);
+    expect(notify).not.toHaveBeenCalled();
+  },
+);

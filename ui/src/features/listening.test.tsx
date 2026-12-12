@@ -1,0 +1,96 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { LibraryTrackRow } from "@/components/library-track-row";
+import { TrackList, type LibraryState } from "./library";
+import { PlaybackProvider } from "./playback";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it.each([
+  { ready: 0, withheld: 120, judge_enabled: true },
+  { ready: 0, withheld: 1, judge_enabled: false },
+  { ready: 12, withheld: 0, not_recommended: 12, judge_enabled: true },
+  {},
+])(
+  "keeps assessment and artwork failures out of empty recommendations %j",
+  (assessment) => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const start = vi.fn();
+    const library = {
+      listView: "queue",
+      tracks: [],
+      search: "",
+      queue: {
+        items: [],
+        total: 0,
+        assessment,
+        notes: ["assessment unavailable", "artwork lookup failed"],
+      },
+    } as unknown as LibraryState;
+    const { container } = render(
+      <TrackList
+        library={library}
+        reviewed={false}
+        onOpen={vi.fn()}
+        onStartDig={start}
+        onPlay={vi.fn()}
+        onPerson={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("heading", { name: "No new tracks" }),
+    ).toBeVisible();
+    expect(container.querySelector("#tracks p, #notice")).toBeNull();
+    expect(container).not.toHaveTextContent(
+      /assessment|artwork lookup failed/i,
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Start a dig" }));
+    expect(start).toHaveBeenCalledOnce();
+  },
+);
+
+it.each([
+  {
+    facts: { latest_set: "Head Trip", sets: 2 },
+    names: ["Head Trip"],
+    overflow: null,
+  },
+  {
+    facts: { latest_sets: ["Head Trip", "Club Night", "Radio Show"], sets: 5 },
+    names: ["Head Trip", "Club Night", "Radio Show"],
+    overflow: "+2",
+  },
+  { facts: { sets: 1 }, names: [], overflow: null },
+])("renders set names and overflow for %j", ({ facts, names, overflow }) => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  const { container } = render(
+    <TooltipProvider>
+      <PlaybackProvider track={null} autoplay={0}>
+        <LibraryTrackRow
+          track={{ track_id: 1, title: "Discovery", artist: "Producer", facts }}
+          index={0}
+          selected={false}
+          onSelect={vi.fn()}
+          onPlay={vi.fn()}
+          onPerson={vi.fn()}
+          actions={null}
+          secondary={null}
+        />
+      </PlaybackProvider>
+    </TooltipProvider>,
+  );
+  const cell = container.querySelector(".latest-set")!;
+  expect(
+    [...cell.querySelectorAll(".set-name")].map((el) => el.textContent),
+  ).toEqual(names);
+  expect(cell.querySelector(".set-count")?.textContent ?? null).toBe(overflow);
+  if (!names.length) expect(cell).toHaveTextContent("—");
+});
