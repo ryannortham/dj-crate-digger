@@ -68,7 +68,9 @@ jobs:
           retention-days: 14
 
   backend:
-    needs: web
+    permissions: &test-permissions
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -84,8 +86,20 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio
           uv sync --frozen
           uv run --frozen --with playwright==1.63.0 playwright install --with-deps --only-shell chromium firefox --no-remove
-      - name: Clear tracked bundle before installing this run's build
-        run: rm -rf crate_digger/interfaces/api/static
+      - name: Require this run's web bundle after parallel dependency installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf crate_digger/interfaces/api/static
+          for attempt in {1..30}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=web-$GITHUB_SHA" |
+              jq -e --arg name "web-$GITHUB_SHA" 'any(.artifacts[]; .name == $name and .expired == false)' > /dev/null; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Web bundle unavailable for $GITHUB_SHA"
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           name: web-${{ github.sha }}
@@ -103,7 +117,7 @@ jobs:
       - *evidence
 
   browser:
-    needs: web
+    permissions: *test-permissions
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -176,8 +190,7 @@ jobs:
       DOCKER_BUILD_RECORD_UPLOAD: false
     steps:
       - *checkout
-      - &skopeo
-        name: Ensure OCI transport is available
+      - name: Ensure OCI transport is available
         run: |
           if ! command -v skopeo; then
             sudo apt-get update
@@ -265,7 +278,7 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: [verify, backend, browser, native, image]
+    needs: [web, verify, backend, browser, native, image]
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -276,7 +289,12 @@ jobs:
       image: ${{ steps.publish.outputs.image }}
     steps:
       - *checkout
-      - *skopeo
+      - name: Install checksum-pinned ORAS for parallel layer transfer
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/oras-project/oras/releases/download/v1.3.0/oras_1.3.0_linux_amd64.tar.gz -o oras.tgz
+          echo '6cdc692f929100feb08aa8de584d02f7bcc30ec7d88bc2adc2054d782db57c64  oras.tgz' | sha256sum -c -
+          tar -xzf oras.tgz oras
       - uses: actions/download-artifact@v4
         with:
           name: image-${{ github.sha }}
@@ -298,13 +316,18 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 scripts/verify_installers.py installers
-          printf '%s' "$REGISTRY_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          oras="$RUNNER_TEMP/oras"
+          printf '%s' "$REGISTRY_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          skopeo copy --preserve-digests --digestfile "$RUNNER_TEMP/digest" "oci:$RUNNER_TEMP/image" "docker://$image:$GITHUB_SHA"
+          digest=$(jq -er '.manifests | select(length == 1) | .[0].digest' "$RUNNER_TEMP/image/index.json")
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          "$oras" cp --concurrency 8 --from-oci-layout "$RUNNER_TEMP/image@$digest" "$image:$GITHUB_SHA"
+          test "$("$oras" resolve "$image:$GITHUB_SHA")" = "$digest"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            skopeo copy --preserve-digests "oci:$RUNNER_TEMP/image" "docker://$image:$GITHUB_REF_NAME"
+            "$oras" tag "$image@$digest" "$GITHUB_REF_NAME"
+            test "$("$oras" resolve "$image:$GITHUB_REF_NAME")" = "$digest"
           fi
-          printf 'image=%s@%s\n' "$image" "$(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_OUTPUT"
+          printf 'image=%s@%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
       - name: Publish native assets on version tags
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -316,7 +339,8 @@ jobs:
           gh release edit "$GITHUB_REF_NAME" --draft=false
       - name: Clear registry login
         if: always()
-        run: skopeo logout ghcr.io
+        run: |
+          if [ -x "$RUNNER_TEMP/oras" ]; then "$RUNNER_TEMP/oras" logout ghcr.io; fi
 
   deployment:
     needs: publish
