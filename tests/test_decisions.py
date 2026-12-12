@@ -210,7 +210,7 @@ def test_score_parsing_rejects_invalid_or_out_of_rubric_answers():
 def test_batched_cache_keys_match_individual_questions(db):
     cached = judge(db, FakeApi(), offline=True)
     questions = [ACTIVITY_FIT, intent_question('Sélection "A"')]
-    for material in ("", 'Évidence\n"song"\\track', "Repeated evidence " * 200):
+    for material in ("", 'Évidence\n"song"\\track', "Repeated evidence " * 250_000):
         assert cached.backend.input_hashes(questions, material) == [
             cached.input_hash(question, material) for question in questions
         ]

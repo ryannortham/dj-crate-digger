@@ -10,14 +10,26 @@
       href="/assets/favicon-CuXcKeW7.svg"
     />
     <title>Crate Digger</title>
-    <script type="module" crossorigin src="/assets/index-BZx6EGX8.js"></script>
+    <script>
+      window.crateDiggerOwnerState = fetch("/api/auth/state", {
+        credentials: "same-origin",
+        cache: "no-store",
+      }).catch(() => null);
+    </script>
+    <script type="module" crossorigin src="/assets/index-DJftrlQF.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BWaJ3C7D.js">
     <link rel="modulepreload" crossorigin href="/assets/react-CRFzqr4B.js">
-    <link rel="modulepreload" crossorigin href="/assets/shared-uBMa_y0E.js">
-    <link rel="modulepreload" crossorigin href="/assets/accordion-Cgb3NES4.js">
-    <link rel="modulepreload" crossorigin href="/assets/runs-Od16odt8.js">
-    <link rel="modulepreload" crossorigin href="/assets/dist-B5LfJ0Fr.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-Cygy_KRY.css">
+    <link rel="modulepreload" crossorigin href="/assets/auth-jbor55FH.js">
+    <link rel="modulepreload" crossorigin href="/assets/input-Cs0lL9f-.js">
+    <link rel="modulepreload" crossorigin href="/assets/shared-BzUyPuXI.js">
+    <link rel="modulepreload" crossorigin href="/assets/accordion-B582aU5Z.js">
+    <link rel="modulepreload" crossorigin href="/assets/checkbox-BPuLemaD.js">
+    <link rel="modulepreload" crossorigin href="/assets/run-trace-DIW0HOYe.js">
+    <link rel="modulepreload" crossorigin href="/assets/badge-C6NqPj8Y.js">
+    <link rel="modulepreload" crossorigin href="/assets/empty-state-CZH1a74u.js">
+    <link rel="modulepreload" crossorigin href="/assets/artwork-_0ftH5yB.js">
+    <link rel="modulepreload" crossorigin href="/assets/library-BV5K5XmI.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-C83uEelK.css">
   </head>
   <body>
     <div id="root"></div>

@@ -42,6 +42,7 @@ COPY --chmod=0755 crate_digger ./crate_digger
 COPY --from=web /build/crate_digger/interfaces/api/static/ ./crate_digger/interfaces/api/static/
 RUN --mount=type=cache,target=/opt/browser-cache/uv \
     uv sync --frozen --no-dev \
+    && /app/.venv/bin/python -m compileall -q crate_digger \
     && /app/.venv/bin/python -m crate_digger.integrations.browser \
     && mkdir -p /opt/browser-cache/fontconfig /opt/browser-cache/dconf \
     && chmod 1777 /opt/browser-cache/fontconfig /opt/browser-cache/dconf

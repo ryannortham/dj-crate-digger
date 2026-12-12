@@ -105,7 +105,7 @@ class AuthMiddleware:
         error = None
         if not public and (
             not (browser or integration or enrolment)
-            or (not enrolment and self.auth.owner() is None)
+            or (not enrolment and await anyio.to_thread.run_sync(self.auth.owner) is None)
         ):
             error = (401, "Unauthorised")
         if (
@@ -298,12 +298,13 @@ def register(
         session = auth.session(raw)
         authenticated = bool(session)
         csrf = digest("csrf:" + raw) if authenticated else bootstrap_csrf(key)
+        owner = auth.owner()
         response = result(
             {
-                "configured": auth.owner() is not None,
+                "configured": owner is not None,
                 "authenticated": authenticated,
                 "expires": session["expires"] if session else None,
-                "username": auth.owner() if authenticated else None,
+                "username": owner if authenticated else None,
                 "csrf": csrf,
                 "legacy_key_ignored": key.legacy_ignored if authenticated else False,
             }

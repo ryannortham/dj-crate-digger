@@ -2,11 +2,11 @@
 
 from pathlib import Path
 
-import cv2
-import numpy as np
-
 
 def detect(data: bytes) -> dict:
+    import cv2
+    import numpy as np
+
     image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError("Invalid portrait image")

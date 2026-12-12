@@ -57,6 +57,7 @@ class LibraryRanker(Ranker):
 
     def export_index(self):
         return {
+            "date": self.corpus.today.isoformat(),
             "reviews": list(self.corpus.review_labels.items()),
             "batches": [(ids, list(batch.values())) for ids, batch in self._batches.items()],
             "scores": [(key, vars(row)) for key, row in self._scores.values()],
@@ -68,6 +69,15 @@ class LibraryRanker(Ranker):
         self._scores = {
             row["track_id"]: (tuple(key), Scored(**row)) for key, row in checkpoint["scores"]
         }
+        if checkpoint.get("date") != self.corpus.today.isoformat():
+            # Only freshness depends on the calendar. Reuse exact assessments and
+            # frozen contributions, including when a source reported a future date.
+            for _, row in self._scores.values():
+                age, freshness = self.freshness(row.track_id)
+                row.values["days_since_seen"] = age
+                if age is not None:
+                    row.contributions["freshness"] = round(freshness, 4) + 0.0
+                    row.score = round(sum(row.contributions.values()), 4)
         self._invalidate_votes(dict(checkpoint["reviews"]))
 
     def _invalidate_votes(self, before):

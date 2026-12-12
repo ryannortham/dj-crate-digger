@@ -10,6 +10,12 @@
       href="/src/assets/favicon.svg?no-inline"
     />
     <title>Crate Digger</title>
+    <script>
+      window.crateDiggerOwnerState = fetch("/api/auth/state", {
+        credentials: "same-origin",
+        cache: "no-store",
+      }).catch(() => null);
+    </script>
   </head>
   <body>
     <div id="root"></div>

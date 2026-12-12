@@ -94,7 +94,13 @@ function libraryQuery(view: View, search = "", genreId: number | null = null) {
   return {
     queryKey,
     queryFn: async (): Promise<LibraryPage> => {
-      const data = await readLibraryPage(view, 0, search, genreId);
+      const data = await readLibraryPage(
+        view,
+        0,
+        search,
+        genreId,
+        view === "queue" ? 12 : 50,
+      );
       return {
         ...data,
         scanned: data.items.length,
@@ -108,6 +114,7 @@ function readLibraryPage(
   offset: number,
   search = "",
   genreId: number | null = null,
+  limit = 50,
 ) {
   const filter =
     (search ? `&${search}` : "") +
@@ -115,11 +122,64 @@ function readLibraryPage(
   return api<Queue>(
     view === "reviewed"
       ? `/api/tracks/reviewed?limit=50&offset=${offset}${filter}`
-      : `/api/queue?limit=50&offset=${offset}${filter}`,
+      : `/api/queue?limit=${limit}&offset=${offset}${filter}`,
     view === "queue"
       ? { headers: { "X-Presentation-Session": presentationSession } }
       : {},
   );
+}
+async function nextLibraryPage(
+  current: LibraryPage,
+  listView: View,
+  search: string,
+  genre: number | null,
+) {
+  let offset =
+    listView === "reviewed"
+      ? current.items.length
+      : current.order_key
+        ? current.scanned
+        : 0;
+  const rescanLimit = Math.min(200, current.items.length + 50);
+  let data = await readLibraryPage(
+    listView,
+    offset,
+    search,
+    genre,
+    offset ? 50 : rescanLimit,
+  );
+  // A review or new dig can reorder the entire queue. Start from its new top
+  // so an unseen recommendation cannot move behind our cursor and be skipped.
+  if (listView === "queue" && offset && data.order_key !== current.order_key) {
+    offset = 0;
+    data = await readLibraryPage(listView, offset, search, genre, rescanLimit);
+  }
+  const existing = new Set(current.items.map((track) => track.track_id));
+  const additions = new Map<number, Track>();
+  let scanned: number;
+  for (;;) {
+    scanned = offset;
+    for (const track of data.items) {
+      scanned++;
+      if (!existing.has(track.track_id)) additions.set(track.track_id, track);
+      if (additions.size === 50) break;
+    }
+    if (
+      listView !== "queue" ||
+      !data.items.length ||
+      additions.size >= 50 ||
+      scanned >= data.total
+    )
+      break;
+    offset = scanned;
+    const next = await readLibraryPage(listView, offset, search, genre);
+    if (data.order_key && next.order_key !== data.order_key) {
+      // Publish the progress already made. The next scroll will reconcile the new order.
+      break;
+    }
+    data = next;
+  }
+  return { data, additions, scanned };
 }
 function usePlaybackTracks(
   selection: { track: Track; tracks: Track[]; related: boolean } | null,
@@ -311,39 +371,17 @@ export function useLibrary(view: View) {
       fetching.current.add(scope);
       setAppend({ scope, loading: true, error: "" });
       try {
-        const offset = listView === "reviewed" ? current.items.length : 0;
-        const data = await readLibraryPage(listView, offset, search, genre);
-        const existing = new Set(current.items.map((track) => track.track_id));
-        let scanned = offset + data.items.length;
-        let exhausted = !data.items.length;
-        if (listView === "queue")
-          while (
-            data.items.filter((track) => !existing.has(track.track_id)).length <
-              50 &&
-            scanned < (data.total || scanned)
-          ) {
-            const next = await readLibraryPage(
-              listView,
-              scanned,
-              search,
-              genre,
-            );
-            if (!next.items.length) {
-              exhausted = true;
-              break;
-            }
-            scanned += next.items.length;
-            data.items.push(...next.items);
-            data.total = next.total;
-          }
+        const { data, additions, scanned } = await nextLibraryPage(
+          current,
+          listView,
+          search,
+          genre,
+        );
         queryClient.setQueryData<LibraryPage>(queryKey, (latest) => ({
           ...data,
-          items: [
-            ...(latest?.items ?? current.items),
-            ...data.items.filter((track) => !existing.has(track.track_id)),
-          ],
+          items: [...(latest?.items ?? current.items), ...additions.values()],
           scanned,
-          exhausted,
+          exhausted: !data.items.length,
         }));
         setAppend({ scope, loading: false, error: "" });
       } catch (error) {
@@ -383,7 +421,10 @@ export function useLibrary(view: View) {
             : item;
         queryClient.setQueriesData<LibraryPage>(
           { queryKey: ["library"] },
-          (data) => (data ? { ...data, items: data.items.map(change) } : data),
+          (data) =>
+            data
+              ? { ...data, order_key: undefined, items: data.items.map(change) }
+              : data,
         );
         const profile = (data: PersonProfile): PersonProfile =>
           data.recommendations

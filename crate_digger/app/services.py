@@ -429,8 +429,8 @@ class Services:
             self.db, backend, offline, persist, workers=backend.max_concurrency, progress=progress
         )
 
-    def prepare_library(self):
-        """Prepare the offline library projection after installation, refresh or restart."""
+    def prepare_library(self, *, persist: bool = True):
+        """Warm the offline queue. Maintenance may also checkpoint it in SQLite."""
         with self.db.read() as conn:
             eligible = conn.execute(
                 "SELECT EXISTS(SELECT 1 FROM tracklist_tracks) AND "
@@ -439,8 +439,13 @@ class Services:
         if not eligible:
             # A factual-only installation has no offline assessment to prepare.
             return
-        self._library_cache.prepare()
-        self._library_cache.directory("dj")
+        if persist:
+            self._library_cache.prepare()
+        else:
+            self._library_cache.snapshot("queue")
+
+    def checkpoint_library(self):
+        self._library_cache.checkpoint_current()
 
     def queue_list(
         self,
@@ -554,7 +559,7 @@ class Services:
                 surface,
                 result.get("kind", "regular"),
                 presentation_id,
-                identity=self._library_cache.catalogue(conn).identity,
+                identities=self._library_cache.delivery_identities(conn, result["items"]),
             )
         return result | {"presentation_id": key}
 

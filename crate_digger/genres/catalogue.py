@@ -272,11 +272,14 @@ def detail(services, track_id, identity=None) -> dict | None:
         identity = identity or TrackIdentity.load(conn)
         if track_id not in identity.representative:
             raise KeyError("Track not found")
-        members = identity.members(track_id)
-        result = services.db.genres.assignment(conn, members)
-        if result is None:
-            return None
-        observations = services.db.genres.observations(
-            conn, members, {p.name for p in services.providers()}
-        )
-        return result | {"observations": observations}
+        return detail_for_members(services, conn, identity.members(track_id))
+
+
+def detail_for_members(services, conn, members):
+    result = services.db.genres.assignment(conn, members)
+    if result is None:
+        return None
+    observations = services.db.genres.observations(
+        conn, members, {p.name for p in services.providers()}
+    )
+    return result | {"observations": observations}

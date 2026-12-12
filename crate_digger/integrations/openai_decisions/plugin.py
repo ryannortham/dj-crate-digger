@@ -9,9 +9,11 @@ import random
 import re
 import threading
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from itertools import batched
 from typing import Any
 
 import httpx
@@ -213,13 +215,24 @@ class OpenAIDecisions(JudgeBackend):
         # json.dumps([model, question, text], sort_keys=True) has one shared suffix.
         # Encode that potentially large input once without changing existing cache keys.
         suffix = (", " + json.dumps(text, sort_keys=True) + "]").encode()
-        result = []
-        for question in questions:
-            prefix = json.dumps([self.config.model, question_payload(question)], sort_keys=True)
-            digest = hashlib.sha256(prefix[:-1].encode())
-            digest.update(suffix)
-            result.append(digest.hexdigest())
-        return result
+
+        def digests(group):
+            result = []
+            for question in group:
+                prefix = json.dumps([self.config.model, question_payload(question)], sort_keys=True)
+                digest = hashlib.sha256(prefix[:-1].encode())
+                digest.update(suffix)
+                result.append(digest.hexdigest())
+            return result
+
+        workers = min(4, self.config.max_concurrency, len(questions))
+        if workers < 2 or len(suffix) * len(questions) < 8 * 1024 * 1024:
+            return digests(questions)
+        # hashlib releases the GIL on large updates. Each worker reuses the same
+        # immutable suffix, and map preserves the question order for cache lookup.
+        groups = batched(questions, math.ceil(len(questions) / workers))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            return [value for group in pool.map(digests, groups) for value in group]
 
     def cost(self, input_tokens: int) -> float:
         return input_tokens * self.config.usd_per_million_input_tokens / 1_000_000

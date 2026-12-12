@@ -6,6 +6,21 @@ export interface AuthState {
   expires?: number | null;
   legacy_key_ignored?: boolean;
 }
+declare global {
+  interface Window {
+    crateDiggerOwnerState?: Promise<Response | null>;
+  }
+}
+
+export async function initialOwnerState(): Promise<AuthState> {
+  const pending = window.crateDiggerOwnerState;
+  delete window.crateDiggerOwnerState;
+  const response = await pending;
+  return response?.ok
+    ? (response.json() as Promise<AuthState>)
+    : authRequest<AuthState>("state");
+}
+
 let csrf = "";
 let authenticated = true;
 let epoch = 0;

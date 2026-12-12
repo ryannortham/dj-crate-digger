@@ -153,6 +153,16 @@ class Corpus:
         for row in conn.execute("SELECT person_id, role, preference, scope FROM person_prefs"):
             self.prefs[row["role"]][row["person_id"]] = row["preference"]
             self.pref_scopes[(row["person_id"], row["role"])] = row["scope"]
+        self._counted_lists = {
+            sid
+            for sid in self.tracklists
+            if not (djs := self.curators.get(sid))
+            or any(self.prefs["dj"].get(dj) != "block" for dj in djs)
+        }
+        self._counted_sets = {
+            sid for sid in self._counted_lists if self.tracklists[sid]["kind"] == "set"
+        }
+        self._counted_charts = self._counted_lists - self._counted_sets
         self.load_reviews(conn)
 
     def load_reviews(self, conn):
@@ -188,20 +198,15 @@ class Corpus:
 
     def counted(self, track_id: int) -> list[int]:
         """Tracklists that count as evidence: all except those curated only by blocked DJs."""
-        return [
-            tracklist_id
-            for tracklist_id in self.track_lists.get(track_id, [])
-            if not (djs := self.curators.get(tracklist_id))
-            or any(self.prefs["dj"].get(dj) != "block" for dj in djs)
-        ]
+        return [sid for sid in self.track_lists.get(track_id, ()) if sid in self._counted_lists]
 
     def counted_sets(self, track_id: int) -> list[int]:
-        """Counted DJ sets; every DJ fact (DJs, events, line-ups, co-plays) comes from these."""
-        return [t for t in self.counted(track_id) if self.tracklists[t]["kind"] == "set"]
+        """Counted DJ sets; every DJ fact comes from these."""
+        return [sid for sid in self.track_lists.get(track_id, ()) if sid in self._counted_sets]
 
     def counted_charts(self, track_id: int) -> list[int]:
         """Counted charts and playlists."""
-        return [t for t in self.counted(track_id) if self.tracklists[t]["kind"] != "set"]
+        return [sid for sid in self.track_lists.get(track_id, ()) if sid in self._counted_charts]
 
     def person(self, person_id: int) -> dict:
         return {
@@ -226,7 +231,7 @@ class Corpus:
             },
             "curators": [self.people[person] for person in curators],
             "curator_people": [self.person(person) for person in curators],
-            "counted": not curators or any(self.prefs["dj"].get(p) != "block" for p in curators),
+            "counted": representative in self._counted_lists,
         }
 
     def appearances(self, track_id: int) -> list[dict]:
@@ -394,64 +399,33 @@ class Corpus:
             "charts": math.log1p(len(self.counted_charts(track_id))),
         }
 
-    def facts(self, track_id: int, limit: int | None = 10) -> dict:
-        """Verifiable facts about where a track was played, for cards and explanations."""
+    def facts(self, track_id: int, limit: int | None = 10, *, card_only: bool = False) -> dict:
+        """Verifiable evidence. Only display responses need links, portraits and layout fields."""
         set_ids = self.counted_sets(track_id)
         dj_counts = Counter(
             self.people[dj] for set_id in set_ids for dj in self.curators.get(set_id, [])
         )
+        djs = [name for name, _ in _ranked(dj_counts)[:limit]]
         events = Counter(
             self.tracklists[s]["event"] for s in set_ids if self.tracklists[s]["event"]
         )
-        genres = Counter(genre for s in set_ids for genre in self.tracklists[s]["genres"])
         charts = sorted(
             self.counted_charts(track_id),
             key=lambda t: (self.tracklists[t]["date"] or date.min, t),
             reverse=True,
         )
-        latest_sets = sorted(
-            set_ids, key=lambda t: (self.tracklists[t]["date"] or date.min, t), reverse=True
-        )
-        latest_set = latest_sets[0] if latest_sets else None
-        co_played = self.co_played(track_id)
         track = self.tracks[track_id]
-        credits = [
-            self.person(person) | {"role": role} for person, role in self.credits.get(track_id, [])
-        ]
-        return {
-            "track_id": track_id,
-            "identity": self.identity.describe(track_id),
+        credits = self.credits.get(track_id, [])
+        co_played = self.co_played(track_id)
+        facts = {
             "artist": track["artist"],
             "title": track["title"],
-            "credits": credits,
             "sets": len(set_ids),
-            "signals": [
-                {
-                    "source": signal.source,
-                    "name": signal.name,
-                    "label": signal.fact_label,
-                    "value": self.signal(track_id, signal),
-                }
-                for signal in self.signals
-            ],
             "charts": [self.tracklists[t]["title"] for t in charts[:limit]],
             "chart_count": len(charts),
-            "last_seen": (last := self.last_seen(track_id)) and last.isoformat(),
-            "djs": [name for name, _ in _ranked(dj_counts)[:limit]],
-            "dj_people": [
-                self.person(self.people_by_name[name]) for name, _ in _ranked(dj_counts)[:limit]
-            ],
+            "djs": djs,
             "dj_count": len(dj_counts),
             "events": [name for name, _ in _ranked(events)[:limit]],
-            "latest_sets": [
-                self.tracklists[t]["event"] or self.tracklists[t]["title"] for t in latest_sets[:3]
-            ],
-            "latest_set": (
-                self.tracklists[latest_set]["event"] or self.tracklists[latest_set]["title"]
-                if latest_set is not None
-                else None
-            ),
-            "genres": [name for name, _ in _ranked(genres)[: 5 if limit is not None else None]],
             "co_played_owned": [
                 f"{self.tracks[other]['artist']} - {self.tracks[other]['title']}"
                 for other, _ in sorted(co_played.items(), key=lambda item: (-item[1], item[0]))[
@@ -463,6 +437,36 @@ class Corpus:
                 for key in ("genre", "bpm", "musical_key", "year")
                 if track[key] not in (None, "")
             },
+        }
+        if card_only:
+            return facts | {
+                "credits": [{"name": self.people[pid], "role": role} for pid, role in credits]
+            }
+        genres = Counter(genre for s in set_ids for genre in self.tracklists[s]["genres"])
+        latest_sets = [
+            self.tracklists[t]["event"] or self.tracklists[t]["title"]
+            for t in sorted(
+                set_ids, key=lambda t: (self.tracklists[t]["date"] or date.min, t), reverse=True
+            )[:3]
+        ]
+        return facts | {
+            "track_id": track_id,
+            "identity": self.identity.describe(track_id),
+            "credits": [self.person(pid) | {"role": role} for pid, role in credits],
+            "signals": [
+                {
+                    "source": signal.source,
+                    "name": signal.name,
+                    "label": signal.fact_label,
+                    "value": self.signal(track_id, signal),
+                }
+                for signal in self.signals
+            ],
+            "last_seen": (last := self.last_seen(track_id)) and last.isoformat(),
+            "dj_people": [self.person(self.people_by_name[name]) for name in djs],
+            "latest_sets": latest_sets,
+            "latest_set": latest_sets[0] if latest_sets else None,
+            "genres": [name for name, _ in _ranked(genres)[: 5 if limit is not None else None]],
             "links": self.links(track_id),
         }
 

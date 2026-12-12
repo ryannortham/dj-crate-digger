@@ -765,3 +765,20 @@ def test_review_learning_changes_acceptance_using_cached_fit_without_freshness(d
     assert retrained["weights"] == trained["weights"]
     assert [i["track_id"] for i in changed.queue()["items"]] == [expected]
     assert len(api.requests) == calls
+
+
+@pytest.mark.parametrize("fit_weight", [-0.8, 0.0, 1.2])
+def test_recommendation_shortcut_agrees_with_full_contributions(db, fit_weight):
+    seed_people(db)
+    with db.connect() as conn:
+        db.people.set_pref(conn, "Pat", "producer", "favourite")
+        db.people.set_pref(conn, "Sam", "dj", "more")
+    ranker = Ranker(db)
+    ranker.model.weights.update(fit=fit_weight, djs=0.32, charts=-0.4)
+    ids = ranker.corpus.candidates()
+    for fit in (0.02, 0.2, 0.49999, 0.5, 0.50001, 0.8, 0.98):
+        judged = {tid: {"fit": fit, "intent": 1.0} for tid in ids}
+        exhaustive = [ranker.score(tid, judged[tid]) for tid in ids]
+        assert ranker._recommendations(ids, judged) == [
+            row for row in exhaustive if row.recommended
+        ]

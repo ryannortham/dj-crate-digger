@@ -21,13 +21,15 @@ class TrackIdentity:
         self.representative = {t: t for t in tracks}
         self.ambiguous: list[list[int]] = []
         buckets = defaultdict(list)
-        artists = {}
         for t, track in tracks.items():
             title = recording_title(track["title"])
-            artists[t] = _artist_key(track["artist"])
-            if title[0] and artists[t]:
+            if title[0]:
                 buckets[title].append(t)
         for bucket in buckets.values():
+            if len(bucket) < 2:
+                continue
+            artists = {t: _artist_key(tracks[t]["artist"]) for t in bucket}
+            bucket = [t for t in bucket if artists[t]]
             neighbours = {t: {t} for t in bucket}
             for left, right in combinations(bucket, 2):
                 if fuzz.token_set_ratio(artists[left], artists[right]) >= 92:

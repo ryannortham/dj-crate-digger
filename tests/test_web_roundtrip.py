@@ -222,18 +222,21 @@ def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_p
     services.settings_set("intent_weight", 1.33)
     cache_assessments(services)
     expected = services.queue_list(offline=True)["items"]
+    page.set_viewport_size({"width": 2300, "height": 600})
     page.reload()
-    expect(page.locator(".track-row")).to_have_count(50)
+    expect(page.locator(".track-row")).to_have_count(12)
     expect(page.locator("#count")).to_have_count(0)
     page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
-    expect(page.locator(".track-row")).to_have_count(100)
-    selected = expected[75]
+    expect(page.locator(".track-row")).to_have_count(62)
+    selected = expected[35]
     page.locator(f'[data-track-id="{selected["track_id"]}"]').click()
-    page.locator("#detail-actions .review-down").click()
+    with page.expect_response(lambda r: r.url.endswith(f"/tracks/{selected['track_id']}/review")):
+        page.locator(f'[data-outcome-track-id="{selected["track_id"]}"] .review-down').click()
     expect(page.locator(f'[data-track-id="{selected["track_id"]}"]')).to_have_count(1)
-    expect(page.locator(".track-row")).to_have_count(100)
+    expect(page.locator(".track-row")).to_have_count(62)
     expect(page.locator("#count")).to_have_count(0)
-    page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
+    with page.expect_response(lambda r: "/api/queue?limit=112&offset=0" in r.url):
+        page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
     expect(page.locator(".track-row")).to_have_count(110)
     assert page.locator(".track-select").evaluate_all(
         "nodes => nodes.map(n => Number(n.dataset.trackId))"

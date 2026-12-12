@@ -4,19 +4,21 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import anyio
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.types import Receive, Scope, Send
 
 from crate_digger.app.runner import BusyError, Runner
 from crate_digger.app.services import Services
+from crate_digger.interfaces.api.assets import LibraryCompression, WebAssets
 from crate_digger.interfaces.api.run_stream import events as run_events
-from crate_digger.interfaces.mcp.server import create_mcp
+from crate_digger.interfaces.mcp.http import http_transport
 from crate_digger.providers.playback import PlaybackResponse, PlaybackUnavailable
 
 STATIC = Path(__file__).parent / "static"
@@ -119,18 +121,20 @@ def create_app(
     worker = Coordinator(services)
     services.download_coordinator = worker
     runner = Runner(services, secrets=(key.reveal(),))
-    mcp = create_mcp(services, runner)
-    mcp_app = mcp.streamable_http_app(
-        streamable_http_path="/mcp",
-        stateless_http=True,
-        json_response=True,
-        host="0.0.0.0",  # noqa: S104 - Container listener; request access is checked by middleware.
-    )
+
+    async def mcp_app(scope: Scope, receive: Receive, send: Send) -> None:
+        await scope["app"].state.mcp_http(scope, receive, send)
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
-        async with mcp.session_manager.run():
-            await anyio.to_thread.run_sync(services.prepare_library)
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+        async with (
+            http_transport(services, runner) as transport,
+            anyio.create_task_group() as tasks,
+        ):
+            app.state.mcp_http = transport
+            tasks.start_soon(
+                anyio.to_thread.run_sync, partial(services.prepare_library, persist=False)
+            )
             worker.start()
             services.collection_hosts.start()
             runner.wake_digs()
@@ -139,11 +143,13 @@ def create_app(
             finally:
                 await anyio.to_thread.run_sync(services.collection_hosts.close)
                 await anyio.to_thread.run_sync(worker.close)
+        await anyio.to_thread.run_sync(services.checkpoint_library)
 
     app = FastAPI(
         title="Crate Digger", version="2", lifespan=lifespan, docs_url=None, redoc_url=None
     )
 
+    app.add_middleware(LibraryCompression)
     register_auth(
         app,
         OwnerAuth(services.db),
@@ -208,7 +214,7 @@ def _register_pages(app: FastAPI, services: Services) -> None:
     def page() -> FileResponse:
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
-    app.mount("/assets", StaticFiles(directory=STATIC / "assets", check_dir=False), name="assets")
+    app.mount("/assets", WebAssets(directory=STATIC / "assets", check_dir=False), name="assets")
 
     @app.get("/health")
     def health() -> dict:

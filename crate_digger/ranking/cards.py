@@ -15,7 +15,7 @@ def evidence_card(
     include_popularity: bool = True,
 ) -> str | None:
     """Describe a track through verifiable evidence; None when there is too little."""
-    facts = corpus.facts(track_id, limit=None if complete else 10)
+    facts = corpus.facts(track_id, limit=None if complete else 10, card_only=True)
     if not facts["sets"] and not facts["charts"] and not facts["metadata"]:
         return None
     credits = "; ".join(f"{credit['name']} ({credit['role']})" for credit in facts["credits"])

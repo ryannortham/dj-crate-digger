@@ -26,6 +26,12 @@ class LibraryVersion(NamedTuple):
     reviews: int
 
 
+class PreparedPage(NamedTuple):
+    version: LibraryVersion
+    identities: dict[int, dict]
+    first_track: dict | None
+
+
 class LibraryCache:
     def __init__(self, services: Services):
         self.services = services
@@ -33,6 +39,7 @@ class LibraryCache:
         self.key: tuple | None = None
         self.snapshots: dict[str, tuple[dict, dict[int, tuple[set[int], str]]]] = {}
 
+        self._prepared_page: PreparedPage | None = None
         self._directory_lock = Lock()
         self._directories = {}
         self._directory_key = None
@@ -62,6 +69,10 @@ class LibraryCache:
             presentation,
             reviews,
         )
+
+    def _ranking_signature(self, key: LibraryVersion):
+        revision, _day, config, policy = key.evidence
+        return self._signature(("ranking", revision, config, policy))
 
     def catalogue(self, conn):
         """Share factual data from a read transaction. Published objects stay immutable."""
@@ -135,7 +146,7 @@ class LibraryCache:
                 )
                 saved = conn.execute(
                     "SELECT ranking FROM prepared_queue WHERE evidence=?",
-                    (self._signature(key.evidence),),
+                    (self._ranking_signature(key),),
                 ).fetchone()
                 if saved and (checkpoint := self._unpack(saved[0])) is not None:
                     ranker.restore(checkpoint)
@@ -161,12 +172,28 @@ class LibraryCache:
             yield self._ranking()
 
     def track(self, track_id):
-        from crate_digger.genres.catalogue import detail
+        from crate_digger.genres.catalogue import detail, detail_for_members
 
+        page = self._prepared_page
+        if page and page.first_track and page.first_track["track_id"] == track_id:
+            with self.services.db.read() as conn:
+                if page.version == self.revision(conn):
+                    members = page.identities[track_id]["equivalent_ids"]
+                    return deepcopy(page.first_track) | {
+                        "primary_genre": detail_for_members(self.services, conn, members)
+                    }
         with self.ranking() as ranker:
             result = ranker.breakdown(track_id)
             result["primary_genre"] = detail(self.services, track_id, ranker.corpus.identity)
             return deepcopy(result)
+
+    def delivery_identities(self, conn, items):
+        page = self._prepared_page
+        ids = {item["track_id"] for item in items}
+        if page and page.version == self.revision(conn) and ids <= page.identities.keys():
+            return {tid: page.identities[tid] for tid in ids}
+        identity = self.catalogue(conn).identity
+        return {tid: identity.describe(tid) for tid in ids}
 
     @staticmethod
     def _signature(key):
@@ -174,32 +201,47 @@ class LibraryCache:
         material = json.dumps(["library-queue-v1", key], default=str).encode()
         return hashlib.sha256(material).hexdigest()
 
+    def checkpoint_current(self):
+        """Save only a ranking this process already built and which is still current."""
+        with self.lock:
+            if (
+                self._ranker is not None
+                and "queue" in self.snapshots
+                and self.key == self.revision()
+            ):
+                self.prepare()
+
     def prepare(self):
         """Checkpoint the current queue on a maintenance path. Ordinary reads stay read-only."""
         with self.lock:
             key = self.revision()
             signature = self._signature(key)
             prepared = self._prepared_queue(key)
-            if prepared is not None:
+            if prepared is not None and self._prepared_page is not None:
                 if self.key != key:
                     self.snapshots.clear()
                     self.key = key
                 self.snapshots["queue"] = prepared
-                self._ranking()
                 return
             result, index = self.snapshot("queue")
+            ranker = self._ranking()
+            ids = [row["track_id"] for row in result["items"]]
+            identities = {tid: ranker.corpus.identity.describe(tid) for tid in ids}
+            first = ranker.breakdown(ids[0]) if ids else None
             payload = zlib.compress(
                 json.dumps(
                     [
                         result,
                         [[tid, sorted(people), terms] for tid, (people, terms) in index.items()],
+                        list(identities.items()),
+                        first,
                     ],
                     separators=(",", ":"),
                 ).encode(),
                 level=1,
             )
             ranking = zlib.compress(
-                json.dumps(self._ranking().export_index(), separators=(",", ":")).encode(),
+                json.dumps(ranker.export_index(), separators=(",", ":")).encode(),
                 level=1,
             )
             with self.services.db.connect() as conn:
@@ -207,8 +249,9 @@ class LibraryCache:
                 if self.revision(conn) == key:
                     conn.execute(
                         "INSERT OR REPLACE INTO prepared_queue VALUES (1,?,?,?,?)",
-                        (signature, payload, self._signature(key.evidence), ranking),
+                        (signature, payload, self._ranking_signature(key), ranking),
                     )
+                    self._prepared_page = PreparedPage(key, identities, first)
 
     def _prepared_queue(self, key):
         with self.services.db.read() as conn:
@@ -220,7 +263,15 @@ class LibraryCache:
         payload = self._unpack(row[0])
         if payload is None:
             return None
-        result, index = payload
+        result, index, *details = payload
+        # Earlier checkpoints contain the queue and filters only.
+        self._prepared_page = None
+        if len(details) == 2:
+            identities, first = details
+            if first:
+                for conflict in first["review_conflicts"]:
+                    conflict["reviews"] = {int(t): v for t, v in conflict["reviews"].items()}
+            self._prepared_page = PreparedPage(key, dict(identities), first)
         return result, {tid: (set(people), terms) for tid, people, terms in index}
 
     def snapshot(self, view: str):
@@ -387,6 +438,10 @@ class LibraryCache:
             "limit": limit,
             "offset": offset,
         }
+        if view == "queue":
+            # Clients can continue at their offset while this filtered ordering holds.
+            ids = [row["track_id"] for row in rows]
+            output["order_key"] = hashlib.sha256(json.dumps(ids).encode()).hexdigest()
         if filter_options:
             people = {}
             buckets = {}

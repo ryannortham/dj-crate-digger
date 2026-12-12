@@ -191,11 +191,10 @@ def presentation(
     kind: str = "regular",
     presentation_id: str | None = None,
     *,
-    identity: TrackIdentity | None = None,
+    identities: dict[int, dict],
 ) -> str:
     """An adapter's delivery receipt. It makes no claim about display or listening."""
     key = presentation_id or uuid4().hex
-    identity = identity or TrackIdentity.load(conn)
     conn.execute(
         "INSERT OR IGNORE INTO recommendation_presentations "
         "(id, surface, kind, run_id, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -212,7 +211,7 @@ def presentation(
                 ("exploration" if item.get("exploration") else "top")
                 if kind == "regular"
                 else None,
-                json.dumps(identity.describe(t)),
+                json.dumps(identities[t]),
             ),
         )
     return key

@@ -1,5 +1,7 @@
 """Library filtering preserves eligibility, ordering and fresh cached facts."""
 
+import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -128,7 +130,7 @@ def test_saved_genres_are_searchable_and_filterable_before_paging(services):
     assert services.queue_list(offline=True, genres=[0])["total"] == 1
 
 
-def test_prepared_queue_survives_restart_and_tracks_external_changes(services):
+def test_prepared_queue_survives_restart_and_tracks_external_changes(services, monkeypatch):
     names = ["Producer - First", "Producer - Second", "Other - Third"]
     add_set(services.db, "test:cache", ["DJ"], names)
     cache_assessments(services)
@@ -136,6 +138,23 @@ def test_prepared_queue_survives_restart_and_tracks_external_changes(services):
     services.prepare_library()
     restarted = Services(services.config)
     assert restarted.queue_list(offline=True, filter_options=True) == before
+
+    first = before["items"][0]["track_id"]
+    expected_track = services.tracks_show(first)
+    with monkeypatch.context() as patch:
+
+        def unexpected_rebuild(*args):
+            pytest.fail("Serving a saved first page should not reconstruct the catalogue")
+
+        patch.setattr(restarted._library_cache, "_load_catalogue", unexpected_rebuild)
+        assert restarted.tracks_show(first) == expected_track
+        delivery = restarted.delivered(before, "web", session="restart")
+        with restarted.db.read() as conn:
+            receipt = conn.execute(
+                "SELECT identity FROM recommendation_exposures WHERE presentation_id=? AND track_id=?",
+                (delivery["presentation_id"], first),
+            ).fetchone()
+        assert json.loads(receipt[0]) == expected_track["identity"]
 
     tid = track_id(services.db, names[0])
     services.tracks_review(tid, "up")
@@ -178,3 +197,36 @@ def test_rolled_back_facts_cannot_enter_shared_catalogue(services):
         conn.execute("UPDATE tracks SET title='Committed' WHERE id=?", (tid,))
     with db.read() as conn:
         assert services._library_cache.catalogue(conn).tracks[tid]["title"] == "Committed"
+
+
+def test_next_day_reuses_assessments_and_recomputes_dated_scores(services, monkeypatch):
+    from crate_digger.app import library_filters
+    from crate_digger.ranking import corpus, library
+
+    add_set(services.db, "test:dated", ["Selector"], ["Artist - Earlier", "Artist - Later"])
+    with services.db.connect() as conn:
+        conn.execute("UPDATE tracklists SET recorded_at=?", (datetime.now(UTC).date().isoformat(),))
+    cache_assessments(services)
+    services.prepare_library()
+    original = services.queue_list(offline=True)
+
+    class Tomorrow(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(days=1)
+
+    monkeypatch.setattr(library_filters, "datetime", Tomorrow)
+    monkeypatch.setattr(corpus, "datetime", Tomorrow)
+    restarted = Services(services.config)
+    with monkeypatch.context() as patch:
+
+        def unexpected_scoring(*args, **kwargs):
+            pytest.fail("Advancing the date should preserve each saved assessment batch")
+
+        patch.setattr(library.Ranker, "_batched_judgements", unexpected_scoring)
+        updated = restarted.queue_list(offline=True)
+    assert updated["total"] == original["total"] == 2
+    assert updated["items"][0]["score"] < original["items"][0]["score"]
+    with services.db.connect() as conn:
+        conn.execute("DELETE FROM prepared_queue")
+    assert Services(services.config).queue_list(offline=True) == updated

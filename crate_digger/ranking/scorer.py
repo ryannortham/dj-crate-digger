@@ -7,8 +7,10 @@ import math
 import sqlite3
 from collections.abc import Sequence
 from contextlib import nullcontext
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import date
+from functools import cached_property
 
 from crate_digger.db import Database, assessments
 from crate_digger.db.affinities import all_adjustments
@@ -373,13 +375,10 @@ class Ranker:
         contributions.update(
             self.feedback.contributions(track_id, self._feedback_context(track_id))
         )
-        age = self.corpus.days_since_seen(track_id)
+        age, freshness = self.freshness(track_id)
         values["days_since_seen"] = age
         if age is not None:
-            half_life = self.settings.freshness_half_life_days
-            contributions["freshness"] = (
-                self.settings.freshness_weight * 0.5 ** (age / half_life) if half_life else 0.0
-            )
+            contributions["freshness"] = freshness
         excluded = None
         owned_id = self.corpus.collection_matches.get(track_id)
         if self.corpus.tracks[track_id]["owned"] or owned_id is not None:
@@ -410,6 +409,64 @@ class Ranker:
             values=values,
             recommendation_score=recommendation_score,
         )
+
+    def freshness(self, track_id):
+        age = self.corpus.days_since_seen(track_id)
+        half_life = self.settings.freshness_half_life_days
+        value = (
+            self.settings.freshness_weight * 0.5 ** (age / half_life)
+            if age is not None and half_life
+            else 0.0
+        )
+        return age, value
+
+    @cached_property
+    def _taste_coverage(self):
+        return activity_taste.profile(self._activity_snapshot, self.settings)["coverage"]
+
+    def _recommendations(self, assessed, judged):
+        # Each code feature lies in [0, 1]; local feedback has explicit caps.
+        # A negative upper bound rules out a recommendation even at maximum feedback.
+        # Keep separate rounding per contribution, just as score() does.
+        ceiling = (
+            round(self.model.bias, 4)
+            + sum(
+                max(0.0, round(self.model.weights.get(name, 0.0), 4))
+                for name in self.corpus.feature_names
+                if not name.startswith("popularity")
+            )
+            + max(0.0, round(self.settings.popularity_preference, 4))
+            + feedback.PRODUCER_LIMIT
+            + feedback.SELECTOR_LIMIT
+        )
+        positive = {
+            role: {
+                person
+                for person, preference in self.corpus.prefs[role].items()
+                if getattr(self.settings, f"{role}_adjustments").get(preference, 0.0) > 0
+            }
+            for role in ("producer", "remixer", "dj")
+        }
+        makers = positive["producer"] | positive["remixer"]
+        boosted_sets = {
+            sid for sid, djs in self.corpus.curators.items() if positive["dj"].intersection(djs)
+        }
+        fit_weight = self.model.weights.get("fit", 0.0)
+        recommended = []
+        for tid in assessed:
+            fit = round(fit_weight * fit_feature(judged[tid]["fit"]), 4)
+            # A possible positive preference always gets the full calculation. Check
+            # all credits/appearances here so scope, blocks and tuning stay in score().
+            if (
+                ceiling + fit < -0.0001
+                and not any(pid in makers for pid, _ in self.corpus.credits.get(tid, ()))
+                and not boosted_sets.intersection(self.corpus.track_lists.get(tid, ()))
+            ):
+                continue
+            item = self.score(tid, judged[tid])
+            if item.recommended:
+                recommended.append(item)
+        return recommended
 
     def queue(
         self,
@@ -446,13 +503,9 @@ class Ranker:
         }
         # Unknown answers still count towards coverage. Only a usable assessment
         # can produce a recommendation, so calculate its score and feedback on demand.
-        assessed = [
-            self.score(tid, judged[tid])
-            for tid in known
-            if not intent or judged[tid].get("intent") is not None
-        ]
+        assessed = [tid for tid in known if not intent or judged[tid].get("intent") is not None]
         withheld = len(eligible_ids) - len(assessed)
-        recommended = [item for item in assessed if item.recommended]
+        recommended = self._recommendations(assessed, judged)
         assessment = {
             "status": ("partial" if assessed else "blocked")
             if withheld
@@ -462,8 +515,8 @@ class Ranker:
             "recommended": len(recommended),
             "not_recommended": len(assessed) - len(recommended),
             "withheld": withheld,
-            "current": sum(item.track_id not in self._using_retained for item in assessed),
-            "retained": sum(item.track_id in self._using_retained for item in assessed),
+            "current": sum(tid not in self._using_retained for tid in assessed),
+            "retained": sum(tid in self._using_retained for tid in assessed),
             "judge_enabled": bool(self.judge),
         }
         if withheld:
@@ -492,8 +545,8 @@ class Ranker:
                     "context_id": receipt["context_id"],
                     "assessed_at": receipt["assessed_at"],
                 }
-            entry["links"] = self.corpus.links(item.track_id)
             entry["facts"] = self._summary(item.track_id)
+            entry["links"] = entry["facts"]["links"]
             items.append(entry)
         spend = self.judge.spend() if self.judge else None
         if spend is not None and intent_spend is not None:
@@ -521,9 +574,7 @@ class Ranker:
             "excluded": len(candidates) - len(eligible_ids),
             "exploration": 0,
             "model_version": self.model.version,
-            "taste_coverage": activity_taste.profile(self._activity_snapshot, self.settings).get(
-                "coverage"
-            ),
+            "taste_coverage": deepcopy(self._taste_coverage),
             "judge": bool(self.judge),
             "fit_coverage": fit_coverage,
             "assessment": assessment,
@@ -575,9 +626,7 @@ class Ranker:
             "identity": self.corpus.identity.describe(track_id),
             "review_conflicts": self.corpus.review_conflicts,
             "model_version": self.model.version,
-            "taste_coverage": activity_taste.profile(self._activity_snapshot, self.settings).get(
-                "coverage"
-            ),
+            "taste_coverage": deepcopy(self._taste_coverage),
         }
 
     def labelled(self) -> list[tuple[int, float, float]]:

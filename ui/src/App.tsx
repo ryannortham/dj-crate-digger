@@ -1,4 +1,3 @@
-import { Security } from "@/features/security";
 import { filterControlsDisabled } from "@/lib/filters";
 import { SetupPrompt, useSetup } from "@/components/setup";
 import {
@@ -73,34 +72,48 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-const loadConnections = () =>
-  import("@/features/connections").then((module) => ({
-    default: module.Connections,
-  }));
-const loadDiscovery = () =>
-  import("@/features/discovery").then((module) => ({
-    default: module.Discovery,
-  }));
-const loadDig = () =>
-  import("@/features/dig").then((module) => ({ default: module.Dig }));
-const Connections = lazy(loadConnections);
-const Discovery = lazy(loadDiscovery);
-const Dig = lazy(loadDig);
-const loadGrouping = () =>
-  import("@/features/grouping").then((module) => ({
-    default: module.Grouping,
-  }));
-const Grouping = lazy(loadGrouping);
+const pageLoaders = {
+  connections: () =>
+    import("@/features/connections").then((module) => ({
+      default: module.Connections,
+    })),
+  discovery: () =>
+    import("@/features/discovery").then((module) => ({
+      default: module.Discovery,
+    })),
+  dig: () =>
+    import("@/features/dig").then((module) => ({ default: module.Dig })),
+  grouping: () =>
+    import("@/features/grouping").then((module) => ({
+      default: module.Grouping,
+    })),
+  activity: () =>
+    import("@/features/activity").then((module) => ({
+      default: module.Activity,
+    })),
+  people: () =>
+    import("@/features/people").then((module) => ({ default: module.People })),
+  downloads: () =>
+    import("@/features/downloads").then((module) => ({
+      default: module.Downloads,
+    })),
+  security: () =>
+    import("@/features/security").then((module) => ({
+      default: module.Security,
+    })),
+};
+const Connections = lazy(pageLoaders.connections);
+const Discovery = lazy(pageLoaders.discovery);
+const Dig = lazy(pageLoaders.dig);
+const Grouping = lazy(pageLoaders.grouping);
+const Activity = lazy(pageLoaders.activity);
+const People = lazy(pageLoaders.people);
+const Downloads = lazy(pageLoaders.downloads);
+const Security = lazy(pageLoaders.security);
 function preloadView(view: View) {
-  const load = {
-    dig: loadDig,
-    discovery: loadDiscovery,
-    connections: loadConnections,
-    grouping: loadGrouping,
-  }[view as "dig" | "discovery" | "connections" | "grouping"];
-  if (load) void load().catch(() => {});
+  if (view === "queue" || view === "reviewed") return;
+  void pageLoaders[view]().catch(() => {});
 }
-import { Downloads } from "@/features/downloads";
 import {
   DownloadsProvider,
   DownloadsToast,
@@ -108,7 +121,6 @@ import {
   activeDownload,
   attentionDownload,
 } from "@/features/downloads-state";
-import { People } from "@/features/people";
 import {
   ArtistDirectorySearch,
   ArtistFilters,
@@ -116,7 +128,6 @@ import {
 } from "@/features/artist-filters";
 import { RunsProvider, useRuns } from "@/features/runs";
 import { DigProgressToast } from "@/features/dig-progress-toast";
-import { Activity } from "@/features/activity";
 import { Inspector, TrackList, useLibrary } from "@/features/library";
 import {
   Player,

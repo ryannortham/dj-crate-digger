@@ -7,7 +7,13 @@ import {
 } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { authRequest, setAuth, expireAuth, type AuthState } from "@/lib/auth";
+import {
+  authRequest,
+  initialOwnerState,
+  setAuth,
+  expireAuth,
+  type AuthState,
+} from "@/lib/auth";
 import { queryClient } from "@/lib/api";
 import { clearDrafts, suspendDrafts } from "@/lib/autosave";
 
@@ -28,10 +34,10 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
   const wasAuthenticated = useRef(false);
   const refreshNumber = useRef(0);
   const [busy, setBusy] = useState(false);
-  async function refresh() {
+  async function refresh(initial?: Promise<AuthState>) {
     const number = ++refreshNumber.current;
     try {
-      const next = await authRequest<AuthState>("state");
+      const next = await (initial ?? authRequest<AuthState>("state"));
       if (number !== refreshNumber.current) return;
       if (wasAuthenticated.current && !next.authenticated) {
         hideOwnerData();
@@ -40,11 +46,11 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
       setAuth(next);
       setState(next);
     } catch (e) {
-      setError((e as Error).message);
+      if (number === refreshNumber.current) setError((e as Error).message);
     }
   }
   useEffect(() => {
-    void refresh();
+    void refresh(initialOwnerState());
     const stop = () => {
       hideOwnerData();
       setState((old) => (old ? { ...old, authenticated: false } : old));

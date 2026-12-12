@@ -73,6 +73,7 @@ class LocalFeedback:
             for r in snapshot["recordings"]
             for m in r["members"]
         }
+        self._current_profiles = {}
         self._profiles = {}
         self._baselines = {}
 
@@ -94,8 +95,13 @@ class LocalFeedback:
             else (),
         )
         if key not in self._profiles:
+            current_key = excluded if self.represented.intersection(excluded) else ()
+            if current_key not in self._current_profiles:
+                self._current_profiles[current_key] = artists.profile(
+                    self.current, self.adjustments, current_key
+                )["people"]
             self._profiles[key] = (
-                artists.profile(self.current, self.adjustments, excluded)["people"],
+                self._current_profiles[current_key],
                 artists.profile(frozen, excluded=excluded)["people"],
             )
         return self._profiles[key]

@@ -149,6 +149,7 @@ export interface Page<T> {
   offset?: number;
 }
 export interface Queue extends Page<Track> {
+  order_key?: string;
   notes?: string[];
   presentation_id?: string;
   assessment?: Assessment;
