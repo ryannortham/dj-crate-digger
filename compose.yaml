@@ -17,12 +17,17 @@
   },
   "services": {
     "crate-digger": {
+      "container_name": "crate-digger",
       "environment": {
         "FORWARDED_ALLOW_IPS": "${CRATE_DIGGER_TRUSTED_PROXIES:-127.0.0.1,::1}",
         "TZ": "Australia/Melbourne"
       },
-      "image": "ghcr.io/ryannortham/dj-crate-digger@sha256:6aab906e1f67f03d7b784482ddd256617c2ce8c673df64f7731e31ff39927b7e",
+      "image": "ghcr.io/ryannortham/dj-crate-digger@sha256:cfa481f133d9422426a5502784017b8a98c4f327cf868f092e537abb9bcca5ae",
       "init": true,
+      "labels": {
+        "wud.watch": "false",
+        "org.opencontainers.image.revision": "edc2280c6c7173582b31832e5c68b53dd84f06e6"
+      },
       "networks": {
         "caddy_default": null,
         "hermes_default": null
@@ -85,10 +90,7 @@
           "type": "bind"
         }
       ],
-      "pull_policy": "always",
-      "labels": {
-        "org.opencontainers.image.revision": "37746b111e7dfd8dce1448f49f0abebc0b2d5143"
-      }
+      "pull_policy": "always"
     }
   }
 }
