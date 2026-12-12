@@ -168,7 +168,7 @@ jobs:
         with:
           name: web-${{ github.sha }}
           path: crate_digger/interfaces/api/static
-      - name: Run ${{ github.job }} tests
+      - name: Run pytest
         env:
           SHARD_INDEX: ${{ strategy.job-index }}
           SHARD_COUNT: ${{ strategy.job-total }}
