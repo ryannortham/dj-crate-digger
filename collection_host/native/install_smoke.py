@@ -50,15 +50,16 @@ class ProcessSupervisor:
             f"https://127.0.0.1:{config['port']}/v1/collections/{identity}/snapshot",
             headers={"Authorization": "Bearer install-smoke-only"},
         )
-        for _ in range(100):
+        deadline = time.monotonic() + 30
+        while (remaining := deadline - time.monotonic()) > 0:
             if self.process.poll() is not None:
                 raise RuntimeError("bundled service exited")
             try:
-                with opener.open(request, timeout=2) as response:
+                with opener.open(request, timeout=min(10, remaining)) as response:
                     result = json.load(response)
                 assert result["tracks"] == [] and result["history"] is None
                 return
-            except urllib.error.URLError:
+            except (urllib.error.URLError, TimeoutError):
                 time.sleep(0.1)
         raise RuntimeError("bundled service unavailable")
 

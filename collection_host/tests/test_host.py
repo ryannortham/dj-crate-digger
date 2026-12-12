@@ -299,6 +299,30 @@ def test_enumeration_never_extracts(state, monkeypatch):
     assert Host(state).enumerate()["collections"][0]["available"]
 
 
+def test_macos_worker_exit_waits_for_process_completion(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from collection_host.resources import wait_for_capture
+
+    class MissingProcess(Exception):
+        pass
+
+    process = Mock(pid=42)
+    process.is_alive.side_effect = [True, True, False]
+    stats = Mock()
+    stats.memory_info.side_effect = MissingProcess()
+    sample = Mock(side_effect=[MissingProcess(), stats])
+    monkeypatch.setitem(
+        sys.modules, "psutil", SimpleNamespace(Process=sample, NoSuchProcess=MissingProcess)
+    )
+    monkeypatch.setattr(sys, "platform", "darwin")
+    wait_for_capture(process, 120, 1024)
+    assert sample.call_count == 2
+    assert any(call.args[0] > 0 for call in process.join.call_args_list)
+
+
 def test_deadline_kills_worker(state):
     state.limits["seconds"] = 0.001
     host = Host(state)

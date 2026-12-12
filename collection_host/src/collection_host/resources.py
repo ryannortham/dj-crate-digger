@@ -89,16 +89,19 @@ def wait_for_capture(process, seconds, max_bytes):
         return
     import psutil
 
-    worker = psutil.Process(process.pid)
+    worker = None
     deadline = time.monotonic() + seconds
     while process.is_alive():
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return
         try:
+            if worker is None:
+                worker = psutil.Process(process.pid)
             if worker.memory_info().rss > max_bytes:
                 raise RuntimeError("capture memory limit exceeded")
         except psutil.NoSuchProcess:
-            break
+            # Process statistics can disappear before multiprocessing observes the exit.
+            worker = None
         process.join(min(remaining, 0.02))
     process.join(0)
