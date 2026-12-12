@@ -84,8 +84,11 @@ def test_dig_mural_matches_history_and_survives_edits_navigation_and_resize(brow
         )
         heading = page.locator("#inspector .detail-heading")
         image = heading.locator(".hero-cover").bounding_box()
+        # History adds a date below the title. Compare the left and bottom
+        # anchors of the text, allowing for the extra line.
         title = heading.locator("h2").bounding_box()
-        return image, title
+        last = heading.locator(".detail-identity > :last-child").bounding_box()
+        return image, {"x": title["x"], "bottom": last["y"] + last["height"]}
 
     for width in (1440, 1150):
         page.set_viewport_size({"width": width, "height": 1000})
@@ -103,7 +106,7 @@ def test_dig_mural_matches_history_and_survives_edits_navigation_and_resize(brow
         history_image, history_title = geometry()
         for key in ("x", "y", "width", "height"):
             assert abs(history_image[key] - image[key]) < 1
-        for key in ("x", "y"):
+        for key in ("x", "bottom"):
             assert abs(history_title[key] - title[key]) < 1
         hold_images["value"] = True
         page.evaluate("window.muralFrames = []")

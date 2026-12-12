@@ -896,11 +896,24 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         ).click()
     else:
         app_page.get_by_role("button", name=screen, exact=True).click()
+    # Loading placeholders can move the scroll anchor when the response arrives.
+    if screen == "Activity":
+        expect(app_page.locator(".activity-history .empty-state")).to_be_visible()
+    elif screen == "Artists":
+        expect(app_page.locator("main .person-name").first).to_be_visible()
     # Check both initial layouts and the intermediate breakpoints on resize.
     check_list_header(app_page, screen, width)
     width = 1000 if width == 390 else 1200
-    app_page.set_viewport_size({"width": width, "height": 900})
+    resize_and_settle(app_page, width, 900)
     check_list_header(app_page, screen, width)
+
+
+def resize_and_settle(page, width, height):
+    page.set_viewport_size({"width": width, "height": height})
+    # Let media queries and ResizeObserver callbacks update the DOM before measuring.
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
 
 
 def check_list_header(app_page, screen, width):
@@ -3349,7 +3362,7 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
     # The content and controls do not change at intermediate breakpoints.
     # Exercise every geometry on the same profile, ending at the original width.
     for viewport in (1440, 2135, 1280, 1440) if width == 1440 else (390, 1024, 390):
-        app_page.set_viewport_size({"width": viewport, "height": 1000})
+        resize_and_settle(app_page, viewport, 1000)
         check_profile_layout(app_page, card, facts, links_parent, metadata, has_biography)
     if not has_biography:
         expect(card.locator(".profile-details")).to_have_count(0)
@@ -3368,7 +3381,9 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
 
 def check_profile_layout(app_page, card, facts, links_parent, metadata, has_biography):
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    links_box = links_parent.locator(".profile-links").bounding_box()
+    links = links_parent.locator(".profile-links")
+    expect(links).to_be_visible()
+    links_box = links.bounding_box()
     name_box = links_parent.locator("h1").bounding_box()
     assert links_box["y"] + links_box["height"] <= name_box["y"]
     if metadata:
