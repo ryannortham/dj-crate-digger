@@ -140,7 +140,8 @@ def test_loading_lists_disable_controls_until_response(
     open_app(page)
     held = []
     page.route(pattern, lambda route: held.append(route))
-    page.goto(f"http://crate.test/?view={view}" + ("&tab=history" if view == "dig" else ""))
+    with page.expect_request(pattern):
+        page.goto(f"http://crate.test/?view={view}" + ("&tab=history" if view == "dig" else ""))
     search = page.get_by_role("combobox", name=label, exact=True)
     trigger = page.get_by_role("button", name=toggle, exact=True)
     expect(search).to_be_disabled()

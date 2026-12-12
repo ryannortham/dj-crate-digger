@@ -53,20 +53,21 @@ def test_visible_rows_and_reload_are_deduplicated(library_page):
             }
 
     page.reload()
-    expect(page.locator(".track-row")).to_have_count(37)
+    rows = page.locator(".track-row")
+    expect(rows).to_have_count(12)
     first_visible = visible_ids()
     assert first_visible
     wait_for_receipts(first_visible)
     first = receipts("displayed")
     assert first_visible <= first.keys()
-    assert len(first) < len(receipts("delivered")) == 37
+    assert len(first) < len(receipts("delivered")) == 12
 
     # A reload can reveal another row as the layout settles. That is a new valid
     # exposure, not a duplicate. Compare the actual repeated track receipts, not
     # an aggregate count captured while other requests may still be in flight.
     completed.clear()
     page.reload()
-    expect(page.locator(".track-row")).to_have_count(37)
+    expect(rows).to_have_count(12)
     second_visible = visible_ids()
     wait_for_receipts(second_visible)
     repeated = first_visible & second_visible
@@ -77,7 +78,10 @@ def test_visible_rows_and_reload_are_deduplicated(library_page):
     with services.db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM recommendation_presentations").fetchone()[0] == 1
 
-    last = page.locator(".track-row").last
+    page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
+    expect(rows).to_have_count(37)
+    assert len(receipts("delivered")) == 37
+    last = rows.last
     last_id = int(last.get_attribute("data-outcome-track-id"))
     assert last_id not in after_reload
     last.scroll_into_view_if_needed()
