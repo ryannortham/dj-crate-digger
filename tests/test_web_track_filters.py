@@ -2,11 +2,12 @@
 
 from playwright.sync_api import expect
 from test_web_roundtrip import library_page as library_page
+from web_helpers import resize_and_settle
 
 
 def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewed(library_page):
     page, services = library_page
-    page.set_viewport_size({"width": 1440, "height": 950})
+    resize_and_settle(page, 1440, 950)
     search = page.get_by_role("combobox", name="Search tracks", exact=True)
     rows = page.locator(".track-row")
     expect(page.locator(".track-row")).to_have_count(2)
@@ -36,7 +37,8 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
     chip.hover()
     expect(page.get_by_role("tooltip")).to_have_text(label)
     chip.press("Escape")
-    page.set_viewport_size({"width": 390, "height": 950})
+    resize_and_settle(page, 390, 950)
+    expect(page.locator(".mobile-body")).to_be_visible()
     expect(chip).to_be_visible()
     assert chip.bounding_box()["height"] < 32
     chip.hover()
@@ -44,9 +46,12 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
     chip.press("Escape")
     chip.click()
     expect(chip).to_have_count(0)
-    page.set_viewport_size({"width": 1440, "height": 950})
-    search.fill("Beta")
+    # The breakpoint replaces the search input. Wait for the desktop list before typing.
+    resize_and_settle(page, 1440, 950)
+    expect(page.locator(".mobile-body")).to_have_count(0)
     expect(rows).to_have_count(2)
+    search.fill("Beta")
+    expect(search).to_have_value("Beta")
     expect(page.get_by_role("option", name="Beta", exact=True).locator(".portrait")).to_be_visible()
     page.get_by_role("option", name="Beta", exact=True).click()
     expect(
@@ -75,7 +80,7 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
     expect(search).to_be_enabled()
     expect(page.get_by_role("button", name="Toggle track filters", exact=True)).to_be_enabled()
     page.get_by_role("button", name="Remove Contains: second filter", exact=True).click()
-    page.set_viewport_size({"width": 390, "height": 950})
+    resize_and_settle(page, 390, 950)
     page.reload()
     expect(page.get_by_role("button", name="Remove Alpha filter", exact=True)).to_be_visible()
     expect(rows).to_have_count(1)
