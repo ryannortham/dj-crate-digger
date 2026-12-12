@@ -82,14 +82,14 @@ def test_on_deck_history_and_progress_sidebar(download_page):
     expect(page.get_by_role("button", name="Download loaded tracks (1)")).to_have_count(0)
     expect(page.locator("#date-heading")).to_have_text("Reviewed")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.set_viewport_size({"width": 960, "height": 900})
+    resize_and_settle(page, 960, 900)
     page.get_by_role("combobox", name="Search tracks").fill("unmatched")
     page.get_by_role("option", name="Contains “unmatched”").click()
     expect(page.get_by_text("No tracks match your filters.", exact=True)).to_be_visible()
     expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_be_enabled()
     expect(page.get_by_role("button", name="Toggle track filters", exact=True)).to_be_enabled()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.set_viewport_size({"width": 390, "height": 900})
+    resize_and_settle(page, 390, 900)
     page.get_by_role("button", name="Reset", exact=True).click()
     expect(page.locator(".downloads-list .track-row")).to_have_count(1)
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -130,7 +130,7 @@ def test_download_toggle_updates_navigation_and_persists(download_page):
         toggle.check()
         expect(page.get_by_role("button", name="Downloads", exact=True)).to_be_visible()
         assert services.config.acquisition.enabled
-    page.set_viewport_size({"width": 390, "height": 1000})
+    resize_and_settle(page, 390, 1000)
     card = page.locator("fieldset").filter(
         has=page.get_by_role("heading", name="Downloads", exact=True)
     )
@@ -372,7 +372,7 @@ def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page):
         }""")
 
     check_mural()
-    page.set_viewport_size({"width": 390, "height": 900})
+    resize_and_settle(page, 390, 900)
     check_mural()
     panel.get_by_role("button", name="Download tracks", exact=True).click()
     expect(panel.get_by_role("button", name="Download tracks", exact=True)).to_be_enabled()
@@ -439,10 +439,14 @@ def test_download_lists_automatically_load_all_pages(download_page):
 
 
 def check_history_filters(page):
-    page.set_viewport_size({"width": 1440, "height": 900})
+    resize_and_settle(page, 1440, 900)
+    # Crossing the breakpoint remounts the list and replaces the mobile search input.
+    expect(page.locator(".mobile-body")).to_have_count(0)
+    expect(page.locator(".downloads-list .track-row")).to_have_count(1)
     search = page.get_by_role("combobox", name="Search tracks", exact=True)
     expect(search).to_be_enabled()
     search.fill("Maker")
+    expect(search).to_have_value("Maker")
     with page.expect_response(
         lambda response: "/api/downloads?tab=history" in response.url and "artists=" in response.url
     ) as filtered:
@@ -593,7 +597,7 @@ def test_track_table_adapts_as_each_panel_closes(download_page):
         assert row.locator(".review-actions").is_visible() == (width > 928)
         assert row.evaluate("el => el.scrollWidth <= el.clientWidth")
 
-    page.set_viewport_size({"width": 2560, "height": 1376})
+    resize_and_settle(page, 2560, 1376)
     page.get_by_role("button", name="Expand library sidebar").click()
     page.get_by_role("button", name=f"Expand {right} sidebar").click()
     sets = row.locator(".latest-set")
