@@ -33,12 +33,13 @@ before a deployment that changes its schema; rollback needs compatible code and 
 
 ## Gates and artifact contract
 
-Linux runs `make check` (lockfiles, Python/UI lint, type checks, dead code, duplication,
-dependency security audits and Python/UI unit tests), followed by `make test-browser` with
-normal Chromium **and Firefox** coverage. Failures block publication; there is no Firefox
-exclusion or `continue-on-error`. Test logs, JUnit results and test temporary directories are
-retained as Actions artifacts, including on failure. Browser execution is attempted even if
-an earlier check fails, so its evidence remains available.
+Linux builds the web bundle once for all pytest jobs. A separate job runs static checks
+(lockfiles, Python/UI lint, types, dead code, duplication and dependency audits), then Vitest.
+Two backend jobs and twelve browser jobs split the complete pytest collections by case,
+including Chromium, Firefox, real playback and all viewport combinations. A failure in one
+job leaves the other jobs running for diagnostics. Each retains its own logs and pytest
+jobs also retain JUnit results and temporary directories. See [verification](verification.md)
+for the timing baseline and how to reproduce one job.
 
 Native jobs run lockfile validation, lint/format checks and all native tests, then
 `make -C collection_host release VERSION=<version>`, validate the archive checksum, extract it
@@ -48,7 +49,7 @@ credential. Runner labels are `macos-15` (arm64) and `macos-15-intel` (x86_64), 
 Both use Python 3.12.12 and uv 0.12.13. A tag supplies its version without `v`; other runs use
 `0.0.0+<full commit SHA>`.
 
-The image job waits for Linux verification and **both** native jobs. It downloads artifacts
+The image job starts after **both** native jobs and can overlap Linux tests. It downloads artifacts
 from that same workflow run, never from another branch or a previous successful run. The build
 context contract is the root `installers/` directory with these release payload names:
 
@@ -73,8 +74,10 @@ files or native service state into this directory.
 
 Container smoke also requires both packages to appear in owner Connections, rejects anonymous
 and integration-key downloads, and verifies the downloaded bytes against their checksums.
-After container smoke succeeds, a separate privileged job loads the exact tested image
-artifact and publishes it without rebuilding. Native release assets are uploaded to a draft
+BuildKit exports a Docker archive once. The image job loads it for smoke testing and
+uploads it only on publishable runs after smoke succeeds. A separate privileged job waits
+for all Linux checks and the tested image, then loads and publishes that same archive
+without rebuilding. Native release assets are uploaded to a draft
 release before it becomes visible. A failed upload leaves a draft for inspection/removal;
 remove that incomplete draft before rerunning the publication job. Do not replace assets of
 an already published version: issue a new version. Registry and Release publication are not

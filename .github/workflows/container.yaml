@@ -11,51 +11,104 @@ concurrency:
   group: container-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  verify:
+  web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      UV_PYTHON: '3.12.12'
-      PYTEST_ADDOPTS: --junitxml=ci-results/pytest.xml --basetemp=ci-results/tmp
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - &checkout
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
+      - &node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.11.1'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm --prefix ui ci --no-audit --no-fund
+      # TypeScript is checked by lint. Build one bundle for every pytest runner.
+      - run: npm exec -- vite build
+        working-directory: ui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-${{ github.sha }}
+          path: crate_digger/interfaces/api/static/
+          if-no-files-found: error
+          retention-days: 1
+
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_PYTHON: '3.12.12'
+    steps:
+      - *checkout
+      - &uv
+        uses: astral-sh/setup-uv@v7
         with:
           version: '0.12.13'
           python-version: '3.12.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.11.1'
-      - name: Install locked dependencies and browsers
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg pulseaudio
-          npm --prefix ui ci
-          uv sync --frozen
-          uv run --frozen camoufox fetch
-          uv run --frozen --with playwright==1.63.0 playwright install --with-deps chromium firefox --no-remove
-      - name: Full lint, types, dead code, duplication, security and unit checks
+      - *node
+      - run: npm --prefix ui ci --no-audit --no-fund
+      - run: uv sync --frozen
+      - name: Lint, types, dead code, duplication, security and UI tests
         run: |
           mkdir -p ci-results
           set -o pipefail
-          make check 2>&1 | tee ci-results/check.log
-      - name: Full Chromium and Firefox suite
-        if: ${{ !cancelled() }}
-        env:
-          PYTEST_ADDOPTS: --junitxml=ci-results/browser.xml --basetemp=ci-results/browser-tmp
-        run: |
-          mkdir -p ci-results
-          set -o pipefail
-          make test-browser 2>&1 | tee ci-results/browser.log
-      - name: Retain verification evidence, including failures
+          make check-static test-ui 2>&1 | tee ci-results/check.log
+      - &evidence
+        name: Retain verification evidence, including failures
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: verification-${{ github.sha }}
+          name: verification-${{ github.job }}-${{ strategy.job-index || 0 }}-${{ github.sha }}
           path: ci-results/
           retention-days: 14
+
+  backend:
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps: &pytest
+      - *checkout
+      - *uv
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio
+          uv sync --frozen
+          uv run --frozen --with playwright==1.63.0 playwright install --with-deps --only-shell chromium firefox --no-remove
+      - name: Clear tracked bundle before installing this run's build
+        run: rm -rf crate_digger/interfaces/api/static
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-${{ github.sha }}
+          path: crate_digger/interfaces/api/static
+      - name: Run test shard
+        env:
+          SHARD_INDEX: ${{ strategy.job-index }}
+          SHARD_COUNT: ${{ strategy.job-total }}
+          PYTHONHASHSEED: '0'
+          PYTEST_ADDOPTS: -p scripts.ci_shard --junitxml=ci-results/pytest.xml --basetemp=ci-results/tmp
+        run: |
+          mkdir -p ci-results
+          set -o pipefail
+          make test-${{ github.job }}-ci 2>&1 | tee ci-results/pytest.log
+      - *evidence
+
+  browser:
+    needs: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps: *pytest
 
   native:
     strategy:
@@ -71,13 +124,8 @@ jobs:
     env:
       UV_PYTHON: '3.12.12'
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version: '0.12.13'
-          python-version: '3.12.12'
+      - *checkout
+      - *uv
       - name: Verify native architecture, lockfile, lint and tests
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
@@ -103,6 +151,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: native-package-${{ matrix.arch }}-${{ github.sha }}
+          compression-level: 0
           path: |
             collection_host/dist/release/collection-host-macos-${{ matrix.arch }}.zip
             collection_host/dist/release/collection-host-macos-${{ matrix.arch }}.zip.sha256
@@ -115,13 +164,11 @@ jobs:
           path: collection_host/ci-native-tests.xml
 
   image:
-    needs: [verify, native]
+    needs: native
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: actions/download-artifact@v4
         with:
           pattern: native-package-*-${{ github.sha }}
@@ -133,27 +180,33 @@ jobs:
           python3 -m unittest discover -s tests -p test_deployment.py
           python3 -m unittest discover -s tests -p test_release_pipeline.py
           docker compose config --quiet
-      - name: Build immutable image with required installers
-        run: >-
-          docker build --tag "local/crate-digger:$GITHUB_SHA"
-          --build-arg REQUIRE_NATIVE_INSTALLERS=1
-          --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+      - uses: docker/setup-buildx-action@v3
+      - name: Build once and export the archive used by smoke and publication
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          tags: local/crate-digger:${{ github.sha }}
+          build-args: REQUIRE_NATIVE_INSTALLERS=1
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=server
+          cache-to: type=gha,scope=server,mode=min,ignore-error=true
+          outputs: type=docker,dest=${{ runner.temp }}/image.tar
+      - name: Load exported image
+        run: docker load < "$RUNNER_TEMP/image.tar"
       - name: Verify cold start and container replacement
         run: python3 scripts/smoke_container.py "local/crate-digger:$GITHUB_SHA" --require-native-installers
-      - name: Export tested image
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-        run: docker save "local/crate-digger:$GITHUB_SHA" | gzip > "$RUNNER_TEMP/image.tar.gz"
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         with:
           name: image-${{ github.sha }}
-          path: ${{ runner.temp }}/image.tar.gz
+          path: ${{ runner.temp }}/image.tar
           retention-days: 1
           compression-level: 0
 
   publish:
-    needs: image
+    needs: [verify, backend, browser, image]
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -163,9 +216,7 @@ jobs:
     outputs:
       image: ${{ steps.publish.outputs.image }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: actions/download-artifact@v4
         with:
           name: image-${{ github.sha }}
@@ -184,7 +235,7 @@ jobs:
       - name: Revalidate release assets and load tested image
         run: |
           python3 scripts/verify_installers.py installers
-          docker load < "$RUNNER_TEMP/image.tar.gz"
+          docker load < "$RUNNER_TEMP/image.tar"
       - name: Publish tested image
         id: publish
         env:
@@ -224,9 +275,7 @@ jobs:
       group: nas-deployment
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Prepare portable NAS definition
         run: >-
           docker compose -f compose.yaml -f compose.truenas.yaml -f compose.secrets.yaml

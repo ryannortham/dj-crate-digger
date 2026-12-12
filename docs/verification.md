@@ -48,6 +48,88 @@ interrupted-navigation and reduced-motion regressions.
 Tests require installed browsers and fail if they are unavailable. Reads and tests retain the
 existing isolated databases and API doubles; the selector never uses the local application database.
 
+## CI timing and coverage
+
+[Run 18](https://github.com/ryannortham/dj-crate-digger/actions/runs/48937826908)
+on 12 December 2026 took **45m09s** from push to promotion. These are measurements of
+the previous workflow. Some steps overlapped.
+
+| Work | Elapsed | What consumed the time |
+| --- | ---: | --- |
+| Linux setup | 1m51s | Runner steps and dependency installation |
+| Static checks and units | 4m39s | 1,350 pytest cases in 191s, 224 Vitest cases in 45s, about 43s elsewhere |
+| Browser suite | 27m22s | 833 cases in 1,630s plus the frontend build |
+| Native packages, concurrent | 3m00s Intel, 44s ARM | 27 tests took 15s Intel and 6s ARM. Intel packaging and smoke took 108s |
+| Image | 6m26s | Build 131s, smoke 35s, Docker save and gzip 196s |
+| Publication | 4m09s | Archive validation and load 75s, registry push 146s |
+| Promotion | 10s | Update the deployment branch for Portainer polling |
+
+The browser suite spent 507s in People and tuning, 134s in genres, 109s in prepared
+digs and 90s in downloads. History navigation alone consumed 94s across 24 cases.
+The longest individual browser case took 11s. Distributing whole files would leave a
+single job above the five-minute budget. Replaying the original cases across 12 browser and two backend jobs gives
+129–143s of browser work per runner and 84–103s of backend work before consolidation.
+These estimates exclude setup, queueing, uploads and contention. More concurrent jobs
+can increase billed runner minutes. The five-minute limit and two-minute goal apply to
+the complete workflow, including publication and promotion. Measure those from the run
+timestamps, including cold caches. The previous Intel job alone exceeded two minutes.
+
+Once the Intel job finishes in 180s, there are only 120s left for image assembly,
+container smoke, publication and promotion. Smoke and promotion used 45s of that.
+That leaves **75s** for all other image work, registry transfer and job handoffs.
+The new workflow reuses dependency layers, exports one archive directly from BuildKit
+and starts image work independently of Linux checks. The load and transfer costs still
+need measuring on GitHub. If they exceed that budget, prioritise transferring only changed
+layers between isolated build and publication jobs. Reducing browser coverage cannot
+shorten the native-to-publication path.
+
+In a local two-worker comparison the 41 Vitest files took 219.89s with the default pool
+and 58.79s with `vmThreads` and the two stream suites in Node. All 224 cases passed
+in both configurations. The streams use Node's Web Streams API. DOM tests still use
+jsdom with file isolation. These are single local samples under variable load, so use
+the next Actions run to assess the hosted gain.
+
+The cleanup removes screenshot writes that no test compared, preserves actual pixel
+comparisons and keeps both desktop and mobile checks. Media tests use fresh browser
+contexts and wait for relay activity. Transport pooling tests avoid real pacing delays
+while the separate rate-limit tests exercise pacing with a controlled clock.
+
+Five browser groups used 218s across 100 cases in run 18. They now use 52 cases.
+Headers and profiles still check every layout width, with intermediate widths checked
+on resize. History covers both entry points, both Back controls and cold and warm
+returns on phone and desktop. The two desktop sizes share combinations. Provider
+checks retry after dismissing a failure on each device. These cases do more work per
+page. Local JUnit totals for three of the five groups are below. Each pair ran
+sequentially in one pytest process under variable load. These are single samples.
+The combined benchmark stopped before writing results for headers and paged history.
+
+| Browser group | Before | After |
+| --- | ---: | ---: |
+| Provider checks | 83.17s | 49.85s |
+| Artist links and Back | 82.18s | 30.28s |
+| Profile biographies | 126.48s | 57.25s |
+
+Name validation sends the same 30 invalid writes and checks both saved resources
+after each write. Reusing one database per invalid value reduced setup from 30
+fixtures to six. A single local comparison under variable load took 85.75s before
+and 31.12s after, summed from JUnit. The 200 correlated samples took 12.5s on GitHub
+but exercise numerical convergence near rounding limits. Keep them alongside the
+sparse holdouts and the 50 constrained samples with independent gradient checks.
+
+Local `make verify` runs every case without sharding. To reproduce one CI job after
+`make init`, use its zero-based index and the size of its matrix. Rebuild the web bundle
+first if UI sources changed.
+
+```sh
+PYTHONHASHSEED=0 SHARD_INDEX=0 SHARD_COUNT=12 PYTEST_ADDOPTS="-p scripts.ci_shard" make test-browser-ci
+PYTHONHASHSEED=0 SHARD_INDEX=0 SHARD_COUNT=2 PYTEST_ADDOPTS="-p scripts.ci_shard" make test-backend-ci
+```
+
+The matrix supplies both values through GitHub's strategy context. Every job collects
+the same suite in the same order and takes every Nth item starting at its index.
+Keep collection deterministic across machines. Compare the union of the JUnit case
+names against the unsharded collection and check for duplicates when changing selection.
+
 ## Linux browser audio and restricted workspaces
 
 On Linux, install `ffmpeg` and Playwright's system dependencies. `make init` and
