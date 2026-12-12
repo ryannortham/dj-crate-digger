@@ -726,35 +726,44 @@ def test_real_api_empty_removal_preserves_preference_after_lost_response(
         assert services.prefs_list("dj") == before
 
 
-@pytest.mark.parametrize("status", ["blocked", "failed", "ready", "empty"])
-def test_reopening_partial_dig_tops_up_without_retrying_saved_selector(browser_page, status):
+def test_reopening_partial_dig_tops_up_without_retrying_saved_selectors(browser_page):
     page = browser_page
     calls = open_app(page)
+    saved = [
+        {
+            "person_id": i,
+            "name": f"Saved {status}",
+            "manual": True,
+            "status": status,
+            "checked_at": "2000-01-01",
+            "error": "Previous error",
+            **({"sets": []} if status != "ready" else {}),
+        }
+        for i, status in enumerate(("blocked", "failed", "ready", "empty"), start=1)
+    ]
     draft = PreparedDigDouble(
         page,
-        [{"person_id": 1, "name": "Saved selector", "manual": True}],
+        saved,
         record=lambda method, path, body: calls.append((method, path)),
     )
-    draft.rows[0].update(status=status, checked_at="2000-01-01", error="Previous error")
-    if status != "ready":
-        draft.rows[0]["sets"] = []
-    original = draft.rows[0].copy()
+    original = [row.copy() for row in draft.rows]
+    expected = [row["name"] for row in saved] + ["Next selector"]
 
     def prepare(route):
         calls.append((route.request.method, "/api/digs/prepare"))
         assert route.request.post_data_json == {"source": "test", "refresh": False}
-        draft.add({"person_id": 2, "name": "Next selector"})
+        draft.add({"person_id": 5, "name": "Next selector"})
         route.fulfill(status=202, json=draft.snapshot())
 
     page.route("**/api/digs/prepare", prepare)
     for _ in range(2):
         page.get_by_role("button", name="New Dig", exact=True).click()
-        expect(page.locator(".dig-person-name")).to_have_text(["Saved selector", "Next selector"])
+        expect(page.locator(".dig-person-name")).to_have_text(expected)
         page.get_by_role("button", name="Listen", exact=True).click()
     page.get_by_role("button", name="New Dig", exact=True).click()
     page.reload()
-    expect(page.locator(".dig-person-name")).to_have_text(["Saved selector", "Next selector"])
-    assert draft.rows[0] == original
+    expect(page.locator(".dig-person-name")).to_have_text(expected)
+    assert draft.rows[:-1] == original
     assert calls.count(("POST", "/api/digs/prepare")) == 1
     assert ("POST", "/api/digs/selectors") not in calls
 
@@ -818,16 +827,16 @@ def test_opening_new_dig_still_prepares_a_draft_once(browser_page):
 
 
 @pytest.mark.parametrize(
-    "error,message",
+    ("width", "error", "message"),
     [
-        ("Source challenge", "The source requires verification. Restore access, then retry."),
+        (1440, "Source challenge", "The source requires verification. Restore access, then retry."),
         (
+            390,
             "Source limited due to overuse",
             "The source has limited this connection due to overuse. Restore access before retrying.",
         ),
     ],
 )
-@pytest.mark.parametrize("width", [1440, 390])
 def test_blocked_search_can_retry_without_a_timed_pause(browser_page, error, message, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})

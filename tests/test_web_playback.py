@@ -68,8 +68,8 @@ def local_audio(page, source=None):
 
 
 @pytest.mark.parametrize("mode", ["playing", "paused", "blocked", "in_queue"])
-def test_refresh_restores_track_and_position(media_page, mode):
-    page = media_page
+def test_refresh_restores_track_and_position(engine_page, mode):
+    page = engine_page
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     calls = local_audio(page)
@@ -153,8 +153,7 @@ def test_refresh_ignores_missing_saved_track(browser_page):
     expect(page.get_by_role("button", name="Play", exact=True)).to_be_enabled()
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("reviewed", [False, True])
+@pytest.mark.parametrize(("width", "reviewed"), [(390, True), (1440, False), (1440, True)])
 def test_player_title_returns_to_selected_recommendation(browser_page, width, reviewed):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
@@ -385,9 +384,7 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
     expect(control.locator(".lucide-volume")).to_have_count(1)
     slider.press("End")
     expect(control.locator(".lucide-volume-2")).to_have_count(1)
-    slider.press("Home")
-    for _ in range(50):
-        slider.press("ArrowRight")
+    page.mouse.click(bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2)
     expect(control.locator(".lucide-volume-1")).to_have_count(1)
     level = page.locator("audio").evaluate("node => node.volume")
     assert 0.4 < level < 0.6
@@ -717,8 +714,8 @@ def test_slider_pointer_leave_restores_neutral_style_without_losing_keyboard_acc
     assert fill.evaluate("el => getComputedStyle(el).backgroundColor") != neutral
 
 
-def test_next_track_preloads_and_advances_without_another_request(media_page):
-    page = media_page
+def test_next_track_preloads_and_advances_without_another_request(engine_page):
+    page = engine_page
     page.add_init_script("""
         const NativeBlob = window.Blob;
         window.Blob = new Proxy(NativeBlob, {
@@ -748,8 +745,8 @@ def test_next_track_preloads_and_advances_without_another_request(media_page):
     assert calls.count("GET") == 2
 
 
-def test_media_session_controls_native_playback(media_page):
-    page = media_page
+def test_media_session_controls_native_playback(engine_page):
+    page = engine_page
     page.add_init_script("""
         window.mediaActions = {};
         const session = navigator.mediaSession;

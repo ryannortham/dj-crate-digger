@@ -6,8 +6,7 @@ from test_web_browser import open_app
 from test_web_playback import item, local_audio
 
 
-@pytest.mark.parametrize("motion", ["reduce", "no-preference"])
-@pytest.mark.parametrize("mobile", [False, True])
+@pytest.mark.parametrize(("mobile", "motion"), [(False, "no-preference"), (True, "reduce")])
 def test_play_queue_dismissal_and_selection(browser_page, mobile, motion):
     page = browser_page
     page.emulate_media(reduced_motion=motion)

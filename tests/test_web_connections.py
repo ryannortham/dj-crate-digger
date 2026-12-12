@@ -695,63 +695,58 @@ def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page, wi
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("engine", ["chromium", "firefox"])
 @pytest.mark.parametrize("width", [2048, 390])
-def test_long_connections_scroll_only_inside_workspace(web_playwright, engine, width):
-    browser = getattr(web_playwright, engine).launch()
-    try:
-        page = browser.new_page(viewport={"width": width, "height": 900})
-        page.emulate_media(reduced_motion="reduce")
-        data = integrations()
-        for row in (data[1], data[4]):
-            row["fields"].extend(
-                {
-                    "key": f"extra_{index}",
-                    "label": f"Connection setting {index}",
-                    "type": "text",
-                    "value": "saved",
-                }
-                for index in range(8)
-            )
-        open_app(
-            page,
-            integrations=data,
-            queue={
-                "items": [
-                    {
-                        "track_id": 1,
-                        "title": "Discovery",
-                        "artist": "Producer",
-                        "facts": {},
-                        "links": [{"provider": "tidal", "url": "https://tidal.com/track/1"}],
-                    }
-                ]
-            },
+def test_long_connections_scroll_only_inside_workspace(engine_page, width):
+    page = engine_page
+    page.set_viewport_size({"width": width, "height": 900})
+    data = integrations()
+    for row in (data[1], data[4]):
+        row["fields"].extend(
+            {
+                "key": f"extra_{index}",
+                "label": f"Connection setting {index}",
+                "type": "text",
+                "value": "saved",
+            }
+            for index in range(8)
         )
-        expect(page.locator(".player-slot")).to_have_attribute("data-open", "true")
-        open_connections(page)
-        geometry = """() => {
-            const rect = selector => {
-                const r = document.querySelector(selector).getBoundingClientRect();
-                return [r.x, r.y, r.width, r.height];
-            };
-            return {
-                header: rect('.workspace-header'),
-                navigation: rect(document.querySelector('.sidebar') ? '.sidebar' : '.topbar'),
-                player: rect('.player-slot'),
-            };
-        }"""
-        before = page.evaluate(geometry)
-        assert page.locator("main").evaluate("node => node.scrollHeight > node.clientHeight")
-        assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
-        page.locator("main").evaluate("node => { node.scrollTop = node.scrollHeight; }")
-        assert page.locator("main").evaluate("node => node.scrollTop > 0")
-        page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
-        assert page.evaluate("window.scrollY") == 0
-        assert page.evaluate(geometry) == before
-        assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
-    finally:
-        browser.close()
+    open_app(
+        page,
+        integrations=data,
+        queue={
+            "items": [
+                {
+                    "track_id": 1,
+                    "title": "Discovery",
+                    "artist": "Producer",
+                    "facts": {},
+                    "links": [{"provider": "tidal", "url": "https://tidal.com/track/1"}],
+                }
+            ]
+        },
+    )
+    expect(page.locator(".player-slot")).to_have_attribute("data-open", "true")
+    open_connections(page)
+    geometry = """() => {
+        const rect = selector => {
+            const r = document.querySelector(selector).getBoundingClientRect();
+            return [r.x, r.y, r.width, r.height];
+        };
+        return {
+            header: rect('.workspace-header'),
+            navigation: rect(document.querySelector('.sidebar') ? '.sidebar' : '.topbar'),
+            player: rect('.player-slot'),
+        };
+    }"""
+    before = page.evaluate(geometry)
+    assert page.locator("main").evaluate("node => node.scrollHeight > node.clientHeight")
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    page.locator("main").evaluate("node => { node.scrollTop = node.scrollHeight; }")
+    assert page.locator("main").evaluate("node => node.scrollTop > 0")
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    assert page.evaluate("window.scrollY") == 0
+    assert page.evaluate(geometry) == before
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
 
 
 @pytest.mark.parametrize("width", [1440, 390])

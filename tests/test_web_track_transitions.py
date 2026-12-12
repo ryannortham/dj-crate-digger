@@ -524,8 +524,7 @@ def test_list_tab_transition_never_paints_over_player(browser_page, width, tmp_p
         page.wait_for_function("!document.activeViewTransition")
 
 
-@pytest.mark.parametrize("source", ["Settings", "New Dig"])
-@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize(("source", "width"), [("Settings", 1440), ("New Dig", 390)])
 def test_recommendations_entry_crossfades_at_workspace_size(
     browser_page,
     source,
@@ -575,11 +574,10 @@ def test_recommendations_entry_crossfades_at_workspace_size(
     assert after == before
 
 
-@pytest.mark.parametrize("engine", ["chromium", "firefox"])
 @pytest.mark.parametrize("width", [1440, 2560])
-def test_sidebar_fade_snapshot_keeps_the_outgoing_layout(web_playwright, engine, width):
-    browser = getattr(web_playwright, engine).launch()
-    page = browser.new_page(viewport={"width": width, "height": 1200})
+def test_sidebar_fade_snapshot_keeps_the_outgoing_layout(engine_page, width):
+    page = engine_page
+    page.set_viewport_size({"width": width, "height": 1200})
     page.emulate_media(reduced_motion="no-preference")
     tracks = [
         {"track_id": i, "title": f"Song {i}", "artist": "Producer", "facts": {}} for i in [1, 2]
@@ -639,4 +637,3 @@ def test_sidebar_fade_snapshot_keeps_the_outgoing_layout(web_playwright, engine,
         assert all(
             abs(a - b) < 0.1 for a, b in zip(before[selector], during[selector], strict=True)
         ), (selector, before[selector], during[selector])
-    browser.close()

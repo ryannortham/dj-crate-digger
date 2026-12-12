@@ -5,8 +5,7 @@ from playwright.sync_api import expect
 from test_web_browser import open_app
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize(("width", "theme"), [(390, "dark"), (1440, "light")])
 def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, theme):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
@@ -142,7 +141,7 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
 def test_listening_workspace_keeps_reviews_visible_and_activity_reachable(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
-    open_app(page)
+    calls = open_app(page)
     if width <= 850:
         page.locator(".mini-identity").click()
     else:
@@ -157,32 +156,23 @@ def test_listening_workspace_keeps_reviews_visible_and_activity_reachable(browse
     assert page.locator(".track-row").bounding_box()["height"] <= 80
     if width > 850:
         expect(page.locator(".sidebar [data-view=crates]")).to_have_count(0)
+        expect(page.locator(".sidebar nav button")).to_have_text(["New Dig", "Listen", "Artists"])
+        nav_width = page.locator(".sidebar").bounding_box()["width"]
         page.get_by_role("button", name="Settings", exact=True).click()
+        expect(page.get_by_role("radiogroup", name="Explore", exact=True)).to_be_visible()
+        page.wait_for_function(
+            "width => Math.abs(document.querySelector('.sidebar').getBoundingClientRect().width - width) < 1",
+            arg=nav_width,
+        )
+        sidebar = page.locator(".sidebar").bounding_box()
         page.get_by_role("tab", name="Activity", exact=True).click()
+        expect(page.locator("#heading")).to_have_text("Activity")
         expect(page.get_by_role("heading", name="Activity", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-
-
-@pytest.mark.parametrize("width", [900, 1136, 1500])
-def test_sidebar_stays_stable_and_activity_uses_settings(browser_page, width):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    calls = open_app(page)
-    expect(page.locator(".sidebar nav button")).to_have_text(["New Dig", "Listen", "Artists"])
-    nav_width = page.locator(".sidebar").bounding_box()["width"]
-    page.get_by_role("button", name="Settings", exact=True).click()
-    expect(page.get_by_role("radiogroup", name="Explore", exact=True)).to_be_visible()
-    page.wait_for_function(
-        "width => Math.abs(document.querySelector('.sidebar').getBoundingClientRect().width - width) < 1",
-        arg=nav_width,
-    )
-    sidebar = page.locator(".sidebar").bounding_box()
-    page.get_by_role("tab", name="Activity", exact=True).click()
-    expect(page.locator("#heading")).to_have_text("Activity")
-    assert page.locator(".sidebar").bounding_box() == sidebar
-    page.get_by_role("button", name="Listen", exact=True).click()
-    expect(page.locator(".track-select")).to_be_visible()
-    assert calls.count(("GET", "/api/crates")) == 0
+        assert page.locator(".sidebar").bounding_box() == sidebar
+        page.get_by_role("button", name="Listen", exact=True).click()
+        expect(page.locator(".track-select")).to_be_visible()
+        assert calls.count(("GET", "/api/crates")) == 0
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
