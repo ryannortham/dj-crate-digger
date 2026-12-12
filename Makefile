@@ -1,4 +1,5 @@
 .PHONY: browser-audio init check check-change verify lock-check test test-unit test-browser lint typecheck deadcode duplicates security format build serve web
+.PHONY: check-static test-ui test-backend-ci test-browser-ci
 .DEFAULT_GOAL := init
 
 # Keep the existing web-test browser without overriding Camoufox's runtime dependency.
@@ -26,17 +27,25 @@ test: web acquisition-runtime browser-audio
 	npm --prefix ui test
 
 # Non-mutating verification; full browser coverage remains in `make test`.
-check: lock-check lint typecheck deadcode duplicates security test-unit
+check: check-static test-unit
+
+check-static: lock-check lint typecheck deadcode duplicates security
 
 lock-check:
 	uv lock --check
 	npm --prefix ui ci --dry-run --ignore-scripts --no-audit --no-fund
 
-test-unit: acquisition-runtime browser-audio
+test-unit: test-backend-ci test-ui
+
+test-backend-ci: acquisition-runtime browser-audio
 	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest --ignore-glob='tests/test_web*.py'
+
+test-ui:
 	npm --prefix ui test
 
-test-browser: web browser-audio
+test-browser: web test-browser-ci
+
+test-browser-ci: browser-audio
 	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest tests/test_web*.py --durations=10
 
 lint:

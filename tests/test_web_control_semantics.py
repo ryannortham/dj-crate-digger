@@ -95,7 +95,7 @@ def test_form_controls_have_real_help_targets_and_labels(browser_page):
 
 
 @pytest.mark.parametrize("width", [320, 1512, 2560])
-def test_settings_tabs_fit_and_keep_keyboard_navigation(browser_page, width, tmp_path):
+def test_settings_tabs_fit_and_keep_keyboard_navigation(browser_page, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 945})
     mock_app(page)
@@ -116,4 +116,3 @@ def test_settings_tabs_fit_and_keep_keyboard_navigation(browser_page, width, tmp
         const tab = el.getBoundingClientRect();
         return tab.left >= list.left - 1 && tab.right <= list.right + 1;
     }""")
-    page.screenshot(path=str(tmp_path / f"settings-tabs-{width}.png"))

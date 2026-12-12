@@ -797,9 +797,8 @@ def test_judge_key_mask_inline_test_and_enable_toggle(browser_page, width):
     "name,label", [("tidal", "Tidal"), ("soundcloud", "SoundCloud"), ("beatport", "Beatport")]
 )
 @pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("status", ["done", "failed"])
 def test_provider_actions_group_tests_with_reconnect_and_toast_diagnostics(
-    browser_page, tmp_path, name, label, width, status
+    browser_page, tmp_path, name, label, width
 ):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
@@ -813,11 +812,6 @@ def test_provider_actions_group_tests_with_reconnect_and_toast_diagnostics(
         "features": [{"label": "Catalogue", "status": "verified"}],
     }
     open_app(page, integrations=[row])
-    message = "Catalogue and previews verified." if status == "done" else "Connection was rejected."
-    page.route(
-        f"**/api/integrations/provider/{name}/check",
-        lambda route: route.fulfill(json={"status": status, "message": message}),
-    )
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Connections", exact=True).click()
     card = page.get_by_role("group", name=label, exact=True)
@@ -841,13 +835,23 @@ def test_provider_actions_group_tests_with_reconnect_and_toast_diagnostics(
         )
         < 1
     )
-    test.click()
-    toast_type = "success" if status == "done" else "error"
-    expect(
-        page.locator(
-            f'[data-slot="toast"][data-type="{toast_type}"] [data-slot="toast-description"]'
+    for status, message, toast_type, text in (
+        ("failed", "Connection was rejected.", "error", f"Sign in to {label} again."),
+        ("done", "Catalogue and previews verified.", "success", f"{label} connected."),
+    ):
+        page.route(
+            f"**/api/integrations/provider/{name}/check",
+            lambda route, _request, result={"status": status, "message": message}: route.fulfill(
+                json=result
+            ),
+            times=1,
         )
-    ).to_have_text(f"{label} connected." if status == "done" else f"Sign in to {label} again.")
-    expect(card.get_by_text(message, exact=False)).to_have_count(0)
-    expect(test).to_have_attribute("data-test-status", status)
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        test.click()
+        toast = page.locator(f'[data-slot="toast"][data-type="{toast_type}"]')
+        expect(toast.locator('[data-slot="toast-description"]')).to_have_text(text)
+        expect(card.get_by_text(message, exact=False)).to_have_count(0)
+        expect(test).to_have_attribute("data-test-status", status)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        if status == "failed":
+            toast.locator("[data-slot=toast-close]").click()
+            expect(toast).to_be_hidden()

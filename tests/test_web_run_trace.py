@@ -1,7 +1,6 @@
 """Dig traces use local snapshots and streams, never live sources or paid assessments."""
 
 import json
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -260,7 +259,6 @@ def test_activity_filters_reset_pagination_and_keep_diagnostic_event_text(browse
         "Find listening links"
     )
     expect(page.get_by_role("option", name="Dig", exact=True)).to_have_count(1)
-    page.screenshot(path=str(Path("/tmp") / f"crate-activity-filter-menu-{width}.png"))
     page.get_by_role("option", name="Find listening links", exact=True).click()
     expect(rows).to_have_count(1)
     field = page.get_by_role("combobox", name="Search activity", exact=True)
@@ -304,7 +302,6 @@ def test_activity_filters_reset_pagination_and_keep_diagnostic_event_text(browse
         bar.get_by_role("button", name="Remove Failed / incomplete filter", exact=True)
     ).to_be_visible()
     expect(rows).to_have_count(2)
-    page.screenshot(path=str(Path("/tmp") / f"crate-activity-filters-{width}.png"))
     toggle.click()
     expect(rows).to_have_count(26)
     toggle.click()
@@ -417,7 +414,6 @@ def test_trace_survives_updates_navigation_and_reload(browser_page, width, motio
     if motion == "reduce":
         spinner = page.locator('[data-stage="recommendations"] svg').first
         assert spinner.evaluate("e => getComputedStyle(e).animationName") == "none"
-    page.screenshot(path=str(Path("/tmp") / f"crate-dig-trace-{width}.png"))
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -474,7 +470,6 @@ def test_completed_trace_keeps_warnings_and_returns_to_recommendations(browser_p
     expect(saved.get_by_text("Failures", exact=True)).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     saved.locator('[data-stage="genres"]').scroll_into_view_if_needed()
-    page.screenshot(path=str(Path("/tmp") / f"crate-genre-trace-{width}.png"))
 
 
 @pytest.mark.parametrize(("width", "motion"), [(1440, "reduce"), (390, "no-preference")])
@@ -534,7 +529,6 @@ def test_activity_groups_artwork_and_reuses_saved_traces(browser_page, width, mo
     page.wait_for_function("""() => !document.getAnimations().some(animation =>
         animation.playState === 'running' && animation.effect.getTiming().iterations !== Infinity
     )""")
-    page.screenshot(path=str(Path("/tmp") / f"crate-activity-{width}.png"))
     group = history.get_by_role("button", name="Artwork updates 2 tasks")
     group.focus()
     group.press("Enter")
@@ -555,7 +549,6 @@ def test_activity_groups_artwork_and_reuses_saved_traces(browser_page, width, mo
     assert len([call for call in calls if call[0] == "POST"]) == before
     assert page.locator("button button").count() == 0
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.screenshot(path=str(Path("/tmp") / f"crate-activity-expanded-{width}.png"))
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -609,4 +602,3 @@ def test_provider_progress_rows_show_concurrent_work_without_status_banner(brows
         "Updating track links and artwork - SoundCloud"
     )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.screenshot(path=str(Path("/tmp") / f"crate-provider-trace-{width}.png"))

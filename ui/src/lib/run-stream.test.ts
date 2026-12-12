@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
 import { mergeRun, streamRun } from "./run-stream";
 import type { Run } from "./types";

@@ -2,7 +2,7 @@
 
 import pytest
 from playwright.sync_api import expect
-from test_web_browser import open_app
+from test_web_browser import mock_routes
 from test_web_roundtrip import library_page as library_page
 
 
@@ -86,22 +86,26 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize(
-    ("view", "label", "toggle"),
+filter_views = pytest.mark.parametrize(
+    ("view", "label", "toggle", "pattern"),
     [
-        ("queue", "Search tracks", "Toggle track filters"),
-        ("reviewed", "Search tracks", "Toggle track filters"),
-        ("people", "Search artists", "Toggle artist filters"),
-        ("activity", "Search activity", "Toggle activity filters"),
-        ("dig", "Search history", "Toggle history filters"),
+        ("queue", "Search tracks", "Toggle track filters", "**/api/queue?*"),
+        ("reviewed", "Search tracks", "Toggle track filters", "**/api/tracks/reviewed?*"),
+        ("people", "Search artists", "Toggle artist filters", "**/api/people?*"),
+        ("activity", "Search activity", "Toggle activity filters", "**/api/runs"),
+        ("dig", "Search history", "Toggle history filters", "**/api/people/history?*"),
     ],
 )
-def test_empty_lists_disable_filter_controls(browser_page, width, view, label, toggle):
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+@filter_views
+def test_empty_lists_disable_filter_controls(browser_page, width, view, label, toggle, pattern):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 950})
-    open_app(page, queue={"items": [], "total": 0})
-    page.route("**/api/runs", lambda route: route.fulfill(json=[]))
+    mock_routes(page, queue={"items": [], "total": 0})
+    if view == "activity":
+        page.route(pattern, lambda route: route.fulfill(json=[]))
     page.goto(f"http://crate.test/?view={view}" + ("&tab=history" if view == "dig" else ""))
     expect(page.get_by_role("combobox", name=label, exact=True)).to_be_disabled()
     expect(page.get_by_role("button", name=toggle, exact=True)).to_be_disabled()
@@ -122,22 +126,13 @@ def test_empty_filtered_tracks_remain_editable(library_page, width):
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize(
-    ("view", "label", "toggle", "pattern"),
-    [
-        ("queue", "Search tracks", "Toggle track filters", "**/api/queue?*"),
-        ("reviewed", "Search tracks", "Toggle track filters", "**/api/tracks/reviewed?*"),
-        ("people", "Search artists", "Toggle artist filters", "**/api/people?*"),
-        ("activity", "Search activity", "Toggle activity filters", "**/api/runs"),
-        ("dig", "Search history", "Toggle history filters", "**/api/people/history?*"),
-    ],
-)
+@filter_views
 def test_loading_lists_disable_controls_until_response(
     browser_page, width, view, label, toggle, pattern
 ):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 950})
-    open_app(page)
+    mock_routes(page)
     held = []
     page.route(pattern, lambda route: held.append(route))
     with page.expect_request(pattern):

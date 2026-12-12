@@ -28,7 +28,7 @@ def test_pool_is_reused_and_closed_after_workers(db, monkeypatch):
             },
         )
     )
-    backend = OpenAIDecisions(OpenAIDecisionsConfig(), transport)
+    backend = OpenAIDecisions(OpenAIDecisionsConfig(request_spacing_seconds=0), transport)
     judge = Judge(db, backend, persist=False, workers=4)
     assert judge.ask_many([(None, str(i), [FIT]) for i in range(20)]) == [{"fit": 0.75}] * 20
     assert len(clients) == 1

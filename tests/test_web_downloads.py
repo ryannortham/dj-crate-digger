@@ -109,7 +109,7 @@ def test_background_progress_toast_uses_downloads_destination(download_page):
 
 
 @pytest.mark.parametrize("width", [1800, 960, 390])
-def test_downloads_uses_library_rows_filters_and_selection(download_page, width, tmp_path):
+def test_downloads_uses_library_rows_filters_and_selection(download_page, width):
     page, _, _ = download_page
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(reduced_motion="reduce")
@@ -132,8 +132,6 @@ def test_downloads_uses_library_rows_filters_and_selection(download_page, width,
     expect(page.locator(".empty-state h2")).to_have_count(0)
     expect(page.locator(".empty-state-mark")).to_be_visible()
     expect(page.locator(".empty-state p")).to_have_text("Your download history will appear here.")
-    page.screenshot(path=str(tmp_path / f"downloads-{width}.png"), full_page=True)
-    print(f"Screenshot: {tmp_path / f'downloads-{width}.png'}")
 
 
 def test_downloads_hidden_when_disabled(download_page):
@@ -262,7 +260,6 @@ def test_download_settings_are_one_section_with_named_quality(download_page, wid
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.reload()
     expect(quality.get_by_role("radio", name="16/44.1 FLAC", exact=True)).to_be_checked()
-    card.screenshot(path=str(services.db.path.parent / f"download-settings-{width}.png"))
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -347,7 +344,7 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page, w
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page, width, tmp_path):
+def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page, width):
     page, _, _ = download_page
     page.set_viewport_size({"width": width, "height": 1000})
     tracks = [item(i) | {"downloadable": True} for i in range(1, 5)]
@@ -413,7 +410,6 @@ def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page, w
         return text.left >= button.left + parseFloat(style.paddingLeft)
             && text.right <= button.right - parseFloat(style.paddingRight);
     }""")
-    page.screenshot(path=str(tmp_path / f"download-sidebar-{width}.png"), full_page=True)
     panel.get_by_role("button", name="Download tracks", exact=True).click()
     expect(panel.get_by_role("button", name="Download tracks", exact=True)).to_be_enabled()
     assert submitted == [[1, 2, 3, 4, 5]]
@@ -711,7 +707,7 @@ def test_download_activity_shares_the_download_trace(download_page, width, statu
 
 
 @pytest.mark.parametrize("tab", ["New", "Reviewed", "Queue", "History"])
-def test_track_table_adapts_as_each_panel_closes(download_page, tab, tmp_path):
+def test_track_table_adapts_as_each_panel_closes(download_page, tab):
     page, services, tid = download_page
     listening = tab in {"New", "Reviewed"}
     if tab == "History":
@@ -777,7 +773,6 @@ def test_track_table_adapts_as_each_panel_closes(download_page, tab, tmp_path):
         width = row.evaluate("el => el.offsetWidth")
         if not toggle:
             assert width <= 768
-            page.screenshot(path=str(tmp_path / f"{tab}-panels-open.png"))
         if tab == "New" and width <= 1088:
             expect(row.locator(".dj-profile:visible")).to_have_count(2)
             expect(row.locator(".compact-portrait-count")).to_have_text("+3")

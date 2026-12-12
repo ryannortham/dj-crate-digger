@@ -275,8 +275,7 @@ def test_photo_misses_errors_and_cooldowns(svc):
     assert svc.people_show(dj, "dj")["artwork"][0]["url"] == PHOTO
 
 
-def test_optional_failure_keeps_queue_but_explicit_match_fails(svc, monkeypatch):
-    Store.broken.update(["One", "Two", "Artist", "DJ"])
+def sync_saved_sets(svc, monkeypatch):
     monkeypatch.setattr(svc, "collection_sync", lambda **kw: {})
     with svc.db.connect() as conn:
         set_ids = [row[0] for row in conn.execute("SELECT id FROM tracklists")]
@@ -290,6 +289,12 @@ def test_optional_failure_keeps_queue_but_explicit_match_fails(svc, monkeypatch)
     )
     result = Runner(svc).run("sync", {})
     assert result["status"] == "done", str(result)
+    return result
+
+
+def test_optional_failure_keeps_queue_but_explicit_match_fails(svc, monkeypatch):
+    Store.broken.update(["One", "Two", "Artist", "DJ"])
+    result = sync_saved_sets(svc, monkeypatch)
     assert result["result"]["enrichment"]["failed"] == 4
     assert len(result["result"]["queue"]["items"]) == 2
     result = Runner(svc).run("links-match", {"force": True})
@@ -298,19 +303,7 @@ def test_optional_failure_keeps_queue_but_explicit_match_fails(svc, monkeypatch)
 
 
 def test_sync_enriches_saved_ids_in_same_run(svc, monkeypatch):
-    monkeypatch.setattr(svc, "collection_sync", lambda **kwargs: {})
-    with svc.db.connect() as conn:
-        set_ids = [row[0] for row in conn.execute("SELECT id FROM tracklists")]
-    monkeypatch.setattr(
-        svc,
-        "tracklists_fetch",
-        lambda **kw: {
-            "status": "done",
-            "sources": {"test": {"measurement": {"tracklist_ids": set_ids}}},
-        },
-    )
-    result = Runner(svc).run("sync", {})
-    assert result["status"] == "done", str(result)
+    sync_saved_sets(svc, monkeypatch)
     assert svc.queue_list(offline=True)["items"][0]["links"][0]["artwork_url"] == COVER
     assert set(Store.calls) == {"One", "Two", "DJ", "Artist"}
     with svc.db.connect() as conn:

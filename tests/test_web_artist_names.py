@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 from playwright.sync_api import expect
 from test_web_roundtrip import library_page as library_page
@@ -36,9 +34,6 @@ def test_long_artist_config_scrolls_only_inside_workspace(library_page, width):
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     assert page.evaluate("window.scrollY") == 0
     assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
-    evidence = Path(__file__).parents[1] / ".local" / "artist-scroll"
-    evidence.mkdir(parents=True, exist_ok=True)
-    page.screenshot(path=str(evidence / f"artists-{width}.png"))
 
 
 def test_artist_groups_tolerate_backend_without_track_counts(library_page):
@@ -113,9 +108,6 @@ def test_group_statistics_align_across_short_and_long_names(library_page, width,
         ).evaluate("node => node.getBoundingClientRect().right")
         assert 11 <= positions[0][0]["labelLeft"] - name_right <= 13
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    evidence = Path(__file__).parents[1] / ".local" / "artist-group-counts"
-    evidence.mkdir(parents=True, exist_ok=True)
-    page.screenshot(path=str(evidence / f"aligned-{screen.lower()}-{width}.png"), full_page=True)
     if width == 1440:
         label = (
             f"Remove name group {names[1]}" if screen == "Artists" else f"Remove genre {names[1]}"
@@ -217,11 +209,6 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
     assert cell["right"] == cell["actionLeft"]
     assert cell["radius"] == "0px"
     trigger.hover()
-    hover_evidence = Path(__file__).parents[1] / ".local" / "artists-ui-review"
-    hover_evidence.mkdir(parents=True, exist_ok=True)
-    trigger.locator("xpath=ancestor::*[@data-slot='button-group'][1]").screenshot(
-        path=str(hover_evidence / f"whole-cell-hover-{width}.png"), animations="disabled"
-    )
     assert not any(rule["name"] == "Hyperbeam" for rule in services.names_list()["items"])
     page.get_by_label("Add another name", exact=True).fill("hyper")
     page.get_by_role("tab", name="General", exact=True).click()
@@ -252,19 +239,7 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
     for label in ("Review", "Cancel", "Save", "Back", "Recovery backup"):
         expect(page.get_by_role("button", name=label, exact=True)).to_have_count(0)
     expect(page.locator('[data-slot="dialog-content"]')).to_have_count(0)
-    evidence = Path(__file__).parents[1] / ".local" / "artists-ui-review"
-    evidence.mkdir(parents=True, exist_ok=True)
-    page.screenshot(
-        path=str(evidence / f"simple-artists-expanded-{width}.png"),
-        full_page=True,
-        animations="disabled",
-    )
     page.get_by_label("Artist", exact=True).scroll_into_view_if_needed()
-    page.screenshot(
-        path=str(evidence / f"simple-artists-inputs-{width}.png"),
-        full_page=True,
-        animations="disabled",
-    )
     page.reload()
     open_grouping(page, "Groups and duos", "Merge artists")
     expect(trigger).to_have_attribute("aria-expanded", "false")
@@ -276,11 +251,6 @@ def test_artist_names_save_directly_and_variants_start_collapsed(library_page, w
         person["name"] for person in services.people_search("hyper", catalogue=False)["items"]
     ] == ["Hyperbeam"]
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    page.screenshot(
-        path=str(evidence / f"simple-artists-{width}.png"),
-        full_page=True,
-        animations="disabled",
-    )
 
 
 def test_composite_removal_is_immediate_and_offers_undo(library_page):
@@ -462,14 +432,7 @@ def test_artist_fields_block_controls_and_render_markup_as_literal_text(library_
     expect(warning.locator('[data-slot="toast-icon"] svg')).to_have_css(
         "color", add.evaluate("el => getComputedStyle(el).color")
     )
-    evidence = Path(__file__).parents[1] / ".local" / "artists-ui-review"
-    evidence.mkdir(parents=True, exist_ok=True)
     page.mouse.move(0, 0)
-    page.screenshot(
-        path=str(evidence / f"group-validation-warning-{width}.png"),
-        full_page=True,
-        animations="disabled",
-    )
     assert writes == []
     assert services.names_list()["items"] == []
     field.fill("Chase & Status")

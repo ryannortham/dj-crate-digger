@@ -1,7 +1,5 @@
 """Grouping settings keep their explanations visible and drafts intact."""
 
-from pathlib import Path
-
 import pytest
 from playwright.sync_api import expect
 from test_web_roundtrip import library_page as library_page
@@ -27,9 +25,6 @@ def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page, wid
         expect(section.locator("header p")).to_be_visible()
         expect(section.locator(".editable-list")).to_have_count(0)
         assert section.evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
-    evidence = Path(__file__).parents[1] / ".local" / "grouping"
-    evidence.mkdir(parents=True, exist_ok=True)
-    page.screenshot(path=str(evidence / f"collapsed-{width}-{reduced}.png"))
 
     group = page.get_by_role("button", name="Groups and duos", exact=True)
     group.focus()
@@ -57,7 +52,6 @@ def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page, wid
         trigger.click()
         expect(page.get_by_label(label, exact=True)).to_have_value(value)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.screenshot(path=str(evidence / f"expanded-{width}-{reduced}.png"), full_page=True)
     page.get_by_role("tab", name="General", exact=True).click()
     open_grouping(page, *titles)
     expect(page.get_by_label("Artist name", exact=True)).to_have_value("Chase & Status")

@@ -48,48 +48,28 @@ def test_display_names_preserve_unicode_and_literal_punctuation(value):
     assert display_name(f"  {value}  ", limit=120, label="Name") == value
 
 
-@pytest.mark.parametrize(
-    "resource", ["artist", "artist_variant", "genre", "genre_variant", "rename"]
-)
 @pytest.mark.parametrize("value", ["  ", "A\x00B", "A\u202eB", "A\u200bB", "A\u2028B", "A" * 201])
-def test_api_rejects_invalid_names_without_changing_saved_rules(
-    client: TestClient, resource, value
-):
-    auth = {"Authorization": "Bearer secret"}
-    created = client.patch(
-        "/api/genres", headers=auth, json={"resource": "bucket", "values": {"name": "House"}}
-    )
+def test_api_rejects_invalid_names_without_changing_saved_rules(client: TestClient, value):
+    client.headers["Authorization"] = "Bearer secret"
+    created = client.patch("/api/genres", json={"resource": "bucket", "values": {"name": "House"}})
     assert created.status_code == 200
-    before_genres = client.get("/api/genres", headers=auth).json()
-    before_names = client.get("/api/names", headers=auth).json()
+    before_genres = client.get("/api/genres").json()
+    before_names = client.get("/api/names").json()
     bid = next(b["id"] for b in before_genres["buckets"] if b["name"] == "House")
-    if resource.startswith("artist"):
-        response = client.put(
-            "/api/names",
-            headers=auth,
-            json={
-                "name": value if resource == "artist" else "Primary Artist",
-                "variants": [value] if resource == "artist_variant" else [],
-                "dry_run": False,
-            },
-        )
-    else:
-        values = {"name": value}
-        if resource == "genre_variant":
-            values["bucket_id"] = bid
-        elif resource == "rename":
-            values["id"] = bid
-        response = client.patch(
+    for method, url, body in (
+        ("PUT", "/api/names", {"name": value, "variants": [], "dry_run": False}),
+        ("PUT", "/api/names", {"name": "Primary Artist", "variants": [value], "dry_run": False}),
+        ("PATCH", "/api/genres", {"resource": "bucket", "values": {"name": value}}),
+        (
+            "PATCH",
             "/api/genres",
-            headers=auth,
-            json={
-                "resource": "group" if resource == "genre_variant" else "bucket",
-                "values": values,
-            },
-        )
-    assert response.status_code == 422
-    assert client.get("/api/names", headers=auth).json() == before_names
-    assert client.get("/api/genres", headers=auth).json() == before_genres
+            {"resource": "group", "values": {"name": value, "bucket_id": bid}},
+        ),
+        ("PATCH", "/api/genres", {"resource": "bucket", "values": {"name": value, "id": bid}}),
+    ):
+        assert client.request(method, url, json=body).status_code == 422, body
+        assert client.get("/api/names").json() == before_names, body
+        assert client.get("/api/genres").json() == before_genres, body
 
 
 @pytest.fixture

@@ -21,13 +21,6 @@ RUN --mount=type=cache,target=/opt/browser-cache/uv \
     && rm -rf /var/lib/apt/lists/* \
     && uv venv /opt/acquisition \
     && uv pip install --python /opt/acquisition/bin/python -r /opt/requirements-acquisition.txt --override /opt/requirements-acquisition-overrides.txt
-COPY --chmod=0644 config.example.yaml /opt/crate-digger/config.defaults.yaml
-COPY installers/ /opt/crate-digger/installers/
-COPY scripts/verify_installers.py /opt/crate-digger/verify_installers.py
-ARG REQUIRE_NATIVE_INSTALLERS=0
-RUN if [ "$REQUIRE_NATIVE_INSTALLERS" = 1 ]; then \
-      python /opt/crate-digger/verify_installers.py /opt/crate-digger/installers; \
-    fi
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/opt/browser-cache/uv \
@@ -50,6 +43,15 @@ RUN --mount=type=cache,target=/opt/browser-cache/uv \
 RUN mkdir -p /config /data /music /rekordbox \
     && chown 1000:1000 /config /data /music /rekordbox \
     && chmod 1777 /opt/browser-cache
+
+# Per-commit installers must not invalidate the dependency and browser layers.
+COPY --chmod=0644 config.example.yaml /opt/crate-digger/config.defaults.yaml
+COPY installers/ /opt/crate-digger/installers/
+COPY scripts/verify_installers.py /opt/crate-digger/verify_installers.py
+ARG REQUIRE_NATIVE_INSTALLERS=0
+RUN if [ "$REQUIRE_NATIVE_INSTALLERS" = 1 ]; then \
+      python /opt/crate-digger/verify_installers.py /opt/crate-digger/installers; \
+    fi
 
 USER 1000:1000
 # Mutable settings live under /config; sessions, secrets and database under /data.

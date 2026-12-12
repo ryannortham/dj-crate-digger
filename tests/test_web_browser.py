@@ -13,7 +13,7 @@ from web_helpers import (
 )
 
 
-def open_app(
+def mock_routes(
     page,
     *,
     queue=None,
@@ -141,16 +141,20 @@ def open_app(
 
     page.route("**/*", route)
     PreparedDigDouble(page, record=lambda method, path, body: calls.append((method, path)))
+    return calls
+
+
+def open_app(page, *, queue=None, unauthorised=False, **options):
+    calls = mock_routes(page, queue=queue, unauthorised=unauthorised, **options)
     url = "http://crate.test/?view=queue#token=fixture-only"
     if unauthorised:
         page.goto(url)
     else:
         with page.expect_response(lambda response: urlsplit(response.url).path == "/api/queue"):
             page.goto(url)
-    if not unauthorised and (queue or {}).get("items", [item]):
-        expect(page.locator("#playing strong")).to_have_text(
-            (queue or {}).get("items", [item])[0]["title"]
-        )
+    items = (queue or {}).get("items", [{"title": "Discovery"}])
+    if not unauthorised and items:
+        expect(page.locator("#playing strong")).to_have_text(items[0]["title"])
     return calls
 
 
@@ -225,7 +229,6 @@ def test_related_tracks_use_song_cards_and_the_shared_player(browser_page, width
     assert card.evaluate("node => node.scrollWidth <= node.clientWidth")
     assert card.bounding_box()["height"] <= 60
     card.evaluate("node => window.relatedCard = node")
-    page.screenshot(path=f"/tmp/crate-related-song-cards-{width}.png", full_page=True)
     card.get_by_role("button", name=f"Play {related['title']}", exact=True).click()
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
     expect(page.locator("#playing strong")).to_have_text(related["title"])

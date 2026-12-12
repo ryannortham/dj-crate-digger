@@ -190,12 +190,6 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
         assert max(box["width"] for box in buttons) - min(box["width"] for box in buttons) < 1
         for left, right in zip(buttons, buttons[1:], strict=False):
             assert abs(left["x"] + left["width"] - right["x"]) < 1
-    # Keep render evidence from the real app, served with an isolated database.
-    from pathlib import Path
-
-    evidence = Path(__file__).parents[1] / ".local" / "discovery-ui-review"
-    evidence.mkdir(parents=True, exist_ok=True)
-    page.screenshot(path=str(evidence / f"discovery-{width}.png"), full_page=True)
 
 
 def test_review_can_be_cleared_using_the_same_button(library_page):

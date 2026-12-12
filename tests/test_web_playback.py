@@ -67,24 +67,9 @@ def local_audio(page, source=None):
     return calls
 
 
-@pytest.fixture(params=["chromium", "firefox"])
-def refresh_page(web_playwright, request):
-    options = (
-        {"firefox_user_prefs": {"media.autoplay.default": 0}} if request.param == "firefox" else {}
-    )
-    browser = getattr(web_playwright, request.param).launch(**options)
-    try:
-        page = browser.new_page()
-        page.set_default_timeout(5000)
-        page.emulate_media(reduced_motion="reduce")
-        yield page
-    finally:
-        browser.close()
-
-
 @pytest.mark.parametrize("mode", ["playing", "paused", "blocked", "in_queue"])
-def test_refresh_restores_track_and_position(refresh_page, mode):
-    page = refresh_page
+def test_refresh_restores_track_and_position(media_page, mode):
+    page = media_page
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     calls = local_audio(page)
@@ -746,8 +731,8 @@ def test_slider_pointer_leave_restores_neutral_style_without_losing_keyboard_acc
     assert fill.evaluate("el => getComputedStyle(el).backgroundColor") != neutral
 
 
-def test_next_track_preloads_and_advances_without_another_request(refresh_page):
-    page = refresh_page
+def test_next_track_preloads_and_advances_without_another_request(media_page):
+    page = media_page
     page.add_init_script("""
         const NativeBlob = window.Blob;
         window.Blob = new Proxy(NativeBlob, {
@@ -777,8 +762,8 @@ def test_next_track_preloads_and_advances_without_another_request(refresh_page):
     assert calls.count("GET") == 2
 
 
-def test_media_session_controls_native_playback(refresh_page):
-    page = refresh_page
+def test_media_session_controls_native_playback(media_page):
+    page = media_page
     page.add_init_script("""
         window.mediaActions = {};
         const session = navigator.mediaSession;

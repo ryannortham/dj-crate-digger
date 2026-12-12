@@ -1,7 +1,5 @@
 """Completion stays on deck; only an explicit next step or navigation advances it."""
 
-from pathlib import Path
-
 import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
@@ -86,7 +84,6 @@ def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduce
         "window.digAnimations.filter(a => a.id === 'track-crossfade').map(a => a.effect.getTiming().duration)"
     )
     assert not durations if reduced else 400 in durations
-    page.screenshot(path=str(Path("/tmp") / f"crate-dig-completion-{width}-{reduced}.png"))
     page.get_by_role("button", name="Recommended tracks", exact=True).click()
     expect(page.get_by_role("button", name="Recommended tracks", exact=True)).to_have_attribute(
         "aria-expanded", "false"
@@ -112,4 +109,3 @@ def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduce
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     assert state["prepared"] == 1
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.screenshot(path=str(Path("/tmp") / f"crate-next-dig-{width}-{reduced}-{advance}.png"))

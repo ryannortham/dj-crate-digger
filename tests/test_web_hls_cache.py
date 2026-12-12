@@ -20,21 +20,6 @@ from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.plugin import SoundCloud
 
 
-@pytest.fixture(params=["chromium", "firefox"])
-def hls_page(web_playwright, request):
-    options = (
-        {"firefox_user_prefs": {"media.autoplay.default": 0}} if request.param == "firefox" else {}
-    )
-    browser = getattr(web_playwright, request.param).launch(**options)
-    try:
-        page = browser.new_page()
-        page.set_default_timeout(5000)
-        page.emulate_media(reduced_motion="reduce")
-        yield page
-    finally:
-        browser.close()
-
-
 @pytest.fixture
 def relay(tmp_path, monkeypatch):
     monkeypatch.setenv("CRATE_DIGGER_SOUNDCLOUD_ACCOUNT_TOKEN", "private-token")
@@ -82,13 +67,6 @@ def relay(tmp_path, monkeypatch):
     with TestClient(create_app(services, token="fixture")) as client:
 
         def connect(page, tid):
-            page.expose_function("relayRequests", lambda: dict(requests))
-            poll = (
-                "setInterval(async () => { window.relayState = await window.relayRequests(); }, 20)"
-            )
-            page.add_init_script(poll)
-            page.evaluate(poll)
-
             def route(request):
                 url = urlsplit(request.request.url)
                 response = client.request(
@@ -114,9 +92,16 @@ def relay(tmp_path, monkeypatch):
         yield connect, requests
 
 
+def wait_for_segment(page, requests, path):
+    # The relay increments the counter before fulfilling the browser response.
+    if not requests[path]:
+        page.wait_for_event("response", predicate=lambda _: requests[path] > 0)
+    assert requests[path] == 1
+
+
 @pytest.mark.parametrize("native", [False, True])
-def test_hls_next_track_fetches_audio_before_selection(hls_page, relay, native):
-    page = hls_page
+def test_hls_next_track_fetches_audio_before_selection(media_page, relay, native):
+    page = media_page
     if not native:
         force_hlsjs(page)
     following = {**soundcloud_track(), "track_id": 2, "title": "Next HLS"}
@@ -127,7 +112,7 @@ def test_hls_next_track_fetches_audio_before_selection(hls_page, relay, native):
     connect(page, 2)
     page.get_by_role("button", name="Play Discovery 1", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
-    page.wait_for_function("window.relayState?.['/track/segment2.m4s'] === 1")
+    wait_for_segment(page, requests, "/track/segment2.m4s")
     assert requests["/track/init.mp4"] == 1
     for index in range(3):
         assert requests[f"/track/segment{index}.m4s"] == 1
@@ -146,8 +131,8 @@ def test_hls_next_track_fetches_audio_before_selection(hls_page, relay, native):
 
 @pytest.mark.parametrize("native", [False, True])
 @pytest.mark.parametrize("paused", [False, True])
-def test_hls_refresh_uses_relay_buffers_and_saved_position(hls_page, relay, native, paused):
-    page = hls_page
+def test_hls_refresh_uses_relay_buffers_and_saved_position(media_page, relay, native, paused):
+    page = media_page
     if not native:
         force_hlsjs(page)
     track = soundcloud_track()
@@ -156,12 +141,13 @@ def test_hls_refresh_uses_relay_buffers_and_saved_position(hls_page, relay, nati
     connect, requests = relay
     connect(page, 1)
     page.get_by_role("button", name="Play", exact=True).click()
+    wait_for_segment(page, requests, "/track/segment0.m4s")
     page.wait_for_function("document.querySelector('audio').currentTime > 0.1")
     page.locator("audio").evaluate("audio => audio.currentTime = 21")
     page.wait_for_function("document.querySelector('audio').currentTime >= 21")
     if paused:
         page.get_by_role("button", name="Pause", exact=True).click()
-    page.wait_for_function("window.relayState?.['/track/segment3.m4s'] === 1")
+    wait_for_segment(page, requests, "/track/segment3.m4s")
     before = requests.copy()
     page.reload()
     page.wait_for_function("document.querySelector('audio')?.currentTime >= 21")

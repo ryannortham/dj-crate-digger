@@ -48,9 +48,32 @@ def web_browser(chromium):
         context.close()
 
 
+@pytest.fixture(scope="module")
+def media_firefox(web_playwright):
+    browser = web_playwright.firefox.launch(firefox_user_prefs={"media.autoplay.default": 0})
+    yield browser
+    browser.close()
+
+
+@pytest.fixture(params=["chromium", "firefox"])
+def media_page(request):
+    browser = request.getfixturevalue(
+        "chromium" if request.param == "chromium" else "media_firefox"
+    )
+    page = reduced_motion_page(browser)
+    try:
+        yield page
+    finally:
+        page.context.close()
+
+
 @pytest.fixture
 def browser_page(web_browser):
-    page = web_browser.new_page()
+    return reduced_motion_page(web_browser)
+
+
+def reduced_motion_page(browser):
+    page = browser.new_page()
     page.set_default_timeout(5000)
     page.emulate_media(reduced_motion="reduce")
     return page

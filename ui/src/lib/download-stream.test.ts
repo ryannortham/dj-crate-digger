@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
 import { streamDownloads } from "./download-stream";
 vi.mock("./api", () => ({ apiResponse: vi.fn() }));

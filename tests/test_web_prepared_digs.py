@@ -621,7 +621,6 @@ def test_history_filters_rows_and_only_shows_available_details(browser_page, wid
     ).to_be_visible()
     expect(page.get_by_role("link", name="VNSSA @ Warehouse")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.screenshot(path=f"/tmp/crate-dig-history-{width}.png", full_page=True)
     if width < 850:
         page.get_by_role("button", name="Back to history").click()
     page.clock.set_fixed_time("2026-10-30T00:00:00Z")

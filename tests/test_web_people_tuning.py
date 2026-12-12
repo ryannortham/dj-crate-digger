@@ -865,7 +865,7 @@ def test_artist_dig_toggle_reconciles_failed_responses(app_page, saved):
     expect(app_page.locator("#heading")).to_have_text("Artists")
 
 
-@pytest.mark.parametrize("width", [390, 1000, 1200, 1440])
+@pytest.mark.parametrize("width", [390, 1440])
 @pytest.mark.parametrize(
     "screen",
     [
@@ -896,6 +896,14 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         ).click()
     else:
         app_page.get_by_role("button", name=screen, exact=True).click()
+    # Check both initial layouts and the intermediate breakpoints on resize.
+    check_list_header(app_page, screen, width)
+    width = 1000 if width == 390 else 1200
+    app_page.set_viewport_size({"width": width, "height": 900})
+    check_list_header(app_page, screen, width)
+
+
+def check_list_header(app_page, screen, width):
     header_selector = (
         ".main-panel .dig-page-header" if screen == "New Dig" else ".main-panel .page-header"
     )
@@ -963,6 +971,7 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
     header.evaluate("""el => {
         const content = document.createElement('div');
         content.style.minHeight = '2000px';
+        content.id = 'scroll-fixture';
         document.querySelector('main').appendChild(content);
     }""")
     before = header.bounding_box()
@@ -985,6 +994,8 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         const box = el.getBoundingClientRect();
         return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + 1));
     }""")
+    app_page.locator("main").evaluate("el => el.scrollTop = 0")
+    app_page.locator("#scroll-fixture").evaluate("el => el.remove()")
     if screen == "Artists":
         toggle = header.get_by_role("button", name="Toggle artist filters", exact=True)
         expect(toggle).to_have_attribute("aria-expanded", "false")
@@ -994,6 +1005,8 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         expect(header.get_by_role("button", name="Filter artists", exact=True)).to_be_visible()
         expect(header.get_by_role("button", name="Filter genres", exact=True)).to_be_visible()
         assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        toggle.click()
+        expect(toggle).to_have_attribute("aria-expanded", "false")
     elif screen in {"Listen", "Reviewed", "New Dig"}:
         expect(header.locator("input")).to_be_visible()
         assert header.locator(".dig-add, .library-search-controls").evaluate("""el => {
@@ -1046,7 +1059,7 @@ def test_track_headings_stay_below_top_bar_after_scroll_and_resize(app_page, rev
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path):
+def test_artist_and_genre_chips_filter_full_directory(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 900})
     mock_app(app_page)
     reads = []
@@ -1149,14 +1162,12 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     directory_search.focus()
     expect(directory_search).to_have_css("border-top-width", "0px")
     assert group.evaluate("el => getComputedStyle(el).boxShadow") != "none"
-    page.screenshot(path=str(tmp_path / f"artist-filter-focus-{width}.png"))
     expect(toggle).to_have_attribute("aria-expanded", "false")
     expect(page.get_by_role("group", name="Artist filters", exact=True)).to_have_count(0)
     directory_search.fill("Artist 61")
     expect(cards).to_have_count(12)
     suggestion = page.get_by_role("option", name="Artist 61", exact=True)
     expect(suggestion.locator(".portrait")).to_be_visible()
-    page.screenshot(path=str(tmp_path / f"artist-filter-suggestions-{width}.png"))
     directory_search.press("ArrowDown")
     directory_search.press("Enter")
     expect(directory_search).to_have_value("")
@@ -1177,7 +1188,6 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     page.mouse.move(0, 0)
     expect(toggle).to_have_css("background-color", active_background)
     expect(toggle).to_have_css("color", active_colour)
-    page.screenshot(path=str(tmp_path / f"artist-filter-action-active-{width}.png"))
     directory_search.fill("Artist 6")
     expect(page.get_by_role("option", name="Artist 61", exact=True)).to_have_count(0)
     page.get_by_role("option", name="Artist 6", exact=True).click()
@@ -1193,7 +1203,6 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     directory_search.fill("house")
     genre_suggestion = page.get_by_role("option", name="Deep House", exact=True)
     expect(genre_suggestion.locator('[data-slot="badge"]')).to_have_text("Deep House")
-    page.screenshot(path=str(tmp_path / f"genre-filter-suggestions-{width}.png"))
     directory_search.press("ArrowDown")
     directory_search.press("Enter")
     expect(directory_search).to_have_value("")
@@ -1227,7 +1236,6 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     expect(page.get_by_role("option", name="Artist 1", exact=True)).to_have_count(0)
     assert artist_option.bounding_box()["height"] >= 50
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.screenshot(path=str(tmp_path / f"artist-picker-{width}.png"))
     search.fill("")
     expect(page.get_by_role("option")).to_have_count(0)
     search.fill("  ARTIST 61  ")
@@ -1255,7 +1263,6 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     expect(genre_badge).to_have_attribute("data-slot", "badge")
     expect(genre_badge).to_have_text("Deep House")
     expect(genre_badge.locator(".portrait")).to_have_count(0)
-    page.screenshot(path=str(tmp_path / f"artist-filter-badges-{width}.png"))
     expect(cards).to_have_count(1)
     directory_search.fill("unmatched artist")
     expect(
@@ -1297,7 +1304,6 @@ def test_artist_and_genre_chips_filter_full_directory(app_page, width, tmp_path)
     expect(cards.first).to_contain_text("Artist 1")
     assert reads[-1]["contains"] == ["HOUSE"]
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.screenshot(path=str(tmp_path / f"artist-filters-{width}.png"))
     toggle.click()
     expect(toggle).to_have_attribute("aria-expanded", "false")
     page.reload()
@@ -2203,7 +2209,6 @@ def test_dig_history_sidebar_and_icon_feedback(app_page, width, reduced):
     expect(app_page.locator(".dig-history")).not_to_contain_text("Added")
     expect(app_page.locator(".dig-history-person .dig-history-select a")).to_have_count(0)
     app_page.locator("main").evaluate("e => e.scrollTop = 0")
-    app_page.screenshot(path=f"/tmp/crate-dig-recommendations-{width}.png", full_page=True)
     if width < 850:
         app_page.get_by_role("button", name="Back to history").click()
     app_page.get_by_role("tab", name="On Deck", exact=True).click()
@@ -2229,9 +2234,19 @@ def test_dig_history_sidebar_and_icon_feedback(app_page, width, reduced):
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("origin", ["next", "history-card", "history-sidebar"])
-@pytest.mark.parametrize("browser_back", [False, True])
+# The paged history regression covers both return paths. Keep a single-result
+# card and phone dialog here, plus both back controls for On Deck.
+@pytest.mark.parametrize(
+    ("width", "origin", "browser_back"),
+    [
+        (390, "next", True),
+        (390, "next", False),
+        (1440, "next", True),
+        (1440, "next", False),
+        (390, "history-sidebar", True),
+        (1440, "history-card", False),
+    ],
+)
 def test_dig_artist_links_return_to_the_originating_tab(app_page, width, origin, browser_back):
     page = app_page
     page.set_viewport_size({"width": width, "height": 1000})
@@ -2313,25 +2328,14 @@ def test_dig_artist_links_return_to_the_originating_tab(app_page, width, origin,
         expect(page.locator(".dig-selector")).to_have_count(1)
 
 
-@pytest.mark.parametrize("width", [2135, 1440, 390])
-@pytest.mark.parametrize("entrypoint", ["card", "sidebar"])
-@pytest.mark.parametrize("cold", [False, True])
-@pytest.mark.parametrize("browser_back", [False, True])
-def test_history_artist_back_restores_selection_filter_and_scroll(
-    app_page, width, entrypoint, cold, browser_back
-):
-    page = app_page
-    page.set_viewport_size({"width": width, "height": 900})
-    if cold:
-        page.emulate_media(reduced_motion="no-preference")
-    mock_app(page)
+def paged_history(page, *, checked):
     rows = [
         {
             "person_id": i,
             "name": f"DJ {i:03}",
             "sets": [],
             "recommendations": [],
-            "checked_at": "2026-10-26",
+            **({"checked_at": "2026-10-26"} if checked else {}),
             "completed_at": "2026-10-26",
         }
         for i in range(1, 81)
@@ -2359,8 +2363,10 @@ def test_history_artist_back_restores_selection_filter_and_scroll(
             }
         ),
     )
-    page.get_by_role("button", name="New Dig", exact=True).click()
-    page.get_by_role("tab", name="History", exact=True).click()
+    return offsets
+
+
+def select_second_history_page_artist(page):
     with page.expect_response(
         lambda response: (
             "/api/people/history?" in response.url
@@ -2382,6 +2388,37 @@ def test_history_artist_back_restores_selection_filter_and_scroll(
     )
     select.click()
     expect(select).to_have_attribute("aria-pressed", "true")
+    return card, select
+
+
+# Both desktop widths use the same inspector. Exercise every entry/cache/back
+# combination on desktop and on the phone, where returning can reopen a dialog.
+@pytest.mark.parametrize("entrypoint", ["card", "sidebar"])
+@pytest.mark.parametrize(
+    ("width", "cold", "browser_back"),
+    [
+        (390, False, False),
+        (390, False, True),
+        (390, True, False),
+        (390, True, True),
+        (1440, False, False),
+        (1440, True, True),
+        (2135, False, True),
+        (2135, True, False),
+    ],
+)
+def test_history_artist_back_restores_selection_filter_and_scroll(
+    app_page, width, entrypoint, cold, browser_back
+):
+    page = app_page
+    page.set_viewport_size({"width": width, "height": 900})
+    if cold:
+        page.emulate_media(reduced_motion="no-preference")
+    mock_app(page)
+    offsets = paged_history(page, checked=True)
+    page.get_by_role("button", name="New Dig", exact=True).click()
+    page.get_by_role("tab", name="History", exact=True).click()
+    card, select = select_second_history_page_artist(page)
     if entrypoint == "card":
         if width < 850:
             page.get_by_role("button", name="Back to history").click()
@@ -2418,9 +2455,7 @@ def test_history_artist_back_restores_selection_filter_and_scroll(
     if width < 850 and entrypoint == "sidebar":
         expect(page.get_by_role("dialog", name="Last dig")).to_be_visible()
         page.get_by_role("button", name="Back to history").click()
-        expect(select).to_be_focused()
-    else:
-        expect(select).to_be_focused()
+    expect(select).to_be_focused()
     expect(page.locator('.dig-history-select[aria-pressed="true"]')).to_have_count(1)
     if width > 850:
         expect(page.locator("#inspector h2")).to_have_text("DJ 044")
@@ -2438,37 +2473,7 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(
     data = mock_app(page)
     for i in range(2, 31):
         data["dig"].add({"person_id": i, "name": f"Selector {i}"})
-    rows = [
-        {
-            "person_id": i,
-            "name": f"DJ {i:03}",
-            "sets": [],
-            "recommendations": [],
-            "completed_at": "2026-10-26",
-        }
-        for i in range(1, 81)
-    ]
-
-    def history(route):
-        query = parse_qs(urlparse(route.request.url).query)
-        search = query.get("contains", [""])[0]
-        offset, limit = int(query["offset"][0]), int(query["limit"][0])
-        matches = [row for row in rows if search.casefold() in row["name"].casefold()]
-        route.fulfill(json={"items": matches[offset : offset + limit], "total": len(matches)})
-
-    page.route("**/api/people/history?*", history)
-    page.route(
-        "**/api/people/44?*",
-        lambda r: r.fulfill(
-            json={
-                "person_id": 44,
-                "name": "DJ 044",
-                "collection": {"items": [], "total": 0},
-                "recommendations": {"items": [], "total": 0},
-                "tracklists": {"items": [], "total": 0},
-            }
-        ),
-    )
+    paged_history(page, checked=False)
     page.get_by_role("button", name="New Dig", exact=True).click()
     field = page.get_by_role("combobox", name="Add an artist or DJ")
     field.fill("Unfinished artist query")
@@ -2480,25 +2485,7 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(
     assert deck_scroll > 500
     # Activate without Playwright first scrolling the tab bar into view.
     page.get_by_role("tab", name="History", exact=True).dispatch_event("keydown", {"key": "Enter"})
-    with page.expect_response(
-        lambda response: (
-            "/api/people/history?" in response.url
-            and parse_qs(urlparse(response.url).query).get("contains") == ["DJ"]
-        )
-    ):
-        page.get_by_role("combobox", name="Search history").fill("DJ")
-        page.get_by_role("option", name="Contains “DJ”", exact=True).click()
-    cards = page.locator(".dig-history-person")
-    expect(cards).to_have_count(30)
-    cards.last.scroll_into_view_if_needed()
-    expect(cards).to_have_count(60)
-    card = cards.filter(
-        has=page.get_by_role("link", name="DJ 044", exact=True, include_hidden=True)
-    )
-    select = card.get_by_role(
-        "button", name="View last dig for DJ 044", exact=True, include_hidden=True
-    )
-    select.click()
+    _, select = select_second_history_page_artist(page)
     page.get_by_role("button", name="Sets checked", exact=True).click()
     expect(page.get_by_role("button", name="Sets checked", exact=True)).to_have_attribute(
         "aria-expanded", "false"
@@ -3228,7 +3215,7 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
 
 
-@pytest.mark.parametrize("width", [2135, 1440, 1280, 1024, 390])
+@pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("metadata", [True, False])
 @pytest.mark.parametrize("has_biography", [True, False])
 def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
@@ -3326,9 +3313,6 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
         expect(app_page.get_by_role("tooltip")).to_have_text(f"{label} profile")
         app_page.keyboard.press("Escape")
         expect(app_page.get_by_role("tooltip")).not_to_be_visible()
-    links_box = links_parent.locator(".profile-links").bounding_box()
-    name_box = links_parent.locator("h1").bounding_box()
-    assert links_box["y"] + links_box["height"] <= name_box["y"]
     expect(facts.get_by_role("link")).to_have_count(0)
     expect(facts.locator(".profile-person-metadata dd").nth(0)).to_have_text("2")
     expect(facts.locator(".profile-person-metadata dd").nth(1)).to_have_text("1")
@@ -3353,6 +3337,39 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
     ).to_have_text("Sets4")
     if metadata:
         expect(card.locator("time[datetime='2026-10-28T12:00:00Z']")).to_be_visible()
+    else:
+        expect(card.locator(".profile-controls dl")).to_have_count(0)
+    label_colour = facts.locator("dt").first.evaluate("el => getComputedStyle(el).color")
+    assert card.locator(".artist-affinity > span").evaluate_all(
+        "els => els.map(el => getComputedStyle(el).color)"
+    ) == [label_colour, label_colour]
+    assert app_page.locator(".profile-biography script").count() == 0
+    # The content and controls do not change at intermediate breakpoints.
+    # Exercise every geometry on the same profile, ending at the original width.
+    for viewport in (1440, 2135, 1280, 1440) if width == 1440 else (390, 1024, 390):
+        app_page.set_viewport_size({"width": viewport, "height": 1000})
+        check_profile_layout(app_page, card, facts, links_parent, metadata, has_biography)
+    if not has_biography:
+        expect(card.locator(".profile-details")).to_have_count(0)
+        expect(card.get_by_role("button", name="Read more", exact=True)).to_have_count(0)
+        expect(card).not_to_contain_text("No biography")
+        return
+    expect(card.get_by_role("heading", name="Bio", exact=True)).to_be_visible()
+    app_page.get_by_role("button", name="Read more", exact=True).click()
+    dialog = app_page.get_by_role("dialog")
+    expect(dialog.get_by_role("heading", name="Bio of Both")).to_be_visible()
+    expect(dialog).to_contain_text("A second paragraph. <script>bad()</script>")
+    assert dialog.locator("script").count() == 0
+    dialog.press("Escape")
+    expect(dialog).to_be_hidden()
+
+
+def check_profile_layout(app_page, card, facts, links_parent, metadata, has_biography):
+    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    links_box = links_parent.locator(".profile-links").bounding_box()
+    name_box = links_parent.locator("h1").bounding_box()
+    assert links_box["y"] + links_box["height"] <= name_box["y"]
+    if metadata:
         next_search = facts.locator("dl > div").last
         expect(next_search.locator("dt")).to_have_text("Cooldown until:")
         cooldown_label = next_search.locator("dt")
@@ -3367,12 +3384,6 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
         expect(next_search.locator("time")).to_have_text(re.compile(r"^\d{1,2} [A-Z][a-z]{2}$"))
         reviews = facts.locator("dl > div").nth(2).bounding_box()
         assert next_search.bounding_box()["y"] >= reviews["y"] + reviews["height"]
-    else:
-        expect(card.locator(".profile-controls dl")).to_have_count(0)
-    label_colour = facts.locator("dt").first.evaluate("el => getComputedStyle(el).color")
-    assert card.locator(".artist-affinity > span").evaluate_all(
-        "els => els.map(el => getComputedStyle(el).color)"
-    ) == [label_colour, label_colour]
     identity = card.locator(".profile-portrait").bounding_box()
     metadata_box = facts.bounding_box()
     controls = card.locator(".profile-controls").bounding_box()
@@ -3410,21 +3421,6 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
         "background-color", "rgba(0, 0, 0, 0.5)"
     )
     assert card.locator(".artist-affinity-track").first.bounding_box()["width"] >= 100
-    assert app_page.locator(".profile-biography script").count() == 0
-    assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    if not has_biography:
-        expect(card.locator(".profile-details")).to_have_count(0)
-        expect(card.get_by_role("button", name="Read more", exact=True)).to_have_count(0)
-        expect(card).not_to_contain_text("No biography")
-        return
-    expect(card.get_by_role("heading", name="Bio", exact=True)).to_be_visible()
-    app_page.get_by_role("button", name="Read more", exact=True).click()
-    dialog = app_page.get_by_role("dialog")
-    expect(dialog.get_by_role("heading", name="Bio of Both")).to_be_visible()
-    expect(dialog).to_contain_text("A second paragraph. <script>bad()</script>")
-    assert dialog.locator("script").count() == 0
-    dialog.press("Escape")
-    expect(dialog).to_be_hidden()
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -3934,7 +3930,6 @@ def test_profile_card_columns_align_and_only_truncated_names_have_hover_text(app
     )
     first.get_by_role("button", name=f"Like {title}", exact=True).hover()
     expect(app_page.get_by_role("tooltip", name="Like", exact=True)).to_be_visible()
-    app_page.screenshot(path="/tmp/crate-profile-aligned-cards.png", full_page=True)
 
 
 @pytest.mark.parametrize("width", [390, 1440])

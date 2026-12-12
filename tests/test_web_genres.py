@@ -1,7 +1,5 @@
 """Genre configuration and cached display through the real app on desktop and phone."""
 
-from pathlib import Path
-
 import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
@@ -42,10 +40,6 @@ def test_selected_track_genre_badge_stays_distinct(browser_page, theme, highligh
                 && style.backgroundColor !== 'rgba(0, 0, 0, 0)'
                 && style.borderTopColor !== 'rgba(0, 0, 0, 0)';
         }""")
-    if theme == "dark" and highlight == "violet":
-        evidence = Path(__file__).parents[1] / ".local" / "genre-ui-polish"
-        evidence.mkdir(parents=True, exist_ok=True)
-        row.screenshot(path=str(evidence / "selected-genre.png"))
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -538,11 +532,6 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page,
     expect(page.get_by_role("list", name="Genres included in Dancefloor")).to_contain_text(
         "Dance music"
     )
-    evidence = Path(__file__).parents[1] / ".local" / "genre-app-implementation"
-    evidence.mkdir(parents=True, exist_ok=True)
-    page.screenshot(
-        path=str(evidence / f"settings-{width}.png"), full_page=True, animations="disabled"
-    )
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     with services.db.read() as conn:
         tid = conn.execute("SELECT id FROM tracks ORDER BY id LIMIT 1").fetchone()[0]
@@ -582,9 +571,6 @@ def test_genre_variants_show_only_effective_mappings(library_page, width):
     expect(mappings).to_contain_text("deep-house")
     expect(mappings).to_contain_text("house music")
     expect(mappings).not_to_contain_text("Pop")
-    evidence = Path(__file__).parents[1] / ".local" / "genre-ui-settings"
-    evidence.mkdir(parents=True, exist_ok=True)
-    page.screenshot(path=str(evidence / f"variants-{width}.png"), animations="disabled")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("button", name="Remove included genre house music", exact=True).click()
     expect(mappings).not_to_contain_text("house music")
@@ -631,9 +617,6 @@ def test_owned_sidebar_tags_are_display_only_with_shared_skeletons(
     expect(page.locator("#detail-heading h2 [data-slot=skeleton]")).to_be_visible()
     expect(page.locator("#detail .track-primary-genre")).to_have_count(0)
     expect(page.get_by_text("Genre pending", exact=True)).to_have_count(0)
-    evidence = Path(__file__).parents[1] / ".local" / "genre-ui-polish"
-    evidence.mkdir(parents=True, exist_ok=True)
-    page.screenshot(path=str(evidence / f"sidebar-loading-{width}.png"), animations="disabled")
     held[0].fulfill(json={**track, "primary_genre": track["primary_genre"] if tagged else None})
     expect(page.locator("#detail .detail-ready")).to_be_visible()
     slot = page.locator("#detail .track-primary-genre")
@@ -653,7 +636,6 @@ def test_owned_sidebar_tags_are_display_only_with_shared_skeletons(
         assert page.locator("#detail").evaluate(
             "el => getComputedStyle(el.querySelector('.track-transition-content')).backgroundColor === getComputedStyle(el.closest('[data-slot=sheet-content]')).backgroundColor"
         )
-    page.screenshot(path=str(evidence / f"sidebar-ready-{width}.png"), animations="disabled")
     assert not genre_requests
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -687,9 +669,6 @@ def test_sidebar_genre_replacement_round_trip(library_page, width):
     expect(page.get_by_role("option", name="House", exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
-    evidence = Path(__file__).parents[1] / ".local" / "genre-tag-editing"
-    evidence.mkdir(parents=True, exist_ok=True)
-    page.screenshot(path=str(evidence / f"picker-{width}.png"), animations="disabled")
     page.get_by_role("option", name="Techno", exact=True).click()
     expect(
         page.locator("#detail").get_by_role("combobox", name="Edit genre: Techno")

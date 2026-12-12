@@ -23,13 +23,7 @@ class OwnerClient(BaseClient):
 
     def __enter__(self):
         result = super().__enter__()
-        csrf = self.get("/api/auth/state").json()["csrf"]
-        response = self.post(
-            "/api/auth/login",
-            headers={"Origin": ORIGIN, "X-CSRF-Token": csrf},
-            json={"username": "owner", "password": PASSWORD},
-        )
-        assert response.status_code == 200, response.text
+        login_owner(self)
         return result
 
     def request(self, method, url, **kwargs):

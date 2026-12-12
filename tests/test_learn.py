@@ -6,6 +6,36 @@ import pytest
 from crate_digger.ranking.learn import fit_bounded, sigmoid
 
 
+def assert_optimal_fit(rows, labels, weights, prior, limits, offsets, case):
+    # Independent first-order optimality check for the convex penalised objective.
+    bias, coefficients = fit_bounded(rows, labels, weights, prior, limits, offsets)
+    gradients = [bias, *[c - p for c, p in zip(coefficients, prior, strict=True)]]
+    for row, y, w, offset in zip(rows, labels, weights, offsets, strict=True):
+        residual = w * (
+            sigmoid(offset + bias + sum(c * x for c, x in zip(coefficients, row, strict=True))) - y
+        )
+        for j, x in enumerate([1, *row]):
+            gradients[j] += residual * x
+    for value, g, (low, high) in zip(
+        [bias, *coefficients], gradients, [(-math.inf, math.inf), *limits], strict=True
+    ):
+        assert math.isfinite(value) and low <= value <= high, case
+        if value == low:
+            assert g >= -1e-7, case
+        elif value == high:
+            assert g <= 1e-7, case
+        else:
+            assert abs(g) < 1e-7, case
+    return bias, coefficients
+
+
+def assert_unbounded_fit(rows, labels, weights, case):
+    prior = [0, 0, 0, 0, 0, 1]
+    assert_optimal_fit(
+        rows, labels, weights, prior, [(-math.inf, math.inf)] * len(prior), [0.0] * len(rows), case
+    )
+
+
 @pytest.mark.parametrize("held", [None, *range(9)])
 def test_sparse_correlated_reviews_converge_with_and_without_each_example(held):
     # A sparse, correlated review matrix with an initially overconfident fit feature.
@@ -24,25 +54,9 @@ def test_sparse_correlated_reviews_converge_with_and_without_each_example(held):
     labels = [1, 0, 0, 0, 0, 0, 0, 1, 1]
     weights = [1, 1, 0.3, 0.3, 0.3, 1, 0.3, 1, 1]
     keep = [i for i in range(len(rows)) if i != held]
-    prior = [0, 0, 0, 0, 0, 1]
-    bias, coefficients = fit_bounded(
-        [rows[i] for i in keep],
-        [labels[i] for i in keep],
-        [weights[i] for i in keep],
-        prior=prior,
-        bounds=[(-math.inf, math.inf)] * len(prior),
-        offsets=[0.0] * len(keep),
+    assert_unbounded_fit(
+        [rows[i] for i in keep], [labels[i] for i in keep], [weights[i] for i in keep], held
     )
-
-    # Independent first-order optimality check for the convex penalised objective.
-    gradients = [bias, *[c - p for c, p in zip(coefficients, prior, strict=True)]]
-    for i in keep:
-        score = bias + sum(c * x for c, x in zip(coefficients, rows[i], strict=True))
-        residual = weights[i] * (sigmoid(score) - labels[i])
-        for j, value in enumerate([1, *rows[i]]):
-            gradients[j] += residual * value
-    assert all(math.isfinite(value) for value in [bias, *coefficients])
-    assert max(abs(g) for g in gradients) < 1e-7
 
 
 def test_unconverged_model_is_not_returned():
@@ -70,19 +84,7 @@ def test_correlated_small_samples_converge_despite_loss_rounding():
         labels = [0] * 3 + [1] * 3 + [rng.randrange(2) for _ in range(count - 6)]
         rng.shuffle(labels)
         weights = [rng.choice([0.3, 1.0]) if y == 0 else 1.0 for y in labels]
-        prior = [0, 0, 0, 0, 0, 1]
-        bias, coefficients = fit_bounded(
-            rows, labels, weights, prior, [(-math.inf, math.inf)] * len(prior), [0.0] * count
-        )
-
-        gradients = [bias, *[c - p for c, p in zip(coefficients, prior, strict=True)]]
-        for row, label, weight in zip(rows, labels, weights, strict=True):
-            score = bias + sum(c * x for c, x in zip(coefficients, row, strict=True))
-            residual = weight * (sigmoid(score) - label)
-            for j, value in enumerate([1, *row]):
-                gradients[j] += residual * value
-        assert all(math.isfinite(value) for value in [bias, *coefficients]), case
-        assert max(abs(g) for g in gradients) < 1e-7, case
+        assert_unbounded_fit(rows, labels, weights, case)
 
 
 def test_constrained_fits_satisfy_independent_optimality_checks():
@@ -95,25 +97,7 @@ def test_constrained_fits_satisfy_independent_optimality_checks():
         offsets = [rng.uniform(-2, 2) for _ in rows]
         prior = [0, 0, 1]
         limits = [(-0.5, 0.5), (0, math.inf), (0, math.inf)]
-        bias, coefficients = fit_bounded(rows, labels, weights, prior, limits, offsets)
-        gradients = [bias, *[c - p for c, p in zip(coefficients, prior, strict=True)]]
-        for row, y, w, offset in zip(rows, labels, weights, offsets, strict=True):
-            residual = w * (
-                sigmoid(offset + bias + sum(c * x for c, x in zip(coefficients, row, strict=True)))
-                - y
-            )
-            for j, x in enumerate([1, *row]):
-                gradients[j] += residual * x
-        for value, g, (low, high) in zip(
-            [bias, *coefficients], gradients, [(-math.inf, math.inf), *limits], strict=True
-        ):
-            assert math.isfinite(value) and low <= value <= high, case
-            if value == low:
-                assert g >= -1e-7, case
-            elif value == high:
-                assert g <= 1e-7, case
-            else:
-                assert abs(g) < 1e-7, case
+        bias, coefficients = assert_optimal_fit(rows, labels, weights, prior, limits, offsets, case)
         reverse = fit_bounded(rows[::-1], labels[::-1], weights[::-1], prior, limits, offsets[::-1])
         assert reverse[0] == pytest.approx(bias, abs=1e-7)
         assert reverse[1] == pytest.approx(coefficients, abs=1e-7)
