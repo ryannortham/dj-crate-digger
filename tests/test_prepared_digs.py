@@ -287,7 +287,9 @@ def test_history_keeps_last_completed_dig_until_a_later_dig_completes(
     assert services.people_history()["total"] == 2
 
 
-def test_start_while_loading_freezes_ready_subset_and_keeps_unfinished_selectors(prepared):
+def test_start_while_loading_freezes_ready_subset_and_keeps_unfinished_selectors(
+    prepared, monkeypatch
+):
     services, source = prepared
     runner = Runner(services)
     services.digs_add("Ready")
@@ -301,18 +303,22 @@ def test_start_while_loading_freezes_ready_subset_and_keeps_unfinished_selectors
     services.digs_add("Queued")
     queued = selector(services.digs_show(), "Queued")
     services.digs_review(queued["person_id"], "up")
+    # Prefetch can briefly make both selectors ready before requeuing them for
+    # portraits. Wait for the foreground worker's final wake, then join the drain.
+    resumed = threading.Event()
+    wake = runner.wake_digs
+
+    def wake_remaining():
+        wake()
+        resumed.set()
+
+    monkeypatch.setattr(runner, "wake_digs", wake_remaining)
     run = runner.submit("digs-start", {})
     assert run["status"] == "running"
     assert services.digs_show()["locked"]
     source.release.set()
-    deadline = time.monotonic() + 3
-    while runner.show(run["id"])["status"] == "running" and time.monotonic() < deadline:
-        time.sleep(0.01)
+    assert resumed.wait(3)
     assert runner.show(run["id"])["status"] == "done"
-    # The saved run finishes before its worker's final wake-up of remaining preparation.
-    deadline = time.monotonic() + 3
-    while services.digs_show()["pending"] and time.monotonic() < deadline:
-        time.sleep(0.01)
     worker = runner._dig_thread
     if worker:
         worker.join(3)
