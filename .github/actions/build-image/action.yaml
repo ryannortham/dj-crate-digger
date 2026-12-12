@@ -1,0 +1,100 @@
+name: Build Docker image
+description: Build one OCI image and test its startup and replacement with both Mac installers
+outputs:
+  digest:
+    description: Manifest loaded and smoke-tested on this runner
+    value: ${{ steps.loaded.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    # Override the Dockerfile web stage with the exact bundle used by pytest.
+    - name: Download web bundle
+      uses: actions/download-artifact@v8
+      with:
+        name: web-${{ github.sha }}
+        path: ${{ runner.temp }}/web/build/crate_digger/interfaces/api/static
+    - name: Set up Buildx
+      uses: docker/setup-buildx-action@v4
+      id: builder
+    - name: Sign in to GHCR
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: docker/login-action@v4
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    - name: Monitor disk usage
+      shell: bash
+      run: |
+        (while true; do
+          df -B1 --output=used,avail "$RUNNER_TEMP" | tail -1
+          sleep 2
+        done) > "$RUNNER_TEMP/disk.log" 2>&1 < /dev/null &
+        echo "$!" > "$RUNNER_TEMP/sampler.pid"
+    - name: Download Mac installers
+      uses: actions/download-artifact@v8
+      with:
+        pattern: native-package-*-${{ github.sha }}
+        path: installers
+        merge-multiple: true
+    - name: Verify Mac installers
+      shell: bash
+      run: |
+        python3 scripts/verify_installers.py installers
+    - name: Test release rules
+      shell: bash
+      run: |
+        python3 -m unittest discover -s tests -p test_deployment.py
+        python3 -m unittest discover -s tests -p test_release_pipeline.py
+    - name: Validate Compose configuration
+      shell: bash
+      run: docker compose config --quiet
+    - name: Build server with Mac installers
+      uses: docker/build-push-action@v7
+      with:
+        context: .
+        builder: ${{ steps.builder.outputs.name }}
+        build-contexts: web=${{ runner.temp }}/web
+        secrets: |
+          github_token=${{ github.token }}
+        cache-from: |
+          type=gha,scope=server
+          ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=registry,ref=ghcr.io/{0}:{1}', github.repository, github.event.before) || '' }}
+        build-args: REQUIRE_NATIVE_INSTALLERS=1
+        provenance: false
+        # Keep cache metadata with the tested image, without a second layer upload.
+        cache-to: type=inline
+        labels: |
+          org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          org.opencontainers.image.revision=${{ github.sha }}
+        outputs: type=oci,dest=${{ runner.temp }}/image,tar=false,compression-level=1
+    - name: Free builder storage
+      shell: bash
+      run: docker buildx prune --builder "${{ steps.builder.outputs.name }}" --all --force
+    - name: Set up Skopeo
+      shell: bash
+      run: |
+        if ! command -v skopeo; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends skopeo
+        fi
+    - name: Load Docker image
+      id: loaded
+      shell: bash
+      run: |
+        image="local/crate-digger:$GITHUB_SHA"
+        skopeo copy "oci:$RUNNER_TEMP/image" "docker-daemon:$image"
+        python3 scripts/publish_image.py "$RUNNER_TEMP/image" \
+          --loaded-config "$(docker image inspect --format '{{.Id}}' "$image")"
+    - name: Test startup and replacement
+      shell: bash
+      run: python3 scripts/smoke_container.py "local/crate-digger:$GITHUB_SHA" --require-native-installers
+    - name: Report peak disk usage
+      if: always()
+      shell: bash
+      run: |
+        if [ -f "$RUNNER_TEMP/sampler.pid" ]; then
+          kill "$(cat "$RUNNER_TEMP/sampler.pid")" || true
+          awk 'NR == 1 || $1 > peak { peak = $1; free = $2 }
+               END { print "Peak bytes used:", peak, "bytes available:", free }' "$RUNNER_TEMP/disk.log"
+        fi

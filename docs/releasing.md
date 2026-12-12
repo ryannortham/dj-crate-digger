@@ -73,7 +73,7 @@ before a deployment that changes its schema; rollback needs compatible code and 
 
 ## Gates and artifact contract
 
-Linux builds one web bundle for pytest and both Docker builds. Buildx supplies the
+Linux builds one web bundle for pytest and Docker. Buildx supplies the
 bundle as the named `web` context at the path expected by the Dockerfile. Local
 Docker builds still compile the UI from source. Three checks run independently.
 `Static checks` runs lockfile validation, lint, type checking, dead code detection and
@@ -85,19 +85,23 @@ job leaves the other jobs running for diagnostics. Each retains its own logs and
 jobs also retain JUnit results and the case inventory. See [verification](verification.md)
 for the timing baseline and how to reproduce one job.
 
-Each `Collection Host for Mac` job checks the lockfile and runs the Collection Host checks
-alongside packaging with `make -C collection_host -j2 check release VERSION=<version>`.
+Each `Collection Host for Mac` job checks the lockfile and tests the sources.
+Only the unversioned PyInstaller directory is cached. Its key includes the full
+`collection_host` Git tree, runner label, architecture and Python version. A miss
+runs PyInstaller alongside the source checks. Bump the cache key prefix when build settings outside
+that tree change. Every run tests the bundle, creates a fresh versioned ZIP and
+exercises installation from the extracted archive.
 It verifies the archive checksum, extracts the ZIP and runs the bundled `collection-host --help`. These checks require no live library or pairing
 credential. Runner labels are `macos-15` (arm64) and `macos-15-intel` (x86_64), listed in
 [GitHub's private-repository runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-private-repositories).
 Both use Python 3.12.12 and uv 0.12.13. A tag supplies its version without `v`; other runs use
 `0.0.0+<full commit SHA>`.
 
-The server runtime starts after the web build. Mac packaging starts independently. BuildKit exports the runtime
-layers to the GitHub Actions cache. The packaging job depends on all three builds,
-imports that cache and can rebuild missing layers. Main pushes can also import the
-previous commit’s registry cache. Each installer comes from this run. The build
-context contract is the root `installers/` directory with these release payload names:
+Mac packaging starts alongside web compilation. After the checks and both Mac
+builds pass, one [local action](../.github/actions/build-image/action.yaml) builds
+and smoke-tests the complete server. Main pushes import the previous commit’s
+registry cache when available. Missing layers are built locally. Each installer
+comes from this run. The build context uses the root `installers/` directory with these release payload names:
 
 ```text
 installers/collection-host-macos-arm64.zip
@@ -122,14 +126,14 @@ Container smoke also requires both packages to appear in owner Connections, reje
 and integration-key downloads, and verifies the downloaded bytes against their checksums.
 The image runner exports one OCI layout, frees the BuildKit cache and loads the
 layout with Skopeo. It verifies Docker’s configuration digest against the manifest,
-then tests startup and replacement. Only publishable runs upload the tested layout
-with one-day retention. Pull requests run the same smoke tests without transferring the image.
+then tests startup and replacement. Pull requests use the read-only `Test Docker image`
+job. Main and authorised version releases use `Publish Docker image` instead.
+Both require `Validate CI results`, which checks prerequisite outcomes and verifies
+that both pytest matrices ran every case exactly once.
 
-Publication requires both `Validate CI results` and `Build Docker image`. The former
-checks prerequisite outcomes and verifies that both pytest matrices ran every case
-exactly once. The latter supplies the smoke-tested manifest digest.
-The publication job verifies the downloaded manifest against that digest,
-copies it with ORAS and checks that each registry tag resolves to that same digest. A newer main push cancels
+The publication job has package write permission. After smoke testing it compares
+the local manifest against the loaded digest, copies it with ORAS and checks that
+each registry tag resolves to that same digest. A newer main push cancels
 superseded work. Version tags keep their own release runs. The Release workflow rechecks the tag
 and installer checksums before publishing the draft release. A failed upload leaves a draft for inspection/removal;
 remove that incomplete draft before rerunning the installer release job. Do not replace assets of

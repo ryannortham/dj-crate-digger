@@ -21,11 +21,14 @@ def seconds(item: dict) -> int:
 
 def report(run: dict, jobs: list[dict]) -> bool:
     print(run["html_url"], run["head_sha"])
-    # The tag-only installer release is intentionally skipped on main.
+    # Main publishes on the image runner. Only the read-only alternative is skipped.
     jobs = [
         job
         for job in jobs
-        if not (job["name"] == "Publish Mac installers" and job["conclusion"] == "skipped")
+        if not (
+            job["name"] in {"Publish Mac installers", "Test Docker image"}
+            and job["conclusion"] == "skipped"
+        )
     ]
     if run["run_attempt"] != 1 or any(not job["completed_at"] for job in jobs):
         print("Use a finished first attempt for reproducible runner minutes.")

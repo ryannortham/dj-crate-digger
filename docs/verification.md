@@ -115,8 +115,11 @@ unique browser cases and 1,326 unique backend cases. The longest browser test st
 Docker archive export 98s and Actions cache export 268s. Reloading the archive filled
 the runner disk. [Run 49031207840](https://github.com/ryannortham/dj-crate-digger/actions/runs/49031207840)
 took 8m14s through promotion. The separate smoke runner spent 85s downloading the image
-and 34s testing it. CI now smoke-tests on the packaging runner. Compare the next
-main push against this baseline, including queueing and cache export.
+and 34s testing it. [Run 49035328380](https://github.com/ryannortham/dj-crate-digger/actions/runs/49035328380)
+took 8m02s with smoke testing on the packaging runner. Intel took 260s. Moving
+the tested image to the publishing runner took 17s to upload and 46s to download.
+Compare cold and warm runs against the [4m36s baseline](https://github.com/ryannortham/dj-crate-digger/actions/runs/48994559286),
+including queueing, cache operations and promotion.
 
 In a local two-worker comparison the 41 Vitest files took 219.89s with the default pool
 and 58.79s with `vmThreads` and the two stream suites in Node. All 224 cases passed

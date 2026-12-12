@@ -182,7 +182,8 @@ class TimingTests(unittest.TestCase):
         self.assertIn("publish: 10s before start", output.getvalue())
 
     def test_workflow_display_names_preserve_timing(self):
-        self.jobs[0]["name"] = "Build Docker image"
+        self.jobs[0]["name"] = "Validate CI results"
+        self.jobs.append({"name": "Test Docker image", "conclusion": "skipped"})
         self.jobs[1]["name"] = "Collection Host for Mac · Intel"
         self.jobs[2]["name"] = "Publish Docker image"
         self.jobs[3]["name"] = "Update deployment branch"

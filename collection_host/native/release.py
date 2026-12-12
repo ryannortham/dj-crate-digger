@@ -65,6 +65,9 @@ def archive_tree(source, archive):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", required=True)
+    parser.add_argument(
+        "--prebuilt", action="store_true", help="Test and package an existing native bundle"
+    )
     args = parser.parse_args()
     architecture = platform.machine()
     if platform.system() != "Darwin" or architecture not in ("arm64", "x86_64"):
@@ -76,8 +79,9 @@ def main():
     )
     if translated.stdout.strip() == "1":
         raise SystemExit("Rosetta builds are unsupported; use a native runner")
-    subprocess.run(["uv", "sync", "--frozen", "--python", "3.12"], check=True)
-    subprocess.run(["make", "bundle"], check=True)
+    if not args.prebuilt:
+        subprocess.run(["uv", "sync", "--frozen", "--python", "3.12"], check=True)
+        subprocess.run(["make", "bundle"], check=True)
     subprocess.run(
         [
             "uv",

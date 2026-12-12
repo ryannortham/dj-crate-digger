@@ -163,25 +163,45 @@ def test_release_requires_complete_checks_and_the_smoke_tested_image():
         "backend-tests",
         "browser-tests",
     }
-    assert set(ci["publish"]["needs"]) == {"checks", "image"}
-    assert ci["runtime"]["needs"] == "web"
-    assert set(ci["image"]["needs"]) == {"runtime", "macos-installers"}
+    for job in ("image", "publish"):
+        assert set(ci[job]["needs"]) == {"checks", "macos-installers"}
+    assert ci["image"]["permissions"] == {"contents": "read", "packages": "read"}
+    assert "github.event_name != 'pull_request'" in ci["publish"]["if"]
+    assert ci["publish"]["permissions"] == {"contents": "read", "packages": "write"}
     assert ci["deployment"]["needs"] == "publish"
     assert release["ci"]["uses"] == "./.github/workflows/ci.yaml"
     assert release["ci"]["with"]["version_release"] is True
     assert release["release"]["needs"] == "ci"
     assert "release" not in ci
 
-    steps = ci["image"]["steps"]
+    action = yaml.safe_load((workflows.parent / "actions/build-image/action.yaml").read_text())
+    steps = action["runs"]["steps"]
     load = next(i for i, step in enumerate(steps) if step.get("id") == "loaded")
     smoke = next(i for i, step in enumerate(steps) if "smoke_container.py" in step.get("run", ""))
-    upload = next(
-        i
-        for i, step in enumerate(steps)
-        if step.get("uses", "").startswith("actions/upload-artifact")
-    )
-    assert load < smoke < upload
-    assert steps[upload]["if"] == ci["publish"]["if"]
-    assert ci["image"]["outputs"]["digest"] == "${{ steps.loaded.outputs.digest }}"
-    publish = next(step for step in ci["publish"]["steps"] if step.get("id") == "publish")
-    assert publish["env"]["TESTED_DIGEST"] == "${{ needs.image.outputs.digest }}"
+    assert load < smoke
+    assert action["outputs"]["digest"]["value"] == "${{ steps.loaded.outputs.digest }}"
+    build = ci["image"]["steps"][-1]
+    assert build["uses"] == "./.github/actions/build-image" and build["id"] == "image"
+    publication = ci["publish"]["steps"]
+    push = next(step for step in publication if step.get("id") == "publish")
+    assert publication.index(build) < publication.index(push)
+    assert push["env"]["TESTED_DIGEST"] == "${{ steps.image.outputs.digest }}"
+
+
+def test_mac_runtime_cache_never_skips_installer_validation():
+    from pathlib import Path
+
+    import yaml
+
+    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yaml"
+    steps = yaml.safe_load(workflow.read_text())["jobs"]["macos-installers"]["steps"]
+    cache = next(step for step in steps if step.get("id") == "runtime")
+    assert cache["with"]["path"] == "collection_host/dist/collection-host"
+    for part in ("matrix.runner", "matrix.arch", "env.UV_PYTHON", "steps.source.outputs.tree"):
+        assert part in cache["with"]["key"]
+    commands = "\n".join(step.get("run", "") for step in steps if "if" not in step)
+    assert "HEAD:collection_host" in commands
+    assert "targets=(check)" in commands
+    assert 'if [[ "$CACHE_HIT" != true ]]; then targets+=(bundle); fi' in commands
+    assert "native/release.py --prebuilt" in commands
+    assert "shasum -a 256 -c" in commands
