@@ -1,0 +1,511 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { toast } from "@/components/ui/toast";
+import { clearDrafts } from "@/lib/autosave";
+import { queryClient } from "@/lib/api";
+import { Connections } from "./connections";
+
+const start = vi.hoisted(() => vi.fn());
+vi.mock("./runs", () => ({
+  useRuns: () => ({
+    start,
+    isConnectionBusy: () => false,
+    connectionPhase: () => null,
+  }),
+}));
+vi.mock("./collection-hosts", () => ({ CollectionHosts: () => null }));
+vi.mock("@/components/setup", () => ({ SetupChecklist: () => null }));
+vi.mock("@/components/ui/toast", () => ({
+  toast: { add: vi.fn(), close: vi.fn() },
+}));
+
+afterEach(() => {
+  cleanup();
+  clearDrafts();
+  queryClient.clear();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+function show(
+  respond: (path: string, options: RequestInit) => Promise<Response>,
+  integrations?: unknown[],
+  settings: Record<string, unknown> = {},
+) {
+  const enabled = {
+    key: "enabled",
+    type: "boolean",
+    value: true,
+    label: "Use this connection",
+  };
+  const folder = {
+    key: "db_dir",
+    label: "Database folder",
+    directory: true,
+    value: "/initial",
+    type: "text",
+  };
+  const rows = [
+    {
+      kind: "collection",
+      name: "rekordbox",
+      label: "rekordbox",
+      fields: [enabled, folder],
+    },
+    {
+      kind: "provider",
+      name: "tidal",
+      label: "Tidal",
+      fields: [{ ...enabled, value: false }],
+      enabled: false,
+      capabilities: ["login"],
+    },
+    {
+      kind: "downloader",
+      name: "streamrip",
+      label: "Streamrip",
+      fields: [{ ...enabled, key: "acquisition.enabled" }],
+    },
+    {
+      kind: "importer",
+      name: "beets",
+      label: "Beets",
+      fields: [{ ...folder, key: "library", label: "Download location" }],
+    },
+  ].map((row) => ({ capabilities: [], hints: [], enabled: true, ...row }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, options: RequestInit) => {
+      if (path === "/api/integrations")
+        return Response.json(integrations ?? rows);
+      if (path === "/api/settings" && options?.method !== "PATCH")
+        return Response.json(settings);
+      return respond(path, options);
+    }),
+  );
+  render(
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <Connections />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  return rows;
+}
+
+it.each([200, 500])(
+  "redacts failed collection checks (HTTP %i)",
+  async (status) => {
+    const message = "No readable rekordbox database in /missing";
+    show(async () =>
+      Response.json(
+        status === 500 ? { detail: message } : { status: "failed", message },
+        { status },
+      ),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Test rekordbox connection" }),
+    );
+    await waitFor(() =>
+      expect(toast.add).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "error",
+          description: "Couldn’t connect to rekordbox. Check its settings.",
+        }),
+      ),
+    );
+    expect(toast.add).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".connection-result")).toBeNull();
+    expect(document.body).not.toHaveTextContent(/Test passed|missing/);
+  },
+);
+
+it.each([
+  ["streamrip", "Streamrip runtime unavailable."],
+  ["beets", "Download location is not writable."],
+])(
+  "reports a failed %s check even when the other check passes",
+  async (name, message) => {
+    const calls: string[] = [];
+    show(async (path) => {
+      calls.push(path);
+      return Response.json(
+        path.includes(name)
+          ? { status: "failed", message }
+          : { status: "done", message: "Ready." },
+      );
+    });
+    const button = await screen.findByRole("button", {
+      name: "Test Downloads connection",
+    });
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(button).toHaveAttribute("data-test-status", "failed"),
+    );
+    expect(calls.sort()).toEqual([
+      "/api/integrations/downloader/streamrip/check",
+      "/api/integrations/importer/beets/check",
+    ]);
+    expect(vi.mocked(toast.add).mock.calls.at(-1)?.[0].type).toBe("error");
+    expect(vi.mocked(toast.add).mock.calls.at(-1)?.[0].description).toContain(
+      message.slice(0, -1),
+    );
+  },
+);
+
+it("enables sign-in as soon as a provider is enabled", async () => {
+  const writes: unknown[] = [];
+  const rows = show(async (path, options) => {
+    writes.push([path, JSON.parse(options.body as string)]);
+    return Response.json({
+      ...rows[1],
+      enabled: true,
+      fields: [{ ...rows[1].fields[0], value: true }],
+    });
+  });
+  const login = await screen.findByRole("button", { name: "Sign in to Tidal" });
+  expect(login).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("Enable Tidal"));
+  await waitFor(() => expect(login).toBeEnabled());
+  expect(login).toBeVisible();
+  expect(writes).toEqual([
+    ["/api/integrations/provider/tidal", { field: "enabled", value: true }],
+  ]);
+});
+
+it("preserves a second folder edit while the first write is in flight", async () => {
+  let finish!: () => void;
+  const first = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const writes: string[] = [];
+  const rows = show(async (_path, options) => {
+    const { value } = JSON.parse(options.body as string) as { value: string };
+    writes.push(value);
+    if (writes.length === 1) await first;
+    return Response.json({
+      ...rows[0],
+      fields: [rows[0].fields[0], { ...rows[0].fields[1], value }],
+    });
+  });
+  const field = await screen.findByLabelText("Database folder");
+  fireEvent.change(field, { target: { value: "/first" } });
+  fireEvent.blur(field);
+  await waitFor(() => expect(writes).toEqual(["/first"]));
+  fireEvent.change(field, { target: { value: "/second" } });
+  await act(async () => finish());
+  await waitFor(() => expect(writes).toEqual(["/first", "/second"]));
+  expect(field).toHaveValue("/second");
+});
+
+const judge = {
+  kind: "judge",
+  name: "openai_decisions",
+  label: "OpenAI Decisions",
+  enabled: true,
+  fields: [
+    {
+      key: "api_key",
+      label: "API key",
+      type: "password",
+      value: "",
+      configured: true,
+    },
+    { key: "model", label: "Assessment model", type: "text", value: "fixture" },
+  ],
+};
+
+it("explains how to recover when the API predates connection fields", async () => {
+  show(vi.fn(), [{ ...judge, fields: undefined }]);
+  await waitFor(() => expect(toast.add).toHaveBeenCalled());
+  const notification = vi.mocked(toast.add).mock.calls[0][0];
+  expect(notification.type).toBe("error");
+  expect(notification.description).toContain(
+    "Connection settings are unavailable",
+  );
+  expect(notification.description).toContain("Restart the Crate Digger server");
+});
+
+it("retains a rejected secret only in its input and clears it after retry", async () => {
+  vi.mocked(toast.add).mockReturnValue("key-failure");
+  const writes: unknown[] = [];
+  show(
+    async (path, options) => {
+      writes.push([path, JSON.parse(options.body as string)]);
+      if (writes.length === 1)
+        return Response.json(
+          { detail: "Could not save the secret. Check permissions." },
+          { status: 422 },
+        );
+      return Response.json(judge);
+    },
+    [judge],
+  );
+  const key = await screen.findByLabelText("API key");
+  expect(key).toHaveValue("");
+  expect(key).toHaveAttribute("placeholder", "••••••••");
+  expect(key).toHaveAttribute("type", "password");
+  const secret = "fixture-private-key";
+  fireEvent.change(key, { target: { value: secret } });
+  fireEvent.blur(key);
+  await waitFor(() => expect(toast.add).toHaveBeenCalledOnce());
+  expect(key).toHaveValue(secret);
+  const notification = vi.mocked(toast.add).mock.calls[0][0];
+  expect(notification.type).toBe("error");
+  expect(notification.description).not.toContain(secret);
+  expect(notification.actionProps).toMatchObject({
+    "aria-label": "Retry API key for OpenAI Decisions",
+  });
+  act(() => {
+    notification.actionProps!.onClick!(new MouseEvent("click") as never);
+  });
+  await waitFor(() => expect(key).toHaveValue(""));
+  expect(toast.close).toHaveBeenCalledWith("key-failure");
+  expect(document.body).not.toHaveTextContent(secret);
+  const write = [
+    "/api/integrations/judge/openai_decisions",
+    { field: "api_key", value: secret },
+  ];
+  expect(writes).toEqual([write, write]);
+});
+
+it.each([false, true])(
+  "checks Beatport capabilities after login (already connected %s)",
+  async (connected) => {
+    const row = {
+      kind: "provider",
+      name: "beatport",
+      label: "Beatport",
+      enabled: true,
+      capabilities: ["login"],
+      fields: [],
+      connection: { connected },
+    };
+    const check = vi.fn(async () =>
+      Response.json({
+        status: "failed",
+        message: "Beatport has not granted application catalogue access.",
+      }),
+    );
+    start.mockImplementation(async () => {
+      row.connection.connected = true;
+      await queryClient.invalidateQueries({ queryKey: ["integrations"] });
+    });
+    show(check, [row]);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: connected ? "Reconnect Beatport" : "Sign in to Beatport",
+      }),
+    );
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(start).toHaveBeenCalledWith(
+      "integrations-login",
+      { name: "beatport" },
+      {
+        name: "beatport",
+        label: "Beatport",
+        kind: "provider",
+        popup: undefined,
+      },
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Reconnect Beatport" }),
+      ).toBeEnabled(),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Test Beatport connection" }),
+    );
+    await waitFor(() => expect(toast.add).toHaveBeenCalledOnce());
+    expect(check).toHaveBeenCalledWith(
+      "/api/integrations/provider/beatport/check",
+      expect.objectContaining({ method: "POST" }),
+    );
+    const notification = vi.mocked(toast.add).mock.calls[0][0];
+    expect(notification.type).toBe("error");
+    expect(notification.title).toBeUndefined();
+    expect(notification.description).toBe(
+      "Couldn’t connect to Beatport. Check its settings.",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Test passed")).toBeNull();
+  },
+);
+
+it("saves the current folder before a check and invalidates success on edit", async () => {
+  const calls: unknown[] = [];
+  let finish!: (response: Response) => void;
+  const checking = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const rows = show(async (path, options) => {
+    if (path.endsWith("/check")) {
+      calls.push(path);
+      return checking;
+    }
+    const body = JSON.parse(options.body as string) as { value: string };
+    calls.push(body);
+    rows[0].fields[1].value = body.value;
+    return Response.json(rows[0]);
+  });
+  const folder = await screen.findByLabelText("Database folder");
+  const button = screen.getByRole("button", {
+    name: "Test rekordbox connection",
+  });
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  expect(document.querySelector(".connection-badge")).toBeNull();
+  fireEvent.change(folder, { target: { value: "/latest" } });
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(calls).toEqual([
+      { field: "db_dir", value: "/latest" },
+      "/api/integrations/collection/rekordbox/check",
+    ]),
+  );
+  expect(button).toBeDisabled();
+  expect(button).toHaveAttribute("data-test-status", "testing");
+  await act(async () =>
+    finish(Response.json({ status: "done", message: "Database readable." })),
+  );
+  await waitFor(() =>
+    expect(button).toHaveAttribute("data-test-status", "done"),
+  );
+  expect(button).toBeEnabled();
+  expect(toast.add).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "success",
+      description: "rekordbox connected.",
+    }),
+  );
+  fireEvent.change(folder, { target: { value: "/changed" } });
+  expect(button).toHaveAttribute("data-test-status", "idle");
+});
+
+it("flushes a folder draft when leaving Connections", async () => {
+  const writes: unknown[] = [];
+  const rows = show(async (_path, options) => {
+    writes.push(JSON.parse(options.body as string));
+    return Response.json(rows[0]);
+  });
+  const field = await screen.findByLabelText("Database folder");
+  fireEvent.change(field, { target: { value: "/before-navigation" } });
+  cleanup();
+  await waitFor(() =>
+    expect(writes).toEqual([{ field: "db_dir", value: "/before-navigation" }]),
+  );
+});
+
+it.each([
+  ["tidal", "Tidal"],
+  ["soundcloud", "SoundCloud"],
+  ["beatport", "Beatport"],
+])(
+  "explains rejected %s credentials and confirms a successful retry",
+  async (name, label) => {
+    const row = {
+      kind: "provider",
+      name,
+      label,
+      enabled: true,
+      capabilities: ["login"],
+      fields: [],
+      connection: {
+        connected: true,
+        features: [{ label: "Catalogue", status: "verified" }],
+      },
+    };
+    const check = vi
+      .fn<(path: string) => Promise<Response>>()
+      .mockResolvedValueOnce(
+        Response.json({
+          status: "failed",
+          message: "Connection was rejected.",
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: "done",
+          message: "Catalogue and previews verified.",
+        }),
+      );
+    show(check, [row]);
+    const reconnect = await screen.findByRole("button", {
+      name: "Reconnect " + label,
+    });
+    expect(reconnect).toHaveTextContent("Reconnect");
+    const button = screen.getByRole("button", {
+      name: "Test " + label + " connection",
+    });
+    expect(button.parentElement).toContainElement(reconnect);
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(button).toHaveAttribute("data-test-status", "failed"),
+    );
+    expect(toast.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "error",
+        description: "Sign in to " + label + " again.",
+      }),
+    );
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(button).toHaveAttribute("data-test-status", "done"),
+    );
+    expect(toast.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "success",
+        description: label + " connected.",
+      }),
+    );
+    expect(check.mock.calls.map(([path]) => path)).toEqual([
+      "/api/integrations/provider/" + name + "/check",
+      "/api/integrations/provider/" + name + "/check",
+    ]);
+    expect(document.body).not.toHaveTextContent(
+      /Connection was rejected|Catalogue and previews verified/,
+    );
+  },
+);
+
+it("disables the judge check until assessment is enabled again", async () => {
+  const settings = { judge_enabled: true };
+  const writes: unknown[] = [];
+  show(
+    async (path, options) => {
+      const body = JSON.parse(options.body as string) as typeof settings;
+      writes.push([path, body]);
+      Object.assign(settings, body);
+      return Response.json(settings);
+    },
+    [judge],
+    settings,
+  );
+  const toggle = await screen.findByRole("switch", {
+    name: "Enable OpenAI Decisions",
+  });
+  const check = screen.getByRole("button", {
+    name: "Test OpenAI Decisions connection",
+  });
+  expect(toggle).toBeChecked();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(check).toBeDisabled());
+  expect(toggle).not.toBeChecked();
+  await waitFor(() => expect(writes).toHaveLength(1));
+  fireEvent.click(toggle);
+  await waitFor(() => expect(check).toBeEnabled());
+  await waitFor(() =>
+    expect(writes).toEqual([
+      ["/api/settings", { judge_enabled: false }],
+      ["/api/settings", { judge_enabled: true }],
+    ]),
+  );
+});

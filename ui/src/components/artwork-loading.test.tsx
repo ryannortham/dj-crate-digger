@@ -41,3 +41,18 @@ it("keeps spinning through the fallback rendition, then stops on a failed downlo
     view.container.querySelector(".artwork")?.getAttribute("data-artwork"),
   ).toBe("missing");
 });
+
+it("uses the same cover at the smaller size when its first rendition fails", () => {
+  const url = "https://resources.tidal.com/images/recover/320x320.jpg";
+  const { container } = render(<Artwork name="Recover" url={url} />);
+  expect(container.querySelector("img")).toHaveAttribute("src", url);
+  fireEvent.error(container.querySelector("img")!);
+  const fallback = container.querySelector("img")!;
+  expect(fallback).toHaveAttribute("src", url.replace("320x320", "160x160"));
+  fireEvent.load(fallback);
+  expect(container.querySelector(".artwork")).toHaveAttribute(
+    "data-artwork",
+    "ready",
+  );
+  expect(container.querySelector(".artwork-spinner")).toBeNull();
+});

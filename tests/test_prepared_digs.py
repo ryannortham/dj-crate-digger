@@ -1189,3 +1189,30 @@ def test_shared_imported_set_does_not_fill_next_batch_slots(prepared):
     assert result["status"] == "done"
     assert source.calls == ["Current", "Next"]
     assert selector(services.digs_show(), "Next")["status"] == "ready"
+
+
+@pytest.mark.parametrize("preference", [None, "favourite"])
+def test_empty_manual_removal_keeps_selector_preference_and_cooldown(prepared, preference):
+    services, source = prepared
+    source.results["Manual empty"] = []
+    services.digs_add("Manual empty")
+    services.digs_prepare(queued_only=True)
+    if preference:
+        services.prefs_set("Manual empty", "dj", preference)
+    before = services.prefs_list("dj")
+    headers = {"Authorization": "Bearer test"}
+    with TestClient(create_app(services, token="test")) as client:
+        url = "/api/digs?source=test"
+        initial = client.get(url, headers=headers).json()
+        person = selector(initial, "Manual empty")
+        assert person["status"] == "empty"
+        response = client.delete(
+            f"/api/digs/selectors/{person['person_id']}?source=test", headers=headers
+        )
+        assert response.status_code == 200
+        saved = selector(client.get(url, headers=headers).json(), "Manual empty")
+        assert saved["removed"] and not saved["included"] and saved["verdict"] is None
+    assert services.prefs_list("dj") == before
+    with services.db.read() as conn:
+        assert not conn.execute("SELECT 1 FROM selector_cooldowns").fetchone()
+    assert source.calls == ["Manual empty"]

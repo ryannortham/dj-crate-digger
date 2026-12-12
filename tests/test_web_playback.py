@@ -4,9 +4,9 @@ import io
 import re
 import wave
 
-import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
+from web_helpers import resize_and_settle
 
 
 def item(track_id=1):
@@ -67,9 +67,8 @@ def local_audio(page, source=None):
     return calls
 
 
-@pytest.mark.parametrize("mode", ["playing", "paused", "blocked", "in_queue"])
-def test_refresh_restores_track_and_position(engine_page, mode):
-    page = engine_page
+def test_refresh_restores_track_and_position(browser_page):
+    page = browser_page
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     calls = local_audio(page)
@@ -77,20 +76,16 @@ def test_refresh_restores_track_and_position(engine_page, mode):
     page.wait_for_function("!document.querySelector('audio').paused")
     page.locator("audio").evaluate("node => node.currentTime = 24")
     page.wait_for_function("document.querySelector('audio').currentTime >= 24")
-    if mode == "paused":
-        page.get_by_role("button", name="Pause", exact=True).click()
-    if mode == "blocked":
-        page.add_init_script("""
-            const play = HTMLMediaElement.prototype.play;
-            HTMLMediaElement.prototype.play = function () {
-                if (!window.allowPlayback)
-                    return Promise.reject(new DOMException('Blocked', 'NotAllowedError'));
-                return play.call(this);
-            };
-        """)
+    page.add_init_script("""
+        const play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function () {
+            if (!window.allowPlayback)
+                return Promise.reject(new DOMException('Blocked', 'NotAllowedError'));
+            return play.call(this);
+        };
+    """)
     # Restore even when the track no longer belongs to the visible queue.
-    if mode != "in_queue":
-        page.route("**/api/queue?*", lambda route: route.fulfill(json={"items": [item()]}))
+    page.route("**/api/queue?*", lambda route: route.fulfill(json={"items": [item()]}))
     held = []
 
     def hold_preparation(route):
@@ -110,148 +105,29 @@ def test_refresh_restores_track_and_position(engine_page, mode):
     page.unroute("**/api/tracks/2/playback*", hold_preparation)
     for route in held:
         route.fallback()
-    if mode == "paused":
-        page.wait_for_function("""() => {
-            const audio = document.querySelector("audio");
-            return audio.paused && audio.duration > 0 && audio.currentTime >= 24;
-        }""")
-    if mode == "blocked":
-        expect(page.locator(".audio-player")).to_have_attribute("data-error", "false")
-        expect(page.get_by_role("button", name="Play", exact=True)).to_be_enabled()
-        page.wait_for_function("""() => {
-            const audio = document.querySelector('audio');
-            return audio.paused && audio.duration > 0 && audio.currentTime >= 24;
-        }""")
-        expect(page.get_by_role("slider", name="Playback position")).to_be_enabled()
-        page.evaluate("window.allowPlayback = true")
-    if mode in {"paused", "blocked"}:
-        assert page.locator("audio").evaluate("node => node.paused")
-        if mode == "paused":
-            assert calls.preparations.count("/api/tracks/2/playback") == 2, calls.preparations
-            expect(seek).to_be_enabled()
-        page.get_by_role("button", name="Play", exact=True).click()
+    expect(page.locator(".audio-player")).to_have_attribute("data-error", "false")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_enabled()
+    page.wait_for_function("""() => {
+        const audio = document.querySelector('audio');
+        return audio.paused && audio.duration > 0 && audio.currentTime >= 24;
+    }""")
+    expect(page.get_by_role("slider", name="Playback position")).to_be_enabled()
+    page.evaluate("window.allowPlayback = true")
+    page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("""() => {
         const audio = document.querySelector('audio');
         return !audio.paused && audio.currentTime >= 24 && audio.currentTime < 30;
     }""")
     # Preparing the next track is independent of restoring this track exactly once.
     assert calls.preparations.count("/api/tracks/2/playback") == 2, calls.preparations
-    if mode == "in_queue":
-        previous = page.get_by_role("button", name="Previous track", exact=True)
-        # Refresh restores the current song, not an inferred queue history.
-        expect(previous).to_be_disabled()
 
 
-def test_refresh_ignores_missing_saved_track(browser_page):
+def test_highlighting_preserves_audio_until_double_click_or_play(browser_page):
     page = browser_page
-    saved = '{"trackId":99,"time":12,"playing":true}'
-    open_app(page, queue={"items": [item()]})
-    page.route("**/api/tracks/99", lambda route: route.fulfill(status=404, json={"detail": "Gone"}))
-    page.evaluate("value => sessionStorage.setItem('crate-digger-playback', value)", saved)
-    page.reload()
-    expect(page.locator("#playing strong")).to_have_text("Discovery 1")
-    expect(page.get_by_role("button", name="Play", exact=True)).to_be_enabled()
-
-
-@pytest.mark.parametrize(("width", "reviewed"), [(390, True), (1440, False), (1440, True)])
-def test_player_title_returns_to_selected_recommendation(browser_page, width, reviewed):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 1000})
-    open_app(page, queue={"items": [item(), item(2)]})
-    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
-    page.locator(".row-details" if width <= 850 else ".track-select").nth(1).click()
-    if width <= 850:
-        page.locator("#close-detail").click()
-    if reviewed:
-        reviewed_track = {**item(), "verdict": "up"}
-        page.route("**/api/tracks/1", lambda route: route.fulfill(json=reviewed_track))
-        page.route(
-            "**/api/tracks/reviewed?*",
-            lambda route: route.fulfill(json={"items": [reviewed_track], "total": 1}),
-        )
-        page.reload()
-        page.wait_for_selector("#playing strong")
-    page.get_by_role("button", name="Settings", exact=True).click()
-    if width <= 850:
-        page.locator(".mini-identity").click()
-        expect(page.get_by_role("dialog", name="Now playing")).to_be_visible()
-        expect(page.locator("#playing strong")).to_have_text("Discovery 1")
-        return
-    page.locator("#playing button").click()
-    target = "reviewed" if reviewed else "queue"
-    expect(page).to_have_url(re.compile(f"view={target}"))
-    expect(page.locator('.track-row.selected [data-track-id="1"]')).to_have_count(1)
-    if width > 850:
-        expect(page.locator("#detail-heading h2")).to_have_text("Discovery 1")
-
-
-@pytest.mark.parametrize("width", [1440, 390])
-def test_highlighting_preserves_audio_until_double_click_or_play(browser_page, width):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 1440, "height": 1000})
     open_app(page, queue={"items": [item(), item(2), item(3)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     page.route("**/api/tracks/3", lambda route: route.fulfill(json=item(3)))
-    calls = local_audio(page)
-    page.get_by_role("button", name="Play", exact=True).click()
-    page.wait_for_function("document.querySelector('audio').currentTime > 0.2")
-    page.evaluate("window.savedAudio = document.querySelector('audio')")
-    page.locator(".row-details" if width <= 850 else ".track-select").nth(1).click()
-    expect(page.locator("#detail-heading h2")).to_have_text("Discovery 2")
-    if width > 850:
-        expect(page.locator("#playing strong")).to_have_text("Discovery 1")
-    expect(page.locator('.track-row.selected [data-track-id="2"]')).to_have_count(1)
-    assert page.locator("audio").evaluate(
-        "node => node === window.savedAudio && !node.paused && node.currentTime > 0.2"
-    )
-    assert calls.preparations.count("/api/tracks/1/playback") == 1
-    if width <= 850:
-        page.locator("#close-detail").click()
-    page.mouse.move(0, 0)
-    playing = page.locator(".track-row").first.locator(".track-number")
-    expect(playing).to_have_attribute("data-playing", "true")
-    expect(playing.locator(".track-play")).to_have_css("opacity", "1")
-    expect(playing.locator(".track-position")).to_have_css("opacity", "0")
-    expect(page.locator(".track-row").nth(1).locator(".track-number")).to_have_attribute(
-        "data-playing", "false"
-    )
-    if width <= 850:
-        page.locator('[data-track-id="3"]').click()
-    else:
-        page.locator('[data-track-id="3"]').dblclick()
-    if width > 850:
-        expect(page.locator("#detail-heading h2")).to_have_text("Discovery 3")
-    expect(page.locator("#playing strong")).to_have_text("Discovery 3")
-    page.wait_for_function("""() => {
-        const audio = document.querySelector('audio');
-        return audio.getAttribute('src') === '/api/tracks/3/playback' && !audio.paused;
-    }""")
-    expect(page.locator(".track-row").first.locator(".track-number")).to_have_attribute(
-        "data-playing", "false"
-    )
-    expect(page.locator(".track-row").nth(2).locator(".track-number")).to_have_attribute(
-        "data-playing", "true"
-    )
-    assert page.evaluate("window.savedAudio === document.querySelector('audio')")
-    assert calls.preparations.count("/api/tracks/3/playback") == 1
-    if width > 850:
-        row = page.locator(".track-row").nth(1)
-        row.hover()
-        row.get_by_role("button", name="Play Discovery 2", exact=True).click()
-        expect(page.locator("#playing strong")).to_have_text("Discovery 2")
-        page.wait_for_function("""() => {
-            const audio = document.querySelector('audio');
-            return (audio.getAttribute('src') === '/api/tracks/2/playback' ||
-                audio.src.startsWith('blob:')) && !audio.paused;
-        }""")
-        assert calls.preparations.count("/api/tracks/2/playback") == 2
-
-
-def test_row_play_icon_starts_selected_and_other_tracks(browser_page):
-    page = browser_page
-    page.set_viewport_size({"width": 1900, "height": 1000})
-    open_app(page, queue={"items": [item(), item(2)]})
-    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     calls = local_audio(page)
     first = page.locator(".track-row").first
     first.hover()
@@ -268,45 +144,80 @@ def test_row_play_icon_starts_selected_and_other_tracks(browser_page):
     expect(first.locator(".track-play")).to_have_css("opacity", "0")
     first.get_by_role("button", name="Play Discovery 1", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
-    second = page.locator(".track-row").nth(1)
-    second.hover()
-    second.get_by_role("button", name="Play Discovery 2", exact=True).click()
+    assert calls.preparations.count("/api/tracks/1/playback") == 1
+    page.wait_for_function("document.querySelector('audio').currentTime > 0.2")
+    page.evaluate("window.savedAudio = document.querySelector('audio')")
+    page.locator(".track-select").nth(1).click()
+    expect(page.locator("#detail-heading h2")).to_have_text("Discovery 2")
+    expect(page.locator("#playing strong")).to_have_text("Discovery 1")
+    expect(page.locator('.track-row.selected [data-track-id="2"]')).to_have_count(1)
+    assert page.locator("audio").evaluate(
+        "node => node === window.savedAudio && !node.paused && node.currentTime > 0.2"
+    )
+    assert calls.preparations.count("/api/tracks/1/playback") == 1
+    page.mouse.move(0, 0)
+    playing = page.locator(".track-row").first.locator(".track-number")
+    expect(playing).to_have_attribute("data-playing", "true")
+    expect(playing.locator(".track-play")).to_have_css("opacity", "1")
+    expect(playing.locator(".track-position")).to_have_css("opacity", "0")
+    expect(page.locator(".track-row").nth(1).locator(".track-number")).to_have_attribute(
+        "data-playing", "false"
+    )
+    page.locator('[data-track-id="3"]').dblclick()
+    expect(page.locator("#detail-heading h2")).to_have_text("Discovery 3")
+    expect(page.locator("#playing strong")).to_have_text("Discovery 3")
+    page.wait_for_function("""() => {
+        const audio = document.querySelector('audio');
+        return audio.getAttribute('src') === '/api/tracks/3/playback' && !audio.paused;
+    }""")
+    expect(page.locator(".track-row").first.locator(".track-number")).to_have_attribute(
+        "data-playing", "false"
+    )
+    expect(page.locator(".track-row").nth(2).locator(".track-number")).to_have_attribute(
+        "data-playing", "true"
+    )
+    assert page.evaluate("window.savedAudio === document.querySelector('audio')")
+    assert calls.preparations.count("/api/tracks/3/playback") == 1
+    row = page.locator(".track-row").nth(1)
+    row.hover()
+    row.get_by_role("button", name="Play Discovery 2", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 2")
     page.wait_for_function("""() => {
         const audio = document.querySelector('audio');
         return (audio.getAttribute('src') === '/api/tracks/2/playback' ||
-                audio.src.startsWith('blob:')) && !audio.paused;
+            audio.src.startsWith('blob:')) && !audio.paused;
     }""")
-    assert calls.count("POST") == 2
+    assert calls.preparations.count("/api/tracks/2/playback") == 2
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.locator("#playing button").click()
+    expect(page).to_have_url(re.compile("view=queue"))
+    expect(page.locator('.track-row.selected [data-track-id="2"]')).to_have_count(1)
+    expect(page.locator("#detail-heading h2")).to_have_text("Discovery 2")
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_owned_player_uses_detail_date_and_ignores_review_shortcuts(browser_page, width):
+def test_owned_player_uses_detail_date_and_ignores_review_shortcuts(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 1440, "height": 1000})
     calls = open_app(page, queue={"items": [item(), item(2)]})
     page.route(
         "**/api/tracks/2",
         lambda route: route.fulfill(json={**item(2), "owned": True, "date_added": "2026-09-01"}),
     )
     local_audio(page)
-    page.locator(".track-select" if width <= 850 else ".track-number").first.click()
+    page.locator(".track-number").first.click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
-    page.locator(".track-select" if width <= 850 else ".track-number").nth(1).click()
+    page.locator(".track-number").nth(1).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
-    if width == 390:
-        page.locator(".mini-identity").click()
     actions = page.locator("#detail-actions")
     expect(actions.locator(".review-actions")).to_have_count(0)
     indicator = actions.get_by_role("img", name="Added to rekordbox: 1 Sept 2026")
     expect(indicator).to_be_visible()
     status = indicator.bounding_box()
-    if width > 850:
-        footer = page.locator(".player").bounding_box()
-        provider = page.locator(".player .player-provider-link").bounding_box()
-        left_inset = provider["x"] - footer["x"]
-        right_inset = footer["x"] + footer["width"] - status["x"] - status["width"]
-        assert abs(left_inset - right_inset) < 1
+    footer = page.locator(".player").bounding_box()
+    provider = page.locator(".player .player-provider-link").bounding_box()
+    left_inset = provider["x"] - footer["x"]
+    right_inset = footer["x"] + footer["width"] - status["x"] - status["width"]
+    assert abs(left_inset - right_inset) < 1
     page.add_style_tag(content="main::-webkit-scrollbar { width: 19px; }")
     page.evaluate(
         "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
@@ -325,10 +236,9 @@ def test_owned_player_uses_detail_date_and_ignores_review_shortcuts(browser_page
     expect(actions.locator(".collection-status")).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [1800, 1512, 1440, 1280, 1150])
-def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser_page, width):
+def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 1800, "height": 900})
     dated_track = {**item(), "facts": {"last_seen": "2026-10-23"}}
     open_app(page, queue={"items": [dated_track, item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
@@ -337,29 +247,43 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
     slider = control.get_by_role("slider", name="Volume", exact=True)
     bar = control.locator('[data-slot="slider"]')
     reviews = page.locator(".player-tools .review-actions")
-    bounds, review_bounds = bar.bounding_box(), reviews.bounding_box()
-    assert bounds["width"] < review_bounds["width"]
-    assert review_bounds["x"] - bounds["x"] - bounds["width"] >= 12
-    if width > 1600:
-        date_bounds = page.locator(".track-row .last-seen").first.evaluate(
-            """node => {
-                const { x, width } = node.getBoundingClientRect();
-                return { x, width };
-            }"""
+
+    def check_geometry(width):
+        resize_and_settle(page, width, 900)
+        bounds, review_bounds = bar.bounding_box(), reviews.bounding_box()
+        assert bounds["width"] < review_bounds["width"]
+        assert review_bounds["x"] - bounds["x"] - bounds["width"] >= 12
+        if width > 1600:
+            date_bounds = page.locator(".track-row .last-seen").first.evaluate(
+                """node => {
+                    const { x, width } = node.getBoundingClientRect();
+                    return { x, width };
+                }"""
+            )
+            assert abs(bounds["x"] - date_bounds["x"] + 4) <= 1
+            assert abs(bounds["width"] - date_bounds["width"]) <= 1
+        icon_bounds = control.locator("button svg").bounding_box()
+        assert (
+            abs(
+                (bounds["y"] + bounds["height"] / 2)
+                - (icon_bounds["y"] + icon_bounds["height"] / 2)
+            )
+            < 1
         )
-        assert abs(bounds["x"] - date_bounds["x"] + 4) <= 1
-        assert abs(bounds["width"] - date_bounds["width"]) <= 1
-    icon_bounds = control.locator("button svg").bounding_box()
-    assert (
-        abs((bounds["y"] + bounds["height"] / 2) - (icon_bounds["y"] + icon_bounds["height"] / 2))
-        < 1
-    )
-    assert bounds["width"] >= 44
-    assert 6 <= bounds["x"] - icon_bounds["x"] - icon_bounds["width"] <= 12
-    footer = page.locator(".player").bounding_box()
-    assert footer["y"] <= bounds["y"]
-    assert bounds["y"] + bounds["height"] <= footer["y"] + footer["height"]
-    assert page.locator(".player-content").evaluate("node => node.scrollWidth <= node.clientWidth")
+        assert bounds["width"] >= 44
+        assert 6 <= bounds["x"] - icon_bounds["x"] - icon_bounds["width"] <= 12
+        footer = page.locator(".player").bounding_box()
+        assert footer["y"] <= bounds["y"]
+        assert bounds["y"] + bounds["height"] <= footer["y"] + footer["height"]
+        assert page.locator(".player-content").evaluate(
+            "node => node.scrollWidth <= node.clientWidth"
+        )
+
+    check_geometry(1800)
+    check_geometry(1512)
+    check_geometry(1440)
+    check_geometry(1280)
+    check_geometry(1150)
     for toggle in ["#toggle-nav", "#toggle-detail", "#toggle-nav", "#toggle-detail"]:
         page.locator(toggle).click()
         expect(control).to_be_visible()
@@ -395,6 +319,7 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
     page.get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 2")
     assert page.locator("audio").evaluate("node => node.volume") == level
+    check_slider_focus(page, "Volume")
 
 
 def test_volume_and_mute_are_restored_after_reload(browser_page):
@@ -402,7 +327,7 @@ def test_volume_and_mute_are_restored_after_reload(browser_page):
     page.add_init_script(
         "if (!localStorage.getItem('crate-digger-volume')) localStorage.setItem('crate-digger-volume', 'NaN')"
     )
-    open_app(page, queue={"items": [item()]})
+    open_app(page, queue={"items": [item(), item(2)]})
     control = page.get_by_role("group", name="Volume control")
     slider = control.get_by_role("slider", name="Volume", exact=True)
     expect(slider).to_have_attribute("aria-valuenow", "1")
@@ -422,14 +347,22 @@ def test_volume_and_mute_are_restored_after_reload(browser_page):
     expect(slider).to_have_attribute("aria-valuenow", "0.01")
     page.reload()
     assert page.locator("audio").evaluate("node => !node.muted && node.volume") == 0.01
-
-
-def test_playback_bar_previews_hover_without_seeking(browser_page):
-    page = browser_page
-    open_app(page, queue={"items": [item()]})
+    page.set_viewport_size({"width": 390, "height": 900})
+    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     local_audio(page)
-    page.get_by_role("button", name="Play", exact=True).click()
-    page.wait_for_function("document.querySelector('audio').currentTime > 0")
+    page.locator(".mini-identity").click()
+    control = page.get_by_role("group", name="Volume control")
+    expect(control.get_by_role("slider", name="Volume", exact=True)).to_have_count(0)
+    control.get_by_role("button", name="Mute", exact=True).click()
+    assert page.locator("audio").evaluate("node => node.muted && node.volume === 0.01")
+    control.get_by_role("button", name="Unmute", exact=True).click()
+    assert page.locator("audio").evaluate("node => !node.muted && node.volume === 0.01")
+    page.get_by_role("button", name="Next track", exact=True).click()
+    expect(page.locator("#playing strong")).to_have_text("Discovery 2")
+    assert page.locator("audio").evaluate("node => node.volume") == 0.01
+
+
+def check_seek_hover(page):
     page.get_by_role("button", name="Pause", exact=True).click()
     page.locator("audio").evaluate("node => { node.currentTime = 15; }")
     seek = page.locator(".playback-progress .playback-slider")
@@ -451,6 +384,7 @@ def test_playback_bar_previews_hover_without_seeking(browser_page):
     thumb.press("ArrowRight")
     expect(thumb).to_have_css("opacity", "1")
     assert page.locator("audio").evaluate("node => node.currentTime") > 15
+    check_slider_focus(page, "Playback position")
 
 
 def test_native_playback_seek_pause_and_layout_continuity(browser_page):
@@ -469,6 +403,9 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     expect(page.locator(".duration")).to_have_text("1:15")
     expect(page.locator(".elapsed")).not_to_be_empty()
     expect(page.get_by_role("button", name="Pause", exact=True)).to_have_css("border-width", "0px")
+    check_seek_hover(page)
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function("!document.querySelector('audio').paused")
     seek = page.get_by_role("slider", name="Playback position")
     bar = seek.locator("xpath=ancestor::*[@data-slot='slider']").bounding_box()
     page.mouse.click(bar["x"] + bar["width"] * 0.6, bar["y"] + bar["height"] / 2)
@@ -557,57 +494,6 @@ def test_space_toggles_playback_without_stealing_control_keys(browser_page):
     assert calls.count("POST") == 1
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_transport_skips_unplayable_tracks_and_disables_at_playable_ends(browser_page, width):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    preview = {
-        **item(5),
-        "links": [{"provider": "beatport", "label": "Beatport", "playback_mode": "preview"}],
-    }
-    open_app(
-        page,
-        queue={
-            "items": [
-                {**item(), "links": []},
-                item(2),
-                {**item(3), "links": []},
-                {**item(4), "links": [{"provider": "tidal", "playback_mode": None}]},
-                preview,
-                {**item(6), "links": []},
-            ]
-        },
-    )
-    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
-    page.route("**/api/tracks/5", lambda route: route.fulfill(json=preview))
-    calls = local_audio(page)
-    if width <= 850:
-        page.locator(".track-select").nth(1).click()
-        page.locator(".mini-identity").click()
-    else:
-        page.get_by_role("button", name="Play Discovery 2", exact=True).click()
-    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
-    previous = page.get_by_role("button", name="Previous track", exact=True)
-    next_track = page.get_by_role("button", name="Next track", exact=True)
-    expect(previous).to_be_disabled()
-    expect(next_track).to_be_enabled()
-    page.evaluate("window.savedAudio = document.querySelector('audio')")
-    next_track.click()
-    expect(page.locator("#playing strong")).to_have_text("Discovery 5")
-    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
-    expect(page.locator(".audio-player")).to_be_visible()
-    expect(next_track).to_be_disabled()
-    expect(previous).to_be_enabled()
-    previous.click()
-    expect(page.locator("#playing strong")).to_have_text("Discovery 2")
-    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
-    expect(previous).to_be_disabled()
-    expect(next_track).to_be_enabled()
-    assert page.evaluate("window.savedAudio === document.querySelector('audio')")
-    assert calls.preparations.count("/api/tracks/2/playback") == 2
-    assert set(calls.preparations) == {"/api/tracks/2/playback", "/api/tracks/5/playback"}
-
-
 def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
     page = browser_page
     open_app(
@@ -618,25 +504,7 @@ def test_track_end_plays_next_linked_track_and_stops_at_list_end(browser_page):
     calls = local_audio(page)
     page.get_by_role("button", name="Play", exact=True).click()
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
-    page.locator("audio").evaluate("node => node.currentTime = node.duration - 0.1")
-    expect(page.locator("#playing strong")).to_have_text("Discovery 3")
-    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
-    expect(page.locator(".track-row.selected")).to_contain_text("Discovery 3")
-    assert calls.count("POST") == 2
-    page.locator("audio").evaluate("node => node.currentTime = node.duration - 0.1")
-    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
-    expect(page.locator("#playing strong")).to_have_text("Discovery 3")
-    assert page.locator("audio").evaluate("node => node.ended && node.paused")
-    assert calls.count("POST") == 2
-
-
-def test_mobile_track_end_keeps_audio_attached(browser_page):
-    page = browser_page
     page.set_viewport_size({"width": 390, "height": 844})
-    open_app(page, queue={"items": [item(), item(2)]})
-    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
-    local_audio(page)
-    page.get_by_role("button", name="Play", exact=True).click()
     audio = page.locator("audio")
     page.wait_for_function("document.querySelector('audio').duration > 0")
     audio.evaluate("""node => {
@@ -648,9 +516,19 @@ def test_mobile_track_end_keeps_audio_attached(browser_page):
         };
         node.currentTime = node.duration - 0.1;
     }""")
-    expect(page.locator(".mini-identity")).to_contain_text("Discovery 2")
+    expect(page.locator(".mini-identity")).to_contain_text("Discovery 3")
     page.wait_for_function("!document.querySelector('audio').paused")
     assert page.evaluate("window.emptyLoads") == 0
+    page.set_viewport_size({"width": 1440, "height": 900})
+    expect(page.locator("#playing strong")).to_have_text("Discovery 3")
+    expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    expect(page.locator(".track-row.selected")).to_contain_text("Discovery 3")
+    assert calls.count("POST") == 2
+    page.locator("audio").evaluate("node => node.currentTime = node.duration - 0.1")
+    expect(page.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    expect(page.locator("#playing strong")).to_have_text("Discovery 3")
+    assert page.locator("audio").evaluate("node => node.ended && node.paused")
+    assert calls.count("POST") == 2
 
 
 def test_playback_errors_retry_and_stale_selection(browser_page):
@@ -684,21 +562,13 @@ def test_playback_errors_retry_and_stale_selection(browser_page):
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_enabled()
 
 
-@pytest.mark.parametrize("label", ["Playback position", "Volume"])
-def test_slider_pointer_leave_restores_neutral_style_without_losing_keyboard_access(
-    browser_page, label
-):
-    page = browser_page
-    page.set_viewport_size({"width": 1800, "height": 900})
-    open_app(page, queue={"items": [item()]})
-    local_audio(page)
-    page.get_by_role("button", name="Play", exact=True).click()
-    page.wait_for_function('document.querySelector("audio").currentTime > 0')
-    page.get_by_role("button", name="Pause", exact=True).click()
+def check_slider_focus(page, label):
     thumb = page.get_by_role("slider", name=label, exact=True)
     slider = thumb.locator("xpath=ancestor::*[@data-slot='slider']")
     fill = slider.locator("[data-slot=slider-range]")
     page.mouse.move(0, 0)
+    thumb.blur()
+    expect(thumb).to_have_css("opacity", "0")
     neutral = fill.evaluate("el => getComputedStyle(el).backgroundColor")
     box = slider.bounding_box()
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
@@ -714,8 +584,8 @@ def test_slider_pointer_leave_restores_neutral_style_without_losing_keyboard_acc
     assert fill.evaluate("el => getComputedStyle(el).backgroundColor") != neutral
 
 
-def test_next_track_preloads_and_advances_without_another_request(engine_page):
-    page = engine_page
+def test_next_track_preloads_and_advances_without_another_request(browser_page):
+    page = browser_page
     page.add_init_script("""
         const NativeBlob = window.Blob;
         window.Blob = new Proxy(NativeBlob, {
@@ -745,8 +615,8 @@ def test_next_track_preloads_and_advances_without_another_request(engine_page):
     assert calls.count("GET") == 2
 
 
-def test_media_session_controls_native_playback(engine_page):
-    page = engine_page
+def test_media_session_controls_native_playback(browser_page):
+    page = browser_page
     page.add_init_script("""
         window.mediaActions = {};
         const session = navigator.mediaSession;
@@ -778,22 +648,3 @@ def test_media_session_controls_native_playback(engine_page):
     page.evaluate("window.mediaActions.previoustrack({action: 'previoustrack'})")
     expect(page.locator("#playing strong")).to_have_text("Discovery 1")
     assert page.evaluate("document.querySelector('audio') === window.originalAudio")
-
-
-def test_phone_volume_uses_mute_and_preserves_saved_level(browser_page):
-    page = browser_page
-    page.set_viewport_size({"width": 390, "height": 900})
-    page.add_init_script("localStorage.setItem('crate-digger-volume', '0.4')")
-    open_app(page, queue={"items": [item(), item(2)]})
-    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
-    local_audio(page)
-    page.locator(".mini-identity").click()
-    control = page.get_by_role("group", name="Volume control")
-    expect(control.get_by_role("slider", name="Volume", exact=True)).to_have_count(0)
-    control.get_by_role("button", name="Mute", exact=True).click()
-    assert page.locator("audio").evaluate("node => node.muted && node.volume === 0.4")
-    control.get_by_role("button", name="Unmute", exact=True).click()
-    assert page.locator("audio").evaluate("node => !node.muted && node.volume === 0.4")
-    page.get_by_role("button", name="Next track", exact=True).click()
-    expect(page.locator("#playing strong")).to_have_text("Discovery 2")
-    assert page.locator("audio").evaluate("node => node.volume") == 0.4

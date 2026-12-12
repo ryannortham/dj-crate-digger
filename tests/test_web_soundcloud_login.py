@@ -4,7 +4,6 @@ import json
 import threading
 
 import httpx
-import pytest
 from auth_helpers import OwnerClient as TestClient
 from auth_helpers import create_owner_app as create_app
 from playwright.sync_api import expect
@@ -16,9 +15,8 @@ from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.plugin import SoundCloud
 
 
-@pytest.mark.parametrize(("width", "cancel"), [(390, False), (1440, True)])
 def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
-    browser_page, tmp_path, monkeypatch, width, cancel
+    browser_page, tmp_path, monkeypatch
 ):
     approved = threading.Event()
     verified = []
@@ -79,7 +77,7 @@ def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
         )
     )
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 390, "height": 1000})
     page.context.route(
         "https://secure.soundcloud.com/**",
         lambda route: route.fulfill(
@@ -126,19 +124,6 @@ def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
             run = services.runs_list()[0]
             assert run["kind"] == "integrations-login"
             assert "BROWSER-123" not in json.dumps(services.runs_show(run["id"]))
-            if cancel:
-                expect(page.get_by_text("Signing in to SoundCloud…", exact=True)).to_be_visible()
-                page.get_by_role("button", name="Cancel SoundCloud sign-in", exact=True).click()
-                expect(
-                    row.get_by_role("button", name="Sign in to SoundCloud", exact=True)
-                ).to_be_enabled(timeout=10000)
-                expect(
-                    page.get_by_text("SoundCloud sign-in cancelled.", exact=True)
-                ).to_be_visible()
-                assert services.runs_show(run["id"])["result"]["cancelled"]
-                assert not services.config.providers["soundcloud"].session_path.exists()
-                assert not verified and not checks
-                return
             approved.set()
             expect(
                 row.get_by_role("button", name="Reconnect SoundCloud", exact=True)

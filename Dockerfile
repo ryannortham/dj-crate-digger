@@ -1,7 +1,7 @@
 FROM node:24-alpine AS web
 WORKDIR /build
 COPY ui/package*.json ./ui/
-RUN npm --prefix ui ci
+RUN npm --prefix ui ci --no-audit --no-fund
 COPY ui ./ui
 RUN npm --prefix ui run build
 
@@ -22,20 +22,33 @@ RUN --mount=type=cache,target=/opt/browser-cache/uv \
     && uv venv /opt/acquisition \
     && uv pip install --python /opt/acquisition/bin/python -r /opt/requirements-acquisition.txt --override /opt/requirements-acquisition-overrides.txt
 WORKDIR /app
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/opt/browser-cache/uv \
     uv sync --frozen --no-dev --no-install-project \
     && /app/.venv/bin/playwright install-deps firefox \
     && rm -rf /var/lib/apt/lists/*
 # The container only launches the Linux preset. Check the vendor's group
 # manifest before omitting font bundles exclusive to macOS and Windows.
-RUN <<'SETUP'
+RUN --mount=type=secret,id=github_token <<'SETUP'
 set -eu
-/app/.venv/bin/camoufox fetch
-python - <<'PYTHON'
+# Authenticate release discovery on shared runners. Local builds can fetch anonymously.
+if [ -s /run/secrets/github_token ]; then
+    GITHUB_TOKEN="$(cat /run/secrets/github_token)" /app/.venv/bin/camoufox fetch
+else
+    /app/.venv/bin/camoufox fetch
+fi
+/app/.venv/bin/python - <<'PYTHON'
 import json
+import os
 import shutil
 from pathlib import Path
+
+from camoufox.pkgman import installed_verstr, launch_path
+
+# The CLI can report a failed release lookup with exit status zero.
+print("Installed Camoufox", installed_verstr())
+if not os.access(launch_path(), os.X_OK):
+    raise SystemExit("Camoufox executable is missing or not executable")
 
 for manifest in Path("/opt/browser-cache/camoufox/browsers").glob("*/*/fonts/groups.json"):
     linux = json.loads(manifest.read_text())["readBy"]["lin"]
@@ -49,8 +62,8 @@ find /opt/browser-cache -mindepth 1 -maxdepth 1 ! -name uv -exec chmod -R a+rX {
 mkdir -p /opt/browser-cache/camoufox/fontconfig
 chmod 1777 /opt/browser-cache/camoufox/fontconfig
 SETUP
+COPY README.md ./
 COPY --chmod=0755 crate_digger ./crate_digger
-COPY --from=web /build/crate_digger/interfaces/api/static/ ./crate_digger/interfaces/api/static/
 RUN --mount=type=cache,target=/opt/browser-cache/uv \
     uv sync --frozen --no-dev \
     && /app/.venv/bin/python -m compileall -q crate_digger \
@@ -61,6 +74,9 @@ RUN --mount=type=cache,target=/opt/browser-cache/uv \
 RUN install -d -m 0755 /opt/crate-digger /opt/crate-digger/installers /config /data /music /rekordbox \
     && chown 1000:1000 /config /data /music /rekordbox \
     && chmod 1777 /opt/browser-cache
+
+# The prebuilt UI can change independently of the installed Python application.
+COPY --from=web /build/crate_digger/interfaces/api/static/ ./crate_digger/interfaces/api/static/
 
 FROM runtime AS server
 # Per-commit installers must not invalidate the dependency and browser layers.

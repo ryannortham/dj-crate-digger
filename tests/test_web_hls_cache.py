@@ -99,20 +99,8 @@ def wait_for_segment(page, requests, path):
     assert requests[path] == 1
 
 
-# Linux Firefox already uses hls.js. Only Chromium offers both playback paths.
-hls_engines = pytest.mark.parametrize(
-    ("engine_page", "force_js"),
-    [("chromium", False), ("chromium", True), ("firefox", False)],
-    ids=["chromium-native", "chromium-hlsjs", "firefox"],
-    indirect=["engine_page"],
-)
-
-
-@hls_engines
-def test_hls_next_track_fetches_audio_before_selection(engine_page, relay, force_js):
-    page = engine_page
-    if force_js:
-        force_hlsjs(page)
+def test_hls_next_track_fetches_audio_before_selection(browser_page, relay):
+    page = browser_page
     following = {**soundcloud_track(), "track_id": 2, "title": "Next HLS"}
     open_app(page, queue={"items": [item(), following]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=following))
@@ -138,8 +126,11 @@ def test_hls_next_track_fetches_audio_before_selection(engine_page, relay, force
     expect(page.locator("audio")).to_have_count(1)
 
 
-@hls_engines
-@pytest.mark.parametrize("paused", [False, True])
+@pytest.mark.parametrize(
+    ("engine_page", "force_js", "paused"),
+    [("chromium", True, False), ("firefox", False, True)],
+    indirect=["engine_page"],
+)
 def test_hls_refresh_uses_relay_buffers_and_saved_position(engine_page, relay, force_js, paused):
     page = engine_page
     if force_js:

@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 BRANCH = "deploy"
 
@@ -113,7 +114,11 @@ def main() -> int:
     if args.publish:
         if os.environ.get("GITHUB_REF") != "refs/heads/main":
             raise ValueError("Only a main-branch workflow may promote the NAS deployment.")
-        print(promote(config, os.environ["GITHUB_REPOSITORY"], args.revision))
+        result = promote(config, os.environ["GITHUB_REPOSITORY"], args.revision)
+        print(result)
+        if result.startswith("Promoted ") and (output := os.environ.get("GITHUB_OUTPUT")):
+            with Path(output).open("a") as stream:
+                print(f"promoted={args.image}", file=stream)
     else:
         print(json.dumps(config, indent=2))
     return 0

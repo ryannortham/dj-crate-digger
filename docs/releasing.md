@@ -8,6 +8,44 @@ version tags (`v<version>`) also publish the tested native ZIPs and checksums as
 Release assets. Tags do not promote the deployment branch. Creating/pushing tags, pushing main
 and enabling Portainer polling are separate owner-authorised operations.
 
+## Local web update while Actions is unavailable
+
+For a web-only change, compare the deployed revision with the intended commit.
+Check the server, dependency locks, native host, entrypoint and Dockerfile. If
+the app requires any runtime or installer change, build and test the whole image.
+A replacement web layer cannot establish a new native release.
+
+1. Record the running image ID, revision and original stack definition. Give the
+   image a local rollback tag. Check that Portainer manages the stack manually
+   and no polling or automatic update will replace the local tag.
+2. Run the local tests and build Vite from the locked UI dependencies. Compare
+   the output byte for byte with the intended commit's tracked static directory.
+   Use a clean build context containing just those assets and the Dockerfile
+   below. Substitute the local rollback tag and the base image's original user.
+
+   ```dockerfile
+   FROM local/crate-digger:rollback
+   USER root
+   RUN rm -rf /app/crate_digger/interfaces/api/static
+   COPY static/ /app/crate_digger/interfaces/api/static/
+   USER 1000:1000
+   ```
+
+3. Build on the deployment daemon with `--pull=false`, a unique local tag and
+   image labels for the target and base revisions. Verify the resulting image
+   ID. Run the container smoke with `--require-native-installers` against
+   disposable storage. Retain both local images until normal promotion resumes.
+4. Confirm there are no active runs or downloads. Back up SQLite with its
+   online backup API, check the backup and store it with the original stack
+   definition in a private directory. Update only the service image, revision
+   label and `pull_policy: never` through Portainer. Preserve environment,
+   secrets, bind mounts, stack ownership, restart settings and user.
+5. Check container health, mounted state and the HTTPS shell and asset hashes.
+   Check anonymous settings and host requests return 401. If verification
+   fails, redeploy the saved definition using the rollback tag and local pull
+   policy. Verify health again. Resume registry pulls with the next verified
+   registry digest. A local tag exists only on the daemon that built it.
+
 ## Keeping the Mac and NAS in sync
 
 GitHub `main` is the shared source of truth. The Mac checkout is
@@ -38,7 +76,7 @@ Linux builds the web bundle once for all pytest jobs. A separate job runs static
 Two backend jobs and twelve browser jobs split the complete pytest collections by case,
 including Chromium, Firefox, real playback and all viewport combinations. A failure in one
 job leaves the other jobs running for diagnostics. Each retains its own logs and pytest
-jobs also retain JUnit results and temporary directories. See [verification](verification.md)
+jobs also retain JUnit results and the case inventory. See [verification](verification.md)
 for the timing baseline and how to reproduce one job.
 
 Native jobs run lockfile validation, lint/format checks and all native tests, then
@@ -75,10 +113,12 @@ files or native service state into this directory.
 
 Container smoke also requires both packages to appear in owner Connections, rejects anonymous
 and integration-key downloads, and verifies the downloaded bytes against their checksums.
-BuildKit exports compressed OCI layers once. The job removes its temporary builder
-before loading the image into Docker for smoke testing. After smoke succeeds, only
-publishable runs upload the OCI directory. The isolated publication job uses Skopeo
-to copy that directory to GHCR with digest preservation. A newer main push cancels
+Both BuildKit solves share the builder and cache imports. The final solve exports
+compressed OCI layers once. The image job removes its temporary builder, loads the image
+with Skopeo and checks the Docker configuration digest against the OCI manifest before
+smoke testing. After smoke succeeds, only publishable runs upload the OCI directory.
+The publication job verifies the transferred manifest against the smoke job’s digest,
+copies it with ORAS and checks that each registry tag resolves to that same digest. A newer main push cancels
 superseded work. Version tags keep their own release runs. Native release assets are uploaded to a draft
 release before it becomes visible. A failed upload leaves a draft for inspection/removal;
 remove that incomplete draft before rerunning the publication job. Do not replace assets of

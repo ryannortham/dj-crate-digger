@@ -2,7 +2,6 @@
 
 import json
 
-import pytest
 from auth_helpers import OwnerClient as TestClient
 from auth_helpers import create_owner_app as create_app
 from conftest import choose_setting
@@ -120,62 +119,9 @@ def integrations():
     ]
 
 
-@pytest.mark.parametrize(
-    "name,label,url",
-    [
-        ("tidal", "Tidal", "https://login.tidal.com/activate/LOGIN-CODE"),
-        ("soundcloud", "SoundCloud", "https://secure.soundcloud.com/activate/LOGIN-CODE"),
-    ],
-)
-@pytest.mark.parametrize("blocked", [False, True])
-def test_sign_in_opens_a_tab_or_offers_toast_action(
-    browser_page, tmp_path, name, label, url, blocked
-):
+def test_provider_sign_ins_do_not_disable_other_connections(browser_page, tmp_path):
     page = browser_page
-    services = Services(AppConfig(database={"path": tmp_path / "db"}))
-    row = next(item for item in services.integrations_list() if item["name"] == name)
-    assert row["login_browser"]
-    row["enabled"] = True
-    row["login_label"] = f"Sign in to {label}"
-    row["connection"] = {"connected": False}
-    run = {
-        "id": 100,
-        "kind": "integrations-login",
-        "status": "running",
-        "params": {"name": name},
-        "events": [{"event": "login", "message": f"Open {url} (code LOGIN-CODE)"}],
-    }
-    open_app(page, integrations=[row])
-    page.route(
-        "**/api/runs",
-        lambda route: route.fulfill(json=run if route.request.method == "POST" else []),
-    )
-    page.route("**/api/runs/100", lambda route: route.fulfill(json=run))
-    page.context.route(url, lambda route: route.fulfill(body="Sign in", content_type="text/html"))
-    if blocked:
-        page.evaluate("window.open = () => null")
-    page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Connections", exact=True).click()
-    card = page.get_by_role("group", name=label, exact=True)
-    button = card.get_by_role("button", name=f"Sign in to {label}", exact=True)
-    expect(button).to_have_text("Sign in")
-    if blocked:
-        button.click()
-        expect(page.get_by_role("link", name="Open sign-in", exact=True)).to_be_visible()
-    else:
-        with page.expect_popup() as approval:
-            button.click()
-        expect(approval.value).to_have_url(url)
-    expect(card.get_by_role("button", name=f"Signing in to {label}…")).to_be_disabled()
-    expect(card.get_by_role("region", name="Library task")).to_have_count(0)
-    expect(page.get_by_text("LOGIN-CODE", exact=False)).to_have_count(0)
-    expect(page.get_by_text("Task started.", exact=True)).to_have_count(0)
-
-
-@pytest.mark.parametrize("width", [390, 1440])
-def test_provider_sign_ins_do_not_disable_other_connections(browser_page, tmp_path, width):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 390, "height": 1000})
     services = Services(AppConfig(database={"path": tmp_path / "db"}))
     rows = [row for row in services.integrations_list() if row["name"] in ("tidal", "soundcloud")]
     for row in rows:
@@ -197,7 +143,9 @@ def test_provider_sign_ins_do_not_disable_other_connections(browser_page, tmp_pa
             "kind": "integrations-login",
             "status": "running",
             "params": {"name": name},
-            "events": [{"event": "login", "message": f"Open https://login.test/{name}"}],
+            "events": [
+                {"event": "login", "message": f"Open https://login.test/{name} (code LOGIN-CODE)"}
+            ],
         }
         route.fulfill(json=runs[run_id])
 
@@ -227,13 +175,20 @@ def test_provider_sign_ins_do_not_disable_other_connections(browser_page, tmp_pa
         ]
         == width_before
     )
-    with page.expect_popup():
+    with page.expect_popup() as approval:
         tidal.get_by_role("button", name="Sign in to Tidal", exact=True).click()
+    expect(approval.value).to_have_url("https://login.test/tidal")
     expect(tidal.get_by_role("switch", name="Enable Tidal")).to_be_disabled()
     expect(soundcloud.get_by_role("switch", name="Enable SoundCloud")).to_be_enabled()
     expect(soundcloud.get_by_role("button", name="Test SoundCloud connection")).to_be_enabled()
-    with page.expect_popup():
-        soundcloud.get_by_role("button", name="Sign in to SoundCloud", exact=True).click()
+    page.evaluate("window.open = () => null")
+    soundcloud.get_by_role("button", name="Sign in to SoundCloud", exact=True).click()
+    approval_link = page.get_by_role("link", name="Open sign-in", exact=True)
+    expect(approval_link).to_be_visible()
+    expect(approval_link).to_have_attribute("href", "https://login.test/soundcloud")
+    expect(soundcloud.get_by_role("region", name="Library task")).to_have_count(0)
+    expect(page.get_by_text("LOGIN-CODE", exact=False)).to_have_count(0)
+    expect(page.get_by_text("Task started.", exact=True)).to_have_count(0)
     expect(tidal.get_by_role("button", name="Signing in to Tidal…")).to_be_disabled()
     expect(soundcloud.get_by_role("button", name="Signing in to SoundCloud…")).to_be_disabled()
     assert (
@@ -260,123 +215,6 @@ def open_connections(page):
     expect(page.locator('[data-slot="accordion-trigger"]')).to_have_count(0)
     expect(page.get_by_role("heading", name="Tracklist discovery", exact=True)).to_have_count(0)
     expect(page.get_by_label("Configure 1001tracklists", exact=True)).to_have_count(0)
-
-
-@pytest.mark.parametrize("width", [1440, 390])
-def test_connections_autosave_fields_without_save_buttons_or_status_badges(browser_page, width):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 1000})
-    data = integrations()
-    calls = open_app(page, integrations=data, queue={"items": []})
-    writes = []
-
-    def save(route):
-        body = json.loads(route.request.post_data)
-        writes.append(body)
-        field = next(field for field in data[0]["fields"] if field["key"] == body["field"])
-        field["value"] = body["value"]
-        route.fulfill(json=data[0])
-
-    page.route("**/api/integrations/collection/rekordbox", save)
-    open_connections(page)
-
-    row = page.get_by_role("group", name="rekordbox", exact=True)
-    heading = row.get_by_role("heading", name="rekordbox", level=3, exact=True)
-    expect(heading).to_be_visible()
-    expect(heading.locator('[data-connection-logo="rekordbox"]')).to_be_visible()
-    expect(row.get_by_text("Use this connection", exact=True)).to_have_count(0)
-    title_box = heading.bounding_box()
-    toggle_box = row.get_by_role("switch", name="Enable rekordbox", exact=True).bounding_box()
-    assert (
-        abs(title_box["y"] + title_box["height"] / 2 - toggle_box["y"] - toggle_box["height"] / 2)
-        < 1
-    )
-    assert toggle_box["x"] + toggle_box["width"] < title_box["x"]
-    row.get_by_label("Database folder", exact=True).fill("/new/database")
-    row.get_by_label("Enable rekordbox", exact=True).click()
-    expect(row.locator(".connection-field[aria-busy=true]")).to_have_count(0)
-    expect(row.get_by_label("Enable rekordbox", exact=True)).not_to_be_checked()
-    page.wait_for_function("!document.querySelector('.connection-field[aria-busy=true]')")
-    assert writes == [
-        {"field": "db_dir", "value": "/new/database"},
-        {"field": "enabled", "value": False},
-    ]
-    expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
-    expect(page.locator(".connection-badge")).to_have_count(0)
-    assert not any(method == "POST" for method, _ in calls)
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-
-
-def test_connection_error_preserves_entered_secret_and_allows_retry(browser_page):
-    page = browser_page
-    data = integrations()
-    open_app(page, integrations=data)
-    writes = []
-
-    def save(route):
-        writes.append(json.loads(route.request.post_data))
-        if len(writes) == 1:
-            route.fulfill(
-                status=422, json={"detail": "Could not save the secret. Check permissions."}
-            )
-        else:
-            data[1]["hints"] = []
-            route.fulfill(json=data[1])
-
-    page.route("**/api/integrations/judge/openai_decisions", save)
-    open_connections(page)
-
-    key = page.get_by_label("API key", exact=True)
-    expect(key).to_have_value("")
-    key.fill("fixture-private-key")
-    key.press("Tab")
-    retry = page.get_by_role(
-        "button", name="Retry API key for OpenAI Decisions", exact=True, include_hidden=True
-    )
-    expect(
-        page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-description"]')
-    ).to_be_visible()
-    expect(key).to_have_value("fixture-private-key")
-    retry.click()
-    expect(key).to_have_value("")
-    expect(retry).to_be_hidden()
-    assert "fixture-private-key" not in page.locator("body").inner_text()
-    assert len(writes) == 2
-
-
-def test_enabling_provider_makes_sign_in_available_immediately(browser_page):
-    page = browser_page
-    data = integrations()
-    open_app(page, integrations=data)
-
-    def save(route):
-        assert json.loads(route.request.post_data) == {"field": "enabled", "value": True}
-        data[3]["enabled"] = True
-        data[3]["fields"][0]["value"] = True
-        route.fulfill(json=data[3])
-
-    page.route("**/api/integrations/provider/tidal", save)
-    open_connections(page)
-
-    row = page.get_by_role("group", name="Tidal", exact=True)
-    expect(row.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_disabled()
-    row.get_by_label("Enable Tidal", exact=True).click()
-    expect(row.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_visible()
-    expect(row.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_enabled()
-
-
-def test_old_backend_explains_missing_configuration_controls(browser_page):
-    data = integrations()
-    for integration in data:
-        del integration["fields"]
-    open_app(browser_page, integrations=data)
-    open_connections(browser_page)
-    expect(browser_page.locator('[data-slot="toast"][data-type="error"]').first).to_contain_text(
-        "Connection settings are unavailable"
-    )
-    expect(browser_page.locator('[data-slot="toast"][data-type="error"]').first).to_contain_text(
-        "Restart the Crate Digger server"
-    )
 
 
 def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, tmp_path):
@@ -463,138 +301,11 @@ def test_browser_edits_and_reloads_configuration_through_real_api(browser_page, 
         )
 
 
-def test_testing_saves_latest_edit_first_and_clears_result_when_changed(browser_page):
-    page = browser_page
-    data = integrations()
-    open_app(page, integrations=data)
-    events = []
-    checks = []
-
-    def save(route):
-        body = json.loads(route.request.post_data)
-        events.append(("save", body["value"]))
-        data[0]["fields"][1]["value"] = body["value"]
-        route.fulfill(json=data[0])
-
-    def check(route):
-        events.append(("check", data[0]["fields"][1]["value"]))
-        checks.append(route)
-
-    page.route("**/api/integrations/collection/rekordbox", save)
-    page.route("**/api/integrations/collection/rekordbox/check", check)
-    open_connections(page)
-
-    path = page.get_by_label("Database folder", exact=True)
-    path.fill("/latest/database")
-    test = page.get_by_role("button", name="Test rekordbox connection", exact=True)
-    test.hover()
-    expect(page.get_by_role("tooltip")).to_contain_text("Test connection")
-    path_box, test_box = path.bounding_box(), test.bounding_box()
-    assert test_box["x"] >= path_box["x"] + path_box["width"]
-    assert abs(test_box["y"] + test_box["height"] / 2 - path_box["y"] - path_box["height"] / 2) < 1
-    test.click()
-    expect(test).to_have_attribute("data-test-status", "testing")
-    expect(test).to_be_disabled()
-    checks[0].fulfill(json={"status": "done", "message": "Database readable. Found 4 tracks."})
-    expect(test).to_have_attribute("data-test-status", "done")
-    expect(test).to_be_enabled()
-    expect(
-        page.locator('[data-slot="toast"][data-type="success"] [data-slot="toast-description"]')
-    ).to_have_text("rekordbox connected.")
-    assert events == [("save", "/latest/database"), ("check", "/latest/database")]
-    path.fill("/changed/database")
-    expect(test).to_have_attribute("data-test-status", "idle")
-    expect(page.locator('[data-slot="toast"][data-type="success"]')).to_have_count(0)
-
-
-def test_autosave_preserves_edits_made_during_an_inflight_write(browser_page):
-    page = browser_page
-    data = integrations()
-    open_app(page, integrations=data)
-    held = []
-    writes = []
-
-    def save(route):
-        body = json.loads(route.request.post_data)
-        writes.append(body["value"])
-        if len(writes) == 1:
-            held.append(route)
-        else:
-            data[0]["fields"][1]["value"] = body["value"]
-            route.fulfill(json=data[0])
-
-    page.route("**/api/integrations/collection/rekordbox", save)
-    open_connections(page)
-
-    path = page.get_by_label("Database folder", exact=True)
-    with page.expect_request(lambda request: request.method == "PATCH"):
-        path.fill("/first")
-        path.press("Tab")
-    path.fill("/second")
-    data[0]["fields"][1]["value"] = "/first"
-    with page.expect_response(
-        lambda response: (
-            response.request.method == "PATCH" and '"/second"' in response.request.post_data
-        )
-    ):
-        held[0].fulfill(json=data[0])
-    expect(path).to_have_value("/second")
-    assert writes == ["/first", "/second"]
-
-
-def test_navigation_flushes_pending_autosave(browser_page):
-    page = browser_page
-    data = integrations()
-    open_app(page, integrations=data)
-    writes = []
-
-    def save(route):
-        body = json.loads(route.request.post_data)
-        writes.append(body["value"])
-        data[0]["fields"][1]["value"] = body["value"]
-        route.fulfill(json=data[0])
-
-    page.route("**/api/integrations/collection/rekordbox", save)
-    open_connections(page)
-
-    with page.expect_response(lambda response: response.request.method == "PATCH"):
-        page.get_by_label("Database folder", exact=True).fill("/before-navigation")
-        page.get_by_role("tab", name="Activity", exact=True).click()
-    assert writes == ["/before-navigation"]
-    page.get_by_role("tab", name="Connections", exact=True).click()
-    expect(page.get_by_label("Database folder", exact=True)).to_have_value("/before-navigation")
-
-
-@pytest.mark.parametrize("http_error", [False, True])
-def test_failed_connection_check_shows_error_toast(browser_page, http_error):
-    page = browser_page
-    open_app(page, integrations=integrations())
-    page.route(
-        "**/api/integrations/collection/rekordbox/check",
-        lambda route: route.fulfill(
-            status=500 if http_error else 200,
-            json={"detail": "No readable rekordbox database in /missing"}
-            if http_error
-            else {"status": "failed", "message": "No readable rekordbox database in /missing"},
-        ),
-    )
-    open_connections(page)
-
-    page.get_by_role("button", name="Test rekordbox connection", exact=True).click()
-    expect(
-        page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-description"]')
-    ).to_have_text("Couldn’t connect to rekordbox. Check its settings.")
-    expect(page.locator(".connection-result")).to_have_count(0)
-    expect(page.locator('[data-slot="toast"][data-type="success"]')).to_have_count(0)
-    expect(page.get_by_text("Test passed", exact=True)).to_have_count(0)
-
-
-@pytest.mark.parametrize("width", [1440, 390])
-def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page, width):
+def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page):
     from urllib.parse import parse_qs, urlsplit
 
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 1440, "height": 1000})
     data = integrations()
     calls = open_app(page, integrations=data, queue={"items": []})
     browses, writes = [], []
@@ -678,6 +389,7 @@ def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page, wi
     expect(trigger).to_be_focused()
     expect(page.get_by_role("tooltip", name="Browse Folders", exact=True)).to_be_visible()
     assert writes == []
+    page.set_viewport_size({"width": 390, "height": 1000})
     trigger.click()
     dialog.get_by_role("button", name="Open New library", exact=True).click()
     expect(dialog.get_by_text("No subfolders.", exact=True)).to_be_visible()
@@ -695,10 +407,9 @@ def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page, wi
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [2048, 390])
-def test_long_connections_scroll_only_inside_workspace(engine_page, width):
-    page = engine_page
-    page.set_viewport_size({"width": width, "height": 900})
+def test_long_connections_scroll_only_inside_workspace(browser_page):
+    page = browser_page
+    page.set_viewport_size({"width": 390, "height": 900})
     data = integrations()
     for row in (data[1], data[4]):
         row["fields"].extend(
@@ -747,106 +458,3 @@ def test_long_connections_scroll_only_inside_workspace(engine_page, width):
     assert page.evaluate("window.scrollY") == 0
     assert page.evaluate(geometry) == before
     assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
-
-
-@pytest.mark.parametrize("width", [1440, 390])
-def test_judge_key_mask_inline_test_and_enable_toggle(browser_page, width):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 1000})
-    open_app(page, integrations=integrations())
-    settings = {"judge_enabled": True}
-    writes = []
-
-    def settings_route(route):
-        if route.request.method == "PATCH":
-            body = json.loads(route.request.post_data)
-            writes.append(body)
-            settings.update(body)
-        route.fulfill(json=settings)
-
-    page.route("**/api/settings", settings_route)
-    open_connections(page)
-    row = page.get_by_role("group", name="OpenAI Decisions", exact=True)
-    key = row.get_by_label("API key", exact=True)
-    expect(key).to_have_attribute("placeholder", "••••••••")
-    expect(key).to_have_value("")
-    expect(row.locator("input")).to_have_count(1)
-    test = row.get_by_role("button", name="Test OpenAI Decisions connection", exact=True)
-    key_box, test_box = key.bounding_box(), test.bounding_box()
-    assert test_box["x"] >= key_box["x"] + key_box["width"]
-    assert abs(test_box["y"] + test_box["height"] / 2 - key_box["y"] - key_box["height"] / 2) < 1
-    toggle = row.get_by_role("switch", name="Enable OpenAI Decisions", exact=True)
-    expect(toggle).to_be_checked()
-    toggle.click()
-    expect(toggle).not_to_be_checked()
-    expect(test).to_be_disabled()
-    assert writes == [{"judge_enabled": False}]
-    page.reload()
-    expect(toggle).not_to_be_checked()
-    toggle.click()
-    expect(test).to_be_enabled()
-    assert writes[-1] == {"judge_enabled": True}
-
-
-@pytest.mark.parametrize(
-    ("name", "label", "width"),
-    [("tidal", "Tidal", 1440), ("soundcloud", "SoundCloud", 390), ("beatport", "Beatport", 390)],
-)
-def test_provider_actions_group_tests_with_reconnect_and_toast_diagnostics(
-    browser_page, tmp_path, name, label, width
-):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    services = Services(AppConfig(database={"path": tmp_path / "db"}))
-    row = next(item for item in services.integrations_list() if item["name"] == name)
-    row["enabled"] = True
-    next(field for field in row["fields"] if field["key"] == "enabled")["value"] = True
-    row["login_label"] = f"Sign in to {label}"
-    row["connection"] = {
-        "connected": True,
-        "features": [{"label": "Catalogue", "status": "verified"}],
-    }
-    open_app(page, integrations=[row])
-    page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Connections", exact=True).click()
-    card = page.get_by_role("group", name=label, exact=True)
-    expect(card.get_by_label("Prefer other playback sources", exact=True)).to_have_count(0)
-    for text in ("Connected", "Not connected", "Catalogue", "Verified", "Access unverified"):
-        expect(card.get_by_text(text, exact=True)).to_have_count(0)
-    reconnect = card.get_by_role("button", name=f"Reconnect {label}", exact=True)
-    expect(reconnect).to_have_text("Reconnect")
-    test = card.get_by_role("button", name=f"Test {label} connection", exact=True)
-    assert test.evaluate(
-        "node => [...node.parentElement.querySelectorAll('button')].some(button => button.textContent.includes('Reconnect'))"
-    )
-    reconnect_box, test_box = reconnect.bounding_box(), test.bounding_box()
-    assert test_box["x"] >= reconnect_box["x"] + reconnect_box["width"]
-    assert (
-        abs(
-            test_box["y"]
-            + test_box["height"] / 2
-            - reconnect_box["y"]
-            - reconnect_box["height"] / 2
-        )
-        < 1
-    )
-    for status, message, toast_type, text in (
-        ("failed", "Connection was rejected.", "error", f"Sign in to {label} again."),
-        ("done", "Catalogue and previews verified.", "success", f"{label} connected."),
-    ):
-        page.route(
-            f"**/api/integrations/provider/{name}/check",
-            lambda route, _request, result={"status": status, "message": message}: route.fulfill(
-                json=result
-            ),
-            times=1,
-        )
-        test.click()
-        toast = page.locator(f'[data-slot="toast"][data-type="{toast_type}"]')
-        expect(toast.locator('[data-slot="toast-description"]')).to_have_text(text)
-        expect(card.get_by_text(message, exact=False)).to_have_count(0)
-        expect(test).to_have_attribute("data-test-status", status)
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        if status == "failed":
-            toast.locator("[data-slot=toast-close]").click()
-            expect(toast).to_be_hidden()

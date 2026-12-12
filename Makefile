@@ -23,7 +23,7 @@ init: acquisition-runtime browser-audio
 	npm --prefix ui run build
 
 test: web acquisition-runtime browser-audio
-	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest
+	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest -p scripts.ci_shard
 	npm --prefix ui test
 
 # Non-mutating verification; full browser coverage remains in `make test`.
@@ -38,7 +38,7 @@ lock-check:
 test-unit: test-backend-ci test-ui
 
 test-backend-ci: acquisition-runtime browser-audio
-	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest --ignore-glob='tests/test_web*.py'
+	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest -p scripts.ci_shard --suite backend
 
 test-ui:
 	npm --prefix ui test
@@ -46,7 +46,7 @@ test-ui:
 test-browser: web test-browser-ci
 
 test-browser-ci: browser-audio
-	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest tests/test_web*.py --durations=10
+	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest -p scripts.ci_shard --suite browser --durations=10
 
 lint:
 	uv run --frozen ruff check .

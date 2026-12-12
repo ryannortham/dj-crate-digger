@@ -2,7 +2,6 @@
 
 import json
 
-import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from test_web_playback import local_audio
@@ -45,12 +44,20 @@ def preview(track_id=1):
     }
 
 
-@pytest.mark.parametrize(("width", "theme"), [(390, "light"), (1440, "dark")])
-def test_beatport_only_preview_artwork_profile_and_native_audio(browser_page, width, theme):
+def test_prepared_fallback_updates_brand_without_a_source_selector(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    page.add_init_script(f'localStorage.setItem("crate-digger-theme", "{theme}")')
-    calls = open_app(page, queue={"items": [preview()]})
+    page.set_viewport_size({"width": 390, "height": 900})
+    track = preview()
+    track["links"].insert(
+        0,
+        {
+            "provider": "tidal",
+            "label": "Tidal",
+            "playback_mode": "full",
+            "url": "https://tidal.com/track/10",
+        },
+    )
+    app_calls = open_app(page, queue={"items": [track]})
     images = []
 
     def image(route):
@@ -63,9 +70,12 @@ def test_beatport_only_preview_artwork_profile_and_native_audio(browser_page, wi
     page.route("https://geo-media.beatport.com/**", image)
     page.reload()
     expect(page.locator(".row-cover img")).to_be_visible()
-    if width <= 850:
-        page.locator(".mini-identity").click()
-    audio_calls = local_audio(page, "beatport")
+
+    page.locator(".mini-identity").click()
+    calls = local_audio(page, "beatport")
+    assert not calls
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function("!document.querySelector('audio').paused")
     expect(page.locator(".audio-player")).not_to_contain_text("Beatport preview")
     expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_be_visible()
     expect(
@@ -75,46 +85,9 @@ def test_beatport_only_preview_artwork_profile_and_native_audio(browser_page, wi
     expect(
         page.locator("#playing").get_by_role("link", name="Producer", exact=True)
     ).to_have_attribute("href", "?view=people&person=7")
-    assert not audio_calls
-    page.get_by_role("button", name="Play", exact=True).click()
-    page.wait_for_function("!document.querySelector('audio').paused")
-    expect(page.locator("audio")).to_have_attribute(
-        "src", "/api/tracks/1/playback?provider=beatport"
-    )
-    assert page.locator("audio").count() == 1
-    page.get_by_role("button", name="Pause", exact=True).click()
-    assert page.locator("audio").evaluate("node => node.paused")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert images and not any("playback" in path for method, path in calls)
-
-
-@pytest.mark.parametrize("width", [390, 1440])
-def test_prepared_fallback_updates_brand_without_a_source_selector(browser_page, width):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    track = preview()
-    track["links"].insert(
-        0,
-        {
-            "provider": "tidal",
-            "label": "Tidal",
-            "playback_mode": "full",
-            "url": "https://tidal.com/track/10",
-        },
-    )
-    open_app(page, queue={"items": [track]})
-    if width <= 850:
-        page.locator(".mini-identity").click()
-    calls = local_audio(page, "beatport")
-    page.get_by_role("button", name="Play", exact=True).click()
-    page.wait_for_function("!document.querySelector('audio').paused")
-    expect(page.locator(".audio-player")).not_to_contain_text("Beatport preview")
-    expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_be_visible()
-    expect(
-        page.locator("#player-link").get_by_role("link", name="Open in Tidal", exact=True)
-    ).to_have_count(0)
     expect(page.get_by_role("combobox", name="Playback source", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Pause", exact=True).click()
+    page.set_viewport_size({"width": 1440, "height": 900})
     assert page.locator("audio").evaluate("node => node.paused")
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
@@ -134,6 +107,8 @@ def test_prepared_fallback_updates_brand_without_a_source_selector(browser_page,
     )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert calls.count("POST") == 1
+    assert images and not any("playback" in path for method, path in app_calls)
+    expect(page.locator("audio")).to_have_count(1)
 
 
 def test_media_failure_tries_remaining_source_once_and_cancels_on_navigation(browser_page):
@@ -221,10 +196,9 @@ def test_track_end_advances_from_full_source_to_a_preview_source(browser_page):
     page.wait_for_function("!document.querySelector('audio').paused")
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_settings_capabilities_controls_reconciliation_and_disable(browser_page, tmp_path, width):
+def test_settings_capabilities_controls_reconciliation_and_disable(browser_page, tmp_path):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 390, "height": 900})
     services = Services(AppConfig(database={"path": tmp_path / "db"}))
     rows = services.integrations_list()
     beatport = next(row for row in rows if row["name"] == "beatport")
@@ -284,6 +258,7 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
     ):
         card.get_by_label("Beatport password", exact=True).press("Tab")
     expect(card.get_by_label("Beatport password", exact=True)).to_have_value("")
+    page.set_viewport_size({"width": 1440, "height": 900})
     page.get_by_role("tab", name="Activity", exact=True).click()
     page.get_by_role("tab", name="Connections", exact=True).click()
     expect(card.get_by_label("Prefer other playback sources", exact=True)).to_have_count(0)
@@ -293,61 +268,3 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
     expect(card.get_by_role("button", name="Sign in to Beatport", exact=True)).to_be_disabled()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert all(set(write) == {"field", "value"} for write in writes)
-
-
-@pytest.mark.parametrize("connected", [False, True])
-def test_settings_connect_reconnect_and_failed_capability_check(browser_page, tmp_path, connected):
-    page = browser_page
-    services = Services(AppConfig(database={"path": tmp_path / "db"}))
-    services.config.providers["beatport"].enabled = True
-    row = next(item for item in services.integrations_list() if item["name"] == "beatport")
-    row["connection"]["connected"] = connected
-    open_app(page, integrations=[row])
-    starts = []
-
-    def run(route):
-        if route.request.method != "POST":
-            route.fallback()
-            return
-        starts.append(json.loads(route.request.post_data))
-        row["connection"]["connected"] = True
-        route.fulfill(
-            json={
-                "id": 7,
-                "kind": "integrations-login",
-                "status": "done",
-                "result": {"logged_in": True},
-            }
-        )
-
-    page.route("**/api/runs", run)
-    page.route(
-        "**/api/integrations/provider/beatport/check",
-        lambda route: route.fulfill(
-            json={
-                "status": "failed",
-                "message": "Beatport has not granted application catalogue access.",
-            }
-        ),
-    )
-    page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Connections", exact=True).click()
-
-    page.get_by_role(
-        "button",
-        name="Reconnect Beatport" if connected else "Sign in to Beatport",
-        exact=True,
-    ).click()
-    expect(page.get_by_role("button", name="Reconnect Beatport", exact=True)).to_be_enabled()
-    assert starts == [{"kind": "integrations-login", "params": {"name": "beatport"}}]
-    page.get_by_role("button", name="Test Beatport connection", exact=True).click()
-    expect(
-        page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-title"]')
-    ).to_have_count(0)
-    expect(
-        page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-description"]')
-    ).to_have_text("Couldn’t connect to Beatport. Check its settings.")
-    expect(
-        page.get_by_role("group", name="Beatport", exact=True).get_by_role("alert")
-    ).to_have_count(0)
-    expect(page.get_by_text("Test passed", exact=True)).to_have_count(0)

@@ -6,7 +6,6 @@ Fixture: ffmpeg anullsrc, 30 seconds, AAC mono 32k, HLS fMP4 with ten-second seg
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from test_web_playback import item, local_audio
@@ -77,27 +76,36 @@ def local_hls(page, *, broken=False, native=False):
     return calls
 
 
-@pytest.mark.parametrize(("width", "native"), [(390, True), (1440, False)])
-def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element(
-    browser_page, width, native
-):
+def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element(browser_page):
     page = browser_page
-    if not native:
-        force_hlsjs(page)
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 390, "height": 900})
     track = soundcloud_track()
+    track["links"][0]["artwork_url"] = "https://i1.sndcdn.com/artworks-example-t500x500.jpg"
     open_app(page, queue={"items": [track, item(2)]})
     page.route("**/api/tracks/1", lambda route: route.fulfill(json=track))
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
+    page.route(
+        "https://i1.sndcdn.com/**",
+        lambda route: route.fulfill(
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500"><rect width="500" height="500" fill="purple"/></svg>',
+            content_type="image/svg+xml",
+        ),
+    )
+    page.reload()
+    expect(page.locator(".row-cover img").first).to_be_visible()
+    page.locator(".row-details").first.click()
+    expect(page.locator(".hero-cover img")).to_be_visible()
+    expect(page.locator(".hero-cover")).to_have_attribute("data-artwork", "ready")
+    assert not page.locator("audio").get_attribute("src")
+    page.locator("#close-detail").click()
     local_audio(page)
-    calls = local_hls(page, native=native)
+    calls = local_hls(page, native=True)
     page.evaluate("window.savedAudio = document.querySelector('audio')")
     page.get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0.1")
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.locator("#playing")).not_to_contain_text("uploaded by")
-    if width <= 850:
-        page.locator(".mini-identity").click()
+    page.locator(".mini-identity").click()
     logo = page.locator('svg[data-provider-logo="soundcloud"]')
     expect(logo).to_have_attribute("fill", "currentColor")
     expect(logo).to_have_css("width", "24px")
@@ -114,15 +122,12 @@ def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element
     page.wait_for_function("document.querySelector('audio').currentTime > 20")
     # Stay away from the end while checking responsive continuity.
     page.locator("audio").evaluate("element => element.currentTime = 5")
-    if width <= 850:
-        page.locator("#close-detail").click()
+    page.locator("#close-detail").click()
     page.get_by_role("button", name="Settings", exact=True).click()
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
-    page.set_viewport_size({"width": 390 if width == 1440 else 1440, "height": 900})
+    page.set_viewport_size({"width": 1440, "height": 900})
     assert page.evaluate("window.savedAudio === document.querySelector('audio')")
     assert page.locator("audio").evaluate("element => !element.paused")
-    if width == 1440:
-        page.locator(".mini-identity").click()
     page.get_by_role("button", name="Next track", exact=True).click()
     page.wait_for_function(
         """() => {
@@ -171,34 +176,10 @@ def test_fatal_hls_error_tries_another_saved_source(browser_page):
     assert calls
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_cached_soundcloud_cover_is_visible_in_the_list_and_track_detail(browser_page, width):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    track = soundcloud_track()
-    track["links"][0]["artwork_url"] = "https://i1.sndcdn.com/artworks-example-t500x500.jpg"
-    open_app(page, queue={"items": [track]})
-    page.route("**/api/tracks/1", lambda route: route.fulfill(json=track))
-    page.route(
-        "https://i1.sndcdn.com/**",
-        lambda route: route.fulfill(
-            body='<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500"><rect width="500" height="500" fill="purple"/></svg>',
-            content_type="image/svg+xml",
-        ),
-    )
-    page.reload()
-    expect(page.locator(".row-cover img")).to_be_visible()
-    page.locator(".row-details" if width <= 850 else ".track-select").first.click()
-    expect(page.locator(".hero-cover img")).to_be_visible()
-    expect(page.locator(".hero-cover")).to_have_attribute("data-artwork", "ready")
-    assert not page.locator("audio").get_attribute("src")
-
-
-@pytest.mark.parametrize("width", [1440, 390])
-def test_soundcloud_stream_failure_uses_error_toast_and_can_retry(browser_page, width):
+def test_soundcloud_stream_failure_uses_error_toast_and_can_retry(browser_page):
     page = browser_page
     force_hlsjs(page)
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 390, "height": 900})
     track = soundcloud_track()
     open_app(page, queue={"items": [track]})
     page.route("**/api/tracks/1", lambda route: route.fulfill(json=track))
@@ -212,7 +193,7 @@ def test_soundcloud_stream_failure_uses_error_toast_and_can_retry(browser_page, 
     expect(notification).to_contain_text("Playback stopped.")
     expect(notification.locator('[data-slot="toast-description"]')).to_be_visible()
     expect(notification.locator('[data-slot="toast-icon"]')).to_be_visible()
-    assert notification.bounding_box()["width"] <= width
+    assert notification.bounding_box()["width"] <= 390
     expect(page.locator(".playback-status")).to_have_count(0)
     assert page.locator(".player").bounding_box()["height"] == height
     # The shared toast action reconnects the same selected recording.

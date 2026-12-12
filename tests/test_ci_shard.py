@@ -1,0 +1,105 @@
+"""The matrix must partition the actual collected fixtures, including indirect launches."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from scripts.ci_shard import includes, pytest_collection_modifyitems, uses_browser
+
+
+class Case:
+    def __init__(self, nodeid, *fixtures, marked=False):
+        self.nodeid = nodeid
+        self.fixturenames = fixtures
+        self.marked = marked
+
+    def get_closest_marker(self, name):
+        return name == "browser" and self.marked
+
+
+def test_matrix_splits_after_classification_without_duplicates(monkeypatch):
+    cases = [
+        Case("tests/test_web_serving.py::test_assets"),
+        Case("tests/test_source.py::test_submit", "browser_page", "web_playwright"),
+        Case("tests/test_controls.py::test_audio[firefox]", "engine_page"),
+        Case("tests/test_controls.py::test_audio[chromium]", "engine_page"),
+        Case("tests/test_source.py::test_parse"),
+        Case("tests/test_direct.py::test_direct", marked=True),
+    ]
+    selected = []
+    for suite, count in (("browser", 3), ("backend", 2)):
+        for index in range(count):
+            monkeypatch.setenv("SHARD_INDEX", str(index))
+            monkeypatch.setenv("SHARD_COUNT", str(count))
+            options = {"suite": suite, "also": []}
+            config = SimpleNamespace(
+                getoption=options.get,
+                hook=SimpleNamespace(pytest_deselected=lambda items: None),
+            )
+            items = cases.copy()
+            pytest_collection_modifyitems(config, items)
+            assert items and all(uses_browser(item) == (suite == "browser") for item in items)
+            selected.extend(items)
+    assert sorted(i.nodeid for i in selected) == sorted(i.nodeid for i in cases)
+    assert not uses_browser(cases[0])
+    assert all(map(uses_browser, [*cases[1:4], cases[-1]]))
+    monkeypatch.setenv("SHARD_INDEX", "2")
+    with pytest.raises(pytest.UsageError, match="SHARD_INDEX"):
+        pytest_collection_modifyitems(config, cases)
+
+
+def test_focused_extra_matches_only_complete_selector():
+    node = "tests/test_example.py::test_play[firefox]"
+    assert includes(node, node)
+    assert includes(node, "tests/test_example.py")
+    assert includes(node, "tests/test_example.py::test_play")
+    assert not includes(node, "tests/test_example.py::test_pla")
+
+
+def test_browser_ceiling_counts_parameters_before_sharding(monkeypatch):
+    monkeypatch.setenv("SHARD_COUNT", "12")
+    monkeypatch.setenv("SHARD_INDEX", "0")
+    config = SimpleNamespace(
+        getoption={"suite": "browser", "also": []}.get,
+        hook=SimpleNamespace(pytest_deselected=lambda items: None),
+    )
+    cases = [Case(f"test_ui.py::test_view[{i}]", "engine_page") for i in range(149)]
+    pytest_collection_modifyitems(config, cases.copy())
+    with pytest.raises(pytest.UsageError, match="150 browser cases before sharding, limit 149"):
+        pytest_collection_modifyitems(config, [*cases, Case("test_direct", marked=True)])
+
+
+def test_report_checks_inventory_and_junit_before_aggregating(tmp_path, capsys):
+    import json
+
+    from scripts.browser_report import report
+
+    cases = {"tests/test_a.py::Pack::test_x[::1]": "backend", "tests/test_b.py::test_y": "browser"}
+    for index, (node, module, name) in enumerate(
+        zip(cases, ["tests.test_a.Pack", "tests.test_b"], ["test_x[::1]", "test_y"], strict=True)
+    ):
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        (folder / "inventory.json").write_text(json.dumps({"cases": cases, "selected": [node]}))
+        xml = folder / "pytest.xml"
+        xml.write_text(
+            '<testsuites><testsuite time="3" timestamp="2026-12-12T00:00:00+00:00">'
+            f'<testcase classname="{module}" name="{name}" time="2"/></testsuite></testsuites>'
+        )
+    report(tmp_path)
+    output = capsys.readouterr().out
+    assert "2 cases including 1 browser" in output
+    assert "case time 2.0s" in output and "elapsed 3.0s" in output
+    assert "test_y" in output and "test_x" not in output
+    xml.write_text(xml.read_text().replace("test_y", "test_other"))
+    with pytest.raises(ValueError, match="JUnit differs"):
+        report(tmp_path)
+
+
+def test_long_browser_cases_are_distributed_before_unmeasured_ones():
+    from scripts import ci_shard
+
+    cases = [Case(name) for name in ("short", "long", "other", "longest", "new")]
+    estimates = {"longest": 30, "long": 20}
+    assert ci_shard.browser_shard(cases, 0, 2, estimates) == [cases[3], cases[4]]
+    assert ci_shard.browser_shard(cases, 1, 2, estimates) == [cases[0], cases[1], cases[2]]

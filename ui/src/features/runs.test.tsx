@@ -430,3 +430,62 @@ it("keeps completed dig progress visible when a background artwork run replaces 
   await act(async () => fireEvent.click(screen.getByText("Artwork")));
   expect(screen.getByText("6 tracks owned")).toBeVisible();
 });
+
+it("keeps concurrent provider progress separate in the dig panel", () => {
+  const providers = ["Tidal", "Beatport", "SoundCloud"];
+  function panel(sequence: number) {
+    const stages = providers.map((label, index) => ({
+      id: "enrichment:" + label.toLowerCase(),
+      name: "Update track links and artwork - " + label,
+      status:
+        sequence === 2 && index === 0
+          ? ("done" as const)
+          : ("running" as const),
+      track_links: 2,
+      track_images: index === 2 ? 0 : sequence,
+      artist_images: index === 0 ? sequence - 1 : 0,
+    }));
+    return (
+      <RunsProvider onComplete={vi.fn()}>
+        <RunProgress
+          digOnly
+          openActivity={vi.fn()}
+          snapshot={{
+            id: 1,
+            kind: "digs-start",
+            status: "running",
+            progress: { version: 1, sequence, state: "running", stages },
+          }}
+        />
+      </RunsProvider>
+    );
+  }
+  const view = render(panel(1));
+  for (const label of providers) {
+    expect(
+      screen.getByRole("button", {
+        name: "Updating track links and artwork - " + label,
+      }),
+    ).toBeVisible();
+  }
+  expect(screen.queryByText("Dig is running…")).toBeNull();
+  expect(screen.queryByRole("button", { name: "View activity" })).toBeNull();
+  view.rerender(panel(2));
+  expect(
+    screen.getByRole("button", {
+      name: "Updated track links and artwork - Tidal",
+    }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", {
+      name: "Updating track links and artwork - Beatport",
+    }),
+  ).toBeVisible();
+  const tidal = view.container.querySelector('[data-stage="enrichment:tidal"]');
+  expect(tidal).toHaveTextContent("2 track links found");
+  expect(tidal).toHaveTextContent("2 track images found");
+  expect(tidal).toHaveTextContent("1 artist image found");
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Updating track links and artwork - SoundCloud",
+  );
+});

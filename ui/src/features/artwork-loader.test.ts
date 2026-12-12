@@ -394,3 +394,51 @@ it("shares batching and spinners with standalone people without colliding with t
   await requestArtwork([], [{ person_id: 501, name: "OOTORO" }]);
   expect(submitted).toHaveLength(2);
 });
+
+it("batches new portraits once and settles only the missing artist before the pending result", async () => {
+  const people = [
+    { person_id: 601, name: "OOTORO" },
+    { person_id: 602, name: "Missing" },
+  ];
+  const pending = renderHook(() => ({
+    first: useArtworkPending(portraitKey(601)),
+    second: useArtworkPending(portraitKey(602)),
+  }));
+  vi.mocked(api)
+    .mockResolvedValueOnce({ id: 10, status: "running" })
+    .mockResolvedValueOnce({
+      items: [],
+      people: [],
+      pending: { tracks: [], people: [601] },
+    })
+    .mockResolvedValueOnce({ id: 10, status: "done" })
+    .mockResolvedValueOnce({
+      items: [],
+      people: [{ ...people[0], artwork: [{ provider: "tidal", url: photo }] }],
+      pending: { tracks: [], people: [] },
+    });
+  let task: Promise<void>;
+  act(() => {
+    task = requestArtwork([], people);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(pending.result.current).toEqual({ first: true, second: false });
+  const [path, options] = vi.mocked(api).mock.calls[0];
+  expect(path).toBe("/api/runs");
+  expect(JSON.parse(options!.body as string)).toEqual({
+    kind: "artwork-enrich",
+    params: { track_ids: [], person_ids: [601, 602] },
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1200);
+    await task;
+  });
+  expect(pending.result.current).toEqual({ first: false, second: false });
+  expect(queryClient.getQueryData(["artwork-people"])).toMatchObject({
+    601: { artwork: [{ url: photo }] },
+  });
+  await requestArtwork([], people);
+  expect(api).toHaveBeenCalledTimes(4);
+});

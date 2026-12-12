@@ -7,7 +7,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-import pytest
 from auth_helpers import OwnerClient as TestClient
 from auth_helpers import create_owner_app as create_app
 from conftest import add_set, cache_assessments, track_id
@@ -26,10 +25,7 @@ from crate_digger.integrations.soundcloud.plugin import SoundCloud
 FIXTURES = Path(__file__).parent / "fixtures" / "hls"
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_search_match_is_saved_displayed_and_played_end_to_end(
-    browser_page, tmp_path, monkeypatch, width
-):
+def test_search_match_is_saved_displayed_and_played_end_to_end(browser_page, tmp_path, monkeypatch):
     upstream = []
     monkeypatch.setenv("CRATE_DIGGER_OPENAI_API_KEY", "test-key")
 
@@ -102,7 +98,7 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(
     with svc.db.connect() as conn:
         svc.db.links.attempt(conn, tid, "soundcloud", "unavailable")
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 1440, "height": 900})
     force_hlsjs(page)
     with TestClient(create_app(svc, token="secret")) as client:
         before = client.get("/api/queue", headers=AUTH).json()
@@ -149,6 +145,7 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(
         search_count = sum(request.url.host == "api-v2.soundcloud.com" for request in upstream)
         parsing_count = sum(request.url.host == "api.openai.com" for request in upstream)
         assert parsing_count == 1
+        page.set_viewport_size({"width": 390, "height": 900})
         page.reload()
         expect(
             page.locator(".profile-recommendation").filter(has_text="That's Just Jazz!")

@@ -2,7 +2,6 @@
 
 from urllib.parse import urlsplit
 
-import pytest
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from web_helpers import fulfil_web_response
@@ -14,8 +13,7 @@ from crate_digger.interfaces.api.app import create_app
 PASSWORD = "browser fixture password"
 
 
-@pytest.mark.parametrize("width", [1280, 390])
-def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser, width):
+def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
     services = Services(
         AppConfig.model_validate(
             {
@@ -25,7 +23,7 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser, 
         )
     )
     app = create_app(services, token="fixture")
-    context = web_browser.new_context(viewport={"width": width, "height": 844})
+    context = web_browser.new_context(viewport={"width": 390, "height": 844})
     with TestClient(app, base_url="https://crate.test") as client:
 
         def route(route):
@@ -60,6 +58,7 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser, 
         page.get_by_role("button", name="Regenerate API key").click()
         expect(page.get_by_label("Integration API key", exact=True)).not_to_have_value("fixture")
         second = context.new_page()
+        second.set_viewport_size({"width": 1280, "height": 844})
         second.goto("https://crate.test/?view=security")
         expect(second.get_by_role("heading", name="Security", exact=True, level=2)).to_be_visible()
         page.get_by_role("button", name="Log out", exact=True).click()

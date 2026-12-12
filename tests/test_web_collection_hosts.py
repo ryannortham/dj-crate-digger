@@ -2,16 +2,14 @@
 
 import json
 
-import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from test_web_connections import integrations, open_connections
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_host_test_save_and_disconnect(browser_page, width):
+def test_host_test_save_and_disconnect(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 1440, "height": 1000})
     open_app(page, integrations=integrations())
     host = {
         "id": "host",
@@ -64,6 +62,7 @@ def test_host_test_save_and_disconnect(browser_page, width):
     section.get_by_role("checkbox").check()
     section.get_by_role("button", name="Save selected libraries").click()
     expect(section.get_by_text("Connected", exact=True)).to_be_visible()
+    page.set_viewport_size({"width": 390, "height": 900})
     section.get_by_role("button", name="Disconnect", exact=True).click()
     expect(
         section.get_by_text("Disconnected · remote revocation pending", exact=True)

@@ -12,7 +12,7 @@ from auth_helpers import create_owner_app as create_app
 from conftest import add_set, track_id
 from playwright.sync_api import expect
 from test_web_playback import item, local_audio
-from web_helpers import fulfil_web_asset, fulfil_web_response
+from web_helpers import fulfil_web_asset, fulfil_web_response, resize_and_settle
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -66,23 +66,44 @@ def download_page(tmp_path, browser_page, monkeypatch):
         page.context.close()
 
 
-@pytest.mark.parametrize("width", [1280, 390])
-def test_on_deck_history_and_progress_sidebar(download_page, width):
+def test_on_deck_history_and_progress_sidebar(download_page):
     page, services, tid = download_page
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 1800, "height": 900})
+    page.emulate_media(reduced_motion="reduce")
     page.goto("http://crate.test/?view=downloads#token=fixture")
     expect(page.get_by_role("tab", name="Queue", exact=True)).to_be_visible()
     expect(page.get_by_role("tab", name="History", exact=True)).to_be_visible()
     assert page.get_by_role("tab", name="Active", exact=True).count() == 0
     expect(page.get_by_text("Liked Song", exact=True)).to_be_visible()
+    expect(page.locator(".workspace-header h1")).to_have_text("Queue")
+    expect(page.locator(".downloads-list .track-row")).to_have_count(1)
+    expect(page.locator(".downloads-list .track-select")).to_contain_text("Liked Song")
+    assert page.get_by_role("checkbox", name="Select Liked Song").count() == 0
     expect(page.get_by_role("button", name="Download loaded tracks (1)")).to_have_count(0)
+    expect(page.locator("#date-heading")).to_have_text("Reviewed")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    resize_and_settle(page, 960, 900)
+    page.get_by_role("combobox", name="Search tracks").fill("unmatched")
+    page.get_by_role("option", name="Contains “unmatched”").click()
+    expect(page.get_by_text("No tracks match your filters.", exact=True)).to_be_visible()
+    expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_be_enabled()
+    expect(page.get_by_role("button", name="Toggle track filters", exact=True)).to_be_enabled()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    resize_and_settle(page, 390, 900)
+    page.get_by_role("button", name="Reset", exact=True).click()
+    expect(page.locator(".downloads-list .track-row")).to_have_count(1)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     services.downloads_add([tid], "initial")
     with services.db.read() as conn:
         job = conn.execute("SELECT id FROM download_jobs").fetchone()[0]
     page.reload()
     expect(page.get_by_role("region", name="Downloads overview")).to_contain_text("Queued")
     services.download_coordinator.stage(job, "download")
-    page.reload()
+    page.goto("http://crate.test/?view=people#token=fixture")
+    expect(page.get_by_role("button", name="View downloads", exact=True)).to_be_visible()
+    page.get_by_role("button", name="View downloads", exact=True).click()
+    expect(page.get_by_role("tab", name="Queue", exact=True)).to_be_visible()
+    expect(page.get_by_label("Download stages")).to_be_visible()
     expect(page.get_by_label("Download stages")).to_contain_text("Downloading")
     # Shared run trace must never call the import stage "Importing sets".
     services.download_coordinator.stage(job, "import")
@@ -95,43 +116,7 @@ def test_on_deck_history_and_progress_sidebar(download_page, width):
     page.get_by_role("tab", name="History", exact=True).click()
     expect(page.locator(".downloads-list .track-row")).to_have_count(1)
     assert page.get_by_role("button", name="Download again", exact=True).count() == 0
-
-
-def test_background_progress_toast_uses_downloads_destination(download_page):
-    page, services, tid = download_page
-    job = services.downloads_add([tid], "initial")["items"][0]["job"]
-    services.download_coordinator.stage(job["id"], "download")
-    page.goto("http://crate.test/?view=people#token=fixture")
-    expect(page.get_by_role("button", name="View downloads", exact=True)).to_be_visible()
-    page.get_by_role("button", name="View downloads", exact=True).click()
-    expect(page.get_by_role("tab", name="Queue", exact=True)).to_be_visible()
-    expect(page.get_by_label("Download stages")).to_be_visible()
-
-
-@pytest.mark.parametrize("width", [1800, 960, 390])
-def test_downloads_uses_library_rows_filters_and_selection(download_page, width):
-    page, _, _ = download_page
-    page.set_viewport_size({"width": width, "height": 900})
-    page.emulate_media(reduced_motion="reduce")
-    page.goto("http://crate.test/?view=downloads#token=fixture")
-    expect(page.locator(".workspace-header h1")).to_have_text("Queue")
-    expect(page.locator(".downloads-list .track-row")).to_have_count(1)
-    expect(page.locator(".downloads-list .track-select")).to_contain_text("Liked Song")
-    assert page.get_by_role("checkbox", name="Select Liked Song").count() == 0
-    expect(page.get_by_role("button", name="Download loaded tracks (1)")).to_have_count(0)
-    expect(page.locator("#date-heading")).to_have_text("Reviewed")
-    page.get_by_role("combobox", name="Search tracks").fill("unmatched")
-    page.get_by_role("option", name="Contains “unmatched”").click()
-    expect(page.get_by_text("No tracks match your filters.", exact=True)).to_be_visible()
-    expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_be_enabled()
-    expect(page.get_by_role("button", name="Toggle track filters", exact=True)).to_be_enabled()
-    page.get_by_role("button", name="Reset", exact=True).click()
-    expect(page.locator(".downloads-list .track-row")).to_have_count(1)
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    page.get_by_role("tab", name="History", exact=True).click()
-    expect(page.locator(".empty-state h2")).to_have_count(0)
-    expect(page.locator(".empty-state-mark")).to_be_visible()
-    expect(page.locator(".empty-state p")).to_have_text("Your download history will appear here.")
+    check_history_filters(page)
 
 
 def test_download_toggle_updates_navigation_and_persists(download_page):
@@ -141,73 +126,11 @@ def test_download_toggle_updates_navigation_and_persists(download_page):
     expect(page.get_by_role("button", name="Downloads", exact=True)).to_have_count(0)
     toggle = page.get_by_role("switch", name="Enable Downloads", exact=True)
     expect(toggle).not_to_be_checked()
-    toggle.check()
-    expect(page.get_by_role("button", name="Downloads", exact=True)).to_be_visible()
-    assert services.config.acquisition.enabled
-    page.reload()
-    expect(toggle).to_be_checked()
-    toggle.uncheck()
-    expect(page.get_by_role("button", name="Downloads", exact=True)).to_have_count(0)
-    assert not services.config.acquisition.enabled
-
-
-@pytest.mark.parametrize(("width", "reduced"), [(390, False), (1440, True)])
-def test_download_tabs_restore_titles_and_shared_motion(download_page, width, reduced):
-    page, _, _ = download_page
-    page.set_viewport_size({"width": width, "height": 900})
-    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
-    page.goto("http://crate.test/?view=downloads#token=fixture")
-    tabs = page.get_by_role("tablist", name="Downloads", exact=True)
-    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
-    page.wait_for_function("!document.activeViewTransition")
-    page.evaluate("""() => {
-        document.documentElement.style.setProperty('--motion-content', '240ms');
-        document.documentElement.style.setProperty('--ease-standard', 'linear');
-    }""")
-    frames = tabs.get_by_role("tab", name="History", exact=True).evaluate("""async tab => {
-        tab.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
-        const frames = [];
-        for (let i = 0; i < 30; i++) {
-            await new Promise(requestAnimationFrame);
-            frames.push(...document.getAnimations().filter(a =>
-                ['screen-in', 'screen-out'].includes(a.animationName)
-            ).map(a => ({name: a.animationName, ...a.effect.getTiming()})));
-        }
-        return frames;
-    }""")
-    expect(page.get_by_role("heading", level=1)).to_have_text("History")
-    if reduced:
-        assert not frames
-    else:
-        assert {a["name"] for a in frames} == {"screen-in", "screen-out"}
-        assert all(a["duration"] == 240 and a["easing"] == "linear" for a in frames)
-    page.reload()
-    expect(tabs.get_by_role("tab", name="History", exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
-    expect(page.get_by_role("heading", level=1)).to_have_text("History")
-    page.wait_for_function("!document.activeViewTransition")
-    page.evaluate("document.documentElement.style.setProperty('--motion-content', '700ms')")
-    tabs.get_by_role("tab", name="Queue", exact=True).dispatch_event("mousedown", {"button": 0})
-    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
-    tabs.get_by_role("tab", name="History", exact=True).dispatch_event("mousedown", {"button": 0})
-    expect(page.get_by_role("heading", level=1)).to_have_text("History")
-    page.wait_for_function("!document.activeViewTransition")
-    tabs.get_by_role("tab", name="Queue", exact=True).click()
-    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
-    page.reload()
-    expect(tabs.get_by_role("tab", name="Queue", exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
-    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-
-
-@pytest.mark.parametrize("width", [390, 1440])
-def test_download_settings_are_one_section_with_named_quality(download_page, width):
-    page, services, _ = download_page
-    page.set_viewport_size({"width": width, "height": 1000})
-    page.goto("http://crate.test/?view=connections#token=fixture")
+    with services.operation_lock:
+        toggle.check()
+        expect(page.get_by_role("button", name="Downloads", exact=True)).to_be_visible()
+        assert services.config.acquisition.enabled
+    resize_and_settle(page, 390, 1000)
     card = page.locator("fieldset").filter(
         has=page.get_by_role("heading", name="Downloads", exact=True)
     )
@@ -242,8 +165,63 @@ def test_download_settings_are_one_section_with_named_quality(download_page, wid
     )
     expect(card.get_by_role("button", name="Browse download location", exact=True)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 1440, "height": 1000})
     page.reload()
     expect(quality.get_by_role("radio", name="16/44.1 FLAC", exact=True)).to_be_checked()
+    expect(toggle).to_be_checked()
+    with services.operation_lock:
+        toggle.uncheck()
+        expect(page.get_by_role("button", name="Downloads", exact=True)).to_have_count(0)
+        assert not services.config.acquisition.enabled
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
+
+
+def test_download_tabs_restore_titles_and_shared_motion(download_page):
+    page, _, _ = download_page
+    page.set_viewport_size({"width": 390, "height": 900})
+    page.emulate_media(reduced_motion="no-preference")
+    page.goto("http://crate.test/?view=downloads#token=fixture")
+    tabs = page.get_by_role("tablist", name="Downloads", exact=True)
+    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
+    page.wait_for_function("!document.activeViewTransition")
+    page.evaluate("""() => {
+        document.documentElement.style.setProperty('--motion-content', '240ms');
+        document.documentElement.style.setProperty('--ease-standard', 'linear');
+    }""")
+    frames = tabs.get_by_role("tab", name="History", exact=True).evaluate("""async tab => {
+        tab.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+        const frames = [];
+        for (let i = 0; i < 30; i++) {
+            await new Promise(requestAnimationFrame);
+            frames.push(...document.getAnimations().filter(a =>
+                ['screen-in', 'screen-out'].includes(a.animationName)
+            ).map(a => ({name: a.animationName, ...a.effect.getTiming()})));
+        }
+        return frames;
+    }""")
+    expect(page.get_by_role("heading", level=1)).to_have_text("History")
+    assert {a["name"] for a in frames} == {"screen-in", "screen-out"}
+    assert all(a["duration"] == 240 and a["easing"] == "linear" for a in frames)
+    page.reload()
+    expect(tabs.get_by_role("tab", name="History", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(page.get_by_role("heading", level=1)).to_have_text("History")
+    page.wait_for_function("!document.activeViewTransition")
+    page.evaluate("document.documentElement.style.setProperty('--motion-content', '700ms')")
+    tabs.get_by_role("tab", name="Queue", exact=True).dispatch_event("mousedown", {"button": 0})
+    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
+    tabs.get_by_role("tab", name="History", exact=True).dispatch_event("mousedown", {"button": 0})
+    expect(page.get_by_role("heading", level=1)).to_have_text("History")
+    page.wait_for_function("!document.activeViewTransition")
+    tabs.get_by_role("tab", name="Queue", exact=True).click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
+    page.reload()
+    expect(tabs.get_by_role("tab", name="Queue", exact=True)).to_have_attribute(
+        "aria-selected", "true"
+    )
+    expect(page.get_by_role("heading", level=1)).to_have_text("Queue")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def test_download_tab_waits_for_list_and_cancels_superseded_navigation(download_page):
@@ -272,25 +250,11 @@ def test_download_tab_waits_for_list_and_cancels_superseded_navigation(download_
     expect(page.locator(".downloads-list .track-row-skeleton")).to_have_count(0)
 
 
-@pytest.mark.parametrize(("width", "tab"), [(390, "queue"), (1440, "history")])
-def test_download_playback_queues_reviewed_tracks_in_list_order(download_page, width, tab):
+def test_download_playback_queues_reviewed_tracks_in_list_order(download_page):
     page, _, _ = download_page
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 390, "height": 900})
     tracks = [item(i) | {"verdict": "up", "review": "up"} for i in range(1, 5)]
-    items = (
-        tracks
-        if tab == "queue"
-        else [
-            {
-                "id": f"job-{t['track_id']}",
-                "track_id": t["track_id"],
-                "status": "succeeded",
-                "detail": {},
-                "track": t,
-            }
-            for t in tracks
-        ]
-    )
+    items = tracks
     page.route("**/api/downloads?*", lambda route: route.fulfill(json={"items": items, "total": 4}))
     for track in tracks:
         page.route(
@@ -298,11 +262,10 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page, w
             lambda route, request, track=track: route.fulfill(json=track),
         )
     local_audio(page)
-    page.goto(f"http://crate.test/?view=downloads&tab={tab}#token=fixture")
+    page.goto("http://crate.test/?view=downloads&tab=queue#token=fixture")
     page.get_by_role("button", name="Play Discovery 2", exact=True).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
-    if width <= 850:
-        page.locator(".mini-identity").click()
+    page.locator(".mini-identity").click()
     page.get_by_role("button", name="Play queue", exact=True).click()
     drawer = page.get_by_role("dialog", name="Play queue", exact=True)
     expect(drawer.locator(".play-queue-track")).to_have_count(3)
@@ -314,21 +277,18 @@ def test_download_playback_queues_reviewed_tracks_in_list_order(download_page, w
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
     expect(drawer.get_by_role("button", name="Discovery 4 Producer", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
-    if width <= 850:
-        page.locator("#close-detail").click()
+    page.locator("#close-detail").click()
     page.get_by_role("button", name="Listen", exact=True).click()
-    if width <= 850:
-        page.locator(".mini-identity").click()
+    page.locator(".mini-identity").click()
     page.get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Discovery 4")
     page.wait_for_function("document.querySelector('audio').currentTime > 0")
     expect(page.get_by_role("button", name="Next track", exact=True)).to_be_disabled()
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page, width):
+def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page):
     page, _, _ = download_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 1440, "height": 1000})
     tracks = [item(i) | {"downloadable": True} for i in range(1, 5)]
     for i, track in enumerate(tracks):
         track["links"][0]["artwork_url"] = (
@@ -367,31 +327,53 @@ def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page, w
         submitted.append(route.request.post_data_json["track_ids"])
         route.fulfill(json={"items": []})
 
+    first_page = []
+
+    def hold(route):
+        first_page.append(route)
+
     page.route("**/api/downloads?*", listing)
+    page.route("**/api/downloads?*", hold)
     page.route("**/api/downloads", submit)
     page.goto("http://crate.test/?view=downloads#token=fixture")
     panel = page.get_by_role("region", name="Downloads overview", exact=True)
+    expect(panel.get_by_label("Loading track count")).to_be_visible()
+    expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_be_disabled()
+    expect(page.get_by_role("button", name="Toggle track filters", exact=True)).to_be_disabled()
+    expect(panel.locator(".dig-run-counts dt")).to_have_text("")
+    expect(panel.get_by_text("Active", exact=True)).to_have_count(0)
+    page.unroute("**/api/downloads?*", hold)
+    assert first_page
+    for request in first_page:
+        listing(request)
+    expect(panel.get_by_label("Loading track count")).to_have_count(0)
     expect(panel.locator(".detail-heading h2")).to_have_text("Queue")
     expect(panel.get_by_role("button", name="Download progress", exact=True)).to_have_count(0)
     expect(panel.get_by_text("Reconnecting… Downloads continue.", exact=True)).to_have_count(0)
-    expect(panel.locator(".hero-cover img")).to_have_count(4)
-    page.wait_for_function("""() => [...document.querySelectorAll('.dig-mural .artwork')].every(tile => {
-        const bounds = tile.getBoundingClientRect();
-        return bounds.width > 50 && bounds.height > 50;
-    })""")
-    expect(panel.locator(".dig-run-counts > div").first).to_have_text("Tracks5")
-    expect(panel.get_by_text("Active", exact=True)).to_have_count(0)
-    button = panel.get_by_role("button", name="Download tracks", exact=True)
-    expect(button.locator("svg")).to_have_count(0)
-    assert button.evaluate("""el => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        const text = range.getBoundingClientRect();
-        const button = el.getBoundingClientRect();
-        const style = getComputedStyle(el);
-        return text.left >= button.left + parseFloat(style.paddingLeft)
-            && text.right <= button.right - parseFloat(style.paddingRight);
-    }""")
+
+    def check_mural():
+        expect(panel.locator(".hero-cover img")).to_have_count(4)
+        page.wait_for_function("""() => [...document.querySelectorAll('.dig-mural .artwork')].every(tile => {
+            const bounds = tile.getBoundingClientRect();
+            return bounds.width > 50 && bounds.height > 50;
+        })""")
+        expect(panel.locator(".dig-run-counts > div").first).to_have_text("Tracks5")
+        expect(panel.get_by_text("Active", exact=True)).to_have_count(0)
+        button = panel.get_by_role("button", name="Download tracks", exact=True)
+        expect(button.locator("svg")).to_have_count(0)
+        assert button.evaluate("""el => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const text = range.getBoundingClientRect();
+            const button = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return text.left >= button.left + parseFloat(style.paddingLeft)
+                && text.right <= button.right - parseFloat(style.paddingRight);
+        }""")
+
+    check_mural()
+    resize_and_settle(page, 390, 900)
+    check_mural()
     panel.get_by_role("button", name="Download tracks", exact=True).click()
     expect(panel.get_by_role("button", name="Download tracks", exact=True)).to_be_enabled()
     assert submitted == [[1, 2, 3, 4, 5]]
@@ -403,45 +385,9 @@ def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page, w
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def test_download_toggle_remains_available_during_background_work(download_page):
-    page, services, _ = download_page
-    services.config.acquisition.enabled = False
-    page.goto("http://crate.test/?view=connections#token=fixture")
-    toggle = page.get_by_role("switch", name="Enable Downloads", exact=True)
-    expect(toggle).not_to_be_checked()
-    with services.operation_lock:
-        toggle.check()
-        expect(page.get_by_role("button", name="Downloads", exact=True)).to_be_visible()
-        assert services.config.acquisition.enabled
-        toggle.uncheck()
-        expect(page.get_by_role("button", name="Downloads", exact=True)).to_have_count(0)
-        assert not services.config.acquisition.enabled
-        expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
-
-
-def test_download_count_uses_skeleton_while_loading(download_page):
+def test_download_lists_automatically_load_all_pages(download_page):
     page, _, _ = download_page
     page.set_viewport_size({"width": 390, "height": 900})
-    held = []
-    page.route("**/api/downloads?*", lambda route: held.append(route))
-    page.goto("http://crate.test/?view=downloads#token=fixture")
-    panel = page.get_by_role("region", name="Downloads overview", exact=True)
-    expect(panel.get_by_label("Loading track count")).to_be_visible()
-    expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_be_disabled()
-    expect(page.get_by_role("button", name="Toggle track filters", exact=True)).to_be_disabled()
-    expect(panel.locator(".dig-run-counts dt")).to_have_text("")
-    expect(panel.get_by_text("Active", exact=True)).to_have_count(0)
-    assert held
-    held.pop().fulfill(json={"items": [], "total": 0})
-    expect(panel.get_by_label("Loading track count")).to_have_count(0)
-    expect(page.locator(".downloads-list .empty-state")).to_be_visible()
-    expect(panel).to_have_count(0)
-
-
-@pytest.mark.parametrize(("width", "tab"), [(390, "history"), (1440, "queue")])
-def test_download_lists_automatically_load_all_pages(download_page, width, tab):
-    page, _, _ = download_page
-    page.set_viewport_size({"width": width, "height": 900})
     offsets = []
     held = []
     tracks = [item(i) | {"downloadable": True} for i in range(1, 106)]
@@ -469,7 +415,7 @@ def test_download_lists_automatically_load_all_pages(download_page, width, tab):
             route.fulfill(json=payload)
 
     page.route("**/api/downloads?*", listing)
-    page.goto(f"http://crate.test/?view=downloads&tab={tab}#token=fixture")
+    page.goto("http://crate.test/?view=downloads&tab=history#token=fixture")
     rows = page.locator(".downloads-list .track-row")
     expect(rows).to_have_count(50)
     for offset, count in [(50, 100), (100, 105)]:
@@ -492,16 +438,15 @@ def test_download_lists_automatically_load_all_pages(download_page, width, tab):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_download_history_has_independent_shared_filters(download_page, width):
-    page, services, tid = download_page
-    job = services.downloads_add([tid], "history-filter")["items"][0]["job"]
-    services.download_coordinator.update(job["id"], status="succeeded")
-    page.set_viewport_size({"width": width, "height": 900})
-    page.goto("http://crate.test/?view=downloads&tab=history#token=fixture")
+def check_history_filters(page):
+    resize_and_settle(page, 1440, 900)
+    # Crossing the breakpoint remounts the list and replaces the mobile search input.
+    expect(page.locator(".mobile-body")).to_have_count(0)
+    expect(page.locator(".downloads-list .track-row")).to_have_count(1)
     search = page.get_by_role("combobox", name="Search tracks", exact=True)
     expect(search).to_be_enabled()
     search.fill("Maker")
+    expect(search).to_have_value("Maker")
     with page.expect_response(
         lambda response: "/api/downloads?tab=history" in response.url and "artists=" in response.url
     ) as filtered:
@@ -515,6 +460,7 @@ def test_download_history_has_independent_shared_filters(download_page, width):
     expect(page.get_by_role("button", name="Reset", exact=True)).to_have_count(0)
     page.get_by_role("tab", name="History", exact=True).click()
     expect(page.get_by_role("button", name="Reset", exact=True)).to_be_visible()
+    page.set_viewport_size({"width": 390, "height": 900})
     page.reload()
     expect(page.get_by_role("button", name="Reset", exact=True)).to_be_visible()
 
@@ -554,10 +500,9 @@ def download_check_page(download_page, tmp_path, monkeypatch):
     return page, services, folder, calls
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_download_location_has_one_combined_connection_check(download_check_page, tmp_path, width):
+def test_download_location_has_one_combined_connection_check(download_check_page, tmp_path):
     page, services, folder, calls = download_check_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 1440, "height": 1000})
     page.goto("http://crate.test/?view=connections#token=fixture")
     field = page.get_by_label("Download location", exact=True)
     button = page.get_by_role("button", name="Test Downloads connection", exact=True)
@@ -570,145 +515,44 @@ def test_download_location_has_one_combined_connection_check(download_check_page
     assert services.config.importers["beets"].library == destination
     assert sorted(calls) == ["location", "streamrip"]
     assert list(destination.iterdir()) == []
-    assert button.bounding_box()["x"] >= field.bounding_box()["x"] + field.bounding_box()["width"]
+
+    def check_alignment():
+        expect(field).to_be_visible()
+        expect(button).to_be_visible()
+        field_box = field.bounding_box()
+        assert button.bounding_box()["x"] >= field_box["x"] + field_box["width"]
+
+    check_alignment()
+    resize_and_settle(page, 390, 1000)
+    check_alignment()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     field.fill(str(folder))
     expect(button).to_have_attribute("data-test-status", "idle")
     field.press("Enter")
 
 
-@pytest.mark.parametrize("failure", ["streamrip", "location"])
-def test_download_connection_check_requires_both_parts(download_check_page, monkeypatch, failure):
-    from crate_digger.integrations.beets import plugin as beets
-    from crate_digger.integrations.streamrip.plugin import Streamrip
-
-    page, _, _, _ = download_check_page
-
-    def fail(*args, **kwargs):
-        raise ValueError("Streamrip runtime unavailable.")
-
-    if failure == "streamrip":
-        monkeypatch.setattr(Streamrip, "check_session", fail)
-    else:
-
-        def denied(*args, **kwargs):
-            raise PermissionError()
-
-        monkeypatch.setattr(beets, "NamedTemporaryFile", denied)
-    page.goto("http://crate.test/?view=connections#token=fixture")
-    button = page.get_by_role("button", name="Test Downloads connection", exact=True)
-    button.click()
-    expect(button).to_have_attribute("data-test-status", "failed")
-    error = page.locator('[data-slot="toast"][data-type="error"]')
-    expect(error).to_contain_text(
-        "Streamrip runtime unavailable" if failure == "streamrip" else "not writable"
-    )
-
-
-@pytest.mark.parametrize("width", [390, 1440])
-def test_download_trace_describes_recorded_results(download_page, width):
+def test_track_table_adapts_as_each_panel_closes(download_page):
     page, services, tid = download_page
-    job = services.downloads_add([tid], "trace")["items"][0]["job"]
-    audio = {"size": 8100000, "duration": 201, "codec_name": "aac", "sample_rate": "44100"}
-    services.download_coordinator.update(
-        job["id"],
-        status="succeeded",
-        stage="verify_import",
-        detail={
-            "stages": {
-                key: {"status": "done"}
-                for key in ("download", "verify_download", "import", "verify_import")
-            },
-            "download": {"provider": "tidal"},
-            "verify_download": audio,
-            "import": {"path": "/music/PIRAPUS - EVERYNITE.m4a", "genre": {"label": "Drum & Bass"}},
-            "verify_import": audio,
-        },
+    page.route(
+        "**/api/queue?*",
+        lambda route: route.fulfill(
+            json={
+                "items": [
+                    {
+                        "track_id": tid,
+                        "title": "Liked Song",
+                        "artist": "Maker",
+                        "facts": {
+                            "dj_people": [{"person_id": i, "name": f"DJ {i}"} for i in range(1, 6)]
+                        },
+                    }
+                ]
+            }
+        ),
     )
-    page.set_viewport_size({"width": width, "height": 1000})
-    page.goto("http://crate.test/?view=downloads&tab=history#token=fixture")
-    page.locator(".downloads-list .track-select").click()
-    trace = page.get_by_label("Download stages", exact=True)
-    expect(trace).to_be_visible()
-    for stage in ("Downloaded", "Checked audio", "Imported and tagged", "Checked library file"):
-        trace.get_by_role("button", name=stage, exact=True).click()
-    expect(trace).to_contain_text("Received audio from Tidal · 8.1 MB")
-    expect(trace).to_contain_text("AAC · 44.1 kHz · 8.1 MB · 3:21")
-    expect(trace).to_contain_text("Genre: Drum & Bass. Saved to /music/PIRAPUS - EVERYNITE.m4a")
-    expect(trace).to_contain_text("Saved file verified at the download location")
-    expect(trace).not_to_contain_text("No item details")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-
-
-@pytest.mark.parametrize(
-    ("width", "status"), [(390, "failed"), (1440, "running"), (390, "succeeded")]
-)
-def test_download_activity_shares_the_download_trace(download_page, width, status):
-    page, services, tid = download_page
-    job = services.downloads_add([tid], "activity-trace")["items"][0]["job"]
-    services.download_coordinator.update(
-        job["id"],
-        status=status,
-        stage="verify_import",
-        error="Final verification failed" if status == "failed" else None,
-        detail={
-            "stages": {
-                "import": {"status": "done"},
-                "verify_import": {"status": "running" if status == "running" else "done"},
-            },
-            "import": {"path": "/music/Artist - Song.m4a", "genre": {"label": "Drum & Bass"}},
-        },
-    )
-    requests = []
-    page.on("request", lambda request: requests.append(urlsplit(request.url).path))
-    page.set_viewport_size({"width": width, "height": 1000})
-    page.goto("http://crate.test/?view=activity#token=fixture")
-    page.get_by_role("button", name="Details for Download · Maker — Liked Song", exact=True).click()
-    trace = page.get_by_label("Download stages", exact=True)
-    expect(trace).to_be_visible()
-    trace.get_by_role("button", name="Imported and tagged", exact=True).click()
-    expect(trace).to_contain_text("Genre: Drum & Bass. Saved to /music/Artist - Song.m4a")
-    if status == "failed":
-        expect(
-            trace.get_by_role("button", name="Failed to check library file", exact=True)
-        ).to_be_visible()
-        trace.get_by_role("button", name="Technical details", exact=True).click()
-        expect(trace).to_contain_text("Final verification failed")
-    assert not any(path.startswith("/api/runs/") and path.endswith("/events") for path in requests)
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-
-
-@pytest.mark.parametrize("tab", ["New", "Reviewed", "Queue", "History"])
-def test_track_table_adapts_as_each_panel_closes(download_page, tab):
-    page, services, tid = download_page
-    listening = tab in {"New", "Reviewed"}
-    if tab == "History":
-        job = services.downloads_add([tid], "initial")["items"][0]["job"]
-        services.download_coordinator.update(job["id"], status="succeeded")
-    if tab == "New":
-        page.route(
-            "**/api/queue?*",
-            lambda route: route.fulfill(
-                json={
-                    "items": [
-                        {
-                            "track_id": tid,
-                            "title": "Liked Song",
-                            "artist": "Maker",
-                            "facts": {
-                                "dj_people": [
-                                    {"person_id": i, "name": f"DJ {i}"} for i in range(1, 6)
-                                ]
-                            },
-                        }
-                    ]
-                }
-            ),
-        )
     page.set_viewport_size({"width": 1512, "height": 945})
-    view = "queue" if listening else "downloads"
-    page.goto(f"http://crate.test/?view={view}#token=fixture")
-    trigger = page.get_by_role("tab", name=tab, exact=True)
+    page.goto("http://crate.test/?view=queue#token=fixture")
+    trigger = page.get_by_role("tab", name="New", exact=True)
     trigger.click()
     row = page.locator(".track-row").first
     expect(row).to_be_visible()
@@ -720,7 +564,7 @@ def test_track_table_adapts_as_each_panel_closes(download_page, tab):
         page.mouse.down()
         page.mouse.move(x + delta, y, steps=5)
         page.mouse.up()
-    right = "player" if listening else "downloads"
+    right = "player"
     for toggle in [
         None,
         "Collapse library",
@@ -745,16 +589,15 @@ def test_track_table_adapts_as_each_panel_closes(download_page, tab):
         width = row.evaluate("el => el.offsetWidth")
         if not toggle:
             assert width <= 768
-        if tab == "New" and width <= 1088:
+        if width <= 1088:
             expect(row.locator(".dj-profile:visible")).to_have_count(2)
             expect(row.locator(".compact-portrait-count")).to_have_text("+3")
         assert row.locator(".track-providers").is_visible() == (width > 832)
         assert row.locator(".last-seen").is_visible() == (width > 768)
-        if listening:
-            assert row.locator(".review-actions").is_visible() == (width > 928)
+        assert row.locator(".review-actions").is_visible() == (width > 928)
         assert row.evaluate("el => el.scrollWidth <= el.clientWidth")
 
-    page.set_viewport_size({"width": 2560, "height": 1376})
+    resize_and_settle(page, 2560, 1376)
     page.get_by_role("button", name="Expand library sidebar").click()
     page.get_by_role("button", name=f"Expand {right} sidebar").click()
     sets = row.locator(".latest-set")

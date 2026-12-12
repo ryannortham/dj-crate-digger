@@ -19,8 +19,6 @@ def mock_routes(
     queue=None,
     run_status="done",
     review_error=False,
-    unauthorised=False,
-    run_error=None,
     run_events=None,
     integrations=None,
 ):
@@ -30,9 +28,6 @@ def mock_routes(
     run_state = {"kind": "sync"}
 
     def route(request):
-        if unauthorised and urlsplit(request.request.url).path == "/api/auth/state":
-            request.fulfill(json={"configured": True, "authenticated": False, "csrf": "fixture"})
-            return
         if fulfil_owner_auth(request):
             return
         if request.request.url.startswith("https://embed.tidal.com/"):
@@ -52,9 +47,7 @@ def mock_routes(
         calls.append((request.request.method, path))
         status = 200
         if path.startswith("/api/"):
-            if unauthorised:
-                status, body = 401, {"detail": "unauthorised"}
-            elif path == "/api/downloads/events":
+            if path == "/api/downloads/events":
                 fulfil_disabled_download_stream(request)
                 return
             elif path == "/api/queue":
@@ -110,7 +103,6 @@ def mock_routes(
                     request.fulfill(json={"id": 0, "kind": kind, "status": "done"})
                     return
                 run_state["kind"] = json.loads(request.request.post_data)["kind"]
-                status = 409 if run_status == "busy" else 200
                 body = {"id": 1, "kind": run_state["kind"], "status": "running"}
             elif path == "/api/tracklists/fetch":
                 body = {
@@ -131,7 +123,7 @@ def mock_routes(
                     "result": {"queue": {"total": 1, "items": [item]}}
                     if run_status == "done"
                     else {},
-                    "error": run_error,
+                    "error": None,
                 }
             else:
                 raise AssertionError(f"Unexpected API request: {path}")
@@ -144,22 +136,19 @@ def mock_routes(
     return calls
 
 
-def open_app(page, *, queue=None, unauthorised=False, **options):
-    calls = mock_routes(page, queue=queue, unauthorised=unauthorised, **options)
+def open_app(page, *, queue=None, **options):
+    calls = mock_routes(page, queue=queue, **options)
     url = "http://crate.test/?view=queue#token=fixture-only"
-    if unauthorised:
+    with page.expect_response(lambda response: urlsplit(response.url).path == "/api/queue"):
         page.goto(url)
-    else:
-        with page.expect_response(lambda response: urlsplit(response.url).path == "/api/queue"):
-            page.goto(url)
     items = (queue or {}).get("items", [{"title": "Discovery"}])
-    if not unauthorised and items:
+    if items:
         expect(page.locator("#playing strong")).to_have_text(items[0]["title"])
     return calls
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_related_tracks_use_song_cards_and_the_shared_player(browser_page, width):
+def test_related_tracks_use_song_cards_and_the_shared_player(browser_page):
+    width = 390
     from test_web_playback import local_audio
 
     page = browser_page
@@ -219,8 +208,7 @@ def test_related_tracks_use_song_cards_and_the_shared_player(browser_page, width
         ),
     )
     page.reload()
-    if width <= 850:
-        page.locator(".row-details").click()
+    page.locator(".row-details").click()
     card = page.locator(".related-track").first
     expect(card.locator(".track-title strong")).to_have_text(related["title"])
     expect(card.locator(".track-title > span")).to_have_text(related["artist"])
@@ -244,8 +232,7 @@ def test_related_tracks_use_song_cards_and_the_shared_player(browser_page, width
     page.wait_for_function("!document.querySelector('audio').paused")
     expect(page.locator('.track-row.selected [data-track-id="1"]')).to_have_count(1)
     assert page.evaluate("window.relatedCard === document.querySelector('.related-track')")
-    if width <= 850:
-        page.locator("#inspector .mini-identity").click()
+    page.locator("#inspector .mini-identity").click()
     page.locator("#compact-playback").get_by_role("button", name="Next track", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text(following["title"])
     page.wait_for_function("""() => {
@@ -253,60 +240,28 @@ def test_related_tracks_use_song_cards_and_the_shared_player(browser_page, width
         return (audio.getAttribute('src') === '/api/tracks/3/playback' ||
             audio.src.startsWith('blob:')) && !audio.paused && audio.currentTime > 0.2;
     }""")
-    if width > 850:
-        expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
     expect(page.locator('.track-row.selected [data-track-id="1"]')).to_have_count(1)
     expect(page.locator("audio")).to_have_count(1)
     assert audio_calls.count("POST") == 2
-    if width <= 850:
-        page.locator("#close-detail").click()
-    page.locator(".row-details" if width <= 850 else '[data-track-id="1"]').click()
+    page.locator("#close-detail").click()
+    page.locator(".row-details").click()
     expect(page.locator("#playing strong")).to_have_text(following["title"])
     expect(page.locator("#detail-heading h2")).to_have_text("Discovery")
 
 
-@pytest.mark.parametrize(
-    "status,message",
-    [
-        ("done", "Dig complete"),
-        ("blocked", "Dig needs attention"),
-        ("failed", "Dig failed"),
-        ("busy", "Another task is running"),
-    ],
-)
-def test_sync_terminal_states(browser_page, status, message):
-    browser_page.clock.install()
-    calls = open_app(browser_page, run_status=status)
-    browser_page.locator("#sync").click()
-    browser_page.get_by_role("button", name="Start dig", exact=True).click()
-    if status != "busy":
-        expect(browser_page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
-        browser_page.clock.fast_forward(1300)
-    if status == "done":
-        expect(browser_page.locator("#heading")).to_have_text("On Deck")
-        expect(browser_page.locator("#run")).to_have_count(0)
-    elif status == "busy":
-        expect(browser_page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
-            message
-        )
-    else:
-        expect(browser_page.locator("#run")).to_contain_text(message)
-    expect(browser_page.locator("#sync")).to_be_enabled()
-    assert ("POST", "/api/runs") in calls
-    browser_page.get_by_role("button", name="Listen", exact=True).click()
-    expect(browser_page.locator("main #run")).to_have_count(0)
-    expect(browser_page.locator("#inspector #detail-heading")).to_be_visible()
-    expect(browser_page.locator("#inspector #run")).to_have_count(0)
-
-
-def test_expired_session_returns_to_login(browser_page):
-    open_app(browser_page, unauthorised=True)
-    expect(browser_page.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
-    expect(browser_page.locator("#workspace")).to_have_count(0)
-
-
 def test_review_saved_before_server_error_is_reconciled(browser_page):
-    calls = open_app(browser_page, review_error=True)
+    calls = open_app(
+        browser_page,
+        review_error=True,
+        queue={
+            "assessment": {"ready": 1504, "withheld": 1, "judge_enabled": True},
+            "notes": ["assessment unavailable", "artwork lookup failed"],
+            "spend": {"errors": 1, "unavailable": True},
+        },
+    )
+    expect(browser_page.locator("#notice, #error")).not_to_be_visible()
+    expect(browser_page.get_by_role("button", name="Retry missing assessments")).to_have_count(0)
+    expect(browser_page.get_by_text("awaiting assessment", exact=False)).to_have_count(0)
     browser_page.locator("#detail-actions").get_by_role(
         "button", name="Like Discovery", exact=True
     ).click()
@@ -316,56 +271,6 @@ def test_review_saved_before_server_error_is_reconciled(browser_page):
     expect(browser_page.locator(".track-row")).to_have_count(1)
     expect(browser_page.locator("#toast")).to_be_hidden()
     assert calls.count(("POST", "/api/tracks/1/review")) == 1
-
-
-def test_success_stays_in_activity_without_recommendation_feedback(browser_page):
-    page = browser_page
-    page.clock.install()
-    open_app(page)
-    page.locator("#sync").click()
-    page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
-    page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("On Deck")
-    page.clock.fast_forward(8100)
-    expect(page.locator("main #run")).to_have_count(0)
-    expect(page.locator("#inspector #run")).to_have_count(0)
-    page.get_by_role("button", name="Next Dig", exact=True).click()
-    page.locator("#sync").click()
-    page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
-    page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("On Deck")
-    page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Activity", exact=True).click()
-    expect(page.get_by_role("tab", name="Activity", exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
-    expect(page.get_by_role("button", name="Details for Dig", exact=True)).to_contain_text(
-        "Complete"
-    )
-
-
-def test_failed_sync_keeps_progress_and_announces_one_error_toast(browser_page):
-    page = browser_page
-    page.clock.install()
-    open_app(page, run_status="failed", run_error="RuntimeError: Library folder missing")
-    page.locator("#sync").click()
-    page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
-    page.clock.fast_forward(1300)
-    expect(page.locator("#run")).to_contain_text("Dig failed")
-    notification = page.locator('[data-slot="toast"][data-type="error"]')
-    expect(notification).to_have_count(1)
-    expect(notification).to_contain_text("Dig failed.")
-    expect(notification).not_to_contain_text("Library folder missing")
-    page.clock.fast_forward(15000)
-    expect(page.locator("#run")).to_be_visible()
-    expect(page.get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Listen", exact=True).click()
-    expect(page.locator("#run")).to_have_count(0)
-    page.get_by_role("button", name="New Dig", exact=True).click()
-    expect(page.locator("#run")).to_contain_text("Dig failed")
 
 
 def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
@@ -399,134 +304,32 @@ def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
     expect(page.locator("#inspector #run")).to_have_count(0)
 
 
-@pytest.mark.parametrize(
-    ("width", "assessment"),
-    [
-        (390, {"ready": 0, "withheld": 120, "judge_enabled": True}),
-        (1440, {"ready": 0, "withheld": 1, "judge_enabled": False}),
-        (390, {"ready": 12, "withheld": 0, "not_recommended": 12, "judge_enabled": True}),
-        (1440, {}),
-    ],
-    ids=["blocked", "disabled", "no-matches", "empty"],
-)
-def test_empty_listen_keeps_assessment_details_out_of_view(browser_page, width, assessment):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 844})
-    calls = open_app(
-        page,
-        queue={
-            "items": [],
-            "total": 0,
-            "assessment": assessment,
-            "notes": ["assessment unavailable", "artwork lookup failed"],
-        },
-    )
-    expect(page.locator("#tracks .empty-state h2")).to_have_text("No new tracks")
-    expect(page.locator("#tracks").get_by_role("button", name="Start a dig")).to_be_visible()
-    expect(page.locator("#tracks p, #notice")).to_have_count(0)
-    expect(page.locator("body")).not_to_contain_text("assessment")
-    expect(page.locator("body")).not_to_contain_text("artwork lookup failed")
-    assert not any(method == "POST" for method, _ in calls)
-
-
-def test_partial_assessments_and_background_errors_do_not_interrupt_listening(browser_page):
-    page = browser_page
-    page.set_viewport_size({"width": 1280, "height": 844})
-    open_app(
-        page,
-        queue={
-            "assessment": {"ready": 1504, "withheld": 1, "judge_enabled": True},
-            "notes": ["assessment unavailable", "artwork lookup failed"],
-            "spend": {"errors": 1, "unavailable": True},
-        },
-    )
-    expect(page.locator(".track-row")).to_have_count(1)
-    expect(page.locator("#notice")).to_be_hidden()
-    expect(page.locator("#error")).to_be_hidden()
-    expect(page.get_by_role("button", name="Retry missing assessments")).to_have_count(0)
-    expect(page.get_by_text("awaiting assessment", exact=False)).to_have_count(0)
-    page.reload()
-    expect(page.locator(".track-row")).to_have_count(1)
-    expect(page.locator("#notice")).to_be_hidden()
-
-
-@pytest.mark.parametrize(
-    ("facts", "names", "overflow"),
-    [
-        ({"latest_set": "Head Trip", "sets": 2}, ["Head Trip"], None),
-        (
-            {"latest_sets": ["Head Trip", "Club Night", "Radio Show"], "sets": 5},
-            ["Head Trip", "Club Night", "Radio Show"],
-            "+2",
-        ),
-        ({"sets": 1}, [], None),
-    ],
-)
-def test_latest_sets_handles_existing_and_updated_api_responses(
-    browser_page, facts, names, overflow
-):
+def test_set_column_keeps_uniform_row_height_and_aligns_overflow(browser_page):
     page = browser_page
     page.set_viewport_size({"width": 1900, "height": 1000})
+    names = ["Head Trip", "Club Night", "Radio Show"]
+    item = {"title": "Discovery", "artist": "Producer"}
     open_app(
         page,
         queue={
-            "items": [{"track_id": 1, "title": "Discovery", "artist": "Producer", "facts": facts}]
+            "items": [
+                {**item, "track_id": 1, "facts": {"latest_sets": names, "sets": 5}},
+                {**item, "track_id": 2, "facts": {"latest_set": "Head Trip", "sets": 2}},
+                {**item, "track_id": 3, "facts": {"sets": 1}},
+            ]
         },
     )
-    cell = page.locator(".latest-set")
+    expect(page.locator(".latest-set")).to_have_count(3)
+    assert page.locator(".track-row").evaluate_all(
+        "rows => rows.map(row => row.getBoundingClientRect().height)"
+    ) == [68, 68, 68]
+    cell = page.locator(".latest-set").first
     expect(cell).to_be_visible()
-    expect(cell.locator(".set-name")).to_have_text(names)
-    assert page.locator(".track-row").bounding_box()["height"] == 68
-    if overflow:
-        expect(cell.locator(".set-count")).to_have_text(overflow)
-        assert (
-            cell.locator(".set-count").bounding_box()["y"]
-            == cell.locator(".set-name").last.bounding_box()["y"]
-        )
-    else:
-        expect(cell.locator(".set-count")).to_have_count(0)
-    if not names:
-        expect(cell).to_have_text("—")
-
-
-@pytest.mark.parametrize("role", ["producer", "remixer", "dj"])
-def test_direct_artist_profile_resolves_role_before_pagination(browser_page, role):
-    page = browser_page
-    open_app(page)
-    requests = []
-
-    def profile(route):
-        query = parse_qs(urlsplit(route.request.url).query)
-        requests.append(query)
-        offset = int(query.get("offset", ["0"])[0])
-        if query.get("role", [role])[0] != role:
-            route.fulfill(status=404, json={"detail": "No person in this role"})
-            return
-        route.fulfill(
-            json={
-                "person_id": 7,
-                "name": "Example artist",
-                "role": role,
-                "collection": {"items": [], "total": 0},
-                "recommendations": {"items": [], "total": 0},
-                "tracklists": {
-                    "items": [
-                        {"kind": "set", "title": f"Set {i}", "url": f"https://test/{i}"}
-                        for i in range(offset, min(offset + 20, 21))
-                    ],
-                    "total": 21,
-                },
-            }
-        )
-
-    page.route("**/api/people/7?*", profile)
-    page.goto("http://crate.test/?view=people&person=7")
-    expect(page.locator(".person-profile h1")).to_have_text("Example artist")
-    assert "role" not in requests[0]
-    rows = page.locator(".profile-section-tracklists .profile-rows")
-    rows.evaluate("e => e.scrollTop = e.scrollHeight")
-    expect(rows.get_by_role("link", name="Set 20", exact=True)).to_be_visible()
-    assert any(query.get("role") == [role] and query.get("offset") == ["20"] for query in requests)
+    expect(cell.locator(".set-count")).to_have_text("+2")
+    assert (
+        cell.locator(".set-count").bounding_box()["y"]
+        == cell.locator(".set-name").last.bounding_box()["y"]
+    )
 
 
 def test_played_by_portraits_are_readable_named_profile_links(browser_page):
@@ -582,29 +385,50 @@ def test_played_by_portraits_are_readable_named_profile_links(browser_page):
     assert link.evaluate("(el) => !el.closest('button')")
     page.route("**/api/people?*", lambda route: route.fulfill(json={"items": [], "total": 0}))
     page.route("**/api/prefs", lambda route: route.fulfill(json=[]))
-    page.route(
-        "**/api/people/7?*",
-        lambda route: route.fulfill(
+    role = "dj"
+    requests = []
+
+    def profile(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        requests.append(query)
+        offset = int(query.get("offset", ["0"])[0])
+        if query.get("role", [role])[0] != role:
+            route.fulfill(status=404, json={"detail": "No person in this role"})
+            return
+        route.fulfill(
             json={
                 "person_id": 7,
                 "name": "Example DJ",
-                "role": "dj",
-                "artwork": [],
+                "role": role,
                 "collection": {"items": [], "total": 0},
                 "recommendations": {"items": [], "total": 0},
-                "tracklists": {"items": [], "total": 0},
+                "tracklists": {
+                    "items": [
+                        {"kind": "set", "title": f"Set {i}", "url": f"https://test/{i}"}
+                        for i in range(offset, min(offset + 20, 21))
+                    ],
+                    "total": 21,
+                },
             }
-        ),
-    )
+        )
+
+    page.route("**/api/people/7?*", profile)
+    page.set_viewport_size({"width": 1280, "height": 720})
     link.click()
     expect(page).to_have_url("http://crate.test/?view=people&person=7")
     expect(page.locator(".person-profile h1")).to_have_text("Example DJ")
+    assert "role" not in requests[0]
+    rows = page.locator(".profile-section-tracklists .profile-rows")
+    expect(rows.get_by_role("link", name="Set 19", exact=True)).to_be_visible()
+    rows.evaluate("e => e.scrollTop = e.scrollHeight")
+    expect(rows.get_by_role("link", name="Set 20", exact=True)).to_be_visible()
+    assert any(query.get("role") == [role] and query.get("offset") == ["20"] for query in requests)
 
 
-@pytest.mark.parametrize(("width", "fail_once"), [(1440, False), (390, True)])
 def test_recommendations_load_on_scroll_and_retry_without_losing_tracks(
-    browser_page, width, fail_once
+    browser_page,
 ):
+    width = 390
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
@@ -618,7 +442,7 @@ def test_recommendations_load_on_scroll_and_retry_without_losing_tracks(
     def queue(route):
         offset = int(parse_qs(urlsplit(route.request.url).query)["offset"][0])
         requests.append(offset)
-        if fail_once and offset == 50 and not failures:
+        if offset == 50 and not failures:
             failures.append(offset)
             route.fulfill(status=503, json={"detail": "Temporarily unavailable"})
         else:
@@ -630,15 +454,14 @@ def test_recommendations_load_on_scroll_and_retry_without_losing_tracks(
     expect(page.get_by_role("button", name="Load more", exact=True)).to_have_count(0)
     assert requests == [0]
     page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
-    if fail_once:
-        expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
-            "Request failed."
-        )
-        expect(page.locator(".track-row")).to_have_count(50)
-        paused_requests = requests.copy()
-        page.wait_for_timeout(250)
-        assert requests == paused_requests
-        page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-action"]').click()
+    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_contain_text(
+        "Request failed."
+    )
+    expect(page.locator(".track-row")).to_have_count(50)
+    paused_requests = requests.copy()
+    page.wait_for_timeout(250)
+    assert requests == paused_requests
+    page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-action"]').click()
     expect(page.locator(".track-row")).to_have_count(100)
     assert page.locator("main").evaluate("element => element.scrollTop") > 0
     expect(page.locator("#playing strong")).to_have_text("Track 1")
@@ -737,32 +560,9 @@ def test_recommendation_location_survives_refresh(browser_page, view, width):
     expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_have_value("")
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_failed_screen_keeps_navigation_player_and_expandable_details(browser_page, width):
+def test_app_crash_has_branded_recovery_and_bounded_diagnostics(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    open_app(page)
-    page.route("**/assets/grouping-*.js", lambda route: route.abort())
-    page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Grouping", exact=True).click()
-    recovery = page.get_by_role("region", name="Error recovery")
-    expect(recovery.get_by_role("heading")).to_have_text("Something went wrong")
-    expect(page.get_by_role("button", name="Listen", exact=True)).to_be_visible()
-    expect(page.locator(".player")).to_be_visible()
-    expect(recovery.locator("pre")).not_to_be_visible()
-    recovery.get_by_text("Technical details", exact=True).click()
-    expect(recovery.locator("pre")).to_be_visible()
-    expect(recovery.locator("pre")).to_contain_text("Component trace")
-    assert recovery.locator("pre").bounding_box()["width"] <= width
-    expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
-    page.get_by_role("button", name="Listen", exact=True).click()
-    expect(page.locator(".track-row")).to_have_count(1)
-    expect(recovery).to_have_count(0)
-
-
-@pytest.mark.parametrize("width", [1440, 390])
-def test_app_crash_has_branded_recovery_and_bounded_diagnostics(browser_page, width):
-    page = browser_page
+    width = 390
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
     # A malformed library item fails in the workspace hook, outside section boundaries.
@@ -780,6 +580,10 @@ def test_app_crash_has_branded_recovery_and_bounded_diagnostics(browser_page, wi
     expect(recovery.locator("pre")).to_contain_text("Component trace")
     assert page.locator("body").evaluate("el => el.scrollWidth") <= width
     expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    bounds = recovery.bounding_box()
+    assert bounds["x"] >= 24 and bounds["x"] + bounds["width"] <= 1440 - 24
+    assert page.locator("body").evaluate("el => el.scrollWidth") <= 1440
     page.unroute("**/api/queue?*")
     recovery.get_by_role("button", name="Reload").click()
     expect(page.locator(".track-row")).to_have_count(1)

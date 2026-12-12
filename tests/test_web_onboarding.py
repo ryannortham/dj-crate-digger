@@ -46,14 +46,14 @@ def fresh_app(tmp_path, browser_page, monkeypatch):
         page.context.close()
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_fresh_app_opens_connections_without_preparing_a_dig(fresh_app, width):
-    page, _, calls = fresh_app
-    page.set_viewport_size({"width": width, "height": 1000})
+def test_fresh_app_opens_connections_without_preparing_a_dig(fresh_app, monkeypatch):
+    from crate_digger.integrations.rekordbox.plugin import Rekordbox
+
+    page, services, calls = fresh_app
+    page.set_viewport_size({"width": 390, "height": 1000})
     page.goto("http://crate.test/#token=fixture")
-    if width == 390:
-        expect(page.get_by_role("heading", name="Listen", exact=True)).to_be_visible()
-        page.get_by_role("button", name="Start a dig", exact=True).click()
+    expect(page.get_by_role("heading", name="Listen", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Start a dig", exact=True).click()
     expect(page.get_by_role("heading", name="Welcome to Crate Digger", exact=True)).to_be_visible()
     assert not any(method == "POST" for method, _ in calls)
     page.get_by_role("button", name="Open Connections", exact=True).click()
@@ -63,14 +63,9 @@ def test_fresh_app_opens_connections_without_preparing_a_dig(fresh_app, width):
     expect(page.get_by_label("Database folder", exact=True)).to_be_visible()
     expect(page.get_by_label("API key", exact=True)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-
-
-def test_setup_reflects_saved_settings_and_deployment_managed_credentials(fresh_app, monkeypatch):
-    from crate_digger.integrations.rekordbox.plugin import Rekordbox
-
-    page, services, _ = fresh_app
+    page.set_viewport_size({"width": 1440, "height": 1000})
     monkeypatch.setenv(services.config.judge.active.api_key.env, "fixture-deployment-key")
-    page.goto("http://crate.test/?view=connections#token=fixture")
+    page.reload()
     expect(page.get_by_label("API key", exact=True)).to_be_disabled()
     expect(page.get_by_text("Configured", exact=True)).to_be_visible()
     monkeypatch.setattr(Rekordbox, "health", lambda _: [])
