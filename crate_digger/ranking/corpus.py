@@ -306,10 +306,6 @@ class Corpus:
         dates = [d for t in self.counted(track_id) if (d := self.tracklists[t]["date"])]
         return max(dates, default=None)
 
-    def days_since_seen(self, track_id: int) -> int | None:
-        last = self.last_seen(track_id)
-        return None if last is None else max((self.today - last).days, 0)
-
     def co_played(self, track_id: int) -> Counter[int]:
         """Owned tracks played in the same sets."""
         return Counter(

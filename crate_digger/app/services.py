@@ -343,11 +343,12 @@ class Services:
                 self.operation_lock.release()
 
     def status(self, *, setup_only=False) -> dict:
+        if setup_only:
+            with self.db.read() as conn:
+                return {"setup": self._setup(conn)}
         integrations = self.integrations_list()
         with self.db.read() as conn:
             setup = self._setup(conn, integrations)
-            if setup_only:
-                return {"setup": setup}
             model = Model.load(conn, self.db, self.ranker_priors())
             taste = self.db.settings.taste(conn)
             backend = self.judge_backend()
@@ -382,25 +383,32 @@ class Services:
         status["setup"] = setup
         return status
 
-    def _setup(self, conn, integrations):
+    def _setup(self, conn, integrations=()):
         has_history = conn.execute(
             "SELECT EXISTS(SELECT 1 FROM tracks UNION ALL SELECT 1 FROM dig_selectors "
             "UNION ALL SELECT 1 FROM person_prefs UNION ALL SELECT 1 FROM artist_profiles)"
         ).fetchone()[0]
-        steps = [
-            {
-                "kind": row["kind"],
-                "name": row["name"],
-                "label": row["label"],
-                "configured": row["enabled"] and not row["hints"],
-            }
-            for row in integrations
-            if (row["kind"] == "judge" and row["name"] == self.config.judge.backend)
-            or (
-                row["kind"] == "collection"
-                and (row["enabled"] or not self.config.enabled_collections())
+        hints = {(row["kind"], row["name"]): row["hints"] for row in integrations}
+        collections = self.config.enabled_collections()
+        steps = []
+        for (kind, name), plugin in REGISTRY.plugins.items():
+            if not (
+                (kind == "judge" and name == self.config.judge.backend)
+                or (kind == "collection" and (not collections or name in collections))
+            ):
+                continue
+            issues = hints.get((kind, name))
+            enabled = self._enabled(kind, name)
+            if enabled and issues is None:
+                issues = self._plugin(kind, name).health()
+            steps.append(
+                {
+                    "kind": kind,
+                    "name": name,
+                    "label": plugin.label,
+                    "configured": enabled and not issues,
+                }
             )
-        ]
         return {
             "needed": not has_history and any(not step["configured"] for step in steps),
             "steps": steps,
@@ -429,8 +437,8 @@ class Services:
             self.db, backend, offline, persist, workers=backend.max_concurrency, progress=progress
         )
 
-    def prepare_library(self, *, persist: bool = True):
-        """Warm the offline queue. Maintenance may also checkpoint it in SQLite."""
+    def prepare_library(self):
+        """Checkpoint the offline queue after library maintenance."""
         with self.db.read() as conn:
             eligible = conn.execute(
                 "SELECT EXISTS(SELECT 1 FROM tracklist_tracks) AND "
@@ -439,10 +447,7 @@ class Services:
         if not eligible:
             # A factual-only installation has no offline assessment to prepare.
             return
-        if persist:
-            self._library_cache.prepare()
-        else:
-            self._library_cache.snapshot("queue")
+        self._library_cache.prepare()
 
     def checkpoint_library(self):
         self._library_cache.checkpoint_current()

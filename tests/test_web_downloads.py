@@ -45,7 +45,9 @@ def download_page(tmp_path, browser_page, monkeypatch):
                 return
             if url.path == "/api/downloads/events":
                 with services.db.read() as conn:
-                    snapshot = downloads.snapshot(conn) | {"enabled": True}
+                    snapshot = downloads.snapshot(conn) | {
+                        "enabled": services.config.acquisition.enabled
+                    }
                 request.fulfill(
                     body=f"event: snapshot\ndata: {json.dumps(snapshot)}\n\n",
                     content_type="text/event-stream",

@@ -57,8 +57,12 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     connection: "connecting",
     enabled: false,
   });
+  const [checkConfig, setCheckConfig] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
+    // The stream normally supplies the setting with its first snapshot. Keep
+    // navigation available when a proxy buffers the stream or it disconnects.
+    const fallback = setTimeout(() => setCheckConfig(true), 2000);
     let cursor = "";
     let delay = 1000;
     let wake: (() => void) | undefined;
@@ -66,6 +70,10 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     controller.signal.addEventListener("abort", abort);
     const summaries = new Map<string, string>();
     const update = (message: DownloadMessage) => {
+      if (message.enabled !== undefined) {
+        clearTimeout(fallback);
+        queryClient.setQueryData(["downloads-enabled"], message.enabled);
+      }
       const job = message.job;
       const summary = job ? `${job.status}:${job.stage}` : "";
       // A reconnect can replay the same snapshot while the list is paging.
@@ -104,6 +112,8 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
           return;
         } catch {
           if (controller.signal.aborted) return;
+          if (queryClient.getQueryData(["downloads-enabled"]) === undefined)
+            setCheckConfig(true);
           setState((previous) => ({ ...previous, connection: "reconnecting" }));
           await new Promise<void>((resolve) => {
             const timer = setTimeout(resolve, delay);
@@ -119,11 +129,13 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
     }
     void listen();
     return () => {
+      clearTimeout(fallback);
       controller.abort();
     };
   }, []);
   const enabledQuery = useQuery({
     queryKey: ["downloads-enabled"],
+    enabled: checkConfig,
     queryFn: async () => {
       const rows =
         await api<import("@/lib/types").Integration[]>("/api/integrations");

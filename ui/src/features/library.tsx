@@ -87,6 +87,7 @@ function sessionId() {
   }
 }
 const presentationSession = sessionId();
+const initialQueueSize = 12;
 type LibraryPage = Queue & { scanned: number; exhausted: boolean };
 function libraryQuery(view: View, search = "", genreId: number | null = null) {
   const queryKey = search ? ["library", view, search] : ["library", view];
@@ -99,7 +100,7 @@ function libraryQuery(view: View, search = "", genreId: number | null = null) {
         0,
         search,
         genreId,
-        view === "queue" ? 12 : 50,
+        view === "queue" ? initialQueueSize : 50,
       );
       return {
         ...data,
@@ -726,14 +727,15 @@ export function TrackList({
     isFetching: loading,
     isError: !!error,
     onLoad: loadMore,
+    rootMargin: library.tracks.length <= initialQueueSize ? "0px" : undefined,
   });
   const scope = `${library.listView}:${library.search}`;
-  const restoration = useRef({
-    scope,
-    saved: readLibraryLocation(library.listView),
-    done: false,
-  });
-  if (restoration.current.scope !== scope) {
+  const restoration = useRef<{
+    scope: string;
+    saved: ReturnType<typeof readLibraryLocation>;
+    done: boolean;
+  } | null>(null);
+  if (restoration.current?.scope !== scope) {
     restoration.current = {
       scope,
       saved: readLibraryLocation(library.listView),
@@ -742,7 +744,7 @@ export function TrackList({
   }
   useEffect(() => {
     const state = restoration.current;
-    if (library.listPending || loading || error || state.done) return;
+    if (!state || library.listPending || loading || error || state.done) return;
     const matching = (state.saved.search ?? "").trim() === library.search;
     if (
       matching &&
@@ -771,7 +773,7 @@ export function TrackList({
   useEffect(() => {
     const main = root.current?.closest("main");
     const save = () => {
-      if (!restoration.current.done) return;
+      if (!restoration.current?.done) return;
       saveLibraryLocation(library.listView, {
         scrollTop: main?.scrollTop ?? 0,
         count: library.tracks.length,

@@ -76,7 +76,7 @@ class LibraryRanker(Ranker):
                 age, freshness = self.freshness(row.track_id)
                 row.values["days_since_seen"] = age
                 if age is not None:
-                    row.contributions["freshness"] = round(freshness, 4) + 0.0
+                    row.contributions["freshness"] = freshness
                     row.score = round(sum(row.contributions.values()), 4)
         self._invalidate_votes(dict(checkpoint["reviews"]))
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -127,14 +126,8 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-        async with (
-            http_transport(services, runner) as transport,
-            anyio.create_task_group() as tasks,
-        ):
+        async with http_transport(services, runner) as transport:
             app.state.mcp_http = transport
-            tasks.start_soon(
-                anyio.to_thread.run_sync, partial(services.prepare_library, persist=False)
-            )
             worker.start()
             services.collection_hosts.start()
             runner.wake_digs()

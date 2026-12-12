@@ -201,11 +201,21 @@ def test_rolled_back_facts_cannot_enter_shared_catalogue(services):
 
 def test_next_day_reuses_assessments_and_recomputes_dated_scores(services, monkeypatch):
     from crate_digger.app import library_filters
-    from crate_digger.ranking import corpus, library
+    from crate_digger.ranking import corpus
 
-    add_set(services.db, "test:dated", ["Selector"], ["Artist - Earlier", "Artist - Later"])
+    add_set(services.db, "test:dated", ["Selector"], ["Artist - Earlier"])
+    add_set(services.db, "test:future", ["Selector"], ["Artist - Later"])
+    add_set(services.db, "test:unknown", ["Selector"], ["Artist - Undated"])
     with services.db.connect() as conn:
-        conn.execute("UPDATE tracklists SET recorded_at=?", (datetime.now(UTC).date().isoformat(),))
+        today = datetime.now(UTC).date()
+        conn.executemany(
+            "UPDATE tracklists SET recorded_at=? WHERE url=?",
+            [
+                (today.isoformat(), "test:dated"),
+                ((today + timedelta(days=1)).isoformat(), "test:future"),
+                (None, "test:unknown"),
+            ],
+        )
     cache_assessments(services)
     services.prepare_library()
     original = services.queue_list(offline=True)
@@ -223,10 +233,16 @@ def test_next_day_reuses_assessments_and_recomputes_dated_scores(services, monke
         def unexpected_scoring(*args, **kwargs):
             pytest.fail("Advancing the date should preserve each saved assessment batch")
 
-        patch.setattr(library.Ranker, "_batched_judgements", unexpected_scoring)
+        patch.setattr(restarted._library_cache, "_load_catalogue", unexpected_scoring)
         updated = restarted.queue_list(offline=True)
-    assert updated["total"] == original["total"] == 2
-    assert updated["items"][0]["score"] < original["items"][0]["score"]
+        first = original["items"][0]["track_id"]
+        detail = restarted.tracks_show(first)
+    assert updated["total"] == original["total"] == 3
+    assert original["items"][0]["title"] == "Earlier"
+    assert updated["items"][0]["title"] == "Later"
+    assert updated["items"][1]["score"] < original["items"][0]["score"]
     with services.db.connect() as conn:
         conn.execute("DELETE FROM prepared_queue")
-    assert Services(services.config).queue_list(offline=True) == updated
+    rebuilt = Services(services.config)
+    assert rebuilt.queue_list(offline=True) == updated
+    assert rebuilt.tracks_show(first) == detail

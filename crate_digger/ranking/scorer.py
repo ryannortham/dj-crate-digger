@@ -102,6 +102,17 @@ class Model:
         }
 
 
+def freshness(settings: TasteSettings, today: date, last_seen: date | None):
+    age = None if last_seen is None else max((today - last_seen).days, 0)
+    half_life = settings.freshness_half_life_days
+    boost = (
+        settings.freshness_weight * 0.5 ** (age / half_life)
+        if age is not None and half_life
+        else 0.0
+    )
+    return age, round(boost, 4) + 0.0
+
+
 def fit_feature(fit: float | None) -> float:
     """Clipped-logit fit feature; model estimates are not calibrated owner-like probabilities."""
     if fit is None:
@@ -411,14 +422,7 @@ class Ranker:
         )
 
     def freshness(self, track_id):
-        age = self.corpus.days_since_seen(track_id)
-        half_life = self.settings.freshness_half_life_days
-        value = (
-            self.settings.freshness_weight * 0.5 ** (age / half_life)
-            if age is not None and half_life
-            else 0.0
-        )
-        return age, value
+        return freshness(self.settings, self.corpus.today, self.corpus.last_seen(track_id))
 
     @cached_property
     def _taste_coverage(self):

@@ -1,22 +1,24 @@
 import type { Assessment, Queue, Run } from "./types";
 export const labels = { up: "Liked", down: "Disliked", dismiss: "Skipped" };
 export function safeUrl(value?: string | null) {
+  if (!value) return null;
   try {
-    const url = new URL(value || "");
+    const url = new URL(value);
     return url.protocol === "https:" ? url.href : null;
   } catch {
     return null;
   }
 }
+const calendarDate = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 export function dateLabel(value?: string | null) {
   const date = new Date(value || "");
   return Number.isNaN(date.getTime())
     ? "Date unknown"
-    : date.toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      });
+    : calendarDate.format(date);
 }
 export function queueNotice(assessment?: Assessment) {
   if (!assessment?.withheld || assessment.ready !== 0) return "";

@@ -15,6 +15,7 @@ from crate_digger.app.reads import LibraryReads
 from crate_digger.ranking import taste
 from crate_digger.ranking.corpus import Corpus
 from crate_digger.ranking.library import LibraryRanker
+from crate_digger.ranking.scorer import freshness
 
 if TYPE_CHECKING:
     from crate_digger.app.services import Services
@@ -73,6 +74,9 @@ class LibraryCache:
     def _ranking_signature(self, key: LibraryVersion):
         revision, _day, config, policy = key.evidence
         return self._signature(("ranking", revision, config, policy))
+
+    def _queue_signature(self, key: LibraryVersion):
+        return self._signature((self._ranking_signature(key), key.presentation, key.reviews))
 
     def catalogue(self, conn):
         """Share factual data from a read transaction. Published objects stay immutable."""
@@ -215,7 +219,7 @@ class LibraryCache:
         """Checkpoint the current queue on a maintenance path. Ordinary reads stay read-only."""
         with self.lock:
             key = self.revision()
-            signature = self._signature(key)
+            signature = self._queue_signature(key)
             prepared = self._prepared_queue(key)
             if prepared is not None and self._prepared_page is not None:
                 if self.key != key:
@@ -235,6 +239,7 @@ class LibraryCache:
                         [[tid, sorted(people), terms] for tid, (people, terms) in index.items()],
                         list(identities.items()),
                         first,
+                        key.evidence[1].isoformat(),
                     ],
                     separators=(",", ":"),
                 ).encode(),
@@ -256,14 +261,21 @@ class LibraryCache:
     def _prepared_queue(self, key):
         with self.services.db.read() as conn:
             row = conn.execute(
-                "SELECT payload FROM prepared_queue WHERE signature=?", (self._signature(key),)
+                "SELECT payload FROM prepared_queue WHERE signature IN (?, ?)",
+                (self._queue_signature(key), self._signature(key)),
             ).fetchone()
-        if row is None:
-            return None
-        payload = self._unpack(row[0])
-        if payload is None:
-            return None
-        result, index, *details = payload
+            if row is None or (payload := self._unpack(row[0])) is None:
+                return None
+            result, index, *details = payload
+            if len(details) == 3 and details.pop() != key.evidence[1].isoformat():
+                # Freshness only orders recommendations. All evidence, preferences,
+                # verdicts and presentation fields still match this checkpoint.
+                self._refresh_order(
+                    result["items"],
+                    details[1],
+                    self.services.db.settings.taste(conn),
+                    key.evidence[1],
+                )
         # Earlier checkpoints contain the queue and filters only.
         self._prepared_page = None
         if len(details) == 2:
@@ -273,6 +285,19 @@ class LibraryCache:
                     conflict["reviews"] = {int(t): v for t, v in conflict["reviews"].items()}
             self._prepared_page = PreparedPage(key, dict(identities), first)
         return result, {tid: (set(people), terms) for tid, people, terms in index}
+
+    @staticmethod
+    def _refresh_order(items, first, settings, today):
+        for row in [*items, first] if first else items:
+            if seen := row["facts"]["last_seen"]:
+                age, boost = freshness(settings, today, date.fromisoformat(seen))
+                row["contributions"]["freshness"] = boost
+                row["score"] = round(sum(row["contributions"].values()), 4)
+                if row is first:
+                    row["values"]["days_since_seen"] = age
+        items.sort(key=lambda row: (-row["score"], row["track_id"]))
+        for rank, row in enumerate(items, 1):
+            row["rank"] = rank
 
     def snapshot(self, view: str):
         with self.lock:

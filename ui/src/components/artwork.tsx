@@ -12,8 +12,9 @@ import { portraitPlacement } from "@/lib/portrait-crop";
 import { cn } from "@/lib/utils";
 import { useVisibleGenre } from "@/lib/visible-genres";
 export function artworkUrl(value?: string) {
+  if (!value) return null;
   try {
-    const url = new URL(value || "");
+    const url = new URL(value);
     return url.protocol === "https:" &&
       [
         "resources.tidal.com",

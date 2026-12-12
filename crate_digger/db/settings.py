@@ -54,9 +54,11 @@ class TasteSettings(BaseModel):
 
 class SettingsRepository:
     def taste(self, conn: sqlite3.Connection) -> TasteSettings:
-        rows = conn.execute("SELECT key, value FROM settings").fetchall()
-        fields = TasteSettings.model_fields
-        stored = {row["key"]: json.loads(row["value"]) for row in rows if row["key"] in fields}
+        rows = conn.execute(
+            "SELECT key, value FROM settings WHERE key IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(TasteSettings.model_fields)),),
+        )
+        stored = {row["key"]: json.loads(row["value"]) for row in rows}
         return TasteSettings.model_validate(stored)
 
     def set_taste(self, conn: sqlite3.Connection, key: str, value: Any) -> TasteSettings:
