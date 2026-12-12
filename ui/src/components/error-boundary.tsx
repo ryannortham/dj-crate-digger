@@ -1,4 +1,4 @@
-import { AudioLines } from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button } from "./ui/button";
 import { ErrorDetails } from "./error-details";
@@ -48,10 +48,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 className="error-brand"
                 aria-label="Crate Digger"
               >
-                <AudioLines
-                  className="size-6 text-primary"
-                  aria-hidden="true"
-                />
+                <BrandMark className="size-6 text-primary" />
                 <span>Crate Digger</span>
               </a>
             </h1>

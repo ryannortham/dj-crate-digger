@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { AudioLines } from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
 
 export function EmptyState({
   compact = false,
@@ -13,7 +13,7 @@ export function EmptyState({
 }) {
   return (
     <div className="empty-state" data-compact={compact || undefined}>
-      <AudioLines className="empty-state-mark" aria-hidden="true" />
+      <BrandMark className="empty-state-mark" />
       {title && <h2>{title}</h2>}
       {children}
     </div>

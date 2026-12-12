@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20.913438 20.913438" color="#a38aef">
+  <g id="mark" fill="currentColor" transform="translate(9.860525 11.052913) rotate(-45)">
+    <circle r="1"/>
+    <path d="M8.485281 -3 A9 9 0 1 0 8.485281 3 H6.324555 A7 7 0 1 1 6.324555 -3 Z"/>
+    <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="M-2 -3.464102 A4 4 0 0 1 2 -3.464102"/>
+      <path d="M4 0H13"/>
+    </g>
+  </g>
+</svg>

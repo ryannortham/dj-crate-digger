@@ -1385,7 +1385,6 @@ aside#inspector {
   color: var(--foreground);
   opacity: 0.18;
   flex-shrink: 0;
-  stroke-width: 1.25;
 }
 .empty-state[data-compact] {
   gap: 6px;

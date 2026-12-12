@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/brand-mark";
 import { filterControlsDisabled } from "@/lib/filters";
 import { SetupPrompt, useSetup } from "@/components/setup";
 import {
@@ -13,7 +14,6 @@ import {
   useState,
 } from "react";
 import {
-  AudioLines,
   Download,
   ChevronLeft,
   ChevronRight,
@@ -669,7 +669,7 @@ function Workspace({
         openDig();
       }}
     >
-      <AudioLines className="brand-logo size-5 text-primary" />
+      <BrandMark className="brand-logo size-5 text-primary" />
       <span className="nav-label">Crate Digger</span>
     </a>
   );

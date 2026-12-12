@@ -73,9 +73,12 @@ def test_visual_preview(browser_page, preview_origin):
         ),
     )
     page.goto(preview_origin)
+    # An empty SVG still has a layout box if the external mark fails to load.
+    expect(page.locator("h1 svg use")).to_be_visible()
     page.get_by_label("Username").fill("owner")
     page.get_by_label("Password").fill(PASSWORD)
     page.get_by_role("button", name="Sign in").click()
+    expect(page.locator(".brand-logo use")).to_be_visible()
     page.get_by_role("button", name="Listen", exact=True).click()
     for name, width, height in (("desktop", 1440, 900), ("phone", 390, 844)):
         page.set_viewport_size({"width": width, "height": height})
