@@ -40,6 +40,7 @@ def report(run: dict, jobs: list[dict]) -> bool:
         print(f"+{offset:4}s {seconds(job):4}s {job['name']} ({job['conclusion']})")
         if job["name"] in PUBLISH | DEPLOY or job["name"].startswith(
             (
+                "Build / ",
                 "Mac installers / ",
                 "Collection Host for Mac · ",
                 "Build server runtime",

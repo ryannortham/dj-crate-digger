@@ -12,13 +12,16 @@ jobs:
     name: Application tests
     uses: ./.github/workflows/tests.yaml
 
-  installers:
-    name: Mac installers
-    uses: ./.github/workflows/installers.yaml
+  build:
+    name: Build
+    uses: ./.github/workflows/build.yaml
+    permissions:
+      contents: read
+      packages: read
 
   image:
     name: Test Docker image
-    needs: [tests, installers]
+    needs: [tests, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

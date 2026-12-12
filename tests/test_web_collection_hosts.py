@@ -44,7 +44,7 @@ def test_host_test_save_and_disconnect(browser_page):
         request.fulfill(
             json={
                 "hosts": [host],
-                "installers": ["macos-arm64", "macos-x86_64"],
+                "installers": ["macos-arm64"],
                 "local_collections": [],
             }
         )
@@ -55,7 +55,7 @@ def test_host_test_save_and_disconnect(browser_page):
     expect(section.get_by_role("link", name="Download Mac (Apple silicon)")).to_have_attribute(
         "href", "/api/collection-hosts/installers/macos-arm64"
     )
-    expect(section.get_by_role("link", name="Download Mac (Intel)")).to_be_visible()
+    expect(section.get_by_role("link", name="Download Mac (Intel)")).to_have_count(0)
     section.get_by_label("Address for Native laptop").fill("https://native.local:8743")
     expect(section.get_by_role("button", name="Save selected libraries")).to_be_disabled()
     section.get_by_role("button", name="Test", exact=True).click()

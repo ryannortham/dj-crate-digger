@@ -1,5 +1,5 @@
 name: Build Docker image
-description: Build one OCI image and test its startup and replacement with both Mac installers
+description: Build one OCI image and test its startup and replacement with the Apple silicon installer
 outputs:
   digest:
     description: Manifest loaded and smoke-tested on this runner
@@ -31,13 +31,12 @@ runs:
           sleep 2
         done) > "$RUNNER_TEMP/disk.log" 2>&1 < /dev/null &
         echo "$!" > "$RUNNER_TEMP/sampler.pid"
-    - name: Download Mac installers
+    - name: Download Mac installer
       uses: actions/download-artifact@v8
       with:
-        pattern: native-package-*-${{ github.sha }}
+        name: native-package-arm64-${{ github.sha }}
         path: installers
-        merge-multiple: true
-    - name: Verify Mac installers
+    - name: Verify Mac installer
       shell: bash
       run: |
         python3 scripts/verify_installers.py installers
@@ -49,7 +48,7 @@ runs:
     - name: Validate Compose configuration
       shell: bash
       run: docker compose config --quiet
-    - name: Build server with Mac installers
+    - name: Build server with Mac installer
       uses: docker/build-push-action@v7
       with:
         context: .

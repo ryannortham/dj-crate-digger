@@ -15,7 +15,7 @@ Do not substitute an unencrypted SQLite reader or silently omit Windows dependen
 
 ### macOS release and delivery
 
-On **each native macOS runner** (Apple silicon `arm64`, Intel `x86_64`), with uv and
+On a native **Apple silicon Mac** (`arm64`), with uv and
 Xcode command-line tools available, run from the repository root:
 
 ```sh
@@ -27,10 +27,8 @@ rejects other platforms and Rosetta, builds the runtime, checks the Mach-O archi
 runs disposable HTTPS/spawned-capture and installation lifecycle smoke checks, and produces:
 
 - `collection_host/dist/release/collection-host-macos-arm64.zip` and `.zip.sha256`
-- or `collection_host/dist/release/collection-host-macos-x86_64.zip` and `.zip.sha256`
 
-CI must upload both files from each native job unchanged; combine the two architecture pairs
-in the delivery job. No signing credentials, app tokens, DJ library or LaunchAgent GUI session
+CI uploads the archive and checksum unchanged. No signing credentials, app tokens, DJ library or LaunchAgent GUI session
 are required for these fixture checks. The archive contains `runtime/collection-host`, bundled
 Python/dependencies, `runtime/release.json` (version, architecture, platform, wire version,
 unsigned status), `Install.command`, `Rollback.command`, `Uninstall.command` and `README.txt`.
@@ -38,11 +36,10 @@ Archive ordering, timestamps and modes are normalised; identical input trees yie
 archives. Rebuilding native executables on different OS/toolchain versions is not claimed to
 be byte-identical. Record runner/toolchain versions alongside release evidence.
 
-On the Mac, download the correct architecture and its checksum, then verify in that directory:
+On the Mac, download the Apple silicon archive and its checksum, then verify in that directory:
 
 ```sh
 shasum -a 256 -c collection-host-macos-arm64.zip.sha256
-# Intel: substitute x86_64 above.
 ```
 
 Extract the entire zip using Archive Utility or `ditto -x -k archive.zip destination` (preserve

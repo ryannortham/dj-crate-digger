@@ -516,7 +516,8 @@ def test_native_downloads_require_owner_and_serve_only_configured_packages(servi
     checksum.write_text("fixture checksum")
     services.config.collection_hosts.installers = {
         "macos-arm64": package,
-        "macos-x86_64": tmp_path / "absent.zip",
+        "macos-x86_64": package,  # Retired even when an old override still points to a file.
+        "windows": tmp_path / "absent.zip",
         "unexpected": package,
     }
     endpoint = "/api/collection-hosts/installers/macos-arm64"

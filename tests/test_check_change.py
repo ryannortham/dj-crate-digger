@@ -151,7 +151,7 @@ def test_delivery_checks_include_native_artifact_validation():
     for path in (
         ".github/actions/build-image/action.yaml",
         ".github/workflows/tests.yaml",
-        ".github/workflows/installers.yaml",
+        ".github/workflows/build.yaml",
         ".github/workflows/pull-request.yaml",
         ".github/workflows/ci.yaml",
         ".github/workflows/release.yaml",

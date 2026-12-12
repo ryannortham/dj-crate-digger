@@ -18,10 +18,10 @@ provenance, not container paths. Existing local collection configuration remains
    migration instead of adding it as an independent library. The next normal collection sync
    imports every selected instance. Unavailable discovery entries stay selected.
 
-The release container includes separate **Mac (Apple silicon)** and **Mac (Intel)** packages
-built from its exact source commit. Connections serves those archives and their checksums only
-to the signed-in owner. Download the package matching **About This Mac** (Apple chip or Intel
-processor), extract it and run `Install.command` as your normal Mac user. Use the same process
+The release container includes the **Mac (Apple silicon)** installer built from its exact
+source commit. Connections serves the archive and checksum only to the signed-in owner.
+Check for an Apple chip in **About This Mac**. Intel Macs are no longer supported.
+Extract the ZIP and run `Install.command` as your normal Mac user. Use the same process
 for updates: the installer replaces the runtime while retaining the protected host/library IDs,
 certificate, connection credentials and configuration. See [building and releasing](releasing.md)
 and the [native service instructions](../collection_host/README.md) for verification, pairing,
@@ -35,7 +35,6 @@ explicitly overridden. To use separately supplied artifacts, configure exact fil
 collection_hosts:
   installers:
     macos-arm64: /opt/crate-digger/installers/collection-host-macos-arm64.zip
-    macos-x86_64: /opt/crate-digger/installers/collection-host-macos-x86_64.zip
 ```
 
 Each checksum is the adjacent `<archive>.sha256`. An explicit empty `installers: {}` hides all

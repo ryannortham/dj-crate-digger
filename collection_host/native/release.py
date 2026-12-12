@@ -70,8 +70,8 @@ def main():
     )
     args = parser.parse_args()
     architecture = platform.machine()
-    if platform.system() != "Darwin" or architecture not in ("arm64", "x86_64"):
-        raise SystemExit("Build on a native macOS arm64 or x86_64 runner")
+    if platform.system() != "Darwin" or architecture != "arm64":
+        raise SystemExit("Build on a native macOS Apple silicon runner")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,79}", args.version):
         raise SystemExit("Supply a nonempty release version")
     translated = subprocess.run(

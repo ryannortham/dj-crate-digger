@@ -37,9 +37,7 @@ class CollectionHostsConfig(ConfigModel):
     # Explicit configuration can override these paths, or {} can disable downloads.
     installers: dict[str, Path] = Field(
         default_factory=lambda: {
-            architecture: Path("/opt/crate-digger/installers")
-            / f"collection-host-{architecture}.zip"
-            for architecture in ("macos-arm64", "macos-x86_64")
+            "macos-arm64": Path("/opt/crate-digger/installers/collection-host-macos-arm64.zip")
         }
     )
 

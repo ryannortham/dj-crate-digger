@@ -165,11 +165,11 @@ def test_release_requires_complete_checks_and_the_smoke_tested_image():
         "backend-tests",
         "browser-tests",
     }
-    assert set(pr) == {"tests", "installers", "image"}
-    assert set(ci) == {"tests", "installers", "publish", "deployment"}
+    assert set(pr) == {"tests", "build", "image"}
+    assert set(ci) == {"tests", "build", "publish", "deployment"}
     for workflow, job in ((pr, "image"), (ci, "publish")):
-        assert set(workflow[job]["needs"]) == {"tests", "installers"}
-        for lane in ("tests", "installers"):
+        assert set(workflow[job]["needs"]) == {"tests", "build"}
+        for lane in ("tests", "build"):
             assert workflow[lane]["uses"] == f"./.github/workflows/{lane}.yaml"
     assert pr["image"]["permissions"] == {"contents": "read", "packages": "read"}
     assert "github.event_name != 'pull_request'" in ci["publish"]["if"]
@@ -200,11 +200,19 @@ def test_mac_runtime_cache_never_skips_installer_validation():
 
     import yaml
 
-    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/installers.yaml"
-    steps = yaml.safe_load(workflow.read_text())["jobs"]["macos-installers"]["steps"]
+    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/build.yaml"
+    jobs = yaml.safe_load(workflow.read_text())["jobs"]
+    assert set(jobs) == {"mac", "runtime"}
+    assert all("needs" not in job for job in jobs.values())
+    assert jobs["mac"]["runs-on"] == "macos-15"
+    assert "strategy" not in jobs["mac"]
+    runtime = jobs["runtime"]["steps"][-1]["with"]
+    assert runtime["target"] == "runtime" and runtime["outputs"] == "type=cacheonly"
+    assert "scope=server" in runtime["cache-to"]
+    steps = jobs["mac"]["steps"]
     cache = next(step for step in steps if step.get("id") == "runtime")
     assert cache["with"]["path"] == "collection_host/dist/collection-host"
-    for part in ("matrix.runner", "matrix.arch", "env.UV_PYTHON", "steps.source.outputs.tree"):
+    for part in ("macos-15", "arm64", "env.UV_PYTHON", "steps.source.outputs.tree"):
         assert part in cache["with"]["key"]
     commands = "\n".join(step.get("run", "") for step in steps if "if" not in step)
     assert "HEAD:collection_host" in commands

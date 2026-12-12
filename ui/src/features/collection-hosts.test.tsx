@@ -103,14 +103,11 @@ it("requires an explicit separate-library choice when a local collection exists"
   );
 });
 
-it("offers the supplied Mac architectures with authenticated checksum links", async () => {
-  mount(false, ["macos-arm64", "macos-x86_64"]);
+it("offers the Apple silicon installer with authenticated checksum links", async () => {
+  mount(false, ["macos-arm64"]);
   expect(
     await screen.findByRole("link", { name: "Download Mac (Apple silicon)" }),
   ).toHaveAttribute("href", "/api/collection-hosts/installers/macos-arm64");
-  expect(
-    screen.getByRole("link", { name: "Download Mac (Intel)" }),
-  ).toHaveAttribute("href", "/api/collection-hosts/installers/macos-x86_64");
   expect(
     screen.getByRole("link", { name: "Checksum for Mac (Apple silicon)" }),
   ).toHaveAttribute(

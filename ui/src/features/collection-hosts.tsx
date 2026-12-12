@@ -40,7 +40,6 @@ type Listing = {
 };
 const installerLabels: Record<string, string> = {
   "macos-arm64": "Mac (Apple silicon)",
-  "macos-x86_64": "Mac (Intel)",
   macos: "macOS",
   windows: "Windows",
 };

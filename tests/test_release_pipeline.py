@@ -22,20 +22,19 @@ class InstallerTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
-        for architecture in ("arm64", "x86_64"):
-            archive = self.directory / f"collection-host-macos-{architecture}.zip"
-            with zipfile.ZipFile(archive, "w") as bundle:
-                bundle.writestr("collection-host/collection-host", b"test fixture")
-            self.checksum(archive)
+        archive = self.directory / "collection-host-macos-arm64.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("collection-host/collection-host", b"test fixture")
+        self.checksum(archive)
 
     def checksum(self, archive):
         archive.with_suffix(".zip.sha256").write_text(
             f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n"
         )
 
-    def test_both_architectures_required(self):
+    def test_apple_silicon_archive_required(self):
         verify(self.directory)
-        (self.directory / "collection-host-macos-x86_64.zip").unlink()
+        (self.directory / "collection-host-macos-arm64.zip").unlink()
         with self.assertRaises(FileNotFoundError):
             verify(self.directory)
 
@@ -160,7 +159,7 @@ class TimingTests(unittest.TestCase):
 
         self.jobs = [
             stage("image", "00:20", "03:20"),
-            stage("native (intel)", "00:10", "02:10"),
+            stage("native (arm64)", "00:10", "02:10"),
             stage("publish", "03:30", "04:30"),
             stage(
                 "deployment",
@@ -183,7 +182,7 @@ class TimingTests(unittest.TestCase):
 
     def test_workflow_display_names_preserve_timing(self):
         self.jobs[0]["name"] = "Application tests / Validate CI results"
-        self.jobs[1]["name"] = "Mac installers / Intel"
+        self.jobs[1]["name"] = "Build / Apple silicon installer"
         self.jobs[2]["name"] = "Publish Docker image"
         self.jobs[3]["name"] = "Update deployment branch"
         promote, record = self.jobs[3]["steps"]

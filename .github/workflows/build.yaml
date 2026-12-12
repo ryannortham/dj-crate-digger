@@ -1,40 +1,63 @@
-name: Mac installers
+name: Build
 on:
   workflow_call:
 permissions:
   contents: read
 jobs:
-  macos-installers:
-    name: ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-            platform: Apple Silicon
-          - runner: macos-15-intel
-            arch: x86_64
-            platform: Intel
-    runs-on: ${{ matrix.runner }}
+  runtime:
+    name: Server runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DOCKER_BUILD_RECORD_UPLOAD: false
+    steps:
+      - &checkout
+        name: Check out code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Read previous image layers
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build server layers
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: runtime
+          secrets: |
+            github_token=${{ github.token }}
+          cache-from: |
+            type=gha,scope=server
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=registry,ref=ghcr.io/{0}:{1}', github.repository, github.event.before) || '' }}
+          # The final build can recreate layers if cache storage is unavailable.
+          cache-to: type=gha,scope=server,mode=min,ignore-error=true
+          outputs: type=cacheonly
+
+  mac:
+    name: Apple silicon installer
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       UV_PYTHON: '3.12.12'
     steps:
-      - name: Check out code
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Set up Python
         uses: astral-sh/setup-uv@v7
         with:
           version: '0.12.13'
           python-version: '3.12.12'
       - name: Install Collection Host dependencies
-        env:
-          ARCH: ${{ matrix.arch }}
         run: |
-          test "$(uname -m)" = "$ARCH"
+          test "$(uname -m)" = "arm64"
           uv lock --project collection_host --check
           uv sync --project collection_host --frozen
       - name: Identify Collection Host sources
@@ -45,7 +68,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: collection_host/dist/collection-host
-          key: host-v1-${{ matrix.runner }}-${{ matrix.arch }}-${{ env.UV_PYTHON }}-${{ steps.source.outputs.tree }}
+          key: host-v1-macos-15-arm64-${{ env.UV_PYTHON }}-${{ steps.source.outputs.tree }}
       - name: Test Collection Host and prepare runtime
         env:
           PYTEST_ADDOPTS: --junitxml=ci-native-tests.xml
@@ -61,27 +84,25 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; fi
           uv run --frozen python native/release.py --prebuilt --version "$version"
       - name: Verify installer archive
-        env:
-          ARCH: ${{ matrix.arch }}
         run: |
           cd collection_host/dist/release
-          shasum -a 256 -c "collection-host-macos-$ARCH.zip.sha256"
-          unzip -q "collection-host-macos-$ARCH.zip" -d "$RUNNER_TEMP/native-smoke"
+          shasum -a 256 -c "collection-host-macos-arm64.zip.sha256"
+          unzip -q "collection-host-macos-arm64.zip" -d "$RUNNER_TEMP/native-smoke"
           binary=$(find "$RUNNER_TEMP/native-smoke" -type f -name collection-host)
           test -n "$binary"
           "$binary" --help
       - name: Upload installer
         uses: actions/upload-artifact@v7
         with:
-          name: native-package-${{ matrix.arch }}-${{ github.sha }}
+          name: native-package-arm64-${{ github.sha }}
           compression-level: 0
           path: |
-            collection_host/dist/release/collection-host-macos-${{ matrix.arch }}.zip
-            collection_host/dist/release/collection-host-macos-${{ matrix.arch }}.zip.sha256
+            collection_host/dist/release/collection-host-macos-arm64.zip
+            collection_host/dist/release/collection-host-macos-arm64.zip.sha256
           if-no-files-found: error
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: native-tests-${{ matrix.arch }}-${{ github.sha }}
+          name: native-tests-arm64-${{ github.sha }}
           path: collection_host/ci-native-tests.xml

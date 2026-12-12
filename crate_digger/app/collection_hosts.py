@@ -75,7 +75,7 @@ class HostConnections:
         }
 
     def installer(self, platform: str, *, checksum: bool = False) -> Path | None:
-        if platform not in {"macos", "macos-arm64", "macos-x86_64", "windows"}:
+        if platform not in {"macos", "macos-arm64", "windows"}:
             return None
         path = self.services.config.collection_hosts.installers.get(platform)
         if path is None or not path.is_file():

@@ -843,8 +843,8 @@ The test uses disposable named volumes, fixture credentials and generated audio:
 cold startup, non-root browser execution, real ffmpeg/Beets import, settings and token persistence,
 managed-secret restrictions, graceful shutdown and missing-volume protection. It deletes only
 its own containers and volumes. The delivery workflow gates image publication on application
-verification and native Mac package builds, then tests the resulting container. The container
-includes owner-authenticated Apple silicon and Intel downloads. Main publishes the tested image
+verification and the Apple silicon installer build, then tests the resulting container. The container
+provides the Apple silicon installer to the signed-in owner. Main publishes the tested image
 to GHCR with its full commit tag; version tags publish a versioned image and native release
 assets. See [CI/CD and Mac installation/update](docs/releasing.md) for the exact gates, artifact
 retrieval, first owner setup, release credentials and rollback. Deploy a fixed image tag using

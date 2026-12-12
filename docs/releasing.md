@@ -2,14 +2,14 @@
 
 [CI](../.github/workflows/ci.yaml) and [Pull request checks](../.github/workflows/pull-request.yaml)
 run [application tests](../.github/workflows/tests.yaml) and
-[Mac installers](../.github/workflows/installers.yaml) in parallel at the same commit.
-Both must pass before Docker builds. Pull requests run the image smoke checks with
+[server and Apple silicon builds](../.github/workflows/build.yaml) in parallel at the same commit.
+Both must pass before final image assembly. Pull requests run the image smoke checks with
 read-only permissions. They never publish or receive publication secrets.
 For a manual branch build with container smoke tests, use Pull request checks.
 Use CI on main for a manual publication.
 `main` publishes the tested image and promotes its immutable registry digest to `deploy`.
 [Release](../.github/workflows/release.yaml) handles version tags (`v<version>`). It calls CI
-at the same commit and publishes the tested native ZIPs and checksums as private GitHub
+at the same commit and publishes the tested Apple silicon ZIP and checksum as private GitHub
 Release assets only after image publication. For manual version releases, select the tag
 in Release. Tags do not promote the deployment branch. Creating/pushing tags, pushing main
 and enabling Portainer polling are separate owner-authorised operations.
@@ -89,34 +89,31 @@ job leaves the other jobs running for diagnostics. Each retains its own logs and
 jobs also retain JUnit results and the case inventory. See [verification](verification.md)
 for the timing baseline and how to reproduce one job.
 
-Each `Mac installers` job checks the lockfile and tests the sources.
+The `Apple silicon installer` job checks the lockfile and tests the sources.
 Only the unversioned PyInstaller directory is cached. Its key includes the full
 `collection_host` Git tree, runner label, architecture and Python version. A miss
 runs PyInstaller alongside the source checks. Bump the cache key prefix when build settings outside
 that tree change. Every run tests the bundle, creates a fresh versioned ZIP and
 exercises installation from the extracted archive.
 It verifies the archive checksum, extracts the ZIP and runs the bundled `collection-host --help`. These checks require no live library or pairing
-credential. Runner labels are `macos-15` (arm64) and `macos-15-intel` (x86_64), listed in
-[GitHub's private-repository runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-private-repositories).
-Both use Python 3.12.12 and uv 0.12.13. A tag supplies its version without `v`; other runs use
-`0.0.0+<full commit SHA>`.
+credential. The native job uses `macos-15` (arm64), Python 3.12.12 and uv 0.12.13.
+A tag supplies its version without `v`. Other runs use `0.0.0+<full commit SHA>`.
 
-Mac packaging starts alongside web compilation. After the checks and both Mac
-builds pass, one [local action](../.github/actions/build-image/action.yaml) builds
-and smoke-tests the complete server. Main pushes import the previous commit’s
-registry cache when available. Missing layers are built locally. Each installer
-comes from this run. The build context uses the root `installers/` directory with these release payload names:
+The Linux runtime builds alongside Mac packaging and application tests. Its Dockerfile
+stage stops before the web assets and installer. BuildKit exports the runtime layers
+to the Actions cache. Main pushes can also reuse the previous commit’s registry cache.
+After both groups pass, the [image action](../.github/actions/build-image/action.yaml)
+imports available layers, rebuilds any missing ones and adds the tested web bundle
+and installer from this run. The release payload consists of these two files.
 
 ```text
 installers/collection-host-macos-arm64.zip
 installers/collection-host-macos-arm64.zip.sha256
-installers/collection-host-macos-x86_64.zip
-installers/collection-host-macos-x86_64.zip.sha256
 ```
 
-Each checksum is a standard SHA-256 record naming the adjacent ZIP basename. Docker copies
-these files to `/opt/crate-digger/installers/`. App configuration maps `macos-arm64` and
-`macos-x86_64` to those ZIPs; owner-authenticated routes serve ZIPs/checksums.
+The checksum is a SHA-256 record naming the adjacent ZIP basename. Docker copies
+both files to `/opt/crate-digger/installers/`. Owner-authenticated routes serve
+the archive and checksum under `macos-arm64`.
 CI passes `--build-arg REQUIRE_NATIVE_INSTALLERS=1`; missing, corrupt or mismatched archives
 fail before publication, both in workflow validation and inside the Docker build.
 
@@ -126,8 +123,8 @@ installer downloads are unavailable until real packages are supplied. This is no
 fallback. Generated installer payloads are ignored by Git. Do not copy configuration, pairing
 files or native service state into this directory.
 
-Container smoke also requires both packages to appear in owner Connections, rejects anonymous
-and integration-key downloads, and verifies the downloaded bytes against their checksums.
+Container smoke also requires the Apple silicon package to appear in owner Connections, rejects anonymous
+and integration-key downloads, and verifies the downloaded bytes against the checksum.
 The image runner exports one OCI layout, frees the BuildKit cache and loads the
 layout with Skopeo. It verifies Docker’s configuration digest against the manifest,
 then tests startup and replacement. Pull requests use the read-only `Test Docker image`
@@ -149,7 +146,7 @@ digests and stale-main checks, and never force-updates the deployment branch.
 ## Retrieval and installation
 
 For a versioned release in this private repository, authenticate GitHub CLI as an authorised
-repository reader, then download the matching architecture (`uname -m` on the Mac):
+repository reader, then download the Apple silicon build (`uname -m` must report `arm64`):
 
 ```sh
 gh release download v1.0.0 --repo ryannortham/dj-crate-digger \
@@ -159,8 +156,8 @@ shasum -a 256 -c collection-host-macos-arm64.zip.sha256
 unzip collection-host-macos-arm64.zip
 ```
 
-Replace the example tag with the intended release and `arm64` with `x86_64` for Intel.
-Owners can instead sign in to the deployed app and use its Apple silicon / Intel download,
+Replace the example tag with the intended release.
+Owners can instead sign in to the deployed app and use its Apple silicon download,
 which matches that server image's commit. Follow the packaged installation instructions and
 [collection-host setup](collection-hosts.md). Keep host identity, credentials, configuration
 and data outside the replaced application bundle; never enrol a new host merely to update its
@@ -211,7 +208,7 @@ CI keeps normal sandbox defaults and all browser cases remain blocking. No playe
 assertions or test coverage was weakened to obtain the passing run.
 
 Local checks do not establish GitHub Actions acceptance until an authorised push runs it. Native
-macOS arm64/Intel packaging, bundled dependencies, unsigned Gatekeeper prompts, launchd installation,
+macOS arm64 packaging, bundled dependencies, unsigned Gatekeeper prompts, launchd installation,
 real library access and owner-to-host setup require actual Actions/physical Mac acceptance.
 No Mac was connected and no application push, image publication, release or deployment occurred.
 The project overview and three owning Vault Plans were updated and published through the guarded

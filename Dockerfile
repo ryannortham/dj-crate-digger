@@ -75,10 +75,10 @@ RUN install -d -m 0755 /opt/crate-digger /opt/crate-digger/installers /config /d
     && chown 1000:1000 /config /data /music /rekordbox \
     && chmod 1777 /opt/browser-cache
 
+FROM runtime AS server
 # The prebuilt UI can change independently of the installed Python application.
 COPY --from=web /build/crate_digger/interfaces/api/static/ ./crate_digger/interfaces/api/static/
 
-FROM runtime AS server
 # Per-commit installers must not invalidate the dependency and browser layers.
 COPY config.example.yaml /opt/crate-digger/config.defaults.yaml
 COPY installers/ /opt/crate-digger/installers/

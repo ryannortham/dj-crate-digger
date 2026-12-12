@@ -76,7 +76,7 @@ def check_installers(port, session, token, *, required=False):
     ) as response:
         platforms = json.load(response)["installers"]
     if required:
-        assert set(platforms) == {"macos-arm64", "macos-x86_64"}, platforms
+        assert set(platforms) == {"macos-arm64"}, platforms
     for platform in platforms:
         url = origin + "/installers/" + platform
         for denied in ({}, {"Authorization": "Bearer " + token}):
