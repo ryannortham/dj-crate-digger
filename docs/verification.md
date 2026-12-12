@@ -48,6 +48,40 @@ interrupted-navigation and reduced-motion regressions.
 Tests require installed browsers and fail if they are unavailable. Reads and tests retain the
 existing isolated databases and API doubles; the selector never uses the local application database.
 
+## Browser budget
+
+The fixture-based inventory counts 136 real browser cases against the 615 at
+`7168665`. The goal is 106. Collection fails above 149 before either suite is
+sharded. The remaining cases cover interactions such as actual playback, focus,
+reload, history and measured layout. See the mappings for [People](browser-people.md),
+[Shared UI and Dig](browser-shared.md), [Library](browser-library.md) and
+[Setup and playback](browser-playback.md). Four source cases use Chromium for
+form submission, empty results, redirection and session reuse.
+
+The coverage job joins each shard's inventory with its JUnit file. It rejects
+missing, repeated or skipped cases, reports the ten slowest browser cases and
+sums case seconds. Its elapsed interval spans the first to last browser pytest
+session. Use the job timestamps for provisioning and runner minutes. To check
+downloaded verification artifacts locally, keep each shard in its own directory
+and run `python3 scripts/browser_report.py path/to/artifacts`.
+
+On 13 December the local run covered 1,342 backend and 136 browser cases
+across the initial runs and focused reruns. All 322 Vitest and 27 collection
+host cases passed. The browser runs used the restricted Linux environment
+described below and 20-second local Playwright waits. Summing the last passing
+JUnit result per case gives 1,174.3 browser seconds. This exceeds the 240-second
+goal. The two main browser sessions took 388 and 820 seconds, excluding reruns.
+These timings on a shared host cannot measure a speedup against GitHub.
+Replaying the same case times across 12 workers gives 90–106 seconds with
+the new weights, compared with 64–127 seconds by count alone. These estimates
+exclude provisioning. Hosted elapsed time and release timing are still open.
+
+The correlated-fit profile concentrated in the derivative and repeated sums
+in `ranking/learn.py`. Two adjacent cases generate the same seeded stream and
+fit opposite halves by parity. Both shards retain independent gradient checks
+and together fit all 200 samples. This distributes work without changing the
+solver or reducing the number of fits.
+
 ## CI timing and coverage
 
 [Run 18](https://github.com/ryannortham/dj-crate-digger/actions/runs/48937826908)
@@ -94,7 +128,7 @@ comparisons and keeps both desktop and mobile checks. Media tests use fresh brow
 contexts and wait for relay activity. Transport pooling tests avoid real pacing delays
 while the separate rate-limit tests exercise pacing with a controlled clock.
 
-Five browser groups used 218s across 100 cases in run 18. They now use 52 cases.
+An earlier comparison reduced five groups from 100 cases (218s in run 18) to 52.
 Headers and profiles still check every layout width, with intermediate widths checked
 on resize. History covers both entry points, both Back controls and cold and warm
 returns on phone and desktop. The two desktop sizes share combinations. Provider
@@ -128,8 +162,11 @@ PYTHONHASHSEED=0 SHARD_INDEX=0 SHARD_COUNT=2 make test-backend-ci
 The matrix supplies both values through GitHub's strategy context. Every job collects
 the same cases. The pytest plugin assigns cases that depend on `web_playwright` or
 `engine_page` to the browser suite, including indirect fixtures. Mark any direct launch
-outside those fixtures with `@pytest.mark.browser`. Each job takes every Nth item of its
-suite starting at its index. The uploaded `inventory.json` records the complete mapping
+outside those fixtures with `@pytest.mark.browser`. Backend jobs take every Nth case.
+Browser jobs distribute the longest cases first to the worker with the least
+estimated work, keeping collection order within a worker. `scripts/browser_times.json`
+records rounded local seconds for cases over ten seconds. New and shorter cases
+use an estimate of seven. Recalibrate with hosted JUnit data when available. The uploaded `inventory.json` records the complete mapping
 and the selected node IDs. To inspect both suites locally without launching browsers, run
 
 ```sh

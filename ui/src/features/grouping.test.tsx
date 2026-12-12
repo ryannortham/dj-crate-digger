@@ -13,6 +13,7 @@ import { toast } from "@/components/ui/toast";
 import type { Catalogue } from "@/lib/genres";
 import { Names } from "./names";
 import { Genres } from "./genres";
+import { TrackGenre } from "@/components/track-genre";
 
 const artist = { name: "Main Artist", variants: ["Variant One"] };
 const names = { items: [artist], people: [{ name: "Other Artist" }] };
@@ -400,4 +401,189 @@ it("reads the compact catalogue once per visit without polling", async () => {
   mount("Merge genres");
   await settle();
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("keeps an unsaved name group editable when two producer settings conflict", async () => {
+  saved = { ...names, items: [] };
+  queryClient.setQueryData(["names"], saved);
+  mount("Merge artists");
+  fill("Artist", "Main Artist");
+  click("Add name group");
+  fill("Add another name", "Other Artist");
+  fireEvent.click(screen.getByRole("option", { name: "Other Artist" }));
+  await settle();
+  await reply(0, { detail: "different producer settings" }, 422);
+  expect(button("Other names for Main Artist")).toBeVisible();
+  expect(field("Add another name")).toHaveValue("Other Artist");
+  expect(queryClient.getQueryData(["names"])).toEqual(saved);
+  expect(vi.mocked(toast.add).mock.calls.at(-1)?.[0].description).toContain(
+    "different producer settings",
+  );
+});
+
+it("shows only effective genre mappings and removes dependent aliases", async () => {
+  catalogue = {
+    ...grouped,
+    concepts: [
+      ...grouped.concepts,
+      { id: 3, name: "Pop", bucket_id: null, excluded: true },
+    ],
+    aliases: [
+      { alias_key: "house music", scope: "", concept_id: 1 },
+      { alias_key: "deep-house", scope: "store", concept_id: 2 },
+    ],
+    parents: [{ child_id: 3, parent_id: 1 }],
+  };
+  mount("Merge genres");
+  await settle();
+  const trigger = button("Included genres for House");
+  expect(trigger).toHaveTextContent("Included genres: 3");
+  fireEvent.click(trigger);
+  const mappings = screen.getByRole("list", {
+    name: "Genres included in House",
+  });
+  expect(mappings).toHaveTextContent("Deep House");
+  expect(mappings).toHaveTextContent("deep-house");
+  expect(mappings).toHaveTextContent("house music");
+  expect(mappings).not.toHaveTextContent("Pop");
+  click("Remove included genre house music");
+  await settle();
+  expect(mappings).not.toHaveTextContent("house music");
+  catalogue = { ...catalogue, aliases: catalogue.aliases.slice(1) };
+  await reply(0, catalogue);
+  click("Remove included genre Deep House");
+  await settle();
+  expect(trigger).toHaveTextContent("Included genres: 0");
+  await reply(1, genres);
+  expect(writes.map((w) => w.method)).toEqual(["DELETE", "DELETE"]);
+});
+it("moves an approved genre and its variants into the destination in a single edit", async () => {
+  const source = { ...house, id: 2, name: "Breaks" };
+  const variants = [
+    { id: 2, name: "Breaks", bucket_id: 2, excluded: false },
+    { id: 3, name: "Nu Breaks", bucket_id: 2, excluded: false },
+  ];
+  catalogue = {
+    ...genres,
+    buckets: [house, source],
+    concepts: [...genres.concepts, ...variants],
+  };
+  mount("Merge genres");
+  await settle();
+  expect(button("Included genres for Breaks")).toBeVisible();
+  click("Included genres for House");
+  fill("Add a genre", "Breaks");
+  click("Add genre to House");
+  await settle();
+  expect(screen.queryByLabelText("Included genres for Breaks")).toBeNull();
+  const list = screen.getByRole("list", { name: "Genres included in House" });
+  expect(list).toHaveTextContent("Breaks");
+  expect(list).toHaveTextContent("Nu Breaks");
+  expect(screen.queryByLabelText("Restore Breaks")).toBeNull();
+  expect(writes).toHaveLength(1);
+  expect(writes[0].body).toMatchObject({
+    resource: "group",
+    values: { name: "Breaks", bucket_id: 1 },
+  });
+  catalogue = {
+    ...genres,
+    concepts: [
+      ...genres.concepts,
+      ...variants.map((c) => ({ ...c, bucket_id: 1 })),
+    ],
+  };
+  await reply(0, catalogue);
+  expect(list).toHaveTextContent("Nu Breaks");
+});
+
+const inferred = { id: 1, label: "House", basis: "contextual_inference" };
+it("keeps collection genres and owned tracks read-only even when the genre changes", async () => {
+  const view = render(<TrackGenre trackId={1} owned genre={inferred} />, {
+    wrapper: TooltipProvider,
+  });
+  expect(
+    screen.getByText("House").closest("[data-slot=badge]"),
+  ).toHaveAttribute("data-variant", "secondary");
+  expect(screen.queryByRole("combobox")).toBeNull();
+  view.rerender(<TrackGenre trackId={1} owned genre={null} />);
+  await settle();
+  expect(screen.queryByText("House")).toBeNull();
+  view.rerender(
+    <TrackGenre
+      trackId={2}
+      owned={false}
+      genre={{ ...inferred, label: "Garage", basis: "collection" }}
+    />,
+  );
+  expect(screen.getByText("Garage")).toBeVisible();
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("omits retired genres and keeps the current badge after a busy response", async () => {
+  catalogue = {
+    ...genres,
+    buckets: [
+      house,
+      { ...house, id: 2, name: "Techno" },
+      { ...house, id: 3, name: "Retired", state: "retired" },
+    ],
+  };
+  render(
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <TrackGenre trackId={1} owned={false} genre={inferred} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+  const badge = screen.getByRole("combobox", { name: "Edit genre: House" });
+  fireEvent.keyDown(badge, { key: "Enter" });
+  await settle(100);
+  expect(screen.queryByRole("option", { name: "Retired" })).toBeNull();
+  const option = screen.getByRole("option", { name: "Techno" });
+  fireEvent.keyDown(option, { key: "Enter" });
+  await settle();
+  expect(writes[0]).toMatchObject({
+    url: "/api/tracks/1/genre",
+    method: "PATCH",
+    body: { bucket_id: 2 },
+  });
+  await reply(0, {}, 409);
+  expect(vi.mocked(toast.add).mock.calls.at(-1)?.[0].description).toContain(
+    "Another task is running",
+  );
+  expect(badge).toBeEnabled();
+  expect(badge).toHaveTextContent("House");
+});
+
+it("reuses catalogue portraits and selects the full artist name with Enter", async () => {
+  const portrait = "https://resources.tidal.com/images/artist/320x320.jpg";
+  vi.stubGlobal("fetch", async (path: string) =>
+    Response.json({
+      items: path.includes("catalogue=false")
+        ? []
+        : [
+            {
+              name: "Alice Artist",
+              provider_label: "Catalogue",
+              artwork: [{ provider: "tidal", url: portrait }],
+            },
+          ],
+    }),
+  );
+  mount("Merge artists");
+  fill("Artist", "Alice");
+  await settle(400);
+  await settle();
+  const option = screen.getByRole("option", { name: "Alice Artist" });
+  expect(option.querySelector(".portrait img")).toHaveAttribute(
+    "src",
+    portrait,
+  );
+  expect(option).toHaveTextContent("Catalogue");
+  fireEvent.keyDown(field("Artist"), { key: "Enter" });
+  await settle();
+  expect(button("Other names for Alice Artist")).toBeVisible();
+  expect(screen.queryByLabelText("Other names for Alice")).toBeNull();
+  expect(field("Artist")).toHaveValue("");
 });

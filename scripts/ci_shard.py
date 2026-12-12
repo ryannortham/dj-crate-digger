@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+BROWSER_LIMIT = 149
+
 
 def pytest_addoption(parser):
     parser.addoption("--suite", choices=("browser", "backend"))
@@ -23,6 +25,20 @@ def uses_browser(item):
     )
 
 
+def browser_shard(items, index, count, estimates=None):
+    """Place the longest cases first, then restore collection order within each worker."""
+    if estimates is None:
+        estimates = json.loads(Path(__file__).with_name("browser_times.json").read_text())
+    loads = [0] * count
+    chosen = set()
+    for item in sorted(items, key=lambda case: estimates.get(case.nodeid, 7), reverse=True):
+        worker = min(range(count), key=loads.__getitem__)
+        loads[worker] += estimates.get(item.nodeid, 7)
+        if worker == index:
+            chosen.add(item.nodeid)
+    return [item for item in items if item.nodeid in chosen]
+
+
 def includes(node, selector):
     return node == selector or node.startswith((selector + "::", selector + "["))
 
@@ -32,7 +48,13 @@ def pytest_collection_modifyitems(config, items):
     suite = config.getoption("suite")
     extras = config.getoption("also")
     inventory = {item.nodeid: "browser" if uses_browser(item) else "backend" for item in items}
-    if config.getoption("inventory") and len(inventory) != len(items):
+    browser_count = sum(suite_name == "browser" for suite_name in inventory.values())
+    if browser_count > BROWSER_LIMIT:
+        raise pytest.UsageError(
+            f"Collected {browser_count} browser cases before sharding, limit {BROWSER_LIMIT}. "
+            "Move duplicated behaviour into component or API tests."
+        )
+    if len(inventory) != len(items):
         raise pytest.UsageError("Duplicate pytest node IDs")
     selected = [item for item in items if not suite or inventory[item.nodeid] == suite]
     for selector in extras:
@@ -45,7 +67,10 @@ def pytest_collection_modifyitems(config, items):
     count = int(os.environ.get("SHARD_COUNT", "1"))
     if not 0 <= index < count:
         raise pytest.UsageError("Expected 0 <= SHARD_INDEX < SHARD_COUNT")
-    selected = selected[index::count]
+    if suite == "browser" and count > 1:
+        selected = browser_shard(selected, index, count)
+    else:
+        selected = selected[index::count]
     keep = set(selected)
     config.hook.pytest_deselected(items=[item for item in items if item not in keep])
     items[:] = selected

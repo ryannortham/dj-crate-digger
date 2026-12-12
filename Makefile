@@ -23,7 +23,7 @@ init: acquisition-runtime browser-audio
 	npm --prefix ui run build
 
 test: web acquisition-runtime browser-audio
-	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest
+	CRATE_DIGGER_REQUIRE_BROWSERS=1 uv run --frozen --with $(WEB_PLAYWRIGHT) python -m pytest -p scripts.ci_shard
 	npm --prefix ui test
 
 # Non-mutating verification; full browser coverage remains in `make test`.

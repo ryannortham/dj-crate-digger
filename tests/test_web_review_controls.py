@@ -3,7 +3,6 @@
 import json
 from urllib.parse import urlsplit
 
-import pytest
 from playwright.sync_api import expect
 from web_helpers import (
     PreparedDigDouble,
@@ -159,6 +158,39 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
 
 def test_reviews_keep_rows_selection_and_player_until_browser_refresh(web_browser):
     page, verdicts, reviews, provider_requests, errors = open_review_page(web_browser)
+    width = 1440
+    page.add_style_tag(content="main::-webkit-scrollbar { width: 19px; }")
+    page.set_viewport_size({"width": width, "height": 1000})
+    # Let ResizeObserver apply the viewport change before measuring hover movement.
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    row = page.locator(".track-row").first
+    date = row.locator(".last-seen")
+    if date.is_visible():
+        date.hover(trial=True)
+    before = date.bounding_box()
+    row.hover()
+    assert date.bounding_box() == before
+    buttons = row.locator(".review-actions")
+    player_buttons = page.locator(".player .review-actions")
+    if buttons.is_visible():
+        assert abs(buttons.bounding_box()["x"] - player_buttons.bounding_box()["x"]) < 1
+        assert before["x"] + before["width"] <= buttons.bounding_box()["x"]
+    else:
+        expect(player_buttons).to_be_visible()
+    expect(page.locator(".column-model-fit, .track-row .model-fit")).to_have_count(0)
+    assert row.evaluate("node => node.scrollWidth <= node.clientWidth")
+    assert date.evaluate("node => node.scrollWidth <= node.clientWidth")
+    for group in [buttons, page.locator("#detail-actions .review-actions")]:
+        for button, label in zip(
+            group.locator("button").all(), ["Dislike", "Skip", "Like"], strict=True
+        ):
+            assert button.get_attribute("aria-label").startswith(label + " ")
+            if button.is_visible():
+                button.hover()
+                expect(page.get_by_role("tooltip")).to_have_text(label)
+                button.press("Escape")
     page.evaluate("""() => {
         window.originalRows = [...document.querySelectorAll('.track-row')];
         window.originalPlayer = document.querySelector('.audio-player');
@@ -266,12 +298,6 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     page.keyboard.press("Escape")
     expect(page.locator("#inspector")).to_be_hidden()
     expect(first).to_be_focused()
-    assert page.locator("[inert]").count() == 0
-    assert errors == []
-
-
-def test_phone_inspector_resize_releases_background_in_connections(web_browser):
-    page, _, _, _, errors = open_review_page(web_browser, phone=True)
     page.locator('[data-track-id="1"]').click()
     page.locator(".mini-identity").click()
     expect(page.locator("#inspector")).to_have_attribute("aria-modal", "true")
@@ -289,10 +315,9 @@ def test_phone_inspector_resize_releases_background_in_connections(web_browser):
     assert errors == []
 
 
-@pytest.mark.parametrize("phone", [False, True])
-def test_inspector_profile_back_returns_to_recommendations(web_browser, phone):
-    page, _, _, _, errors = open_review_page(web_browser, phone=phone, people=True)
-    page.locator(".row-details" if phone else '[data-track-id="1"]').first.click()
+def test_inspector_profile_back_returns_to_recommendations(web_browser):
+    page, _, _, _, errors = open_review_page(web_browser, phone=True, people=True)
+    page.locator(".row-details").first.click()
     page.get_by_role("link", name="Selector", exact=True).click()
     expect(page).to_have_url("http://crate.test/?view=people&person=7")
     expect(page.locator(".person-profile h1")).to_have_text("Selector")
@@ -307,7 +332,7 @@ def test_inspector_profile_back_returns_to_recommendations(web_browser, phone):
     expect(page.locator(".person-profile h1")).to_have_text("Selector")
     page.get_by_role("button", name="Back", exact=True).click()
     expect(page).to_have_url("http://crate.test/?view=queue")
-    page.locator(".row-details" if phone else '[data-track-id="1"]').first.click()
+    page.locator(".row-details").first.click()
     expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     expect(page.get_by_role("link", name="Selector", exact=True)).to_be_visible()
     assert errors == []
@@ -324,66 +349,3 @@ def test_expired_owner_session_hides_phone_inspector_and_offers_login(web_browse
     page.get_by_label("Username", exact=True).focus()
     expect(page.get_by_label("Username", exact=True)).to_be_focused()
     assert errors == []
-
-
-@pytest.mark.parametrize("width", [1200, 1440, 1800])
-def test_review_controls_leave_date_visible_and_use_same_order(web_browser, width):
-    page, _, _, _, errors = open_review_page(web_browser)
-    page.add_style_tag(content="main::-webkit-scrollbar { width: 19px; }")
-    page.set_viewport_size({"width": width, "height": 1000})
-    # Let ResizeObserver apply the viewport change before measuring hover movement.
-    page.evaluate(
-        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
-    )
-    row = page.locator(".track-row").first
-    date = row.locator(".last-seen")
-    if date.is_visible():
-        date.hover(trial=True)
-    before = date.bounding_box()
-    row.hover()
-    assert date.bounding_box() == before
-    buttons = row.locator(".review-actions")
-    player_buttons = page.locator(".player .review-actions")
-    if buttons.is_visible():
-        assert abs(buttons.bounding_box()["x"] - player_buttons.bounding_box()["x"]) < 1
-        assert before["x"] + before["width"] <= buttons.bounding_box()["x"]
-    else:
-        expect(player_buttons).to_be_visible()
-    expect(page.locator(".column-model-fit, .track-row .model-fit")).to_have_count(0)
-    assert row.evaluate("node => node.scrollWidth <= node.clientWidth")
-    assert date.evaluate("node => node.scrollWidth <= node.clientWidth")
-    for group in [buttons, page.locator("#detail-actions .review-actions")]:
-        for button, label in zip(
-            group.locator("button").all(), ["Dislike", "Skip", "Like"], strict=True
-        ):
-            assert button.get_attribute("aria-label").startswith(label + " ")
-            if width == 1440 and button.is_visible():
-                button.hover()
-                expect(page.get_by_role("tooltip")).to_have_text(label)
-                button.press("Escape")
-    assert errors == []
-
-
-def test_changing_and_clearing_review_keeps_selected_track(web_browser):
-    page, verdicts, reviews, _, errors = open_review_page(web_browser)
-    page.keyboard.press("l")
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
-    expect(page.locator('[data-track-id="1"]')).to_have_count(1)
-    page.get_by_role("tab", name="Reviewed", exact=True).click()
-    expect(page.locator(".column-model-fit, .track-row .model-fit")).to_have_count(0)
-    page.locator('[data-track-id="1"]').click()
-    controls = page.locator("#detail-actions")
-    expect(controls.get_by_role("button", name="Like Track 1", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
-    controls.get_by_role("button", name="Dislike Track 1", exact=True).click()
-    expect(controls.get_by_role("button", name="Dislike Track 1", exact=True)).to_be_enabled()
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
-    assert verdicts[1] == "down"
-    controls.get_by_role("button", name="Dislike Track 1", exact=True).click()
-    expect(controls.locator("button[aria-pressed=true]")).to_have_count(0)
-    expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
-    assert reviews == [(1, "up"), (1, "down"), (1, "clear")]
-    assert errors == []
-    expect(page.locator(".track-row > .verdict, .review-status")).to_have_count(0)
-    assert page.locator(".review-actions").all_text_contents() == [""] * 2

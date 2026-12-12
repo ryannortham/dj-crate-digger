@@ -1,77 +1,11 @@
-"""Portraits retain consistent cover dimensions with vertical face alignment."""
+"""Artist, selector and album images share the artwork fade on phones."""
 
-import re
-
-import pytest
 from playwright.sync_api import expect
 from test_web_people_tuning import mock_app
 
 
-@pytest.mark.parametrize("width", [390, 1800])
-def test_portrait_heads_and_soft_edges(browser_page, width):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 1000})
-    mock_app(page)
-    crop = {"aspect": 1, "region": [0.1, 0.05, 0.9, 0.6], "faces": 2}
-    page.route(
-        "**/api/people?**",
-        lambda route: route.fulfill(
-            json={
-                "items": [
-                    {
-                        "person_id": 1,
-                        "name": "Duo",
-                        "artwork": [
-                            {
-                                "url": "https://resources.tidal.com/duo.jpg",
-                                "crop": crop,
-                            }
-                        ],
-                    }
-                ],
-                "total": 1,
-                "limit": 30,
-                "offset": 0,
-            }
-        ),
-    )
-    page.route(
-        "**/resources.tidal.com/**",
-        lambda route: route.fulfill(
-            content_type="image/svg+xml",
-            body='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="white"/></svg>',
-        ),
-    )
-    page.get_by_role("button", name=re.compile("^(Artists|People)$"), exact=True).click()
-    image = page.locator('.person-card-image[data-artwork="ready"] > img').first
-    expect(image).to_be_visible()
-    page.wait_for_function("""() => {
-        const image = document.querySelector('.person-card-image > img');
-        return image?.style.objectPosition.startsWith('center ');
-    }""")
-    result = image.evaluate("""image => {
-        const frame = image.parentElement.getBoundingClientRect();
-        const box = image.getBoundingClientRect();
-        return {width: box.width, height: box.height,
-            frameWidth: frame.width, frameHeight: frame.height,
-            position: getComputedStyle(image).objectPosition,
-            fit: getComputedStyle(image).objectFit,
-            mask: getComputedStyle(image.parentElement).maskImage,
-            filter: getComputedStyle(image).filter};
-    }""")
-    assert result["frameWidth"] == pytest.approx(220)
-    assert result["width"] == pytest.approx(result["frameWidth"])
-    assert result["height"] == pytest.approx(result["frameHeight"])
-    assert result["fit"] == "cover"
-    assert result["position"].startswith("50% ")
-    assert result["mask"].count("linear-gradient") == 2
-
-    assert result["filter"] == "none"
-    expect(page.locator(".portrait-backdrop")).to_have_count(0)
-
-
-@pytest.mark.parametrize("width", [390, 1440])
-def test_artist_dig_and_album_cards_share_artwork_fade(browser_page, width):
+def test_artist_dig_and_album_cards_share_artwork_fade(browser_page):
+    width = 390
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
     data = mock_app(page)

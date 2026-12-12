@@ -1,16 +1,14 @@
 """Grouping settings keep their explanations visible and drafts intact."""
 
-import pytest
 from playwright.sync_api import expect
 from test_web_roundtrip import library_page as library_page
 from web_helpers import open_grouping
 
 
-@pytest.mark.parametrize(("width", "reduced"), [(390, False), (1440, True)])
-def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page, width, reduced):
+def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page):
     page, _ = library_page
-    page.set_viewport_size({"width": width, "height": 1000})
-    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    page.set_viewport_size({"width": 390, "height": 1000})
+    page.emulate_media(reduced_motion="no-preference")
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Grouping", exact=True).click()
     expect(page.locator("#heading")).to_have_text("Grouping")
@@ -51,6 +49,8 @@ def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page, wid
         trigger.click()
         expect(page.get_by_label(label, exact=True)).to_have_value(value)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.emulate_media(reduced_motion="reduce")
     page.get_by_role("tab", name="General", exact=True).click()
     open_grouping(page, *titles)
     expect(page.get_by_label("Artist name", exact=True)).to_have_value("Chase & Status")
@@ -58,10 +58,9 @@ def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page, wid
     expect(page.get_by_label("New genre", exact=True)).to_have_value("Genre draft")
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_grouping_headings_and_open_state_survive_pending_data(library_page, width):
+def test_grouping_headings_and_open_state_survive_pending_data(library_page):
     page, _ = library_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 390, "height": 1000})
     pending = []
     page.route("**/api/names", lambda route: pending.append(route))
     page.get_by_role("button", name="Settings", exact=True).click()

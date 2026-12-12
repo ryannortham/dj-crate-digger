@@ -1,15 +1,13 @@
 """The seeded mural shares the history inspector's geometry and cached portraits."""
 
-import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from web_helpers import PreparedDigDouble
 
 
-@pytest.mark.parametrize("reduced", [False, True])
-def test_dig_mural_matches_history_and_survives_edits_navigation_and_resize(browser_page, reduced):
+def test_dig_mural_matches_history_and_survives_edits_navigation_and_resize(browser_page):
     page = browser_page
-    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
+    page.emulate_media(reduced_motion="no-preference")
     page.set_viewport_size({"width": 1440, "height": 1000})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))

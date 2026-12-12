@@ -12,9 +12,8 @@ from test_display_trust import library as library
 from web_helpers import fulfil_web_response
 
 
-@pytest.mark.parametrize("width", [390, 1440])
 def test_web_uses_overall_summary_and_saves_through_existing_adjustments(
-    library, browser_page, monkeypatch, width
+    library, browser_page, monkeypatch
 ):
     app, api, maker, _ = library
     app.queue_list()
@@ -26,7 +25,7 @@ def test_web_uses_overall_summary_and_saves_through_existing_adjustments(
 
     monkeypatch.setattr(FakeApi, "__call__", forbidden)
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 1440, "height": 900})
     with TestClient(create_app(app, "fixture"), base_url="http://crate.test") as client:
 
         def route(request):
@@ -49,6 +48,8 @@ def test_web_uses_overall_summary_and_saves_through_existing_adjustments(
         expect(
             page.get_by_role("button", name="Increase Producer affinity for Maker")
         ).to_be_enabled()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width": 390, "height": 900})
         page.reload()
         expect(meter).to_have_attribute("aria-valuetext", "+0.21")
         assert app.affinities_show(maker)["roles"]["producer"]["value"] == pytest.approx(0.1)

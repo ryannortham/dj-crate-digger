@@ -285,15 +285,23 @@ def test_bundled_samples_are_always_filtered(tmp_path, rekordbox_database) -> No
     assert "Loopmasters - Late Tune" not in owned(app.db)
 
 
-def test_unreadable_database_preserves_previous_ownership(tmp_path) -> None:
+def test_unreadable_database_preserves_previous_ownership(tmp_path, monkeypatch) -> None:
+    # Even a failed read recomputes ownership from retained copies. Control the merge
+    # clock so crossing a wall-clock second cannot change the full-row comparison.
+    monkeypatch.setattr("crate_digger.db.owned.now", lambda: "2026-12-12T00:00:00+00:00")
     app = services(tmp_path)
     app.collection_sync()
     before = owned(app.db)
+    with app.db.read() as conn:
+        copies = conn.execute("SELECT * FROM owned_copies ORDER BY track_id").fetchall()
+    assert copies
     (tmp_path / "rekordbox" / "master.db").unlink()
 
     with pytest.raises(CollectionSyncError, match="No readable rekordbox database"):
         app.collection_sync()
     assert owned(app.db) == before
+    with app.db.read() as conn:
+        assert conn.execute("SELECT * FROM owned_copies ORDER BY track_id").fetchall() == copies
 
 
 def test_a_registered_collection_syncs_alongside_the_others(tmp_path, shelf) -> None:

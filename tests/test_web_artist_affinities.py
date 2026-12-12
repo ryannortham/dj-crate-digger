@@ -2,15 +2,13 @@
 
 import json
 
-import pytest
 from playwright.sync_api import expect
 from test_web_people_tuning import mock_app
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page, width):
+def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 390, "height": 900})
     data = mock_app(page)
     state = {"producer": 0.9, "selector": -1.0}
     applied = set()
@@ -57,7 +55,22 @@ def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page, width)
     expect(producer).to_have_attribute("aria-valuetext", "+0.9")
     expect(selector).to_have_attribute("aria-valuetext", "-1")
     expect(page.get_by_role("button", name="Decrease Selector affinity for Both")).to_be_disabled()
-    page.get_by_role("button", name="Increase Producer affinity for Both").click()
+    # Both directions share the centre line, including the negative boundary.
+    expect(page.locator(".artist-affinity-zero")).to_have_count(2)
+    for meter, fraction in ((producer, 0.45), (selector, 0.5)):
+        track = meter.locator(".artist-affinity-track").bounding_box()
+        fill = meter.locator(".artist-affinity-fill").bounding_box()
+        zero = meter.locator(".artist-affinity-zero").bounding_box()
+        midpoint = track["x"] + track["width"] / 2
+        assert abs(zero["x"] + zero["width"] / 2 - midpoint) < 1
+        assert abs(fill["width"] - track["width"] * fraction) < 1
+        assert abs(fill["x"] + (fill["width"] if meter is selector else 0) - midpoint) < 1
+    increase = page.get_by_role("button", name="Increase Producer affinity for Both")
+    increase.hover()
+    expect(page.get_by_role("tooltip")).to_have_text("Trust more")
+    box = increase.bounding_box()
+    assert box["width"] == box["height"] == 32
+    increase.click()
     expect(producer).to_have_attribute("aria-valuetext", "+1")
     expect(page.get_by_role("button", name="Increase Producer affinity for Both")).to_be_disabled()
     expect(page.get_by_role("button", name="Decrease Producer affinity for Both")).to_be_enabled()
@@ -92,139 +105,3 @@ def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page, width)
     assert not any(
         path.startswith("/api/runs") and method == "POST" for method, path, _ in data["calls"]
     )
-
-
-@pytest.mark.parametrize(("width", "theme"), [(390, "dark"), (1440, "light")])
-def test_stepper_has_centred_bars_and_framework_button_tooltips(browser_page, width, theme):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    page.add_init_script(f'localStorage.setItem("crate-digger-theme", "{theme}")')
-    mock_app(page)
-    state = {"producer": 0.5, "selector": -0.5}
-    writes = []
-
-    def route(request):
-        if request.request.method != "GET":
-            writes.append(request.request.method)
-        request.fulfill(
-            json={
-                "person_id": 1,
-                "name": "Both",
-                "roles": {
-                    role: {"value": value, "automatic": value, "adjustment": 0}
-                    for role, value in state.items()
-                },
-                "collection_song_count": 2,
-                "average_plays_per_song": 1,
-                "applied": False,
-            }
-        )
-
-    page.route("**/api/affinities/**", route)
-    page.get_by_role("button", name="Artists", exact=True).click()
-    producer = page.get_by_role("meter", name="Producer affinity for Both")
-    selector = page.get_by_role("meter", name="Selector affinity for Both")
-    expect(producer).to_have_attribute("aria-valuetext", "+0.5")
-    expect(selector).to_have_attribute("aria-valuetext", "-0.5")
-    expect(
-        page.locator(".artist-affinities").locator("[role=slider], meter, progress, input")
-    ).to_have_count(0)
-    expect(page.locator(".artist-affinity-zero")).to_have_count(2)
-    expect(producer).to_have_text("")
-    expect(selector).to_have_text("")
-    assert producer.evaluate("el => !el.isContentEditable && el.tabIndex === -1")
-    assert producer.evaluate("el => getComputedStyle(el).color") != selector.evaluate(
-        "el => getComputedStyle(el).color"
-    )
-    for meter, negative in ((producer, False), (selector, True)):
-        track = meter.locator(".artist-affinity-track").bounding_box()
-        fill = meter.locator(".artist-affinity-fill").bounding_box()
-        zero = meter.locator(".artist-affinity-zero").bounding_box()
-        midpoint = track["x"] + track["width"] / 2
-        assert abs(zero["x"] + zero["width"] / 2 - midpoint) < 1
-        assert abs(fill["width"] - track["width"] / 4) < 1
-        assert abs(fill["x"] + (fill["width"] if negative else 0) - midpoint) < 1
-        assert meter.evaluate(
-            """(el, token) => getComputedStyle(el.querySelector('.artist-affinity-fill'))
-                .backgroundColor === (() => {
-                    const probe = document.createElement('span');
-                    probe.style.color = `var(${token})`;
-                    el.append(probe);
-                    const colour = getComputedStyle(probe).color;
-                    probe.remove();
-                    return colour;
-                })()""",
-            "--destructive" if negative else "--primary",
-        )
-    card = page.locator(".person-row")
-    identity = card.locator(".person-identity").bounding_box()
-    controls = card.locator(".person-preference").bounding_box()
-    if width > 1000:
-        assert controls["x"] >= identity["x"] + identity["width"]
-    else:
-        assert controls["y"] >= identity["y"] + identity["height"]
-    producer.click()
-    box = producer.bounding_box()
-    page.mouse.move(box["x"], box["y"] + box["height"] / 2)
-    page.mouse.down()
-    page.mouse.move(box["x"] + box["width"], box["y"] + box["height"] / 2, steps=5)
-    page.mouse.up()
-    expect(producer).to_have_attribute("aria-valuetext", "+0.5")
-    assert writes == []
-    state["producer"] = 0
-    page.reload()
-    expect(producer).to_have_attribute("aria-valuetext", "0")
-    for name, tooltip in (
-        ("Increase Producer affinity for Both", "Trust more"),
-        ("Decrease Producer affinity for Both", "Trust less"),
-        ("Increase Selector affinity for Both", "Trust more"),
-        ("Decrease Selector affinity for Both", "Trust less"),
-    ):
-        button = page.get_by_role("button", name=name)
-        expect(button).to_have_attribute("data-slot", "button")
-        expect(button).to_have_attribute("data-variant", "ghost")
-        expect(button).to_have_attribute("data-size", "icon-sm")
-        page.mouse.move(0, 0, steps=10)
-        expect(page.get_by_role("tooltip")).to_have_count(0)
-        background = button.evaluate("el => getComputedStyle(el).backgroundColor")
-        card.hover(position={"x": 8, "y": 8})
-        # Finish the card transition before crossing into its nested controls.
-        card.evaluate("async el => await Promise.all(el.getAnimations().map(a => a.finished))")
-        card_background = card.evaluate("el => getComputedStyle(el).backgroundColor")
-        button.hover()
-        expect(page.get_by_role("tooltip")).to_have_text(tooltip)
-        assert card.evaluate("el => getComputedStyle(el).backgroundColor") == card_background
-        assert button.evaluate("el => getComputedStyle(el).backgroundColor") != background
-        page.wait_for_function(
-            """name => {
-                const button = [...document.querySelectorAll('.artist-affinity button')]
-                    .find(el => el.getAttribute('aria-label') === name);
-                return getComputedStyle(button).backgroundColor !==
-                    getComputedStyle(button.closest('.person-row')).backgroundColor;
-            }""",
-            arg=name,
-        )
-        assert button.evaluate(
-            """el => {
-                const probe = document.createElement('span');
-                probe.style.backgroundColor = 'var(--accent)';
-                el.append(probe);
-                const expected = getComputedStyle(probe).backgroundColor;
-                probe.remove();
-                return getComputedStyle(el).backgroundColor === expected;
-            }"""
-        )
-        box = button.bounding_box()
-        assert box["width"] == 32 and box["height"] == 32
-        card.hover(position={"x": 8, "y": 8})
-        assert card.evaluate("el => getComputedStyle(el).backgroundColor") == card_background
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-
-
-def test_discovery_omits_retired_free_text_fields(browser_page):
-    page = browser_page
-    mock_app(page)
-    page.get_by_role("button", name="Settings", exact=True).click()
-    expect(page.get_by_role("radiogroup")).to_have_count(4)
-    expect(page.get_by_role("textbox")).to_have_count(0)
-    expect(page.get_by_role("heading", name="Taste", exact=True)).to_have_count(0)

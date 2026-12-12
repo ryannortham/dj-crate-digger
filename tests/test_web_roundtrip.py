@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 import pytest
 from auth_helpers import OwnerClient as TestClient
 from auth_helpers import create_owner_app as create_app
-from conftest import add_set, cache_assessments, choose_setting, own
+from conftest import add_set, cache_assessments, choose_setting
 from playwright.sync_api import expect
 from web_helpers import fulfil_web_asset, fulfil_web_response
 
@@ -13,10 +13,9 @@ from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 
 
-@pytest.mark.parametrize("width", [1280, 390])
-def test_activity_opens_stored_progress_safely_without_starting_a_run(library_page, width):
+def test_activity_opens_stored_progress_safely_without_starting_a_run(library_page):
     page, services = library_page
-    page.set_viewport_size({"width": width, "height": 844})
+    page.set_viewport_size({"width": 390, "height": 844})
     with services.db.connect() as conn:
         run_id = services.db.runs.start(conn, "tracklists-fetch", {})
         services.db.runs.record(
@@ -77,30 +76,12 @@ def library_page(tmp_path, browser_page):
         page.context.close()
 
 
-def test_selector_trust_round_trip_preserves_independent_search_plan(library_page):
+def test_discovery_choices_apply_individually_and_survive_reload(library_page):
     page, services = library_page
-    own(services.db, "Alpha - Collected", "Beta - Collected")
-
-    def plan():
-        return services.tracklists_fetch(dry_run=True)["sources"]["1001tracklists"]["plan"]
-
-    assert plan()[0]["name"] == "Alpha"
-    services.prefs_set("Beta", "producer", "less")
-    page.get_by_role("button", name="Artists", exact=True).click()
-    increase = page.get_by_role("button", name="Increase Selector affinity for Beta")
-    expect(increase).to_be_enabled()
-    increase.click()
-    expect(increase).to_be_enabled()
-    with services.db.read() as conn:
-        pid = services.db.people.find(conn, "Beta")["id"]
-    assert services.affinities_show(pid)["roles"]["selector"]["adjustment"] == 0.1
-    assert plan()[0]["name"] == "Alpha"  # Trust tuning is independent of search priority.
-    assert services.prefs_list("producer")[0]["preference"] == "less"
-    assert services.prefs_list("dj") == []
-
-
-def test_tuning_fields_round_trip_without_overwriting_custom(library_page):
-    page, services = library_page
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    services.settings_set("freshness_half_life_days", 137)
+    services.settings_set("search_target_exploration_share", 0.13375)
+    before = services.settings_list()
     page.goto("http://crate.test/?view=tuning")
     expect(page).to_have_url("http://crate.test/?view=discovery")
     expect(page.get_by_role("tab", name="Taste", exact=True)).to_have_count(0)
@@ -108,7 +89,6 @@ def test_tuning_fields_round_trip_without_overwriting_custom(library_page):
     expect(page.get_by_role("combobox", name="Wildcards", exact=True)).to_have_count(0)
     expect(page.get_by_role("combobox", name="Tracks per queue", exact=True)).to_have_count(0)
     assert services.settings_list()["intent_weight"] == 1.33
-    before = services.settings_list()
     expect(page.get_by_role("combobox")).to_have_count(0)
     expect(page.get_by_role("textbox")).to_have_count(0)
     assert not {"notes", "more_of", "less_of"}.intersection(services.settings_list())
@@ -120,15 +100,6 @@ def test_tuning_fields_round_trip_without_overwriting_custom(library_page):
     expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
     expect(page.get_by_role("button", name="Add trait", exact=True)).to_have_count(0)
 
-
-@pytest.mark.parametrize("width", [1440, 390])
-def test_discovery_choices_apply_individually_and_survive_reload(library_page, width):
-    page, services = library_page
-    page.set_viewport_size({"width": width, "height": 1000})
-    services.settings_set("freshness_half_life_days", 137)
-    services.settings_set("search_target_exploration_share", 0.13375)
-    before = services.settings_list()
-    page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="General", exact=True).click()
     expect(page.locator("#settings-tabs [role=tab]")).to_have_text(
         ["General", "Connections", "Grouping", "Security", "Activity"]
@@ -179,6 +150,14 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
     text = page.locator(".discovery-settings").inner_text().lower()
     assert all(word not in text for word in ("sav", "current:", "next dig", "recommendations"))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    check_choice_layout(page)
+    page.set_viewport_size({"width": 390, "height": 1000})
+    expect(page.get_by_role("radio", name="Prefer", exact=True)).to_be_checked()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    check_choice_layout(page)
+
+
+def check_choice_layout(page):
     controls = page.locator(".setting-choices").all()
     assert len(controls) == 5
     bounds = [control.bounding_box() for control in controls]
@@ -192,7 +171,7 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page, w
             assert abs(left["x"] + left["width"] - right["x"]) < 1
 
 
-def test_review_can_be_cleared_using_the_same_button(library_page):
+def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_page):
     page, services = library_page
     control = page.locator("#detail-actions .review-up")
     control.click()
@@ -203,10 +182,6 @@ def test_review_can_be_cleared_using_the_same_button(library_page):
     events = services.tracks_history()["items"]
     assert [event["verdict"] for event in events] == ["clear", "up"]
     assert all(event["queue_slot"] == "top" for event in events)
-
-
-def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_page):
-    page, services = library_page
     add_set(
         services.db,
         "https://test/more",
@@ -241,8 +216,8 @@ def test_current_list_pages_keep_reviewed_tracks_until_browser_refresh(library_p
     assert services.queue_list(offline=True)["total"] == 109
 
 
-@pytest.mark.parametrize("width", [390, 1800])
-def test_track_search_in_both_tabs_preserves_player_and_reviews(library_page, width):
+def test_track_search_in_both_tabs_preserves_player_and_reviews(library_page):
+    width = 390
     page, services = library_page
     page.set_viewport_size({"width": width, "height": 900})
     expect(page.locator("#playing strong")).to_have_text("First")
@@ -255,8 +230,7 @@ def test_track_search_in_both_tabs_preserves_player_and_reviews(library_page, wi
     expect(page.locator("#playing strong")).to_have_text("First")
     page.locator(".track-select").click()
     page.locator("#detail").get_by_role("button", name="Like Second", exact=True).click()
-    if width == 390:
-        page.locator("#close-detail").click()
+    page.locator("#close-detail").click()
     page.get_by_role("button", name="Remove Contains: SECOND filter", exact=True).click()
     search.fill("missing song")
     page.get_by_role("option", name="Contains “missing song”", exact=True).click()
@@ -269,14 +243,15 @@ def test_track_search_in_both_tabs_preserves_player_and_reviews(library_page, wi
     expect(page.locator(".track-row")).to_contain_text("Second")
     page.locator(".track-select").click()
     page.locator("#detail").get_by_role("button", name="Like Second", exact=True).click()
-    if width == 390:
-        page.locator("#close-detail").click()
+    page.locator("#close-detail").click()
     expect(page.locator(".track-row .review-up")).to_have_attribute("aria-pressed", "false")
     page.get_by_role("button", name="Remove Contains: OTHER filter", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(0)
     expect(search).to_be_disabled()
     page.get_by_role("tab", name="New", exact=True).click()
     expect(search).to_have_value("")
+    expect(search).to_be_enabled()
+    expect(page.get_by_role("button", name="Toggle track filters", exact=True)).to_be_enabled()
     page.get_by_role("button", name="Reset", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(2)
     expect(page.locator("#count")).to_have_count(0)

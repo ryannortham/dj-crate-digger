@@ -3,16 +3,13 @@
 import json
 from urllib.parse import parse_qs, urlsplit
 
-import pytest
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from web_helpers import PreparedDigDouble
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_activity_automatically_loads_older_days_and_retries_without_losing_rows(
-    browser_page, width
-):
+def test_activity_automatically_loads_older_days_and_retries_without_losing_rows(browser_page):
+    width = 390
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     open_app(page)
@@ -135,49 +132,8 @@ def trace_run():
     }
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_activity_exposes_raw_diagnostics_results_and_expired_history(browser_page, width):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    calls = open_app(page)
-    run = {
-        "id": 42,
-        "kind": "integrations-login",
-        "params": {"name": "catalogue", "token": "[redacted]"},
-        "status": "failed",
-        "started_at": "2026-10-26T00:00:00Z",
-        "finished_at": "2026-10-26T00:05:00Z",
-        "error": "ParserError: model response invalid",
-        "result": {"status": "partial", "diagnostic_marker": "Stored result survives"},
-        "event_history": "expired",
-        "events": [],
-    }
-    page.route("**/api/runs", lambda route: route.fulfill(json=[run]))
-    page.route("**/api/runs/42", lambda route: route.fulfill(json=run))
-    before = len([call for call in calls if call[0] == "POST"])
-    page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Activity", exact=True).click()
-    page.get_by_role("button", name="Details for Connect account · catalogue").click()
-    saved = page.locator(".saved-progress")
-    expect(saved).to_contain_text("#42 · integrations-login")
-    expect(saved).to_contain_text("Duration: 5m 0s")
-    expect(saved).to_contain_text("Saved events have expired")
-    saved.get_by_role("button", name="Result", exact=True).click()
-    expect(saved).to_contain_text("Stored result survives")
-    saved.get_by_role("button", name="Error", exact=True).click()
-    expect(saved).to_contain_text("ParserError: model response invalid")
-    saved.get_by_role("button", name="Parameters", exact=True).click()
-    expect(saved).to_contain_text("[redacted]")
-    assert len([call for call in calls if call[0] == "POST"]) == before
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.get_by_role("button", name="Open Connections", exact=True).click()
-    expect(page.get_by_role("tab", name="Connections", exact=True)).to_have_attribute(
-        "data-state", "active"
-    )
-
-
-@pytest.mark.parametrize("width", [1440, 390])
-def test_activity_filters_reset_pagination_and_keep_diagnostic_event_text(browser_page, width):
+def test_activity_filters_reset_pagination_and_keep_diagnostic_event_text(browser_page):
+    width = 390
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     open_app(
@@ -369,8 +325,9 @@ def bind_trace(page, run):
     return draft
 
 
-@pytest.mark.parametrize(("width", "motion"), [(1440, "reduce"), (390, "no-preference")])
-def test_trace_survives_updates_navigation_and_reload(browser_page, width, motion):
+def test_trace_survives_updates_navigation_and_reload(browser_page):
+    width = 390
+    motion = "reduce"
     page = browser_page
     page.clock.install()
     page.emulate_media(reduced_motion=motion)
@@ -411,194 +368,5 @@ def test_trace_survives_updates_navigation_and_reload(browser_page, width, motio
     row = page.locator('[data-stage="enrichment"] [data-slot="trace-title"]')
     expect(row).to_be_visible()
     assert row.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
-    if motion == "reduce":
-        spinner = page.locator('[data-stage="recommendations"] svg').first
-        assert spinner.evaluate("e => getComputedStyle(e).animationName") == "none"
-
-
-@pytest.mark.parametrize("width", [1440, 390])
-def test_completed_trace_keeps_warnings_and_returns_to_recommendations(browser_page, width):
-    page = browser_page
-    page.clock.install()
-    page.set_viewport_size({"width": width, "height": 900})
-    open_app(page)
-    run = trace_run()
-    bind_trace(page, run)
-    page.locator("#sync").click()
-    page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(page.locator("#run")).to_contain_text("0 recommendations available")
-    run.update(status="done", finished_at="2026-10-26T00:02:14Z", result={"queue": {"total": 150}})
-    run["progress"].update(state="done", sequence=20)
-    run["progress"]["stages"][2].update(status="done", tracks=150, withheld=2)
-    run["progress"]["stages"][3].update(status="done", warning="1 lookup failed; 3 deferred.")
-    run["progress"]["stages"].append(
-        dict(
-            id="genres",
-            name="Categorise track genres",
-            status="done",
-            assigned=24,
-            withheld=1,
-            pending=0,
-            resolved_locally=18,
-            model_cached=4,
-            model_fresh=3,
-            model_failed=0,
-        )
-    )
-    page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("On Deck")
-    expect(page.locator("main #run")).to_have_count(0)
-    expect(page.get_by_role("button", name="Next Dig", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Activity", exact=True).click()
-    expect(page.locator("main #run")).to_have_count(0)
-    page.get_by_role("button", name="Details for Dig", exact=True).click()
-    saved = page.locator(".saved-progress")
-    expect(saved).to_contain_text("150 recommendations available")
-    expect(saved).not_to_contain_text("2 tracks await complete assessments.")
-    expect(saved).to_contain_text("1 lookup failed; 3 deferred.")
-    expect(saved).to_contain_text("3 deferred")
-    expect(saved).to_contain_text("Genres: 24 assigned · 1 left blank")
-    saved.get_by_role("button", name="Categorised track genres", exact=True).click()
-    for text in (
-        "Resolved locally",
-        "Reused model answers",
-        "Fresh model answers",
-        "Below confidence cutoff",
-    ):
-        expect(saved.get_by_text(text, exact=True)).to_be_visible()
-    expect(saved.get_by_text("Failures", exact=True)).to_have_count(0)
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    saved.locator('[data-stage="genres"]').scroll_into_view_if_needed()
-
-
-@pytest.mark.parametrize(("width", "motion"), [(1440, "reduce"), (390, "no-preference")])
-def test_activity_groups_artwork_and_reuses_saved_traces(browser_page, width, motion):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 900})
-    page.emulate_media(reduced_motion=motion)
-    calls = open_app(page)
-    dig = trace_run()
-    dig.update(status="done", finished_at="2026-10-26T00:02:14Z")
-    dig["progress"]["state"] = "done"
-    for stage in dig["progress"]["stages"]:
-        stage["status"] = "done"
-    dig["events"] = [{"sequence": 1, "elapsed": 2, "line": "Saved diagnostic marker"}]
-
-    def task(run_id, kind="artwork-enrich", status="done", **kwargs):
-        return {
-            "id": run_id,
-            "kind": kind,
-            "status": status,
-            "started_at": f"2026-10-26T00:{run_id:02}:00Z",
-            **kwargs,
-        }
-
-    runs = [
-        task(8, "digs-prepare"),
-        task(7),
-        task(6, status="failed", error="Catalogue unavailable"),
-        task(5),
-        task(4, "assessments-retry", "failed", error="Some assessments are unavailable"),
-        task(3, result={"enrichment": {"failed": 1, "deferred": 2}}),
-        dig,
-        task(2, started_at="2026-10-25T00:00:00Z"),
-    ]
-    details = []
-
-    def detail(route):
-        run_id = int(route.request.url.rsplit("/", 1)[-1])
-        details.append(run_id)
-        route.fulfill(json=next(run for run in runs if run["id"] == run_id))
-
-    page.route("**/api/runs", lambda route: route.fulfill(json=runs))
-    page.route("**/api/runs/*", detail)
-    before = len([call for call in calls if call[0] == "POST"])
-    page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Activity", exact=True).click()
-    history = page.locator(".activity-history")
-    expect(history.locator(".activity-row")).to_have_count(5)
-    expect(history).to_contain_text("Catalogue unavailable")
-    expect(history).to_contain_text("Some assessments are unavailable")
-    expect(history).to_contain_text("1 lookup failed")
-    expect(history).not_to_contain_text("2 artwork lookups deferred")
-    expect(history.get_by_role("button", name="Artwork updates 2 tasks")).to_have_attribute(
-        "aria-expanded", "false"
-    )
-    assert details == []
-    page.wait_for_function("""() => !document.getAnimations().some(animation =>
-        animation.playState === 'running' && animation.effect.getTiming().iterations !== Infinity
-    )""")
-    group = history.get_by_role("button", name="Artwork updates 2 tasks")
-    group.focus()
-    group.press("Enter")
-    expect(group).to_be_focused()
-    expect(history.locator(".activity-row")).to_have_count(7)
-    assert details == []
-    page.locator('[data-run-id="7"]').get_by_role("button").click()
-    expect(history).to_contain_text("No saved event history is available.")
-    assert details == [7]
-    page.locator('[data-run-id="1"]').get_by_role("button", name="Details for Dig").click()
-    expect(history.get_by_label("Dig stages")).to_be_visible()
-    expect(history.get_by_text("Saved diagnostic marker")).to_have_count(0)
-    history.get_by_role("button", name="Imported collection 4s").click()
-    expect(history).to_contain_text("Library: 12,480 tracks read")
-    history.get_by_role("button", name="Event log", exact=True).click()
-    expect(history.get_by_text("Saved diagnostic marker")).to_be_visible()
-    assert details == [7, 1]
-    assert len([call for call in calls if call[0] == "POST"]) == before
-    assert page.locator("button button").count() == 0
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-
-
-@pytest.mark.parametrize("width", [1440, 390])
-def test_provider_progress_rows_show_concurrent_work_without_status_banner(browser_page, width):
-    page = browser_page
-    page.clock.install()
-    page.set_viewport_size({"width": width, "height": 900})
-    open_app(page)
-    run = trace_run()
-    run["progress"]["stages"] = [
-        {
-            "id": f"enrichment:{provider}",
-            "name": f"Update track links and artwork - {label}",
-            "status": "running",
-            "track_links": 2,
-            "track_images": 1 if provider != "soundcloud" else 0,
-            "artist_images": 0,
-        }
-        for provider, label in [
-            ("tidal", "Tidal"),
-            ("beatport", "Beatport"),
-            ("soundcloud", "SoundCloud"),
-        ]
-    ]
-    bind_trace(page, run)
-    page.locator("#sync").click()
-    page.get_by_role("button", name="Start dig", exact=True).click()
-    panel = page.locator("#run")
-    for label in ("Tidal", "Beatport", "SoundCloud"):
-        expect(
-            panel.get_by_role(
-                "button", name=f"Updating track links and artwork - {label}", exact=True
-            )
-        ).to_be_visible()
-    expect(panel.get_by_text("Dig is running…", exact=True)).to_have_count(0)
-    expect(panel.get_by_role("button", name="View activity", exact=True)).to_have_count(0)
-    run["progress"]["stages"][0].update(status="done", track_images=2, artist_images=1)
-    run["progress"]["sequence"] += 1
-    page.clock.fast_forward(1300)
-    expect(
-        panel.get_by_role("button", name="Updated track links and artwork - Tidal", exact=True)
-    ).to_be_visible()
-    expect(
-        panel.get_by_role("button", name="Updating track links and artwork - Beatport", exact=True)
-    ).to_be_visible()
-    tidal = panel.locator('[data-stage="enrichment:tidal"]')
-    expect(tidal).to_contain_text("2 track links found")
-    expect(tidal).to_contain_text("2 track images found")
-    expect(tidal).to_contain_text("1 artist image found")
-    expect(panel.locator(".run-trace").get_by_role("status")).to_contain_text(
-        "Updating track links and artwork - SoundCloud"
-    )
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    spinner = page.locator('[data-stage="recommendations"] svg').first
+    assert spinner.evaluate("e => getComputedStyle(e).animationName") == "none"

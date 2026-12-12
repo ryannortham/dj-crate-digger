@@ -24,7 +24,7 @@ def check_watermark(region, size=72):
 TRACK_FILTERS = ("Search tracks", "Toggle track filters")
 
 
-def check_surface(page, name, *, filters=None):
+def check_layout(page, name, filters):
     check_watermark(page.locator("main"))
     expect(page.locator("main .empty-state")).to_have_count(1)
     expect(page.locator("#inspector-panel, #resize-detail")).to_have_count(0)
@@ -37,6 +37,15 @@ def check_surface(page, name, *, filters=None):
     capture(page, name)
 
 
+def check_surface(page, name, *, filters=None):
+    check_layout(page, name, filters)
+    # Resizing the same surface also catches a stale inspector or duplicate placeholder.
+    original = page.viewport_size
+    page.set_viewport_size({**original, "width": 390})
+    check_layout(page, name, filters)
+    page.set_viewport_size(original)
+
+
 def capture(page, name):
     if os.environ.get("CRATE_DIGGER_SCREENSHOTS") == "1":
         folder = Path(__file__).resolve().parents[1] / ".local" / "visual-dev"
@@ -47,10 +56,9 @@ def capture(page, name):
         )
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_fresh_library_empty_screens(fresh_app, width):
+def test_fresh_library_empty_screens(fresh_app):
     page, _, calls = fresh_app
-    page.set_viewport_size({"width": width, "height": 844})
+    page.set_viewport_size({"width": 1440, "height": 844})
     page.goto("http://crate.test/?view=queue")
     expect(page.get_by_role("heading", name="No new tracks")).to_be_visible()
     check_surface(page, "new", filters=TRACK_FILTERS)
@@ -67,10 +75,9 @@ def test_fresh_library_empty_screens(fresh_app, width):
     assert not any(method == "POST" for method, _ in calls)
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_empty_dig_surfaces(browser_page, width):
+def test_empty_dig_surfaces(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 844})
+    page.set_viewport_size({"width": 1440, "height": 844})
     open_app(page, queue={"items": [], "total": 0})
     draft = PreparedDigDouble(page)
     draft.rows.clear()
@@ -90,10 +97,9 @@ def test_empty_dig_surfaces(browser_page, width):
     check_surface(page, "no-source")
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_failed_queue_retries_without_leaking_provider_details(browser_page, width):
+def test_failed_queue_retries_without_leaking_provider_details(browser_page):
     page = browser_page
-    page.set_viewport_size({"width": width, "height": 844})
+    page.set_viewport_size({"width": 1440, "height": 844})
     open_app(page)
     page.route(
         "**/api/queue?*",
@@ -109,17 +115,20 @@ def test_failed_queue_retries_without_leaking_provider_details(browser_page, wid
     expect(page.get_by_text("No new tracks")).to_have_count(0)
     expect(page.locator("body")).not_to_contain_text("local.sqlite")
     expect(page.locator('[data-slot="toast"]')).to_have_count(0)
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(retry).to_be_visible()
+    check_watermark(page.locator("main"))
+    expect(page.locator("body")).not_to_contain_text("local.sqlite")
     retry.click()
     expect(page.locator(".track-row")).to_have_count(1)
     expect(retry).to_have_count(0)
-    if width == 1440:
-        expect(page.locator("#inspector #detail-heading")).to_be_visible()
+    page.set_viewport_size({"width": 1440, "height": 844})
+    expect(page.locator("#inspector #detail-heading")).to_be_visible()
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_empty_downloads_and_connection_recovery(download_page, width):
+def test_empty_downloads_and_connection_recovery(download_page):
     page, _, _ = download_page
-    page.set_viewport_size({"width": width, "height": 844})
+    page.set_viewport_size({"width": 1440, "height": 844})
     data = {"items": [], "total": 0}
     page.route("**/api/downloads?*", lambda route: route.fulfill(json=data))
     page.goto("http://crate.test/?view=downloads")
@@ -136,10 +145,9 @@ def test_empty_downloads_and_connection_recovery(download_page, width):
     expect(page.locator("body")).not_to_contain_text("local.sqlite")
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_directory_and_activity_recover_in_place(fresh_app, width):
+def test_directory_and_activity_recover_in_place(fresh_app):
     page, _, _ = fresh_app
-    page.set_viewport_size({"width": width, "height": 844})
+    page.set_viewport_size({"width": 1440, "height": 844})
     page.goto("http://crate.test/?view=queue")
     expect(page.get_by_role("heading", name="No new tracks")).to_be_visible()
 
@@ -152,7 +160,7 @@ def test_directory_and_activity_recover_in_place(fresh_app, width):
     expect(retry).to_be_visible()
     check_watermark(page.locator("main"))
     expect(page.locator("body")).not_to_contain_text("local.sqlite")
-    check_surface(page, "artist-retry")
+    check_layout(page, "artist-retry", None)
     page.unroute("**/api/people?*", fail)
     retry.click()
     expect(page.get_by_text("Sync your collection to see your artists.")).to_be_visible()

@@ -11,7 +11,11 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Track } from "@/lib/types";
 import type { LibraryState } from "./library";
 import { readPlaybackSession } from "./playback-session";
-import { PlaybackControls, PlaybackProvider } from "./playback";
+import {
+  adjacentPlayableTrack,
+  PlaybackControls,
+  PlaybackProvider,
+} from "./playback";
 import { Toaster, toast } from "@/components/ui/toast";
 
 afterEach(() => {
@@ -414,3 +418,64 @@ it.each(["failed", "oversized"])(
     expect(fetch).toHaveBeenCalledTimes(3);
   },
 );
+
+it("skips missing or disabled providers and stops at playable boundaries", () => {
+  const tracks: Track[] = [
+    { ...preloadTrack(1), links: [] },
+    { ...preloadTrack(2), links: [{ provider: "tidal" }] },
+    { ...preloadTrack(3), links: [] },
+    { ...preloadTrack(4), links: [{ provider: "tidal", playback_mode: null }] },
+    preloadTrack(5),
+    { ...preloadTrack(6), links: [] },
+  ];
+  expect(adjacentPlayableTrack(tracks, 2, -1)).toBeUndefined();
+  expect(adjacentPlayableTrack(tracks, 2, 1)).toBe(tracks[4]);
+  expect(adjacentPlayableTrack(tracks, 5, 1)).toBeUndefined();
+  expect(adjacentPlayableTrack(tracks, 5, -1)).toBe(tracks[1]);
+});
+
+it("walks the actual listening history without adding duplicate entries on resume", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  const tracks = [preloadTrack(1), preloadTrack(2), preloadTrack(3)];
+  const onPrevious = vi.fn();
+  const controls = (selected: Track) => (
+    <TooltipProvider>
+      <PlaybackProvider track={selected} autoplay={0} onPrevious={onPrevious}>
+        <PlaybackControls
+          library={{ tracks, selected } as LibraryState}
+          navigate={vi.fn()}
+        />
+      </PlaybackProvider>
+    </TooltipProvider>
+  );
+  const { container, rerender } = render(controls(tracks[0]));
+  const audio = container.querySelector("audio")!;
+  const previous = screen.getByRole("button", { name: "Previous track" });
+  expect(previous).toBeDisabled();
+  fireEvent.play(audio);
+  rerender(controls(tracks[2]));
+  fireEvent.play(audio);
+  fireEvent.pause(audio);
+  fireEvent.play(audio);
+  rerender(controls(tracks[1]));
+  fireEvent.play(audio);
+  fireEvent.click(previous);
+  expect(onPrevious).toHaveBeenLastCalledWith(tracks[2]);
+  rerender(controls(tracks[2]));
+  fireEvent.play(audio);
+  fireEvent.click(previous);
+  expect(onPrevious).toHaveBeenLastCalledWith(tracks[0]);
+  rerender(controls(tracks[0]));
+  fireEvent.play(audio);
+  expect(previous).toBeDisabled();
+  expect(onPrevious).toHaveBeenCalledTimes(2);
+});

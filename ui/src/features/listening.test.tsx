@@ -94,3 +94,53 @@ it.each([
   expect(cell.querySelector(".set-count")?.textContent ?? null).toBe(overflow);
   if (!names.length) expect(cell).toHaveTextContent("—");
 });
+
+it("selects a row from plain cells while leaving controls and profile links independent", () => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  const select = vi.fn();
+  const review = vi.fn();
+  const person = vi.fn();
+  const { container } = render(
+    <TooltipProvider>
+      <PlaybackProvider track={null} autoplay={0}>
+        <LibraryTrackRow
+          track={{
+            track_id: 2,
+            title: "Discovery",
+            artist: "Producer",
+            facts: { dj_people: [{ person_id: 7, name: "Selector" }] },
+          }}
+          index={1}
+          selected={false}
+          onSelect={select}
+          onPlay={vi.fn()}
+          onPerson={person}
+          actions={<button onClick={review}>Like</button>}
+          secondary={<span className="last-seen">Yesterday</span>}
+        />
+      </PlaybackProvider>
+    </TooltipProvider>,
+  );
+  for (const cell of [
+    ".track-facts",
+    ".latest-set",
+    ".last-seen",
+    ".track-row",
+  ]) {
+    select.mockClear();
+    fireEvent.click(container.querySelector(cell)!);
+    expect(select).toHaveBeenCalledOnce();
+  }
+  select.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Like" }));
+  expect(review).toHaveBeenCalledOnce();
+  const link = screen.getByRole("link", { name: "Open Selector profile" });
+  expect(link).toHaveAttribute("href", "?view=people&person=7");
+  fireEvent.click(link.firstElementChild!);
+  expect(person).toHaveBeenCalledWith(7);
+  link.setAttribute("href", "#profile");
+  fireEvent.click(link.firstElementChild!, { ctrlKey: true });
+  expect(person).toHaveBeenCalledOnce();
+  expect(select).not.toHaveBeenCalled();
+});

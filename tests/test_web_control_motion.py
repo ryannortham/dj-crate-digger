@@ -1,4 +1,4 @@
-"""Shared control timing and real selection transitions in the browser."""
+"""Global timing overrides and accessible control descriptions in both motion modes."""
 
 import pytest
 from playwright.sync_api import expect
@@ -11,6 +11,16 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
     page = browser_page
     page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     data = integrations()
+    data[0]["fields"].append(
+        {
+            "key": "mode",
+            "label": "Reading mode",
+            "type": "select",
+            "value": "Full",
+            "choices": ["Full", "Quick"],
+            "help": "Choose how much to read.",
+        }
+    )
     open_app(
         page,
         integrations=data,
@@ -64,6 +74,10 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
     shared_timing(settings_tabs.get_by_role("tab"), "::after")
     expect(page.locator('[data-slot="button-group"]').first).to_be_visible()
     expect(page.get_by_role("radiogroup", name="Explore", exact=True)).to_be_visible()
+    group = page.get_by_role("radiogroup", name="Explore")
+    expect(group).to_have_accessible_description(
+        "Use 20% of searches to explore less familiar artists from your collection."
+    )
     shared_timing(page.locator(".setting-choice"))
     page.route(
         "**/api/settings",
@@ -80,6 +94,14 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
     shared_timing(page.locator('[data-slot="input"]'))
     shared_timing(page.locator('[data-slot="switch"]'))
     shared_timing(page.locator('[data-slot="switch-thumb"]'))
+    expect(page.get_by_label("Database folder", exact=True)).to_have_accessible_description("")
+    expect(page.get_by_role("combobox", name="Reading mode")).to_have_accessible_description("")
+    expect(page.get_by_text("The folder on your server.", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Choose how much to read.", exact=True)).to_have_count(0)
+    assert page.locator("[aria-describedby]").evaluate_all(r"""nodes => nodes.every(node =>
+        node.getAttribute('aria-describedby').split(/\s+/).every(id => document.getElementById(id))
+    )""")
+    assert page.locator("button button, button a, a button, a a").count() == 0
     data[0]["fields"][0]["value"] = False
     page.route(
         "**/api/integrations/collection/rekordbox", lambda route: route.fulfill(json=data[0])
@@ -97,64 +119,3 @@ def test_controls_follow_global_timing_and_reduced_motion(browser_page, reduced)
     }""")
     expect(switch).not_to_be_checked()
     assert len(set(positions)) == 1 if reduced else len(set(positions)) > 2
-
-
-@pytest.mark.parametrize("reduced", [False, True])
-def test_review_errors_show_no_notifications_and_phone_sheet_follows_shared_motion(
-    browser_page, reduced
-):
-    page = browser_page
-    page.set_viewport_size({"width": 1440, "height": 900})
-    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
-    open_app(page)
-    expect(page.locator(".detail-ready")).to_be_visible()
-    page.evaluate("""() => {
-        document.documentElement.style.setProperty('--motion-content', '240ms');
-        document.documentElement.style.setProperty('--motion-panel', '320ms');
-        document.documentElement.style.setProperty('--ease-standard', 'linear');
-    }""")
-    page.route("**/api/tracks/1/review", lambda route: route.fulfill(status=503, json={}))
-    page.route("**/api/tracks/1", lambda route: route.fulfill(status=503, json={}))
-    page.locator(".player .review-up").click()
-    expect(page.locator(".player .review-up")).to_have_attribute("aria-disabled", "true")
-    expect(page.locator(".track-row [role=alert]")).to_have_count(0)
-    expect(page.locator("[data-sonner-toaster]")).to_have_count(0)
-    expect(page.get_by_role("button", name="Dismiss", exact=True)).to_have_count(0)
-    page.set_viewport_size({"width": 390, "height": 900})
-    page.locator(".track-select").click()
-    sheet = page.locator('[data-slot="sheet-content"]')
-    expect(sheet).to_be_visible()
-    for locator, duration in [(sheet, 0.32), (page.locator('[data-slot="sheet-overlay"]'), 0.24)]:
-        timing = locator.evaluate("""node => {
-            const style = getComputedStyle(node);
-            return [parseFloat(style.animationDuration), style.animationTimingFunction];
-        }""")
-        assert timing[0] == (0.00001 if reduced else duration)
-        if not reduced:
-            assert timing[1] == "linear"
-
-
-@pytest.mark.parametrize("reduced", [False, True])
-def test_panel_motion_follows_shared_duration_and_easing(browser_page, reduced):
-    page = browser_page
-    page.set_viewport_size({"width": 1440, "height": 900})
-    page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
-    open_app(page)
-    page.evaluate("""() => {
-        document.documentElement.style.setProperty('--motion-panel', '320ms');
-        document.documentElement.style.setProperty('--ease-standard', 'linear');
-    }""")
-    for button in ["#toggle-nav", "#toggle-detail"]:
-        timings = page.locator(button).evaluate("""button => {
-            button.click();
-            return document.getAnimations().filter(animation =>
-                animation instanceof CSSTransition && animation.transitionProperty === 'flex-grow'
-            ).map(animation => animation.effect.getTiming());
-        }""")
-        if reduced:
-            assert not timings
-        else:
-            assert timings
-            assert all(
-                timing["duration"] == 320 and timing["easing"] == "linear" for timing in timings
-            )

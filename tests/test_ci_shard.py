@@ -54,3 +54,52 @@ def test_focused_extra_matches_only_complete_selector():
     assert includes(node, "tests/test_example.py")
     assert includes(node, "tests/test_example.py::test_play")
     assert not includes(node, "tests/test_example.py::test_pla")
+
+
+def test_browser_ceiling_counts_parameters_before_sharding(monkeypatch):
+    monkeypatch.setenv("SHARD_COUNT", "12")
+    monkeypatch.setenv("SHARD_INDEX", "0")
+    config = SimpleNamespace(
+        getoption={"suite": "browser", "also": []}.get,
+        hook=SimpleNamespace(pytest_deselected=lambda items: None),
+    )
+    cases = [Case(f"test_ui.py::test_view[{i}]", "engine_page") for i in range(149)]
+    pytest_collection_modifyitems(config, cases.copy())
+    with pytest.raises(pytest.UsageError, match="150 browser cases before sharding, limit 149"):
+        pytest_collection_modifyitems(config, [*cases, Case("test_direct", marked=True)])
+
+
+def test_report_checks_inventory_and_junit_before_aggregating(tmp_path, capsys):
+    import json
+
+    from scripts.browser_report import report
+
+    cases = {"tests/test_a.py::Pack::test_x[::1]": "backend", "tests/test_b.py::test_y": "browser"}
+    for index, (node, module, name) in enumerate(
+        zip(cases, ["tests.test_a.Pack", "tests.test_b"], ["test_x[::1]", "test_y"], strict=True)
+    ):
+        folder = tmp_path / str(index)
+        folder.mkdir()
+        (folder / "inventory.json").write_text(json.dumps({"cases": cases, "selected": [node]}))
+        xml = folder / "pytest.xml"
+        xml.write_text(
+            '<testsuites><testsuite time="3" timestamp="2026-12-12T00:00:00+00:00">'
+            f'<testcase classname="{module}" name="{name}" time="2"/></testsuite></testsuites>'
+        )
+    report(tmp_path)
+    output = capsys.readouterr().out
+    assert "2 cases including 1 browser" in output
+    assert "case time 2.0s" in output and "elapsed 3.0s" in output
+    assert "test_y" in output and "test_x" not in output
+    xml.write_text(xml.read_text().replace("test_y", "test_other"))
+    with pytest.raises(ValueError, match="JUnit differs"):
+        report(tmp_path)
+
+
+def test_long_browser_cases_are_distributed_before_unmeasured_ones():
+    from scripts import ci_shard
+
+    cases = [Case(name) for name in ("short", "long", "other", "longest", "new")]
+    estimates = {"longest": 30, "long": 20}
+    assert ci_shard.browser_shard(cases, 0, 2, estimates) == [cases[3], cases[4]]
+    assert ci_shard.browser_shard(cases, 1, 2, estimates) == [cases[0], cases[1], cases[2]]

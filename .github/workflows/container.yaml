@@ -129,6 +129,25 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps: *pytest
 
+  coverage:
+    needs: [backend, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verification-browser-*-${{ github.sha }}
+          path: results
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verification-backend-*-${{ github.sha }}
+          path: results
+      - name: Verify every case ran once and report browser timings
+        run: |
+          set -o pipefail
+          python3 scripts/browser_report.py results | tee -a "$GITHUB_STEP_SUMMARY"
+
   native:
     strategy:
       fail-fast: false
@@ -310,7 +329,7 @@ jobs:
           fi
 
   publish:
-    needs: [web, verify, backend, browser, native, image]
+    needs: [web, verify, coverage, native, image]
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20

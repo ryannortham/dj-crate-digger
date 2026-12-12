@@ -8,12 +8,7 @@ from test_web_run_trace import bind_trace, trace_run
 
 @pytest.mark.parametrize(
     ("width", "reduced", "advance"),
-    [
-        (1440, False, "button"),
-        (390, True, "button"),
-        (390, False, "history"),
-        (1440, True, "navigation"),
-    ],
+    [(1440, False, "button"), (390, True, "navigation")],
 )
 def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduced, advance):
     page = browser_page
@@ -105,9 +100,6 @@ def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduce
         page.get_by_role("button", name="Next Dig", exact=True).evaluate(
             "e => { e.click(); e.click(); }"
         )
-    elif advance == "history":
-        page.get_by_role("tab", name="History", exact=True).click()
-        page.get_by_role("tab", name="On Deck", exact=True).click()
     else:
         page.get_by_role("button", name="Listen", exact=True).click()
         page.get_by_role("button", name="New Dig", exact=True).click()

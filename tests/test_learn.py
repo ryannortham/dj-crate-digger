@@ -64,7 +64,9 @@ def test_unconverged_model_is_not_returned():
         fit_bounded([[0], [1]], [0, 1], [1, 1], [0], [(-math.inf, math.inf)], [0, 0], iterations=0)
 
 
-def test_correlated_small_samples_converge_despite_loss_rounding():
+@pytest.mark.parametrize("parity", [0, 1], ids=["even", "odd"])
+def test_correlated_small_samples_converge_despite_loss_rounding(parity):
+    # Generate the same seeded stream in both shards. Only the expensive fits are split.
     rng = random.Random(241019)
     for case in range(200):
         count = rng.randint(6, 50)
@@ -84,7 +86,8 @@ def test_correlated_small_samples_converge_despite_loss_rounding():
         labels = [0] * 3 + [1] * 3 + [rng.randrange(2) for _ in range(count - 6)]
         rng.shuffle(labels)
         weights = [rng.choice([0.3, 1.0]) if y == 0 else 1.0 for y in labels]
-        assert_unbounded_fit(rows, labels, weights, case)
+        if case % 2 == parity:
+            assert_unbounded_fit(rows, labels, weights, case)
 
 
 def test_constrained_fits_satisfy_independent_optimality_checks():
