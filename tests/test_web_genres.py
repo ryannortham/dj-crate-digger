@@ -227,6 +227,14 @@ def test_pending_genre_creation_accepts_variants_and_rename_across_navigation(li
     assert services.genres_list()["buckets"][0]["name"] == "Dancefloor"
 
 
+def complete_genre_save(page, retry):
+    # A busy runner can return 409. Subsequent retries must reach the API.
+    page.unroute("**/api/genres?*")
+    with page.expect_response(lambda r: r.request.method == "PATCH" and r.status != 409) as saved:
+        retry.fallback()
+    assert saved.value.ok, saved.value.text()
+
+
 @pytest.mark.parametrize("width", [390, 1440])
 @pytest.mark.parametrize("variant", [False, True])
 def test_genre_add_rolls_back_and_retries(library_page, width, variant):
@@ -270,9 +278,7 @@ def test_genre_add_rolls_back_and_retries(library_page, width, variant):
     expect(field).to_have_value("Deep House")
     expect(action).to_be_enabled()
     expect(added).to_have_count(0)
-    retry = submit()
-    with page.expect_response(lambda r: r.request.method == "PATCH" and r.ok):
-        retry.fallback()
+    complete_genre_save(page, submit())
     expect(field).to_have_value("")
     expect(added).to_be_visible()
     if variant:
@@ -308,9 +314,9 @@ def test_genre_removal_offers_immediate_undo_and_queues_it_after_deletion(
         "**/api/genres?*",
         lambda route: (
             deleting.append(route)
-            if route.request.method == "DELETE"
+            if route.request.method == "DELETE" and not deleting
             else restoring.append(route)
-            if route.request.method == "PATCH"
+            if route.request.method == "PATCH" and not restoring
             else route.fallback()
         ),
     )
@@ -378,9 +384,7 @@ def test_genre_rename_rolls_back_and_retries(library_page, width):
     rename().fulfill(status=500, json={"detail": "Couldn’t save genre"})
     expect(original).to_be_visible()
     expect(renamed).to_have_count(0)
-    retry = rename()
-    with page.expect_response(lambda r: r.request.method == "PATCH" and r.ok):
-        retry.fallback()
+    complete_genre_save(page, rename())
     expect(renamed).to_be_visible()
 
 
@@ -825,6 +829,8 @@ def test_background_classification_reveals_only_the_final_genre(browser_page, wi
     expect(page.get_by_text("Raw provider label", exact=True)).to_have_count(0)
     expect(page.get_by_text("Raw set label", exact=True)).to_have_count(0)
     expect(page.get_by_role("heading", name="Set genres", exact=True)).to_have_count(0)
+    # Advancing JS time does not finish an in-flight Web Animation.
+    page.wait_for_function("() => !document.getAnimations().some(a => a.id === 'track-crossfade')")
     page.evaluate(
         "window.genreAudio = document.querySelector('audio'); document.documentElement.style.setProperty('--motion-content', '2s'); document.documentElement.style.setProperty('--ease-standard', 'linear')"
     )
