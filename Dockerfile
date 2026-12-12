@@ -58,17 +58,19 @@ RUN --mount=type=cache,target=/opt/browser-cache/uv \
     && mkdir -p /opt/browser-cache/fontconfig /opt/browser-cache/dconf \
     && chmod 1777 /opt/browser-cache/fontconfig /opt/browser-cache/dconf
 
-RUN mkdir -p /config /data /music /rekordbox \
+RUN install -d -m 0755 /opt/crate-digger /opt/crate-digger/installers /config /data /music /rekordbox \
     && chown 1000:1000 /config /data /music /rekordbox \
     && chmod 1777 /opt/browser-cache
 
 FROM runtime AS server
 # Per-commit installers must not invalidate the dependency and browser layers.
-COPY --chmod=0644 config.example.yaml /opt/crate-digger/config.defaults.yaml
+COPY config.example.yaml /opt/crate-digger/config.defaults.yaml
 COPY installers/ /opt/crate-digger/installers/
 COPY scripts/verify_installers.py /opt/crate-digger/verify_installers.py
 ARG REQUIRE_NATIVE_INSTALLERS=0
-RUN if [ "$REQUIRE_NATIVE_INSTALLERS" = 1 ]; then \
+RUN chmod 0755 /opt/crate-digger /opt/crate-digger/installers \
+    && chmod 0644 /opt/crate-digger/config.defaults.yaml \
+    && if [ "$REQUIRE_NATIVE_INSTALLERS" = 1 ]; then \
       python /opt/crate-digger/verify_installers.py /opt/crate-digger/installers; \
     fi
 
@@ -80,6 +82,9 @@ ENV PATH=/app/.venv/bin:$PATH \
     CRATE_DIGGER_CONFIG=/config/config.yaml \
     CRATE_DIGGER_DATA_DIR=/data \
     CRATE_DIGGER_CONFIG_TEMPLATE=/opt/crate-digger/config.defaults.yaml
+
+# Check the image as its service account before testing fresh mounted volumes.
+RUN set -ex; test -r "$CRATE_DIGGER_CONFIG_TEMPLATE"; test -w /config; test -w /data
 
 EXPOSE 8000
 HEALTHCHECK --interval=60s --timeout=10s --retries=3 \

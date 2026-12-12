@@ -169,6 +169,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+    env:
+      DOCKER_BUILD_RECORD_UPLOAD: false
     steps:
       - *checkout
       - &skopeo
