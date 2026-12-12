@@ -1,4 +1,5 @@
 import { api, json, queryClient } from "@/lib/api";
+import { writeWhenRunnerAvailable } from "./runner-wait";
 import { serialise } from "@/lib/autosave";
 import { validateName } from "@/lib/name-validation";
 
@@ -79,11 +80,15 @@ export function editNames(
     try {
       if (after && !(await after)) return;
       if (remove)
-        await api(
+        await writeWhenRunnerAvailable(
           `/api/names?${new URLSearchParams({ name: rule.name, dry_run: "false", ...(variant ? { variant } : {}) })}`,
           { method: "DELETE" },
         );
-      else await api("/api/names", json("PUT", { ...rule, dry_run: false }));
+      else
+        await writeWhenRunnerAvailable(
+          "/api/names",
+          json("PUT", { ...rule, dry_run: false }),
+        );
       confirmed = apply(confirmed, edit);
     } finally {
       edits.splice(edits.indexOf(edit), 1);

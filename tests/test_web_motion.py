@@ -614,6 +614,9 @@ def test_every_tab_group_uses_shared_motion_and_handles_interrupted_switches(
     expect(tabs.get_by_role("tab", name=origin, exact=True)).to_have_attribute(
         "aria-selected", "true"
     )
+    if group == "Settings":
+        # General loads in its own chunk. Start measuring once the origin has mounted.
+        expect(page.get_by_role("radiogroup", name="Explore", exact=True)).to_be_visible()
     page.wait_for_function("!document.activeViewTransition")
     page.evaluate("""() => {
         window.originalAudio = document.querySelector('audio');
