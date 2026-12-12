@@ -513,18 +513,6 @@ def test_download_lists_automatically_load_all_pages(download_page, width, tab):
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("tab", ["queue", "history"])
-def test_empty_download_lists_disable_search_and_filters(download_page, width, tab):
-    page, _, _ = download_page
-    page.set_viewport_size({"width": width, "height": 900})
-    page.route("**/api/downloads?*", lambda route: route.fulfill(json={"items": [], "total": 0}))
-    page.goto(f"http://crate.test/?view=downloads&tab={tab}#token=fixture")
-    expect(page.locator(".downloads-list .empty-state")).to_be_visible()
-    expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_be_disabled()
-    expect(page.get_by_role("button", name="Toggle track filters", exact=True)).to_be_disabled()
-
-
-@pytest.mark.parametrize("width", [1440, 390])
 def test_download_history_has_independent_shared_filters(download_page, width):
     page, services, tid = download_page
     job = services.downloads_add([tid], "history-filter")["items"][0]["job"]

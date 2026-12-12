@@ -8,14 +8,10 @@ from web_helpers import open_grouping
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
-@pytest.mark.parametrize("highlight", ["violet", "lime", "cyan", "pink", "amber"])
-def test_selected_track_genre_badge_stays_distinct(browser_page, theme, highlight):
+def test_selected_track_genre_badge_stays_distinct(browser_page, theme):
     page = browser_page
     page.set_viewport_size({"width": 1440, "height": 900})
-    page.add_init_script(
-        f'localStorage.setItem("crate-digger-theme", "{theme}");'
-        f'localStorage.setItem("crate-digger-highlight", "{highlight}");'
-    )
+    page.add_init_script(f'localStorage.setItem("crate-digger-theme", "{theme}");')
     track = {
         "track_id": 1,
         "artist": "Producer",
@@ -33,13 +29,19 @@ def test_selected_track_genre_badge_stays_distinct(browser_page, theme, highligh
             row.hover()
         else:
             page.mouse.move(0, 0)
-        assert badge.evaluate("""badge => {
+        # Settings checks the colour picker. Measure the same selected row in
+        # every palette without restarting the app or changing the hover state.
+        indistinct = badge.evaluate("""badge => {
             const style = getComputedStyle(badge);
             const row = getComputedStyle(badge.closest('.track-row'));
-            return style.backgroundColor !== row.backgroundColor
-                && style.backgroundColor !== 'rgba(0, 0, 0, 0)'
-                && style.borderTopColor !== 'rgba(0, 0, 0, 0)';
+            return ['violet', 'lime', 'cyan', 'pink', 'amber'].filter(colour => {
+                document.documentElement.dataset.highlight = colour;
+                return style.backgroundColor === row.backgroundColor
+                    || style.backgroundColor === 'rgba(0, 0, 0, 0)'
+                    || style.borderTopColor === 'rgba(0, 0, 0, 0)';
+            });
         }""")
+        assert not indistinct, (theme, hovered, indistinct)
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -227,10 +229,7 @@ def test_pending_genre_creation_accepts_variants_and_rename_across_navigation(li
 
 @pytest.mark.parametrize("width", [390, 1440])
 @pytest.mark.parametrize("variant", [False, True])
-@pytest.mark.parametrize("fails", [False, True])
-def test_genre_add_updates_immediately_and_rolls_back_failed_changes(
-    library_page, width, variant, fails
-):
+def test_genre_add_rolls_back_and_retries(library_page, width, variant):
     page, services = library_page
     page.set_viewport_size({"width": width, "height": 1000})
     with services.db.connect() as conn:
@@ -248,41 +247,36 @@ def test_genre_add_updates_immediately_and_rolls_back_failed_changes(
     action = page.get_by_role(
         "button", name="Add genre to House" if variant else "Add genre", exact=True
     )
-    field.fill("Deep House")
-    action.click()
-    expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
-    expect(field).to_have_value("")
-    expect(field).to_be_enabled()
-    if variant:
-        expect(page.get_by_role("list", name="Genres included in House")).to_contain_text(
-            "Deep House"
-        )
-    else:
-        expect(
-            page.get_by_role("button", name="Included genres for Deep House", exact=True)
-        ).to_be_visible()
-    if fails:
-        held[0].fulfill(status=500, json={"detail": "Couldn’t add genre"})
-        expect(field).to_be_enabled()
-        expect(field).to_have_value("Deep House")
-        expect(action).to_be_enabled()
-        if variant:
-            expect(page.get_by_role("list", name="Genres included in House")).to_have_count(0)
-        else:
-            expect(
-                page.get_by_role("button", name="Included genres for Deep House", exact=True)
-            ).to_have_count(0)
-    else:
-        held[0].fallback()
+    added = (
+        page.get_by_role("list", name="Genres included in House")
+        if variant
+        else page.get_by_role("button", name="Included genres for Deep House", exact=True)
+    )
+
+    def submit():
+        with page.expect_request(lambda request: request.method == "PATCH"):
+            action.click()
+        expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
         expect(field).to_have_value("")
+        expect(field).to_be_enabled()
+        expect(added).to_be_visible()
         if variant:
-            expect(page.get_by_role("list", name="Genres included in House")).to_contain_text(
-                "Deep House"
-            )
-        else:
-            expect(
-                page.get_by_role("button", name="Included genres for Deep House", exact=True)
-            ).to_be_visible()
+            expect(added).to_contain_text("Deep House")
+        return held.pop()
+
+    field.fill("Deep House")
+    submit().fulfill(status=500, json={"detail": "Couldn’t add genre"})
+    expect(field).to_be_enabled()
+    expect(field).to_have_value("Deep House")
+    expect(action).to_be_enabled()
+    expect(added).to_have_count(0)
+    retry = submit()
+    with page.expect_response(lambda r: r.request.method == "PATCH" and r.ok):
+        retry.fallback()
+    expect(field).to_have_value("")
+    expect(added).to_be_visible()
+    if variant:
+        expect(added).to_contain_text("Deep House")
     expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
 
 
@@ -355,8 +349,7 @@ def test_genre_removal_offers_immediate_undo_and_queues_it_after_deletion(
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("fails", [False, True])
-def test_genre_rename_updates_immediately_and_rolls_back_on_error(library_page, width, fails):
+def test_genre_rename_rolls_back_and_retries(library_page, width):
     page, services = library_page
     page.set_viewport_size({"width": width, "height": 1000})
     with services.db.connect() as conn:
@@ -368,27 +361,27 @@ def test_genre_rename_updates_immediately_and_rolls_back_on_error(library_page, 
         "**/api/genres?*",
         lambda route: held.append(route) if route.request.method == "PATCH" else route.fallback(),
     )
-    page.get_by_role("button", name="Rename genre House", exact=True).click()
-    page.get_by_label("Genre name", exact=True).fill("Deep House")
-    page.get_by_role("button", name="Save genre name", exact=True).click()
-    expect(
-        page.get_by_role("button", name="Included genres for Deep House", exact=True)
-    ).to_be_visible()
-    expect(page.get_by_label("Genre name", exact=True)).to_have_count(0)
-    expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
-    if fails:
-        held[0].fulfill(status=500, json={"detail": "Couldn’t save genre"})
-        expect(
-            page.get_by_role("button", name="Included genres for House", exact=True)
-        ).to_be_visible()
-        expect(
-            page.get_by_role("button", name="Included genres for Deep House", exact=True)
-        ).to_have_count(0)
-    else:
-        held[0].fallback()
-        expect(
-            page.get_by_role("button", name="Included genres for Deep House", exact=True)
-        ).to_be_visible()
+    original = page.get_by_role("button", name="Included genres for House", exact=True)
+    renamed = page.get_by_role("button", name="Included genres for Deep House", exact=True)
+    field = page.get_by_label("Genre name", exact=True)
+
+    def rename():
+        page.get_by_role("button", name="Rename genre House", exact=True).click()
+        field.fill("Deep House")
+        with page.expect_request(lambda request: request.method == "PATCH"):
+            page.get_by_role("button", name="Save genre name", exact=True).click()
+        expect(renamed).to_be_visible()
+        expect(field).to_have_count(0)
+        expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
+        return held.pop()
+
+    rename().fulfill(status=500, json={"detail": "Couldn’t save genre"})
+    expect(original).to_be_visible()
+    expect(renamed).to_have_count(0)
+    retry = rename()
+    with page.expect_response(lambda r: r.request.method == "PATCH" and r.ok):
+        retry.fallback()
+    expect(renamed).to_be_visible()
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -812,12 +805,15 @@ def test_background_classification_reveals_only_the_final_genre(browser_page, wi
         "genre": "Raw provider label",
         "facts": {"genres": ["Raw set label"]},
     }
+    page.clock.install()
     open_app(page, queue={"items": [track]})
-    stored = {"genre": None, "reads": 0}
+    reads = 0
+    genre = None
 
     def read(route):
-        stored["reads"] += 1
-        route.fulfill(json={**track, "primary_genre": stored["genre"]})
+        nonlocal reads
+        reads += 1
+        route.fulfill(json={**track, "primary_genre": genre})
 
     page.route("**/api/tracks/1", read)
     page.reload()
@@ -835,7 +831,8 @@ def test_background_classification_reveals_only_the_final_genre(browser_page, wi
     with page.expect_response(
         lambda response: response.url.endswith("/api/tracks/1"), timeout=8000
     ):
-        stored["genre"] = {"id": 2, "label": "Deep House", "basis": "contextual_inference"}
+        genre = {"id": 2, "label": "Deep House", "basis": "contextual_inference"}
+        page.clock.fast_forward(5100)
     expect(slot.locator("[data-slot=badge]")).to_have_text("Deep House")
     animation = slot.evaluate("""el => {
         const content = el.querySelector('[data-slot=collapsible-content]');
@@ -865,8 +862,8 @@ def test_background_classification_reveals_only_the_final_genre(browser_page, wi
         "el => el.getAnimations({subtree:true}).some(a => a.id === 'track-crossfade')"
     )
     if width == 1440 and not reduced:
-        page.wait_for_timeout(5500)
-        assert stored["reads"] == 2
+        page.clock.fast_forward(5500)
+        assert reads == 2
 
 
 @pytest.mark.parametrize("width", [390, 1440])

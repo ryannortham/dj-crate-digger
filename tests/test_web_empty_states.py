@@ -21,12 +21,19 @@ def check_watermark(region, size=72):
     expect(mark).to_have_css("opacity", "0.18")
 
 
-def check_surface(page, name):
+TRACK_FILTERS = ("Search tracks", "Toggle track filters")
+
+
+def check_surface(page, name, *, filters=None):
     check_watermark(page.locator("main"))
     expect(page.locator("main .empty-state")).to_have_count(1)
     expect(page.locator("#inspector-panel, #resize-detail")).to_have_count(0)
     expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if filters:
+        label, toggle = filters
+        expect(page.get_by_role("combobox", name=label, exact=True)).to_be_disabled()
+        expect(page.get_by_role("button", name=toggle, exact=True)).to_be_disabled()
     capture(page, name)
 
 
@@ -46,17 +53,17 @@ def test_fresh_library_empty_screens(fresh_app, width):
     page.set_viewport_size({"width": width, "height": 844})
     page.goto("http://crate.test/?view=queue")
     expect(page.get_by_role("heading", name="No new tracks")).to_be_visible()
-    check_surface(page, "new")
+    check_surface(page, "new", filters=TRACK_FILTERS)
     page.get_by_role("tab", name="Reviewed").click()
     expect(page.get_by_text("Tracks you review will appear here.")).to_be_visible()
-    check_surface(page, "reviewed")
+    check_surface(page, "reviewed", filters=TRACK_FILTERS)
     page.get_by_role("button", name="Artists", exact=True).click()
     expect(page.get_by_text("Sync your collection to see your artists.")).to_be_visible()
-    check_surface(page, "artists")
+    check_surface(page, "artists", filters=("Search artists", "Toggle artist filters"))
     page.get_by_role("button", name="Settings", exact=True).click()
     page.get_by_role("tab", name="Activity").click()
     expect(page.get_by_text("Your activity will appear here.")).to_be_visible()
-    check_surface(page, "activity")
+    check_surface(page, "activity", filters=("Search activity", "Toggle activity filters"))
     assert not any(method == "POST" for method, _ in calls)
 
 
@@ -74,7 +81,7 @@ def test_empty_dig_surfaces(browser_page, width):
     page.get_by_role("tab", name="History").click()
     expect(page.get_by_text("Your completed digs will appear here.")).to_be_visible()
     expect(page.get_by_role("button", name="Start dig")).to_have_count(0)
-    check_surface(page, "history")
+    check_surface(page, "history", filters=("Search history", "Toggle history filters"))
     page.route(
         "**/api/digs**", lambda r: r.fulfill(json=draft.snapshot() | {"sources": [], "source": ""})
     )
@@ -117,10 +124,12 @@ def test_empty_downloads_and_connection_recovery(download_page, width):
     page.route("**/api/downloads?*", lambda route: route.fulfill(json=data))
     page.goto("http://crate.test/?view=downloads")
     expect(page.get_by_text("Tracks you like will appear here.")).to_be_visible()
-    check_surface(page, "downloads")
+    expect(page.locator(".downloads-list .empty-state")).to_be_visible()
+    check_surface(page, "downloads", filters=TRACK_FILTERS)
     page.get_by_role("tab", name="History", exact=True).click()
     expect(page.get_by_text("Your download history will appear here.")).to_be_visible()
-    check_surface(page, "download-history")
+    expect(page.locator(".downloads-list .empty-state")).to_be_visible()
+    check_surface(page, "download-history", filters=TRACK_FILTERS)
     data["unavailable"] = "RuntimeError: /var/tmp/local.sqlite"
     page.goto("http://crate.test/?view=downloads")
     expect(page.get_by_role("button", name="Connection settings")).to_be_visible()

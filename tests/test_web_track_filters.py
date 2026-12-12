@@ -86,31 +86,6 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-filter_views = pytest.mark.parametrize(
-    ("view", "label", "toggle", "pattern"),
-    [
-        ("queue", "Search tracks", "Toggle track filters", "**/api/queue?*"),
-        ("reviewed", "Search tracks", "Toggle track filters", "**/api/tracks/reviewed?*"),
-        ("people", "Search artists", "Toggle artist filters", "**/api/people?*"),
-        ("activity", "Search activity", "Toggle activity filters", "**/api/runs"),
-        ("dig", "Search history", "Toggle history filters", "**/api/people/history?*"),
-    ],
-)
-
-
-@pytest.mark.parametrize("width", [390, 1440])
-@filter_views
-def test_empty_lists_disable_filter_controls(browser_page, width, view, label, toggle, pattern):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 950})
-    mock_routes(page, queue={"items": [], "total": 0})
-    if view == "activity":
-        page.route(pattern, lambda route: route.fulfill(json=[]))
-    page.goto(f"http://crate.test/?view={view}" + ("&tab=history" if view == "dig" else ""))
-    expect(page.get_by_role("combobox", name=label, exact=True)).to_be_disabled()
-    expect(page.get_by_role("button", name=toggle, exact=True)).to_be_disabled()
-
-
 @pytest.mark.parametrize("width", [390, 1440])
 def test_empty_filtered_tracks_remain_editable(library_page, width):
     page, _ = library_page
@@ -126,7 +101,16 @@ def test_empty_filtered_tracks_remain_editable(library_page, width):
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-@filter_views
+@pytest.mark.parametrize(
+    ("view", "label", "toggle", "pattern"),
+    [
+        ("queue", "Search tracks", "Toggle track filters", "**/api/queue?*"),
+        ("reviewed", "Search tracks", "Toggle track filters", "**/api/tracks/reviewed?*"),
+        ("people", "Search artists", "Toggle artist filters", "**/api/people?*"),
+        ("activity", "Search activity", "Toggle activity filters", "**/api/runs"),
+        ("dig", "Search history", "Toggle history filters", "**/api/people/history?*"),
+    ],
+)
 def test_loading_lists_disable_controls_until_response(
     browser_page, width, view, label, toggle, pattern
 ):
