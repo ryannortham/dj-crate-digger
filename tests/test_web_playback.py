@@ -6,6 +6,7 @@ import wave
 
 from playwright.sync_api import expect
 from test_web_browser import open_app
+from web_helpers import resize_and_settle
 
 
 def item(track_id=1):
@@ -248,7 +249,7 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
     reviews = page.locator(".player-tools .review-actions")
 
     def check_geometry(width):
-        page.set_viewport_size({"width": width, "height": 900})
+        resize_and_settle(page, width, 900)
         bounds, review_bounds = bar.bounding_box(), reviews.bounding_box()
         assert bounds["width"] < review_bounds["width"]
         assert review_bounds["x"] - bounds["x"] - bounds["width"] >= 12

@@ -9,6 +9,14 @@ from urllib.parse import urlsplit
 from crate_digger.interfaces.api.app import STATIC
 
 
+def resize_and_settle(page, width, height):
+    page.set_viewport_size({"width": width, "height": height})
+    # Let media queries and ResizeObserver callbacks update the DOM before measuring.
+    page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+
+
 @cache
 def web_assets(root: Path = STATIC) -> dict[str, bytes]:
     """Freeze one built bundle for this test process, including lazy-loaded chunks."""

@@ -11,6 +11,7 @@ from web_helpers import (
     fulfil_disabled_download_stream,
     fulfil_owner_auth,
     fulfil_web_asset,
+    resize_and_settle,
 )
 
 
@@ -500,14 +501,6 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
         for method, path, body in data["calls"]
     )
     expect(app_page.locator(".person-profile")).to_have_count(0)
-
-
-def resize_and_settle(page, width, height):
-    page.set_viewport_size({"width": width, "height": height})
-    # Let media queries and ResizeObserver callbacks update the DOM before measuring.
-    page.evaluate(
-        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
-    )
 
 
 def test_track_headings_stay_below_top_bar_after_scroll_and_resize(app_page):

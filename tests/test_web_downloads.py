@@ -12,7 +12,7 @@ from auth_helpers import create_owner_app as create_app
 from conftest import add_set, track_id
 from playwright.sync_api import expect
 from test_web_playback import item, local_audio
-from web_helpers import fulfil_web_asset, fulfil_web_response
+from web_helpers import fulfil_web_asset, fulfil_web_response, resize_and_settle
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -513,12 +513,13 @@ def test_download_location_has_one_combined_connection_check(download_check_page
     assert list(destination.iterdir()) == []
 
     def check_alignment():
-        assert (
-            button.bounding_box()["x"] >= field.bounding_box()["x"] + field.bounding_box()["width"]
-        )
+        expect(field).to_be_visible()
+        expect(button).to_be_visible()
+        field_box = field.bounding_box()
+        assert button.bounding_box()["x"] >= field_box["x"] + field_box["width"]
 
     check_alignment()
-    page.set_viewport_size({"width": 390, "height": 1000})
+    resize_and_settle(page, 390, 1000)
     check_alignment()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     field.fill(str(folder))
