@@ -1,6 +1,6 @@
 # Releasing the server and native hosts
 
-The single `Container and native hosts` workflow builds one source commit across Linux,
+The `Build, test and release` workflow builds one source commit across Linux,
 Apple silicon and Intel macOS. Pull requests run verification, native packaging and container
 smoke checks with read-only permissions. They never publish or receive publication secrets.
 `main` publishes the tested image and promotes its immutable registry digest to `deploy`;
@@ -75,13 +75,13 @@ Linux builds the web bundle once for all pytest jobs. Three jobs run independent
 `Static checks` runs lockfile validation, lint, type checking, dead code detection and
 duplication checks as separate steps. `Scan for vulnerabilities` checks dependencies.
 `Run UI tests` runs Vitest. All three must pass before publication.
-Two backend jobs and twelve browser jobs split the complete pytest collections by case,
+Two backend jobs and twelve browser jobs depend on the bundle. They divide pytest by feature,
 including Chromium, Firefox, real playback and all viewport combinations. A failure in one
 job leaves the other jobs running for diagnostics. Each retains its own logs and pytest
 jobs also retain JUnit results and the case inventory. See [verification](verification.md)
 for the timing baseline and how to reproduce one job.
 
-Each `Build Mac installer` job checks the lockfile and runs the Collection Host checks
+Each `Collection Host for Mac` job checks the lockfile and runs the Collection Host checks
 alongside packaging with `make -C collection_host -j2 check release VERSION=<version>`.
 It verifies the archive checksum, extracts the ZIP and runs the bundled `collection-host --help`. These checks require no live library or pairing
 credential. Runner labels are `macos-15` (arm64) and `macos-15-intel` (x86_64), listed in
@@ -89,9 +89,10 @@ credential. Runner labels are `macos-15` (arm64) and `macos-15-intel` (x86_64), 
 Both use Python 3.12.12 and uv 0.12.13. A tag supplies its version without `v`; other runs use
 `0.0.0+<full commit SHA>`.
 
-The read-only image job builds the runtime concurrently with both native jobs. It waits
-for the two checked installers from the current workflow run before adding them to the
-image. Publication depends on both native jobs succeeding as well as all Linux checks. The build
+The server runtime builds alongside both Mac installers. BuildKit exports the runtime
+layers to the GitHub Actions cache. The packaging job depends on all three builds,
+imports that cache and can rebuild missing layers. Main pushes can also import the
+previous commit’s registry cache. Each installer comes from this run. The build
 context contract is the root `installers/` directory with these release payload names:
 
 ```text
@@ -115,16 +116,16 @@ files or native service state into this directory.
 
 Container smoke also requires both packages to appear in owner Connections, rejects anonymous
 and integration-key downloads, and verifies the downloaded bytes against their checksums.
-Both BuildKit solves share the builder and cache imports. The final solve exports
-compressed OCI layers once. The image job prunes its temporary builder’s cache, loads the image
-with Skopeo and checks the Docker configuration digest against the OCI manifest before
-smoke testing. Buildx removes the builder after the build summaries finish.
-After smoke succeeds, only publishable runs upload the OCI directory.
+Packaging uploads one compressed OCI layout with one-day retention on every run.
+A separate smoke job loads it with Skopeo and checks the Docker configuration digest
+against the OCI manifest. Publication requires a passing smoke job, validated test
+results, static checks, vulnerability scanning and UI tests.
 The publication job verifies the transferred manifest against the smoke job’s digest,
 copies it with ORAS and checks that each registry tag resolves to that same digest. A newer main push cancels
-superseded work. Version tags keep their own release runs. Native release assets are uploaded to a draft
+superseded work. Version tags keep their own release runs. A separate tag-only job rechecks the tag
+and installer checksums before uploading native assets to a draft
 release before it becomes visible. A failed upload leaves a draft for inspection/removal;
-remove that incomplete draft before rerunning the publication job. Do not replace assets of
+remove that incomplete draft before rerunning the installer release job. Do not replace assets of
 an already published version: issue a new version. Registry and Release publication are not
 an atomic cross-service transaction; a Release failure can leave the tested image published,
 but cannot promote a tag to the NAS. Deployment promotion retains serialisation, immutable

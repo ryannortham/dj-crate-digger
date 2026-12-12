@@ -182,24 +182,20 @@ class TimingTests(unittest.TestCase):
         self.assertIn("publish: 10s before start", output.getvalue())
 
     def test_workflow_display_names_preserve_timing(self):
+        self.jobs[0]["name"] = "Package Docker image"
+        self.jobs[1]["name"] = "Collection Host for Mac · Intel"
+        self.jobs[2]["name"] = "Publish Docker image"
+        self.jobs[3]["name"] = "Update deployment branch"
+        promote, record = self.jobs[3]["steps"]
+        promote["name"] = "Update deploy branch"
+        record["name"] = "Record promoted image"
+        self.jobs.append({"name": "Publish Mac installers", "conclusion": "skipped"})
         workflow = (ROOT / ".github/workflows/container.yaml").read_text()
-        for item, label in zip(
-            [*self.jobs, *self.jobs[-1]["steps"]],
-            [
-                "Build Docker image",
-                "Build Mac installer · Intel",
-                "Publish Docker image",
-                "Update deployment branch",
-                "Update deploy branch",
-                "Record promoted image",
-            ],
-            strict=True,
-        ):
-            self.assertIn("name: " + label.split(" · ")[0], workflow)
-            item["name"] = label
+        for item in [*self.jobs, promote, record]:
+            self.assertIn("name: " + item["name"].split(" · ")[0], workflow)
         with redirect_stdout(io.StringIO()) as output:
             self.assertTrue(report(self.run, self.jobs))
-            self.jobs[-1]["steps"][0]["conclusion"] = "skipped"
+            promote["conclusion"] = "skipped"
             self.assertFalse(report(self.run, self.jobs))
         self.assertIn("Through promotion: 300s", output.getvalue())
 

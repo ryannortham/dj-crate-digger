@@ -21,6 +21,12 @@ def seconds(item: dict) -> int:
 
 def report(run: dict, jobs: list[dict]) -> bool:
     print(run["html_url"], run["head_sha"])
+    # The tag-only installer release is intentionally skipped on main.
+    jobs = [
+        job
+        for job in jobs
+        if not (job["name"] == "Publish Mac installers" and job["conclusion"] == "skipped")
+    ]
     if run["run_attempt"] != 1 or any(not job["completed_at"] for job in jobs):
         print("Use a finished first attempt for reproducible runner minutes.")
         return False
@@ -30,7 +36,16 @@ def report(run: dict, jobs: list[dict]) -> bool:
         offset = timestamp(job["started_at"]) - created
         print(f"+{offset:4}s {seconds(job):4}s {job['name']} ({job['conclusion']})")
         if job["name"] in PUBLISH | DEPLOY or job["name"].startswith(
-            ("Build Mac installer · ", "Build Docker image", "native ", "image")
+            (
+                "Collection Host for Mac · ",
+                "Build server runtime",
+                "Package Docker image",
+                "Smoke-test container",
+                "Build Mac installer · ",
+                "Build Docker image",
+                "native ",
+                "image",
+            )
         ):
             for step in job["steps"]:
                 if step["conclusion"] == "success":

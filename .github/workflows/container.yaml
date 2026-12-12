@@ -1,4 +1,4 @@
-name: Container and native hosts
+name: Build, test and release
 on:
   pull_request:
   push:
@@ -63,7 +63,7 @@ jobs:
           python-version: '3.12.12'
           # Linux workers share one key. The verify job populates it for all shards.
           # Native runners have separate keys for each architecture.
-          save-cache: ${{ github.job == 'verify' || github.job == 'native' }}
+          save-cache: ${{ github.job == 'verify' || github.job == 'macos-installers' }}
       - *node
       - *install-ui
       - &install-python
@@ -82,15 +82,12 @@ jobs:
       - name: Detect duplication
         run: make duplicates 2>&1 | tee ci-results/duplicates.log
       - &evidence
-        name: Upload results
+        name: Upload check logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: verification-${{ github.job }}-${{ strategy.job-index || 0 }}-${{ github.sha }}
-          path: |
-            ci-results/*.log
-            ci-results/*.xml
-            ci-results/*.json
+          name: verification-${{ github.job }}-${{ github.sha }}
+          path: ci-results/*.log
           retention-days: 14
 
   security:
@@ -127,17 +124,17 @@ jobs:
           make test-ui 2>&1 | tee ci-results/vitest.log
       - *evidence
 
-  backend:
-    name: Run backend tests · ${{ matrix.shard }}/${{ strategy.job-total }}
-    permissions: &test-permissions
-      contents: read
-      actions: read
+  backend-tests:
+    name: Backend · ${{ matrix.area }}
+    needs: web
+    env:
+      TEST_SUITE: backend
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        area: [Application services, Discovery and ranking]
     steps: &pytest
       - *checkout
       - *uv
@@ -147,53 +144,62 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg pulseaudio
       - *install-python
       - name: Install Chromium and Firefox
-        if: github.job == 'browser'
+        if: github.job == 'browser-tests'
         run: uv run --frozen --with playwright==1.63.0 playwright install --with-deps --only-shell chromium firefox --no-remove
-      - name: Wait for web bundle
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          rm -rf crate_digger/interfaces/api/static
-          for attempt in {1..30}; do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=web-$GITHUB_SHA" |
-              jq -e --arg name "web-$GITHUB_SHA" 'any(.artifacts[]; .name == $name and .expired == false)' > /dev/null; then
-              exit 0
-            fi
-            sleep 3
-          done
-          echo "Web bundle unavailable for $GITHUB_SHA"
-          exit 1
+      - name: Clear checked-in assets
+        run: rm -rf crate_digger/interfaces/api/static
       - name: Download web bundle
         uses: actions/download-artifact@v8
         with:
           name: web-${{ github.sha }}
           path: crate_digger/interfaces/api/static
-      - name: Run pytest
+      - name: Test ${{ matrix.area }}
         env:
-          SHARD_INDEX: ${{ strategy.job-index }}
-          SHARD_COUNT: ${{ strategy.job-total }}
           PYTHONHASHSEED: '0'
-          PYTEST_ADDOPTS: --inventory=ci-results/inventory.json --junitxml=ci-results/pytest.xml --basetemp=ci-results/tmp
+          PYTEST_ADDOPTS: --test-area="${{ matrix.area }}" --inventory=ci-results/inventory.json --junitxml=ci-results/pytest.xml --basetemp=ci-results/tmp
         run: |
           mkdir -p ci-results
           set -o pipefail
-          make test-${{ github.job }}-ci 2>&1 | tee ci-results/pytest.log
-      - *evidence
+          make "test-$TEST_SUITE-ci" 2>&1 | tee ci-results/pytest.log
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verification-${{ github.job }}-${{ strategy.job-index }}-${{ github.sha }}
+          path: |
+            ci-results/*.log
+            ci-results/*.xml
+            ci-results/*.json
+          retention-days: 14
 
-  browser:
-    name: Run browser tests · ${{ matrix.shard }}/${{ strategy.job-total }}
-    permissions: *test-permissions
+  browser-tests:
+    name: Browser · ${{ matrix.area }}
+    needs: web
+    env:
+      TEST_SUITE: browser
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        area:
+          - Artist profiles
+          - Artist navigation
+          - Library metadata
+          - Dig preparation
+          - Downloads
+          - Playback
+          - Music providers
+          - Track reviews
+          - Library browsing
+          - Layout and motion
+          - Workspace
+          - Source connections
     steps: *pytest
 
   coverage:
     name: Validate test results
-    needs: [backend, browser]
+    needs: [backend-tests, browser-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
@@ -201,20 +207,20 @@ jobs:
       - name: Download browser results
         uses: actions/download-artifact@v8
         with:
-          pattern: verification-browser-*-${{ github.sha }}
+          pattern: verification-browser-tests-*-${{ github.sha }}
           path: results
       - name: Download backend results
         uses: actions/download-artifact@v8
         with:
-          pattern: verification-backend-*-${{ github.sha }}
+          pattern: verification-backend-tests-*-${{ github.sha }}
           path: results
       - name: Check for missing or duplicate tests
         run: |
           set -o pipefail
           python3 scripts/browser_report.py results | tee -a "$GITHUB_STEP_SUMMARY"
 
-  native:
-    name: Build Mac installer · ${{ matrix.platform }}
+  macos-installers:
+    name: Collection Host for Mac · ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
@@ -272,37 +278,23 @@ jobs:
           name: native-tests-${{ matrix.arch }}-${{ github.sha }}
           path: collection_host/ci-native-tests.xml
 
-  image:
-    name: Build Docker image
+  runtime:
+    name: Build server runtime
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
       packages: read
     env:
       DOCKER_BUILD_RECORD_UPLOAD: false
-    outputs:
-      digest: ${{ steps.loaded.outputs.digest }}
     steps:
       - *checkout
-      - name: Monitor disk usage
-        run: |
-          (while true; do
-            df -B1 --output=used,avail "$RUNNER_TEMP" | tail -1
-            sleep 2
-          done) > "$RUNNER_TEMP/disk.log" 2>&1 < /dev/null &
-          echo "$!" > "$RUNNER_TEMP/sampler.pid"
-      - name: Set up Skopeo
-        run: |
-          if ! command -v skopeo; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends skopeo
-          fi
-      - name: Set up Buildx
+      - &buildx
+        name: Set up Buildx
         uses: docker/setup-buildx-action@v4
         id: builder
-      - name: Sign in to GHCR
+      - &registry
+        name: Sign in to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v4
         with:
@@ -317,33 +309,36 @@ jobs:
           secrets: &browser-fetch |
             github_token=${{ github.token }}
           target: runtime
-          # The cache-only solve need not materialise layers. Import on both solves.
+          # Both runners can fall back to a clean build on a cache miss.
           cache-from: &server-cache |
             type=gha,scope=server
             ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=registry,ref=ghcr.io/{0}:{1}', github.repository, github.event.before) || '' }}
           outputs: type=cacheonly
-      - name: Wait for Mac installers
-        env:
-          GH_TOKEN: ${{ github.token }}
+          cache-to: type=gha,scope=server,mode=min
+
+  image:
+    name: Package Docker image
+    needs: [runtime, macos-installers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DOCKER_BUILD_RECORD_UPLOAD: false
+    steps:
+      - *checkout
+      - *buildx
+      - *registry
+      - name: Monitor disk usage
         run: |
-          for attempt in {1..60}; do
-            jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100")
-            if jq -e 'any(.jobs[]; (.name | startswith("Build Mac installer · ")) and .conclusion != null and .conclusion != "success")' <<< "$jobs" > /dev/null; then
-              echo "Native verification failed"
-              exit 1
-            fi
-            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
-              jq -e --arg sha "$GITHUB_SHA" '
-                [.artifacts[] | select(.expired == false) | .name] |
-                contains(["native-package-arm64-" + $sha, "native-package-x86_64-" + $sha])
-              ' > /dev/null; then
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "Missing native installers"
-          exit 1
-      - name: Download Mac installers
+          (while true; do
+            df -B1 --output=used,avail "$RUNNER_TEMP" | tail -1
+            sleep 2
+          done) > "$RUNNER_TEMP/disk.log" 2>&1 < /dev/null &
+          echo "$!" > "$RUNNER_TEMP/sampler.pid"
+      - &installers
+        name: Download Mac installers
         uses: actions/download-artifact@v8
         with:
           pattern: native-package-*-${{ github.sha }}
@@ -358,7 +353,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_release_pipeline.py
       - name: Validate Compose configuration
         run: docker compose config --quiet
-      - name: Package Docker image
+      - name: Embed Mac installers
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -373,27 +368,12 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           outputs: type=oci,dest=${{ runner.temp }}/image,tar=false,compression-level=1
-      - name: Free build cache
-        env:
-          BUILDER: ${{ steps.builder.outputs.name }}
-        run: |
-          # Both build actions need the builder for their post-job summaries.
-          docker buildx prune --builder "$BUILDER" --all --force
-      - name: Load Docker image
-        id: loaded
-        run: |
-          image="local/crate-digger:$GITHUB_SHA"
-          skopeo copy "oci:$RUNNER_TEMP/image" "docker-daemon:$image"
-          python3 scripts/publish_image.py "$RUNNER_TEMP/image" \
-            --loaded-config "$(docker image inspect --format '{{.Id}}' "$image")"
-      - name: Smoke-test container
-        run: python3 scripts/smoke_container.py "local/crate-digger:$GITHUB_SHA" --require-native-installers
-      - name: Upload tested image
+      - name: Upload packaged image
         uses: actions/upload-artifact@v7
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         with:
           name: image-${{ github.sha }}
           path: ${{ runner.temp }}/image
+          if-no-files-found: error
           retention-days: 1
           compression-level: 0
 
@@ -406,14 +386,45 @@ jobs:
                  END { print "Peak bytes used:", peak, "bytes available:", free }' "$RUNNER_TEMP/disk.log"
           fi
 
+  smoke:
+    name: Smoke-test container
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.loaded.outputs.digest }}
+    steps:
+      - *checkout
+      - name: Set up Skopeo
+        run: |
+          if ! command -v skopeo; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+      - &download-image
+        name: Download packaged image
+        uses: actions/download-artifact@v8
+        with:
+          name: image-${{ github.sha }}
+          path: ${{ runner.temp }}/image
+      - name: Load Docker image
+        id: loaded
+        run: |
+          image="local/crate-digger:$GITHUB_SHA"
+          skopeo copy "oci:$RUNNER_TEMP/image" "docker-daemon:$image"
+          python3 scripts/publish_image.py "$RUNNER_TEMP/image" \
+            --loaded-config "$(docker image inspect --format '{{.Id}}' "$image")"
+      - name: Test startup and replacement
+        run: python3 scripts/smoke_container.py "local/crate-digger:$GITHUB_SHA" --require-native-installers
+
   publish:
     name: Publish Docker image
-    needs: [web, verify, security, ui, coverage, native, image]
+    needs: [verify, security, ui, coverage, smoke]
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
       packages: write
     outputs:
       image: ${{ steps.publish.outputs.image }}
@@ -425,36 +436,43 @@ jobs:
           curl -fsSL --retry 3 https://github.com/oras-project/oras/releases/download/v1.3.0/oras_1.3.0_linux_amd64.tar.gz -o oras.tgz
           echo '6cdc692f929100feb08aa8de584d02f7bcc30ec7d88bc2adc2054d782db57c64  oras.tgz' | sha256sum -c -
           tar -xzf oras.tgz oras
-      - name: Download tested image
-        uses: actions/download-artifact@v8
-        with:
-          name: image-${{ github.sha }}
-          path: ${{ runner.temp }}/image
-      - name: Download Mac installers
-        uses: actions/download-artifact@v8
-        with:
-          pattern: native-package-*-${{ github.sha }}
-          path: installers
-          merge-multiple: true
-      - name: Verify release tag
+      - *download-image
+      - &check-tag
+        name: Verify release tag
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
-      - name: Verify Mac installers
-        run: python3 scripts/verify_installers.py installers
       - name: Push image to GHCR
         id: publish
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TESTED_DIGEST: ${{ needs.image.outputs.digest }}
+          TESTED_DIGEST: ${{ needs.smoke.outputs.digest }}
         run: |
           oras="$RUNNER_TEMP/oras"
           printf '%s' "$REGISTRY_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           python3 scripts/publish_image.py "$RUNNER_TEMP/image" --tested-digest "$TESTED_DIGEST"
-      - name: Publish Mac installers
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Sign out of GHCR
+        if: always()
+        run: |
+          if [ -x "$RUNNER_TEMP/oras" ]; then "$RUNNER_TEMP/oras" logout ghcr.io; fi
+
+  release:
+    name: Publish Mac installers
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - *checkout
+      - *installers
+      - name: Verify Mac installers
+        run: python3 scripts/verify_installers.py installers
+      - *check-tag
+      - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -462,10 +480,6 @@ jobs:
             --notes "Native hosts and server built and tested from $GITHUB_SHA. Native bundles are not Developer ID signed or notarised." \
             installers/*.zip installers/*.zip.sha256
           gh release edit "$GITHUB_REF_NAME" --draft=false
-      - name: Sign out of GHCR
-        if: always()
-        run: |
-          if [ -x "$RUNNER_TEMP/oras" ]; then "$RUNNER_TEMP/oras" logout ghcr.io; fi
 
   deployment:
     name: Update deployment branch

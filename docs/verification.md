@@ -113,9 +113,8 @@ finished all test jobs 4m55s after the push, including 52s queued. JUnit contain
 unique browser cases and 1,326 unique backend cases. The longest browser test step took
 2m31s. Aggregate browser case time remained 25m48s. Image construction took 110s,
 Docker archive export 98s and Actions cache export 268s. Reloading the archive filled
-the runner disk. The revised pipeline builds the runtime during native packaging,
-omits font groups the bundled manifest excludes from Linux, and frees builder storage
-before smoke. Measure the full release separately from the test jobs.
+the runner disk. The current pipeline builds the runtime during native packaging and loads the
+packaged image on a separate smoke runner. Measure the full release separately from the test jobs.
 
 In a local two-worker comparison the 41 Vitest files took 219.89s with the default pool
 and 58.79s with `vmThreads` and the two stream suites in Node. All 224 cases passed
@@ -150,24 +149,27 @@ and 31.12s after, summed from JUnit. The 200 correlated samples took 12.5s on Gi
 but exercise numerical convergence near rounding limits. Keep them alongside the
 sparse holdouts and the 50 constrained samples with independent gradient checks.
 
-Local `make verify` runs every case without sharding. To reproduce one CI job after
-`make init`, use its zero-based index and the size of its matrix. Rebuild the web bundle
-first if UI sources changed.
+Local `make verify` runs every case. To reproduce a matrix job after `make init`,
+use its exact area label. Rebuild the web bundle first if UI sources changed.
 
 ```sh
-PYTHONHASHSEED=0 SHARD_INDEX=0 SHARD_COUNT=12 make test-browser-ci
-PYTHONHASHSEED=0 SHARD_INDEX=0 SHARD_COUNT=2 make test-backend-ci
+PYTHONHASHSEED=0 PYTEST_ADDOPTS='--test-area="Track reviews"' make test-browser-ci
+PYTHONHASHSEED=0 PYTEST_ADDOPTS='--test-area="Discovery and ranking"' make test-backend-ci
 ```
 
-The matrix supplies both values through GitHub's strategy context. Every job collects
-the same cases. The pytest plugin assigns cases that depend on `web_playwright` or
-`engine_page` to the browser suite, including indirect fixtures. Mark any direct launch
-outside those fixtures with `@pytest.mark.browser`. Backend jobs take every Nth case.
-Browser jobs distribute the longest cases first to the worker with the least
-estimated work, keeping collection order within a worker. `scripts/browser_times.json`
-records rounded local seconds for cases over ten seconds. New and shorter cases
-use an estimate of seven. Recalibrate with hosted JUnit data when available. The uploaded `inventory.json` records the complete mapping
-and the selected node IDs. To inspect both suites locally without launching browsers, run
+Every worker collects the same inventory. Cases using `web_playwright` or `engine_page`
+belong to the browser suite, including indirect fixtures. Mark direct launches with
+`@pytest.mark.browser`. Only then does `scripts/ci_shard.py` assign each case to an area.
+New modules default to Workspace or Application services. Update the mapping when
+adding focused modules and review the balance using the uploaded JUnit timings.
+Numeric `SHARD_INDEX` and `SHARD_COUNT` remain available for local splits without an area.
+
+Replaying [run 49025150714](https://github.com/ryannortham/dj-crate-digger/actions/runs/49025150714)
+with the feature groups put 19.5–28.4 seconds of browser work and 70.1–74.1 seconds
+of backend work on each worker in its suite. The previous ranges were 19.3–30.2 and
+58.7–85.5 seconds. These estimates exclude setup and changes in fixture reuse.
+The uploaded `inventory.json` records the complete mapping and selected node IDs.
+To inspect both suites locally without launching browsers, run
 
 ```sh
 uv run --frozen --with playwright==1.63.0 python -m pytest -p scripts.ci_shard --collect-only -q --inventory=.local/inventory.json

@@ -103,3 +103,46 @@ def test_long_browser_cases_are_distributed_before_unmeasured_ones():
     estimates = {"longest": 30, "long": 20}
     assert ci_shard.browser_shard(cases, 0, 2, estimates) == [cases[3], cases[4]]
     assert ci_shard.browser_shard(cases, 1, 2, estimates) == [cases[0], cases[1], cases[2]]
+
+
+def test_feature_matrices_select_each_case_once(monkeypatch):
+    from pathlib import Path
+
+    import yaml
+
+    from scripts.ci_shard import BROWSER_AREAS
+
+    workflow = Path(__file__).resolve().parents[1] / ".github/workflows/container.yaml"
+    jobs = yaml.safe_load(workflow.read_text())["jobs"]
+    monkeypatch.delenv("SHARD_INDEX", raising=False)
+    monkeypatch.delenv("SHARD_COUNT", raising=False)
+    cases = [
+        Case("tests/test_ranking.py::test_fit"),
+        Case("tests/test_new.py::test_backend"),
+        Case("tests/test_new.py::test_view", "engine_page"),
+        Case("tests/test_web_people_tuning.py::test_artist_cards", "web_playwright"),
+        Case("tests/test_web_people_tuning.py::test_profile", "web_playwright"),
+    ]
+    for modules in BROWSER_AREAS.values():
+        cases.extend(
+            Case(f"tests/test_web_{name}.py::test_ui", marked=True) for name in modules.split()
+        )
+    selected = []
+    for suite in ("backend", "browser"):
+        job = jobs[f"{suite}-tests"]
+        assert job["needs"] == "web"
+        assert job["env"]["TEST_SUITE"] == suite
+        for area in job["strategy"]["matrix"]["area"]:
+            options = {"suite": suite, "also": [], "test_area": area}
+            config = SimpleNamespace(
+                getoption=options.get,
+                hook=SimpleNamespace(pytest_deselected=lambda items: None),
+            )
+            items = cases.copy()
+            pytest_collection_modifyitems(config, items)
+            assert items and all(uses_browser(item) == (suite == "browser") for item in items)
+            selected.extend(items)
+    assert sorted(i.nodeid for i in selected) == sorted(i.nodeid for i in cases)
+    options["test_area"] = "Missing"
+    with pytest.raises(pytest.UsageError, match="No browser cases"):
+        pytest_collection_modifyitems(config, cases.copy())

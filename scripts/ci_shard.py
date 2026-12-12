@@ -11,8 +11,67 @@ import pytest
 BROWSER_LIMIT = 149
 
 
+# Assign only after fixture classification. Mixed modules can contribute to both suites.
+# New backend modules run with the application, new browser modules with the workspace.
+DISCOVERY = {
+    "artist_taste",
+    "assessment_refresh",
+    "decisions",
+    "decisions_spend",
+    "digs",
+    "evolving_taste",
+    "genres",
+    "judge_choice",
+    "learn",
+    "local_feedback",
+    "person_recommendations",
+    "prepared_digs",
+    "ranking",
+    "recommendation_readiness",
+    "search_plan",
+    "search_target_terminology",
+    "taste_settings",
+    "tracklists",
+    "tracklists_1001",
+}
+BROWSER_AREAS = {
+    "Artist profiles": "artist_affinities portrait_crops",
+    "Artist navigation": "people_tuning",
+    "Library metadata": "artist_names genres",
+    "Dig preparation": "prepared_digs dig_mural dig_completion",
+    "Downloads": "downloads run_trace",
+    "Playback": "playback hls_cache play_queue",
+    "Music providers": "beatport soundcloud soundcloud_login soundcloud_search",
+    "Track reviews": (
+        "review_controls local_feedback outcomes track_filters grouping display_trust row_selection"
+    ),
+    "Library browsing": "browser roundtrip",
+    "Layout and motion": (
+        "loading visual_preview motion control_motion track_transitions "
+        "hover_controls control_semantics"
+    ),
+    "Workspace": "artwork artwork_loading empty_states",
+    "Source connections": "connections tracklists_1001 collection_hosts onboarding owner_auth",
+}
+AREA_BY_MODULE = {
+    module: area for area, modules in BROWSER_AREAS.items() for module in modules.split()
+}
+
+
+def case_area(nodeid, suite):
+    path, _, case = nodeid.partition("::")
+    module = Path(path).stem.removeprefix("test_")
+    if suite == "backend":
+        return "Discovery and ranking" if module in DISCOVERY else "Application services"
+    module = module.removeprefix("web_")
+    if module == "people_tuning" and case.startswith("test_artist"):
+        return "Artist profiles"
+    return AREA_BY_MODULE.get(module, "Workspace")
+
+
 def pytest_addoption(parser):
     parser.addoption("--suite", choices=("browser", "backend"))
+    parser.addoption("--test-area", help="Run one functional area of the selected suite")
     parser.addoption("--also", action="append", default=[], help="Include this file or node too")
     parser.addoption("--inventory", type=Path)
     parser.addoption("--prepare-browser", action="store_true")
@@ -43,6 +102,25 @@ def includes(node, selector):
     return node == selector or node.startswith((selector + "::", selector + "["))
 
 
+def select_worker(selected, suite, area, extras):
+    index = int(os.environ.get("SHARD_INDEX", "0"))
+    count = int(os.environ.get("SHARD_COUNT", "1"))
+    if not 0 <= index < count:
+        raise pytest.UsageError("Expected 0 <= SHARD_INDEX < SHARD_COUNT")
+    if area:
+        if not suite or count != 1 or extras:
+            raise pytest.UsageError(
+                "--test-area requires one suite without extra selectors or shards"
+            )
+        selected = [item for item in selected if case_area(item.nodeid, suite) == area]
+        if not selected:
+            raise pytest.UsageError(f"No {suite} cases for --test-area={area}")
+        return selected
+    if suite == "browser" and count > 1:
+        return browser_shard(selected, index, count)
+    return selected[index::count]
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config, items):
     suite = config.getoption("suite")
@@ -63,14 +141,7 @@ def pytest_collection_modifyitems(config, items):
             raise pytest.UsageError(f"No tests matched {selector}")
         selected.extend(item for item in matches if item not in selected)
 
-    index = int(os.environ.get("SHARD_INDEX", "0"))
-    count = int(os.environ.get("SHARD_COUNT", "1"))
-    if not 0 <= index < count:
-        raise pytest.UsageError("Expected 0 <= SHARD_INDEX < SHARD_COUNT")
-    if suite == "browser" and count > 1:
-        selected = browser_shard(selected, index, count)
-    else:
-        selected = selected[index::count]
+    selected = select_worker(selected, suite, config.getoption("test_area"), extras)
     keep = set(selected)
     config.hook.pytest_deselected(items=[item for item in items if item not in keep])
     items[:] = selected
