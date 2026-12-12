@@ -126,21 +126,21 @@ jobs:
     steps:
       - *checkout
       - *uv
-      - name: Verify native architecture, lockfile, lint and tests
+      - name: Verify native sources alongside packaging and install smoke
         env:
-          EXPECTED_ARCH: ${{ matrix.arch }}
+          ARCH: ${{ matrix.arch }}
           PYTEST_ADDOPTS: --junitxml=ci-native-tests.xml
         run: |
-          test "$(uname -m)" = "$EXPECTED_ARCH"
+          test "$(uname -m)" = "$ARCH"
+          uv lock --project collection_host --check
           uv sync --project collection_host --frozen
-          make collection-host-check
-      - name: Package and smoke PyInstaller bundle
+          version="0.0.0+${GITHUB_SHA}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; fi
+          make -C collection_host -j2 check release VERSION="$version"
+      - name: Verify checksums and extracted executable
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          version="0.0.0+${GITHUB_SHA}"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; fi
-          make -C collection_host release VERSION="$version"
           cd collection_host/dist/release
           shasum -a 256 -c "collection-host-macos-$ARCH.zip.sha256"
           unzip -q "collection-host-macos-$ARCH.zip" -d "$RUNNER_TEMP/native-smoke"
