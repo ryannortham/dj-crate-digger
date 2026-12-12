@@ -71,17 +71,19 @@ before a deployment that changes its schema; rollback needs compatible code and 
 
 ## Gates and artifact contract
 
-Linux builds the web bundle once for all pytest jobs. A separate job runs static checks
-(lockfiles, Python/UI lint, types, dead code, duplication and dependency audits), then Vitest.
+Linux builds the web bundle once for all pytest jobs. Three jobs run independently.
+`Static checks` runs lockfile validation, lint, type checking, dead code detection and
+duplication checks as separate steps. `Scan for vulnerabilities` checks dependencies.
+`Run UI tests` runs Vitest. All three must pass before publication.
 Two backend jobs and twelve browser jobs split the complete pytest collections by case,
 including Chromium, Firefox, real playback and all viewport combinations. A failure in one
 job leaves the other jobs running for diagnostics. Each retains its own logs and pytest
 jobs also retain JUnit results and the case inventory. See [verification](verification.md)
 for the timing baseline and how to reproduce one job.
 
-Native jobs run lockfile validation, lint/format checks and all native tests, then
-`make -C collection_host release VERSION=<version>`, validate the archive checksum, extract it
-and run the bundled `collection-host --help`. These checks require no live library or pairing
+Each `Build Mac installer` job checks the lockfile and runs the Collection Host checks
+alongside packaging with `make -C collection_host -j2 check release VERSION=<version>`.
+It verifies the archive checksum, extracts the ZIP and runs the bundled `collection-host --help`. These checks require no live library or pairing
 credential. Runner labels are `macos-15` (arm64) and `macos-15-intel` (x86_64), listed in
 [GitHub's private-repository runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-private-repositories).
 Both use Python 3.12.12 and uv 0.12.13. A tag supplies its version without `v`; other runs use

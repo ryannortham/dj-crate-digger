@@ -58,7 +58,7 @@ reload, history and measured layout. See the mappings for [People](browser-peopl
 [Setup and playback](browser-playback.md). Four source cases use Chromium for
 form submission, empty results, redirection and session reuse.
 
-The coverage job joins each shard's inventory with its JUnit file. It rejects
+The `Validate test results` job joins each shard's inventory with its JUnit file. It rejects
 missing, repeated or skipped cases, reports the ten slowest browser cases and
 sums case seconds. Its elapsed interval spans the first to last browser pytest
 session. Use the job timestamps for provisioning and runner minutes. To check

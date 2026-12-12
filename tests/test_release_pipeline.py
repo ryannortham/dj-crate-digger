@@ -181,6 +181,28 @@ class TimingTests(unittest.TestCase):
         self.assertIn("image: 20s before start", output.getvalue())
         self.assertIn("publish: 10s before start", output.getvalue())
 
+    def test_workflow_display_names_preserve_timing(self):
+        workflow = (ROOT / ".github/workflows/container.yaml").read_text()
+        for item, label in zip(
+            [*self.jobs, *self.jobs[-1]["steps"]],
+            [
+                "Build Docker image",
+                "Build Mac installer · Intel",
+                "Publish Docker image",
+                "Update deployment branch",
+                "Update deploy branch",
+                "Record promoted image",
+            ],
+            strict=True,
+        ):
+            self.assertIn("name: " + label.split(" · ")[0], workflow)
+            item["name"] = label
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertTrue(report(self.run, self.jobs))
+            self.jobs[-1]["steps"][0]["conclusion"] = "skipped"
+            self.assertFalse(report(self.run, self.jobs))
+        self.assertIn("Through promotion: 300s", output.getvalue())
+
     def test_over_budget_cancelled_stale_and_failed_runs_never_qualify(self):
         with redirect_stdout(io.StringIO()):
             self.assertFalse(report(self.run | {"created_at": "2026-12-12T00:59:59Z"}, self.jobs))

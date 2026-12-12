@@ -6,6 +6,10 @@ import shutil
 import subprocess
 from datetime import datetime
 
+# GitHub returns display names only. Keep historical runs comparable.
+PUBLISH = {"Publish Docker image", "publish"}
+DEPLOY = {"Update deployment branch", "deployment"}
+
 
 def timestamp(value: str) -> int:
     return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp())
@@ -25,7 +29,9 @@ def report(run: dict, jobs: list[dict]) -> bool:
     for job in sorted(jobs, key=lambda j: j["started_at"]):
         offset = timestamp(job["started_at"]) - created
         print(f"+{offset:4}s {seconds(job):4}s {job['name']} ({job['conclusion']})")
-        if job["name"].startswith(("native ", "image", "publish", "deployment")):
+        if job["name"] in PUBLISH | DEPLOY or job["name"].startswith(
+            ("Build Mac installer · ", "Build Docker image", "native ", "image")
+        ):
             for step in job["steps"]:
                 if step["conclusion"] == "success":
                     print(f"       {seconds(step):4}s   {step['name']}")
@@ -37,10 +43,13 @@ def report(run: dict, jobs: list[dict]) -> bool:
     ):
         print("Only a successful main push qualifies.")
         return False
-    gates = [job for job in jobs if job["name"] not in {"publish", "deployment"}]
+    gates = [job for job in jobs if job["name"] not in PUBLISH | DEPLOY]
+    publication = next((job for job in jobs if job["name"] in PUBLISH), None)
+    deployment = next((job for job in jobs if job["name"] in DEPLOY), None)
+    if not gates or not publication or not deployment:
+        print("Missing release jobs.")
+        return False
     last = max(gates, key=lambda job: job["completed_at"])
-    publication = next(job for job in jobs if job["name"] == "publish")
-    deployment = next(job for job in jobs if job["name"] == "deployment")
     for job, ready in (
         (last, created),
         (publication, timestamp(last["completed_at"])),
@@ -51,10 +60,15 @@ def report(run: dict, jobs: list[dict]) -> bool:
     successful = {
         step["name"]: step for step in deployment["steps"] if step["conclusion"] == "success"
     }
-    if "Record completed promotion" not in successful:
+    promoted = successful.get("Update deploy branch") or successful.get(
+        "Promote tested image for Portainer polling"
+    )
+    if (
+        not promoted
+        or not {"Record promoted image", "Record completed promotion"} & successful.keys()
+    ):
         print("No confirmed deployment branch update.")
         return False
-    promoted = successful["Promote tested image for Portainer polling"]
     elapsed = timestamp(promoted["completed_at"]) - created
     print(f"Through promotion: {elapsed}s. Difference from 120s: {elapsed - 120:+}s.")
     return elapsed <= 300
