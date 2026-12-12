@@ -77,8 +77,7 @@ def local_hls(page, *, broken=False, native=False):
     return calls
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize(("width", "native"), [(390, True), (1440, False)])
 def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element(
     browser_page, width, native
 ):

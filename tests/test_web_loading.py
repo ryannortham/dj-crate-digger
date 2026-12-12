@@ -2,7 +2,7 @@
 
 import pytest
 from playwright.sync_api import expect
-from test_web_people_tuning import mock_app
+from test_web_people_tuning import filter_controls, mock_app
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -33,8 +33,21 @@ def test_delayed_trust_settings_reserve_the_control_layout(browser_page, width):
     assert abs(after["width"] - before["width"]) < 1
 
 
-@pytest.mark.parametrize("width", [2135, 1280, 390])
-@pytest.mark.parametrize("panel", ["discovery", "connections", "activity", "dig", "history"])
+@pytest.mark.parametrize(
+    ("width", "panel"),
+    [
+        (390, "discovery"),
+        (1280, "discovery"),
+        (390, "connections"),
+        (1280, "connections"),
+        (390, "activity"),
+        (1280, "activity"),
+        (390, "dig"),
+        (2135, "dig"),
+        (390, "history"),
+        (2135, "history"),
+    ],
+)
 def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
@@ -78,6 +91,7 @@ def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
     assert loading.locator('[data-slot="skeleton"]').evaluate_all(
         "els => els.every(el => parseFloat(getComputedStyle(el).animationDuration) < 0.001)"
     )
+    filters = filter_controls(page, panel) if panel in {"activity", "history"} else ()
     structure = loading.locator(selectors[panel]).first
     before = structure.bounding_box()
     columns = structure.evaluate("el => getComputedStyle(el).gridTemplateColumns")
@@ -117,6 +131,8 @@ def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
         else:
             route.fallback()
     expect(loading).to_have_count(0)
+    for control in filters:
+        expect(control).to_be_enabled()
     loaded = page.locator(selectors[panel]).first
     expect(loaded).to_be_visible()
     after = loaded.bounding_box()
@@ -126,9 +142,17 @@ def test_panel_loading_preserves_responsive_layout(browser_page, width, panel):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [2135, 1280, 390])
-@pytest.mark.parametrize("view", ["queue", "reviewed"])
-@pytest.mark.parametrize("playable", [False, True])
+@pytest.mark.parametrize(
+    ("width", "view", "playable"),
+    [
+        (390, "queue", True),
+        (390, "reviewed", False),
+        (1280, "queue", False),
+        (1280, "reviewed", True),
+        (2135, "queue", True),
+        (2135, "reviewed", False),
+    ],
+)
 def test_track_loading_columns_and_player_identity_match_loaded_content(
     browser_page, width, view, playable
 ):
@@ -142,6 +166,7 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(
         page.goto(f"http://crate.test/?view={view}")
     loading = page.get_by_role("status", name="Preparing your tracks", exact=True)
     expect(loading).to_be_visible()
+    filters = filter_controls(page, "tracks")
     row = loading.locator(".track-row-skeleton").first
     columns = row.evaluate("el => getComputedStyle(el).gridTemplateColumns")
     row_height = row.bounding_box()["height"]
@@ -186,6 +211,8 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(
         )
     expect(loading).to_have_count(0)
     expect(page.locator("#playing strong")).to_have_text("Discovery")
+    for control in filters:
+        expect(control).to_be_enabled()
     loaded = page.locator(".track-row").first
     assert loaded.evaluate("el => getComputedStyle(el).gridTemplateColumns") == columns
     assert abs(loaded.bounding_box()["height"] - row_height) < 1

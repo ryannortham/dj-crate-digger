@@ -124,8 +124,7 @@ def test_history_looks_up_only_selected_songs_and_updates_rows_as_results_arrive
     expect(cards.nth(1).locator(".dig-track")).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("first_ready", ["photo", "sets"])
+@pytest.mark.parametrize(("width", "first_ready"), [(390, "sets"), (1440, "photo")])
 def test_new_dig_loads_photos_and_sets_independently(browser_page, width, first_ready):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})

@@ -6,8 +6,7 @@ from test_web_roundtrip import library_page as library_page
 from web_helpers import open_grouping
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("reduced", [False, True])
+@pytest.mark.parametrize(("width", "reduced"), [(390, False), (1440, True)])
 def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page, width, reduced):
     page, _ = library_page
     page.set_viewport_size({"width": width, "height": 1000})

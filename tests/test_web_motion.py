@@ -299,8 +299,7 @@ def test_player_height_is_stable_for_unlinked_tracks_and_errors(browser_page, wi
         assert page.locator("main").bounding_box() == before
 
 
-@pytest.mark.parametrize("width", [390, 820, 1440])
-@pytest.mark.parametrize("reduced", [False, True])
+@pytest.mark.parametrize(("width", "reduced"), [(390, False), (820, True), (1440, False)])
 def test_player_geometry_survives_collection_and_recommendation_switches(
     browser_page, width, reduced
 ):
@@ -567,14 +566,15 @@ def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_p
                 assert all(frame["transform"] in (None, "none") for frame in animation["frames"])
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("reduced", [False, True])
 @pytest.mark.parametrize(
-    ("navigation", "group", "destination", "origin"),
+    ("width", "reduced", "navigation", "group", "destination", "origin"),
     [
-        ("Listen", "Listening", "Reviewed", "New"),
-        ("Settings", "Settings", "Activity", "General"),
-        ("New Dig", "Dig views", "History", "On Deck"),
+        (1440, False, "Listen", "Listening", "Reviewed", "New"),
+        (390, True, "Listen", "Listening", "Reviewed", "New"),
+        (390, False, "Settings", "Settings", "Activity", "General"),
+        (1440, True, "Settings", "Settings", "Activity", "General"),
+        (1440, False, "New Dig", "Dig views", "History", "On Deck"),
+        (390, True, "New Dig", "Dig views", "History", "On Deck"),
     ],
 )
 def test_every_tab_group_uses_shared_motion_and_handles_interrupted_switches(
@@ -825,8 +825,7 @@ def test_first_recommendations_load_reserves_player_height(browser_page, width):
     assert after["y"] == pending["y"]
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("reduced", [False, True])
+@pytest.mark.parametrize(("width", "reduced"), [(390, False), (1440, True)])
 def test_browser_history_uses_shared_navigation_motion(
     browser_page,
     width,

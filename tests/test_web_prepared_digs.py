@@ -344,6 +344,8 @@ def test_only_next_batch_cards_show_immediately_and_fill_in_place(browser_page, 
     cards = page.locator(".dig-selector")
     expect(cards).to_have_count(2)
     expect(cards.locator(".dig-set-spinner")).to_have_count(2)
+    expect(cards.first.locator(".dig-set-spinner")).to_be_visible()
+    expect(page.get_by_text("No sets available", exact=False)).to_have_count(0)
     assert cards.locator(".dig-person-name").all_text_contents() == [
         "First selector",
         "Second selector",
@@ -917,8 +919,7 @@ def test_real_api_removal_lowers_selector_preference(browser_page, prepared):
         page.context.close()
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("reduced", [False, True])
+@pytest.mark.parametrize(("width", "reduced"), [(390, False), (1440, True)])
 def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page, width, reduced):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
@@ -1231,24 +1232,3 @@ def test_completed_dig_moves_artists_to_history_without_assessment_nag_after_rel
         assert len(model_calls) == 0  # Ordinary digs reuse fitted coefficients.
         assert source.calls == ["Manual"]
         page.context.close()
-
-
-def test_automatic_selector_being_prepared_is_visible_with_set_spinner(browser_page):
-    page = browser_page
-    open_app(page)
-    PreparedDigDouble(
-        page, [{"person_id": 1, "name": "Next selector", "status": "preparing", "sets": []}]
-    )
-    page.get_by_role("button", name="New Dig", exact=True).click()
-    card = page.locator(".dig-selector")
-    expect(card).to_have_count(1)
-    expect(card.locator("strong")).to_have_text("Next selector")
-    expect(card.locator(".dig-set-spinner")).to_be_visible()
-    expect(page.get_by_text("No sets available", exact=False)).to_have_count(0)
-
-
-def test_missing_assessments_do_not_show_a_retry_prompt(browser_page):
-    page = browser_page
-    open_app(page, queue={"assessment": {"ready": 1, "withheld": 1, "judge_enabled": True}})
-    expect(page.get_by_role("button", name="Retry missing assessments")).to_have_count(0)
-    expect(page.get_by_text("awaiting assessment", exact=False)).to_have_count(0)

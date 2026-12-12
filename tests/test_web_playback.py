@@ -142,16 +142,9 @@ def test_refresh_restores_track_and_position(media_page, mode):
         expect(previous).to_be_disabled()
 
 
-@pytest.mark.parametrize(
-    "saved",
-    [
-        "broken json",
-        '{"trackId":-1,"time":12,"playing":true}',
-        '{"trackId":99,"time":12,"playing":true}',
-    ],
-)
-def test_refresh_ignores_invalid_or_missing_saved_track(browser_page, saved):
+def test_refresh_ignores_missing_saved_track(browser_page):
     page = browser_page
+    saved = '{"trackId":99,"time":12,"playing":true}'
     open_app(page, queue={"items": [item()]})
     page.route("**/api/tracks/99", lambda route: route.fulfill(status=404, json={"detail": "Gone"}))
     page.evaluate("value => sessionStorage.setItem('crate-digger-playback', value)", saved)
@@ -409,9 +402,14 @@ def test_volume_control_changes_audio_and_preserves_level_between_tracks(browser
 
 def test_volume_and_mute_are_restored_after_reload(browser_page):
     page = browser_page
+    page.add_init_script(
+        "if (!localStorage.getItem('crate-digger-volume')) localStorage.setItem('crate-digger-volume', 'NaN')"
+    )
     open_app(page, queue={"items": [item()]})
     control = page.get_by_role("group", name="Volume control")
     slider = control.get_by_role("slider", name="Volume", exact=True)
+    expect(slider).to_have_attribute("aria-valuenow", "1")
+    assert page.locator("audio").evaluate("node => node.volume") == 1
     slider.focus()
     slider.press("Home")
     slider.press("ArrowRight")
@@ -427,18 +425,6 @@ def test_volume_and_mute_are_restored_after_reload(browser_page):
     expect(slider).to_have_attribute("aria-valuenow", "0.01")
     page.reload()
     assert page.locator("audio").evaluate("node => !node.muted && node.volume") == 0.01
-
-
-@pytest.mark.parametrize("saved", ["NaN", "2", "-1"])
-def test_invalid_saved_volume_uses_full_volume(browser_page, saved):
-    page = browser_page
-    open_app(page, queue={"items": [item()]})
-    page.evaluate("value => localStorage.setItem('crate-digger-volume', value)", saved)
-    page.reload()
-    expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_attribute(
-        "aria-valuenow", "1"
-    )
-    assert page.locator("audio").evaluate("node => node.volume") == 1
 
 
 def test_playback_bar_previews_hover_without_seeking(browser_page):

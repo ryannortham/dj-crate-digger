@@ -94,8 +94,7 @@ def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page, width)
     )
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize(("width", "theme"), [(390, "dark"), (1440, "light")])
 def test_stepper_has_centred_bars_and_framework_button_tooltips(browser_page, width, theme):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})

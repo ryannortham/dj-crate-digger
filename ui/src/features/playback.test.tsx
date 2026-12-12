@@ -10,6 +10,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Track } from "@/lib/types";
 import type { LibraryState } from "./library";
+import { readPlaybackSession } from "./playback-session";
 import { PlaybackControls, PlaybackProvider } from "./playback";
 import { Toaster, toast } from "@/components/ui/toast";
 
@@ -124,7 +125,15 @@ it("cancels a pending preview when that provider is disabled", async () => {
   expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
 });
 
-it("updates the playback clock without rendering workspace siblings or replacing audio", () => {
+it.each(["broken json", '{"trackId":-1,"time":12,"playing":true}'])(
+  "rejects invalid playback session %s",
+  (saved) => {
+    sessionStorage.setItem("crate-digger-playback", saved);
+    expect(readPlaybackSession()).toBeNull();
+  },
+);
+
+function renderPlayer() {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -156,6 +165,18 @@ it("updates the playback clock without rendering workspace siblings or replacing
     </TooltipProvider>,
   );
   const audio = container.querySelector("audio")!;
+  return { container, audio, workspaceRender };
+}
+
+it.each(["NaN", "2", "-1"])("resets invalid stored volume %s", (saved) => {
+  localStorage.setItem("crate-digger-volume", saved);
+  const { audio } = renderPlayer();
+  expect(audio.volume).toBe(1);
+  expect(localStorage.getItem("crate-digger-volume")).toBe("1");
+});
+
+it("updates the playback clock without rendering workspace siblings or replacing audio", () => {
+  const { container, audio, workspaceRender } = renderPlayer();
   const renders = workspaceRender.mock.calls.length;
   expect(screen.queryByText("0:00")).not.toBeInTheDocument();
   Object.defineProperty(audio, "duration", { value: 75, configurable: true });

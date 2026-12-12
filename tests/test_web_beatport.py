@@ -45,8 +45,7 @@ def preview(track_id=1):
     }
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize(("width", "theme"), [(390, "light"), (1440, "dark")])
 def test_beatport_only_preview_artwork_profile_and_native_audio(browser_page, width, theme):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})

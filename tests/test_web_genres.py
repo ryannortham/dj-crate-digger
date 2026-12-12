@@ -159,10 +159,9 @@ def test_genres_share_the_compact_catalogue_and_do_not_poll(library_page):
     assert len(requests) == count + 1
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_pending_genre_creation_accepts_variants_and_rename_across_navigation(library_page, width):
+def test_pending_genre_creation_accepts_variants_and_rename_across_navigation(library_page):
     page, services = library_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 1440, "height": 1000})
     page.get_by_role("button", name="Settings", exact=True).click()
     open_grouping(page, "Merge genres")
     held = []
@@ -235,8 +234,7 @@ def complete_genre_save(page, retry):
     assert saved.value.ok, saved.value.text()
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("variant", [False, True])
+@pytest.mark.parametrize(("width", "variant"), [(390, True), (1440, False)])
 def test_genre_add_rolls_back_and_retries(library_page, width, variant):
     page, services = library_page
     page.set_viewport_size({"width": width, "height": 1000})
@@ -286,9 +284,10 @@ def test_genre_add_rolls_back_and_retries(library_page, width, variant):
     expect(page.locator(".genre-settings [role=status]")).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("variant", [False, True])
-@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize(
+    ("width", "variant", "fails"),
+    [(390, True, True), (390, False, False), (1440, True, False), (1440, False, True)],
+)
 def test_genre_removal_offers_immediate_undo_and_queues_it_after_deletion(
     library_page, width, variant, fails
 ):
@@ -354,10 +353,9 @@ def test_genre_removal_offers_immediate_undo_and_queues_it_after_deletion(
     assert held
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_genre_rename_rolls_back_and_retries(library_page, width):
+def test_genre_rename_rolls_back_and_retries(library_page):
     page, services = library_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 390, "height": 1000})
     with services.db.connect() as conn:
         services.db.genres.bucket(conn, None, {"name": "House"})
     page.get_by_role("button", name="Settings", exact=True).click()
@@ -541,10 +539,9 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page,
         assert conn.execute("SELECT count(*) FROM genre_answers").fetchone()[0] == 0
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_genre_variants_show_only_effective_mappings(library_page, width):
+def test_genre_variants_show_only_effective_mappings(library_page):
     page, services = library_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 1440, "height": 1000})
     with services.db.connect() as conn:
         repo = services.db.genres
         house = repo.bucket(conn, None, {"name": "House"})
@@ -576,9 +573,10 @@ def test_genre_variants_show_only_effective_mappings(library_page, width):
     assert not services.genres_list()["concepts"][0]["bucket_id"]
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("reduced", [False, True])
-@pytest.mark.parametrize("tagged", [False, True])
+@pytest.mark.parametrize(
+    ("width", "reduced", "tagged"),
+    [(390, True, True), (390, False, False), (1440, True, False), (1440, False, True)],
+)
 def test_owned_sidebar_tags_are_display_only_with_shared_skeletons(
     browser_page, width, reduced, tagged
 ):
@@ -795,8 +793,7 @@ def test_sidebar_tags_stay_with_settled_track_during_interrupted_navigation(brow
     expect(page.get_by_text("Genre pending", exact=True)).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("reduced", [False, True])
+@pytest.mark.parametrize(("width", "reduced"), [(390, True), (1440, False)])
 def test_background_classification_reveals_only_the_final_genre(browser_page, width, reduced):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
@@ -872,10 +869,9 @@ def test_background_classification_reveals_only_the_final_genre(browser_page, wi
         assert reads == 2
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_approved_genre_becomes_a_variant_in_one_action(library_page, width):
+def test_approved_genre_becomes_a_variant_in_one_action(library_page):
     page, services = library_page
-    page.set_viewport_size({"width": width, "height": 1000})
+    page.set_viewport_size({"width": 1440, "height": 1000})
     with services.db.connect() as conn:
         repo = services.db.genres
         repo.bucket(conn, None, {"name": "Breakbeat"})

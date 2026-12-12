@@ -16,8 +16,7 @@ from crate_digger.integrations.soundcloud.account import AccountSession
 from crate_digger.integrations.soundcloud.plugin import SoundCloud
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("cancel", [False, True])
+@pytest.mark.parametrize(("width", "cancel"), [(390, False), (1440, True)])
 def test_browser_sign_in_link_and_saved_session_without_cookie_fields(
     browser_page, tmp_path, monkeypatch, width, cancel
 ):

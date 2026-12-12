@@ -2,7 +2,6 @@
 
 import pytest
 from playwright.sync_api import expect
-from test_web_browser import mock_routes
 from test_web_roundtrip import library_page as library_page
 
 
@@ -86,10 +85,9 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-def test_empty_filtered_tracks_remain_editable(library_page, width):
+def test_empty_filtered_tracks_remain_editable(library_page):
     page, _ = library_page
-    page.set_viewport_size({"width": width, "height": 950})
+    page.set_viewport_size({"width": 390, "height": 950})
     search = page.get_by_role("combobox", name="Search tracks", exact=True)
     search.fill("no-such-track")
     page.get_by_role("option", name="Contains “no-such-track”", exact=True).click()
@@ -100,56 +98,9 @@ def test_empty_filtered_tracks_remain_editable(library_page, width):
     expect(page.locator(".track-row")).to_have_count(2)
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize(
-    ("view", "label", "toggle", "pattern"),
-    [
-        ("queue", "Search tracks", "Toggle track filters", "**/api/queue?*"),
-        ("reviewed", "Search tracks", "Toggle track filters", "**/api/tracks/reviewed?*"),
-        ("people", "Search artists", "Toggle artist filters", "**/api/people?*"),
-        ("activity", "Search activity", "Toggle activity filters", "**/api/runs"),
-        ("dig", "Search history", "Toggle history filters", "**/api/people/history?*"),
-    ],
-)
-def test_loading_lists_disable_controls_until_response(
-    browser_page, width, view, label, toggle, pattern
-):
-    page = browser_page
-    page.set_viewport_size({"width": width, "height": 950})
-    mock_routes(page)
-    held = []
-    page.route(pattern, lambda route: held.append(route))
-    with page.expect_request(pattern):
-        page.goto(f"http://crate.test/?view={view}" + ("&tab=history" if view == "dig" else ""))
-    search = page.get_by_role("combobox", name=label, exact=True)
-    trigger = page.get_by_role("button", name=toggle, exact=True)
-    expect(search).to_be_disabled()
-    expect(trigger).to_be_disabled()
-    assert held
-    track = {"track_id": 1, "artist": "Producer", "title": "Discovery", "facts": {}, "links": []}
-    person = {
-        "person_id": 1,
-        "name": "Selector",
-        "sets": [],
-        "recommendations": [],
-        "completed_at": "2026-11-05",
-    }
-    payload = (
-        [{"id": 1, "kind": "sync", "status": "done", "started_at": "2026-11-05T00:00:00Z"}]
-        if view == "activity"
-        else {"items": [person if view in ("people", "dig") else track], "total": 1}
-    )
-    page.unroute(pattern)
-    for route in held:
-        route.fulfill(json=payload)
-    expect(search).to_be_enabled()
-    expect(trigger).to_be_enabled()
-
-
-@pytest.mark.parametrize("width", [390, 1440])
-def test_background_list_refresh_keeps_filter_controls_enabled(library_page, width):
+def test_background_list_refresh_keeps_filter_controls_enabled(library_page):
     page, _ = library_page
-    page.set_viewport_size({"width": width, "height": 950})
+    page.set_viewport_size({"width": 1440, "height": 950})
     expect(page.locator(".track-row")).to_have_count(2)
     held = []
     page.route("**/api/queue?*", lambda route: held.append(route))

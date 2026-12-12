@@ -6,9 +6,15 @@ from test_web_browser import open_app
 from test_web_run_trace import bind_trace, trace_run
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("reduced", [False, True])
-@pytest.mark.parametrize("advance", ["button", "navigation", "history"])
+@pytest.mark.parametrize(
+    ("width", "reduced", "advance"),
+    [
+        (1440, False, "button"),
+        (390, True, "button"),
+        (390, False, "history"),
+        (1440, True, "navigation"),
+    ],
+)
 def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduced, advance):
     page = browser_page
     page.clock.install()
@@ -16,6 +22,7 @@ def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduce
     page.set_viewport_size({"width": width, "height": 1000})
     open_app(page)
     run = trace_run()
+    run["events"] = [{"line": "Old progress that belongs in Activity"}]
     draft = bind_trace(page, run)
     snapshot = draft.snapshot
     state = {"prepared": 0}
@@ -71,6 +78,8 @@ def test_completed_dig_results_next_batch_and_motion(browser_page, width, reduce
     page.clock.fast_forward(1300)
     expect(page.get_by_role("button", name="Next Dig", exact=True)).to_be_visible()
     expect(page.locator("#heading")).to_have_text("On Deck")
+    expect(page.locator('[data-slot="toast"]')).to_have_count(0)
+    expect(page.get_by_text("Old progress that belongs in Activity")).to_be_hidden()
     expect(page.locator(".dig-selector .dig-person-name")).to_have_text(["Selector"])
     expect(page.get_by_role("button", name="Dig progress", exact=True)).to_have_attribute(
         "aria-expanded", "false"

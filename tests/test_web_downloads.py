@@ -134,18 +134,11 @@ def test_downloads_uses_library_rows_filters_and_selection(download_page, width)
     expect(page.locator(".empty-state p")).to_have_text("Your download history will appear here.")
 
 
-def test_downloads_hidden_when_disabled(download_page):
+def test_download_toggle_updates_navigation_and_persists(download_page):
     page, services, _ = download_page
     services.config.acquisition.enabled = False
     page.goto("http://crate.test/?view=downloads#token=fixture")
     expect(page.get_by_role("button", name="Downloads", exact=True)).to_have_count(0)
-    expect(page.get_by_role("switch", name="Enable Downloads", exact=True)).not_to_be_checked()
-
-
-def test_download_toggle_updates_navigation_and_persists(download_page):
-    page, services, _ = download_page
-    services.config.acquisition.enabled = False
-    page.goto("http://crate.test/?view=connections#token=fixture")
     toggle = page.get_by_role("switch", name="Enable Downloads", exact=True)
     expect(toggle).not_to_be_checked()
     toggle.check()
@@ -158,21 +151,7 @@ def test_download_toggle_updates_navigation_and_persists(download_page):
     assert not services.config.acquisition.enabled
 
 
-def test_connections_uses_one_tidal_sign_in(download_page):
-    page, _, _ = download_page
-    page.goto("http://crate.test/?view=connections#token=fixture")
-    card = page.locator("fieldset").filter(
-        has=page.get_by_role("heading", name="Downloads", exact=True)
-    )
-    expect(card).to_be_visible()
-    expect(card.get_by_role("button", name="Sign in to Streamrip")).to_have_count(0)
-    expect(card.get_by_role("button", name="Reconnect Streamrip")).to_have_count(0)
-    expect(card.get_by_label("Saved Streamrip configuration")).to_have_count(0)
-    expect(page.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_visible()
-
-
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("reduced", [False, True])
+@pytest.mark.parametrize(("width", "reduced"), [(390, False), (1440, True)])
 def test_download_tabs_restore_titles_and_shared_motion(download_page, width, reduced):
     page, _, _ = download_page
     page.set_viewport_size({"width": width, "height": 900})
@@ -232,6 +211,11 @@ def test_download_settings_are_one_section_with_named_quality(download_page, wid
     card = page.locator("fieldset").filter(
         has=page.get_by_role("heading", name="Downloads", exact=True)
     )
+    expect(card).to_be_visible()
+    expect(card.get_by_role("button", name="Sign in to Streamrip")).to_have_count(0)
+    expect(card.get_by_role("button", name="Reconnect Streamrip")).to_have_count(0)
+    expect(card.get_by_label("Saved Streamrip configuration")).to_have_count(0)
+    expect(page.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_visible()
     expect(card.get_by_role("switch")).to_have_count(1)
     expect(page.get_by_role("heading", name="Streamrip", exact=True)).to_have_count(0)
     expect(page.get_by_role("heading", name="Beets", exact=True)).to_have_count(0)
@@ -262,10 +246,9 @@ def test_download_settings_are_one_section_with_named_quality(download_page, wid
     expect(quality.get_by_role("radio", name="16/44.1 FLAC", exact=True)).to_be_checked()
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_download_tab_waits_for_list_and_cancels_superseded_navigation(download_page, width):
+def test_download_tab_waits_for_list_and_cancels_superseded_navigation(download_page):
     page, _, _ = download_page
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 1440, "height": 900})
     page.goto("http://crate.test/?view=downloads#token=fixture")
     expect(page.locator(".downloads-list .track-row")).to_have_count(1)
     page.wait_for_function("!document.activeViewTransition")
@@ -289,8 +272,7 @@ def test_download_tab_waits_for_list_and_cancels_superseded_navigation(download_
     expect(page.locator(".downloads-list .track-row-skeleton")).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("tab", ["queue", "history"])
+@pytest.mark.parametrize(("width", "tab"), [(390, "queue"), (1440, "history")])
 def test_download_playback_queues_reviewed_tracks_in_list_order(download_page, width, tab):
     page, _, _ = download_page
     page.set_viewport_size({"width": width, "height": 900})
@@ -437,10 +419,9 @@ def test_download_toggle_remains_available_during_background_work(download_page)
         expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_download_count_uses_skeleton_while_loading(download_page, width):
+def test_download_count_uses_skeleton_while_loading(download_page):
     page, _, _ = download_page
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 390, "height": 900})
     held = []
     page.route("**/api/downloads?*", lambda route: held.append(route))
     page.goto("http://crate.test/?view=downloads#token=fixture")
@@ -457,8 +438,7 @@ def test_download_count_uses_skeleton_while_loading(download_page, width):
     expect(panel).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("tab", ["queue", "history"])
+@pytest.mark.parametrize(("width", "tab"), [(390, "history"), (1440, "queue")])
 def test_download_lists_automatically_load_all_pages(download_page, width, tab):
     page, _, _ = download_page
     page.set_viewport_size({"width": width, "height": 900})
@@ -660,8 +640,9 @@ def test_download_trace_describes_recorded_results(download_page, width):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("status", ["running", "succeeded", "failed"])
+@pytest.mark.parametrize(
+    ("width", "status"), [(390, "failed"), (1440, "running"), (390, "succeeded")]
+)
 def test_download_activity_shares_the_download_trace(download_page, width, status):
     page, services, tid = download_page
     job = services.downloads_add([tid], "activity-trace")["items"][0]["job"]

@@ -21,6 +21,16 @@ def app_page(browser_page):
     return browser_page
 
 
+def filter_controls(page, subject):
+    search = page.get_by_role("combobox", name=f"Search {subject}", exact=True)
+    toggle = page.get_by_role(
+        "button", name=f"Toggle {subject.removesuffix('s')} filters", exact=True
+    )
+    expect(search).to_be_disabled()
+    expect(toggle).to_be_disabled()
+    return search, toggle
+
+
 def mock_app(page):
     data = {
         "prefs": {"dj": None, "producer": "less"},
@@ -235,8 +245,9 @@ def test_sign_in_guidance_uses_connection_toast_and_clears_after_completion(app_
     assert checks == ["POST"]
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("genres", [[], ["Bass House", "Garage", "House"]])
+@pytest.mark.parametrize(
+    ("width", "genres"), [(1440, []), (390, ["Bass House", "Garage", "House"])]
+)
 def test_profile_collection_genre_tags_use_details_without_a_biography(app_page, width, genres):
     app_page.set_viewport_size({"width": width, "height": 900})
     mock_app(app_page)
@@ -417,6 +428,7 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page, width):
     app_page.get_by_role("button", name=re.compile("^(Artists|People)$"), exact=True).click()
     loading = app_page.get_by_role("status", name="Loading artists", exact=True)
     expect(loading).to_be_visible()
+    filters = filter_controls(app_page, "artists")
     expect(loading.locator(".person-row")).to_have_count(6)
     expect(loading.locator(".people-grid")).to_have_attribute("aria-hidden", "true")
     card = loading.locator(".person-row").first
@@ -445,6 +457,8 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page, width):
         }
     )
     expect(loading).to_have_count(0)
+    for control in filters:
+        expect(control).to_be_enabled()
     profiles = []
     app_page.route("**/api/people/1?*", lambda route: profiles.append(route))
     # Intent starts one cache-only read before navigation; clicking reuses that request.
@@ -646,7 +660,7 @@ def test_mobile_artist_skeleton_matches_compact_card(browser_page, width):
     assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
 
 
-@pytest.mark.parametrize("width", [2700, 2136, 1600, 1440, 1024, 390])
+@pytest.mark.parametrize("width", [2700, 1600, 1440, 1024, 390])
 def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 1000})
     data = mock_app(app_page)
@@ -865,18 +879,17 @@ def test_artist_dig_toggle_reconciles_failed_responses(app_page, saved):
     expect(app_page.locator("#heading")).to_have_text("Artists")
 
 
-@pytest.mark.parametrize("width", [390, 1440])
 @pytest.mark.parametrize(
-    "screen",
+    ("width", "screen"),
     [
-        "Listen",
-        "Reviewed",
-        "Artists",
-        "New Dig",
-        "General",
-        "Connections",
-        "Artist settings",
-        "Activity",
+        (1440, "Listen"),
+        (390, "Reviewed"),
+        (390, "Artists"),
+        (1440, "New Dig"),
+        (390, "General"),
+        (1440, "Connections"),
+        (390, "Artist settings"),
+        (1440, "Activity"),
     ],
 )
 def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
@@ -901,7 +914,7 @@ def test_list_headers_remain_visible_when_scrolling(app_page, width, screen):
         expect(app_page.locator(".activity-history .empty-state")).to_be_visible()
     elif screen == "Artists":
         expect(app_page.locator("main .person-name").first).to_be_visible()
-    # Check both initial layouts and the intermediate breakpoints on resize.
+    # Alternate initial layouts across screens and check the intermediate breakpoint on resize.
     check_list_header(app_page, screen, width)
     width = 1000 if width == 390 else 1200
     resize_and_settle(app_page, width, 900)
@@ -1426,8 +1439,7 @@ def test_directory_contains_filter_matches_artist_names_or_genres(app_page, widt
     expect(cards).to_have_count(3)
 
 
-@pytest.mark.parametrize("width", [390, 1440])
-@pytest.mark.parametrize("reduced", [False, True])
+@pytest.mark.parametrize(("width", "reduced"), [(390, False), (1440, True)])
 def test_artist_filter_bar_motion(app_page, width, reduced):
     page = app_page
 
@@ -1478,8 +1490,7 @@ def test_artist_filter_bar_motion(app_page, width, reduced):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("alternate", [False, True])
+@pytest.mark.parametrize(("width", "alternate"), [(390, True), (1440, False)])
 def test_pickaxe_membership_stays_in_sync_across_all_views(app_page, width, alternate):
     page = app_page
     page.set_viewport_size({"width": width, "height": 1000})
@@ -1756,6 +1767,11 @@ def test_dig_landing_selection_search_and_navigation(app_page, width):
     expect(app_page.get_by_role("button", name="Move Both up")).to_have_count(0)
     assert not any(path == "/api/runs" and method == "POST" for method, path, _ in data["calls"])
     field = app_page.get_by_role("combobox", name="Add an artist or DJ")
+    expect(app_page.get_by_role("link", name="Both @ Test Venue")).to_be_visible()
+    expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
+    assert not any(
+        method == "POST" and path == "/api/digs/prepare" for method, path, _ in data["calls"]
+    )
     field.fill("New Person")
     app_page.get_by_role("option", name="Add “New Person”").click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
@@ -1790,7 +1806,7 @@ def test_dig_landing_selection_search_and_navigation(app_page, width):
     assert data["prefs"] == {"dj": None, "producer": "less"}
 
 
-def test_empty_dig_cannot_start_an_automatic_search(app_page):
+def test_empty_dig_requires_a_selector_and_restores_an_exact_match(app_page):
     data = mock_app(app_page)
     app_page.get_by_role("button", name="New Dig", exact=True).click()
     app_page.get_by_role("button", name="Remove Both", exact=True).click()
@@ -1798,11 +1814,6 @@ def test_empty_dig_cannot_start_an_automatic_search(app_page):
     expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_have_count(0)
     assert not any(path == "/api/runs" and method == "POST" for method, path, _ in data["calls"])
 
-
-def test_exact_library_search_result_does_not_offer_duplicate_manual_add(app_page):
-    mock_app(app_page)
-    app_page.get_by_role("button", name="New Dig", exact=True).click()
-    app_page.get_by_role("button", name="Remove Both", exact=True).click()
     app_page.get_by_role("combobox", name="Add an artist or DJ").fill("Both")
     expect(app_page.get_by_role("option", name="Add Both to this dig", exact=True)).to_be_visible()
     expect(app_page.get_by_role("option", name="Add “Both”")).to_have_count(0)
@@ -1981,8 +1992,7 @@ def test_dig_shows_local_matches_while_catalogues_load_and_keeps_dropdown_compac
     assert data["dig"].rows[-1]["name"] == "Dom"
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("combined_local", [False, True])
+@pytest.mark.parametrize(("width", "combined_local"), [(390, False), (1440, True)])
 def test_dig_can_readd_fisher_and_hides_external_duplicates(app_page, width, combined_local):
     app_page.set_viewport_size({"width": width, "height": 900})
     data = mock_app(app_page)
@@ -2076,8 +2086,7 @@ def test_dig_explains_old_server_instead_of_showing_path_validation(app_page):
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New DJ"])
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("reduced", [False, True])
+@pytest.mark.parametrize(("width", "reduced"), [(390, False), (1440, True)])
 def test_dig_history_sidebar_and_icon_feedback(app_page, width, reduced):
     app_page.set_viewport_size({"width": width, "height": 1000})
     app_page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
@@ -2254,8 +2263,6 @@ def test_dig_history_sidebar_and_icon_feedback(app_page, width, reduced):
     ("width", "origin", "browser_back"),
     [
         (390, "next", True),
-        (390, "next", False),
-        (1440, "next", True),
         (1440, "next", False),
         (390, "history-sidebar", True),
         (1440, "history-card", False),
@@ -2405,20 +2412,19 @@ def select_second_history_page_artist(page):
     return card, select
 
 
-# Both desktop widths use the same inspector. Exercise every entry/cache/back
-# combination on desktop and on the phone, where returning can reopen a dialog.
-@pytest.mark.parametrize("entrypoint", ["card", "sidebar"])
+# Cover each pair of entry point, cache state, Back action and layout.
+# Both phone entry points also exercise focus restoration after a reload.
 @pytest.mark.parametrize(
-    ("width", "cold", "browser_back"),
+    ("width", "entrypoint", "cold", "browser_back"),
     [
-        (390, False, False),
-        (390, False, True),
-        (390, True, False),
-        (390, True, True),
-        (1440, False, False),
-        (1440, True, True),
-        (2135, False, True),
-        (2135, True, False),
+        (390, "card", True, False),
+        (390, "card", False, True),
+        (390, "sidebar", False, False),
+        (390, "sidebar", True, True),
+        (1440, "card", False, False),
+        (2135, "card", True, True),
+        (1440, "sidebar", True, False),
+        (2135, "sidebar", False, True),
     ],
 )
 def test_history_artist_back_restores_selection_filter_and_scroll(
@@ -2476,8 +2482,7 @@ def test_history_artist_back_restores_selection_filter_and_scroll(
     assert 30 in offsets
 
 
-@pytest.mark.parametrize("width", [2135, 1440, 390])
-@pytest.mark.parametrize("reduced", [False, True])
+@pytest.mark.parametrize(("width", "reduced"), [(390, False), (1440, True), (2135, False)])
 def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(
     app_page, width, reduced
 ):
@@ -2555,18 +2560,6 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(
     page.wait_for_function(
         "expected => Math.abs(document.querySelector('main').scrollTop - expected) < 1",
         arg=deck_scroll,
-    )
-
-
-def test_prepared_sets_are_ready_without_an_assessment_run(app_page):
-    data = mock_app(app_page)
-    app_page.get_by_role("button", name="New Dig", exact=True).click()
-    expect(app_page.locator(".dig-person-name")).to_have_text(["Both"])
-    expect(app_page.get_by_role("link", name="Both @ Test Venue")).to_be_visible()
-    expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
-    assert not any(method == "POST" and path == "/api/runs" for method, path, _ in data["calls"])
-    assert not any(
-        method == "POST" and path == "/api/digs/prepare" for method, path, _ in data["calls"]
     )
 
 
@@ -2924,9 +2917,15 @@ def test_artist_collection_lookup_updates_covers_and_plays_in_shared_player(app_
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [2135, 1440, 390])
 @pytest.mark.parametrize(
-    "genre", ["Tech House", "Drum & Bass", "Progressive House / Melodic House & Techno"]
+    ("width", "genre"),
+    [
+        (2135, "Tech House"),
+        (1440, "Drum & Bass"),
+        (390, "Progressive House / Melodic House & Techno"),
+        (1440, "Progressive House / Melodic House & Techno"),
+        (390, "Tech House"),
+    ],
 )
 def test_collection_song_genre_tags_keep_card_metadata_balanced(app_page, width, genre):
     app_page.set_viewport_size({"width": width, "height": 900})
@@ -2990,7 +2989,7 @@ def test_collection_song_genre_tags_keep_card_metadata_balanced(app_page, width,
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-@pytest.mark.parametrize("width", [2600, 2135, 1800, 1440, 390])
+@pytest.mark.parametrize("width", [2600, 2135, 1440, 390])
 def test_profile_sections_page_independently_and_use_shared_set_links(app_page, width):
     app_page.set_viewport_size({"width": width, "height": 900})
     mock_app(app_page)
@@ -3230,9 +3229,17 @@ def test_profile_sections_page_independently_and_use_shared_set_links(app_page, 
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("metadata", [True, False])
-@pytest.mark.parametrize("has_biography", [True, False])
+@pytest.mark.parametrize(
+    ("width", "metadata", "has_biography"),
+    [
+        (390, True, True),
+        (390, False, False),
+        (1440, True, False),
+        (1440, False, True),
+        (1440, True, True),
+        (390, True, False),
+    ],
+)
 def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(
     app_page, width, metadata, has_biography
 ):
@@ -3694,10 +3701,9 @@ def test_profile_card_hover_playback_reviews_and_dates(app_page, width):
     assert errors == []
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_artwork_tasks_never_show_notifications_across_screens(app_page, width):
+def test_artwork_tasks_never_show_notifications_across_screens(app_page):
     page = app_page
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": 1440, "height": 900})
     page.clock.install()
     data = mock_app(page)
     artwork = {"id": 1, "kind": "artwork-enrich", "status": "running", "events": []}

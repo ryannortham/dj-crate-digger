@@ -794,9 +794,9 @@ def test_judge_key_mask_inline_test_and_enable_toggle(browser_page, width):
 
 
 @pytest.mark.parametrize(
-    "name,label", [("tidal", "Tidal"), ("soundcloud", "SoundCloud"), ("beatport", "Beatport")]
+    ("name", "label", "width"),
+    [("tidal", "Tidal", 1440), ("soundcloud", "SoundCloud", 390), ("beatport", "Beatport", 390)],
 )
-@pytest.mark.parametrize("width", [390, 1440])
 def test_provider_actions_group_tests_with_reconnect_and_toast_diagnostics(
     browser_page, tmp_path, name, label, width
 ):

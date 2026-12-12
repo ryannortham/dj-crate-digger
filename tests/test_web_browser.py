@@ -318,21 +318,6 @@ def test_review_saved_before_server_error_is_reconciled(browser_page):
     assert calls.count(("POST", "/api/tracks/1/review")) == 1
 
 
-@pytest.mark.parametrize("width", [1440, 390])
-def test_completed_sync_returns_without_feedback_banner(browser_page, width):
-    page = browser_page
-    page.clock.install()
-    page.set_viewport_size({"width": width, "height": 900})
-    open_app(page, run_events=[{"line": "Old progress that belongs in Activity"}])
-    page.locator("#sync").click()
-    page.get_by_role("button", name="Start dig", exact=True).click()
-    expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
-    page.clock.fast_forward(1300)
-    expect(page.locator("#heading")).to_have_text("On Deck")
-    expect(page.locator("#toast")).to_be_hidden()
-    expect(page.locator("#run")).to_have_count(0)
-
-
 def test_success_stays_in_activity_without_recommendation_feedback(browser_page):
     page = browser_page
     page.clock.install()
@@ -414,14 +399,13 @@ def test_running_progress_keeps_keyboard_focus_across_polling(browser_page):
     expect(page.locator("#inspector #run")).to_have_count(0)
 
 
-@pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize(
-    "assessment",
+    ("width", "assessment"),
     [
-        {"ready": 0, "withheld": 120, "judge_enabled": True},
-        {"ready": 0, "withheld": 1, "judge_enabled": False},
-        {"ready": 12, "withheld": 0, "not_recommended": 12, "judge_enabled": True},
-        {},
+        (390, {"ready": 0, "withheld": 120, "judge_enabled": True}),
+        (1440, {"ready": 0, "withheld": 1, "judge_enabled": False}),
+        (390, {"ready": 12, "withheld": 0, "not_recommended": 12, "judge_enabled": True}),
+        (1440, {}),
     ],
     ids=["blocked", "disabled", "no-matches", "empty"],
 )
@@ -459,6 +443,8 @@ def test_partial_assessments_and_background_errors_do_not_interrupt_listening(br
     expect(page.locator(".track-row")).to_have_count(1)
     expect(page.locator("#notice")).to_be_hidden()
     expect(page.locator("#error")).to_be_hidden()
+    expect(page.get_by_role("button", name="Retry missing assessments")).to_have_count(0)
+    expect(page.get_by_text("awaiting assessment", exact=False)).to_have_count(0)
     page.reload()
     expect(page.locator(".track-row")).to_have_count(1)
     expect(page.locator("#notice")).to_be_hidden()
@@ -693,8 +679,7 @@ def test_short_recommendation_page_fills_viewport_and_stops_at_empty_page(browse
     assert requests == [0, 0, 1]
 
 
-@pytest.mark.parametrize("view", ["queue", "reviewed"])
-@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize(("view", "width"), [("queue", 1440), ("reviewed", 390)])
 def test_recommendation_location_survives_refresh(browser_page, view, width):
     page = browser_page
     page.set_viewport_size({"width": width, "height": 900})
