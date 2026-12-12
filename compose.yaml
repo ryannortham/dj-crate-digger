@@ -22,11 +22,11 @@
         "FORWARDED_ALLOW_IPS": "${CRATE_DIGGER_TRUSTED_PROXIES:-127.0.0.1,::1}",
         "TZ": "Australia/Melbourne"
       },
-      "image": "ghcr.io/ryannortham/dj-crate-digger@sha256:ac4f9ca8b6a4f8d508c1bbd920f7fbf6e41496f01787d7b62fc78d810df0a9a3",
+      "image": "ghcr.io/ryannortham/dj-crate-digger@sha256:b9e4eb3c4384c5b94ab484dcbfdfe48a9cf6bf66c8d24e3ce47028f647100924",
       "init": true,
       "labels": {
         "wud.watch": "false",
-        "org.opencontainers.image.revision": "96750daa5b49b0c569b2804238dfdaf47338f5cc"
+        "org.opencontainers.image.revision": "6a6a4b98daaebcbf2f66d0341e1904864b5bfc3f"
       },
       "networks": {
         "caddy_default": null,
