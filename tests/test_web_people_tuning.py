@@ -2062,10 +2062,13 @@ def test_dig_history_sidebar_and_icon_feedback(app_page, width, reduced):
     app_page.set_viewport_size({"width": width, "height": 1000})
     app_page.emulate_media(reduced_motion="reduce" if reduced else "no-preference")
     data = mock_app(app_page)
-    app_page.evaluate("""() => {
-        document.documentElement.style.setProperty('--motion-progress', '1000ms');
-        document.documentElement.style.setProperty('--ease-standard', 'linear');
-    }""")
+    # Hold each bar at its first frame until the assertions seek its actual CSS animation.
+    app_page.add_style_tag(
+        content="""
+        :root { --motion-progress: 1000ms; --ease-standard: linear; }
+        .dig-model-fit [data-slot="progress-indicator"] { animation-play-state: paused; }
+    """
+    )
     history = {
         "total": 1,
         "items": [
@@ -2164,7 +2167,6 @@ def test_dig_history_sidebar_and_icon_feedback(app_page, width, reduced):
         timing = indicator.evaluate("""e => {
             const animation = e.getAnimations().find(a => a.animationName === 'dig-fit-fill');
             if (!animation) return null;
-            animation.pause();
             animation.currentTime = 500;
             return animation.effect.getTiming();
         }""")
