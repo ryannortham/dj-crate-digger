@@ -196,7 +196,7 @@ class TimingTests(unittest.TestCase):
 
     def test_workflow_display_names_preserve_timing(self):
         self.jobs[0]["name"] = "Application tests / Validate CI results"
-        self.jobs[1]["name"] = "Mac / Apple silicon installer"
+        self.jobs[1]["name"] = "Test Docker image"
         self.jobs[2]["name"] = "Publish Docker image"
         self.jobs[3]["name"] = "Update deployment branch"
         promote, record = self.jobs[3]["steps"]

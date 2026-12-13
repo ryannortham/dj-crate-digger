@@ -12,10 +12,6 @@ jobs:
     name: Web
     uses: ./.github/workflows/web.yaml
 
-  mac:
-    name: Mac
-    uses: ./.github/workflows/build.yaml
-
   tests:
     name: Application tests
     needs: web
@@ -23,7 +19,7 @@ jobs:
 
   image:
     name: Test Docker image
-    needs: [web, mac]
+    needs: web
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

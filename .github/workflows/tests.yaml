@@ -62,6 +62,16 @@ jobs:
           path: ci-results/*.log
           retention-days: 14
 
+  collection-host:
+    name: Collection Host tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *uv
+      - name: Check library access and pairing
+        run: make collection-host-check
+
   security:
     name: Scan for vulnerabilities
     runs-on: ubuntu-24.04
@@ -169,7 +179,7 @@ jobs:
 
   checks:
     name: Validate CI results
-    needs: [verify, security, ui, backend-tests, browser-tests]
+    needs: [verify, security, ui, collection-host, backend-tests, browser-tests]
     # Surface failed or skipped prerequisites in a single required check.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04

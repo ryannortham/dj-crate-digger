@@ -45,9 +45,7 @@ jobs:
       - name: Package and test Mac installer
         working-directory: collection_host
         run: |
-          version="0.0.0+${GITHUB_SHA}"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; fi
-          uv run --frozen python native/release.py --prebuilt --version "$version"
+          uv run --frozen python native/release.py --prebuilt --version "${GITHUB_REF_NAME#v}"
       - name: Verify installer archive
         run: |
           cd collection_host/dist/release

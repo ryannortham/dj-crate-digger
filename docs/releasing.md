@@ -1,16 +1,16 @@
 # Releasing the server and native hosts
 
 [CI](../.github/workflows/ci.yaml) and [Pull request checks](../.github/workflows/pull-request.yaml)
-start the [web bundle](../.github/workflows/web.yaml) and
-[Apple silicon installer](../.github/workflows/build.yaml) in parallel.
-[Application tests](../.github/workflows/tests.yaml) start as soon as the bundle
-is ready. Docker uses both build outputs and runs alongside the tests. Pull requests run with
+build the [web bundle](../.github/workflows/web.yaml), then run
+[application tests](../.github/workflows/tests.yaml) and image smoke tests in parallel.
+Routine builds use Linux, including the portable Collection Host tests. They do not
+bundle a Mac installer. Pull requests run with
 read-only permissions. They never publish or receive publication secrets.
 For a manual branch build with container smoke tests, use Pull request checks.
 Use CI on main for a manual publication.
 `main` publishes the tested image and promotes its immutable registry digest to `deploy`.
-[Release](../.github/workflows/release.yaml) handles version tags (`v<version>`). It calls CI
-at the same commit and publishes the tested Apple silicon ZIP and checksum as private GitHub
+[Release](../.github/workflows/release.yaml) handles version tags (`v<version>`). It builds the
+[Apple silicon installer](../.github/workflows/build.yaml), calls CI at the same commit and publishes the tested Apple silicon ZIP and checksum as private GitHub
 Release assets only after image publication. For manual version releases, select the tag
 in Release. Tags do not promote the deployment branch. Creating/pushing tags, pushing main
 and enabling Portainer polling are separate owner-authorised operations.
@@ -40,8 +40,8 @@ A replacement web layer cannot establish a new native release.
 
 3. Build on the deployment daemon with `--pull=false`, a unique local tag and
    image labels for the target and base revisions. Verify the resulting image
-   ID. Run the container smoke with `--require-native-installers` against
-   disposable storage. Retain both local images until normal promotion resumes.
+   ID. Run the container smoke against disposable storage. Add
+   `--require-native-installers` when the base image is a versioned release. Retain both local images until normal promotion resumes.
 4. Confirm there are no active runs or downloads. Back up SQLite with its
    online backup API, check the backup and store it with the original stack
    definition in a private directory. Update only the service image, revision
@@ -90,15 +90,15 @@ job leaves the other jobs running for diagnostics. Each retains its own logs and
 jobs also retain JUnit results and the case inventory. See [verification](verification.md)
 for the timing baseline and how to reproduce one job.
 
-The `Apple silicon installer` job checks the lockfile and tests the sources.
+On version tags the `Apple silicon installer` job checks the lockfile and tests the sources.
 Only the unversioned PyInstaller directory is cached. Its key includes the full
 `collection_host` Git tree, runner label, architecture and Python version. A miss
 runs PyInstaller alongside the source checks. Bump the cache key prefix when build settings outside
-that tree change. Every run tests the bundle, creates a fresh versioned ZIP and
+that tree change. Every version release tests the bundle, creates a fresh versioned ZIP and
 exercises installation from the extracted archive.
 It verifies the archive checksum, extracts the ZIP and runs the bundled `collection-host --help`. These checks require no live library or pairing
 credential. The native job uses `macos-15` (arm64), Python 3.12.12 and uv 0.12.13.
-A tag supplies its version without `v`. Other runs use `0.0.0+<full commit SHA>`.
+The tag supplies the version without its leading `v`.
 
 One Buildx builder constructs the runtime and final server. The
 [image action](../.github/actions/build-image/action.yaml) on main and version releases
@@ -119,17 +119,16 @@ installers/collection-host-macos-arm64.zip.sha256
 The checksum is a SHA-256 record naming the adjacent ZIP basename. Docker copies
 both files to `/opt/crate-digger/installers/`. Owner-authenticated routes serve
 the archive and checksum under `macos-arm64`.
-CI passes `--build-arg REQUIRE_NATIVE_INSTALLERS=1`; missing, corrupt or mismatched archives
-fail before publication, both in workflow validation and inside the Docker build.
+Only version releases pass `--build-arg REQUIRE_NATIVE_INSTALLERS=1`. A missing,
+corrupt or mismatched archive fails the release. The tag smoke test requires the
+Apple silicon package in Connections, rejects anonymous and integration-key downloads
+and verifies the owner download against the checksum.
 
-For explicit **development only**, ordinary `make build` / `docker build .` defaults to
-`REQUIRE_NATIVE_INSTALLERS=0`. The tracked empty directory permits building without a Mac;
-installer downloads are unavailable until real packages are supplied. This is not a release
-fallback. Generated installer payloads are ignored by Git. Do not copy configuration, pairing
-files or native service state into this directory.
+Main, pull requests and local builds default to `REQUIRE_NATIVE_INSTALLERS=0`.
+A clean checkout has no installer. An existing paired Mac uses its installed service
+and does not need the download. Generated installer files are ignored by Git.
+Keep host configuration, pairing files and credentials out of the build context.
 
-Container smoke also requires the Apple silicon package to appear in owner Connections, rejects anonymous
-and integration-key downloads, and verifies the downloaded bytes against the checksum.
 The read-only `Test Docker image` job exports one OCI layout and loads it with Skopeo.
 Buildx removes its builder at teardown. The runner also prunes the dedicated builder
 before loading if less than 10 GiB is available. The job verifies Docker’s configuration
@@ -167,7 +166,7 @@ unzip collection-host-macos-arm64.zip
 ```
 
 Replace the example tag with the intended release.
-Owners can instead sign in to the deployed app and use its Apple silicon download,
+Owners running the version-tagged image can also use its Apple silicon download,
 which matches that server image's commit. Follow the packaged installation instructions and
 [collection-host setup](collection-hosts.md). Keep host identity, credentials, configuration
 and data outside the replaced application bundle; never enrol a new host merely to update its

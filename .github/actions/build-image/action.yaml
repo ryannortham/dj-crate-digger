@@ -1,5 +1,9 @@
 name: Build Docker image
-description: Build one OCI image and test its startup and replacement with the Apple silicon installer
+description: Build one OCI image and test its startup and replacement
+inputs:
+  include-installer:
+    description: Embed and verify the same-commit Apple silicon installer on version tags
+    default: 'false'
 outputs:
   digest:
     description: Manifest loaded and smoke-tested on this runner
@@ -47,11 +51,13 @@ runs:
         done) > "$RUNNER_TEMP/disk.log" 2>&1 < /dev/null &
         echo "$!" > "$RUNNER_TEMP/sampler.pid"
     - name: Download Mac installer
+      if: inputs.include-installer == 'true'
       uses: actions/download-artifact@v8
       with:
         name: native-package-arm64-${{ github.sha }}
         path: installers
     - name: Verify Mac installer
+      if: inputs.include-installer == 'true'
       shell: bash
       run: |
         python3 scripts/verify_installers.py installers
@@ -63,7 +69,7 @@ runs:
     - name: Validate Compose configuration
       shell: bash
       run: docker compose config --quiet
-    - name: Build server with Mac installer
+    - name: Build server image
       uses: docker/build-push-action@v7
       with:
         context: .
@@ -72,7 +78,7 @@ runs:
         secrets: |
           github_token=${{ github.token }}
         cache-from: ${{ steps.cache.outputs.source }}
-        build-args: REQUIRE_NATIVE_INSTALLERS=1
+        build-args: REQUIRE_NATIVE_INSTALLERS=${{ inputs.include-installer == 'true' && '1' || '0' }}
         provenance: false
         # Keep cache metadata with the tested image, without a second layer upload.
         cache-to: type=inline
@@ -104,7 +110,12 @@ runs:
           --loaded-config "$(docker image inspect --format '{{.Id}}' "$image")"
     - name: Test startup and replacement
       shell: bash
-      run: python3 scripts/smoke_container.py "local/crate-digger:$GITHUB_SHA" --require-native-installers
+      env:
+        INCLUDE_INSTALLER: ${{ inputs.include-installer }}
+      run: |
+        args=()
+        if [[ "$INCLUDE_INSTALLER" == true ]]; then args+=(--require-native-installers); fi
+        python3 scripts/smoke_container.py "local/crate-digger:$GITHUB_SHA" "${args[@]}"
     - name: Report peak disk usage
       if: always()
       shell: bash

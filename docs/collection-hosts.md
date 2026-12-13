@@ -18,7 +18,7 @@ provenance, not container paths. Existing local collection configuration remains
    migration instead of adding it as an independent library. The next normal collection sync
    imports every selected instance. Unavailable discovery entries stay selected.
 
-The release container includes the **Mac (Apple silicon)** installer built from its exact
+Only version-tagged release images include the **Mac (Apple silicon)** installer built from its exact
 source commit. Connections serves the archive and checksum only to the signed-in owner.
 Check for an Apple chip in **About This Mac**. Intel Macs are no longer supported.
 Extract the ZIP and run `Install.command` as your normal Mac user. Use the same process
@@ -27,7 +27,9 @@ certificate, connection credentials and configuration. See [building and releasi
 and the [native service instructions](../collection_host/README.md) for verification, pairing,
 rollback and unsigned-build handling. Installing a new version does not import the library.
 
-A development image can omit native packages; the UI then explicitly says they are unavailable.
+Routine main and pull request images omit the installer. Download the ZIP and checksum
+from the private GitHub Release for a new install or update. Paired hosts continue to
+run their installed copy independently of the server image.
 Existing configuration inherits the packaged paths unless `collection_hosts.installers` is
 explicitly overridden. To use separately supplied artifacts, configure exact files:
 

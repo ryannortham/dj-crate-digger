@@ -161,31 +161,41 @@ def test_release_requires_complete_checks_and_the_smoke_tested_image():
         "verify",
         "security",
         "ui",
+        "collection-host",
         "backend-tests",
         "browser-tests",
     }
     for workflow in (pr, ci):
         assert workflow["tests"]["needs"] == "web"
-        assert set(workflow["image"]["needs"]) == {"web", "mac"}
+        assert "mac" not in workflow
+        assert workflow["image"]["needs"] == "web"
         assert workflow["image"]["permissions"] == {"contents": "read", "packages": "read"}
     assert "publish" not in pr
     assert set(ci["publish"]["needs"]) == {"tests", "image"}
     assert "github.event_name != 'pull_request'" in ci["publish"]["if"]
     assert ci["publish"]["permissions"] == {"contents": "read", "packages": "write"}
     assert ci["deployment"]["needs"] == "publish"
+    assert release["mac"]["uses"] == "./.github/workflows/build.yaml"
+    assert release["mac"]["if"] == "startsWith(github.ref, 'refs/tags/v')"
+    assert release["ci"]["needs"] == "mac"
     assert release["ci"]["uses"] == "./.github/workflows/ci.yaml"
     assert release["ci"]["with"]["version_release"] is True
     assert release["release"]["needs"] == "ci"
     assert "release" not in ci
 
     action = yaml.safe_load((workflows.parent / "actions/build-image/action.yaml").read_text())
+    assert action["inputs"]["include-installer"]["default"] == "false"
     steps = action["runs"]["steps"]
+    for step in steps:
+        if "Mac installer" in step["name"]:
+            assert step["if"] == "inputs.include-installer == 'true'"
     load = next(i for i, step in enumerate(steps) if step.get("id") == "loaded")
     smoke = next(i for i, step in enumerate(steps) if "smoke_container.py" in step.get("run", ""))
     assert load < smoke
     assert action["outputs"]["digest"]["value"] == "${{ steps.loaded.outputs.digest }}"
     build, prepare, upload = ci["image"]["steps"][-3:]
     assert pr["image"]["steps"][-1]["uses"] == build["uses"] == "./.github/actions/build-image"
+    assert "inputs.version_release" in build["with"]["include-installer"]
     assert "--prepare" in prepare["run"] and upload["id"] == "upload"
     assert ci["image"]["outputs"]["digest"] == "${{ steps.image.outputs.digest }}"
     publication = ci["publish"]["steps"]

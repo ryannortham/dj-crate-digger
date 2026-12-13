@@ -23,10 +23,6 @@ jobs:
     name: Web
     uses: ./.github/workflows/web.yaml
 
-  mac:
-    name: Mac
-    uses: ./.github/workflows/build.yaml
-
   tests:
     name: Application tests
     needs: web
@@ -34,7 +30,7 @@ jobs:
 
   image:
     name: Test Docker image
-    needs: [web, mac]
+    needs: web
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -53,6 +49,8 @@ jobs:
       - name: Build and smoke-test server
         id: image
         uses: ./.github/actions/build-image
+        with:
+          include-installer: ${{ inputs.version_release && startsWith(github.ref, 'refs/tags/v') }}
       - name: Prepare tested layers for publication
         run: python3 scripts/publish_image.py "$RUNNER_TEMP/image" --prepare "$RUNNER_TEMP/previous.json"
       - name: Upload tested layers

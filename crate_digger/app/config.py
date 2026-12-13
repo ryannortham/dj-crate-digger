@@ -33,7 +33,7 @@ class DatabaseConfig(ConfigModel):
 
 
 class CollectionHostsConfig(ConfigModel):
-    # CI embeds same-commit packages; absent files are hidden in development builds.
+    # Only tagged releases bundle the installer. Other builds hide absent files.
     # Explicit configuration can override these paths, or {} can disable downloads.
     installers: dict[str, Path] = Field(
         default_factory=lambda: {
