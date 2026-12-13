@@ -94,7 +94,13 @@
     grid-template-columns: 44px minmax(0, 1fr) auto;
     min-height: 0;
     gap: 0.5rem 0.75rem;
-    padding: 0.75rem;
+    padding: var(--item-gap) 0;
+  }
+  .dig-selector.dig-person-card {
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+    border-bottom: 1px solid var(--hairline);
   }
   .dig-person-card .dig-selector-heading strong,
   .dig-person-card .dig-history-heading {
@@ -117,7 +123,13 @@
   }
   .dig-selector .dig-prepared-set {
     padding: 0;
-    border-top: 1px solid var(--border);
+    border-top: 0;
+  }
+  .dig-selector .dig-set-link {
+    color: var(--muted-foreground);
+    text-decoration: none;
+    line-height: 1.4;
+    font-size: var(--item-subtitle);
   }
   .dig-selector .dig-selector-genres {
     padding-top: 0.25rem;
@@ -208,7 +220,35 @@
   .artist-toolbar .profile-jumps button {
     background: transparent;
     border-radius: 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--hairline);
+    font-size: var(--item-subtitle);
+  }
+  .person-profile .profile-facts .profile-person-metadata {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--item-gap);
+  }
+  .person-profile .profile-person-metadata > div:nth-child(-n + 3) {
+    grid-column: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: var(--item-subtitle);
+  }
+  .person-profile .profile-person-metadata > div:has(time) {
+    grid-template-columns: max-content 1fr;
+  }
+  .person-profile
+    .profile-heading:has(.profile-hero-image[data-artwork="missing"]) {
+    background: none;
+    padding: 0;
+    border-radius: 0;
+    gap: 16px;
+  }
+  .person-profile
+    .profile-heading:has(.profile-hero-image[data-artwork="missing"])
+    .profile-dig-toggle {
+    right: 0;
+    top: 0;
   }
   .artist-toolbar button {
     min-height: 44px;
@@ -226,7 +266,9 @@
   .person-profile
     .profile-heading:has(.profile-hero-image[data-artwork="missing"])
     .profile-portrait {
-    min-height: 76px;
+    min-height: 48px;
+    padding-right: 118px;
+    justify-content: center;
   }
   .person-profile .profile-hero-image[data-artwork="missing"] {
     display: none;
@@ -255,11 +297,11 @@
   .people-directory .people-grid .person-row {
     grid-template-columns: 44px minmax(0, 1fr) auto;
     gap: 0 8px;
-    padding: 6px 0;
+    padding: 10px 0;
     border-radius: 0;
     background: none;
     box-shadow: none;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--hairline);
   }
   .people-grid .person-row .person-preference {
     grid-column: 2/-1;
@@ -315,7 +357,7 @@
   .dig-history-list .phone-history-row {
     background: transparent;
     border-radius: 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--hairline);
     padding: 0;
     min-height: 0;
     display: block;
@@ -334,6 +376,16 @@
   .phone-history-row .portrait {
     width: 44px;
     height: 44px;
+  }
+  .artist-search-page .search-field {
+    margin-bottom: var(--item-gap);
+  }
+  .artist-search-page .search-field input {
+    height: var(--touch-target);
+    border: none;
+    font-size: var(--item-title);
+    box-shadow: none;
+    background: transparent;
   }
   .artist-search-page .dig-add {
     flex: 1;

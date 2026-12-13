@@ -10,7 +10,8 @@ import {
   matchingOptions,
   sameFilter,
 } from "@/lib/filters";
-import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
+import { SearchField } from "@/components/screen";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import { FieldActionButton } from "@/components/field-action-button";
 import {
   Command,
@@ -242,7 +243,7 @@ export function FilterSearch<Kind extends string>({
         if (event.key === "ArrowDown" && term) onOpenChange(true);
       }}
     >
-      <InputGroup
+      <SearchField
         className={`overflow-hidden rounded-lg border-transparent bg-card shadow-none dark:bg-card ${inputClassName ?? ""}`}
       >
         <CommandInput
@@ -301,7 +302,7 @@ export function FilterSearch<Kind extends string>({
             )}
           </FieldActionButton>
         </InputGroupAddon>
-      </InputGroup>
+      </SearchField>
       {suggestions()}
     </Command>
   );

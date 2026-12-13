@@ -1,6 +1,6 @@
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { providerLabel } from "@/lib/providers";
-import { BrandMark } from "@/components/brand-mark";
+import { PlayingArtwork } from "@/components/artwork";
 import { useMobile } from "@/hooks/use-mobile";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import {
@@ -1179,10 +1179,7 @@ export function Inspector({
   const renderDetailHeading = () => (
     <div id="detail-heading" className="detail-heading">
       {section === "heading" ? (
-        <div className="playing-art">
-          <Cover track={track} className="hero-cover" />
-          <BrandMark className="playing-art-mark" />
-        </div>
+        <PlayingArtwork track={track} />
       ) : (
         <Cover track={track} className="hero-cover" />
       )}

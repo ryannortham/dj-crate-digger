@@ -584,6 +584,11 @@ Preview with `CHECK_ARGS="--plan"`; see [focused verification](docs/verification
 for test selection, additional coverage and full-check triggers.
 The container builds the frontend in a separate Node stage.
 
+For the component gallery, run `npm --prefix ui run dev` and open `/gallery.html` at the
+address Vite prints. Switch viewport width, theme and accent to check the shared track rows,
+player controls, review actions and queue. The gallery uses sample tracks and keeps interactions
+in memory. It runs without the API and is excluded from the production build.
+
 Run `make check` for non-mutating verification: lockfile validation, Ruff lint/security rules
 and formatting, Python type checking with ty, strict TypeScript and type-aware ESLint,
 DOM injection rules, JSX accessibility checks with Oxlint, Vulture/Knip dead-code checks, complexity and nesting limits, duplication detection,

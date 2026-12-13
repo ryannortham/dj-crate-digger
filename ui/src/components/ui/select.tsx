@@ -21,6 +21,13 @@ function SelectValue({
   return <SelectPrimitive.Value data-slot="select-value" {...props} />;
 }
 
+// A labelled chip may supply its own visual treatment and trailing icon.
+function SelectAnchor(
+  props: React.ComponentProps<typeof SelectPrimitive.Trigger>,
+) {
+  return <SelectPrimitive.Trigger asChild {...props} />;
+}
+
 function SelectTrigger({
   className,
   size = "default",
@@ -176,6 +183,7 @@ function SelectScrollDownButton({
 export {
   Select,
   SelectContent,
+  SelectAnchor,
   SelectGroup,
   SelectItem,
   SelectLabel,

@@ -214,6 +214,10 @@ def test_sidebar_genre_replacement_round_trip(library_page):
     expect(page.locator(".track-row").get_by_role("combobox")).to_have_count(0)
     badge.click()
     picker = page.get_by_role("dialog", name="Track genre")
+    expect(picker).to_be_visible()
+    expect(page.locator('[role="dialog"]')).to_have_count(1)
+    expect(page.locator("#sheet-embed")).to_be_hidden()
+    expect(picker.get_by_role("textbox", name="Search genres")).not_to_be_focused()
     expect(picker.get_by_role("button", name="House", exact=True)).to_have_attribute(
         "aria-pressed", "true"
     )

@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/brand-mark";
 import { LoaderCircle } from "lucide-react";
 import { Hint } from "@/components/ui/tooltip";
 import {
@@ -46,6 +47,23 @@ export function artworkSources(value?: string) {
           : [url];
 }
 const recovered = new Map<string, string | number>();
+function artworkStyle(name: string) {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+  return { "--art-hue": (hash >>> 0) % 360 } as CSSProperties;
+}
+
+export function PlayingArtwork({ track }: { track: Track }) {
+  return (
+    <div className="playing-art" style={artworkStyle(track.title)}>
+      <Cover track={track} className="hero-cover" />
+      <div className="record-sleeve" aria-hidden="true">
+        <BrandMark className="playing-art-mark" />
+      </div>
+    </div>
+  );
+}
+
 export const Artwork = memo(function Artwork({
   name,
   url,
@@ -100,8 +118,6 @@ export const Artwork = memo(function Artwork({
   const [ready, setReady] = useState(typeof cached === "string");
   const loading =
     !ready && (source !== undefined || (!sources.length && pending));
-  let hash = 0;
-  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   return (
     <Hint content={attribution ? `Artwork from ${attribution}` : undefined}>
       <span
@@ -110,7 +126,7 @@ export const Artwork = memo(function Artwork({
         aria-hidden="true"
         data-face-aware={faceAware || undefined}
         data-artwork={ready ? "ready" : loading ? "loading" : "missing"}
-        style={{ "--art-hue": (hash >>> 0) % 360 } as CSSProperties}
+        style={artworkStyle(name)}
       >
         <span>
           {name
@@ -178,7 +194,7 @@ export function Cover({
       pending={pending}
       name={track.title}
       url={url}
-      className={className}
+      className={cn("track-artwork", className)}
       attribution={link?.label || fallback?.label}
     />
   );

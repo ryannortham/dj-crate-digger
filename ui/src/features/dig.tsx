@@ -1,3 +1,8 @@
+import {
+  ScreenHeading,
+  SelectionScreen,
+  SearchField,
+} from "@/components/screen";
 import { useMobile } from "@/hooks/use-mobile";
 import { PhoneTrackRow } from "@/components/library-track-row";
 import { useOpenTrack } from "@/components/workspace-panel";
@@ -769,7 +774,7 @@ function RecentSearches({
         <Sheet open={open && !!person} onOpenChange={setOpen}>
           <SheetContent
             side="bottom"
-            className="dig-history-sheet h-[94dvh] rounded-t-2xl"
+            className="dig-history-sheet h-dvh gap-0"
             showCloseButton={false}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
@@ -1378,10 +1383,7 @@ export function Dig({
     }
   }
   const heading = inlineControls ? (
-    <div className="page-heading flex items-center gap-2">
-      <h1 id="heading">New Dig</h1>
-      <MobileSettingsButton />
-    </div>
+    <ScreenHeading trailing={<MobileSettingsButton />}>New Dig</ScreenHeading>
   ) : (
     <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
   );
@@ -1484,7 +1486,7 @@ export function Dig({
     const batchCount = `${setCount} ${setCount === 1 ? "set" : "sets"}`;
     const renderStartDig = () => (
       <Button
-        variant="outline"
+        variant={inlineControls ? "primary" : "outline"}
         aria-describedby={
           inlineControls && !foregroundBusy && !data.locked
             ? "dig-set-count"
@@ -1510,7 +1512,7 @@ export function Dig({
         {inlineControls && !foregroundBusy && !data.locked && (
           <span
             id="dig-set-count"
-            className="text-muted-foreground"
+            className="font-normal opacity-80"
             aria-hidden="true"
           >
             {batchCount}
@@ -1582,7 +1584,7 @@ export function Dig({
               {inlineControls ? (
                 <>
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     disabled={frozen}
                     onClick={() => setAddingArtist("search")}
                   >
@@ -1594,14 +1596,15 @@ export function Dig({
                       if (!open) setAddingArtist();
                     }}
                   >
-                    <SheetContent
-                      mobileHeader
-                      side="bottom"
-                      className="artist-search-page h-dvh px-4"
-                      aria-describedby={undefined}
+                    <SelectionScreen
+                      title="Add to this dig"
+                      className="artist-search-page px-4"
                     >
-                      <SheetTitle>Add to this dig</SheetTitle>
                       <ArtistSearch
+                        inputVariant="plain"
+                        inputWrapper={(input) => (
+                          <SearchField>{input}</SearchField>
+                        )}
                         optionLabel={(person) =>
                           `Add ${person.name} to this dig`
                         }
@@ -1615,7 +1618,7 @@ export function Dig({
                         text={artistQuery}
                         onTextChange={setArtistQuery}
                       />
-                    </SheetContent>
+                    </SelectionScreen>
                   </Sheet>
                 </>
               ) : (
@@ -1631,7 +1634,7 @@ export function Dig({
               {inlineControls && !finished && !emptyDeck && controls}
             </div>
           )}
-          <TabsList aria-label="Dig views">
+          <TabsList segmented aria-label="Dig views">
             <TabsTrigger value="next">On Deck</TabsTrigger>
             <TabsTrigger value="history">History</TabsTrigger>
           </TabsList>

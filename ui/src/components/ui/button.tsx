@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { Slot } from "radix-ui";
 import { Hint } from "@/components/ui/tooltip";
 
-// Standard actions share the neutral treatment used by Start dig.
+// Default and outline actions share the same neutral treatment.
 const actionButtonStyles =
   "border bg-background shadow-xs not-disabled:not-aria-disabled:hover:bg-accent not-disabled:not-aria-disabled:hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:not-disabled:not-aria-disabled:hover:bg-input/50";
 
@@ -13,6 +13,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
+        primary:
+          "bg-primary text-primary-foreground font-semibold not-disabled:hover:opacity-90",
         default: actionButtonStyles,
         destructive:
           "bg-destructive text-white not-disabled:not-aria-disabled:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40",

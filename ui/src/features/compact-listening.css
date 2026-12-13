@@ -1,27 +1,27 @@
 @media (max-width: 850px),
   (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
   #tracks {
-    padding-block-start: 8px;
+    padding-block-start: var(--item-inset);
   }
 
   /* Let the highlight extend into the gutter without moving the artwork. */
   :is(#tracks, .downloads-list) :is(.track-row, .track-row-skeleton) {
-    margin-inline: -8px;
-    padding: 10px 8px;
+    margin-inline: calc(-1 * var(--item-inset));
+    padding: 10px var(--item-inset);
     border-radius: var(--radius-lg);
   }
 
   :is(#tracks, .downloads-list) :is(.track-select, .track-select-skeleton) {
     min-height: 44px;
-    gap: 12px;
+    gap: var(--item-gap);
   }
 
   :is(#tracks, .downloads-list) .track-title > :is(strong, span) {
     line-height: 1.35;
   }
 
-  :is(#tracks, .downloads-list) .track-row.selected {
-    background: color-mix(in srgb, var(--primary) 12%, var(--background));
+  .downloads-list .track-row.selected {
+    background: var(--active-fill);
   }
 
   #tracks .track-title > span,
@@ -59,14 +59,7 @@
     content: none;
   }
 
-  #sheet-detail #detail-heading .hero-cover {
-    width: min(100%, 32dvh);
-    aspect-ratio: 1;
-    height: auto;
-    border-radius: var(--radius-lg);
-  }
-
-  #sheet-detail #detail-heading .hero-cover[data-artwork="missing"] {
+  .playing-art .hero-cover[data-artwork="missing"] {
     display: none;
   }
 
@@ -83,8 +76,9 @@
 
   .now-playing-sheet .inspector-bar {
     display: grid;
-    grid-template-columns: 44px 1fr 44px;
-    padding: 6px 16px;
+    grid-template-columns: var(--touch-target) 1fr var(--touch-target);
+    align-items: center;
+    padding: 6px var(--workspace-gutter);
     border: none;
     text-align: center;
   }
@@ -96,6 +90,7 @@
 
   .now-playing-sheet #close-detail {
     grid-area: 1 / 1;
+    width: var(--touch-target);
     padding: 0;
   }
 
@@ -133,22 +128,70 @@
     place-items: center;
   }
 
-  #sheet-embed #detail-heading .hero-cover {
+  .playing-art :is(.hero-cover, .record-sleeve) {
     width: min(100cqw, 100cqh);
     max-width: 400px;
     border-radius: var(--radius-xl);
     box-shadow: 0 12px 26px -10px rgb(0 0 0 / 45%);
   }
 
-  .playing-art-mark {
+  /* Every size uses the same sleeve. Only the player needs the centre mark. */
+  .record-sleeve {
+    display: none;
+    aspect-ratio: 1;
+  }
+  .playing-art:has([data-artwork="missing"]) .record-sleeve {
+    display: grid;
+    place-items: center;
+  }
+  .record-sleeve,
+  .track-artwork[data-artwork="missing"] {
+    --sleeve: oklch(74% 0.15 var(--art-hue));
+    --ink: oklch(33% 0.12 calc(var(--art-hue) + 50));
+    background:
+      radial-gradient(circle, var(--sleeve) 0 14%, transparent 14.3%),
+      radial-gradient(circle, transparent 57%, #fff4 57.3%, transparent 58%),
+      repeating-radial-gradient(
+        circle,
+        transparent 0 1.5%,
+        #ffffff18 1.6% 1.8%,
+        transparent 2% 2.5%
+      ),
+      radial-gradient(circle, #10101877 0 58%, transparent 58.2%),
+      conic-gradient(
+        from 38deg,
+        var(--ink),
+        var(--sleeve),
+        var(--ink),
+        var(--sleeve),
+        var(--ink)
+      );
+  }
+  .track-artwork[data-artwork="missing"] > span:first-child {
     display: none;
   }
-
-  .playing-art:has([data-artwork="missing"]) .playing-art-mark {
-    display: block;
-    width: min(42cqw, 42cqh, 160px);
-    color: var(--primary);
-    opacity: 0.55;
+  .playing-art-mark {
+    width: 14%;
+    color: var(--ink);
+  }
+  .now-playing-sheet .play-queue-scroll {
+    padding-inline: var(--item-inset);
+  }
+  .now-playing-sheet .play-queue-scroll h3 {
+    font-size: var(--section-title);
+    letter-spacing: -0.025em;
+  }
+  .now-playing-sheet .play-queue-track {
+    padding-block: 10px;
+  }
+  .now-playing-sheet .play-queue-track[aria-current] {
+    background: var(--active-fill);
+  }
+  .now-playing-sheet .play-queue-track .track-title strong {
+    font-size: var(--item-title);
+  }
+  .now-playing-sheet .play-queue-cover {
+    border-radius: var(--radius-md);
   }
 
   #sheet-detail .detail-identity {
@@ -168,6 +211,19 @@
     margin: 0;
   }
 
+  #sheet-detail .genre-action {
+    padding: 0;
+    color: var(--primary);
+    font-weight: 500;
+    max-width: 100%;
+  }
+  #sheet-detail .genre-action svg {
+    width: 14px;
+  }
+  #sheet-detail .detail-identity p {
+    font-size: var(--section-title);
+  }
+  #sheet-detail .detail-identity h2,
   #sheet-detail .detail-identity h2 button {
     text-align: left;
     overflow-wrap: anywhere;
@@ -212,23 +268,23 @@
     padding: 0 0 8px;
   }
 
-  #sheet-embed .transport {
+  .mobile-now-playing .transport {
     width: 100%;
     justify-content: space-between;
     gap: 0;
   }
 
-  #sheet-embed .transport > button svg {
+  .mobile-now-playing .transport > button svg {
     width: 20px;
     height: 20px;
   }
 
-  #sheet-embed .transport [data-playback-toggle] {
+  .mobile-now-playing .transport [data-playback-toggle] {
     width: 64px;
     height: 64px;
   }
 
-  #sheet-embed .transport [data-playback-toggle] svg {
+  .mobile-now-playing .transport [data-playback-toggle] svg {
     width: 26px;
     height: 26px;
     fill: currentColor;
@@ -238,6 +294,20 @@
     height: 44px;
   }
 
+  #sheet-embed
+    .playback-slider:not([data-disabled])
+    [data-slot="slider-thumb"] {
+    opacity: 1;
+    background: var(--primary);
+  }
+  #sheet-embed .playback-slider [data-slot="slider-range"] {
+    background: var(--primary);
+  }
+  #sheet-detail [data-slot="accordion-trigger"] {
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    font-size: var(--section-title);
+  }
   #sheet-embed .audio-player {
     gap: 4px;
   }
@@ -265,38 +335,47 @@
     width: 44px;
   }
 
-  #sheet-detail .review-actions {
+  .review-actions[data-labelled] {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     max-width: 360px;
     margin-inline: auto;
-    gap: 4px;
+    gap: 8px;
   }
 
   #sheet-detail .detail-display > .review-actions {
     margin-top: 16px;
   }
 
-  #sheet-detail .review-actions button {
+  .review-actions[data-labelled] button {
     min-height: 44px;
     height: auto;
     padding: 8px 2px;
     width: 100%;
     gap: 6px;
     flex-wrap: wrap;
-    border: 1px solid var(--border);
+    border: 0;
+    border-radius: var(--radius-xl);
+    background: var(--soft-fill);
+    font-size: var(--item-subtitle);
   }
-
-  #sheet-detail .review-actions [aria-pressed="true"] {
-    border-color: var(--primary);
+  .review-actions[data-labelled] button svg {
+    width: 18px;
+    height: 18px;
+  }
+  .review-actions[data-labelled] [aria-pressed="true"] {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .review-actions[data-labelled] button:active {
     background: var(--secondary);
+    color: var(--primary);
   }
 
   #close-detail,
   #sheet-detail button,
   #sheet-detail .collection-status,
   #sheet-detail .detail-providers a,
-  .mobile-mini .player-provider-link,
   .downloads-view .dig-run-panel button {
     min-height: 44px;
     min-width: 44px;
@@ -327,6 +406,9 @@
   }
 
   .downloads-view .download-status {
+    background: var(--soft-fill);
+    border-radius: var(--radius-lg);
+    justify-content: center;
     white-space: normal;
     font-size: var(--text-xs);
     min-height: 44px;
@@ -356,7 +438,7 @@
     display: none;
   }
   .downloads-list > article {
-    padding: 12px;
+    padding: var(--item-gap);
     margin-bottom: 8px;
     border-radius: var(--radius-lg);
     background: var(--card);
@@ -382,7 +464,7 @@
     position: relative;
     min-width: 0;
     padding: 8px 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--hairline);
   }
   .phone-song .track-select {
     display: flex;
@@ -441,7 +523,12 @@
     height: 44px;
     z-index: 2;
     border-radius: 7px;
-    background: rgb(0 0 0 / 36%);
+    background: radial-gradient(
+      circle,
+      #080810aa,
+      #08081055 52%,
+      transparent 85%
+    );
   }
   :is(#tracks, .phone-song, .downloads-list)
     button.track-number
@@ -462,7 +549,10 @@
     background: transparent;
   }
   :is(#tracks, .downloads-list) .track-row:has(button[data-current="true"]) {
-    background: var(--secondary);
+    background: var(--active-fill);
+  }
+  :is(.track-row, .phone-song):has([data-current="true"]) .track-title strong {
+    color: var(--primary);
   }
   #tracks .row-details {
     gap: 4px;
@@ -476,12 +566,6 @@
   }
   #tracks .row-details > svg {
     width: 14px;
-  }
-  .mobile-mini .player-provider-link {
-    display: none;
-  }
-  .mobile-mini {
-    gap: 4px;
   }
   .mobile-body .nav-button {
     border: 0;
@@ -535,16 +619,14 @@
     box-shadow: none;
   }
   .filter-sheet [cmdk-list] {
-    max-height: 55dvh;
+    max-height: none;
+    flex: 1;
   }
   .mobile-body .workspace-header > header.settings-header {
     display: flex;
     align-items: center;
     min-height: 54px;
     padding-block: 4px;
-  }
-  .settings-index button {
-    justify-content: flex-start;
   }
   .appearance-choice summary::marker {
     color: var(--primary);
@@ -586,13 +668,11 @@
     height: 64px;
     position: relative;
   }
-  #inspector[data-expanded="true"] #sheet-embed .hero-cover {
+  #inspector[data-expanded="true"]
+    #sheet-embed
+    :is(.hero-cover, .record-sleeve) {
     width: 64px;
     height: 64px;
-  }
-  #inspector[data-expanded="true"] .playing-art-mark {
-    width: 36px;
-    height: 36px;
   }
   #sheet-embed > .review-actions {
     width: 100%;
@@ -618,6 +698,7 @@
   #inspector[data-expanded="true"] #detail-heading .detail-identity {
     grid-area: 1 / 2;
   }
+  #inspector[data-expanded="true"] #detail-heading h2,
   #inspector[data-expanded="true"] #detail-heading h2 button {
     font-size: 1.15rem;
   }
@@ -663,16 +744,13 @@
     display: grid;
     align-items: center;
     text-align: center;
-    grid-template-columns: 44px 1fr 44px;
-    padding: 6px 16px;
+    grid-template-columns: var(--touch-target) 1fr var(--touch-target);
+    align-items: center;
+    padding: 6px var(--workspace-gutter);
     border-bottom: 1px solid var(--border);
   }
   .phone-sheet-heading button,
   [data-slot="sheet-close"] {
-    width: 44px;
-    height: 44px;
-  }
-  .play-queue-drawer button[aria-label="Close play queue"] {
     width: 44px;
     height: 44px;
   }
@@ -702,7 +780,7 @@
   #sheet-embed .player-sheet {
     gap: 6px;
   }
-  #sheet-embed .transport [data-playback-toggle] {
+  .mobile-now-playing .transport [data-playback-toggle] {
     width: 46px;
     height: 46px;
   }

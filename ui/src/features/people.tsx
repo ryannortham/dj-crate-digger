@@ -48,14 +48,8 @@ import { DigToggle, DigSelectionError, useDigSelection } from "./dig-toggle";
 import { dateLabel, labels, safeUrl } from "@/lib/format";
 import type { Page, Person, PersonProfile, Role, Track } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { ScreenDialogContent, useScreenDialog } from "@/components/screen";
 import { ExternalLink, Failure } from "@/components/shared";
 import { Portrait } from "@/components/artwork";
 import { ReviewActions, type LibraryState } from "./library";
@@ -799,7 +793,7 @@ function Profile({
       })}
     </div>
   ) : null;
-  const biographyTitle = useRef<HTMLHeadingElement>(null);
+  const [bioOpen, setBioOpen] = useScreenDialog("biography");
   const renderProfileFacts = () =>
     person && (
       <div className="profile-facts">
@@ -849,34 +843,27 @@ function Profile({
               {biography.biography}
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              <Dialog>
+              <Dialog open={bioOpen} onOpenChange={setBioOpen}>
                 <DialogTrigger asChild>
                   <Button variant="link" size="sm" className="h-auto p-0">
                     Read more
                   </Button>
                 </DialogTrigger>
-                <DialogContent
-                  onOpenAutoFocus={(event) => {
-                    event.preventDefault();
-                    biographyTitle.current?.focus();
-                  }}
-                >
-                  <DialogHeader>
-                    <DialogTitle ref={biographyTitle} tabIndex={-1}>
-                      Bio of {person.name}
-                    </DialogTitle>
-                    <DialogDescription className="sr-only">
-                      Biography of {person.name}.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <div className="max-h-[60dvh] overflow-y-auto space-y-4 text-sm leading-relaxed">
+                <ScreenDialogContent title={`Bio of ${person.name}`}>
+                  <div
+                    className={
+                      compact
+                        ? "min-h-0 overflow-y-auto space-y-4"
+                        : "max-h-[60dvh] overflow-y-auto space-y-4 text-sm leading-relaxed"
+                    }
+                  >
                     {biography.biography
                       .split("\n\n")
                       .map((paragraph, index) => (
                         <p key={index}>{paragraph}</p>
                       ))}
                   </div>
-                </DialogContent>
+                </ScreenDialogContent>
               </Dialog>
             </div>
           </div>
@@ -924,7 +911,7 @@ function Profile({
                   >
                     <ArrowLeft />
                   </Button>
-                  <strong className="truncate">{person.name}</strong>
+                  <strong className="truncate">Artists</strong>
                 </div>
                 {
                   <nav

@@ -398,6 +398,13 @@ def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page):
     page.set_viewport_size({"width": 390, "height": 1000})
     page.get_by_role("button", name="rekordbox settings", exact=True).click()
     trigger.click()
+    expect(dialog.get_by_role("heading", name="Select Database Folder")).to_be_focused()
+    expect(dialog).to_have_css("height", "1000px")
+    page.go_back()
+    expect(dialog).to_be_hidden()
+    expect(trigger).to_be_focused()
+    assert writes == []
+    trigger.click()
     dialog.get_by_role("button", name="Open New library", exact=True).click()
     expect(dialog.get_by_text("No subfolders.", exact=True)).to_be_visible()
     dialog.get_by_role("button", name="Select Folder", exact=True).click()

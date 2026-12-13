@@ -1,3 +1,4 @@
+import { Cover } from "@/components/artwork";
 import { useRef, useState } from "react";
 import type { Track } from "@/lib/types";
 import { useVisibleGenre } from "@/lib/visible-genres";
@@ -43,15 +44,36 @@ function TruncatedText({
 export function TrackTitle({
   track,
   playbackLabel,
+  id,
 }: {
+  id?: string;
   playbackLabel?: string;
   track: Pick<Track, "title" | "artist" | "track_id" | "primary_genre">;
 }) {
   const ref = useVisibleGenre<HTMLSpanElement>(track);
   return (
-    <span ref={ref} className="track-title">
+    <span ref={ref} id={id} className="track-title">
       <TruncatedText as="strong" text={track.title} />
       <TruncatedText as="span" text={track.artist} prefix={playbackLabel} />
     </span>
+  );
+}
+
+export function TrackIdentity({
+  track,
+  playbackLabel,
+  artworkClassName = "row-cover",
+  id,
+}: {
+  track: Track;
+  playbackLabel?: string;
+  artworkClassName?: string;
+  id?: string;
+}) {
+  return (
+    <>
+      <Cover track={track} className={artworkClassName} />
+      <TrackTitle track={track} playbackLabel={playbackLabel} id={id} />
+    </>
   );
 }

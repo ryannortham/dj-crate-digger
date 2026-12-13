@@ -1,10 +1,8 @@
 import type { ComponentProps } from "react";
-import { RadioGroup } from "radix-ui";
-import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
+import { Choice, ChoiceGroup } from "@/components/ui/choice-group";
 
 type Props = Omit<
-  ComponentProps<typeof RadioGroup.Root>,
+  ComponentProps<typeof ChoiceGroup>,
   "value" | "onValueChange" | "children"
 > & {
   value: number;
@@ -21,33 +19,26 @@ export function SettingChoices({
   ...props
 }: Props) {
   return (
-    <RadioGroup.Root
-      asChild
-      orientation="horizontal"
+    <ChoiceGroup
       {...props}
       value={String(value)}
       onValueChange={(next) => onValueChange(Number(next))}
+      style={{
+        gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`,
+      }}
     >
-      <ButtonGroup
-        role="radiogroup"
-        className="setting-choices"
-        style={{
-          gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`,
-        }}
-      >
-        {options.map(([option, label]) => (
-          <RadioGroup.Item key={option} value={String(option)} asChild>
-            <Button
-              variant="outline"
-              className="setting-choice"
-              style={multiline ? { height: "auto" } : undefined}
-              onClick={() => onValueChange(option)}
-            >
-              {label}
-            </Button>
-          </RadioGroup.Item>
-        ))}
-      </ButtonGroup>
-    </RadioGroup.Root>
+      {options.map(([option, label]) => (
+        <Choice
+          key={option}
+          value={String(option)}
+          style={multiline ? { height: "auto" } : undefined}
+          onClick={() => {
+            if (option === value) onValueChange(option);
+          }}
+        >
+          {label}
+        </Choice>
+      ))}
+    </ChoiceGroup>
   );
 }

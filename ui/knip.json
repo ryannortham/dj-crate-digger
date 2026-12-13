@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip/schema.json",
+  "entry": ["src/gallery.tsx"],
   "ignoreIssues": {
     "src/components/ui/**": ["exports", "types"]
   }

@@ -1,17 +1,16 @@
 import { useMobile } from "@/hooks/use-mobile";
 import { usePhoneLayer } from "@/hooks/use-phone-navigation";
-import {
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
+import { SearchField } from "@/components/screen";
+import { InputGroupInput } from "@/components/ui/input-group";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
-import { Select, SelectContent, SelectItem } from "@/components/ui/select";
-import { Select as SelectPrimitive } from "radix-ui";
+import {
+  Select,
+  SelectAnchor,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
 import { Check, LoaderCircle, Pencil } from "lucide-react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -41,18 +40,12 @@ export function TrackGenreLabel({ track }: { track: Track }) {
   );
 }
 
-function GenrePicker({
-  trackId,
-  genre,
-}: {
+type GenreProps = {
   trackId: number;
   genre: NonNullable<Track["primary_genre"]>;
-}) {
-  const mobile = useMobile();
-  const [picker, pick] = usePhoneLayer("genre");
-  const [term, setTerm] = useState("");
-  const [desktopOpen, setOpen] = useState(false);
-  const open = mobile ? picker === String(trackId) : desktopOpen;
+};
+
+function useGenreOptions(trackId: number, open: boolean) {
   const [saving, setSaving] = useState(false);
   const catalogue = useQuery({
     queryKey: ["genres"],
@@ -62,9 +55,6 @@ function GenrePicker({
   const buckets = (catalogue.data?.buckets ?? [])
     .filter((bucket) => bucket.state === "active" && bucket.id > 0)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const matching = buckets.filter((bucket) =>
-    bucket.name.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()),
-  );
   async function save(value: string) {
     setSaving(true);
     try {
@@ -86,6 +76,7 @@ function GenrePicker({
                 new URLSearchParams(key).has("contains")),
           ),
       });
+      return true;
     } catch (error) {
       showErrorToast(error instanceof Error ? error : String(error), {
         title: "Couldn’t save track genre",
@@ -94,79 +85,76 @@ function GenrePicker({
       setSaving(false);
     }
   }
+  return { saving, save, catalogue, buckets };
+}
+
+export function GenreSelection({ trackId, genre }: GenreProps) {
+  const [, pick] = usePhoneLayer("genre");
+  const { saving, save, catalogue, buckets } = useGenreOptions(trackId, true);
+  const [term, setTerm] = useState("");
+  async function selectGenre(id: number) {
+    if (id === genre.id || (await save(String(id)))) pick();
+  }
+  const matching = buckets.filter((bucket) =>
+    bucket.name.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()),
+  );
+  return (
+    <div className="overflow-y-auto px-4 pb-6">
+      {!!buckets.length && (
+        <SearchField className="mb-2">
+          <InputGroupInput
+            aria-label="Search genres"
+            placeholder="Search genres…"
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+          />
+        </SearchField>
+      )}
+      {!!buckets.length && !matching.length && (
+        <p role="status">No matching genres</p>
+      )}
+      {matching.map((bucket) => (
+        <Button
+          key={bucket.id}
+          variant="ghost"
+          className="min-h-12 h-auto w-full justify-between whitespace-normal text-left wrap-anywhere"
+          aria-pressed={bucket.id === genre.id}
+          disabled={saving}
+          onClick={() => void selectGenre(bucket.id)}
+        >
+          {bucket.name}
+          {bucket.id === genre.id && <Check />}
+        </Button>
+      ))}
+      {!buckets.length && (
+        <p role="status">
+          {catalogue.isPending
+            ? "Loading genres…"
+            : catalogue.error
+              ? "Couldn’t load genres. Close and try again."
+              : "No approved genres yet."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function GenrePicker({ trackId, genre }: GenreProps) {
+  const mobile = useMobile();
+  const [, pick] = usePhoneLayer("genre");
+  const [open, setOpen] = useState(false);
+  const { saving, save, catalogue, buckets } = useGenreOptions(trackId, open);
   if (mobile)
     return (
-      <Sheet
-        open={open}
-        onOpenChange={(next) => pick(next ? String(trackId) : undefined)}
+      <Button
+        variant="ghost"
+        className="genre-action"
+        onClick={() => pick(String(trackId))}
+        aria-label={`Edit genre: ${genre.label}`}
       >
-        <SheetTrigger asChild>
-          <Button
-            variant="secondary"
-            className="min-h-11 min-w-0 max-w-full"
-            disabled={saving}
-            aria-label={`Edit genre: ${genre.label}`}
-          >
-            <span className="min-w-0 truncate">{genre.label}</span> <Pencil />
-          </Button>
-        </SheetTrigger>
-        <SheetContent
-          mobileHeader
-          side="bottom"
-          aria-describedby={undefined}
-          className="h-dvh gap-0"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            setTerm("");
-            (event.currentTarget as HTMLElement)
-              .querySelector<HTMLButtonElement>("[data-slot=sheet-title]")
-              ?.focus();
-          }}
-        >
-          <SheetTitle tabIndex={-1} className="px-5 py-3">
-            Track genre
-          </SheetTitle>
-          <div className="overflow-y-auto px-4 pb-6">
-            {!!buckets.length && (
-              <Input
-                aria-label="Search genres"
-                className="mb-2 h-11"
-                placeholder="Search genres…"
-                value={term}
-                onChange={(e) => setTerm(e.target.value)}
-              />
-            )}
-            {!!buckets.length && !matching.length && (
-              <p role="status">No matching genres</p>
-            )}
-            {matching.map((bucket) => (
-              <Button
-                key={bucket.id}
-                variant="ghost"
-                className="min-h-12 h-auto w-full justify-between whitespace-normal text-left wrap-anywhere"
-                aria-pressed={bucket.id === genre.id}
-                disabled={saving}
-                onClick={() => {
-                  pick();
-                  if (bucket.id !== genre.id) void save(String(bucket.id));
-                }}
-              >
-                {bucket.name}
-                {bucket.id === genre.id && <Check />}
-              </Button>
-            ))}
-            {!buckets.length && (
-              <p role="status">
-                {catalogue.isPending
-                  ? "Loading genres…"
-                  : catalogue.error
-                    ? "Couldn’t load genres. Close and try again."
-                    : "No approved genres yet."}
-              </p>
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
+        <span className="min-w-0 truncate">{genre.label}</span>
+        <Pencil />
+      </Button>
     );
   return (
     <Select
@@ -176,10 +164,7 @@ function GenrePicker({
       onValueChange={(value) => void save(value)}
       disabled={saving}
     >
-      <SelectPrimitive.Trigger
-        asChild
-        aria-label={`Edit genre: ${genre.label}`}
-      >
+      <SelectAnchor aria-label={`Edit genre: ${genre.label}`}>
         <Badge
           asChild
           variant="secondary"
@@ -190,7 +175,7 @@ function GenrePicker({
             <Pencil aria-hidden="true" />
           </button>
         </Badge>
-      </SelectPrimitive.Trigger>
+      </SelectAnchor>
       <SelectContent
         position="popper"
         align="end"

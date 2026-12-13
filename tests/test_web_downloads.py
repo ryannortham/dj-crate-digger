@@ -191,12 +191,15 @@ def test_download_toggle_updates_navigation_and_persists(download_page):
 
 def test_download_tabs_restore_titles_and_shared_motion(download_page):
     page, _, _ = download_page
-    page.set_viewport_size({"width": 390, "height": 900})
+    page.set_viewport_size({"width": 320, "height": 568})
     page.emulate_media(reduced_motion="no-preference")
     page.goto("http://crate.test/?view=downloads#token=fixture")
     tabs = page.get_by_role("tablist", name="Downloads", exact=True)
     expect(page.get_by_role("heading", level=1)).to_have_text("Downloads")
     expect(tabs.get_by_role("tab", selected=True)).to_have_text("Queue")
+    assert page.get_by_role("heading", level=1).evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert tabs.evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.set_viewport_size({"width": 390, "height": 900})
     page.wait_for_function("!document.activeViewTransition")
     page.evaluate("""() => {
         document.documentElement.style.setProperty('--motion-content', '240ms');

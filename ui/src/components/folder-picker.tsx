@@ -6,14 +6,8 @@ import type { ConnectionField, Integration } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { FieldActionButton } from "@/components/field-action-button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
+import { ScreenDialogContent, useScreenDialog } from "@/components/screen";
 
 type Directory = { name: string; path: string };
 interface FolderListing {
@@ -32,9 +26,10 @@ export function FolderPicker({
   field: ConnectionField;
   onSelect: (path: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useScreenDialog(
+    [integration.kind, integration.name, field.key].join("/"),
+  );
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
   const restoringFocus = useRef(false);
   const [path, setPath] = useState<string>();
   const [back, setBack] = useState<string>();
@@ -86,13 +81,12 @@ export function FolderPicker({
           <FolderOpen className="size-4" />
         </FieldActionButton>
       </DialogTrigger>
-      <DialogContent
+      <ScreenDialogContent
+        title={
+          "Select " +
+          field.label.replace(/\b\w/g, (letter) => letter.toUpperCase())
+        }
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto border-0 font-sans text-sm sm:max-w-3xl"
-        aria-describedby={undefined}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          titleRef.current?.focus();
-        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           restoringFocus.current = true;
@@ -100,16 +94,6 @@ export function FolderPicker({
           restoringFocus.current = false;
         }}
       >
-        <DialogHeader className="text-left">
-          <DialogTitle
-            ref={titleRef}
-            tabIndex={-1}
-            className="text-base font-semibold leading-normal outline-none"
-          >
-            Select{" "}
-            {field.label.replace(/\b\w/g, (letter) => letter.toUpperCase())}
-          </DialogTitle>
-        </DialogHeader>
         <FolderNavigation
           listing={query.data}
           onNavigate={navigate}
@@ -150,7 +134,7 @@ export function FolderPicker({
             Select Folder
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </ScreenDialogContent>
     </Dialog>
   );
 }

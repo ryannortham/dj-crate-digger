@@ -177,10 +177,15 @@ def test_dig_panel_hosts_controls_progress_and_results(browser_page):
     panel = page.locator(".dig-page-header")
     start = panel.get_by_role("button", name="Start dig", exact=True)
     expect(start).to_be_visible()
-    expect(start).to_have_attribute("data-variant", "outline")
+    expect(start).to_have_attribute("data-variant", "primary")
 
     expect(start).to_have_accessible_description("12 sets")
     assert start.bounding_box()["height"] >= 44
+    page.set_viewport_size({"width": 320, "height": 568})
+    expect(panel.get_by_role("heading", level=1)).to_have_text("New Dig")
+    assert panel.evaluate("""el => [el, ...el.querySelectorAll('h1, button, [role=tablist]')]
+        .every(node => node.scrollWidth <= node.clientWidth)""")
+    page.set_viewport_size({"width": width, "height": 745})
     expect(start).to_be_in_viewport()
     bounds, main = panel.bounding_box(), page.locator("main").bounding_box()
     assert abs(bounds["y"] + bounds["height"] - main["y"]) < 2

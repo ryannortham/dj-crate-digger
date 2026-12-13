@@ -5,9 +5,9 @@ import type { ComponentProps, ReactNode } from "react";
 import type { Track } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
-import { Cover, Portrait } from "@/components/artwork";
+import { Portrait } from "@/components/artwork";
 import { ReviewIcon } from "@/components/feedback-actions";
-import { TrackTitle } from "@/components/track-title";
+import { TrackIdentity } from "@/components/track-title";
 import { TrackGenreLabel } from "@/components/track-genre";
 import { ProviderIcon } from "@/components/provider-icon";
 import { ExternalLink } from "@/components/shared";
@@ -16,6 +16,11 @@ import {
   primaryProviderLink,
   TrackPlaybackButton,
 } from "@/features/playback";
+
+function listeningMode(track: Track) {
+  if (!isPlayable(track)) return "No playback";
+  if (primaryProviderLink(track)?.playback_mode === "preview") return "Preview";
+}
 
 export function LibraryTrackRow({
   track,
@@ -27,7 +32,6 @@ export function LibraryTrackRow({
   onPerson,
   actions,
   secondary,
-  cover,
   providerControl,
 }: {
   track: Track;
@@ -39,16 +43,10 @@ export function LibraryTrackRow({
   onPerson: (id: number) => void;
   actions: ReactNode;
   secondary: ReactNode;
-  cover?: ReactNode;
   providerControl?: ReactNode;
 }) {
   const people = track.facts?.dj_people || [];
   const provider = primaryProviderLink(track);
-  const listeningMode = !isPlayable(track)
-    ? "No playback"
-    : provider?.playback_mode === "preview"
-      ? "Preview"
-      : undefined;
   const label = provider
     ? providerLabel(provider.provider, provider.label)
     : undefined;
@@ -161,10 +159,9 @@ export function LibraryTrackRow({
           onSelect();
         }}
       >
-        {cover ?? <Cover track={track} className="row-cover" />}
-        <TrackTitle
+        <TrackIdentity
           track={track}
-          playbackLabel={onDetails ? listeningMode : undefined}
+          playbackLabel={onDetails ? listeningMode(track) : undefined}
         />
       </Button>
     </div>
@@ -257,11 +254,7 @@ export function PhoneTrackRow({
         onClick={inspect}
         aria-label={`Track details: ${track.title}`}
       >
-        <Cover track={track} className="row-cover" />
-        <TrackTitle
-          track={track}
-          playbackLabel={!isPlayable(track) ? "No playback" : undefined}
-        />
+        <TrackIdentity track={track} playbackLabel={listeningMode(track)} />
         {track.verdict && <ReviewIcon verdict={track.verdict} />}
         <ChevronRight />
       </Button>

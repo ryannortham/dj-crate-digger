@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { providerLabel } from "@/lib/providers";
-import { PlayQueue } from "./play-queue";
+import { PhoneQueueButton, PlayQueue, QueueList } from "./play-queue";
 import { useErrorToast } from "@/components/error-toast";
 import { useVisibleGenre } from "@/lib/visible-genres";
 import { ArtistLinks } from "@/components/artist-links";
@@ -14,18 +14,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  LoaderCircle,
-  Pause,
-  Play,
-  SkipBack,
-  SkipForward,
-  Volume,
-  Volume1,
-  Volume2,
-  VolumeX,
-  X,
-} from "lucide-react";
+import { Pause, Play, Volume, Volume1, Volume2, VolumeX } from "lucide-react";
 import { api, readStorage, writeStorage } from "@/lib/api";
 import type { Link, Track } from "@/lib/types";
 import { Hint } from "@/components/ui/tooltip";
@@ -35,6 +24,8 @@ import { ExternalLink } from "@/components/shared";
 import { TrackTransition } from "@/components/track-transition";
 import { ReviewActions, type LibraryState } from "./library";
 import { ProviderIcon } from "@/components/provider-icon";
+import { Transport } from "@/components/transport";
+import { MiniPlayer } from "@/components/mini-player";
 import { Cover } from "@/components/artwork";
 import { dateLabel } from "@/lib/format";
 import type Hls from "hls.js";
@@ -570,6 +561,7 @@ function usePlayback(track: Track | null, autoplay: number, next?: Track) {
         event.altKey ||
         event.shiftKey ||
         !available ||
+        document.querySelector('[data-player-page="genre"]') ||
         (event.target instanceof Element &&
           event.target.closest(
             "input,textarea,select,[contenteditable],a,[role=combobox],[role=slider],[role=radio],[role=tab],[role=checkbox],[role=switch],button:not(.track-select):not([data-playback-toggle]):not([data-playback-shortcuts]),[role=button]",
@@ -975,58 +967,24 @@ export function PlaybackControls({
           playback.sources[0]?.provider}{" "}
         · {library.selected?.title}
       </span>
-      <div className="transport flex flex-wrap items-center justify-center gap-2">
-        {queue}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="transport-secondary rounded-full"
-          aria-label="Previous track"
-          disabled={!playback.previous}
-          onClick={playback.previous}
-        >
-          <SkipBack />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="rounded-full bg-muted"
-          data-playback-toggle
-          aria-keyshortcuts="Space"
-          tooltip="Play/pause (Space)"
-          aria-label={
-            state.loading ? "Loading…" : state.playing ? "Pause" : "Play"
-          }
-          disabled={state.loading || !playback.available}
-          onClick={() => void playback.play()}
-        >
-          {state.loading ? (
-            <LoaderCircle className="animate-spin" />
-          ) : state.playing ? (
-            <Pause />
-          ) : (
-            <Play />
-          )}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="transport-secondary rounded-full"
-          aria-label="Next track"
-          disabled={
-            !adjacentPlayableTrack(
-              library.tracks,
-              library.selected?.track_id,
-              1,
-              library.playbackIncludesReviewed,
-            )
-          }
-          onClick={() => navigate(1)}
-        >
-          <SkipForward />
-        </Button>
-        {volume}
-      </div>
+      <Transport
+        queue={queue}
+        volume={volume}
+        loading={state.loading}
+        playing={state.playing}
+        previous={playback.previous}
+        play={playback.available ? () => void playback.play() : undefined}
+        next={
+          adjacentPlayableTrack(
+            library.tracks,
+            library.selected?.track_id,
+            1,
+            library.playbackIncludesReviewed,
+          )
+            ? () => navigate(1)
+            : undefined
+        }
+      />
       <div className="playback-progress flex items-center gap-3">
         <span className="elapsed text-xs tabular-nums text-muted-foreground">
           {state.duration > 0 ? stamp(state.time) : null}
@@ -1084,6 +1042,27 @@ export function PlayerProviderLink({ link }: { link?: Link | null }) {
   );
 }
 
+export function PlaybackQueue({
+  library,
+  onSelect,
+}: {
+  library: LibraryState;
+  onSelect: (track: Track) => void;
+}) {
+  const playback = useContext(PlaybackContext);
+  return (
+    library.selected && (
+      <QueueList
+        tracks={library.tracks}
+        current={library.selected}
+        previous={playback?.previousPlayed}
+        includeReviewed={library.playbackIncludesReviewed}
+        onSelect={onSelect}
+      />
+    )
+  );
+}
+
 export function Player({
   library,
   navigate,
@@ -1122,7 +1101,9 @@ export function Player({
   }
   const { preferred, detail, owned, collectionLabel } = playerContext(track);
   const inlineTools = compact && isPlayable(track);
-  const queue = (
+  const queue = compact ? (
+    <PhoneQueueButton />
+  ) : (
     <PlayQueue
       previous={playback?.previousPlayed}
       tracks={library.tracks}
@@ -1191,45 +1172,6 @@ export function Player({
       )}
     </div>
   );
-  const renderMini = () => (
-    <div className="mobile-mini">
-      <button
-        className="mini-identity"
-        onClick={() => onTrack?.(track)}
-        aria-label={`Now playing: ${track.title}`}
-      >
-        <Cover track={track} className="player-cover" />
-        <span id="playing" className="mini-text">
-          <strong>{track.title}</strong>
-          <small>
-            {preview && "Preview · "}
-            {track.artist}
-          </small>
-        </span>
-      </button>
-      {preferred && <PlayerProviderLink link={preferred} />}
-      {renderTransport()}
-      {onDismiss && !playback?.state.playing && !playback?.state.loading && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-11"
-          aria-label="Dismiss player"
-          onClick={onDismiss}
-        >
-          <X />
-        </Button>
-      )}
-      {playback && playback.state.duration > 0 && (
-        <progress
-          className="mini-progress"
-          aria-label="Playback progress"
-          max={playback.state.duration}
-          value={playback.state.time}
-        />
-      )}
-    </div>
-  );
   const renderIdentity = () => (
     <TrackTransition trackId={track.track_id}>
       <div className="player-identity">
@@ -1252,7 +1194,18 @@ export function Player({
       </div>
     </TrackTransition>
   );
-  if (mini) return renderMini();
+  if (mini)
+    return (
+      <MiniPlayer
+        track={track}
+        preview={preview}
+        onOpen={() => onTrack?.(track)}
+        onDismiss={onDismiss}
+        state={playback?.state}
+      >
+        {renderTransport()}
+      </MiniPlayer>
+    );
   return (
     <div className={`player-content ${compact ? "player-sheet" : ""}`}>
       {!compact && renderIdentity()}

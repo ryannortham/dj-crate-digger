@@ -1,0 +1,86 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { MiniPlayer } from "./mini-player";
+import { Transport } from "./transport";
+import { TooltipProvider } from "./ui/tooltip";
+import { PlayingArtwork } from "./artwork";
+
+const track = {
+  track_id: 5,
+  title: "Example track",
+  artist: "Producer",
+  primary_genre: { id: 1, label: "Garage", basis: "personal" },
+};
+
+afterEach(cleanup);
+
+it("keeps preview, pause, open and dismiss actions independent", () => {
+  const play = vi.fn(),
+    open = vi.fn(),
+    dismiss = vi.fn();
+  const view = (playing: boolean) => (
+    <TooltipProvider>
+      <MiniPlayer
+        track={track}
+        preview
+        state={{ time: 13, duration: 90, playing, loading: false }}
+        onOpen={open}
+        onDismiss={dismiss}
+      >
+        <Transport playing={playing} loading={false} play={play} />
+      </MiniPlayer>
+    </TooltipProvider>
+  );
+  const { rerender } = render(view(true));
+  const identity = screen.getByRole("button", {
+    name: "Now playing: Example track",
+  });
+  expect(identity).toHaveTextContent("Preview · Producer");
+  expect(screen.getByRole("progressbar")).toHaveValue(13);
+  expect(screen.queryByRole("button", { name: "Dismiss player" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+  expect(play).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
+  rerender(view(false));
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss player" }));
+  expect(dismiss).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(identity);
+  expect(open).toHaveBeenCalledOnce();
+});
+
+it("keeps the sleeve colour stable across the player and artwork fallback", () => {
+  const { container } = render(
+    <TooltipProvider>
+      <PlayingArtwork track={track} />
+    </TooltipProvider>,
+  );
+  const hue = (selector: string) =>
+    container
+      .querySelector<HTMLElement>(selector)
+      ?.style.getPropertyValue("--art-hue");
+  expect(hue(".playing-art")).toBeTruthy();
+  expect(hue(".playing-art")).toEqual(hue(".track-artwork"));
+  expect(container.querySelector(".hero-cover")).toHaveAttribute(
+    "data-artwork",
+    "missing",
+  );
+  expect(container.querySelector("img")).toBeNull();
+});
+
+it("blocks transport while a track loads and disables unavailable directions", () => {
+  const play = vi.fn(),
+    next = vi.fn();
+  render(
+    <TooltipProvider>
+      <Transport loading playing={false} play={play} next={next} />
+    </TooltipProvider>,
+  );
+  const button = screen.getByRole("button", { name: "Loading…" });
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(play).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Previous track" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Next track" }));
+  expect(next).toHaveBeenCalledOnce();
+});

@@ -1,3 +1,4 @@
+import { ScreenHeading } from "@/components/screen";
 import { pushTab, useTabBack } from "@/hooks/use-phone-navigation";
 import { ChevronDown } from "lucide-react";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
@@ -48,7 +49,6 @@ import {
 } from "./track-filters";
 import { FilterPanel } from "@/components/filters";
 import { useFilterWorkflow } from "@/hooks/use-filter-workflow";
-import { Artwork } from "@/components/artwork";
 import { RunTrace } from "./run-trace";
 import { showErrorToast } from "@/components/error-toast";
 import {
@@ -327,12 +327,9 @@ export function Downloads({
           onOpenChange={workflow.setEnabled}
         >
           <header className="page-header listening-header artist-directory-header">
-            <div className="page-heading">
-              <h1 id="heading">
-                {mobile ? "Downloads" : tab === "history" ? "History" : "Queue"}
-              </h1>
-              <MobileSettingsButton />
-            </div>
+            <ScreenHeading trailing={<MobileSettingsButton />}>
+              {mobile ? "Downloads" : tab === "history" ? "History" : "Queue"}
+            </ScreenHeading>
             <TrackFilterSearch
               key={tab}
               tab={filterTab}
@@ -350,7 +347,7 @@ export function Downloads({
                 onChange={setFilters}
               />
             </FilterPanel>
-            <TabsList aria-label="Downloads" id="downloads-tabs">
+            <TabsList segmented aria-label="Downloads" id="downloads-tabs">
               <TabsTrigger
                 value="on-deck"
                 onMouseDown={() => {
@@ -429,17 +426,6 @@ export function Downloads({
                       play(track, tracks);
                     }}
                     onPerson={onPerson}
-                    cover={
-                      <Artwork
-                        name={track.title}
-                        url={
-                          (track.links ?? track.facts?.links ?? []).find(
-                            (link) => link.artwork_url,
-                          )?.artwork_url
-                        }
-                        className="row-cover"
-                      />
-                    }
                     secondary={
                       <div className="last-seen">
                         {track.reviewed_at

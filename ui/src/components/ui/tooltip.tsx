@@ -1,19 +1,25 @@
 "use client";
 
 import * as React from "react";
+import { useMedia } from "@/hooks/use-media";
 import { cn } from "@/lib/utils";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
+
+const TouchOnly = React.createContext(false);
 
 function TooltipProvider({
   delayDuration = 350,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
+  const touch = useMedia("(hover: none) and (pointer: coarse)");
   return (
-    <TooltipPrimitive.Provider
-      data-slot="tooltip-provider"
-      delayDuration={delayDuration}
-      {...props}
-    />
+    <TouchOnly value={touch}>
+      <TooltipPrimitive.Provider
+        data-slot="tooltip-provider"
+        delayDuration={delayDuration}
+        {...props}
+      />
+    </TouchOnly>
   );
 }
 
@@ -35,6 +41,7 @@ function TooltipContent({
   children,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Content>) {
+  if (React.useContext(TouchOnly)) return null;
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content

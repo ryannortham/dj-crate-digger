@@ -121,17 +121,27 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     page.locator(".mini-identity").tap()
     player = page.get_by_role("dialog", name="Now playing", exact=True)
     audio = page.locator("audio").element_handle()
-    for width, height in [(932, 430), (430, 932)]:
+    for width, height in [(320, 568), (390, 844), (932, 430), (430, 932)]:
         page.set_viewport_size({"width": width, "height": height})
         expect(player).to_be_visible()
         expect(page.locator("#nav")).to_have_count(0)
+        expect(page.get_by_role("tooltip")).to_have_count(0)
+        assert page.locator("#sheet-embed .transport").evaluate("""row =>
+            row.scrollWidth <= row.clientWidth &&
+            [...row.querySelectorAll('button')].every(button =>
+                button.offsetWidth >= 44 && button.offsetHeight >= 44)""")
         assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
     page.get_by_role("button", name="Play queue", exact=True).tap()
     drawer = page.get_by_role("dialog", name="Play queue", exact=True)
     expect(drawer).to_be_visible()
+    expect(page.locator('[role="dialog"]')).to_have_count(1)
+    expect(player).to_be_hidden()
+    expect(drawer).to_be_focused()
+    expect(page.locator("#sheet-embed")).to_be_hidden()
     page.go_back()
     expect(drawer).to_be_hidden()
     expect(player).to_be_visible()
+    expect(player.get_by_role("button", name="Play queue", exact=True)).to_be_focused()
     page.go_back()
     expect(player).to_be_hidden()
     expect(page.locator(".mobile-mini")).to_be_visible()

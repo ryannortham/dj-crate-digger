@@ -1,3 +1,4 @@
+import { ScreenHeading } from "@/components/screen";
 import { BrandMark } from "@/components/brand-mark";
 import { filterControlsDisabled } from "@/lib/filters";
 import { SetupPrompt, useSetup } from "@/components/setup";
@@ -27,8 +28,7 @@ import {
   usePanelRef,
 } from "react-resizable-panels";
 import { ThemeProvider, useTheme } from "next-themes";
-import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
-import { ButtonGroup } from "@/components/ui/button-group";
+import { Choice, ChoiceGroup } from "@/components/ui/choice-group";
 import { AppearancePreview } from "@/components/appearance-preview";
 import {
   HighlightProvider,
@@ -52,12 +52,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { PlayerSheet } from "@/features/player-sheet";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -310,34 +305,22 @@ function Appearance() {
       <h2 id="appearance-heading" className="text-lg font-semibold">
         Appearance
       </h2>
-      <RadioGroupPrimitive.Root
-        asChild
-        orientation="horizontal"
+      <ChoiceGroup
+        className="appearance-choices"
         aria-labelledby="appearance-heading"
         value={theme ?? "dark"}
         onValueChange={setTheme}
       >
-        <ButtonGroup
-          role="radiogroup"
-          className="setting-choices appearance-choices"
-        >
-          {(["dark", "light", "system"] as const).map((value) => (
-            <RadioGroupPrimitive.Item key={value} value={value} asChild>
-              <Button
-                variant="outline"
-                className="setting-choice appearance-choice"
-              >
-                <AppearancePreview mode={value} />
-                <span>{value[0].toUpperCase() + value.slice(1)}</span>
-              </Button>
-            </RadioGroupPrimitive.Item>
-          ))}
-        </ButtonGroup>
-      </RadioGroupPrimitive.Root>
+        {(["dark", "light", "system"] as const).map((value) => (
+          <Choice key={value} value={value} className="appearance-choice">
+            <AppearancePreview mode={value} />
+            <span>{value[0].toUpperCase() + value.slice(1)}</span>
+          </Choice>
+        ))}
+      </ChoiceGroup>
       <div className="space-y-3">
-        <RadioGroupPrimitive.Root
-          asChild
-          orientation="horizontal"
+        <ChoiceGroup
+          className="highlight-choices"
           aria-label="Highlight colour"
           value={highlight}
           onValueChange={(value) => {
@@ -345,26 +328,16 @@ function Appearance() {
             if (selected) setHighlight(selected);
           }}
         >
-          <ButtonGroup
-            role="radiogroup"
-            className="setting-choices highlight-choices"
-          >
-            {highlights.map((value) => (
-              <RadioGroupPrimitive.Item key={value} value={value} asChild>
-                <Button
-                  variant="outline"
-                  className="setting-choice highlight-choice"
-                >
-                  <Palette
-                    aria-hidden="true"
-                    className={`highlight-icon highlight-${value}`}
-                  />
-                  <span>{value[0].toUpperCase() + value.slice(1)}</span>
-                </Button>
-              </RadioGroupPrimitive.Item>
-            ))}
-          </ButtonGroup>
-        </RadioGroupPrimitive.Root>
+          {highlights.map((value) => (
+            <Choice key={value} value={value} className="highlight-choice">
+              <Palette
+                aria-hidden="true"
+                className={`highlight-icon highlight-${value}`}
+              />
+              <span>{value[0].toUpperCase() + value.slice(1)}</span>
+            </Choice>
+          ))}
+        </ChoiceGroup>
       </div>
     </section>
   );
@@ -743,8 +716,7 @@ function Workspace({
       if (!listening) return;
       if (
         sheet &&
-        !inspectSelection &&
-        !document.querySelector('[data-slot="play-queue"]')
+        pageState()?.topLayer !== (inspectSelection ? "track" : "queue")
       )
         return;
       if (
@@ -1144,10 +1116,6 @@ function Workspace({
     </ErrorBoundary>
   );
   const playerPanel = renderPlayerPanel();
-  const renderHeading = () =>
-    view !== "dig" && (
-      <h1 id="heading">{listening ? "Listen" : viewTitles[view]}</h1>
-    );
   const settingsEntry = mobile && (
     <CompactSettings
       view={view}
@@ -1168,11 +1136,14 @@ function Workspace({
         className={`page-header ${settings ? "settings-header" : directory ? "listening-header artist-directory-header" : ""}`}
         hidden={!settings && !directory}
       >
-        <div className="page-heading">
-          {settings && settingsEntry}
-          {renderHeading()}
-          {directory && <MobileSettingsButton />}
-        </div>
+        {view !== "dig" && (
+          <ScreenHeading
+            leading={settings && settingsEntry}
+            trailing={directory && <MobileSettingsButton />}
+          >
+            {listening ? "Listen" : viewTitles[view]}
+          </ScreenHeading>
+        )}
         {view === "people" && (
           <>
             <ArtistDirectorySearch
@@ -1210,6 +1181,7 @@ function Workspace({
         )}
         {((settings && !mobile) || listening) && (
           <TabsList
+            segmented={!settings}
             id={settings ? "settings-tabs" : "listening-tabs"}
             aria-label={settings ? "Settings" : "Listening"}
           >
@@ -1351,26 +1323,13 @@ function Workspace({
     </ResizablePanel>
   );
   const renderMobileInspector = () => (
-    <SheetContent
-      id="inspector"
-      aria-modal="true"
-      onEscapeKeyDown={(event) => {
-        if (document.querySelector('[data-slot="play-queue"]'))
-          event.preventDefault();
-      }}
-      onInteractOutside={(event) => {
-        if (document.querySelector('[data-slot="play-queue"]'))
-          event.preventDefault();
-      }}
-      onOpenAutoFocus={(event) => {
-        event.preventDefault();
-        document.getElementById("close-detail")?.focus();
-      }}
-      side="bottom"
-      className="now-playing-sheet h-dvh gap-0"
-      data-expanded={detailsOpen}
-      data-inspecting={inspectSelection}
-      showCloseButton={false}
+    <PlayerSheet
+      open={sheet}
+      inspecting={inspectSelection}
+      details={detailsOpen}
+      library={screenLibrary}
+      onQueueSelect={selectPlaybackTrack}
+      onClose={() => setSheet(false)}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
         const trigger = returnFocus.current;
@@ -1385,20 +1344,6 @@ function Workspace({
           document.querySelector<HTMLButtonElement>(".mini-identity")?.focus();
       }}
     >
-      <div className="inspector-bar flex items-center justify-between border-b px-5 py-3">
-        <SheetTitle>{detailsOpen ? "Track details" : "Now playing"}</SheetTitle>
-        <Button
-          id="close-detail"
-          variant="ghost"
-          aria-label="Close"
-          onClick={() => setSheet(false)}
-        >
-          <ChevronDown />
-        </Button>
-      </div>
-      <SheetDescription className="sr-only">
-        Track details and playback controls
-      </SheetDescription>
       <ScrollArea
         id="sheet-detail"
         ref={restoreDetails}
@@ -1418,6 +1363,7 @@ function Workspace({
             <>
               {isPlayable(currentTrack) ? (
                 <Button
+                  variant="primary"
                   className="w-full"
                   onClick={() => {
                     if (listening) library.playTrack(currentTrack.track_id);
@@ -1490,7 +1436,7 @@ function Workspace({
           />
         </div>
       )}
-    </SheetContent>
+    </PlayerSheet>
   );
   const renderDesktopLayout = () => (
     <div className="desktop-body">
@@ -1662,11 +1608,7 @@ function Workspace({
         ) : (
           renderDesktopLayout()
         )}
-        {mobile && (
-          <Sheet open={sheet} onOpenChange={(open) => setSheet(open)}>
-            {renderMobileInspector()}
-          </Sheet>
-        )}
+        {mobile && renderMobileInspector()}
       </div>
     </PlaybackProvider>
   );

@@ -1,13 +1,8 @@
+import { SelectionScreen } from "@/components/screen";
 import { useMobile } from "@/hooks/use-mobile";
 import { usePhoneLayer } from "@/hooks/use-phone-navigation";
 import { useEffect } from "react";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
+import { Sheet, SheetTrigger } from "@/components/ui/sheet";
 import { Check, PlusCircle } from "lucide-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import {
@@ -171,24 +166,7 @@ export function FilterPicker<Kind extends string>({
     return (
       <Sheet open={open} onOpenChange={changeOpen}>
         <SheetTrigger asChild>{trigger}</SheetTrigger>
-        <SheetContent
-          mobileHeader
-          side="bottom"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            (event.currentTarget as HTMLElement)
-              .querySelector<HTMLElement>("[data-slot=sheet-title]")
-              ?.focus();
-          }}
-          aria-describedby={undefined}
-          className="filter-sheet gap-0 rounded-t-2xl"
-          onEscapeKeyDown={(event) => {
-            if (event.isComposing) event.preventDefault();
-          }}
-        >
-          <SheetHeader>
-            <SheetTitle tabIndex={-1}>{pluralLabel}</SheetTitle>
-          </SheetHeader>
+        <SelectionScreen title={pluralLabel} className="filter-sheet">
           <div className="px-4 text-sm text-muted-foreground">
             {matches.length} options ·{" "}
             {
@@ -199,7 +177,7 @@ export function FilterPicker<Kind extends string>({
             selected
           </div>
           {choices}
-        </SheetContent>
+        </SelectionScreen>
       </Sheet>
     );
   return (

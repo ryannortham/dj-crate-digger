@@ -44,6 +44,7 @@ export function FeedbackActions({
   const mobile = useMobile();
   return (
     <div
+      data-labelled={labelled || undefined}
       className={`review-actions flex shrink-0 gap-1 ${orientation === "vertical" ? "flex-col" : ""}`}
     >
       {choices
