@@ -2,7 +2,9 @@
 
 import concurrent.futures
 import stat
+import struct
 import time
+from urllib.parse import urljoin
 
 import pytest
 from fastapi.testclient import TestClient
@@ -45,6 +47,26 @@ def bootstrap(client, auth, *, remember=False):
     )
     assert response.status_code == 200, response.text
     return {"Origin": ORIGIN, "X-CSRF-Token": response.json()["csrf"]}
+
+
+def test_android_launch_assets_are_public_before_sign_in(owner_app):
+    _, _, client = owner_app
+    path = "/assets/app.webmanifest"
+    assert f'rel="manifest" href="{path}"' in client.get("/").text
+    response = client.get(path)
+    assert response.headers["content-type"].startswith("application/manifest+json")
+    manifest = response.json()
+    assert manifest["display"] == "standalone"
+    assert manifest["id"] == manifest["start_url"] == manifest["scope"] == "/"
+    sizes = set()
+    for icon in manifest["icons"]:
+        image = client.get(urljoin(path, icon["src"]))
+        assert image.headers["content-type"] == icon["type"] == "image/png"
+        assert image.content.startswith(b"\x89PNG\r\n\x1a\n")
+        width, height = struct.unpack(">II", image.content[16:24])
+        assert icon["sizes"] == f"{width}x{height}"
+        sizes.add((icon.get("purpose", "any"), width, height))
+    assert {("any", 192, 192), ("any", 512, 512), ("maskable", 512, 512)} <= sizes
 
 
 def test_shell_does_not_authenticate_and_setup_is_single_use(owner_app):
