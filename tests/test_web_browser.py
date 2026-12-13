@@ -554,6 +554,10 @@ def test_recommendation_location_survives_refresh(browser_page, view, width):
         page.reload()
         expect(page.get_by_role("button", name="Close", exact=True)).to_be_visible()
         page.get_by_role("button", name="Close", exact=True).click()
+        # The search field collapses when browsing deep in the list.
+        page.get_by_role("button", name="Listen", exact=True).click()
+        page.wait_for_function("document.querySelector('main').scrollTop === 0")
+        expect(page.get_by_role("tab", name="Reviewed")).to_have_attribute("aria-selected", "true")
     else:
         expect(page.locator("#inspector h2")).to_have_text("Track 65")
     page.get_by_role("combobox", name="Search tracks", exact=True).fill("Track")

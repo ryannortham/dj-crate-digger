@@ -486,7 +486,7 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
     expect(app_page.locator("#heading")).to_have_text("Artists")
     app_page.get_by_role("button", name="New Dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "Fisher"])
-    app_page.get_by_role("button", name="Remove Fisher", exact=True).click()
+    app_page.get_by_role("button", name="Dislike Fisher", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
     app_page.get_by_role("button", name="Artists", exact=True).click()
     expect(cards.first.locator("button.person-add")).to_have_attribute("aria-pressed", "true")
@@ -1899,10 +1899,10 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
     local_audio(page)
     page.get_by_role("button", name="Artists", exact=True).click()
     cards = page.locator(".person-row")
-    expect(cards).to_have_count(12)
-    cards.last.scroll_into_view_if_needed()
-    expect(cards).to_have_count(42)
-    cards.last.scroll_into_view_if_needed()
+    # A short first page may already have triggered the next fetch.
+    for index in (11, 41):
+        expect(cards.nth(index)).to_be_visible()
+        cards.nth(index).scroll_into_view_if_needed()
     expect(cards).to_have_count(61)
     page.get_by_role("button", name="Artist 61", exact=True).scroll_into_view_if_needed()
     page.locator("main").evaluate("e => e.scrollTop = 5000")

@@ -152,6 +152,7 @@ def test_download_toggle_updates_navigation_and_persists(download_page):
     page.get_by_role("button", name="Downloads settings", exact=True).click()
     expect(page.get_by_role("button", name="Sign in to Tidal", exact=True)).to_be_visible()
     expect(card.get_by_role("switch")).to_have_count(1)
+    expect(toggle).to_be_checked()
     expect(page.get_by_role("heading", name="Streamrip", exact=True)).to_have_count(0)
     expect(page.get_by_role("heading", name="Beets", exact=True)).to_have_count(0)
     expect(page.get_by_label("Beets configuration", exact=True)).to_have_count(0)

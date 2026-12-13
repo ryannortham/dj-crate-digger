@@ -147,7 +147,8 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page)
     )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.set_viewport_size({"width": 390, "height": 1000})
-    # Switching to the phone shell remounts Settings with its sections collapsed.
+    # Wait for the phone shell before expanding the newly mounted sections.
+    expect(page.get_by_role("button", name="Back to settings")).to_be_visible()
     open_grouping(page, "Merge genres")
     page.get_by_role("button", name="Remove genre Dancefloor", exact=True).click()
     expect(page.get_by_role("alertdialog")).to_have_count(0)

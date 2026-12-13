@@ -112,7 +112,9 @@ function ConnectionControl({
         <Switch
           id={id}
           aria-label={
-            field.key === "enabled" ? `Enable ${integration.label}` : undefined
+            ["enabled", "acquisition.enabled"].includes(field.key)
+              ? `Enable ${integration.label}`
+              : undefined
           }
           checked={!!draft.value}
           onCheckedChange={(value) => edit(value, true)}
