@@ -1,3 +1,4 @@
+import { Eye, EyeOff } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import {
   useEffect,
@@ -145,6 +146,7 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
           <label>
             Username
             <Input
+              className="h-11"
               name="username"
               required
               autoComplete="username"
@@ -171,7 +173,7 @@ function OwnerPassword({ configured }: { configured: boolean }) {
   return (
     <div>
       <label htmlFor="owner-password">Password</label>
-      <div className="flex items-center gap-2">
+      <div className="relative">
         <Input
           id="owner-password"
           name="password"
@@ -180,16 +182,23 @@ function OwnerPassword({ configured }: { configured: boolean }) {
           minLength={configured ? undefined : 8}
           maxLength={1024}
           autoComplete={configured ? "current-password" : "new-password"}
-          className="h-11"
+          className="h-11 pr-12"
         />
         <Button
           type="button"
-          variant="outline"
-          className="h-11 w-16 shrink-0"
+          variant="ghost"
+          size="icon"
+          tooltip={false}
+          className="absolute inset-y-0 right-0 size-11 text-muted-foreground hover:text-foreground"
+          onPointerDown={(event) => event.preventDefault()}
           aria-label={visible ? "Hide password" : "Show password"}
           onClick={() => setVisible((previous) => !previous)}
         >
-          {visible ? "Hide" : "Show"}
+          {visible ? (
+            <EyeOff className="size-5" aria-hidden />
+          ) : (
+            <Eye className="size-5" aria-hidden />
+          )}
         </Button>
       </div>
     </div>

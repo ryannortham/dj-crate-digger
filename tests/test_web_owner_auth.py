@@ -73,7 +73,16 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         password = page.get_by_label("Password", exact=True)
         expect(password).to_have_attribute("type", "password")
         password.fill(PASSWORD)
-        page.get_by_role("button", name="Show password").click()
+        username_box = page.get_by_label("Username", exact=True).bounding_box()
+        password_box = password.bounding_box()
+        toggle = page.get_by_role("button", name="Show password")
+        toggle_box = toggle.bounding_box()
+        assert username_box and password_box and toggle_box
+        assert password_box["width"] == username_box["width"]
+        assert toggle_box["x"] + toggle_box["width"] <= password_box["x"] + password_box["width"]
+        toggle.click()
+        expect(password).to_be_focused()
+        assert password.bounding_box() == password_box
         expect(password).to_have_attribute("type", "text")
         expect(password).to_have_value(PASSWORD)
         page.get_by_role("button", name="Hide password").click()
