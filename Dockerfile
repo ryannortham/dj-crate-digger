@@ -5,25 +5,33 @@ RUN npm --prefix ui ci --no-audit --no-fund
 COPY ui ./ui
 RUN npm --prefix ui run build
 
-FROM ubuntu:24.04 AS runtime
-
-COPY --from=ghcr.io/astral-sh/uv:0.12.13 /uv /bin/uv
+FROM ghcr.io/astral-sh/uv:0.12.13 AS uv
+FROM ubuntu:24.04 AS python
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/app/.venv \
     XDG_CACHE_HOME=/opt/browser-cache
 
-# Acquisition libraries are isolated from the API/browser dependencies.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 python-is-python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Only the pinned Streamrip source install needs Git.
+FROM python AS acquisition
+RUN apt-get update && apt-get install -y --no-install-recommends git
 COPY requirements-acquisition.txt requirements-acquisition-overrides.txt /opt/
-RUN --mount=type=cache,target=/opt/browser-cache/uv \
-    apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg git python3 python-is-python3 \
-    && rm -rf /var/lib/apt/lists/* \
-    && uv venv /opt/acquisition \
+RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=cache,target=/opt/browser-cache/uv \
+    uv venv /opt/acquisition \
     && uv pip install --python /opt/acquisition/bin/python -r /opt/requirements-acquisition.txt --override /opt/requirements-acquisition-overrides.txt
+
+FROM python AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/opt/browser-cache/uv \
+RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=cache,target=/opt/browser-cache/uv \
     uv sync --frozen --no-dev --no-install-project \
     && /app/.venv/bin/playwright install-deps firefox \
     && rm -rf /var/lib/apt/lists/*
@@ -62,9 +70,11 @@ find /opt/browser-cache -mindepth 1 -maxdepth 1 ! -name uv -exec chmod -R a+rX {
 mkdir -p /opt/browser-cache/camoufox/fontconfig
 chmod 1777 /opt/browser-cache/camoufox/fontconfig
 SETUP
+COPY --from=acquisition /opt/acquisition /opt/acquisition
 COPY README.md ./
 COPY --chmod=0755 crate_digger ./crate_digger
-RUN --mount=type=cache,target=/opt/browser-cache/uv \
+RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=cache,target=/opt/browser-cache/uv \
     uv sync --frozen --no-dev \
     && /app/.venv/bin/python -m compileall -q crate_digger \
     && /app/.venv/bin/python -m crate_digger.integrations.browser \

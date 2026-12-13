@@ -1,9 +1,10 @@
 # Releasing the server and native hosts
 
 [CI](../.github/workflows/ci.yaml) and [Pull request checks](../.github/workflows/pull-request.yaml)
-run [application tests](../.github/workflows/tests.yaml) and
-[server and Apple silicon builds](../.github/workflows/build.yaml) in parallel at the same commit.
-Both must pass before final image assembly. Pull requests run the image smoke checks with
+start the [web bundle](../.github/workflows/web.yaml) and
+[Apple silicon installer](../.github/workflows/build.yaml) in parallel.
+[Application tests](../.github/workflows/tests.yaml) start as soon as the bundle
+is ready. Docker uses both build outputs and runs alongside the tests. Pull requests run with
 read-only permissions. They never publish or receive publication secrets.
 For a manual branch build with container smoke tests, use Pull request checks.
 Use CI on main for a manual publication.
@@ -99,12 +100,16 @@ It verifies the archive checksum, extracts the ZIP and runs the bundled `collect
 credential. The native job uses `macos-15` (arm64), Python 3.12.12 and uv 0.12.13.
 A tag supplies its version without `v`. Other runs use `0.0.0+<full commit SHA>`.
 
-The Linux runtime builds alongside Mac packaging and application tests. Its Dockerfile
-stage stops before the web assets and installer. BuildKit exports the runtime layers
-to the Actions cache. Main pushes can also reuse the previous commit’s registry cache.
-After both groups pass, the [image action](../.github/actions/build-image/action.yaml)
-imports available layers, rebuilds any missing ones and adds the tested web bundle
-and installer from this run. The release payload consists of these two files.
+One Buildx builder constructs the runtime and final server. The
+[image action](../.github/actions/build-image/action.yaml) on main and version releases
+reads the last promoted digest from the deployment branch. This keeps the cache usable
+after a cancelled main push. Missing cache metadata falls back to a full build. Pull
+requests can build without access to the private image.
+
+Only the acquisition build stage installs Git. The final image copies its isolated
+environment. The build mounts uv for installation. The browser and application
+dependencies precede the application source, web assets and installer in the Dockerfile.
+A changed installer leaves the web and Python layers reusable. The installer files are
 
 ```text
 installers/collection-host-macos-arm64.zip
@@ -125,16 +130,21 @@ files or native service state into this directory.
 
 Container smoke also requires the Apple silicon package to appear in owner Connections, rejects anonymous
 and integration-key downloads, and verifies the downloaded bytes against the checksum.
-The image runner exports one OCI layout, frees the BuildKit cache and loads the
-layout with Skopeo. It verifies Docker’s configuration digest against the manifest,
-then tests startup and replacement. Pull requests use the read-only `Test Docker image`
-job. Main and authorised version releases use `Publish Docker image` instead.
-Both require `Validate CI results`, which checks prerequisite outcomes and verifies
-that both pytest matrices ran every case exactly once.
+The read-only `Test Docker image` job exports one OCI layout and loads it with Skopeo.
+Buildx removes its builder at teardown. The runner also prunes the dedicated builder
+before loading if less than 10 GiB is available. The job verifies Docker’s configuration
+digest against the manifest, then tests startup and replacement on disposable volumes.
+These checks cover the image. After deployment, verify the running revision, public
+HTTPS endpoint, mounts and owner access separately in the target environment.
 
-The publication job has package write permission. After smoke testing it compares
-the local manifest against the loaded digest, copies it with ORAS and checks that
-each registry tag resolves to that same digest. A newer main push cancels
+Main and version runs transfer the tested manifest, config and any layers absent from
+the last promoted image. Without a previous manifest the transfer includes all layers.
+The `Publish Docker image` job waits for the smoke test and application checks, including
+the exact pytest inventory. Only this job can write packages. It downloads the artifact
+by ID, checks the manifest against the tested digest, copies it with ORAS and verifies
+each published tag. If a reused blob has disappeared from the registry, publication
+fails before promotion. Rebuild with a fresh registry reference before retrying.
+A newer main push cancels
 superseded work. Version tags keep their own release runs. The Release workflow rechecks the tag
 and installer checksums before publishing the draft release. A failed upload leaves a draft for inspection/removal;
 remove that incomplete draft before rerunning the installer release job. Do not replace assets of

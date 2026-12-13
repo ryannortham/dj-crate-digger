@@ -4,38 +4,6 @@ on:
 permissions:
   contents: read
 jobs:
-  web:
-    name: Build web app
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - &checkout
-        name: Check out code
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - &node
-        name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24.15.0'
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - &install-ui
-        name: Install UI dependencies
-        run: npm --prefix ui ci --no-audit --no-fund
-      # TypeScript is checked by lint. Build one bundle for every pytest runner.
-      - name: Compile web assets
-        run: npm exec -- vite build
-        working-directory: ui
-      - name: Upload web bundle
-        uses: actions/upload-artifact@v7
-        with:
-          name: web-${{ github.sha }}
-          path: crate_digger/interfaces/api/static/
-          if-no-files-found: error
-          retention-days: 1
-
   verify:
     name: Static checks
     defaults:
@@ -47,7 +15,11 @@ jobs:
     env:
       UV_PYTHON: '3.12.12'
     steps:
-      - *checkout
+      - &checkout
+        name: Check out code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - &uv
         name: Set up Python
         uses: astral-sh/setup-uv@v7
@@ -56,8 +28,16 @@ jobs:
           python-version: '3.12.12'
           # Linux workers share one key. The verify job populates it for all shards.
           save-cache: ${{ github.job == 'verify' }}
-      - *node
-      - *install-ui
+      - &node
+        name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.15.0'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - &install-ui
+        name: Install UI dependencies
+        run: npm --prefix ui ci --no-audit --no-fund
       - &install-python
         name: Install Python dependencies
         run: uv sync --frozen
@@ -118,7 +98,6 @@ jobs:
 
   backend-tests:
     name: Backend · ${{ matrix.area }}
-    needs: web
     env:
       TEST_SUITE: backend
     runs-on: ubuntu-24.04
@@ -166,7 +145,6 @@ jobs:
 
   browser-tests:
     name: Browser · ${{ matrix.area }}
-    needs: web
     env:
       TEST_SUITE: browser
     runs-on: ubuntu-24.04

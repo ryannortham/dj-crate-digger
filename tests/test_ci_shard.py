@@ -130,7 +130,6 @@ def test_feature_matrices_select_each_case_once(monkeypatch):
     selected = []
     for suite in ("backend", "browser"):
         job = jobs[f"{suite}-tests"]
-        assert job["needs"] == "web"
         assert job["env"]["TEST_SUITE"] == suite
         for area in job["strategy"]["matrix"]["area"]:
             options = {"suite": suite, "also": [], "test_area": area}
@@ -165,13 +164,12 @@ def test_release_requires_complete_checks_and_the_smoke_tested_image():
         "backend-tests",
         "browser-tests",
     }
-    assert set(pr) == {"tests", "build", "image"}
-    assert set(ci) == {"tests", "build", "publish", "deployment"}
-    for workflow, job in ((pr, "image"), (ci, "publish")):
-        assert set(workflow[job]["needs"]) == {"tests", "build"}
-        for lane in ("tests", "build"):
-            assert workflow[lane]["uses"] == f"./.github/workflows/{lane}.yaml"
-    assert pr["image"]["permissions"] == {"contents": "read", "packages": "read"}
+    for workflow in (pr, ci):
+        assert workflow["tests"]["needs"] == "web"
+        assert set(workflow["image"]["needs"]) == {"web", "mac"}
+        assert workflow["image"]["permissions"] == {"contents": "read", "packages": "read"}
+    assert "publish" not in pr
+    assert set(ci["publish"]["needs"]) == {"tests", "image"}
     assert "github.event_name != 'pull_request'" in ci["publish"]["if"]
     assert ci["publish"]["permissions"] == {"contents": "read", "packages": "write"}
     assert ci["deployment"]["needs"] == "publish"
@@ -186,13 +184,13 @@ def test_release_requires_complete_checks_and_the_smoke_tested_image():
     smoke = next(i for i, step in enumerate(steps) if "smoke_container.py" in step.get("run", ""))
     assert load < smoke
     assert action["outputs"]["digest"]["value"] == "${{ steps.loaded.outputs.digest }}"
+    build, prepare, upload = ci["image"]["steps"][-3:]
+    assert pr["image"]["steps"][-1]["uses"] == build["uses"] == "./.github/actions/build-image"
+    assert "--prepare" in prepare["run"] and upload["id"] == "upload"
+    assert ci["image"]["outputs"]["digest"] == "${{ steps.image.outputs.digest }}"
     publication = ci["publish"]["steps"]
-    build = next(step for step in publication if step.get("id") == "image")
-    assert pr["image"]["steps"][-1]["uses"] == build["uses"]
-    assert build["uses"] == "./.github/actions/build-image" and build["id"] == "image"
     push = next(step for step in publication if step.get("id") == "publish")
-    assert publication.index(build) < publication.index(push)
-    assert push["env"]["TESTED_DIGEST"] == "${{ steps.image.outputs.digest }}"
+    assert push["env"]["TESTED_DIGEST"] == "${{ needs.image.outputs.digest }}"
 
 
 def test_mac_runtime_cache_never_skips_installer_validation():
@@ -202,13 +200,10 @@ def test_mac_runtime_cache_never_skips_installer_validation():
 
     workflow = Path(__file__).resolve().parents[1] / ".github/workflows/build.yaml"
     jobs = yaml.safe_load(workflow.read_text())["jobs"]
-    assert set(jobs) == {"mac", "runtime"}
+    assert set(jobs) == {"mac"}
     assert all("needs" not in job for job in jobs.values())
     assert jobs["mac"]["runs-on"] == "macos-15"
     assert "strategy" not in jobs["mac"]
-    runtime = jobs["runtime"]["steps"][-1]["with"]
-    assert runtime["target"] == "runtime" and runtime["outputs"] == "type=cacheonly"
-    assert "scope=server" in runtime["cache-to"]
     steps = jobs["mac"]["steps"]
     cache = next(step for step in steps if step.get("id") == "runtime")
     assert cache["with"]["path"] == "collection_host/dist/collection-host"

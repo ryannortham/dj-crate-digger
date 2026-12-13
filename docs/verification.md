@@ -180,6 +180,14 @@ To inspect both suites locally without launching browsers, run
 uv run --frozen --with playwright==1.63.0 python -m pytest -p scripts.ci_shard --collect-only -q --inventory=.local/inventory.json
 ```
 
+[Run 49043660700](https://github.com/ryannortham/dj-crate-digger/actions/runs/49043660700)
+took 341 seconds to promote. Two builders fetched the same large runtime layers.
+For the single-builder workflow, compare the `Test Docker image` finish time with
+`Validate CI results`. Publication waits for the later one. Record the compressed
+layer bytes reported by the loader and the bytes reused from the registry separately.
+The optimisation targets are under 240 seconds and under 1,000,000,000 compressed bytes.
+The existing five-minute acceptance check remains a separate measurement.
+
 Use `python3 scripts/release_timing.py RUN_ID` with an authenticated GitHub CLI to
 report runner minutes and elapsed time from workflow creation through promotion.
 Only a successful first main push attempt with a recorded deployment update within

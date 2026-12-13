@@ -17,12 +17,27 @@ runs:
       uses: docker/setup-buildx-action@v4
       id: builder
     - name: Sign in to GHCR
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      if: github.event_name != 'pull_request'
       uses: docker/login-action@v4
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
         password: ${{ github.token }}
+    - name: Find last promoted image
+      id: cache
+      if: github.event_name != 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # The preceding commit may have been cancelled before it published.
+        ref=$(gh api "repos/$GITHUB_REPOSITORY/contents/compose.yaml?ref=deploy" \
+          -H "Accept: application/vnd.github.raw+json" --jq '.services["crate-digger"].image') || exit 0
+        if [[ "$ref" == "ghcr.io/${GITHUB_REPOSITORY,,}@"* && "${ref##*@}" =~ ^sha256:[a-f0-9]{64}$ ]] &&
+           docker buildx imagetools inspect "$ref" --raw > "$RUNNER_TEMP/manifest.tmp"; then
+          mv "$RUNNER_TEMP/manifest.tmp" "$RUNNER_TEMP/previous.json"
+          echo "source=type=registry,ref=$ref" >> "$GITHUB_OUTPUT"
+        fi
     - name: Monitor disk usage
       shell: bash
       run: |
@@ -56,9 +71,7 @@ runs:
         build-contexts: web=${{ runner.temp }}/web
         secrets: |
           github_token=${{ github.token }}
-        cache-from: |
-          type=gha,scope=server
-          ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=registry,ref=ghcr.io/{0}:{1}', github.repository, github.event.before) || '' }}
+        cache-from: ${{ steps.cache.outputs.source }}
         build-args: REQUIRE_NATIVE_INSTALLERS=1
         provenance: false
         # Keep cache metadata with the tested image, without a second layer upload.
@@ -66,10 +79,14 @@ runs:
         labels: |
           org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           org.opencontainers.image.revision=${{ github.sha }}
-        outputs: type=oci,dest=${{ runner.temp }}/image,tar=false,compression-level=1
-    - name: Free builder storage
+        outputs: type=oci,dest=${{ runner.temp }}/image,tar=false,compression-level=6
+    - name: Check free space before loading
       shell: bash
-      run: docker buildx prune --builder "${{ steps.builder.outputs.name }}" --all --force
+      run: |
+        # Buildx removes its own builder after the job. Only prune early on tight disks.
+        if (( $(df -B1 --output=avail /var/lib/docker | tail -1) < 10737418240 )); then
+          docker buildx prune --builder "${{ steps.builder.outputs.name }}" --all --force
+        fi
     - name: Set up Skopeo
       shell: bash
       run: |

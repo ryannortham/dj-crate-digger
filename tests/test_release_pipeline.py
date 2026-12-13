@@ -76,7 +76,8 @@ class ImageTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.layout = Path(self.temp.name)
         self.config = "sha256:" + "b" * 64
-        data = json.dumps({"config": {"digest": self.config}, "layers": [{"size": 14}]}).encode()
+        self.layers = [{"size": 7, "digest": "sha256:" + letter * 64} for letter in "de"]
+        data = json.dumps({"config": {"digest": self.config}, "layers": self.layers}).encode()
         checksum = hashlib.sha256(data).hexdigest()
         self.digest = "sha256:" + checksum
         self.blob = self.layout / "blobs" / "sha256" / checksum
@@ -105,6 +106,19 @@ class ImageTests(unittest.TestCase):
             f"ghcr.io/owner/app:{self.sha}",
         )
         self.oras.assert_called_with("resolve", f"ghcr.io/owner/app:{self.sha}")
+
+    def test_prepare_keeps_new_layers_and_the_exact_manifest(self):
+        previous = self.layout / "previous.json"
+        old, new = [self.blob.parent / layer["digest"][7:] for layer in self.layers]
+        for blob in (old, new):
+            blob.write_bytes(b"fixture")
+        publication["prepare"](self.layout, previous)
+        self.assertTrue(old.exists() and new.exists())
+        previous.write_text(json.dumps({"layers": self.layers[:1]}))
+        publication["prepare"](self.layout, previous)
+        self.assertFalse(old.exists())
+        self.assertTrue(new.exists())
+        self.assertEqual(publication["manifest"](self.layout)[0], self.digest)
 
     def test_ambiguous_index_and_different_loaded_image_fail_before_smoke(self):
         with self.assertRaisesRegex(ValueError, "configuration"):
@@ -182,7 +196,7 @@ class TimingTests(unittest.TestCase):
 
     def test_workflow_display_names_preserve_timing(self):
         self.jobs[0]["name"] = "Application tests / Validate CI results"
-        self.jobs[1]["name"] = "Build / Apple silicon installer"
+        self.jobs[1]["name"] = "Mac / Apple silicon installer"
         self.jobs[2]["name"] = "Publish Docker image"
         self.jobs[3]["name"] = "Update deployment branch"
         promote, record = self.jobs[3]["steps"]

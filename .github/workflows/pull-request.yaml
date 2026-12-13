@@ -8,20 +8,22 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  web:
+    name: Web
+    uses: ./.github/workflows/web.yaml
+
+  mac:
+    name: Mac
+    uses: ./.github/workflows/build.yaml
+
   tests:
     name: Application tests
+    needs: web
     uses: ./.github/workflows/tests.yaml
-
-  build:
-    name: Build
-    uses: ./.github/workflows/build.yaml
-    permissions:
-      contents: read
-      packages: read
 
   image:
     name: Test Docker image
-    needs: [tests, build]
+    needs: [web, mac]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

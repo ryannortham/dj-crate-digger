@@ -30,6 +30,24 @@ def loaded_digest(layout: Path, config: str) -> str:
     return digest
 
 
+def prepare(layout: Path, previous: Path) -> None:
+    """ORAS skips blobs present at the destination. Always send the tested manifest and config."""
+    _, image = manifest(layout)
+    if not previous.is_file():
+        print("No previous image available. Transferring the full layout.")
+        return
+    layers = json.loads(previous.read_bytes()).get("layers", [])
+    published = {layer["digest"] for layer in layers}
+    reused = 0
+    for digest in {layer["digest"] for layer in image["layers"]} & published:
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+            raise ValueError("Expected a SHA-256 layer digest")
+        blob = layout / "blobs" / "sha256" / digest[7:]
+        reused += blob.stat().st_size
+        blob.unlink()
+    print(f"Layer bytes already published: {reused}")
+
+
 def oras(*args: str) -> str:
     return subprocess.check_output(  # noqa: S603 - pinned ORAS binary and argument list
         [str(Path(os.environ["RUNNER_TEMP"]) / "oras"), *args], text=True
@@ -59,8 +77,12 @@ def main() -> None:
     parser.add_argument("layout", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--loaded-config", help="configuration digest from docker image inspect")
+    mode.add_argument("--prepare", type=Path, help="omit layers in the previous registry manifest")
     mode.add_argument("--tested-digest", help="publish only the manifest tested in the image job")
     args = parser.parse_args()
+    if args.prepare is not None:
+        prepare(args.layout, args.prepare)
+        return
     if args.loaded_config is not None:
         output = "digest=" + loaded_digest(args.layout, args.loaded_config)
     else:

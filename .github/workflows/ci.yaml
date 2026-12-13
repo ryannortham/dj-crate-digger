@@ -19,20 +19,55 @@ concurrency:
   group: container-${{ github.ref }}
   cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 jobs:
+  web:
+    name: Web
+    uses: ./.github/workflows/web.yaml
+
+  mac:
+    name: Mac
+    uses: ./.github/workflows/build.yaml
+
   tests:
     name: Application tests
+    needs: web
     uses: ./.github/workflows/tests.yaml
 
-  build:
-    name: Build
-    uses: ./.github/workflows/build.yaml
+  image:
+    name: Test Docker image
+    needs: [web, mac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: read
+    env:
+      DOCKER_BUILD_RECORD_UPLOAD: false
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and smoke-test server
+        id: image
+        uses: ./.github/actions/build-image
+      - name: Prepare tested layers for publication
+        run: python3 scripts/publish_image.py "$RUNNER_TEMP/image" --prepare "$RUNNER_TEMP/previous.json"
+      - name: Upload tested layers
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-image-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
 
   publish:
     name: Publish Docker image
-    needs: [tests, build]
+    needs: [tests, image]
     if: >-
       github.event_name != 'pull_request' &&
       (github.ref == 'refs/heads/main' ||
@@ -42,8 +77,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    env:
-      DOCKER_BUILD_RECORD_UPLOAD: false
     outputs:
       image: ${{ steps.publish.outputs.image }}
     steps:
@@ -52,9 +85,12 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Build and smoke-test server
-        id: image
-        uses: ./.github/actions/build-image
+      - name: Download tested layers
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.image.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/image
       - name: Install ORAS
         working-directory: ${{ runner.temp }}
         run: |
@@ -71,7 +107,7 @@ jobs:
         id: publish
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TESTED_DIGEST: ${{ steps.image.outputs.digest }}
+          TESTED_DIGEST: ${{ needs.image.outputs.digest }}
         run: |
           oras="$RUNNER_TEMP/oras"
           printf '%s' "$REGISTRY_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
