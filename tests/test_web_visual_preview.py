@@ -81,7 +81,7 @@ def open_preview(page, preview_origin, *, remember=False):
     page.get_by_label("Username").fill("owner")
     page.get_by_label("Password", exact=True).fill(PASSWORD)
     if remember:
-        page.get_by_text("Remember me for 30 days").click()
+        page.get_by_text("Stay signed in", exact=True).click()
         expect(page.get_by_role("checkbox")).to_be_checked()
     page.get_by_role("button", name="Sign in").click()
     expect(page.locator(".brand-logo use")).to_be_visible(timeout=15000)

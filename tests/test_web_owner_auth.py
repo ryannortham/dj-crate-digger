@@ -48,7 +48,7 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         page.get_by_label("Password", exact=True).fill(PASSWORD)
         page.get_by_role("button", name="Show password").click()
         expect(page.get_by_label("Password", exact=True)).to_have_attribute("type", "text")
-        page.get_by_role("checkbox", name="Remember me for 30 days").check()
+        page.get_by_role("checkbox", name="Stay signed in", exact=True).check()
         page.get_by_role("button", name="Create owner").click()
         expect(page.get_by_role("heading", name="Account", exact=True, level=2)).to_be_visible()
         cookie = next(c for c in context.cookies() if c["name"] == "crate-digger-session")

@@ -201,7 +201,7 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
                   htmlFor="owner-remember"
                   className="min-h-11 cursor-pointer font-normal"
                 >
-                  Remember me for 30 days
+                  Stay signed in
                 </FieldLabel>
               </Field>
               {feedback}
