@@ -75,7 +75,7 @@ def open_preview(page, preview_origin):
     # An empty SVG still has a layout box if the external mark fails to load.
     expect(page.locator("h1 svg use")).to_be_visible()
     page.get_by_label("Username").fill("owner")
-    page.get_by_label("Password").fill(PASSWORD)
+    page.get_by_label("Password", exact=True).fill(PASSWORD)
     page.get_by_role("button", name="Sign in").click()
     expect(page.locator(".brand-logo use")).to_be_visible(timeout=15000)
     page.get_by_role("button", name="Listen", exact=True).click()

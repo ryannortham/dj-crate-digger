@@ -151,19 +151,7 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
               maxLength={100}
             />
           </label>
-          <label>
-            Password
-            <Input
-              name="password"
-              type="password"
-              required
-              minLength={state.configured ? undefined : 8}
-              maxLength={1024}
-              autoComplete={
-                state.configured ? "current-password" : "new-password"
-              }
-            />
-          </label>
+          <OwnerPassword configured={state.configured} />
           <label className="flex items-center gap-2">
             <input type="checkbox" name="remember" />
             Remember me for 30 days
@@ -175,5 +163,35 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
         </form>
       )}
     </main>
+  );
+}
+
+function OwnerPassword({ configured }: { configured: boolean }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div>
+      <label htmlFor="owner-password">Password</label>
+      <div className="flex items-center gap-2">
+        <Input
+          id="owner-password"
+          name="password"
+          type={visible ? "text" : "password"}
+          required
+          minLength={configured ? undefined : 8}
+          maxLength={1024}
+          autoComplete={configured ? "current-password" : "new-password"}
+          className="h-11"
+        />
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 w-16 shrink-0"
+          aria-label={visible ? "Hide password" : "Show password"}
+          onClick={() => setVisible((previous) => !previous)}
+        >
+          {visible ? "Hide" : "Show"}
+        </Button>
+      </div>
+    </div>
   );
 }
