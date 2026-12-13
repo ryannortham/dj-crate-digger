@@ -1,3 +1,5 @@
+import { MobilePanel } from "@/components/screen";
+import { MobileRowContent } from "@/components/mobile-list-row";
 import { FolderPicker } from "@/components/folder-picker";
 import { CollectionHosts } from "@/features/collection-hosts";
 import { SetupChecklist, useSetup } from "@/components/setup";
@@ -463,22 +465,15 @@ function ConnectionEditor({
               aria-label={`${integration.label} settings`}
               aria-expanded={open}
               aria-controls={`${headingId}-fields`}
-              className="h-auto w-full justify-start gap-3 px-0 text-left"
+              data-mobile-trigger
               onClick={() => setExpanded(!open)}
             >
-              {icon}
-              <span className="min-w-0 flex-1 whitespace-normal break-words font-semibold">
+              <MobileRowContent leading={icon} trailing={status}>
                 {integration.label}
-              </span>
-              <span className="text-xs font-normal text-muted-foreground">
-                {status}
-              </span>
+              </MobileRowContent>
               <ChevronDown
-                className={
-                  open
-                    ? "rotate-180 text-muted-foreground"
-                    : "text-muted-foreground"
-                }
+                className="size-4 text-muted-foreground"
+                aria-hidden="true"
               />
             </Button>
           ) : (
@@ -670,69 +665,71 @@ export function Connections() {
     staleTime: 0,
   });
   return (
-    <div className="connections-list">
+    <MobilePanel variant="stack" className="connections-list">
       <SetupChecklist />
       <CollectionHosts />
-      {query.isPending ? (
-        <Loading text="Loading connections…">
-          {[...kinds, "downloads"].map((kind) => (
-            <div
-              key={kind}
-              className="connection-section space-y-7"
-              aria-hidden="true"
-            >
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <Skeleton className="size-6" />
-                  <Skeleton className="h-7 w-32" />
-                </div>
-                <Skeleton className="h-5 w-8 rounded-full" />
-              </div>
-              {Array.from(
-                { length: kind === "downloads" ? 2 : 1 },
-                (_, index) => (
-                  <div className="space-y-3" key={index}>
-                    <Skeleton className="h-5 w-32" />
-                    {kind === "downloads" && index === 0 ? (
-                      <div className="grid grid-cols-4">
-                        {[0, 1, 2, 3].map((choice) => (
-                          <Skeleton key={choice} className="h-12 sm:h-10" />
-                        ))}
-                      </div>
-                    ) : (
-                      <Skeleton className="h-9 w-full" />
-                    )}
+      <MobilePanel variant="list" className="connection-section">
+        {query.isPending ? (
+          <Loading text="Loading connections…">
+            {[...kinds, "downloads"].map((kind) => (
+              <div
+                key={kind}
+                className="connection-section space-y-7"
+                aria-hidden="true"
+              >
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="size-6" />
+                    <Skeleton className="h-7 w-32" />
                   </div>
-                ),
-              )}
-            </div>
-          ))}
-        </Loading>
-      ) : query.error ? (
-        <Failure error={query.error} retry={() => void query.refetch()} />
-      ) : (
-        <>
-          {query.data.some(
-            (item) => item.kind !== "source" && !item.fields,
-          ) && (
-            <Failure error="Connection settings are unavailable. Restart the Crate Digger server, then refresh this page." />
-          )}
-          {kinds.flatMap((kind) =>
-            query.data
-              .filter(
-                (item) =>
-                  !item.managed_by_host &&
-                  (item.kind === kind || (!item.kind && kind === "provider")),
-              )
-              .map((item) => (
-                <div className="connection-section" key={keyOf(item)}>
-                  <Connection integration={item} />
+                  <Skeleton className="h-5 w-8 rounded-full" />
                 </div>
-              )),
-          )}
-          <DownloadConnections integrations={query.data} />
-        </>
-      )}
-    </div>
+                {Array.from(
+                  { length: kind === "downloads" ? 2 : 1 },
+                  (_, index) => (
+                    <div className="space-y-3" key={index}>
+                      <Skeleton className="h-5 w-32" />
+                      {kind === "downloads" && index === 0 ? (
+                        <div className="grid grid-cols-4">
+                          {[0, 1, 2, 3].map((choice) => (
+                            <Skeleton key={choice} className="h-12 sm:h-10" />
+                          ))}
+                        </div>
+                      ) : (
+                        <Skeleton className="h-9 w-full" />
+                      )}
+                    </div>
+                  ),
+                )}
+              </div>
+            ))}
+          </Loading>
+        ) : query.error ? (
+          <Failure error={query.error} retry={() => void query.refetch()} />
+        ) : (
+          <>
+            {query.data.some(
+              (item) => item.kind !== "source" && !item.fields,
+            ) && (
+              <Failure error="Connection settings are unavailable. Restart the Crate Digger server, then refresh this page." />
+            )}
+            {kinds.flatMap((kind) =>
+              query.data
+                .filter(
+                  (item) =>
+                    !item.managed_by_host &&
+                    (item.kind === kind || (!item.kind && kind === "provider")),
+                )
+                .map((item) => (
+                  <div className="connection-section" key={keyOf(item)}>
+                    <Connection integration={item} />
+                  </div>
+                )),
+            )}
+            <DownloadConnections integrations={query.data} />
+          </>
+        )}
+      </MobilePanel>
+    </MobilePanel>
   );
 }

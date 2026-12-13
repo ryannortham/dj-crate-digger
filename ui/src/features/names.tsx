@@ -1,3 +1,4 @@
+import { MobilePanel } from "@/components/screen";
 import { GroupingSection } from "@/components/grouping-section";
 import { ArtistSearch } from "@/components/artist-search";
 import type { Person } from "@/lib/types";
@@ -427,7 +428,7 @@ export function Names() {
     }
   }
   return (
-    <div className="artist-names">
+    <MobilePanel variant="stack" className="artist-names">
       <GroupingSection
         id="composite-names-heading"
         title="Groups and duos"
@@ -638,6 +639,6 @@ export function Names() {
         </EditableList>
       </GroupingSection>
       {error && <Failure error={error} />}
-    </div>
+    </MobilePanel>
   );
 }

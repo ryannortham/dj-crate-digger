@@ -3,7 +3,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SettingsIndex } from "@/features/compact-settings";
 import { PlaybackProvider } from "@/features/playback";
 import { PhoneTrackRow } from "./library-track-row";
-import { MobileListRow, MobileListRowSkeleton } from "./mobile-list-row";
+import {
+  MobileListRow,
+  MobileListRowSkeleton,
+  MobileRowContent,
+} from "./mobile-list-row";
 import { Skeleton } from "./ui/skeleton";
 import { TooltipProvider } from "./ui/tooltip";
 
@@ -88,4 +92,34 @@ it("keeps playback separate from opening a track with a verdict", () => {
   fireEvent.click(screen.getByText("Diggy"));
   expect(inspect).toHaveBeenCalledOnce();
   expect(play).toHaveBeenCalledOnce();
+});
+
+it("allows actions without navigation and labels an existing disclosure", () => {
+  const { container } = render(
+    <>
+      <MobileListRow variant="cover" leading={<span />} chevron={false}>
+        Play track
+      </MobileListRow>
+      <details>
+        <summary data-mobile-trigger>
+          <MobileRowContent
+            leading={<span />}
+            subtitle="Music source"
+            trailing="Linked"
+          >
+            Collection
+          </MobileRowContent>
+        </summary>
+      </details>
+    </>,
+  );
+  expect(
+    screen
+      .getByRole("button", { name: "Play track" })
+      .querySelector(".mobile-row-chevron"),
+  ).toBeNull();
+  const summary = container.querySelector("summary");
+  expect(summary).toHaveTextContent("Music source");
+  expect(summary).toHaveTextContent("Linked");
+  expect(container.querySelectorAll("button")).toHaveLength(1);
 });

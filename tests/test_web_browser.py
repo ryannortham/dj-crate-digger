@@ -7,6 +7,7 @@ import pytest
 from playwright.sync_api import expect
 from web_helpers import (
     PreparedDigDouble,
+    check_phone_brand,
     fulfil_disabled_download_stream,
     fulfil_owner_auth,
     fulfil_web_asset,
@@ -584,6 +585,7 @@ def test_app_crash_has_branded_recovery_and_bounded_diagnostics(browser_page):
     recovery = page.get_by_role("region", name="Error recovery")
     expect(recovery.get_by_role("heading", level=1)).to_have_text("Crate Digger")
     expect(recovery.get_by_role("link", name="Crate Digger")).to_be_visible()
+    check_phone_brand(page)
     expect(recovery.get_by_role("button", name="Reload")).to_be_visible()
     expect(recovery.locator("pre")).not_to_be_visible()
     bounds = recovery.bounding_box()

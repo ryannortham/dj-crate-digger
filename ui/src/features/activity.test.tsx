@@ -6,6 +6,8 @@ import { queryClient } from "@/lib/api";
 import { Activity } from "./activity";
 import { RunsProvider } from "./runs";
 
+vi.mock("@/hooks/use-mobile", () => ({ useMobile: () => true }));
+
 afterEach(() => {
   cleanup();
   queryClient.clear();
@@ -52,6 +54,9 @@ it("opens expired diagnostics on demand without repeating a login", async () => 
   const control = await screen.findByRole("button", {
     name: /Details for Connect account · catalogue/,
   });
+  expect(control).toHaveAttribute("data-mobile-trigger");
+  expect(control.closest('[data-mobile-panel="list"]')).toBeInTheDocument();
+  expect(control).toHaveAccessibleDescription(/Incomplete/);
   expect(fetch.mock.calls.flatMap(([url]) => url)).not.toContain(
     "/api/runs/42",
   );

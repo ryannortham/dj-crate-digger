@@ -52,10 +52,12 @@ def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page):
     page.get_by_role("button", name="Artists", exact=True).click()
     producer = page.get_by_role("meter", name="Producer affinity for Both")
     selector = page.get_by_role("meter", name="Selector affinity for Both")
-    expect(producer).to_have_attribute("aria-valuetext", "+0.9")
-    expect(selector).to_have_attribute("aria-valuetext", "-1")
+    # The compact directory only contains the profile and next-dig targets.
+    expect(page.get_by_role("meter")).to_have_count(0)
     expect(page.get_by_role("button", name="Decrease Selector affinity for Both")).to_have_count(0)
     page.get_by_role("button", name="Both", exact=True).click()
+    expect(producer).to_have_attribute("aria-valuetext", "+0.9")
+    expect(selector).to_have_attribute("aria-valuetext", "-1")
     expect(page.get_by_role("button", name="Decrease Selector affinity for Both")).to_be_disabled()
     # Both directions share the centre line, including the negative boundary.
     expect(page.locator(".artist-affinity-zero")).to_have_count(2)
@@ -101,6 +103,7 @@ def test_artist_bars_keyboard_boundaries_and_saved_response(browser_page):
         }
     )
     page.get_by_role("button", name="Artists", exact=True).click()
+    page.get_by_role("button", name="Both", exact=True).click()
     expect(selector).to_have_attribute("aria-valuetext", "-0.9")
     expect(producer).to_have_attribute("aria-valuetext", "+0.9")
     assert not any(path == "/api/prefs" and method != "GET" for method, path, _ in data["calls"])

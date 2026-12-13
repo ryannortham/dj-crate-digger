@@ -6,7 +6,12 @@ import pytest
 from auth_helpers import OwnerClient as TestClient
 from auth_helpers import create_owner_app as create_app
 from playwright.sync_api import expect
-from web_helpers import fulfil_disabled_download_stream, fulfil_web_asset, fulfil_web_response
+from web_helpers import (
+    check_phone_brand,
+    fulfil_disabled_download_stream,
+    fulfil_web_asset,
+    fulfil_web_response,
+)
 
 from crate_digger.app.installation import prepare, record
 from crate_digger.app.services import Services
@@ -55,10 +60,12 @@ def test_fresh_app_opens_connections_without_preparing_a_dig(fresh_app, monkeypa
     expect(page.get_by_role("heading", name="Listen", exact=True)).to_be_visible()
     page.get_by_role("button", name="Start a dig", exact=True).click()
     expect(page.get_by_role("heading", name="Welcome to Crate Digger", exact=True)).to_be_visible()
+    check_phone_brand(page)
     assert not any(method == "POST" for method, _ in calls)
     page.get_by_role("button", name="Open Connections", exact=True).click()
     checklist = page.get_by_role("region", name="Getting started", exact=True)
     expect(checklist).to_be_visible()
+    check_phone_brand(page)
     expect(checklist).to_contain_text("Needs setup")
     expect(page.get_by_label("Database folder", exact=True)).to_be_visible()
     expect(page.get_by_label("API key", exact=True)).to_be_visible()

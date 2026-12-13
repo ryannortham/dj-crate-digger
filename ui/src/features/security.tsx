@@ -1,3 +1,6 @@
+import { MobilePanel } from "@/components/screen";
+import { MobileRowContent } from "@/components/mobile-list-row";
+import { useMobile } from "@/hooks/use-mobile";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   KeyRound,
@@ -38,19 +41,30 @@ function SecurityRow({
   value?: string;
   children: ReactNode;
 }) {
+  const compact = useMobile();
+  const icon = <Icon className="size-5 text-primary" aria-hidden="true" />;
   return (
     <AccordionItem value={title}>
       <AccordionTrigger
         className="min-w-0 items-center gap-3 px-1 text-base"
         aria-label={title}
+        data-mobile-trigger
       >
-        <span className="flex shrink-0 items-center gap-3">
-          <Icon className="size-5 text-primary" aria-hidden="true" />
-          {title}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-right text-sm font-normal text-muted-foreground">
-          {value}
-        </span>
+        {compact ? (
+          <MobileRowContent leading={icon} trailing={value}>
+            {title}
+          </MobileRowContent>
+        ) : (
+          <>
+            <span className="flex shrink-0 items-center gap-3">
+              {icon}
+              {title}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-right text-sm font-normal text-muted-foreground">
+              {value}
+            </span>
+          </>
+        )}
       </AccordionTrigger>
       <AccordionContent className="grid gap-3">{children}</AccordionContent>
     </AccordionItem>
@@ -207,176 +221,178 @@ export function Security() {
   );
   return (
     <section className="owner-security">
-      <Accordion
-        type="single"
-        collapsible
-        disabled={busy}
-        onValueChange={() => {
-          setMessage("");
-          setKey("");
-          setCurrent("");
-          setInvalidPassword(false);
-        }}
-      >
-        <SecurityRow
-          title="Change username"
-          icon={UserRound}
-          value={owner?.username}
+      <MobilePanel variant="list" asChild>
+        <Accordion
+          type="single"
+          collapsible
+          disabled={busy}
+          onValueChange={() => {
+            setMessage("");
+            setKey("");
+            setCurrent("");
+            setInvalidPassword(false);
+          }}
         >
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!owner || !username) return;
-              void run(async () => {
-                await authRequest("owner", { username }, "PATCH");
-                setOwner({ ...owner, username });
-                setMessage("Username saved.");
-              });
-            }}
+          <SecurityRow
+            title="Change username"
+            icon={UserRound}
+            value={owner?.username}
           >
-            <label>
-              New username
-              <Input
-                autoComplete="username"
-                autoCapitalize="none"
-                spellCheck={false}
-                required
-                maxLength={100}
-                value={username ?? owner?.username ?? ""}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-            </label>
-            {verification}
-            <Button
-              variant="primary"
-              disabled={
-                busy || !owner || !username || username === owner.username
-              }
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!owner || !username) return;
+                void run(async () => {
+                  await authRequest("owner", { username }, "PATCH");
+                  setOwner({ ...owner, username });
+                  setMessage("Username saved.");
+                });
+              }}
             >
-              Save username
-            </Button>
-            {feedback}
-          </form>
-        </SecurityRow>
-        <SecurityRow title="Change password" icon={LockKeyhole}>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void run(async () => {
-                await authRequest("owner", { password }, "PATCH");
-                setPassword("");
-                broadcastLogout();
-              });
-            }}
-          >
-            {verification}
-            <label>
-              New password
-              <Input
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={8}
-                maxLength={1024}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            <p id="logout-warning">
-              Changing your password signs you out of all browsers.
-            </p>
-            <Button
-              variant="primary"
-              disabled={busy}
-              aria-describedby="logout-warning"
+              <label>
+                New username
+                <Input
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  maxLength={100}
+                  value={username ?? owner?.username ?? ""}
+                  onChange={(e) => setUsername(e.target.value)}
+                />
+              </label>
+              {verification}
+              <Button
+                variant="primary"
+                disabled={
+                  busy || !owner || !username || username === owner.username
+                }
+              >
+                Save username
+              </Button>
+              {feedback}
+            </form>
+          </SecurityRow>
+          <SecurityRow title="Change password" icon={LockKeyhole}>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run(async () => {
+                  await authRequest("owner", { password }, "PATCH");
+                  setPassword("");
+                  broadcastLogout();
+                });
+              }}
             >
-              Save new password
-            </Button>
-            {feedback}
-          </form>
-        </SecurityRow>
-        <SecurityRow title="Manage API key" icon={KeyRound}>
-          <p>
-            Use this key to connect integrations and MCP clients to Crate
-            Digger.
-          </p>
-          {owner?.legacy_key_ignored && (
+              {verification}
+              <label>
+                New password
+                <Input
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  maxLength={1024}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>
+              <p id="logout-warning">
+                Changing your password signs you out of all browsers.
+              </p>
+              <Button
+                variant="primary"
+                disabled={busy}
+                aria-describedby="logout-warning"
+              >
+                Save new password
+              </Button>
+              {feedback}
+            </form>
+          </SecurityRow>
+          <SecurityRow title="Manage API key" icon={KeyRound}>
             <p>
-              The legacy environment or mounted key is ignored after migration.
-              Remove that input from your deployment.
+              Use this key to connect integrations and MCP clients to Crate
+              Digger.
             </p>
-          )}
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              accessKey("reveal");
-            }}
-          >
-            {verification}
-            {key && (
-              <Input aria-label="Integration API key" readOnly value={key} />
+            {owner?.legacy_key_ignored && (
+              <p>
+                The legacy environment or mounted key is ignored after
+                migration. Remove that input from your deployment.
+              </p>
             )}
-            <div className="security-actions">
-              {key ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await navigator.clipboard.writeText(key);
-                        setMessage("Copied.");
-                      })
-                    }
-                  >
-                    Copy API key
-                  </Button>
-                  <Button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setKey("")}
-                  >
-                    Hide API key
-                  </Button>
-                </>
-              ) : (
-                <Button variant="primary" disabled={busy}>
-                  Reveal API key
-                </Button>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                accessKey("reveal");
+              }}
+            >
+              {verification}
+              {key && (
+                <Input aria-label="Integration API key" readOnly value={key} />
               )}
+              <div className="security-actions">
+                {key ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          await navigator.clipboard.writeText(key);
+                          setMessage("Copied.");
+                        })
+                      }
+                    >
+                      Copy API key
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setKey("")}
+                    >
+                      Hide API key
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="primary" disabled={busy}>
+                    Reveal API key
+                  </Button>
+                )}
+                <ConfirmAction
+                  disabled={busy}
+                  trigger="Regenerate API key"
+                  title="Regenerate API key?"
+                  description="The current key will stop working immediately. Update your API and MCP clients with the new key to reconnect."
+                  action="Regenerate"
+                  onConfirm={() => accessKey("rotate")}
+                />
+              </div>
+              {feedback}
+            </form>
+          </SecurityRow>
+          <SecurityRow title="Log out" icon={MonitorSmartphone}>
+            <div className="security-actions">
+              <Button
+                disabled={busy}
+                onClick={() => void run(() => logout(false), false)}
+              >
+                Log out this browser
+              </Button>
               <ConfirmAction
                 disabled={busy}
-                trigger="Regenerate API key"
-                title="Regenerate API key?"
-                description="The current key will stop working immediately. Update your API and MCP clients with the new key to reconnect."
-                action="Regenerate"
-                onConfirm={() => accessKey("rotate")}
+                trigger="Log out all browsers"
+                title="Log out everywhere?"
+                description="This will end every browser session, including this one."
+                action="Log out everywhere"
+                onConfirm={() => void run(() => logout(true), false)}
               />
             </div>
             {feedback}
-          </form>
-        </SecurityRow>
-        <SecurityRow title="Log out" icon={MonitorSmartphone}>
-          <div className="security-actions">
-            <Button
-              disabled={busy}
-              onClick={() => void run(() => logout(false), false)}
-            >
-              Log out this browser
-            </Button>
-            <ConfirmAction
-              disabled={busy}
-              trigger="Log out all browsers"
-              title="Log out everywhere?"
-              description="This will end every browser session, including this one."
-              action="Log out everywhere"
-              onConfirm={() => void run(() => logout(true), false)}
-            />
-          </div>
-          {feedback}
-        </SecurityRow>
-      </Accordion>
+          </SecurityRow>
+        </Accordion>
+      </MobilePanel>
       {!owner && feedback}
     </section>
   );

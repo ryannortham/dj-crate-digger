@@ -1,4 +1,5 @@
 import { useMobile } from "@/hooks/use-mobile";
+import { ScreenBrandMark } from "@/components/brand-mark";
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
   DialogContent,
@@ -11,6 +12,21 @@ import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 import { SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { TabsList } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { Slot } from "radix-ui";
+import "./mobile-panel.css";
+
+/** Apply a phone surface without replacing a list, nav or form's semantics. */
+export function MobilePanel({
+  variant = "content",
+  asChild,
+  ...props
+}: ComponentProps<"div"> & {
+  variant?: "content" | "list" | "stack";
+  asChild?: boolean;
+}) {
+  const Root = asChild ? Slot.Root : "div";
+  return <Root data-mobile-panel={variant} {...props} />;
+}
 
 export function ScreenHeading({
   children,
@@ -38,7 +54,26 @@ export function ScreenTabs({
   children: ReactNode;
 }) {
   return (
-    <TabsList {...props} segmented className="screen-tabs">
+    <TabsList
+      {...props}
+      segmented
+      className="screen-tabs"
+      onPointerDownCapture={(event) => {
+        // Radix can move focus programmatically after a touch, which some
+        // browsers report as keyboard focus. Keep real keyboard focus visible.
+        event.currentTarget.toggleAttribute(
+          "data-touch",
+          event.pointerType === "touch",
+        );
+      }}
+      onKeyDownCapture={(event) =>
+        event.currentTarget.removeAttribute("data-touch")
+      }
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget))
+          event.currentTarget.removeAttribute("data-touch");
+      }}
+    >
       {children}
     </TabsList>
   );
@@ -85,6 +120,7 @@ export function SelectionScreen({
       {...props}
     >
       <SheetTitle tabIndex={-1}>{title}</SheetTitle>
+      <ScreenBrandMark />
       {children}
     </SheetContent>
   );

@@ -144,3 +144,51 @@ it("selects a row from plain cells while leaving controls and profile links inde
   expect(person).toHaveBeenCalledOnce();
   expect(select).not.toHaveBeenCalled();
 });
+
+it("keeps playback and details independent on a compact track card", () => {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  const select = vi.fn();
+  const play = vi.fn();
+  const { container } = render(
+    <TooltipProvider>
+      <PlaybackProvider track={null} autoplay={0}>
+        <LibraryTrackRow
+          mobile
+          track={{
+            track_id: 2,
+            title: "Discovery",
+            artist: "Producer",
+            verdict: "up",
+            links: [{ provider: "beatport", playback_mode: "preview" }],
+            facts: { latest_set: "Club Night" },
+          }}
+          index={1}
+          selected
+          onSelect={select}
+          onPlay={play}
+          onPerson={vi.fn()}
+          actions={null}
+          secondary={<span>Yesterday</span>}
+        />
+      </PlaybackProvider>
+    </TooltipProvider>,
+  );
+  const card = container.querySelector('[data-media-card="cover"]');
+  const artwork = screen.getByRole("button", { name: "Play Discovery" });
+  const details = screen.getByRole("button", {
+    name: "Track details: Discovery",
+  });
+  expect(card).toContainElement(artwork);
+  expect(card).toContainElement(details);
+  expect(card).not.toHaveTextContent(/Club Night|Yesterday/);
+  expect(details).toHaveAttribute("aria-current", "true");
+  expect(details).toHaveTextContent("Preview · Producer");
+  expect(details).toContainElement(screen.getByRole("img", { name: "Liked" }));
+  fireEvent.click(artwork);
+  expect(play).toHaveBeenCalledWith(2);
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.click(details);
+  expect(select).toHaveBeenCalledOnce();
+  expect(play).toHaveBeenCalledOnce();
+});

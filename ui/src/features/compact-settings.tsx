@@ -1,3 +1,4 @@
+import { MobilePanel } from "@/components/screen";
 import { type ReactNode } from "react";
 import {
   Activity,
@@ -10,7 +11,7 @@ import {
   Tags,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { MobileListRow } from "@/components/mobile-list-row";
+import { MobileListRow, MobileRowContent } from "@/components/mobile-list-row";
 import type { View } from "@/lib/types";
 import { pageState } from "@/hooks/use-phone-navigation";
 import { useMobile } from "@/hooks/use-mobile";
@@ -36,24 +37,23 @@ export function SettingsIndex({
   options: Options;
 }) {
   return (
-    <nav
-      aria-label="Settings sections"
-      className="settings-index flex flex-col divide-y"
-    >
-      {options.map(([target, label]) => {
-        const Icon = iconFor(target);
-        return (
-          <MobileListRow
-            variant="icon"
-            leading={<Icon className="text-primary" />}
-            key={target}
-            onClick={() => navigate(target)}
-          >
-            {label}
-          </MobileListRow>
-        );
-      })}
-    </nav>
+    <MobilePanel variant="list" asChild>
+      <nav aria-label="Settings sections" className="settings-index">
+        {options.map(([target, label]) => {
+          const Icon = iconFor(target);
+          return (
+            <MobileListRow
+              variant="icon"
+              leading={<Icon className="text-primary" />}
+              key={target}
+              onClick={() => navigate(target)}
+            >
+              {label}
+            </MobileListRow>
+          );
+        })}
+      </nav>
+    </MobilePanel>
   );
 }
 export function CompactSettings({
@@ -94,16 +94,17 @@ export function SettingsDisclosure({
 }) {
   if (!useMobile()) return children;
   return (
-    <details className={className}>
-      <summary className="settings-disclosure">
-        <span className="flex-1">{title}</span>
-        {detail}
-        <ChevronDown
-          className="size-4 text-muted-foreground"
-          aria-hidden="true"
-        />
-      </summary>
-      {children}
-    </details>
+    <MobilePanel variant="list">
+      <details className={className}>
+        <summary className="settings-disclosure" data-mobile-trigger>
+          <MobileRowContent trailing={detail}>{title}</MobileRowContent>
+          <ChevronDown
+            className="size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+        </summary>
+        {children}
+      </details>
+    </MobilePanel>
   );
 }

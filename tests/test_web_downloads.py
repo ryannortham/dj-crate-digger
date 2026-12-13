@@ -12,7 +12,13 @@ from auth_helpers import create_owner_app as create_app
 from conftest import add_set, track_id
 from playwright.sync_api import expect
 from test_web_playback import item, local_audio
-from web_helpers import PreparedDigDouble, fulfil_web_asset, fulfil_web_response, resize_and_settle
+from web_helpers import (
+    PreparedDigDouble,
+    check_phone_brand,
+    fulfil_web_asset,
+    fulfil_web_response,
+    resize_and_settle,
+)
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -138,8 +144,11 @@ def test_on_deck_history_and_progress_sidebar(download_page):
     resize_and_settle(page, 390, 900)
     progress = page.get_by_role("button", name="Liked Song · In progress", exact=True)
     expect(progress).to_be_in_viewport()
+    card = page.locator('[data-media-card="cover"]').filter(has=progress)
+    expect(card).to_be_visible()
     progress.click()
-    expect(page.get_by_label("Download stages")).to_be_visible()
+    expect(progress).to_be_focused()
+    expect(card.get_by_label("Download stages")).to_be_visible()
     expect(page.get_by_label("Download stages")).to_contain_text("Downloading")
     # Shared run trace must never call the import stage "Importing sets".
     services.download_coordinator.stage(job, "import")
@@ -284,6 +293,7 @@ def test_phone_headers_share_segmented_tabs(download_page, width):
                 page.mouse.move(0, 0)
             expect(tabs.get_by_role("tab", selected=True)).to_have_text(label)
             assert tabs.bounding_box() == original
+            check_phone_brand(page)
             metrics = tabs.evaluate("""list => {
                 const header = list.closest("header");
                 const heading = header.querySelector("h1");

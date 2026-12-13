@@ -7,11 +7,38 @@ import "./mobile-list-row.css";
 
 type RowVariant = "icon" | "portrait" | "cover";
 
+/** Shared label for disclosures whose native trigger already owns the chevron. */
+export function MobileRowContent({
+  leading,
+  children,
+  subtitle,
+  trailing,
+}: {
+  leading?: ReactNode;
+  children: ReactNode;
+  subtitle?: ReactNode;
+  trailing?: ReactNode;
+}) {
+  return (
+    <span className="mobile-row-content">
+      {leading && <span className="mobile-row-icon">{leading}</span>}
+      <span className="mobile-row-label">
+        {children}
+        {subtitle && <span className="mobile-row-subtitle">{subtitle}</span>}
+      </span>
+      {trailing != null && (
+        <span className="mobile-row-status">{trailing}</span>
+      )}
+    </span>
+  );
+}
+
 /** One navigation target. Keep independent actions, such as playback, outside it. */
 export function MobileListRow({
   variant,
   leading,
   trailing,
+  chevron = true,
   children,
   className,
   ...props
@@ -19,6 +46,7 @@ export function MobileListRow({
   variant: RowVariant;
   leading: ReactNode;
   trailing?: ReactNode;
+  chevron?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -32,7 +60,12 @@ export function MobileListRow({
       {leading}
       <span className="mobile-row-copy">{children}</span>
       {trailing}
-      <ChevronRight className="mobile-row-chevron size-4" aria-hidden="true" />
+      {chevron && (
+        <ChevronRight
+          className="mobile-row-chevron size-4"
+          aria-hidden="true"
+        />
+      )}
     </Button>
   );
 }

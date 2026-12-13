@@ -8,6 +8,7 @@ import pytest
 from playwright.sync_api import expect
 from web_helpers import (
     PreparedDigDouble,
+    check_phone_brand,
     fulfil_disabled_download_stream,
     fulfil_owner_auth,
     fulfil_web_asset,
@@ -238,7 +239,9 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     card = loading.locator(".person-row").first
     expect(card.locator(".person-identity")).to_be_hidden()
     expect(card.locator(".person-genres")).to_be_hidden()
-    expect(card.locator(".artist-affinity")).to_have_count(2)
+    expect(card).to_have_attribute("data-media-card", "portrait")
+    expect(card.locator(".portrait-card-action")).to_be_visible()
+    expect(card.locator("button")).to_have_count(0)
     expect(loading.locator(".person-row").nth(3)).to_be_in_viewport(ratio=1)
     loading_height = card.bounding_box()["height"]
     assert card.locator('[data-slot="skeleton"]').first.evaluate(
@@ -252,7 +255,7 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
         }
     )
     expect(loading).to_have_count(0)
-    expect(app_page.locator(".artist-affinity-meter").first).to_be_visible()
+    expect(app_page.locator(".portrait-card-summary")).to_contain_text("0 tracks")
     assert abs(app_page.locator(".person-row").bounding_box()["height"] - loading_height) < 1
     for control in filters:
         expect(control).to_be_enabled()
@@ -269,26 +272,17 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     expect(toolbar.get_by_role("button", name="Go to Tracks")).to_be_disabled()
     toolbar_box = toolbar.bounding_box()
     assert len(profiles) == 1
-    expect(app_page.locator(".profile-heading .profile-hero-image")).to_have_attribute(
-        "data-artwork", "missing"
-    )
-    expect(app_page.locator(".profile-heading .profile-hero-image")).to_be_hidden()
+    portrait = app_page.locator(".profile-loading .person-card-image")
+    expect(portrait).to_have_attribute("data-artwork", "missing")
+    expect(portrait).to_be_visible()
+    expect(app_page.locator(".profile-loading .portrait-card h1")).to_have_text("Both")
     expect(app_page.locator(".profile-loading .profile-details")).to_be_visible()
-    profile_identity = app_page.locator(".profile-loading .profile-hero-identity")
-    profile_links = profile_identity.locator(".profile-links")
-    expect(profile_links.locator('[data-slot="skeleton"]')).to_have_count(2)
-    expect(app_page.locator(".profile-loading .profile-details .profile-links")).to_have_count(0)
-    links_box = profile_links.bounding_box()
-    name_box = profile_identity.locator("h1").bounding_box()
-    assert links_box["y"] + links_box["height"] <= name_box["y"]
-    for icon in profile_links.locator('[data-slot="skeleton"]').all():
-        icon_box = icon.bounding_box()
-        assert icon_box["width"] == icon_box["height"] == 36
+    expect(app_page.locator(".profile-loading .portrait-card button")).to_have_count(0)
     skeleton_columns = {
-        section: app_page.locator(f".profile-loading .profile-{section}").bounding_box()
-        for section in ("portrait", "details", "facts", "controls")
+        section: app_page.locator(f".profile-loading .{section}").bounding_box()
+        for section in ("portrait-card", "profile-details", "profile-facts", "profile-controls")
     }
-    expect(app_page.locator(".profile-sections .profile-section")).to_have_count(3)
+    expect(app_page.locator(".profile-loading .profile-section")).to_have_count(3)
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     # Navigation remains available while a slow profile request is in flight.
     app_page.get_by_role("button", name="Back", exact=True).click()
@@ -311,7 +305,7 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     assert toolbar.bounding_box() == pytest.approx(toolbar_box, abs=1)
 
     for section, skeleton_box in skeleton_columns.items():
-        loaded_box = app_page.locator(f".profile-heading .profile-{section}").bounding_box()
+        loaded_box = app_page.locator(f".mobile-profile-heading .{section}").bounding_box()
         assert abs(loaded_box["x"] - skeleton_box["x"]) < 1
         assert abs(loaded_box["width"] - skeleton_box["width"]) < 1
 
@@ -326,27 +320,23 @@ def check_artist_card_layout(app_page, cards, width):
         assert second["y"] >= first["y"] + first["height"]
     card = cards.first
     if width <= 600:
-        expect(card.get_by_role("meter")).to_have_count(2)
+        expect(card.get_by_role("meter")).to_have_count(0)
         expect(card.get_by_role("button", name=re.compile("affinity for Both"))).to_have_count(0)
-        assert card.locator(".person-portrait").bounding_box()["width"] == 44
+        expect(card.locator(".portrait-card-summary")).to_contain_text("3 tracks")
+        assert first["height"] == 92
+        assert second["y"] - first["y"] - first["height"] == 8
+        assert card.locator(".person-card-image").bounding_box()["width"] >= 100
         assert card.evaluate("""el => {
-            const name = el.querySelector('.person-name');
-            const hit = getComputedStyle(name, '::after');
+            const select = el.querySelector('.portrait-card-select');
             const box = el.getBoundingClientRect();
             const target = document.elementFromPoint(box.x + 20, box.y + box.height / 2);
-            return parseFloat(hit.height) >= 44 && name.contains(target);
+            return select.getBoundingClientRect().height >= 44 && select.contains(target);
         }""")
-        assert card.locator("button.person-add").bounding_box()["width"] >= 44
-        expect(card.locator(".artist-affinity-track").first).to_be_hidden()
-        expect(card.get_by_role("meter").first).to_have_attribute("aria-valuetext", "+0.2")
-        toggle = card.locator("button.person-add")
+        toggle = card.locator("button.dig-membership-toggle")
         expect(toggle).to_have_accessible_name("Remove Both from next dig")
         expect(toggle).to_have_attribute("aria-pressed", "true")
         expect(toggle.locator(".lucide-pickaxe")).to_be_visible()
-        assert (
-            abs(toggle.bounding_box()["y"] - card.locator(".person-portrait").bounding_box()["y"])
-            < 1
-        )
+        assert toggle.bounding_box()["width"] == 44
         assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
         return
     tags = card.get_by_role("list", name="Genres", exact=True)
@@ -489,13 +479,16 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
         resize_and_settle(app_page, width, height)
         assert cards.evaluate_all("""rows => rows.every(row => {
             const bounds = selector => row.querySelector(selector).getBoundingClientRect();
-            const title = bounds('.person-name');
-            const trust = bounds('.person-preference');
-            const portrait = bounds('.person-portrait');
-            const toggle = bounds('.person-add');
-            return title.bottom <= trust.top && trust.bottom <= row.getBoundingClientRect().bottom
-                && title.right <= toggle.left && trust.right <= toggle.left
-                && Math.abs(portrait.y - toggle.y) < 1
+            const title = bounds('.portrait-card-name');
+            const summary = bounds('.portrait-card-summary');
+            const portrait = bounds('.person-card-image');
+            const toggle = bounds('.portrait-card-action');
+            const box = row.getBoundingClientRect();
+            return title.right <= summary.left && summary.right <= toggle.left
+                && Math.abs(portrait.height - box.height) < 1
+                && Math.abs(toggle.top - box.top - 4) < 1
+                && Math.abs(box.right - toggle.right - 4) < 1
+                && toggle.width === 44 && toggle.height === 44
                 && row.scrollWidth <= row.clientWidth;
         })"""), width
     # The same header must stay above the scrollable cards after collapsing to one column.
@@ -512,13 +505,13 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
         return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + 1));
     }""")
     main.evaluate("el => el.scrollTop = 0")
-    toggle = cards.first.locator("button.person-add")
+    toggle = cards.first.locator("button.dig-membership-toggle")
     toggle.click()
     expect(toggle).to_have_attribute("aria-pressed", "false")
     assert data["dig"].rows[0]["removed"]
     toggle.click()
     expect(toggle).to_have_attribute("aria-pressed", "true")
-    fisher = cards.nth(1).locator("button.person-add")
+    fisher = cards.nth(1).locator("button.dig-membership-toggle")
     expect(fisher).to_have_attribute("aria-pressed", "false")
     fisher.click()
     expect(fisher).to_have_attribute("aria-pressed", "true")
@@ -530,11 +523,19 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
     remove.click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
     app_page.get_by_role("button", name="Artists", exact=True).click()
-    expect(cards.first.locator("button.person-add")).to_have_attribute("aria-pressed", "true")
-    expect(cards.nth(1).locator("button.person-add")).to_have_attribute("aria-pressed", "false")
+    expect(cards.first.locator("button.dig-membership-toggle")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(cards.nth(1).locator("button.dig-membership-toggle")).to_have_attribute(
+        "aria-pressed", "false"
+    )
     app_page.reload()
-    expect(cards.first.locator("button.person-add")).to_have_attribute("aria-pressed", "true")
-    expect(cards.nth(1).locator("button.person-add")).to_have_attribute("aria-pressed", "false")
+    expect(cards.first.locator("button.dig-membership-toggle")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(cards.nth(1).locator("button.dig-membership-toggle")).to_have_attribute(
+        "aria-pressed", "false"
+    )
     assert any(
         method == "POST" and path == "/api/digs/selectors" and json.loads(body)["name"] == "Both"
         for method, path, body in data["calls"]
@@ -1151,6 +1152,7 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     close = page.get_by_role("button", name="Close search", exact=True)
     search.click()
     field.fill("Unfinished artist query")
+    check_phone_brand(page)
     expect(options).to_be_hidden()
     field.press("Escape")
     close.click()
@@ -1645,8 +1647,8 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page)
     )
     app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="Both", exact=True).click()
-    expect(app_page.locator(".profile-hero-identity h1")).to_have_text("Both")
-    card = app_page.locator(".profile-heading")
+    expect(app_page.locator(".person-profile h1")).to_have_text("Both")
+    card = app_page.locator(".profile-heading, .mobile-profile-heading")
     expect(card.get_by_role("meter", name="Producer affinity for Both")).to_have_attribute(
         "aria-valuetext", "+0.25"
     )
@@ -1659,9 +1661,9 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page)
     expect(
         card.locator(".profile-controls").get_by_role("heading", name="Trust Settings", exact=True)
     ).to_be_visible()
-    links_parent = card.locator(".profile-hero-identity")
+    links = card.locator(".profile-links")
     for provider, label in [("tidal", "Tidal"), ("beatport", "Beatport")]:
-        link = links_parent.get_by_role("link", name=f"Open Both in {label}", exact=True)
+        link = links.get_by_role("link", name=f"Open Both in {label}", exact=True)
         expect(link).to_be_visible()
         expect(link.locator(f'svg[data-provider-icon="{provider}"]')).to_be_visible()
         expect(link).to_have_text("")
@@ -1684,13 +1686,13 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page)
     expect(card).not_to_contain_text("Collection:")
     expect(
         app_page.locator(".profile-section-collection").get_by_role("button").first
-    ).to_have_text("Collection6")
+    ).to_have_text("Collection · 6")
     expect(
         app_page.locator(".profile-section-recommendations").get_by_role("button").first
-    ).to_have_text("Tracks3")
+    ).to_have_text("Tracks · 3")
     expect(
         app_page.locator(".profile-section-tracklists").get_by_role("button").first
-    ).to_have_text("Sets4")
+    ).to_have_text("Sets · 4")
     expect(card.locator("time[datetime='2026-10-28T12:00:00Z']")).to_be_visible()
     label_colour = facts.locator("dt").first.evaluate("el => getComputedStyle(el).color")
     assert card.locator(".artist-affinity > span").evaluate_all(
@@ -1699,9 +1701,9 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page)
     assert app_page.locator(".profile-biography script").count() == 0
     # Check the same artist as the biography moves between columns and a stack.
     resize_and_settle(app_page, 2135, 1000)
-    check_profile_layout(app_page, card, facts, links_parent)
+    check_profile_layout(app_page, card, facts, links)
     resize_and_settle(app_page, 1280, 1000)
-    check_profile_layout(app_page, card, facts, links_parent)
+    check_profile_layout(app_page, card, facts, links)
     resize_and_settle(app_page, 320, 568)
     review_totals = facts.locator("dl > div:nth-child(-n + 3) dd")
     assert review_totals.evaluate_all(
@@ -1734,24 +1736,28 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page)
     app_page.keyboard.press("Escape")
     expect(popover).to_be_hidden()
     resize_and_settle(app_page, 390, 1000)
-    check_profile_layout(app_page, card, facts, links_parent)
+    check_profile_layout(app_page, card, facts, links)
     expect(card.get_by_role("heading", name="Bio", exact=True)).to_be_visible()
     app_page.get_by_role("button", name="Read more", exact=True).click()
     dialog = app_page.get_by_role("dialog")
     expect(dialog.get_by_role("heading", name="Bio of Both")).to_be_visible()
-    expect(dialog).to_contain_text("A second paragraph. <script>bad()</script>")
+    final_paragraph = dialog.get_by_text("A second paragraph. <script>bad()</script>", exact=True)
+    final_paragraph.scroll_into_view_if_needed()
+    expect(final_paragraph).to_be_in_viewport(ratio=1)
     assert dialog.locator("script").count() == 0
     dialog.press("Escape")
     expect(dialog).to_be_hidden()
 
 
-def check_profile_layout(app_page, card, facts, links_parent):
+def check_profile_layout(app_page, card, facts, links):
     assert app_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    links = links_parent.locator(".profile-links")
     expect(links).to_be_visible()
     links_box = links.bounding_box()
-    name_box = links_parent.locator("h1").bounding_box()
-    assert links_box["y"] + links_box["height"] <= name_box["y"]
+    name_box = card.locator("h1").bounding_box()
+    if app_page.viewport_size["width"] <= 850:
+        assert links_box["y"] >= name_box["y"] + name_box["height"]
+    else:
+        assert links_box["y"] + links_box["height"] <= name_box["y"]
     next_search = facts.locator("dl > div").last
     expect(next_search.locator("dt")).to_have_text("Cooldown until:")
     cooldown_label = next_search.locator("dt")
@@ -1764,7 +1770,7 @@ def check_profile_layout(app_page, card, facts, links_parent):
     expect(next_search.locator("time")).to_have_text(re.compile(r"^\d{1,2} [A-Z][a-z]{2}$"))
     reviews = facts.locator("dl > div").nth(2).bounding_box()
     assert next_search.bounding_box()["y"] >= reviews["y"] + reviews["height"]
-    identity = card.locator(".profile-portrait").bounding_box()
+    identity = card.locator(".profile-portrait, .portrait-card").bounding_box()
     metadata_box = facts.bounding_box()
     controls = card.locator(".profile-controls").bounding_box()
     card_box = card.bounding_box()
@@ -1786,14 +1792,16 @@ def check_profile_layout(app_page, card, facts, links_parent):
         assert previous["y"] >= identity["y"] + identity["height"]
         assert metadata_box["y"] >= previous["y"] + previous["height"]
         assert controls["y"] >= metadata_box["y"] + metadata_box["height"]
-    image_box = card.locator(".profile-hero-image").bounding_box()
+    image_box = card.locator(".profile-hero-image, .person-card-image").bounding_box()
     assert image_box["width"] <= card_box["width"]
-    expect(card.locator(".profile-hero-image")).not_to_have_css("mask-image", "none")
+    expect(card.locator(".profile-hero-image, .person-card-image")).not_to_have_css(
+        "mask-image", "none"
+    )
     if app_page.viewport_size["width"] == 390:
         toolbar = app_page.locator(".artist-toolbar")
         expect(toolbar.get_by_role("button", name="Back", exact=True)).to_be_visible()
         expect(toolbar).to_be_in_viewport(ratio=1)
-        assert identity["height"] <= 210
+        assert identity["height"] == 92
     else:
         expect(card.get_by_role("button", name="Back", exact=True)).to_have_css(
             "background-color", "rgba(0, 0, 0, 0.5)"
@@ -2101,7 +2109,7 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
     )
     artist.click()
     expect(page.locator(".person-profile h1")).to_have_text("Artist 61")
-    expect(page.locator(".profile-heading")).to_be_in_viewport()
+    expect(page.locator(".profile-heading, .mobile-profile-heading")).to_be_in_viewport()
     page.wait_for_function("document.querySelector('main').scrollTop === 0")
     page.get_by_role("button", name="Back", exact=True).click()
     expect(cards).to_have_count(61)

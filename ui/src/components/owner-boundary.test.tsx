@@ -38,6 +38,12 @@ it("checks for a remembered session as soon as a login tab becomes visible", asy
   vi.stubGlobal("fetch", request);
   render(<OwnerBoundary>Saved library</OwnerBoundary>);
   await screen.findByRole("heading", { name: "Sign in" });
+  const username = screen.getByLabelText("Username");
+  const password = screen.getByLabelText("Password");
+  const card = username.closest('[data-mobile-panel="content"]');
+  expect(card).toContainElement(password);
+  expect(username).toHaveAttribute("autocomplete", "username");
+  expect(password).toHaveAttribute("autocomplete", "current-password");
   authenticated = true;
   fireEvent(document, new Event("visibilitychange"));
   await screen.findByText("Saved library");

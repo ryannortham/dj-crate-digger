@@ -30,36 +30,67 @@ export function DigViewTabs() {
 
 ## Adopting the layout
 
+- `WorkspacePanel` places the phone logo at the top right independently of the
+  route, including while the title is replaced by search. The tab list already
+  reserves its space. For a different trailing control in the same row, allow
+  `var(--mobile-brand-space)` at its inline end. `SelectionScreen` and the player
+  sheet supply their own `ScreenBrandMark` when they cover the workspace.
 - Use `SearchField` around the input. Listen and Downloads share `TrackFilterSearch`.
   New Dig adds its own open and close behaviour for artist search.
 - Keep Back and section links in the same `WorkspaceHeader` through loading,
   errors and loaded content. The [artist profile](../features/people.tsx)
   uses a navigation landmark and buttons to jump to sections of one page.
   Use `ScreenTabs` when the user selects between distinct views.
-- Pass `person` to [`MediaCard`](media-card.tsx) for artist portraits. Use
-  `layout="portrait"` for the compact photographic card in New Dig. It handles
-  the crop, artist name and one line of genres with a tappable `+N`. Pass a set
-  count as `summary` and apply the class supplied by `actions` to the primary
-  button. Use `identity` for an interactive name and `footer` for expanded content.
-  Set `loading` on the same layout to reserve the card's space.
-- In the artist directory, pass `iconOnly` to [`DigToggle`](../features/dig-toggle.tsx)
-  to keep the pickaxe beside the artist name and trust summary. The profile uses
-  the labelled toggle. Both expose the same pressed state and accessible name.
-- Use [`SetLink`](set-link.tsx) in lists of sets on the profile and in History.
-  It separates the recording date from the title on phones. On Deck cards
-  summarise the number of sets instead.
-- Use [`MobileListRow`](mobile-list-row.tsx) for a single navigation button.
-  Choose `variant="icon"` for Settings, `"portrait"` for History or `"cover"` for
-  tracks. Supply `leading` artwork or an icon, text as children and optional
-  `trailing` information such as a date. The row adds the chevron.
-  `MobileListRowSkeleton` takes the same variant and a trailing placeholder.
-- [`LibraryTrackRow`](library-track-row.tsx) accepts actions and secondary content.
-  Set `showVerdict={false}` for lists where every row has the same verdict.
-  Use `PhoneTrackRow` for recommendations. It keeps playback in a separate
-  button beside the details row so each action has its own focus target.
 - Use the [shared styles](../styles.css) for typography, colour, `--item-inset` and
-  `--touch-target`. If two screens need the same variation, add it to the shared
-  component so both screens inherit future fixes.
+  `--touch-target`. Add shared variations to the component so that all consumers
+  inherit future fixes.
+
+## Choosing a surface
+
+[`MobilePanel`](screen.tsx) handles phone spacing for the workspace and portals.
+Use `variant="stack"` for an 8px gap between cards or groups, `variant="list"` for
+a single surface with divided rows, and the default `content` variant for a padded
+section. Use `asChild` to keep an existing nav, list, form or accordion as the
+root. Components that already own that element can set `data-mobile-panel` to the
+same variant. Desktop keeps its grid and sidebar layout.
+
+| Screen                                                     | Shared surface                                                       | Interaction                                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| New Dig, On Deck                                           | Portrait cards in a stack                                            | Count sets, open the artist by name, keep the pickaxe and the options menu separate.           |
+| New Dig, History                                           | Portrait cards in a stack                                            | Show track count and date. The card opens Last dig.                                            |
+| Artists and profile                                        | Portrait cards, then content panels and section lists on the profile | Show collection count and the next-dig toggle. Keep trust controls and reviews in the profile. |
+| Listen, Reviewed and Downloads                             | Cover cards in a stack                                               | Tap artwork to play and the title to inspect. Download progress expands below the row.         |
+| Last dig, recommendations, profile tracks and player queue | Compact rows inside lists                                            | Keep play and details separate. Queue rows start playback directly.                            |
+| Settings, folders and Activity                             | Icon rows, grouped lists and disclosures                             | Keep the existing navigation, disclosure or selection semantics.                               |
+| Artist search                                              | Search field and command list                                        | Keep cmdk’s option roles, filtering and keyboard navigation.                                   |
+
+## Composing cards and rows
+
+- Pass `person` to [`MediaCard`](media-card.tsx) with `layout="portrait"`. It owns
+  the crop, name placement and expandable single line of genres. Put counts in
+  `summary`. Supply either an interactive `identity` or a labelled `selection` button
+  for the whole card. The extra action and `+N` remain independent hit targets.
+  Pass the class from `actions` to the primary control, such as an `iconOnly`
+  [`DigToggle`](../features/dig-toggle.tsx). Use `loading` on the same layout to
+  reserve geometry without enabling actions.
+- Pass the same `mobile` flag to [`LibraryTrackRow`, `LibraryTrackHeading` and
+  `LibraryTrackSkeleton`](library-track-row.tsx). The mobile row uses
+  `MediaCard layout="cover"`. Pass `onPlay` for the artwork and `onSelect` for
+  details. Use `actions` for an independent progress target and `footer` for
+  full-width job details. Set `showVerdict={false}` where every row has the same
+  verdict.
+- [`InspectorSection`](inspector-section.tsx) accepts `panel`, a stable `value`,
+  an optional `count` and a `triggerRef` for section jumps. Use `PhoneTrackRow`
+  inside sections for compact track actions. [`SetLink`](set-link.tsx) separates
+  the recording date from the title in sets lists.
+- Use [`MobileListRow`](mobile-list-row.tsx) for one navigation or playback button.
+  Choose `variant="icon"` for Settings or `"cover"` for tracks. Supply `leading`,
+  text as children and optional `trailing` information. Use `chevron={false}` for
+  direct actions. `MobileListRowSkeleton` accepts the same artwork variant.
+- For a native summary or Radix disclosure, put `data-mobile-trigger` on the
+  existing trigger and pass its label, leading icon, subtitle and trailing status
+  to `MobileRowContent`. Keep the disclosure chevron last so that it follows
+  the open state. Avoid nesting interactive controls inside the trigger.
 
 ## Checking a change
 

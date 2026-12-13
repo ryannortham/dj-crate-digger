@@ -67,7 +67,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   padding: calc(var(--item-inset) - var(--portrait-button-inset))
     var(--item-inset) 0;
   color: var(--muted-foreground);
@@ -116,4 +116,111 @@
   align-items: flex-end;
   margin-bottom: calc(-1 * var(--item-inset));
   padding-bottom: var(--item-inset);
+}
+
+/* The optional row target is independent from the pickaxe and overflow menu. */
+.portrait-card-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.portrait-card-select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.portrait-card-row:has(.portrait-card-select)
+  :is(.portrait-card-tools, .profile-genre-tags)
+  button {
+  position: relative;
+  z-index: 1;
+}
+.portrait-card-details:has(.genre-counter) .person-genre-overflow {
+  z-index: 1;
+  pointer-events: none;
+}
+.portrait-card-details .genre-counter {
+  pointer-events: auto;
+}
+.media-card.cover-card {
+  --cover-size: 56px;
+  display: grid;
+  grid-template-columns: var(--cover-size) minmax(0, 1fr) auto;
+  grid-template-rows: minmax(var(--cover-size), auto);
+  align-items: center;
+  gap: 0 var(--item-gap);
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  padding: var(--item-inset);
+  text-align: left;
+  background: var(--card);
+  color: var(--foreground);
+}
+.media-card.cover-card:is([data-selected="true"], [aria-current="true"]) {
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+}
+.cover-card-artwork {
+  position: relative;
+  width: var(--cover-size);
+  height: var(--cover-size);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+}
+.cover-card-artwork > * {
+  grid-area: 1 / 1;
+}
+.cover-card-artwork .row-cover {
+  width: 100%;
+  height: 100%;
+}
+.cover-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: var(--item-title);
+  line-height: 1.3;
+}
+.cover-card-copy:last-child {
+  grid-column: 2/-1;
+}
+.cover-card-summary {
+  font-size: var(--item-subtitle);
+  color: var(--muted-foreground);
+}
+.cover-card-action {
+  min-height: var(--touch-target);
+  min-width: var(--touch-target);
+}
+.cover-card-footer {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.portrait-card-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--item-inset);
+}
+.portrait-card-facts > * {
+  white-space: nowrap;
+}
+.portrait-card-facts time {
+  font-size: var(--caption);
+}
+.portrait-card-facts > span + time {
+  padding-inline-start: var(--item-inset);
+  border-inline-start: 1px solid var(--border);
+}
+.portrait-card-chevron {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-inline-end: var(--portrait-button-inset);
 }

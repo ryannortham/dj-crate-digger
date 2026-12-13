@@ -341,6 +341,7 @@ export function RunProgress({
         role="region"
         aria-label="Library task"
         className="run-progress"
+        data-mobile-panel={digOnly && !snapshot ? "content" : undefined}
       >
         {(!digOnly ||
           error ||

@@ -1,5 +1,6 @@
+import { MobilePanel } from "@/components/screen";
 import { Eye, EyeOff } from "lucide-react";
-import { BrandMark } from "@/components/brand-mark";
+import { ScreenBrandMark } from "@/components/brand-mark";
 import {
   useEffect,
   useRef,
@@ -136,87 +137,89 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
   return (
     <main className="owner-entry flex flex-col items-center justify-center gap-7">
       <h1 className="flex items-center gap-3 text-2xl font-semibold">
-        <BrandMark className="size-9 text-primary" />
+        <ScreenBrandMark desktopClassName="size-9 text-primary" />
         Crate Digger
       </h1>
-      <Card className="w-full max-w-[25rem] gap-5 py-6 sm:py-8">
-        <CardHeader className="sm:px-8">
-          <h2>
-            {!state
-              ? "Connecting…"
-              : state.configured
-                ? "Sign in"
-                : "Set up owner"}
-          </h2>
-        </CardHeader>
-        <CardContent className="sm:px-8">
-          {!state ? (
-            <div className="grid gap-4">
-              {feedback}
-              {error && <Button onClick={() => void refresh()}>Retry</Button>}
-            </div>
-          ) : (
-            <form
-              onSubmit={(event) => void submit(event)}
-              className="grid gap-5"
-            >
-              {!state.configured && (
-                <Field className="gap-2">
-                  <FieldLabel htmlFor="owner-code">Setup code</FieldLabel>
-                  <Input
-                    id="owner-code"
-                    className="h-11"
-                    name="code"
-                    required
-                    autoComplete="one-time-code"
-                    aria-describedby="owner-code-help"
-                  />
-                  <FieldDescription id="owner-code-help">
-                    Run <code>crate-digger owner setup-code</code> in the
-                    container, then enter its code here.
-                  </FieldDescription>
-                </Field>
-              )}
-              <Field className="gap-2">
-                <FieldLabel htmlFor="owner-username">Username</FieldLabel>
-                <Input
-                  id="owner-username"
-                  className="h-11"
-                  name="username"
-                  required
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  maxLength={100}
-                />
-              </Field>
-              <OwnerPassword configured={state.configured} />
-              <Field orientation="horizontal" className="-my-2 gap-2.5">
-                <Checkbox
-                  id="owner-remember"
-                  name="remember"
-                  className="size-5"
-                />
-                <FieldLabel
-                  htmlFor="owner-remember"
-                  className="min-h-11 cursor-pointer font-normal"
-                >
-                  Stay signed in
-                </FieldLabel>
-              </Field>
-              {feedback}
-              <Button
-                disabled={busy}
-                type="submit"
-                variant="primary"
-                className="h-12 text-base"
+      <MobilePanel asChild variant="content">
+        <Card className="w-full max-w-[25rem] gap-5 py-6 sm:py-8">
+          <CardHeader className="sm:px-8">
+            <h2>
+              {!state
+                ? "Connecting…"
+                : state.configured
+                  ? "Sign in"
+                  : "Set up owner"}
+            </h2>
+          </CardHeader>
+          <CardContent className="sm:px-8">
+            {!state ? (
+              <div className="grid gap-4">
+                {feedback}
+                {error && <Button onClick={() => void refresh()}>Retry</Button>}
+              </div>
+            ) : (
+              <form
+                onSubmit={(event) => void submit(event)}
+                className="grid gap-5"
               >
-                {state.configured ? "Sign in" : "Create owner"}
-              </Button>
-            </form>
-          )}
-        </CardContent>
-      </Card>
+                {!state.configured && (
+                  <Field className="gap-2">
+                    <FieldLabel htmlFor="owner-code">Setup code</FieldLabel>
+                    <Input
+                      id="owner-code"
+                      className="h-11"
+                      name="code"
+                      required
+                      autoComplete="one-time-code"
+                      aria-describedby="owner-code-help"
+                    />
+                    <FieldDescription id="owner-code-help">
+                      Run <code>crate-digger owner setup-code</code> in the
+                      container, then enter its code here.
+                    </FieldDescription>
+                  </Field>
+                )}
+                <Field className="gap-2">
+                  <FieldLabel htmlFor="owner-username">Username</FieldLabel>
+                  <Input
+                    id="owner-username"
+                    className="h-11"
+                    name="username"
+                    required
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={100}
+                  />
+                </Field>
+                <OwnerPassword configured={state.configured} />
+                <Field orientation="horizontal" className="-my-2 gap-2.5">
+                  <Checkbox
+                    id="owner-remember"
+                    name="remember"
+                    className="size-5"
+                  />
+                  <FieldLabel
+                    htmlFor="owner-remember"
+                    className="min-h-11 cursor-pointer font-normal"
+                  >
+                    Stay signed in
+                  </FieldLabel>
+                </Field>
+                {feedback}
+                <Button
+                  disabled={busy}
+                  type="submit"
+                  variant="primary"
+                  className="h-12 text-base"
+                >
+                  {state.configured ? "Sign in" : "Create owner"}
+                </Button>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+      </MobilePanel>
     </main>
   );
 }

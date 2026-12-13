@@ -3,6 +3,7 @@
 from playwright.sync_api import expect
 from test_web_browser import open_app
 from test_web_playback import item, local_audio
+from web_helpers import check_phone_brand
 
 
 def test_play_queue_dismissal_and_selection(browser_page):
@@ -124,6 +125,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     for width, height in [(320, 568), (390, 844), (932, 430), (430, 932)]:
         page.set_viewport_size({"width": width, "height": height})
         expect(player).to_be_visible()
+        check_phone_brand(player, centre=22 if width > height else 30)
         expect(page.locator("#nav")).to_have_count(0)
         expect(page.get_by_role("tooltip")).to_have_count(0)
         assert page.locator("#sheet-embed .transport").evaluate("""row =>
@@ -138,6 +140,7 @@ def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_brow
     expect(player).to_be_hidden()
     expect(drawer).to_be_focused()
     expect(page.locator("#sheet-embed")).to_be_hidden()
+    check_phone_brand(drawer)
     page.go_back()
     expect(drawer).to_be_hidden()
     expect(player).to_be_visible()

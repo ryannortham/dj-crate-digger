@@ -26,9 +26,12 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(
     row = loading.locator(".track-row-skeleton").first
     columns = row.evaluate("el => getComputedStyle(el).gridTemplateColumns")
     row_height = row.bounding_box()["height"]
-    identity_x = row.locator(".track-select-skeleton").bounding_box()["x"]
+    copy = ".cover-card-copy" if width == 390 else ".track-select-skeleton"
+    identity_x = row.locator(copy).bounding_box()["x"]
     identity = page.locator(".mini-text" if width == 390 else ".player .playing")
     if width == 390:
+        expect(row).to_have_attribute("data-media-card", "cover")
+        expect(loading.locator(".list-heading")).to_have_count(0)
         expect(page.locator(".player-slot")).to_have_attribute("data-open", "false")
     else:
         player_x = identity.bounding_box()["x"]
@@ -48,7 +51,7 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(
             )
         )
     }
-    heading = loading.locator(".list-heading").bounding_box()
+    heading = None if width == 390 else loading.locator(".list-heading").bounding_box()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.unroute(endpoint)
     for route in held:
@@ -77,6 +80,8 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(
     assert abs(loaded.bounding_box()["height"] - row_height) < 1
     assert abs(loaded.locator(".track-select").bounding_box()["x"] - identity_x) < 1
     if width == 390:
+        expect(loaded).to_have_attribute("data-media-card", "cover")
+        expect(page.locator(".list-heading")).to_have_count(0)
         expect(page.locator(".mini-text")).to_have_count(0)
         expect(page.locator(".player-slot")).to_have_attribute("data-open", "false")
     else:
@@ -89,8 +94,7 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(
         after = page.locator(f".player {selector}").bounding_box()
         for dimension in ("x", "y", "width", "height"):
             assert abs(before[dimension] - after[dimension]) < 1, (selector, dimension)
-    loaded_heading = page.locator(".list-heading").bounding_box()
-    if heading is None:
-        assert loaded_heading is None
-    else:
+    if width != 390:
+        assert heading
+        loaded_heading = page.locator(".list-heading").bounding_box()
         assert abs(loaded_heading["height"] - heading["height"]) < 1

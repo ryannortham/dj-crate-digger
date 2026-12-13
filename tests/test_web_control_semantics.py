@@ -2,6 +2,7 @@
 
 from playwright.sync_api import expect
 from test_web_people_tuning import mock_app
+from web_helpers import check_phone_brand
 
 
 def test_settings_index_fits_and_supports_keyboard_and_back(browser_page):
@@ -18,6 +19,7 @@ def test_settings_index_fits_and_supports_keyboard_and_back(browser_page):
     # The fixed header and the scrollable body must use the same gutters,
     # including in browsers where the scrollbar would take up layout space.
     def check_gutters(content):
+        check_phone_brand(page)
         assert content.evaluate("""node => {
             const header = document.querySelector('.workspace-header > header');
             const inset = parseFloat(getComputedStyle(header).paddingLeft);
@@ -41,7 +43,13 @@ def test_settings_index_fits_and_supports_keyboard_and_back(browser_page):
     appearance = page.locator(".appearance-choice summary")
     appearance.press("Enter")
     expect(page.get_by_role("radiogroup", name="Appearance")).to_be_visible()
-    check_gutters(page.locator(".discovery-settings"))
+    discovery = page.locator('[data-mobile-panel="content"]:has(.discovery-settings)')
+    check_gutters(discovery)
+    assert appearance.evaluate("""row => {
+        const body = document.querySelector('.discovery-settings').getBoundingClientRect();
+        const label = row.getBoundingClientRect();
+        return Math.abs(body.left - label.left) < 1 && Math.abs(body.right - label.right) < 1;
+    }""")
     appearance.press("Space")
     expect(page.get_by_role("radiogroup", name="Appearance")).to_be_hidden()
     page.get_by_role("button", name="Back to settings").click()
@@ -72,6 +80,11 @@ def test_settings_index_fits_and_supports_keyboard_and_back(browser_page):
     expect(page.get_by_label("New password", exact=True)).to_have_value("not-yet-saved")
     page.go_back()
     expect(index).to_be_visible()
+    for title in ("Connections", "Grouping", "Activity"):
+        index.get_by_role("button", name=title).click()
+        expect(page.get_by_role("heading", level=1)).to_have_text(title)
+        check_phone_brand(page)
+        page.get_by_role("button", name="Back to settings").click()
     # Returning via the selected bottom tab should not insert a second index.
     first.click()
     expect(settings).to_have_attribute("aria-current", "page")

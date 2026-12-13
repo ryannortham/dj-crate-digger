@@ -31,6 +31,7 @@ import {
   AccordionTrigger,
   AccordionContent,
 } from "@/components/ui/accordion";
+import { InspectorSection } from "@/components/inspector-section";
 import { SetLink } from "@/components/set-link";
 import {
   useEffect,
@@ -54,6 +55,7 @@ import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import {
   ScreenDialogContent,
   ScreenHeading,
+  MobilePanel,
   useScreenDialog,
 } from "@/components/screen";
 import { ExternalLink, Failure } from "@/components/shared";
@@ -190,21 +192,32 @@ function profileTrackFacts(
     !item || (row.value != null && row.value !== "");
   return { facts: facts.filter(visible), metadata: metadata.filter(visible) };
 }
+function CollectionCount({ total }: { total: number }) {
+  return (
+    <span>
+      {total} {total === 1 ? "track" : "tracks"}
+      <span className="sr-only"> in collection</span>
+    </span>
+  );
+}
+
 function PeopleSkeleton() {
+  const compact = useMobile();
   return (
     <div role="status" aria-label="Loading artists" className="people-loading">
       <span className="sr-only">Loading artists…</span>
-      <div className="people-grid" aria-hidden="true">
+      <MobilePanel variant="stack" className="people-grid" aria-hidden="true">
         {Array.from({ length: 6 }, (_, index) => (
           <MediaCard
-            layout="artist"
+            layout={compact ? "portrait" : "artist"}
+            className={compact ? "person-row" : undefined}
             key={index}
             loading
             facts={artistFacts()}
             supplementary={artistSupplementary()}
           />
         ))}
-      </div>
+      </MobilePanel>
     </div>
   );
 }
@@ -217,10 +230,50 @@ function ProfileSkeleton({
 }) {
   const alignCards = useAlignedMediaCards();
   const compact = useMobile();
+  if (compact)
+    return (
+      <MobilePanel
+        variant="stack"
+        role="status"
+        aria-label="Loading artist profile"
+        className="profile-loading"
+      >
+        <MediaCard
+          layout="portrait"
+          loading={!person}
+          person={person}
+          identity={person && <h1 id="person-heading">{person.name}</h1>}
+          summary={<Skeleton className="h-4 w-16" />}
+          actions={(tile) => <Skeleton className={tile} />}
+        />
+        <MobilePanel className="profile-details" aria-hidden="true">
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-3/4" />
+        </MobilePanel>
+        <MobilePanel className="profile-facts" aria-hidden="true">
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-11 w-full" />
+        </MobilePanel>
+        <MobilePanel className="profile-controls" aria-hidden="true">
+          <Skeleton className="h-4 w-24" />
+          <ArtistAffinitiesSkeleton />
+        </MobilePanel>
+        {profileSections.map(([section]) => (
+          <MobilePanel
+            key={section}
+            className="profile-section"
+            aria-hidden="true"
+          >
+            <Skeleton className="h-5 w-32" />
+            <MobileListRowSkeleton variant="cover" />
+          </MobilePanel>
+        ))}
+      </MobilePanel>
+    );
   return (
     <>
       <header className="profile-heading profile-loading">
-        {compact && <Skeleton className="profile-dig-toggle h-11 w-28" />}
         <div className="profile-portrait">
           {person ? (
             <Portrait person={person} className="profile-hero-image" />
@@ -257,7 +310,7 @@ function ProfileSkeleton({
           <div className="profile-biography space-y-2 max-w-prose">
             <Skeleton className="my-1 h-3 w-8" />
             <div className="space-y-3 py-1">
-              {(compact ? [0, 1, 2] : [0, 1, 2, 3]).map((row) => (
+              {[0, 1, 2, 3].map((row) => (
                 <Skeleton className="h-3 w-full" key={row} />
               ))}
             </div>
@@ -271,23 +324,20 @@ function ProfileSkeleton({
         <div className="profile-facts" aria-hidden="true">
           <Skeleton className="my-1 h-3 w-16" />
           <dl className="profile-metadata profile-person-metadata">
-            {[
-              "Liked:",
-              compact ? "Passed:" : "Skipped:",
-              "Disliked:",
-              "Cooldown until:",
-            ].map((label) => (
-              <div key={label}>
-                <dt>
-                  <Skeleton className="my-1 h-3 w-full">
-                    <span className="invisible">{label}</span>
-                  </Skeleton>
-                </dt>
-                <dd>
-                  <Skeleton className="my-1 h-3 w-8" />
-                </dd>
-              </div>
-            ))}
+            {["Liked:", "Skipped:", "Disliked:", "Cooldown until:"].map(
+              (label) => (
+                <div key={label}>
+                  <dt>
+                    <Skeleton className="my-1 h-3 w-full">
+                      <span className="invisible">{label}</span>
+                    </Skeleton>
+                  </dt>
+                  <dd>
+                    <Skeleton className="my-1 h-3 w-8" />
+                  </dd>
+                </div>
+              ),
+            )}
           </dl>
         </div>
         <div className="profile-controls" aria-hidden="true">
@@ -318,8 +368,6 @@ function ProfileSkeleton({
                     <Skeleton className="h-4 w-2/3" />
                     <Skeleton className="h-3 w-1/3" />
                   </Card>
-                ) : compact ? (
-                  <MobileListRowSkeleton key={row} variant="cover" />
                 ) : (
                   <MediaCard
                     key={row}
@@ -747,7 +795,7 @@ function Profile({
   const [bioOpen, setBioOpen] = useScreenDialog("biography");
   const renderProfileFacts = () =>
     person && (
-      <div className="profile-facts">
+      <div className="profile-facts" data-mobile-panel="content">
         <h2 className="text-sm font-semibold">Reviews</h2>
         <dl className="profile-metadata profile-person-metadata">
           {[
@@ -788,8 +836,9 @@ function Profile({
     );
   const renderProfileDetails = () =>
     person &&
-    (biography?.biography || !!person.genre_tags?.length) && (
-      <div className="profile-details">
+    (biography?.biography ||
+      (compact ? profiles : !!person.genre_tags?.length)) && (
+      <div className="profile-details" data-mobile-panel="content">
         {biography?.biography && (
           <div className="profile-biography space-y-2 max-w-prose">
             <h2 className="text-sm font-semibold">Bio</h2>
@@ -819,27 +868,96 @@ function Profile({
                   </div>
                 </ScreenDialogContent>
               </Dialog>
+              {compact && profiles}
             </div>
           </div>
         )}
-        {!!person.genre_tags?.length && (
+        {compact && !biography?.biography && profiles}
+        {!compact && !!person.genre_tags?.length && (
           <section className="profile-genres" aria-label="Genres">
             <h2 className="text-sm font-semibold">Genres</h2>
-            {compact ? (
-              <ArtistGenreTags genres={person.genre_tags} expandable />
-            ) : (
-              <ul className="profile-genre-tags">
-                {person.genre_tags.map((genre) => (
-                  <Badge key={genre} variant="secondary" asChild>
-                    <li>{genre}</li>
-                  </Badge>
-                ))}
-              </ul>
-            )}
+            <ul className="profile-genre-tags">
+              {person.genre_tags.map((genre) => (
+                <Badge key={genre} variant="secondary" asChild>
+                  <li>{genre}</li>
+                </Badge>
+              ))}
+            </ul>
           </section>
         )}
       </div>
     );
+  const renderTrust = () =>
+    person && (
+      <div className="profile-controls" data-mobile-panel="content">
+        <h2 className="text-sm font-semibold">Trust Settings</h2>
+        <ArtistAffinities personId={id} initial={person.affinities} />
+      </div>
+    );
+  function renderProfileHeader() {
+    if (!person) return null;
+    return compact ? (
+      <MobilePanel variant="stack" className="mobile-profile-heading">
+        <MediaCard
+          layout="portrait"
+          person={{ ...person, tracklists: person.tracklists.total }}
+          identity={<h1 id="person-heading">{person.name}</h1>}
+          summary={<CollectionCount total={person.collection.total} />}
+          actions={(tile) => (
+            <DigToggle
+              iconOnly
+              person={{
+                ...person,
+                tracklists: person.tracklists.total,
+              }}
+              selection={digSelection}
+              className={tile}
+            />
+          )}
+        />
+        {renderProfileDetails()}
+        {renderProfileFacts()}
+        {renderTrust()}
+      </MobilePanel>
+    ) : (
+      <header
+        className={`profile-heading${biography?.biography || person.genre_tags?.length ? "" : " profile-heading-no-bio"}`}
+      >
+        <DigToggle
+          person={{
+            name: person.name,
+            person_id: person.person_id,
+            artwork: person.artwork,
+            profile_url: person.profile_url,
+          }}
+          selection={digSelection}
+          className="profile-dig-toggle"
+        />
+        <div className="profile-portrait">
+          <Portrait person={person} className="profile-hero-image" />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="profile-back"
+            aria-label="Back"
+            tooltip="Back"
+            onClick={onBack}
+          >
+            <ArrowLeft />
+          </Button>
+          <div className="profile-hero-identity">
+            {profiles}
+            <h1 id="person-heading" className="min-w-0 break-words">
+              {person.name}
+            </h1>
+          </div>
+        </div>
+        {renderProfileDetails()}
+        {renderProfileFacts()}
+        {renderTrust()}
+      </header>
+    );
+  }
   return (
     <div className="person-profile">
       {compact && (
@@ -898,49 +1016,12 @@ function Profile({
             {query.error && (
               <Failure error={query.error} retry={() => void query.refetch()} />
             )}
-            <header
-              className={`profile-heading${biography?.biography || person.genre_tags?.length ? "" : " profile-heading-no-bio"}`}
-            >
-              <DigToggle
-                person={{
-                  name: person.name,
-                  person_id: person.person_id,
-                  artwork: person.artwork,
-                  profile_url: person.profile_url,
-                }}
-                selection={digSelection}
-                className="profile-dig-toggle"
-              />
-              <div className="profile-portrait">
-                <Portrait person={person} className="profile-hero-image" />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="profile-back"
-                  aria-label="Back"
-                  tooltip="Back"
-                  onClick={onBack}
-                >
-                  <ArrowLeft />
-                </Button>
-                <div className="profile-hero-identity">
-                  {profiles}
-                  <h1 id="person-heading" className="min-w-0 break-words">
-                    {person.name}
-                  </h1>
-                </div>
-              </div>
-              {renderProfileDetails()}
-              {renderProfileFacts()}
-              <div className="profile-controls">
-                <h2 className="text-sm font-semibold">Trust Settings</h2>
-                <ArtistAffinities personId={id} initial={person.affinities} />
-              </div>
-            </header>
+            {renderProfileHeader()}
             <DigSelectionError selection={digSelection} />
             <Accordion
               ref={alignCards}
               className="profile-sections"
+              data-mobile-panel="stack"
               type="multiple"
               value={expanded}
               onValueChange={(sections) => {
@@ -948,29 +1029,20 @@ function Profile({
                 saveLibraryLocation(`artist-${id}`, { sections });
               }}
             >
-              {profileSections.map(([section, title]) => (
-                <AccordionItem
-                  value={section}
-                  key={section}
-                  className={`profile-section profile-section-${section}`}
-                >
-                  <AccordionTrigger
-                    ref={(node) => {
+              {profileSections.map(([section, title]) =>
+                compact ? (
+                  <InspectorSection
+                    key={section}
+                    panel
+                    value={section}
+                    title={section === "recommendations" ? "Tracks" : title}
+                    count={person[section].total}
+                    className={`profile-section profile-section-${section}`}
+                    triggerRef={(node) => {
                       if (node) triggers.current.set(section, node);
                       else triggers.current.delete(section);
                     }}
-                    className="px-1 text-base font-semibold"
                   >
-                    <span className="flex items-baseline gap-3">
-                      {compact && section === "recommendations"
-                        ? "Tracks"
-                        : title}
-                      <span className="text-sm font-normal text-muted-foreground">
-                        {person[section].total}
-                      </span>
-                    </span>
-                  </AccordionTrigger>
-                  <AccordionContent className="pb-0">
                     <ProfileRows
                       id={id}
                       role={person.role}
@@ -979,9 +1051,34 @@ function Profile({
                       play={play}
                       library={library}
                     />
-                  </AccordionContent>
-                </AccordionItem>
-              ))}
+                  </InspectorSection>
+                ) : (
+                  <AccordionItem
+                    value={section}
+                    key={section}
+                    className={`profile-section profile-section-${section}`}
+                  >
+                    <AccordionTrigger className="px-1 text-base font-semibold">
+                      <span className="flex items-baseline gap-3">
+                        {title}
+                        <span className="text-sm font-normal text-muted-foreground">
+                          {person[section].total}
+                        </span>
+                      </span>
+                    </AccordionTrigger>
+                    <AccordionContent className="pb-0">
+                      <ProfileRows
+                        id={id}
+                        role={person.role}
+                        section={section}
+                        initial={person}
+                        play={play}
+                        library={library}
+                      />
+                    </AccordionContent>
+                  </AccordionItem>
+                ),
+              )}
             </Accordion>
           </>
         )
@@ -1002,6 +1099,7 @@ export function People({
   play: (track: Track, items: Track[]) => void;
   library: LibraryState;
 }) {
+  const compact = useMobile();
   const digSelection = useDigSelection();
   const search = JSON.stringify(filters);
   const filtered = filters.length > 0;
@@ -1142,22 +1240,44 @@ export function People({
               </p>
             </EmptyState>
           )}
-          <div className="people-grid" aria-label="Artists">
+          <MobilePanel
+            variant="stack"
+            className="people-grid"
+            aria-label="Artists"
+          >
             {people.map((person) => (
               <MediaCard
-                layout="artist"
+                layout={compact ? "portrait" : "artist"}
+                className={compact ? "person-row" : undefined}
+                summary={
+                  <CollectionCount total={person.collection_tracks ?? 0} />
+                }
+                selection={
+                  compact && (
+                    <button
+                      type="button"
+                      aria-label={person.name}
+                      onFocus={() => prefetchProfile(person.person_id)}
+                      onClick={() => onProfile(person.person_id)}
+                    />
+                  )
+                }
                 role="article"
                 key={person.person_id || person.name}
                 person={person}
                 identity={
-                  <Button
-                    variant="link"
-                    className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
-                    onFocus={() => prefetchProfile(person.person_id)}
-                    onClick={() => onProfile(person.person_id)}
-                  >
-                    {person.name}
-                  </Button>
+                  !compact ? (
+                    <Button
+                      variant="link"
+                      className="person-name h-auto justify-start whitespace-normal p-0 text-left text-base font-semibold text-foreground"
+                      onFocus={() => prefetchProfile(person.person_id)}
+                      onClick={() => onProfile(person.person_id)}
+                    >
+                      {person.name}
+                    </Button>
+                  ) : (
+                    person.name
+                  )
                 }
                 facts={artistFacts(person)}
                 actions={(className) => (
@@ -1171,7 +1291,7 @@ export function People({
                 supplementary={artistSupplementary(person)}
               />
             ))}
-          </div>
+          </MobilePanel>
           {query.error && (
             <Failure
               error={query.error}

@@ -51,6 +51,7 @@ def test_web_uses_overall_summary_and_saves_through_existing_adjustments(
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_viewport_size({"width": 390, "height": 900})
         page.reload()
+        page.get_by_role("button", name="Maker", exact=True).click()
         expect(meter).to_have_attribute("aria-valuetext", "+0.21")
         assert app.affinities_show(maker)["roles"]["producer"]["value"] == pytest.approx(0.1)
         assert assessment_keys(app) == keys

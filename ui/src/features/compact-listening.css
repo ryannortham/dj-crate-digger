@@ -4,45 +4,52 @@
     padding-block-start: var(--item-inset);
   }
 
-  /* Let the highlight extend into the gutter without moving the artwork. */
-  :is(#tracks, .downloads-list) :is(.track-row, .track-row-skeleton) {
-    margin-inline: calc(-1 * var(--item-inset));
-    padding: 10px var(--item-inset);
-    border-radius: var(--radius-lg);
+  .cover-card .track-select {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: var(--touch-target);
+    gap: var(--item-inset);
+    padding: 0;
+    text-align: left;
   }
 
-  :is(#tracks, .downloads-list) :is(.track-select, .track-select-skeleton) {
-    min-height: 44px;
-    gap: var(--item-gap);
+  .cover-card .track-title {
+    display: block;
   }
 
-  :is(#tracks, .downloads-list) .track-title > :is(strong, span) {
-    line-height: 1.35;
-  }
-
-  .downloads-list .track-row.selected {
-    background: var(--active-fill);
-  }
-
-  #tracks .track-title > span,
-  .downloads-list .track-title > span,
-  .downloads-list .track-title > strong {
+  .cover-card .track-title > :is(strong, span) {
     display: -webkit-box;
     white-space: normal;
     overflow-wrap: anywhere;
+    line-height: 1.35;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
   }
 
-  /* A tap in the inset should focus the same button as a tap on the cover. */
-  #tracks .track-select {
-    position: relative;
+  .cover-card .row-details {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--item-inset);
+    padding-right: 2px;
+    color: var(--muted-foreground);
   }
 
-  #tracks .track-select::after {
+  .cover-card .track-select::before {
     content: "";
     position: absolute;
-    inset: -10px -4px -10px -8px;
+    inset: 0;
+  }
+
+  /* One whole-card detail target behind the independent play and progress controls. */
+  .cover-card {
+    position: relative;
+  }
+  .cover-card .track-select > *,
+  .cover-card :is(.cover-card-action, .cover-card-footer) {
+    position: relative;
   }
 
   #sheet-detail #detail-heading {
@@ -60,6 +67,7 @@
   }
 
   .now-playing-sheet {
+    border-top: 0;
     padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
     background:
       radial-gradient(
@@ -74,7 +82,7 @@
     display: grid;
     grid-template-columns: var(--touch-target) 1fr var(--touch-target);
     align-items: center;
-    padding: 6px var(--workspace-gutter);
+    padding: var(--header-inset) var(--workspace-gutter);
     border: none;
     text-align: center;
   }
@@ -82,6 +90,10 @@
   .now-playing-sheet .inspector-bar h2 {
     grid-column: 2;
     font-size: 1rem;
+  }
+  .inspector-bar > .mobile-brand-mark {
+    grid-area: 1 / 3;
+    justify-self: end;
   }
 
   .now-playing-sheet #close-detail {
@@ -171,17 +183,20 @@
     color: var(--ink);
   }
   .now-playing-sheet .play-queue-scroll {
-    padding-inline: var(--item-inset);
+    padding-inline: var(--workspace-gutter);
   }
   .now-playing-sheet .play-queue-scroll h3 {
+    margin: var(--item-gap) 0 var(--item-inset);
     font-size: var(--section-title);
     letter-spacing: -0.025em;
   }
   .now-playing-sheet .play-queue-track {
-    padding-block: 10px;
+    padding-block: var(--item-inset);
+    border-radius: 0;
   }
-  .now-playing-sheet .play-queue-track[aria-current] {
-    background: var(--active-fill);
+  .now-playing-sheet
+    [data-mobile-panel]:has(> .play-queue-track[aria-current]) {
+    background: color-mix(in srgb, var(--primary) 10%, var(--card));
   }
   .now-playing-sheet .play-queue-track .track-title strong {
     font-size: var(--item-title);
@@ -258,7 +273,7 @@
     }
   }
   .now-playing-sheet #detail-content {
-    margin-top: 4px;
+    margin-top: var(--item-inset);
   }
 
   .now-playing-sheet .track-transition-content {
@@ -332,11 +347,6 @@
     display: none;
   }
 
-  #sheet-detail .appearance-event {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
   #sheet-detail .player-tools {
     flex-wrap: wrap;
     gap: 8px;
@@ -393,7 +403,7 @@
   #sheet-detail .collection-status,
   #sheet-detail .detail-providers a,
   .downloads-view .dig-run-panel button,
-  .downloads-list > article button {
+  .download-details button {
     min-height: 44px;
     min-width: 44px;
   }
@@ -401,8 +411,7 @@
   .downloads-view .dig-run-panel {
     gap: 0;
     padding-bottom: 0;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 8px;
+    margin-bottom: var(--item-inset);
   }
 
   .downloads-view .dig-run-panel > * {
@@ -429,6 +438,7 @@
   }
   .downloads-view .download-status {
     justify-content: end;
+    max-width: 6.5rem;
     white-space: normal;
     text-align: right;
     font-size: var(--item-subtitle);
@@ -446,23 +456,6 @@
     .download-status[aria-expanded="true"]:not([data-attention="true"]) {
     color: var(--primary);
   }
-  .downloads-list :is(.track-row, .track-row-skeleton) {
-    grid-template-columns: minmax(0, 1fr) var(--touch-target);
-  }
-  .downloads-list .track-row:has(.download-status) {
-    grid-template-columns: minmax(0, 1fr) fit-content(6.5rem);
-  }
-  .downloads-list :is(.track-facts, .track-genre, .last-seen, .latest-set) {
-    display: none;
-  }
-  .downloads-list .track-entry {
-    position: relative;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .downloads-list .track-entry > :is(span.track-number, .track-providers) {
-    display: none;
-  }
-
   /* Each trace trigger already includes a full touch target. */
   .downloads-view .run-trace {
     margin-top: 0;
@@ -476,12 +469,10 @@
   .downloads-view .run-trace [data-slot="trace-collapsible-trigger"] {
     align-items: center;
   }
-  .downloads-list > article {
-    padding: var(--item-gap);
-    margin: 0 0 var(--item-inset);
-    border: 0;
-    border-radius: var(--radius-lg);
-    background: var(--card);
+  .download-details {
+    margin-top: var(--item-inset);
+    padding: var(--item-gap) 4px 0;
+    border-top: 1px solid var(--hairline);
     overflow-wrap: anywhere;
   }
 }
@@ -518,26 +509,16 @@
     grid-area: 1 / 1;
     align-self: center;
   }
-  :is(#tracks .track-entry, .phone-song, .downloads-list .track-entry):has(
-      button.track-number
-    )
+  :is(.phone-song, .cover-card-artwork):has(button.track-number)
     .row-cover
     > span:first-child {
     visibility: hidden;
   }
-  #tracks .track-entry {
-    position: relative;
-  }
-  :is(#tracks, .downloads-list) .track-entry > button.track-number {
-    position: absolute;
-    inset-inline-start: 0;
-  }
-  :is(#tracks .track-entry, .phone-song, .downloads-list .track-entry)
-    > button.track-number {
+  :is(.phone-song, .cover-card-artwork) > button.track-number {
     display: grid;
     place-items: center;
-    width: var(--touch-target);
-    height: var(--touch-target);
+    width: var(--cover-size, var(--touch-target));
+    height: var(--cover-size, var(--touch-target));
     z-index: 2;
     border-radius: 7px;
     background: radial-gradient(
@@ -547,43 +528,25 @@
       transparent 85%
     );
   }
-  :is(#tracks, .phone-song, .downloads-list)
-    button.track-number
-    .track-position {
+  :is(.phone-song, .cover-card-artwork) button.track-number .track-position {
     display: none;
   }
-  :is(#tracks, .phone-song, .downloads-list) button.track-number .track-play {
+  :is(.phone-song, .cover-card-artwork) button.track-number .track-play {
     opacity: 1;
     color: white;
     filter: drop-shadow(0 1px 3px #000);
   }
-  :is(#tracks, .phone-song, .downloads-list)
+  :is(.phone-song, .cover-card-artwork)
     button.track-number[data-playing="true"] {
     outline: 2px solid var(--primary);
   }
-  #tracks .track-row.selected {
-    background: transparent;
+  .cover-card:has(button[data-current="true"]) {
+    background: color-mix(in srgb, var(--primary) 10%, var(--card));
   }
-  :is(#tracks, .downloads-list) .track-row:has(button[data-current="true"]) {
-    background: var(--active-fill);
-  }
-  :is(.track-row, .phone-song):has([data-current="true"]) .track-title strong {
+  :is(.cover-card, .phone-song):has([data-current="true"]) .track-title strong {
     color: var(--primary);
   }
 
-  :is(#tracks, .downloads-list) .row-details {
-    display: inline-flex;
-    width: var(--touch-target);
-    height: var(--touch-target);
-    color: var(--muted-foreground);
-    justify-content: end;
-    gap: var(--item-gap);
-    padding: 0;
-    border: 0;
-  }
-  #tracks .row-details [role="img"] {
-    pointer-events: none;
-  }
   .mobile-body .nav-button {
     border: 0;
     background: transparent;
@@ -662,6 +625,13 @@
   .filter-sheet [cmdk-input]:not(:focus) {
     box-shadow: none;
   }
+  .filter-sheet [cmdk-group-items] > [cmdk-item] {
+    padding-inline: 0;
+    border-radius: 0;
+  }
+  .filter-sheet [cmdk-item]:not(:last-child) {
+    border-bottom: 1px solid var(--hairline);
+  }
   .filter-sheet [cmdk-list] {
     max-height: none;
     flex: 1;
@@ -671,12 +641,13 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 6px 55px;
-    min-height: 56px;
+    padding: var(--header-inset) 55px;
+    min-height: calc(var(--touch-target) + 2 * var(--header-inset));
     text-align: center;
+    overflow-wrap: anywhere;
   }
   [data-mobile-header] > button[data-slot="sheet-close"] {
-    top: 6px;
+    top: var(--header-inset);
     left: 12px;
     right: auto;
     color: var(--foreground);
@@ -775,18 +746,9 @@
     list-style: none;
     padding: 0;
   }
-  #sheet-detail .appearance-event {
-    display: block;
-    text-decoration: none;
-    line-height: 1.45;
-    color: var(--foreground);
-    padding: 8px 0;
-    border-bottom: 1px solid var(--border);
+  #sheet-detail .fact-section li {
+    margin-block: 0;
   }
-  #sheet-detail .appearance-event small {
-    margin-top: 3px;
-  }
-
   #sheet-detail .credit-line {
     margin: 0;
     flex-wrap: nowrap;

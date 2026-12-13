@@ -1,14 +1,15 @@
-import { ScreenHeading, ScreenTabs, SearchField } from "@/components/screen";
+import {
+  ScreenHeading,
+  ScreenTabs,
+  SearchField,
+  MobilePanel,
+} from "@/components/screen";
 import { FieldActionButton } from "@/components/field-action-button";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { useMobile } from "@/hooks/use-mobile";
 import type { useDigVisit } from "@/hooks/use-dig-visit";
 import { SetLink } from "@/components/set-link";
 import { PhoneTrackRow } from "@/components/library-track-row";
-import {
-  MobileListRow,
-  MobileListRowSkeleton,
-} from "@/components/mobile-list-row";
 import { useOpenTrack } from "@/components/workspace-panel";
 import {
   pushTab,
@@ -36,6 +37,7 @@ import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  ChevronRight,
   ArrowUpRight,
   RotateCw,
   Search,
@@ -83,7 +85,6 @@ import {
   CollapsibleContent,
 } from "@/components/ui/collapsible";
 import { Portrait } from "@/components/artwork";
-import { BrandMark } from "@/components/brand-mark";
 import { DigMural } from "@/components/dig-mural";
 import { Accordion } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
@@ -404,7 +405,7 @@ function HistoryRecommendations({
     reviews[track.track_id] ? { ...track, ...reviews[track.track_id] } : track,
   );
   return (
-    <InspectorSection title="Recommended tracks">
+    <InspectorSection panel title="Recommended tracks">
       {tracks == null ? (
         <EmptyState compact>
           <p>Recommendations weren't recorded for this older dig.</p>
@@ -551,31 +552,40 @@ function HistoryEntry({
   disabled: boolean;
 }) {
   const mobile = useMobile();
-  if (mobile)
+  if (mobile) {
+    const count = person.recommendations?.length;
+    const checked = person.completed_at ?? person.checked_at;
     return (
-      <article className="dig-history-person phone-history-row">
-        <MobileListRow
-          variant="portrait"
-          className="dig-history-select"
-          aria-label={`View last dig for ${person.name}`}
-          aria-pressed={selected}
-          onClick={onSelect}
-          leading={<Portrait person={person} />}
-          trailing={
-            <time className="whitespace-nowrap text-muted-foreground">
-              {historyDate(person.completed_at ?? person.checked_at)}
-            </time>
-          }
-        >
-          <strong className="block truncate">{person.name}</strong>
-          <span className="block text-muted-foreground">
-            {person.recommendations == null
-              ? "View last dig"
-              : `${person.recommendations.length} recommended`}
+      <MediaCard
+        layout="portrait"
+        role="article"
+        className="dig-history-person"
+        person={person}
+        summary={
+          <span className="portrait-card-facts">
+            {count != null && (
+              <span>
+                {count} {count === 1 ? "track" : "tracks"}
+              </span>
+            )}
+            <time dateTime={checked}>{historyDate(checked)}</time>
           </span>
-        </MobileListRow>
-      </article>
+        }
+        selection={
+          <button
+            type="button"
+            className="dig-history-select"
+            aria-label={`View last dig for ${person.name}`}
+            aria-pressed={selected}
+            onClick={onSelect}
+          />
+        }
+        actions={() => (
+          <ChevronRight aria-hidden="true" className="portrait-card-chevron" />
+        )}
+      />
     );
+  }
   return (
     <MediaCard
       layout="history"
@@ -617,27 +627,17 @@ function DigCardsSkeleton({
   history?: boolean;
   compact: boolean;
 }) {
-  if (compact && history)
-    return (
-      <div className="dig-history-list">
-        {Array.from({ length: 6 }, (_, index) => (
-          <div key={index} className="phone-history-row">
-            <MobileListRowSkeleton
-              variant="portrait"
-              trailing={<Skeleton className="h-3 w-12" />}
-            />
-          </div>
-        ))}
-      </div>
-    );
   return (
-    <div className={history ? "dig-history-list" : "dig-selectors dig-grid"}>
+    <MobilePanel
+      variant="stack"
+      className={history ? "dig-history-list" : "dig-selectors dig-grid"}
+    >
       {Array.from({ length: 6 }, (_, index) =>
         compact ? (
           <MediaCard
             key={index}
             layout="portrait"
-            className="dig-selector"
+            className={history ? undefined : "dig-selector"}
             loading
           />
         ) : (
@@ -650,7 +650,7 @@ function DigCardsSkeleton({
           />
         ),
       )}
-    </div>
+    </MobilePanel>
   );
 }
 function DigSidebarSkeleton({ history = false }: { history?: boolean }) {
@@ -727,11 +727,12 @@ function HistoryDetail({
       <Accordion
         key={person.name}
         className="dig-history-content"
+        data-mobile-panel="stack"
         type="multiple"
         value={sections}
         onValueChange={onSectionsChange}
       >
-        <InspectorSection title="Sets checked" className="checked-sets">
+        <InspectorSection panel title="Sets checked" className="checked-sets">
           {person.sets == null ? (
             <EmptyState compact>
               <p>Set titles weren't saved for this older dig.</p>
@@ -778,7 +779,7 @@ function HistoryDetail({
 interface HistoryLocation {
   source: string;
   search: string;
-  selected: number | string;
+  selected: number | string | null;
   scrollTop: number;
   pages: number;
   sections?: string[];
@@ -970,7 +971,8 @@ function RecentSearches({
     return {
       source,
       search,
-      selected: person.person_id ?? person.name,
+      // Only an explicit phone selection should take focus when the tab reopens.
+      selected: inlineControls ? selected : (person.person_id ?? person.name),
       scrollTop: open
         ? listScroll.current
         : (list.current?.closest("main")?.scrollTop ?? 0),
@@ -1030,7 +1032,7 @@ function RecentSearches({
     <div className="dig-history">
       <DigSelectionError selection={digSelection} />
       <div hidden={open}>
-        <div ref={list} className="dig-history-list">
+        <MobilePanel variant="stack" ref={list} className="dig-history-list">
           {people.map((entry) => (
             <HistoryEntry
               key={entry.name}
@@ -1063,7 +1065,7 @@ function RecentSearches({
               }}
             />
           ))}
-        </div>
+        </MobilePanel>
         {!query.data.pages[0].items.length && (
           <EmptyState>
             <p>
@@ -1614,10 +1616,12 @@ export function Dig({
     const style = getComputedStyle(card);
     const duration = style.getPropertyValue("--motion-panel").trim();
     const easing = style.getPropertyValue("--ease-standard").trim();
-    const gap = getComputedStyle(selectorList.current!).rowGap;
+    const layout = getComputedStyle(selectorList.current!);
+    const gap = layout.rowGap;
+    // A flex stack retains the unresolved CSS grid track expression on mobile.
     const grid =
-      getComputedStyle(selectorList.current!).gridTemplateColumns.split(" ")
-        .length > 1;
+      layout.display === "grid" &&
+      layout.gridTemplateColumns.split(" ").length > 1;
     const positions = new Map(
       Array.from(
         selectorList.current!.querySelectorAll<HTMLElement>(".dig-selector"),
@@ -1727,16 +1731,11 @@ export function Dig({
   function renderHeading() {
     if (!inlineControls)
       return <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>;
-    return (
-      <ScreenHeading
-        leading={<BrandMark className="brand-logo size-5 text-primary" />}
-      >
-        New Dig
-      </ScreenHeading>
-    );
+    return <ScreenHeading>New Dig</ScreenHeading>;
   }
   const heading = renderHeading();
-  if (query.isPending)
+  if (query.isPending) return renderLoading();
+  function renderLoading() {
     return (
       <Loading text="Loading your next dig…">
         <div className="dig-editor dig-tabs">
@@ -1747,7 +1746,9 @@ export function Dig({
               sidebarTarget,
             )}
           <WorkspaceHeader>
-            <header className="dig-page-header">
+            <header
+              className={`dig-page-header ${inlineControls && tab === "history" ? "artist-directory-header" : ""}`}
+            >
               {heading}
               {inlineControls && tab === "next" ? (
                 <>
@@ -1755,7 +1756,13 @@ export function Dig({
                   <Skeleton className="dig-batch-summary" />
                 </>
               ) : (
-                <Skeleton className="dig-add h-9 w-full" />
+                <Skeleton
+                  className={
+                    inlineControls
+                      ? "library-search-controls h-11 w-full"
+                      : "dig-add h-9 w-full"
+                  }
+                />
               )}
               <div data-slot="tabs-list" className="flex gap-2">
                 <Skeleton className="h-9 w-20" />
@@ -1770,6 +1777,7 @@ export function Dig({
         </div>
       </Loading>
     );
+  }
   function renderUnavailable(summary?: ReactNode) {
     return (
       <>
@@ -1821,7 +1829,9 @@ export function Dig({
       />
     );
     const trace = (
-      <InspectorSection title="Dig progress">{progress}</InspectorSection>
+      <InspectorSection panel title="Dig progress">
+        {progress}
+      </InspectorSection>
     );
     const outcome = finished ? (
       <Accordion
@@ -1829,6 +1839,7 @@ export function Dig({
         value={sections}
         onValueChange={setSections}
         className="dig-completion-sections"
+        data-mobile-panel="stack"
       >
         {!inlineControls && trace}
         <HistoryRecommendations
@@ -2025,6 +2036,7 @@ export function Dig({
           }
         }}
         className="dig-selectors dig-grid"
+        data-mobile-panel="stack"
         aria-label="Artists in this dig"
       >
         {!resetting &&

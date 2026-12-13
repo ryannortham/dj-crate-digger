@@ -50,10 +50,22 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     assert set(requests) == {url, url.replace("320x320", "160x160")}
     expect(page.locator("#playing strong")).to_have_text("Discovery")
     row = page.locator(".row-cover")
-    expected_width = 44 if width <= 850 else 48
-    assert row.bounding_box()["width"] == expected_width
+    expected_width = 56 if width <= 850 else 48
+    artwork = row.bounding_box()
+    assert artwork["width"] == artwork["height"] == expected_width
     expect(row.locator("img")).to_be_visible()
     if width <= 850:
+        track = page.locator('.track-row[data-media-card="cover"]')
+        expect(track).to_be_in_viewport(ratio=1)
+        card = track.bounding_box()
+        assert artwork["x"] - card["x"] == artwork["y"] - card["y"] == 8
+        assert card["height"] == expected_width + 16
+        play = track.get_by_role("button", name="Play Discovery", exact=True)
+        play.click(trial=True)
+        assert play.bounding_box() == artwork
+        details = track.get_by_role("button", name="Track details: Discovery", exact=True)
+        details.click(trial=True)
+        assert details.bounding_box()["height"] >= 44
         page.locator(".mini-identity").click()
         cover = page.locator("#sheet-detail .hero-cover")
         expect(cover).to_have_attribute("data-artwork", "ready")

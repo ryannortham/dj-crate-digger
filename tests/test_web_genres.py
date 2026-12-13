@@ -228,11 +228,7 @@ def test_sidebar_genre_replacement_round_trip(library_page):
     expect(
         page.locator("#sheet-embed").get_by_role("button", name="Edit genre: Techno")
     ).to_be_enabled()
-    expect(
-        page.locator(".track-row")
-        .filter(has=page.locator(f'[data-track-id="{tid}"]'))
-        .locator(".track-genre")
-    ).to_have_text("Techno")
+    expect(page.locator('.track-row[data-media-card="cover"] .track-genre')).to_have_count(0)
     page.reload()
     expect(
         page.locator("#sheet-embed").get_by_role("button", name="Edit genre: Techno")
@@ -245,6 +241,13 @@ def test_sidebar_genre_replacement_round_trip(library_page):
         assert conn.execute("SELECT count(*) FROM genre_answers").fetchone()[0] == 0
     assert services.tracks_show(tid)["primary_genre"]["id"] == techno
     page.get_by_role("button", name="Close", exact=True).click()
+    # The genre is a detail on phones and a visible column on desktop.
+    page.set_viewport_size({"width": 1900, "height": 1000})
+    genre = page.locator(".track-row").filter(has=page.locator(f'[data-track-id="{tid}"]'))
+    expect(genre.locator(".track-genre")).to_be_visible()
+    expect(genre.locator(".track-genre")).to_have_text("Techno")
+    page.set_viewport_size({"width": 390, "height": 1000})
+    expect(page.locator('.track-row[data-media-card="cover"]').first).to_be_visible()
     if (
         page.get_by_role("button", name="Toggle track filters").get_attribute("aria-expanded")
         != "true"

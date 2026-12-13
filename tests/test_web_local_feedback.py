@@ -65,8 +65,8 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(songs, browser
         page.locator("#close-detail").click()
         page.get_by_role("button", name="Artists", exact=True).click()
         producer = page.get_by_role("meter", name="Producer affinity for Maker")
-        expect(producer).to_have_attribute("aria-valuetext", "-0.33")
         page.get_by_role("button", name="Maker", exact=True).click()
+        expect(producer).to_have_attribute("aria-valuetext", "-0.33")
         with page.expect_response(lambda r: "/affinities/" in r.url and r.request.method == "POST"):
             page.get_by_role("button", name="Increase Producer affinity for Maker").click()
         expect(
@@ -76,7 +76,7 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(songs, browser
         assert value == pytest.approx(-1 / 3 + 0.1)
         page.reload()
         expect(producer).to_have_attribute("aria-valuetext", f"{value:+.2f}")
-        assert affinity_reads == []  # Initial People loads supply all bars together.
+        assert affinity_reads == []  # The profile includes both roles in one read.
         adjustment = app.affinities_show(maker)["roles"]["producer"]["adjustment"]
         before_like = app.tracks_show(sibling)["score"]
         page.get_by_role("button", name="Listen", exact=True).click()
@@ -91,6 +91,7 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(songs, browser
         assert app.tracks_show(sibling)["score"] > before_like
         page.locator("#close-detail").click()
         page.get_by_role("button", name="Artists", exact=True).click()
+        page.get_by_role("button", name="Maker", exact=True).click()
         expect(producer).to_have_attribute("aria-valuetext", f"{changed['value']:+.2f}")
         assert not errors
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

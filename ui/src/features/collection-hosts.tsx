@@ -1,3 +1,4 @@
+import { MobilePanel } from "@/components/screen";
 import { ErrorDetails } from "@/components/error-details";
 import { conciseErrorMessage } from "@/lib/format";
 import { SettingsDisclosure } from "./compact-settings";
@@ -92,7 +93,10 @@ function HostCard({
   };
   const active = ["registered", "connected"].includes(host.status);
   return (
-    <div className="collection-host space-y-3 rounded-lg border p-4">
+    <MobilePanel
+      variant="content"
+      className="collection-host space-y-3 rounded-lg border p-4"
+    >
       <h3 className="font-semibold">{host.label}</h3>
       <p>
         {host.status === "revocation_pending"
@@ -368,7 +372,7 @@ function HostCard({
         </div>
       )}
       {message && <p role="status">{message}</p>}
-    </div>
+    </MobilePanel>
   );
 }
 
@@ -442,24 +446,26 @@ export function CollectionHosts() {
     </>
   );
   return (
-    <section
-      className="connection-section space-y-4"
-      aria-label="Collection hosts"
-    >
-      <h2 className="text-xl font-semibold">Collection hosts</h2>
-      <SettingsDisclosure title="Set up a computer">
-        <div className="space-y-4">{setup}</div>
-      </SettingsDisclosure>
-      {query.data?.hosts.map((host) => (
-        <HostCard
-          key={host.id}
-          host={host}
-          locals={query.data.local_collections}
-          refresh={() => {
-            void query.refetch();
-          }}
-        />
-      ))}
-    </section>
+    <MobilePanel variant="stack" asChild>
+      <section
+        className="connection-section space-y-4"
+        aria-label="Collection hosts"
+      >
+        <h2 className="text-xl font-semibold">Collection hosts</h2>
+        <SettingsDisclosure title="Set up a computer">
+          <div className="space-y-4">{setup}</div>
+        </SettingsDisclosure>
+        {query.data?.hosts.map((host) => (
+          <HostCard
+            key={host.id}
+            host={host}
+            locals={query.data.local_collections}
+            refresh={() => {
+              void query.refetch();
+            }}
+          />
+        ))}
+      </section>
+    </MobilePanel>
   );
 }

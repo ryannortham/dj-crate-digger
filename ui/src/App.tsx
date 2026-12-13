@@ -1,4 +1,4 @@
-import { ScreenHeading, ScreenTabs } from "@/components/screen";
+import { MobilePanel, ScreenHeading, ScreenTabs } from "@/components/screen";
 import { BrandMark } from "@/components/brand-mark";
 import { filterControlsDisabled } from "@/lib/filters";
 import { SetupPrompt, useSetup } from "@/components/setup";
@@ -424,7 +424,7 @@ function usePlayerVisibility(
 function GeneralSettings() {
   const { theme } = useTheme();
   return (
-    <div className="general-settings space-y-10">
+    <MobilePanel variant="stack" className="general-settings space-y-10">
       <SettingsDisclosure
         title="Appearance"
         className="appearance-choice"
@@ -437,14 +437,16 @@ function GeneralSettings() {
       >
         <Appearance />
       </SettingsDisclosure>
-      <Discovery />
+      <MobilePanel variant="content">
+        <Discovery />
+      </MobilePanel>
       <SettingsDisclosure
         title="Keyboard shortcuts"
         className="compact-shortcuts"
       >
         <Shortcuts />
       </SettingsDisclosure>
-    </div>
+    </MobilePanel>
   );
 }
 function hasOwnHeading(view: View, mobile: boolean, person?: number) {

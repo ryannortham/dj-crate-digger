@@ -400,6 +400,9 @@ def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page):
     trigger.click()
     expect(dialog.get_by_role("heading", name="Select Database Folder")).to_be_focused()
     expect(dialog).to_have_css("height", "1000px")
+    folders = dialog.get_by_role("list", name="Folders")
+    expect(folders).to_have_attribute("data-mobile-panel", "list")
+    assert folders.get_by_role("button", name="Open Backups").bounding_box()["height"] >= 56
     page.go_back()
     expect(dialog).to_be_hidden()
     expect(trigger).to_be_focused()

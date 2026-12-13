@@ -243,16 +243,20 @@ def test_background_artwork_arrives_during_review_and_after_pagination(browser_p
     expect(page.locator(".track-row")).to_have_count(50)
     expect(page.locator(".row-cover img")).to_have_count(50)
     expect(page.locator(".row-cover").first.locator(".artwork-spinner")).to_have_count(0)
-    expect(page.locator(".dj-profile .artwork-spinner")).to_have_count(50)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    expect(page.locator(".dj-profile img")).to_have_count(0)
+    expect(page.locator(".track-row .track-facts")).to_have_count(0)
     page.locator(".row-details").first.click()
     page.locator("#sheet-embed").get_by_role("button", name="Like Song 1", exact=True).click()
     page.locator("#close-detail").click()
+    expect(page.locator(".track-row").first.get_by_role("img", name="Liked")).to_be_visible()
+    # Switch to the table that actually displays selector portraits while they are pending.
+    page.set_viewport_size({"width": 1900, "height": 900})
+    expect(page.locator(".dj-profile .artwork-spinner")).to_have_count(50)
+    expect(page.locator(".dj-profile img")).to_have_count(0)
     expect(page.locator(".track-row .review-up").first).to_have_attribute("aria-pressed", "true")
     state["photos"] = True
     expect(page.locator(".dj-profile img")).to_have_count(50)
-    expect(page.locator(".track-facts").first).to_be_hidden()
+    expect(page.locator(".track-facts").first).to_be_visible()
     expect(page.locator(".track-row .review-up").first).to_have_attribute("aria-pressed", "true")
     assert reads == [0]
     assert batches == [list(range(1, 51))]

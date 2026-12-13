@@ -2,13 +2,14 @@
 
 from playwright.sync_api import expect
 from test_web_people_tuning import mock_app
-from web_helpers import resize_and_settle
+from web_helpers import check_phone_brand, resize_and_settle
 
 
 def _check_phone_row(page, row):
-    """History and track details share the same artwork, title and disclosure edges."""
+    """Profile tracks and Last dig results share artwork, title and disclosure edges."""
     for width in (320, 430, 390):
         resize_and_settle(page, width, 1000)
+        check_phone_brand(page)
         button = row.locator("button.mobile-list-row")
         bounds = button.bounding_box()
         image = button.locator(".portrait, .row-cover").bounding_box()
@@ -53,7 +54,8 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
             }
         ],
     }
-    data["dig"].rows[0].update(person, genre_tags=["Dance", "Tech House", "House", "Bass House"])
+    person["genre_tags"] = ["Dance", "Tech House", "House", "Bass House"]
+    data["dig"].rows[0].update(person)
     page.route("**/api/tracks/2", lambda route: route.fulfill(json={**song, "appearances": []}))
     page.route(
         "**/resources.tidal.com/**",
@@ -104,8 +106,19 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
         })""")
         assert result == {"width": 44, "mask": "none", "filter": "none"}
 
+    def check_portrait(card):
+        portrait = card.locator(".person-card-image")
+        expect(portrait).to_have_attribute("data-artwork", "ready")
+        expect(portrait).to_have_attribute("data-face-aware", "true")
+        expect(portrait).not_to_have_css("mask-image", "none")
+        bounds = portrait.bounding_box()
+        assert bounds["width"] >= 100 and bounds["height"] == 92
+        expect(card.get_by_role("list", name="Genres")).to_be_visible()
+        return bounds
+
     page.get_by_role("button", name="Artists", exact=True).click()
-    check_thumbnail(page.locator(".person-row .artwork.person-card-image").first)
+    directory = check_portrait(page.locator(".person-row").first)
+    check_phone_brand(page)
     page.get_by_role("button", name="Both", exact=True).click()
     for section in ("recommendations", "collection"):
         row = page.locator(f".profile-section-{section} .phone-song").first
@@ -113,11 +126,8 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
         _check_phone_row(page, row)
     page.get_by_role("button", name="New Dig", exact=True).click()
     portrait = page.locator(".dig-selector .person-card-image").first
-    expect(portrait).to_have_attribute("data-artwork", "ready")
-    expect(portrait).to_have_attribute("data-face-aware", "true")
-    expect(portrait).not_to_have_css("mask-image", "none")
-    bounds = portrait.bounding_box()
-    assert bounds["width"] >= 100 and 84 <= bounds["height"] <= 115
+    deck = check_portrait(page.locator(".dig-selector").first)
+    assert all(deck[key] == directory[key] for key in ("x", "width", "height"))
     # Expanding from phone to a desktop with a wide sidebar leaves a narrow deck.
     # The sets must stay beside the photo, clear of the face and artist name.
     card = page.locator(".dig-selector").first
@@ -146,13 +156,18 @@ def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
     expect(card.locator(".portrait-card-identity")).to_be_visible()
     expect(link).to_have_count(0)
     page.get_by_role("tab", name="History", exact=True).click()
-    check_thumbnail(page.locator(".dig-history-person .portrait").first)
-    _check_phone_row(page, page.locator(".dig-history-person").first)
+    history = page.locator(".dig-history-person").first
+    assert check_portrait(history) == deck
+    expect(history.locator(".portrait-card-summary")).to_contain_text("1 track")
+    history.get_by_role("button", name="Show", exact=False).click()
+    expect(page.get_by_role("dialog", name="More genres")).to_contain_text("Bass House")
+    page.keyboard.press("Escape")
     page.get_by_role("button", name="View last dig for Both", exact=True).click()
     check_thumbnail(page.locator(".dig-track .row-cover").first)
     _check_phone_row(page, page.locator(".dig-track .phone-song").first)
     page.get_by_role("button", name="Track details: Shared album").click()
     expect(page.locator('[role="dialog"]')).to_have_count(1)
+    check_phone_brand(page.get_by_role("dialog"))
     page.go_back()
     expect(page.get_by_role("region", name="Last dig")).to_be_visible()
     expect(page.get_by_role("button", name="Track details: Shared album")).to_be_focused()

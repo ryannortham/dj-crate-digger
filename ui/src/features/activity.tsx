@@ -1,3 +1,6 @@
+import { MobilePanel } from "@/components/screen";
+import { MobileRowContent } from "@/components/mobile-list-row";
+import { useMobile } from "@/hooks/use-mobile";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,7 +12,7 @@ import {
   operationKinds,
 } from "./activity-filters";
 import { useFilterWorkflow } from "@/hooks/use-filter-workflow";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Check, CircleAlert, Image, LoaderCircle } from "lucide-react";
 import {
@@ -232,6 +235,33 @@ function activityDetail(run: Run, problem: boolean) {
     : "";
 }
 
+function ActivityLine({
+  icon,
+  title,
+  status,
+  time,
+}: {
+  icon: ReactNode;
+  title: ReactNode;
+  status: ReactNode;
+  time?: ReactNode;
+}) {
+  if (!useMobile())
+    return (
+      <>
+        {icon}
+        {title}
+        {status}
+        {time}
+      </>
+    );
+  return (
+    <MobileRowContent leading={icon} subtitle={status} trailing={time}>
+      {title}
+    </MobileRowContent>
+  );
+}
+
 function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
   const [open, setOpen] = useState(false);
   const { run: live } = useRuns();
@@ -289,6 +319,7 @@ function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
     >
       <TraceCollapsible open={open} onOpenChange={setOpen}>
         <TraceCollapsibleTrigger
+          data-mobile-trigger
           aria-label={`Details for ${runTitle(current)}`}
           aria-describedby={`activity-status-${run.id} activity-time-${run.id}`}
         >
@@ -297,26 +328,37 @@ function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
               running ? "running" : problem || warning ? "error" : undefined
             }
           >
-            <TraceIcon>
-              <Icon
-                className={running ? "motion-safe:animate-spin" : undefined}
-              />
-            </TraceIcon>
-            <TraceTitle>{runTitle(current)}</TraceTitle>
-            <TraceDescription id={`activity-status-${run.id}`}>
-              {status}
-            </TraceDescription>
-            <Hint
-              content={
-                run.started_at
-                  ? new Date(run.started_at).toLocaleString("en-GB")
-                  : undefined
+            <ActivityLine
+              icon={
+                <TraceIcon>
+                  <Icon
+                    className={running ? "motion-safe:animate-spin" : undefined}
+                  />
+                </TraceIcon>
               }
-            >
-              <time id={`activity-time-${run.id}`} dateTime={run.started_at}>
-                {clockTime(run.started_at)}
-              </time>
-            </Hint>
+              title={<TraceTitle>{runTitle(current)}</TraceTitle>}
+              status={
+                <TraceDescription id={`activity-status-${run.id}`}>
+                  {status}
+                </TraceDescription>
+              }
+              time={
+                <Hint
+                  content={
+                    run.started_at
+                      ? new Date(run.started_at).toLocaleString("en-GB")
+                      : undefined
+                  }
+                >
+                  <time
+                    id={`activity-time-${run.id}`}
+                    dateTime={run.started_at}
+                  >
+                    {clockTime(run.started_at)}
+                  </time>
+                </Hint>
+              }
+            />
           </TraceLine>
         </TraceCollapsibleTrigger>
         {description && <p className="activity-summary">{description}</p>}
@@ -341,15 +383,21 @@ function ArtworkGroup({
       open={open}
       onOpenChange={setOpen}
     >
-      <TraceCollapsibleTrigger>
+      <TraceCollapsibleTrigger data-mobile-trigger>
         <TraceLine>
-          <TraceIcon>
-            <Image />
-          </TraceIcon>
-          <TraceTitle>Artwork updates</TraceTitle>
-          <TraceDescription>
-            {runs.length} {runs.length === 1 ? "task" : "tasks"}
-          </TraceDescription>
+          <ActivityLine
+            icon={
+              <TraceIcon>
+                <Image />
+              </TraceIcon>
+            }
+            title={<TraceTitle>Artwork updates</TraceTitle>}
+            status={
+              <TraceDescription>
+                {runs.length} {runs.length === 1 ? "task" : "tasks"}
+              </TraceDescription>
+            }
+          />
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
@@ -455,22 +503,24 @@ export function Activity({ onConnections }: ConnectionNavigation) {
             <h3>
               <Skeleton className="h-4 w-24" />
             </h3>
-            <Trace>
-              {[0, 1, 2].map((row) => (
-                <TraceLine key={row} className="min-h-11">
-                  <TraceIcon>
-                    <Skeleton className="size-4 rounded-full" />
-                  </TraceIcon>
-                  <TraceTitle>
-                    <Skeleton className="h-4 w-32 max-w-full" />
-                  </TraceTitle>
-                  <TraceDescription>
-                    <Skeleton className="h-3 w-12 max-w-full" />
-                  </TraceDescription>
-                  <Skeleton className="h-3 w-10" />
-                </TraceLine>
-              ))}
-            </Trace>
+            <MobilePanel variant="list" asChild>
+              <Trace>
+                {[0, 1, 2].map((row) => (
+                  <TraceLine key={row} className="min-h-11">
+                    <TraceIcon>
+                      <Skeleton className="size-4 rounded-full" />
+                    </TraceIcon>
+                    <TraceTitle>
+                      <Skeleton className="h-4 w-32 max-w-full" />
+                    </TraceTitle>
+                    <TraceDescription>
+                      <Skeleton className="h-3 w-12 max-w-full" />
+                    </TraceDescription>
+                    <Skeleton className="h-3 w-10" />
+                  </TraceLine>
+                ))}
+              </Trace>
+            </MobilePanel>
           </section>
         </Loading>
       ) : runs.error && !runs.data ? (
@@ -479,17 +529,23 @@ export function Activity({ onConnections }: ConnectionNavigation) {
         [...days].map(([day, group]) => (
           <section key={day} className="activity-day" aria-label={day}>
             <h3>{day}</h3>
-            <Trace aria-label={`Activity on ${day}`}>
-              {group.tasks.map((run) => (
-                <RunRow key={run.id} run={run} onConnections={onConnections} />
-              ))}
-              {!!group.artwork.length && (
-                <ArtworkGroup
-                  runs={group.artwork}
-                  onConnections={onConnections}
-                />
-              )}
-            </Trace>
+            <MobilePanel variant="list" asChild>
+              <Trace aria-label={`Activity on ${day}`}>
+                {group.tasks.map((run) => (
+                  <RunRow
+                    key={run.id}
+                    run={run}
+                    onConnections={onConnections}
+                  />
+                ))}
+                {!!group.artwork.length && (
+                  <ArtworkGroup
+                    runs={group.artwork}
+                    onConnections={onConnections}
+                  />
+                )}
+              </Trace>
+            </MobilePanel>
           </section>
         ))
       ) : (

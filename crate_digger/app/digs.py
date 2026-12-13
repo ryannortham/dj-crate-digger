@@ -176,8 +176,8 @@ def history(
             if row["source"] in sources
             and search.casefold() in corpus.people[row["person_id"]].casefold()
         ]
+        reads = services._library_cache.people(conn)
         if artists or genres or contains:
-            reads = services._library_cache.people(conn)
             rows = reads.filter_people(
                 [
                     {
@@ -221,6 +221,7 @@ def history(
                 person(corpus, providers, row["person_id"])
                 | {
                     "source": row["source"],
+                    "genre_tags": reads.genre_tags.get(row["person_id"], []),
                     "checked_at": row["checked_at"],
                     "completed_at": row["completed_at"],
                     "waiting_until": due.isoformat(),

@@ -1,6 +1,6 @@
 import { useMobile } from "@/hooks/use-mobile";
 import { usePhoneLayer } from "@/hooks/use-phone-navigation";
-import { SearchField } from "@/components/screen";
+import { MobilePanel, SearchField } from "@/components/screen";
 import { InputGroupInput } from "@/components/ui/input-group";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -113,19 +113,23 @@ export function GenreSelection({ trackId, genre }: GenreProps) {
       {!!buckets.length && !matching.length && (
         <p role="status">No matching genres</p>
       )}
-      {matching.map((bucket) => (
-        <Button
-          key={bucket.id}
-          variant="ghost"
-          className="min-h-12 h-auto w-full justify-between whitespace-normal text-left wrap-anywhere"
-          aria-pressed={bucket.id === genre.id}
-          disabled={saving}
-          onClick={() => void selectGenre(bucket.id)}
-        >
-          {bucket.name}
-          {bucket.id === genre.id && <Check />}
-        </Button>
-      ))}
+      {!!matching.length && (
+        <MobilePanel variant="list">
+          {matching.map((bucket) => (
+            <Button
+              key={bucket.id}
+              variant="ghost"
+              className="min-h-12 h-auto w-full justify-between whitespace-normal text-left wrap-anywhere px-0 rounded-none"
+              aria-pressed={bucket.id === genre.id}
+              disabled={saving}
+              onClick={() => void selectGenre(bucket.id)}
+            >
+              {bucket.name}
+              {bucket.id === genre.id && <Check />}
+            </Button>
+          ))}
+        </MobilePanel>
+      )}
       {!buckets.length && (
         <p role="status">
           {catalogue.isPending

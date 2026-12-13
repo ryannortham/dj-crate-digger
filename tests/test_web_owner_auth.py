@@ -2,15 +2,68 @@
 
 from urllib.parse import urlsplit
 
+import pytest
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
-from web_helpers import fulfil_web_response
+from web_helpers import check_phone_brand, fulfil_web_asset, fulfil_web_response
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
 from crate_digger.interfaces.api.app import create_app
 
 PASSWORD = "browser fixture password"
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_phone_autofill_matches_typed_sign_in_fields(browser_page, theme):
+    page = browser_page
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.route("**/*", fulfil_web_asset)
+    page.route(
+        "**/api/auth/state",
+        lambda route: route.fulfill(json={"configured": True, "authenticated": False}),
+    )
+    page.goto("https://crate.test/")
+    check_phone_brand(page)
+    username = page.get_by_label("Username", exact=True)
+    password = page.get_by_label("Password", exact=True)
+    username.fill("owner")
+    password.fill("fixture")
+    # The signed-out form defaults to dark. Exercise both shared input palettes.
+    page.evaluate("theme => document.documentElement.className = theme", theme)
+
+    def appearance(field):
+        field.focus()
+        # Chromium reports its own background-color even when the app paints over it.
+        # Sample the empty end of the field, clear of text, borders and the eye button.
+        box = field.bounding_box()
+        assert box
+        swatch = page.screenshot(
+            clip={"x": box["x"] + box["width"] - 12, "y": box["y"] + 8, "width": 4, "height": 4},
+            animations="disabled",
+        )
+        ink = field.evaluate("""input => {
+            const style = getComputedStyle(input);
+            return [style.webkitTextFillColor, style.caretColor];
+        }""")
+        return ink, swatch
+
+    # Trigger Chromium's actual autofill CSS without saving credentials.
+    typed_username = appearance(username)
+    typed_password = appearance(password)
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("DOM.enable")
+    cdp.send("CSS.enable")
+    root = cdp.send("DOM.getDocument")["root"]["nodeId"]
+    fields = cdp.send("DOM.querySelectorAll", {"nodeId": root, "selector": "input[autocomplete]"})
+    for node in fields["nodeIds"]:
+        cdp.send("CSS.forcePseudoState", {"nodeId": node, "forcedPseudoClasses": ["autofill"]})
+    expect(page.locator("input:autofill")).to_have_count(2)
+    assert appearance(username) == typed_username
+    assert appearance(password) == typed_password
+    page.get_by_role("button", name="Show password").click()
+    expect(password).to_have_attribute("type", "text")
+    assert appearance(password) == typed_password
 
 
 def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
@@ -42,6 +95,7 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         page = context.new_page()
         page.goto("https://crate.test/?view=security")
         expect(page.get_by_role("heading", name="Set up owner")).to_be_visible()
+        check_phone_brand(page)
         expect(page.locator('[name="password"]')).to_have_attribute("autocomplete", "new-password")
         page.get_by_label("Setup code").fill(app.state.owner_auth.setup_code())
         page.get_by_label("Username", exact=True).fill("owner")

@@ -1,4 +1,4 @@
-import { SelectionScreen } from "@/components/screen";
+import { MobilePanel, SelectionScreen } from "@/components/screen";
 import { useMobile } from "@/hooks/use-mobile";
 import { usePhoneLayer } from "@/hooks/use-phone-navigation";
 import { useEffect } from "react";
@@ -126,34 +126,38 @@ export function FilterPicker<Kind extends string>({
           loadingMessage={`Loading ${pluralLabel.toLowerCase()}…`}
           emptyMessage={`No ${pluralLabel.toLowerCase()} available.`}
         />
-        <CommandGroup>
-          {allowContains && term && (
-            <CommandItem
-              value={`contains-${term}`}
-              onSelect={() => choose(contains)}
-              disabled={filters.some((filter) => sameFilter(filter, contains))}
-            >
-              Contains “{term}”
-            </CommandItem>
-          )}
-          {matches.slice(0, FILTER_OPTION_LIMIT).map((option) => {
-            const selected = filters.some((filter) =>
-              sameFilter(filter, option.filter),
-            );
-            return (
+        <MobilePanel asChild variant="list">
+          <CommandGroup>
+            {allowContains && term && (
               <CommandItem
-                key={`${option.filter.kind}:${option.filter.value}`}
-                value={`${option.filter.kind}:${option.filter.value}`}
-                aria-label={option.filter.label}
-                disabled={selected}
-                onSelect={() => choose(option.filter)}
+                value={`contains-${term}`}
+                onSelect={() => choose(contains)}
+                disabled={filters.some((filter) =>
+                  sameFilter(filter, contains),
+                )}
               >
-                <FilterOptionContent option={option} />
-                {selected && <Check className="ml-auto" />}
+                Contains “{term}”
               </CommandItem>
-            );
-          })}
-        </CommandGroup>
+            )}
+            {matches.slice(0, FILTER_OPTION_LIMIT).map((option) => {
+              const selected = filters.some((filter) =>
+                sameFilter(filter, option.filter),
+              );
+              return (
+                <CommandItem
+                  key={`${option.filter.kind}:${option.filter.value}`}
+                  value={`${option.filter.kind}:${option.filter.value}`}
+                  aria-label={option.filter.label}
+                  disabled={selected}
+                  onSelect={() => choose(option.filter)}
+                >
+                  <FilterOptionContent option={option} />
+                  {selected && <Check className="ml-auto" />}
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        </MobilePanel>
         {matches.length > FILTER_OPTION_LIMIT && (
           <p className="px-3 py-2 text-xs text-muted-foreground">
             Type to find more {pluralLabel.toLowerCase()}.

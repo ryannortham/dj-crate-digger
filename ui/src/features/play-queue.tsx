@@ -1,8 +1,12 @@
+import { MobilePanel } from "@/components/screen";
+import { MobileListRow } from "@/components/mobile-list-row";
+import { Cover } from "@/components/artwork";
+import { useMobile } from "@/hooks/use-mobile";
 import { SidebarDrawer } from "@/components/ui/sidebar-drawer";
 import { usePhoneLayer } from "@/hooks/use-phone-navigation";
 import { ListMusic } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { TrackIdentity } from "@/components/track-title";
+import { TrackIdentity, TrackTitle } from "@/components/track-title";
 import type { Track } from "@/lib/types";
 import { TrackTransition } from "@/components/track-transition";
 import { isPlayable, isQueuedTrack } from "./playback";
@@ -22,26 +26,37 @@ export function QueueList({
   onSelect,
   includeReviewed = false,
 }: QueueProps) {
+  const mobile = useMobile();
   const index = tracks.findIndex(
     (track) => track.track_id === current.track_id,
   );
   const upcoming = tracks
     .slice(index < 0 ? 0 : index + 1)
     .filter((track) => isQueuedTrack(track, includeReviewed));
-  const row = (track: Track, active = false) => (
-    <Button
-      variant="ghost"
-      key={track.track_id}
-      type="button"
-      className="play-queue-track"
-      data-playback-shortcuts
-      aria-current={active ? "true" : undefined}
-      disabled={!onSelect || !isPlayable(track)}
-      onClick={() => onSelect?.(track)}
-    >
-      <TrackIdentity track={track} artworkClassName="play-queue-cover" />
-    </Button>
-  );
+  const row = (track: Track, active = false) => {
+    const controls = {
+      className: "play-queue-track",
+      "data-playback-shortcuts": true,
+      "aria-current": active || undefined,
+      disabled: !onSelect || !isPlayable(track),
+      onClick: () => onSelect?.(track),
+    };
+    return mobile ? (
+      <MobileListRow
+        key={track.track_id}
+        variant="cover"
+        chevron={false}
+        leading={<Cover track={track} className="play-queue-cover" />}
+        {...controls}
+      >
+        <TrackTitle track={track} />
+      </MobileListRow>
+    ) : (
+      <Button key={track.track_id} variant="ghost" type="button" {...controls}>
+        <TrackIdentity track={track} artworkClassName="play-queue-cover" />
+      </Button>
+    );
+  };
   return (
     <div className="play-queue-scroll">
       <TrackTransition trackId={current.track_id}>
@@ -49,17 +64,19 @@ export function QueueList({
           {previous && (
             <>
               <h3>Previous</h3>
-              {row(previous)}
+              <MobilePanel variant="list">{row(previous)}</MobilePanel>
             </>
           )}
           <h3>Now playing</h3>
-          {row(current, true)}
+          <MobilePanel variant="list">{row(current, true)}</MobilePanel>
           <h3>
             Next up{" "}
             <span className="text-muted-foreground">· {upcoming.length}</span>
           </h3>
           {upcoming.length ? (
-            upcoming.map((track) => row(track))
+            <MobilePanel variant="list">
+              {upcoming.map((track) => row(track))}
+            </MobilePanel>
           ) : (
             <p className="px-2 text-sm text-muted-foreground">
               You’ve reached the end of this queue.

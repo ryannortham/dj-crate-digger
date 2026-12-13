@@ -12,6 +12,7 @@ import uvicorn
 from auth_helpers import PASSWORD, create_owner_app
 from conftest import add_set, cache_assessments
 from playwright.sync_api import expect
+from web_helpers import check_phone_brand
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -111,6 +112,8 @@ def test_touch_workspace_rotation(web_browser, preview_origin):
     panels = page.locator("#nav, #inspector-panel")
     original = panels.evaluate_all("els => els.map(el => el.clientWidth)")
     assert len(original) == 2
+    expect(page.locator("#nav .brand-logo use")).to_be_visible()
+    expect(page.locator(".mobile-brand-mark:visible")).to_have_count(0)
     for width in (1024, 851, 850, 768, 1024, 1440):
         page.set_viewport_size({"width": width, "height": 844})
         if width <= 850:
@@ -131,6 +134,7 @@ def test_touch_workspace_rotation(web_browser, preview_origin):
     page.get_by_role("button", name="Toggle track filters").tap()
     trigger = page.get_by_role("button", name="Filter genres")
     trigger.tap()
+    check_phone_brand(page.get_by_role("dialog"))
     page.get_by_role("button", name="Close").tap()
     expect(trigger).to_be_focused()
     search = page.get_by_role("combobox", name="Search tracks")

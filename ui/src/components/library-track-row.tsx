@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
 import { Cover, Portrait } from "@/components/artwork";
 import { ReviewIcon } from "@/components/feedback-actions";
+import { MediaCard } from "@/components/media-card";
+import { MobilePanel } from "@/components/screen";
 import { MobileListRow } from "@/components/mobile-list-row";
 import { TrackIdentity, TrackTitle } from "@/components/track-title";
 import { TrackGenreLabel } from "@/components/track-genre";
@@ -23,31 +25,102 @@ function listeningMode(track: Track) {
   if (primaryProviderLink(track)?.playback_mode === "preview") return "Preview";
 }
 
-export function LibraryTrackRow({
-  track,
-  index,
-  selected,
-  onSelect,
-  onDetails,
-  showVerdict = true,
-  onPlay,
-  onPerson,
-  actions,
-  secondary,
-  providerControl,
-}: {
+type LibraryTrackRowProps = {
   track: Track;
   index: number;
   selected: boolean;
   onSelect: () => void;
-  onDetails?: () => void;
+  mobile?: boolean;
+  footer?: ReactNode;
   showVerdict?: boolean;
   onPlay: (id: number) => void;
   onPerson: (id: number) => void;
   actions: ReactNode;
   secondary: ReactNode;
   providerControl?: ReactNode;
-}) {
+};
+
+function MobileTrackCard({
+  track,
+  index,
+  selected,
+  onSelect,
+  footer,
+  showVerdict = true,
+  onPlay,
+  actions,
+}: LibraryTrackRowProps) {
+  const verdict = showVerdict && track.verdict;
+  return (
+    <MediaCard
+      layout="cover"
+      className={selected ? "track-row selected" : "track-row"}
+      data-outcome-track-id={track.track_id}
+      data-selected={!!footer || undefined}
+      artwork={
+        <>
+          <Cover track={track} className="row-cover" />
+          {isPlayable(track) && (
+            <TrackPlaybackButton
+              track={track}
+              position={index + 1}
+              onPlay={onPlay}
+            />
+          )}
+        </>
+      }
+      identity={
+        <Button
+          variant="ghost"
+          className="track-select"
+          data-track-id={track.track_id}
+          aria-current={selected}
+          aria-label={`Track details: ${track.title}`}
+          onClick={onSelect}
+        >
+          <TrackTitle track={track} playbackLabel={listeningMode(track)} />
+          {!actions && (
+            <span className="row-details">
+              {verdict && (
+                <span
+                  role="img"
+                  aria-label={
+                    { up: "Liked", down: "Disliked", dismiss: "Passed" }[
+                      verdict
+                    ]
+                  }
+                  className="text-primary"
+                >
+                  <ReviewIcon verdict={verdict} />
+                </span>
+              )}
+              <ChevronRight aria-hidden />
+            </span>
+          )}
+        </Button>
+      }
+      actions={
+        actions
+          ? (className) => <span className={className}>{actions}</span>
+          : undefined
+      }
+      footer={footer}
+    />
+  );
+}
+export function LibraryTrackRow(props: LibraryTrackRowProps) {
+  if (props.mobile) return <MobileTrackCard {...props} />;
+  const {
+    track,
+    index,
+    selected,
+    onSelect,
+    onPlay,
+    onPerson,
+    actions,
+    secondary,
+    providerControl,
+  } = props;
   const people = track.facts?.dj_people || [];
   const provider = primaryProviderLink(track);
   const label = provider
@@ -162,10 +235,7 @@ export function LibraryTrackRow({
           onSelect();
         }}
       >
-        <TrackIdentity
-          track={track}
-          playbackLabel={onDetails ? listeningMode(track) : undefined}
-        />
+        <TrackIdentity track={track} />
       </Button>
     </div>
   );
@@ -203,30 +273,6 @@ export function LibraryTrackRow({
       }}
     >
       {renderTrackEntry()}
-      {onDetails && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="row-details"
-          aria-label={`Track details: ${track.title}`}
-          onClick={onDetails}
-        >
-          {showVerdict && track.verdict ? (
-            <span
-              role="img"
-              aria-label={
-                { up: "Liked", down: "Disliked", dismiss: "Passed" }[
-                  track.verdict
-                ]
-              }
-              className="text-primary"
-            >
-              <ReviewIcon verdict={track.verdict} />
-            </span>
-          ) : null}
-          <ChevronRight />
-        </Button>
-      )}
       {renderSelectorFacts()}
       {renderGenre()}
       {renderLatestSets()}
@@ -267,13 +313,16 @@ export function PhoneTrackRow({
 }
 
 export function LibraryTrackHeading({
+  mobile = false,
   dateHeading = "Last played",
   actionHeading = "Review",
   ...props
 }: ComponentProps<"div"> & {
+  mobile?: boolean;
   dateHeading?: string;
   actionHeading?: string;
 }) {
+  if (mobile) return null;
   return (
     <div className="list-heading" {...props}>
       <span className="column-track">Track</span>
@@ -287,12 +336,32 @@ export function LibraryTrackHeading({
 }
 
 export function LibraryTrackSkeleton({
+  mobile = false,
   dateHeading = "Last played",
   actionHeading = "Review",
 }: {
+  mobile?: boolean;
   dateHeading?: string;
   actionHeading?: string;
 }) {
+  if (mobile)
+    return (
+      <MobilePanel
+        variant="stack"
+        role="status"
+        aria-label="Preparing your tracks"
+        className="track-skeleton"
+      >
+        {Array.from({ length: 6 }, (_, index) => (
+          <MediaCard
+            layout="cover"
+            loading
+            key={index}
+            className="track-row-skeleton"
+          />
+        ))}
+      </MobilePanel>
+    );
   return (
     <div
       role="status"

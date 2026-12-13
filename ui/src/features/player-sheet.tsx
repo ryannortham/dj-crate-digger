@@ -5,6 +5,7 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown, ChevronLeft } from "lucide-react";
+import { ScreenBrandMark } from "@/components/brand-mark";
 import {
   Sheet,
   SheetContent,
@@ -116,6 +117,7 @@ export function PlayerSheet({
           >
             {page ? <ChevronLeft /> : <ChevronDown />}
           </Button>
+          <ScreenBrandMark />
         </div>
         <SheetDescription className="sr-only">
           {queue

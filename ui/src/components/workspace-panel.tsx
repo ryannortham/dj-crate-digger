@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { ScreenBrandMark } from "@/components/brand-mark";
 
 import type { Track } from "@/lib/types";
 type OpenTrack = (track: Track, items: Track[]) => void;
@@ -23,7 +24,9 @@ export function WorkspacePanel({
           ref={setHeader}
           className="workspace-header group/tabs"
           data-orientation="horizontal"
-        />
+        >
+          <ScreenBrandMark />
+        </div>
         <TrackDetails value={openTrack}>{children}</TrackDetails>
       </div>
     </HeaderTarget>

@@ -1,3 +1,4 @@
+import { MobilePanel } from "@/components/screen";
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,7 @@ export function MiniPlayer({
   children: ReactNode;
 }) {
   return (
-    <div className="mobile-mini">
+    <MobilePanel className="mobile-mini">
       <Button
         variant="ghost"
         className="mini-identity"
@@ -59,6 +60,6 @@ export function MiniPlayer({
           value={state.time}
         />
       )}
-    </div>
+    </MobilePanel>
   );
 }

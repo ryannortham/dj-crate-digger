@@ -6,7 +6,7 @@ import "./features/compact-settings.css";
 import "./features/compact-listening.css";
 import "./features/compact-people.css";
 import { useLayoutEffect, useState } from "react";
-import { ListMusic, Pickaxe, Volume2, X } from "lucide-react";
+import { ChevronRight, ListMusic, Pickaxe, Volume2, X } from "lucide-react";
 import { useMobile } from "@/hooks/use-mobile";
 import { PlaybackProvider } from "@/features/playback";
 import { highlights } from "@/components/highlight-provider";
@@ -18,12 +18,12 @@ import { Sheet, SheetTrigger } from "@/components/ui/sheet";
 import { Slider } from "@/components/ui/slider";
 import { EmptyState } from "@/components/empty-state";
 import { FeedbackActions } from "@/components/feedback-actions";
-import { PlayingArtwork, Portrait } from "@/components/artwork";
+import { PlayingArtwork } from "@/components/artwork";
 import { MediaCard } from "@/components/media-card";
-import { MobileListRow } from "@/components/mobile-list-row";
 import { MiniPlayer } from "@/components/mini-player";
 import { Transport } from "@/components/transport";
 import {
+  MobilePanel,
   ScreenHeading,
   ScreenTabs,
   SearchField,
@@ -72,7 +72,7 @@ function ArtistSamples({ inspect }: { inspect: (track: Track) => void }) {
             <Button
               variant="ghost"
               size="icon"
-              className={className}
+              className={`dig-membership-toggle ${className}`}
               aria-label={`Include ${person.name} in this dig`}
               aria-pressed={included}
               onClick={() => setIncluded(!included)}
@@ -83,14 +83,29 @@ function ArtistSamples({ inspect }: { inspect: (track: Track) => void }) {
         />
       </TabsContent>
       <TabsContent value="history">
-        <MobileListRow
-          variant="portrait"
-          leading={<Portrait person={person} />}
-          onClick={() => inspect(track)}
-        >
-          <strong className="block truncate">{person.name}</strong>
-          <span className="text-muted-foreground">{track.title}</span>
-        </MobileListRow>
+        <MediaCard
+          layout="portrait"
+          person={person}
+          summary={
+            <span className="portrait-card-facts">
+              <span>1 track</span>
+              <time dateTime="2026-12-13">13 Dec</time>
+            </span>
+          }
+          selection={
+            <button
+              type="button"
+              aria-label={`View last dig for ${person.name}`}
+              onClick={() => inspect(track)}
+            />
+          }
+          actions={() => (
+            <ChevronRight
+              aria-hidden="true"
+              className="portrait-card-chevron"
+            />
+          )}
+        />
       </TabsContent>
       <TabsContent value="loading">
         <MediaCard layout="portrait" loading />
@@ -212,8 +227,8 @@ function Samples() {
             </SearchField>
             {results.length ? (
               <PlaybackProvider track={null} autoplay={0}>
-                <div id="tracks" className="mt-4">
-                  <LibraryTrackHeading />
+                <MobilePanel variant="stack" id="tracks" className="mt-4">
+                  <LibraryTrackHeading mobile={mobile} />
                   {results.map((track, i) => (
                     <LibraryTrackRow
                       key={track.track_id}
@@ -221,17 +236,17 @@ function Samples() {
                       track={{ ...track, verdict: reviews[track.track_id] }}
                       selected={current === track}
                       onPerson={() => {}}
-                      onSelect={() => choose(track)}
-                      onDetails={() => inspect(track)}
+                      mobile={mobile}
+                      onSelect={() => (mobile ? inspect(track) : choose(track))}
                       onPlay={() => {
                         choose(track);
                         setPlaying(true);
                       }}
-                      actions={feedback(track)}
+                      actions={mobile ? null : feedback(track)}
                       secondary={<span className="last-seen">Today</span>}
                     />
                   ))}
-                </div>
+                </MobilePanel>
               </PlaybackProvider>
             ) : (
               <EmptyState title="No matching tracks" />
@@ -239,7 +254,7 @@ function Samples() {
           </TabsContent>
           <TabsContent value="loading">
             <div id="tracks">
-              <LibraryTrackSkeleton />
+              <LibraryTrackSkeleton mobile={mobile} />
             </div>
           </TabsContent>
           <TabsContent value="empty">

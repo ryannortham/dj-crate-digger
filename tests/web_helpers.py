@@ -6,6 +6,8 @@ from mimetypes import guess_type
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from playwright.sync_api import expect
+
 from crate_digger.interfaces.api.app import STATIC
 
 
@@ -15,6 +17,40 @@ def resize_and_settle(page, width, height):
     page.evaluate(
         "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
     )
+
+
+def check_phone_brand(screen, *, centre=30):
+    """Check the foreground page or sheet, even when its parent remains mounted."""
+    mark = screen.locator(".mobile-brand-mark:visible")
+    expect(mark).to_have_count(1)
+    # A failed SVG reference still gives the parent a box.
+    expect(mark.locator("use")).to_be_visible()
+    metrics = mark.evaluate("""mark => {
+        const scope = mark.closest('.workspace-header, [role=dialog]') || document;
+        const box = mark.getBoundingClientRect();
+        const overlaps = r => r.left < box.right && r.right > box.left
+            && r.top < box.bottom && r.bottom > box.top;
+        const blocked = [...scope.querySelectorAll('button, input, [role=tablist]')]
+            .filter(el => overlaps(el.getBoundingClientRect()));
+        // Sheet titles span the header. Only the text should clear the logo.
+        const range = document.createRange();
+        for (const title of scope.querySelectorAll("h1, h2")) {
+            const text = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+            while (text.nextNode()) {
+                range.selectNodeContents(text.currentNode);
+                if ([...range.getClientRects()].some(overlaps)) blocked.push(title);
+            }
+        }
+        return {
+            inset: innerWidth - box.right, centre: box.y + box.height / 2,
+            size: [box.width, box.height],
+            blocked: blocked.map(el => el.ariaLabel || el.textContent || el.tagName),
+        };
+    }""")
+    assert metrics["size"] == [20, 20], metrics
+    assert abs(metrics["inset"] - 16) < 1, metrics
+    assert abs(metrics["centre"] - centre) < 1, metrics
+    assert not metrics["blocked"], metrics
 
 
 @cache

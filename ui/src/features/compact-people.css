@@ -11,9 +11,6 @@
     grid-template-rows: var(--touch-target) auto;
     row-gap: var(--item-inset);
   }
-  .dig-page-header .page-heading:has(.brand-logo) {
-    gap: 7px;
-  }
   .workspace-header > .dig-page-header:has(.dig-batch-summary) {
     grid-template-rows: var(--touch-target) var(--summary-height);
     row-gap: var(--item-inset);
@@ -30,6 +27,7 @@
   }
   .dig-page-header .dig-search[data-state="open"] {
     grid-column: 1 / -1;
+    margin-inline-end: var(--mobile-brand-space);
   }
   .dig-page-header:has(.dig-search) > .page-heading {
     grid-area: 1 / 1;
@@ -109,8 +107,14 @@
   }
   .dig-tabs .run-progress,
   .dig-tabs .run-trace {
-    margin-top: 0;
-    background: transparent;
+    margin: 0;
+    min-width: 0;
+  }
+  .dig-tabs .run-progress[data-mobile-panel] {
+    margin-bottom: var(--item-inset);
+  }
+  .dig-tabs .run-trace [data-slot="trace"] {
+    gap: var(--item-gap);
   }
   .dig-tabs .run-trace [data-status="running"] [data-slot="trace-title"] {
     font-weight: 600;
@@ -244,6 +248,7 @@
   }
   .profile-jumps {
     justify-self: end;
+    margin-inline-end: var(--mobile-brand-space);
     display: flex;
     align-items: center;
     background: var(--card);
@@ -254,7 +259,7 @@
     color: var(--primary);
     font-size: var(--item-subtitle);
   }
-  @media (max-width: 399px) {
+  @media (max-width: 431px) {
     .artist-toolbar .page-heading h1 {
       position: absolute;
       width: 1px;
@@ -335,64 +340,15 @@
     height: 100%;
     width: 100%;
   }
-  .people-grid .person-row .person-card-image {
-    position: relative;
-    grid-area: 1 / 1 / 3;
-    inset: auto;
-    align-self: center;
-    width: var(--touch-target);
-    height: var(--touch-target);
-    border-radius: 50%;
-    mask-image: none;
-    z-index: 0;
-    opacity: 1;
-  }
-  .people-grid .person-row .person-card-image > span:first-child {
-    display: grid;
-  }
-  .people-directory .people-grid {
+  .people-grid .person-row.portrait-card {
+    padding: 0;
     gap: 0;
   }
-  .people-directory .people-grid .person-row {
-    grid-template-columns: var(--touch-target) minmax(0, 1fr) var(
-        --touch-target
-      );
-    grid-template-rows: auto auto;
-    gap: 0 var(--item-gap);
-    padding: var(--item-gap) 0;
-    min-height: 0;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-    border-bottom: 1px solid var(--hairline);
+  .person-row.portrait-card .person-card-image[data-face-aware="true"] {
+    opacity: 1;
   }
-  .people-grid .person-row .person-name {
-    /* The existing ::after hit area covers the row. Keep the name and both
-       trust values in separate tracks so either can grow at narrow widths. */
-    grid-area: 1 / 2;
-    min-height: 24px;
-    min-width: 0;
-    max-width: 100%;
-    align-self: start;
-    line-height: 1.25;
-  }
-  .people-grid .person-row :is(.person-add, .person-add-skeleton) {
-    position: relative;
-    inset: auto;
-    grid-area: 1 / 3 / 3;
-    align-self: center;
-    min-width: var(--touch-target);
-    height: var(--touch-target);
-  }
-  .people-grid .person-row .person-identity,
-  .people-grid .person-genres,
-  .people-grid .artist-affinity > :is(button, :nth-child(2), :nth-child(4)) {
-    display: none;
-  }
-  .people-grid .person-row .person-preference {
-    grid-area: 2 / 2;
-    align-self: end;
-    z-index: auto;
+  .person-profile {
+    gap: var(--item-inset);
   }
   .artist-toolbar button {
     min-height: var(--touch-target);
@@ -424,54 +380,25 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .person-profile .profile-heading {
-    min-height: 0;
-    gap: var(--item-gap);
-    padding: var(--item-gap);
-    margin-bottom: var(--item-inset);
+  .person-profile .profile-controls .artist-affinities {
+    gap: 0;
+    max-width: none;
   }
-  .person-profile
-    .profile-heading:has(.profile-hero-image[data-artwork="missing"]) {
-    background: none;
-    padding: 0;
-    border-radius: 0;
-  }
-  .person-profile
-    .profile-heading:has(.profile-hero-image[data-artwork="missing"])
-    .profile-dig-toggle {
-    right: 0;
-    top: 0;
-  }
-  .person-profile
-    .profile-heading:has(.profile-hero-image[data-artwork="missing"])
-    .profile-portrait {
-    min-height: var(--touch-target);
-    padding-right: 118px;
+  .person-profile .profile-controls .artist-affinity-meter {
+    display: flex;
     justify-content: center;
+    align-items: center;
+    height: var(--touch-target);
+    padding-bottom: var(--item-gap);
   }
-  .person-profile .profile-hero-image[data-artwork="missing"] {
-    display: none;
+  .person-profile .profile-controls .artist-affinity-meter::after {
+    content: attr(aria-valuetext);
+    font-size: var(--caption);
+    font-variant-numeric: tabular-nums;
   }
-  .person-profile .profile-portrait {
-    min-height: 132px;
-  }
-  .person-profile .profile-dig-toggle {
-    top: var(--item-gap);
-    right: var(--item-gap);
-    background: var(--card);
-  }
-  .person-profile .profile-dig-toggle[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--primary) 16%, var(--card));
-  }
-  .mobile-body .person-profile .profile-dig-toggle[aria-pressed="false"] {
-    background: var(--card);
-  }
-  .person-profile .profile-portrait .profile-hero-image {
-    height: 168px;
-    mask-image: linear-gradient(to bottom, black 15%, transparent 100%);
-  }
-  .profile-portrait .profile-hero-image img {
-    object-position: center 30%;
+  .person-profile .profile-controls .artist-affinity-track,
+  .person-profile .profile-controls .artist-affinity-zero {
+    top: 75%;
   }
   .person-profile .profile-links {
     margin-bottom: 0;
@@ -484,16 +411,9 @@
     line-height: 1.45;
     -webkit-line-clamp: 2;
   }
-  .person-profile .profile-genres .profile-genre-tags {
-    flex-wrap: nowrap;
-    align-items: center;
-  }
   .person-profile .profile-rows {
     padding: 0;
     gap: 0;
-  }
-  .person-profile .profile-section + .profile-section {
-    margin-top: var(--item-inset);
   }
   .profile-rows .phone-track-dates.profile-track-facts {
     gap: 2px var(--item-inset);
@@ -516,76 +436,12 @@
     border-radius: 0;
     padding: 0;
   }
-  :is(.profile-section-tracklists, .profile-sets) .appearance {
-    padding: 0;
-    border-bottom: 1px solid var(--hairline);
-  }
-  :is(.profile-section-tracklists, .profile-sets) .appearance-event {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 2px;
-    min-height: var(--touch-target);
-    padding-block: var(--item-gap);
-    font-size: var(--item-subtitle);
-    font-weight: 500;
-    text-decoration: none;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  :is(.profile-section-tracklists, .profile-sets) .appearance-event small {
-    font-size: var(--caption);
-    font-weight: 400;
-  }
-  .mobile-body .dig-membership-toggle,
-  .mobile-body .person-profile .profile-dig-toggle.dig-membership-toggle,
-  .people-grid .person-row .person-add.dig-membership-toggle {
-    width: auto;
-    height: 44px;
-    gap: 4px;
-    font-size: 13px;
-    padding-inline: 10px;
-    white-space: nowrap;
-  }
   .mobile-body .dig-membership-toggle[aria-pressed="false"] {
-    background: transparent;
-    border: 1px solid var(--border);
+    background-color: var(--control-selected);
+    color: var(--muted-foreground);
   }
-  .people-grid .person-row .artist-affinities {
-    display: flex;
-    justify-content: start;
-    flex-wrap: wrap;
-    gap: 0 var(--item-gap);
-  }
-  .people-grid .artist-affinity-meter > * {
-    display: none;
-  }
-  .people-grid .artist-affinity-meter {
-    width: auto;
-    min-width: 0;
-    height: auto;
-  }
-  .people-grid .artist-affinity-meter::after {
-    content: attr(aria-valuetext);
-    font-variant-numeric: tabular-nums;
-  }
-  .people-grid .person-preference .artist-affinity {
-    display: flex;
-    gap: 4px;
-    min-height: 20px;
-    font-size: var(--caption);
-  }
-  @media (max-width: 374px) {
-    .people-directory .people-grid .person-row {
-      column-gap: var(--item-inset);
-    }
-    .people-grid .person-row .artist-affinities {
-      flex-direction: column;
-      align-items: start;
-    }
-    .people-grid .person-preference .artist-affinity {
-      min-height: 18px;
-    }
+  .profile-sections[data-mobile-panel] .profile-section {
+    margin-block: 0;
   }
   .dig-past .dig-history-detail {
     --sidebar-inset: 0px;
@@ -623,16 +479,14 @@
   .dig-past .dig-set-link {
     text-decoration: none;
   }
-  .dig-tabs .dig-history-list {
-    gap: 0;
+  .workspace-header
+    > .dig-page-header.artist-directory-header:not(.settings-header) {
+    grid-template-rows:
+      var(--touch-target) calc(var(--summary-height) + var(--item-inset))
+      auto;
   }
-  .dig-history-list .phone-history-row {
-    background: transparent;
-    border-radius: 0;
-    border-bottom: 1px solid var(--hairline);
-    padding: 0;
-    min-height: 0;
-    display: block;
+  .dig-page-header.artist-directory-header > .library-search-controls {
+    align-self: center;
   }
   .dig-verification {
     margin-bottom: 12px;

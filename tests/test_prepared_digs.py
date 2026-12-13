@@ -107,6 +107,21 @@ def test_on_deck_genres_match_artist_profiles_and_refresh_from_current_copies(pr
         services.db.owned.replace(conn, "rekordbox", {first: {"genre": "Techno"}})
         services.db.owned.apply(conn, ["rekordbox"])
     assert selector(services.digs_show(), "Selector")["genre_tags"] == ["Techno"]
+    services.digs_prepare(queued_only=True)
+    runner = Runner(services)
+    assert runner.run("digs-start", {})["status"] == "done"
+    worker = runner._dig_thread
+    if worker:
+        worker.join(timeout=5)
+        assert not worker.is_alive()
+    before = services.db.path.read_bytes()
+    calls = source.calls.copy()
+    history = {row["name"]: row for row in services.people_history()["items"]}
+    assert history["Selector"]["genre_tags"] == ["Techno"]
+    assert history["No collection"]["genre_tags"] == []
+    assert history["Selector"]["set_count"] == len(history["Selector"]["sets"])
+    assert services.db.path.read_bytes() == before
+    assert source.calls == calls
 
 
 def test_dig_creation_stamp_survives_edits_and_advances_with_the_next_batch(prepared):

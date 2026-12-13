@@ -1,3 +1,4 @@
+import { MobilePanel } from "@/components/screen";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { providerLabel } from "@/lib/providers";
 import { PlayingArtwork } from "@/components/artwork";
@@ -803,82 +804,89 @@ export function TrackList({
   }, [library.listView, library.tracks.length]);
   useVisibleOutcomes(root, library.tracks, library.queue?.presentation_id);
   const renderTrackSkeleton = () => (
-    <LibraryTrackSkeleton dateHeading={reviewed ? "Reviewed" : "Last played"} />
+    <LibraryTrackSkeleton
+      mobile={mobile}
+      dateHeading={reviewed ? "Reviewed" : "Last played"}
+    />
   );
   const renderTracks = () => (
-    <div
-      id="tracks"
-      ref={root}
-      aria-label="Tracks"
-      aria-busy={library.listPending && !library.error}
-    >
-      {library.listPending ? (
-        library.error ? (
-          <RetryState retry={() => void library.load()} />
+    <MobilePanel asChild variant="stack">
+      <div
+        id="tracks"
+        ref={root}
+        aria-label="Tracks"
+        aria-busy={library.listPending && !library.error}
+      >
+        {library.listPending ? (
+          library.error ? (
+            <RetryState retry={() => void library.load()} />
+          ) : (
+            renderTrackSkeleton()
+          )
+        ) : !library.tracks.length && library.search ? (
+          <EmptyState>
+            <p>No tracks match your search.</p>
+            {mobile &&
+              library.filters.some((filter) => filter.kind !== "contains") && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    library.setFilters(
+                      library.filters.filter(
+                        (filter) => filter.kind === "contains",
+                      ),
+                    )
+                  }
+                >
+                  Clear other filters
+                </Button>
+              )}
+          </EmptyState>
+        ) : !library.tracks.length ? (
+          <EmptyState title={reviewed ? undefined : "No new tracks"}>
+            {reviewed ? (
+              <p>Tracks you review will appear here.</p>
+            ) : (
+              <Button onClick={onStartDig}>Start a dig</Button>
+            )}
+          </EmptyState>
         ) : (
-          renderTrackSkeleton()
-        )
-      ) : !library.tracks.length && library.search ? (
-        <EmptyState>
-          <p>No tracks match your search.</p>
-          {mobile &&
-            library.filters.some((filter) => filter.kind !== "contains") && (
-              <Button
-                variant="outline"
-                onClick={() =>
-                  library.setFilters(
-                    library.filters.filter(
-                      (filter) => filter.kind === "contains",
-                    ),
+          <>
+            <LibraryTrackHeading
+              mobile={mobile}
+              dateHeading={reviewed ? "Reviewed" : "Last played"}
+            />
+            {library.tracks.map((track, index) => (
+              <LibraryTrackRow
+                key={track.track_id}
+                track={track}
+                index={index}
+                selected={library.selected?.track_id === track.track_id}
+                onSelect={() => {
+                  library.select(track.track_id);
+                  onOpen(track);
+                }}
+                mobile={mobile}
+                onPlay={onPlay}
+                onPerson={onPerson}
+                secondary={
+                  <time className="last-seen">
+                    {dateLabel(
+                      reviewed ? track.reviewed_at : track.facts?.last_seen,
+                    )}
+                  </time>
+                }
+                actions={
+                  mobile ? null : (
+                    <ReviewActions track={track} library={library} />
                   )
                 }
-              >
-                Clear other filters
-              </Button>
-            )}
-        </EmptyState>
-      ) : !library.tracks.length ? (
-        <EmptyState title={reviewed ? undefined : "No new tracks"}>
-          {reviewed ? (
-            <p>Tracks you review will appear here.</p>
-          ) : (
-            <Button onClick={onStartDig}>Start a dig</Button>
-          )}
-        </EmptyState>
-      ) : (
-        <>
-          <LibraryTrackHeading
-            dateHeading={reviewed ? "Reviewed" : "Last played"}
-          />
-          {library.tracks.map((track, index) => (
-            <LibraryTrackRow
-              key={track.track_id}
-              track={track}
-              index={index}
-              selected={library.selected?.track_id === track.track_id}
-              onSelect={() => {
-                library.select(track.track_id);
-                onOpen(track);
-              }}
-              onDetails={() => {
-                library.select(track.track_id);
-                onOpen(track);
-              }}
-              onPlay={onPlay}
-              onPerson={onPerson}
-              secondary={
-                <time className="last-seen">
-                  {dateLabel(
-                    reviewed ? track.reviewed_at : track.facts?.last_seen,
-                  )}
-                </time>
-              }
-              actions={<ReviewActions track={track} library={library} />}
-            />
-          ))}
-        </>
-      )}
-    </div>
+              />
+            ))}
+          </>
+        )}
+      </div>
+    </MobilePanel>
   );
   return (
     <>
@@ -905,43 +913,49 @@ export function TrackList({
 }
 function DetailSkeleton() {
   return (
-    <Accordion
-      type="multiple"
-      defaultValue={["Related sets", "Credits", "Related tracks"]}
-      className="detail-skeleton pointer-events-none"
-      aria-hidden="true"
-      inert
-    >
-      <InspectorSection title="Related sets" className="fact-section">
-        <ul className="list-disc space-y-3 pl-5">
+    <MobilePanel variant="stack" asChild>
+      <Accordion
+        type="multiple"
+        defaultValue={["Related sets", "Credits", "Related tracks"]}
+        className="detail-skeleton pointer-events-none"
+        aria-hidden="true"
+        inert
+      >
+        <InspectorSection panel title="Related sets" className="fact-section">
+          <ul className="list-disc space-y-3 pl-5">
+            {[0, 1, 2].map((row) => (
+              <li key={row}>
+                <Skeleton className="h-5 w-full" />
+              </li>
+            ))}
+          </ul>
+        </InspectorSection>
+        <InspectorSection panel title="Credits" className="track-credits">
           {[0, 1, 2].map((row) => (
-            <li key={row}>
-              <Skeleton className="h-5 w-full" />
-            </li>
+            <div className="credit-line" key={row}>
+              <Skeleton className="portrait size-7" />
+              <Skeleton className="h-4 w-24" />
+            </div>
           ))}
-        </ul>
-      </InspectorSection>
-      <InspectorSection title="Credits" className="track-credits">
-        {[0, 1, 2].map((row) => (
-          <div className="credit-line" key={row}>
-            <Skeleton className="portrait size-7" />
-            <Skeleton className="h-4 w-24" />
-          </div>
-        ))}
-      </InspectorSection>
-      <InspectorSection title="Related tracks" className="related-tracks">
-        <ul className="related-track-cards">
-          {[0, 1, 2].map((row) => (
-            <MediaCard
-              layout="compact"
-              className="related-track"
-              key={row}
-              loading
-            />
-          ))}
-        </ul>
-      </InspectorSection>
-    </Accordion>
+        </InspectorSection>
+        <InspectorSection
+          panel
+          title="Related tracks"
+          className="related-tracks"
+        >
+          <ul className="related-track-cards">
+            {[0, 1, 2].map((row) => (
+              <MediaCard
+                layout="compact"
+                className="related-track"
+                key={row}
+                loading
+              />
+            ))}
+          </ul>
+        </InspectorSection>
+      </Accordion>
+    </MobilePanel>
   );
 }
 
@@ -1110,7 +1124,7 @@ export function Inspector({
     </div>
   );
   const renderRelatedSets = () => (
-    <InspectorSection title="Related sets" className="fact-section">
+    <InspectorSection panel title="Related sets" className="fact-section">
       {!appearances.length && (
         <EmptyState compact>
           <p>No set details available yet.</p>
@@ -1140,7 +1154,7 @@ export function Inspector({
     </InspectorSection>
   );
   const renderCredits = () => (
-    <InspectorSection title="Credits" className="track-credits">
+    <InspectorSection panel title="Credits" className="track-credits">
       {[...credits].map(([id, { person, roles }]) => (
         <div key={id} className="credit-line">
           <a
@@ -1232,59 +1246,62 @@ export function Inspector({
             retry={() => void library.detail.refetch()}
           />
         ) : detail ? (
-          <Accordion
-            key={track.track_id}
-            type="multiple"
-            onValueChange={(sections) =>
-              saveLibraryLocation(library.contextView, { sections })
-            }
-            defaultValue={
-              readLibraryLocation(library.contextView).sections ?? [
-                "Related sets",
-                "Credits",
-                "Related tracks",
-                "Charts and playlists",
-              ]
-            }
-            className="detail-ready"
-          >
-            {renderRelatedSets()}
-            {!!credits.size && renderCredits()}
-            {!!detail.related_tracks?.length && (
-              <InspectorSection
-                title="Related tracks"
-                className="related-tracks"
-                help="Tracks in your collection that also appear in these sets."
-              >
-                <ul className="related-track-cards">
-                  {detail.related_tracks.map((related) => (
-                    <MediaCard
-                      layout="compact"
-                      className="related-track"
-                      key={related.track_id}
-                      identity={
-                        <TrackPlaybackButton
-                          track={related}
-                          position={0}
-                          artwork
-                          onPlay={() => play(related, detail.related_tracks!)}
-                        >
-                          <TrackTitle track={related} />
-                        </TrackPlaybackButton>
-                      }
-                    />
+          <MobilePanel variant="stack" asChild>
+            <Accordion
+              key={track.track_id}
+              type="multiple"
+              onValueChange={(sections) =>
+                saveLibraryLocation(library.contextView, { sections })
+              }
+              defaultValue={
+                readLibraryLocation(library.contextView).sections ?? [
+                  "Related sets",
+                  "Credits",
+                  "Related tracks",
+                  "Charts and playlists",
+                ]
+              }
+              className="detail-ready"
+            >
+              {renderRelatedSets()}
+              {!!credits.size && renderCredits()}
+              {!!detail.related_tracks?.length && (
+                <InspectorSection
+                  panel
+                  title="Related tracks"
+                  className="related-tracks"
+                  help="Tracks in your collection that also appear in these sets."
+                >
+                  <ul className="related-track-cards">
+                    {detail.related_tracks.map((related) => (
+                      <MediaCard
+                        layout="compact"
+                        className="related-track"
+                        key={related.track_id}
+                        identity={
+                          <TrackPlaybackButton
+                            track={related}
+                            position={0}
+                            artwork
+                            onPlay={() => play(related, detail.related_tracks!)}
+                          >
+                            <TrackTitle track={related} />
+                          </TrackPlaybackButton>
+                        }
+                      />
+                    ))}
+                  </ul>
+                </InspectorSection>
+              )}
+              {!!facts.charts?.length && (
+                <InspectorSection panel title="Charts and playlists">
+                  {facts.charts.map((chart) => (
+                    <p key={chart}>{chart}</p>
                   ))}
-                </ul>
-              </InspectorSection>
-            )}
-            {!!facts.charts?.length && (
-              <InspectorSection title="Charts and playlists">
-                {facts.charts.map((chart) => (
-                  <p key={chart}>{chart}</p>
-                ))}
-              </InspectorSection>
-            )}
-          </Accordion>
+                </InspectorSection>
+              )}
+            </Accordion>
+          </MobilePanel>
         ) : (
           <DetailSkeleton />
         )}

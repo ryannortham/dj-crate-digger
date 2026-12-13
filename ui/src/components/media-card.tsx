@@ -13,6 +13,7 @@ type Layout =
   | "artist"
   | "deck"
   | "portrait"
+  | "cover"
   | "recommendation"
   | "collection"
   | "compact";
@@ -24,6 +25,7 @@ const layouts: Record<Layout, string> = {
   artist: "person-row person-affinity-card",
   deck: "dig-selector dig-person dig-person-card",
   portrait: "portrait-card rounded-lg",
+  cover: "cover-card rounded-lg",
   recommendation:
     "profile-item-card profile-track profile-song-card profile-recommendation",
   collection:
@@ -104,6 +106,7 @@ function PortraitCardRow({
   summary,
   controls,
   genres,
+  selection,
 }: {
   loading: boolean;
   image: ReactNode;
@@ -111,6 +114,7 @@ function PortraitCardRow({
   summary: ReactNode;
   controls: ReactNode;
   genres?: string[];
+  selection?: ReactNode;
 }) {
   return (
     <div className="portrait-card-row">
@@ -140,6 +144,9 @@ function PortraitCardRow({
           <ArtistGenreTags genres={genres} expandable />
         ) : null}
       </div>
+      {!loading && selection && (
+        <Slot.Root className="portrait-card-select">{selection}</Slot.Root>
+      )}
     </div>
   );
 }
@@ -150,6 +157,7 @@ function PortraitCardRow({
  * history: identity / facts / dig toggle; artist: identity / facts / trust controls.
  * deck: identity / sets and genres / dig toggle.
  * portrait: compact artist photo and name / summary and actions / single genre row.
+ * cover: square playback artwork / identity and summary / actions, then optional footer.
  * recommendation: track identity / dates / review controls.
  * collection: track identity / activity / metadata. compact: track identity / verdict.
  *
@@ -161,6 +169,8 @@ function PortraitCardRow({
  */
 export function MediaCard({
   layout,
+  as = "div",
+  artwork,
   loading = false,
   identity,
   person,
@@ -175,6 +185,9 @@ export function MediaCard({
   ...props
 }: Omit<HTMLAttributes<HTMLElement>, "children"> & {
   layout: Layout;
+  as?: "div" | "button";
+  artwork?: ReactNode;
+  disabled?: boolean;
   loading?: boolean;
   identity?: ReactNode;
   person?: Person;
@@ -186,19 +199,7 @@ export function MediaCard({
   selection?: ReactNode;
   footer?: ReactNode;
 }) {
-  const track = ["recommendation", "collection", "compact"].includes(layout);
-  const image = !track && (
-    <CardPortrait layout={layout} person={person} loading={loading} />
-  );
-  const title = loading ? (
-    track ? (
-      <TrackIdentitySkeleton />
-    ) : (
-      <Skeleton className="h-5 w-32 max-w-full" />
-    )
-  ) : (
-    (identity ?? person?.name)
-  );
+  const { image, title } = mediaIdentity(layout, loading, person, identity);
   const controls = cardControls(layout, loading, actions);
   const extra = loading ? supplementary?.skeleton : supplementary?.content;
   const shared = {
@@ -214,6 +215,20 @@ export function MediaCard({
       className,
     ),
   };
+  if (layout === "cover") {
+    return (
+      <CoverCard
+        {...shared}
+        as={as}
+        loading={loading}
+        identity={identity}
+        artwork={artwork}
+        summary={summary}
+        footer={footer}
+        controls={controls}
+      />
+    );
+  }
   if (layout === "portrait") {
     return (
       <Card {...shared}>
@@ -224,6 +239,7 @@ export function MediaCard({
           summary={summary}
           controls={controls}
           genres={person?.genre_tags}
+          selection={selection}
         />
         {!loading && footer}
       </Card>
@@ -250,11 +266,72 @@ export function MediaCard({
   );
 }
 
+function mediaIdentity(
+  layout: Layout,
+  loading: boolean,
+  person?: Person,
+  identity?: ReactNode,
+) {
+  const track = ["recommendation", "collection", "compact"].includes(layout);
+  const image = !track && (
+    <CardPortrait layout={layout} person={person} loading={loading} />
+  );
+  const title = loading ? (
+    track ? (
+      <TrackIdentitySkeleton />
+    ) : (
+      <Skeleton className="h-5 w-32 max-w-full" />
+    )
+  ) : (
+    (identity ?? person?.name)
+  );
+  return { image, title };
+}
+
+function CoverCard({
+  as,
+  loading,
+  artwork,
+  identity,
+  summary,
+  controls,
+  footer,
+  ...shared
+}: HTMLAttributes<HTMLElement> & {
+  as: "button" | "div";
+  loading: boolean;
+  artwork?: ReactNode;
+  identity?: ReactNode;
+  summary?: ReactNode;
+  controls?: ReactNode;
+  footer?: ReactNode;
+}) {
+  const Root = as === "button" && !loading ? "button" : Card;
+  return (
+    <Root {...shared} {...(Root === "button" && { type: "button" as const })}>
+      <span className="cover-card-artwork">
+        {loading ? <Skeleton className="size-full" /> : artwork}
+      </span>
+      <span className="cover-card-copy">
+        {loading ? <Skeleton className="h-4 w-3/4" /> : identity}
+        {loading ? (
+          <Skeleton className="h-3 w-1/2" />
+        ) : (
+          summary && <span className="cover-card-summary">{summary}</span>
+        )}
+      </span>
+      {controls}
+      {!loading && footer && <div className="cover-card-footer">{footer}</div>}
+    </Root>
+  );
+}
+
 function cardControls(
   layout: Layout,
   loading: boolean,
   actions?: (className: string) => ReactNode,
 ) {
+  if (layout === "cover") return !loading && actions?.("cover-card-action");
   if (layout === "portrait") {
     const tile = "portrait-card-action";
     return loading ? <Skeleton className={tile} /> : actions?.(tile);

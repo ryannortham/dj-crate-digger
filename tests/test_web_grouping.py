@@ -19,9 +19,19 @@ def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page):
         section = page.get_by_role("region", name=title, exact=True)
         trigger = section.get_by_role("button", name=title, exact=True)
         expect(trigger).to_have_attribute("aria-expanded", "false")
-        expect(section.locator("header p")).to_be_visible()
+        expect(section.locator("header .grouping-section-help")).to_be_visible()
         expect(section.locator(".editable-list")).to_have_count(0)
         assert section.evaluate("el => getComputedStyle(el).borderTopWidth") == "0px"
+
+    panels = page.locator('.grouping-settings [data-mobile-panel="list"]')
+    expect(panels).to_have_count(len(titles))
+    assert panels.evaluate_all("""rows => {
+        const gap = 8;
+        const boxes = rows.map(row => row.getBoundingClientRect());
+        return boxes.slice(1).every((box, i) =>
+            Math.abs(box.top - boxes[i].bottom - gap) < 1 &&
+            box.left === boxes[i].left && box.right === boxes[i].right);
+    }""")
 
     group = page.get_by_role("button", name="Groups and duos", exact=True)
     group.focus()
@@ -44,7 +54,9 @@ def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page):
         trigger.click()
         expect(page.get_by_label(label, exact=True)).to_have_count(0)
         expect(
-            page.get_by_role("region", name=title, exact=True).locator("header p")
+            page.get_by_role("region", name=title, exact=True).locator(
+                "header .grouping-section-help"
+            )
         ).to_be_visible()
         trigger.click()
         expect(page.get_by_label(label, exact=True)).to_have_value(value)

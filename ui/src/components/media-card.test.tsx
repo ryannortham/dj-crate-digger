@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { MediaCard } from "./media-card";
 
 afterEach(() => {
@@ -152,4 +152,73 @@ it("keeps the portrait layout while replacing placeholders with interactive cont
   expect(tools).toContainElement(view.getByText("2 sets"));
   expect(view.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   expect(view.container.querySelector("[data-slot='skeleton']")).toBeNull();
+});
+
+it("keeps the full artist target independent of the pickaxe", () => {
+  const open = vi.fn();
+  const toggle = vi.fn();
+  const props = {
+    layout: "portrait" as const,
+    identity: "Both",
+    selection: <button type="button" aria-label="Both" onClick={open} />,
+    actions: (className: string) => (
+      <button type="button" className={className} onClick={toggle}>
+        Add
+      </button>
+    ),
+  };
+  const view = render(<MediaCard {...props} loading />);
+  expect(view.queryByRole("button")).toBeNull();
+  view.rerender(<MediaCard {...props} />);
+  fireEvent.click(view.getByRole("button", { name: "Add" }));
+  expect(toggle).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
+  const target = view.getByRole("button", { name: "Both" });
+  expect(target).toHaveClass("portrait-card-select");
+  fireEvent.click(target);
+  expect(open).toHaveBeenCalledOnce();
+  expect(toggle).toHaveBeenCalledOnce();
+});
+
+it("reserves cover geometry and renders one action and a full-width detail region", () => {
+  const actions = vi.fn((className: string) => (
+    <button type="button" className={className}>
+      Progress
+    </button>
+  ));
+  const props = {
+    layout: "cover" as const,
+    identity: "Hands Up",
+    summary: "Enei",
+    artwork: <span>Artwork</span>,
+    actions,
+    footer: <div>Job details</div>,
+  };
+  const view = render(<MediaCard {...props} loading />);
+  expect(view.queryByRole("button")).toBeNull();
+  expect(view.queryByText("Job details")).toBeNull();
+  expect(actions).not.toHaveBeenCalled();
+  expect(
+    view.container.querySelector(".cover-card-artwork [data-slot='skeleton']"),
+  ).toBeTruthy();
+  view.rerender(<MediaCard {...props} />);
+  expect(actions).toHaveBeenCalledOnce();
+  expect(view.getByRole("button", { name: "Progress" })).toHaveClass(
+    "cover-card-action",
+  );
+  expect(view.getByText("Job details").parentElement).toHaveClass(
+    "cover-card-footer",
+  );
+  view.rerender(
+    <MediaCard
+      layout="cover"
+      as="button"
+      identity="Play Hands Up"
+      aria-current
+    />,
+  );
+  expect(view.getByRole("button", { name: "Play Hands Up" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
 });
