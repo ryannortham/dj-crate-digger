@@ -3,27 +3,11 @@
 }
 
 @media (max-width: 850px) {
-  main.owner-entry {
-    min-height: 100dvh;
-    padding: max(24px, env(safe-area-inset-top)) 20px
-      max(24px, env(safe-area-inset-bottom));
-    scrollbar-gutter: auto;
-  }
-  .owner-entry form > label:has(input[type="checkbox"]) {
-    min-height: 44px;
-  }
-  .owner-entry input[type="checkbox"] {
-    width: 20px;
-    height: 20px;
-    accent-color: var(--primary);
-  }
-  .owner-entry form > label:not(:has(input[type="checkbox"])),
   .owner-security label {
     display: grid;
     gap: 6px;
   }
-  .owner-entry button,
-  :is(.owner-entry, .settings-view) input:not([type="checkbox"]),
+  .settings-view input:not([type="checkbox"]),
   .settings-view
     :is(
       .setting-choice,
@@ -33,14 +17,7 @@
   :is(.owner-security, .connections-list) [data-slot="button"] {
     min-height: 44px;
   }
-  :is(.owner-entry, .settings-view) input:not([type="checkbox"]) {
-    font-size: 1rem;
-  }
-  .owner-entry button[type="submit"] {
-    background: var(--primary);
-    color: var(--primary-foreground);
-    border-color: transparent;
-    height: 48px;
+  .settings-view input:not([type="checkbox"]) {
     font-size: 1rem;
   }
   .connections-list [data-size="icon"] {

@@ -5,11 +5,22 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OwnerBoundary } from "./owner-boundary";
 import { broadcastLogout, expireAuth, setAuth } from "@/lib/auth";
 import { clearDrafts, drafts, getDraft } from "@/lib/autosave";
 import { queryClient } from "@/lib/api";
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
 
 afterEach(() => {
   cleanup();
@@ -17,6 +28,20 @@ afterEach(() => {
   queryClient.clear();
   vi.unstubAllGlobals();
   setAuth({ configured: true, authenticated: true, csrf: "fixture" });
+});
+
+it("checks for a remembered session as soon as a login tab becomes visible", async () => {
+  let authenticated = false;
+  const request = vi.fn(async () =>
+    Response.json({ configured: true, authenticated, csrf: "fixture" }),
+  );
+  vi.stubGlobal("fetch", request);
+  render(<OwnerBoundary>Saved library</OwnerBoundary>);
+  await screen.findByRole("heading", { name: "Sign in" });
+  authenticated = true;
+  fireEvent(document, new Event("visibilitychange"));
+  await screen.findByText("Saved library");
+  expect(request).toHaveBeenCalledTimes(2);
 });
 
 it("hides expired data and preserves an unsaved draft until owner login", async () => {

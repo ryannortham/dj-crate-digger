@@ -48,7 +48,7 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         page.get_by_label("Password", exact=True).fill(PASSWORD)
         page.get_by_role("button", name="Show password").click()
         expect(page.get_by_label("Password", exact=True)).to_have_attribute("type", "text")
-        page.get_by_label("Remember me for 30 days").check()
+        page.get_by_role("checkbox", name="Remember me for 30 days").check()
         page.get_by_role("button", name="Create owner").click()
         expect(page.get_by_role("heading", name="Account", exact=True, level=2)).to_be_visible()
         cookie = next(c for c in context.cookies() if c["name"] == "crate-digger-session")
@@ -74,7 +74,8 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         expect(password).to_have_attribute("type", "password")
         password.fill(PASSWORD)
         username_box = page.get_by_label("Username", exact=True).bounding_box()
-        password_box = password.bounding_box()
+        password_group = page.locator('[data-slot="input-group"]').filter(has=password)
+        password_box = password_group.bounding_box()
         toggle = page.get_by_role("button", name="Show password")
         toggle_box = toggle.bounding_box()
         assert username_box and password_box and toggle_box
@@ -82,7 +83,7 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         assert toggle_box["x"] + toggle_box["width"] <= password_box["x"] + password_box["width"]
         toggle.click()
         expect(password).to_be_focused()
-        assert password.bounding_box() == password_box
+        assert password_group.bounding_box() == password_box
         expect(password).to_have_attribute("type", "text")
         expect(password).to_have_value(PASSWORD)
         page.get_by_role("button", name="Hide password").click()

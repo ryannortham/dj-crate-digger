@@ -157,6 +157,20 @@
     @apply rounded border bg-muted px-2 py-1 text-xs;
   }
 }
+main.owner-entry {
+  min-height: 100dvh;
+  padding: max(24px, env(safe-area-inset-top)) 20px
+    max(24px, env(safe-area-inset-bottom));
+  scrollbar-gutter: auto;
+  background:
+    radial-gradient(
+      ellipse at 50% 0%,
+      color-mix(in srgb, var(--primary) 10%, transparent),
+      transparent 65%
+    ),
+    var(--shell-background);
+}
+
 .app-shell,
 body {
   --scrollbar-thumb: color-mix(

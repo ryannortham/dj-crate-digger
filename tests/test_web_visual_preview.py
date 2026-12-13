@@ -61,7 +61,7 @@ def preview_origin(tmp_path):
             thread.join(timeout=10)
 
 
-def open_preview(page, preview_origin):
+def visit_preview(page, preview_origin):
     page.set_default_timeout(15000)
     page.route(
         "**/*",
@@ -72,13 +72,33 @@ def open_preview(page, preview_origin):
         ),
     )
     page.goto(preview_origin)
+
+
+def open_preview(page, preview_origin, *, remember=False):
+    visit_preview(page, preview_origin)
     # An empty SVG still has a layout box if the external mark fails to load.
     expect(page.locator("h1 svg use")).to_be_visible()
     page.get_by_label("Username").fill("owner")
     page.get_by_label("Password", exact=True).fill(PASSWORD)
+    if remember:
+        page.get_by_text("Remember me for 30 days").click()
+        expect(page.get_by_role("checkbox")).to_be_checked()
     page.get_by_role("button", name="Sign in").click()
     expect(page.locator(".brand-logo use")).to_be_visible(timeout=15000)
     page.get_by_role("button", name="Listen", exact=True).click()
+
+
+def test_remembered_login_survives_browser_restart(web_playwright, tmp_path, preview_origin):
+    profile = tmp_path / "profile"
+    with web_playwright.chromium.launch_persistent_context(profile) as browser:
+        open_preview(browser.pages[0], preview_origin, remember=True)
+        cookie = next(c for c in browser.cookies() if c["name"] == "crate-digger-session")
+        assert 29 * 86400 < cookie["expires"] - time.time() <= 30 * 86400
+    with web_playwright.chromium.launch_persistent_context(profile) as browser:
+        page = browser.pages[0]
+        visit_preview(page, preview_origin)
+        expect(page.locator(".brand-logo use")).to_be_visible(timeout=15000)
+        expect(page.get_by_role("heading", name="Sign in")).to_have_count(0)
 
 
 def test_touch_workspace_rotation(web_browser, preview_origin):

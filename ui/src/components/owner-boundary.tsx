@@ -7,6 +7,15 @@ import {
   type ReactNode,
   type FormEvent,
 } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
+import {
+  InputGroup,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -65,6 +74,11 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
     const storage = (event: StorageEvent) => {
       if (event.key === "crate-digger-logout") logout();
     };
+    // A backgrounded tab can still show the login form after another tab signs in.
+    const resume = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", resume);
     window.addEventListener("owner-expired", stop);
     window.addEventListener("owner-logout", logout);
     window.addEventListener("storage", storage);
@@ -72,6 +86,7 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
     const timer = setInterval(() => void refresh(), 20_000);
     return () => {
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("owner-expired", stop);
       window.removeEventListener("owner-logout", logout);
       window.removeEventListener("storage", storage);
@@ -113,68 +128,107 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
     }
   }
   if (state?.authenticated) return children;
+  const feedback = error && (
+    <Alert variant="destructive">
+      <AlertDescription>{error}</AlertDescription>
+    </Alert>
+  );
   return (
-    <main className="owner-entry mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 p-6">
-      <h1 className="flex items-center gap-2.5 text-2xl font-semibold">
-        <BrandMark className="size-7 text-primary" />
+    <main className="owner-entry flex flex-col items-center justify-center gap-7">
+      <h1 className="flex items-center gap-3 text-2xl font-semibold">
+        <BrandMark className="size-9 text-primary" />
         Crate Digger
       </h1>
-      {!state ? (
-        <>
-          <p>Connecting…</p>
-          {error && <p role="alert">{error}</p>}
-          <Button onClick={() => void refresh()}>Retry</Button>
-        </>
-      ) : (
-        <form
-          onSubmit={(event) => void submit(event)}
-          className="flex flex-col gap-4"
-        >
-          <h2>{state.configured ? "Sign in" : "Set up owner"}</h2>
-          {!state.configured && (
-            <>
-              <p>
-                Run <code>crate-digger owner setup-code</code> in the container,
-                then enter its code here.
-              </p>
-              <label>
-                Setup code
-                <Input name="code" required autoComplete="one-time-code" />
-              </label>
-            </>
+      <Card className="w-full max-w-[25rem] gap-5 py-6 sm:py-8">
+        <CardHeader className="sm:px-8">
+          <h2>
+            {!state
+              ? "Connecting…"
+              : state.configured
+                ? "Sign in"
+                : "Set up owner"}
+          </h2>
+        </CardHeader>
+        <CardContent className="sm:px-8">
+          {!state ? (
+            <div className="grid gap-4">
+              {feedback}
+              {error && <Button onClick={() => void refresh()}>Retry</Button>}
+            </div>
+          ) : (
+            <form
+              onSubmit={(event) => void submit(event)}
+              className="grid gap-5"
+            >
+              {!state.configured && (
+                <Field className="gap-2">
+                  <FieldLabel htmlFor="owner-code">Setup code</FieldLabel>
+                  <Input
+                    id="owner-code"
+                    className="h-11"
+                    name="code"
+                    required
+                    autoComplete="one-time-code"
+                    aria-describedby="owner-code-help"
+                  />
+                  <FieldDescription id="owner-code-help">
+                    Run <code>crate-digger owner setup-code</code> in the
+                    container, then enter its code here.
+                  </FieldDescription>
+                </Field>
+              )}
+              <Field className="gap-2">
+                <FieldLabel htmlFor="owner-username">Username</FieldLabel>
+                <Input
+                  id="owner-username"
+                  className="h-11"
+                  name="username"
+                  required
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  maxLength={100}
+                />
+              </Field>
+              <OwnerPassword configured={state.configured} />
+              <Field orientation="horizontal" className="-my-2 gap-2.5">
+                <Checkbox
+                  id="owner-remember"
+                  name="remember"
+                  className="size-5"
+                />
+                <FieldLabel
+                  htmlFor="owner-remember"
+                  className="min-h-11 cursor-pointer font-normal"
+                >
+                  Remember me for 30 days
+                </FieldLabel>
+              </Field>
+              {feedback}
+              <Button
+                disabled={busy}
+                type="submit"
+                variant="ghost"
+                className="h-12 bg-primary text-base font-semibold text-primary-foreground not-disabled:not-aria-disabled:hover:bg-primary/90"
+              >
+                {state.configured ? "Sign in" : "Create owner"}
+              </Button>
+            </form>
           )}
-          <label>
-            Username
-            <Input
-              className="h-11"
-              name="username"
-              required
-              autoComplete="username"
-              maxLength={100}
-            />
-          </label>
-          <OwnerPassword configured={state.configured} />
-          <label className="flex items-center gap-2">
-            <input type="checkbox" name="remember" />
-            Remember me for 30 days
-          </label>
-          {error && <p role="alert">{error}</p>}
-          <Button disabled={busy} type="submit">
-            {state.configured ? "Sign in" : "Create owner"}
-          </Button>
-        </form>
-      )}
+        </CardContent>
+      </Card>
     </main>
   );
 }
 
 function OwnerPassword({ configured }: { configured: boolean }) {
   const [visible, setVisible] = useState(false);
+  const Icon = visible ? EyeOff : Eye;
   return (
-    <div>
-      <label htmlFor="owner-password">Password</label>
-      <div className="relative">
-        <Input
+    <Field className="gap-2">
+      <FieldLabel htmlFor="owner-password">Password</FieldLabel>
+      <InputGroup className="h-11">
+        <InputGroupInput
           id="owner-password"
           name="password"
           type={visible ? "text" : "password"}
@@ -182,25 +236,18 @@ function OwnerPassword({ configured }: { configured: boolean }) {
           minLength={configured ? undefined : 8}
           maxLength={1024}
           autoComplete={configured ? "current-password" : "new-password"}
-          className="h-11 pr-12"
+          className="h-full"
         />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          tooltip={false}
-          className="absolute inset-y-0 right-0 size-11 text-muted-foreground hover:text-foreground"
+        <InputGroupButton
+          size="icon-sm"
+          className="size-11 text-muted-foreground hover:text-foreground"
           onPointerDown={(event) => event.preventDefault()}
           aria-label={visible ? "Hide password" : "Show password"}
           onClick={() => setVisible((previous) => !previous)}
         >
-          {visible ? (
-            <EyeOff className="size-5" aria-hidden />
-          ) : (
-            <Eye className="size-5" aria-hidden />
-          )}
-        </Button>
-      </div>
-    </div>
+          <Icon className="size-5" aria-hidden />
+        </InputGroupButton>
+      </InputGroup>
+    </Field>
   );
 }
