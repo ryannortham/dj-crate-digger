@@ -1,6 +1,6 @@
 import { ErrorDetails } from "@/components/error-details";
 import { conciseErrorMessage } from "@/lib/format";
-import { useMedia } from "@/hooks/use-media";
+import { SettingsDisclosure } from "./compact-settings";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, apiResponse, json } from "@/lib/api";
@@ -92,7 +92,7 @@ function HostCard({
   };
   const active = ["registered", "connected"].includes(host.status);
   return (
-    <div className="space-y-3 rounded-lg border p-4">
+    <div className="collection-host space-y-3 rounded-lg border p-4">
       <h3 className="font-semibold">{host.label}</h3>
       <p>
         {host.status === "revocation_pending"
@@ -208,7 +208,7 @@ function HostCard({
                   ))}
                 </select>
               </label>
-              <div className="flex gap-2">
+              <div className="migration-actions flex gap-2">
                 <Button
                   disabled={
                     busy || !local || !tested || draft.selected.length !== 1
@@ -373,7 +373,6 @@ function HostCard({
 }
 
 export function CollectionHosts() {
-  const compact = useMedia("(max-width: 600px)");
   const query = useQuery({
     queryKey: ["collection-hosts"],
     queryFn: () => api<Listing>("/api/collection-hosts"),
@@ -448,16 +447,9 @@ export function CollectionHosts() {
       aria-label="Collection hosts"
     >
       <h2 className="text-xl font-semibold">Collection hosts</h2>
-      {compact ? (
-        <details>
-          <summary className="cursor-pointer py-3 font-medium">
-            Set up a computer
-          </summary>
-          <div className="space-y-4">{setup}</div>
-        </details>
-      ) : (
-        setup
-      )}
+      <SettingsDisclosure title="Set up a computer">
+        <div className="space-y-4">{setup}</div>
+      </SettingsDisclosure>
       {query.data?.hosts.map((host) => (
         <HostCard
           key={host.id}

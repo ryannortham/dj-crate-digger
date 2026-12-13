@@ -9,23 +9,38 @@ import { usePhoneLayer } from "@/hooks/use-phone-navigation";
 import { Search } from "lucide-react";
 import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 import { SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { TabsList } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
 export function ScreenHeading({
   children,
   leading,
-  trailing,
 }: {
   children: ReactNode;
   leading?: ReactNode;
-  trailing?: ReactNode;
 }) {
   return (
     <div className="page-heading">
       {leading}
       <h1 id="heading">{children}</h1>
-      {trailing}
     </div>
+  );
+}
+
+// Screen navigation shares one presentation. Each screen keeps its own Radix
+// triggers so that prefetch, keyboard handling and selection stay local.
+export function ScreenTabs({
+  children,
+  ...props
+}: {
+  "aria-label": string;
+  id?: string;
+  children: ReactNode;
+}) {
+  return (
+    <TabsList {...props} segmented className="screen-tabs">
+      {children}
+    </TabsList>
   );
 }
 

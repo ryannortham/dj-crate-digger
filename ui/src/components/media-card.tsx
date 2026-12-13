@@ -1,10 +1,21 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import { isValidElement, type HTMLAttributes, type ReactNode } from "react";
+import { Slot } from "radix-ui";
+import { ArtistGenreTags } from "@/components/artist-genre-tags";
+import { Portrait } from "@/components/artwork";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { Person } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import "./portrait-card.css";
 
 type Layout =
-  "history" | "artist" | "deck" | "recommendation" | "collection" | "compact";
+  | "history"
+  | "artist"
+  | "deck"
+  | "portrait"
+  | "recommendation"
+  | "collection"
+  | "compact";
 export type CardFact = { label: string; value?: ReactNode; className?: string };
 type Content = { content: ReactNode; skeleton: ReactNode };
 
@@ -12,6 +23,7 @@ const layouts: Record<Layout, string> = {
   history: "dig-history-person dig-person-card",
   artist: "person-row person-affinity-card",
   deck: "dig-selector dig-person dig-person-card",
+  portrait: "portrait-card rounded-lg",
   recommendation:
     "profile-item-card profile-track profile-song-card profile-recommendation",
   collection:
@@ -67,18 +79,83 @@ function TrackIdentitySkeleton() {
   );
 }
 
+function CardPortrait({
+  layout,
+  person,
+  loading,
+}: {
+  layout: Layout;
+  person?: Person;
+  loading: boolean;
+}) {
+  const className = cn(
+    "person-card-image",
+    layout === "artist" && "person-portrait",
+    (layout === "deck" || layout === "history") && "dig-hero-image",
+  );
+  if (loading) return <Skeleton className={className} />;
+  return person && <Portrait person={person} className={className} />;
+}
+
+function PortraitCardRow({
+  loading,
+  image,
+  title,
+  summary,
+  controls,
+  genres,
+}: {
+  loading: boolean;
+  image: ReactNode;
+  title: ReactNode;
+  summary: ReactNode;
+  controls: ReactNode;
+  genres?: string[];
+}) {
+  return (
+    <div className="portrait-card-row">
+      <div className="portrait-card-identity">
+        {image}
+        {!loading && (
+          <Slot.Root className="portrait-card-name">
+            {isValidElement(title) ? title : <span>{title}</span>}
+          </Slot.Root>
+        )}
+      </div>
+      <div className="portrait-card-details">
+        <div className="portrait-card-tools">
+          {loading ? (
+            <Skeleton className="portrait-card-summary h-4 w-24" />
+          ) : (
+            <span className="portrait-card-summary">{summary}</span>
+          )}
+          {controls}
+        </div>
+        {loading ? (
+          <div className="person-genre-overflow gap-1">
+            <Skeleton className="h-6 w-20 rounded-full" />
+            <Skeleton className="h-6 w-16 rounded-full" />
+          </div>
+        ) : genres?.length ? (
+          <ArtistGenreTags genres={genres} expandable />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Prescribed media-card layouts, shared by loaded and loading content.
  *
  * history: identity / facts / dig toggle; artist: identity / facts / trust controls.
  * deck: identity / sets and genres / dig toggle.
+ * portrait: compact artist photo and name / summary and actions / single genre row.
  * recommendation: track identity / dates / review controls.
  * collection: track identity / activity / metadata. compact: track identity / verdict.
  *
- * Keep placement, fades, typography and responsive rules in styles.css. Callers
- * supply TrackPlaybackButton + TrackTitle for track identity, or a person link;
- * forward the supplied className to artwork and action controls. className on
- * the card is for feature hooks, not layout overrides. Facts generate their own
+ * Callers supply TrackPlaybackButton + TrackTitle for track identity, or a person
+ * with an optional interactive name. Forward the supplied action className to the
+ * primary action. Reserve className on the card for feature hooks. Facts generate
  * loading values; supplementary content supplies a placeholder inside the same
  * region. Do not build separate card skeleton markup in feature screens.
  */
@@ -86,7 +163,8 @@ export function MediaCard({
   layout,
   loading = false,
   identity,
-  artwork,
+  person,
+  summary,
   facts = [],
   metadata = [],
   actions,
@@ -99,7 +177,8 @@ export function MediaCard({
   layout: Layout;
   loading?: boolean;
   identity?: ReactNode;
-  artwork?: (className: string) => ReactNode;
+  person?: Person;
+  summary?: ReactNode;
   facts?: readonly CardFact[];
   metadata?: readonly CardFact[];
   actions?: (className: string) => ReactNode;
@@ -108,13 +187,9 @@ export function MediaCard({
   footer?: ReactNode;
 }) {
   const track = ["recommendation", "collection", "compact"].includes(layout);
-  const imageClass =
-    layout === "artist"
-      ? "person-portrait person-card-image"
-      : "dig-hero-image person-card-image";
-  const image =
-    !track &&
-    (loading ? <Skeleton className={imageClass} /> : artwork?.(imageClass));
+  const image = !track && (
+    <CardPortrait layout={layout} person={person} loading={loading} />
+  );
   const title = loading ? (
     track ? (
       <TrackIdentitySkeleton />
@@ -122,7 +197,7 @@ export function MediaCard({
       <Skeleton className="h-5 w-32 max-w-full" />
     )
   ) : (
-    identity
+    (identity ?? person?.name)
   );
   const controls = cardControls(layout, loading, actions);
   const extra = loading ? supplementary?.skeleton : supplementary?.content;
@@ -139,6 +214,21 @@ export function MediaCard({
       className,
     ),
   };
+  if (layout === "portrait") {
+    return (
+      <Card {...shared}>
+        <PortraitCardRow
+          loading={loading}
+          image={image}
+          title={title}
+          summary={summary}
+          controls={controls}
+          genres={person?.genre_tags}
+        />
+        {!loading && footer}
+      </Card>
+    );
+  }
   const content = (
     <CardRegions
       layout={layout}
@@ -165,6 +255,10 @@ function cardControls(
   loading: boolean,
   actions?: (className: string) => ReactNode,
 ) {
+  if (layout === "portrait") {
+    const tile = "portrait-card-action";
+    return loading ? <Skeleton className={tile} /> : actions?.(tile);
+  }
   const actionCount =
     layout === "recommendation"
       ? 3

@@ -136,11 +136,13 @@ export function DigToggle({
   selection,
   className,
   disabled = false,
+  iconOnly = false,
 }: {
   person: Person;
   selection: ReturnType<typeof useDigSelection>;
   className?: string;
   disabled?: boolean;
+  iconOnly?: boolean;
 }) {
   const compact = useMobile();
   const { dig, digLocked, pendingDig, onDeck, toggleDig } = selection;
@@ -162,7 +164,7 @@ export function DigToggle({
       tooltip={onDeck(person) ? "Remove from next dig" : "Add to next dig"}
       onClick={() => void toggleDig(person)}
     >
-      {compact ? (
+      {compact && !iconOnly ? (
         onDeck(person) ? (
           <>
             <Check />

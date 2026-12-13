@@ -14,7 +14,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Pause, Play, Volume, Volume1, Volume2, VolumeX } from "lucide-react";
+import { Volume, Volume1, Volume2, VolumeX } from "lucide-react";
 import { api, readStorage, writeStorage } from "@/lib/api";
 import type { Link, Track } from "@/lib/types";
 import { Hint } from "@/components/ui/tooltip";
@@ -24,7 +24,7 @@ import { ExternalLink } from "@/components/shared";
 import { TrackTransition } from "@/components/track-transition";
 import { ReviewActions, type LibraryState } from "./library";
 import { ProviderIcon } from "@/components/provider-icon";
-import { Transport } from "@/components/transport";
+import { PlaybackIcon, Transport } from "@/components/transport";
 import { MiniPlayer } from "@/components/mini-player";
 import { Cover } from "@/components/artwork";
 import { dateLabel } from "@/lib/format";
@@ -706,10 +706,13 @@ export function TrackPlaybackButton({
     ) : (
       <span className={`${className} size-8`}>{position}</span>
     );
-  const icon = playing ? (
-    <Pause className="track-play text-foreground" aria-hidden="true" />
-  ) : (
-    <Play className="track-play text-foreground" aria-hidden="true" />
+  const loading = current && playback.loading;
+  const icon = (
+    <PlaybackIcon
+      loading={loading}
+      playing={playing}
+      className="track-play text-foreground"
+    />
   );
   return (
     <Button
@@ -717,8 +720,9 @@ export function TrackPlaybackButton({
       size={artwork ? "default" : "icon-sm"}
       className={className}
       tooltip={tooltip}
-      aria-label={`${playing ? "Pause" : "Play"} ${track.title}`}
-      disabled={current && playback.loading}
+      aria-label={`${loading ? "Loading" : playing ? "Pause" : "Play"} ${track.title}`}
+      aria-busy={loading}
+      disabled={loading}
       data-playing={playing}
       data-current={(current && playback.showCurrent) || undefined}
       onClick={() => {

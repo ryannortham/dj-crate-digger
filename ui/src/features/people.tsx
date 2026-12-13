@@ -1,5 +1,7 @@
+import { ArtistGenreTags } from "@/components/artist-genre-tags";
+import { MobileListRowSkeleton } from "@/components/mobile-list-row";
 import { PhoneTrackRow } from "@/components/library-track-row";
-import { useOpenTrack } from "@/components/workspace-panel";
+import { useOpenTrack, WorkspaceHeader } from "@/components/workspace-panel";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import { useAlignedMediaCards } from "@/hooks/use-aligned-media-cards";
@@ -49,7 +51,11 @@ import { dateLabel, labels, safeUrl } from "@/lib/format";
 import type { Page, Person, PersonProfile, Role, Track } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
-import { ScreenDialogContent, useScreenDialog } from "@/components/screen";
+import {
+  ScreenDialogContent,
+  ScreenHeading,
+  useScreenDialog,
+} from "@/components/screen";
 import { ExternalLink, Failure } from "@/components/shared";
 import { Portrait } from "@/components/artwork";
 import { ReviewActions, type LibraryState } from "./library";
@@ -63,84 +69,6 @@ const profileSections = [
   ["tracklists", "Sets"],
 ] as const;
 const profilePageSize = 20;
-function ArtistGenreTags({ genres }: { genres: string[] }) {
-  const container = useRef<HTMLDivElement>(null);
-  const measurements = useRef<HTMLUListElement>(null);
-  const [visible, setVisible] = useState(genres.length);
-  useLayoutEffect(() => {
-    const row = container.current!;
-    const measure = measurements.current!;
-    const update = () => {
-      const items = Array.from(measure.children) as HTMLElement[];
-      const gap = parseFloat(getComputedStyle(measure).columnGap) || 0;
-      const widths = items
-        .slice(0, genres.length)
-        .map((item) => item.getBoundingClientRect().width);
-      const available = row.clientWidth;
-      let count = genres.length;
-      while (count > 0) {
-        const used = widths
-          .slice(0, count)
-          .reduce((sum, width) => sum + width, 0);
-        const hidden = genres.length - count;
-        const counter = hidden
-          ? items[genres.length + hidden - 1].getBoundingClientRect().width
-          : 0;
-        if (
-          used + gap * (count - 1 + Number(hidden > 0)) + counter <=
-          available
-        )
-          break;
-        count -= 1;
-      }
-      setVisible(count);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(row);
-    void document.fonts.ready.then(update);
-    return () => observer.disconnect();
-  }, [genres]);
-  return (
-    <div className="person-genres">
-      <span className="text-muted-foreground">Genres:</span>
-      <div className="person-genre-overflow" ref={container}>
-        <ul className="profile-genre-tags" aria-label="Genres">
-          {genres.slice(0, visible).map((genre) => (
-            <Badge key={genre} variant="secondary" asChild>
-              <li>{genre}</li>
-            </Badge>
-          ))}
-          {visible < genres.length && (
-            <Hint content={genres.slice(visible).join(", ")}>
-              <Badge variant="secondary" asChild>
-                <li aria-label={genres.slice(visible).join(", ")}>
-                  {`+${genres.length - visible}`}
-                </li>
-              </Badge>
-            </Hint>
-          )}
-        </ul>
-        <ul
-          className="profile-genre-tags person-genre-measure"
-          ref={measurements}
-          aria-hidden="true"
-        >
-          {genres.map((genre) => (
-            <Badge key={genre} variant="secondary" asChild>
-              <li>{genre}</li>
-            </Badge>
-          ))}
-          {genres.map((_, index) => (
-            <Badge key={index} variant="secondary" asChild>
-              <li>{`+${index + 1}`}</li>
-            </Badge>
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
-}
 function GenreTagsSkeleton() {
   return (
     <ul className="profile-genre-tags" aria-hidden="true">
@@ -188,7 +116,10 @@ function artistSupplementary(person?: Person) {
           initial={person.affinities}
         />
         {!!person.genre_tags?.length && (
-          <ArtistGenreTags genres={person.genre_tags} />
+          <div className="person-genres">
+            <span className="text-muted-foreground">Genres:</span>
+            <ArtistGenreTags genres={person.genre_tags} />
+          </div>
         )}
       </>
     ),
@@ -289,6 +220,7 @@ function ProfileSkeleton({
   return (
     <>
       <header className="profile-heading profile-loading">
+        {compact && <Skeleton className="profile-dig-toggle h-11 w-28" />}
         <div className="profile-portrait">
           {person ? (
             <Portrait person={person} className="profile-hero-image" />
@@ -321,22 +253,19 @@ function ProfileSkeleton({
             )}
           </div>
         </div>
-        {compact && (
-          <div className="profile-jumps" aria-hidden="true">
-            {profileSections.map(([key]) => (
-              <Skeleton key={key} className="h-11 flex-1" />
-            ))}
-          </div>
-        )}
         <div className="profile-details" aria-hidden="true">
           <div className="profile-biography space-y-2 max-w-prose">
             <Skeleton className="my-1 h-3 w-8" />
             <div className="space-y-3 py-1">
-              {[0, 1, 2, 3].map((row) => (
+              {(compact ? [0, 1, 2] : [0, 1, 2, 3]).map((row) => (
                 <Skeleton className="h-3 w-full" key={row} />
               ))}
             </div>
             <Skeleton className="h-5 w-20" />
+          </div>
+          <div className="profile-genres">
+            <Skeleton className="my-1 h-3 w-16" />
+            <GenreTagsSkeleton />
           </div>
         </div>
         <div className="profile-facts" aria-hidden="true">
@@ -360,10 +289,6 @@ function ProfileSkeleton({
               </div>
             ))}
           </dl>
-          <div className="profile-genres">
-            <Skeleton className="my-1 h-3 w-16" />
-            <GenreTagsSkeleton />
-          </div>
         </div>
         <div className="profile-controls" aria-hidden="true">
           <Skeleton className="my-1 h-3 w-28" />
@@ -393,6 +318,8 @@ function ProfileSkeleton({
                     <Skeleton className="h-4 w-2/3" />
                     <Skeleton className="h-3 w-1/3" />
                   </Card>
+                ) : compact ? (
+                  <MobileListRowSkeleton key={row} variant="cover" />
                 ) : (
                   <MediaCard
                     key={row}
@@ -425,6 +352,38 @@ function prefetchProfile(id?: number) {
       queryFn: () => getProfile(id),
     });
 }
+function PhoneTrackFacts({
+  section,
+  item,
+}: {
+  section: "recommendations" | "collection";
+  item: Track;
+}) {
+  const { facts, metadata } = profileTrackFacts(section, item);
+  return (
+    <div className="phone-track-dates profile-track-facts">
+      {metadata.length > 0 && (
+        <div className="profile-song-metadata">
+          {metadata.map(({ label, value }) =>
+            label === "Genre" ? (
+              <div key={label}>{value}</div>
+            ) : (
+              <span key={label}>
+                {label} {value}
+              </span>
+            ),
+          )}
+        </div>
+      )}
+      {facts.map(({ label, value }) => (
+        <span key={label}>
+          {label} {value}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function ProfileRows({
   id,
   role,
@@ -558,19 +517,7 @@ function ProfileRows({
           play={() => play(item, tracks)}
           inspect={() => inspect(item, tracks)}
         >
-          <div className="phone-track-dates">
-            {Object.values(profileTrackFacts(section, item))
-              .flat()
-              .map(
-                (fact) =>
-                  fact.value != null &&
-                  fact.value !== "" && (
-                    <span key={fact.label}>
-                      {fact.label} {fact.value}
-                    </span>
-                  ),
-              )}
-          </div>
+          <PhoneTrackFacts section={section} item={item} />
         </PhoneTrackRow>
       ) : (
         <MediaCard
@@ -632,8 +579,8 @@ function ProfileRows({
       {preview ? rows.slice(0, 3) : rows}
       {preview && (
         <Button
-          variant="secondary"
-          className="min-h-11"
+          variant="ghost"
+          className="min-h-11 text-primary"
           onClick={() => {
             setShowAll(true);
             saveLibraryLocation(locationKey, { showAll: true });
@@ -726,7 +673,11 @@ function Profile({
     let nextFrame: number;
     const frame = requestAnimationFrame(() => {
       nextFrame = requestAnimationFrame(() => {
-        if (queryClient.isFetching({ queryKey: ["people", id] })) return;
+        if (
+          restored.current ||
+          queryClient.isFetching({ queryKey: ["people", id] })
+        )
+          return;
         const main = document.querySelector("main");
         if (main) main.scrollTop = savedProfile.current.scrollTop ?? 0;
         restored.current = true;
@@ -805,7 +756,10 @@ function Profile({
             ["Disliked", person.disliked_tracks ?? 0],
           ].map(([label, value]) => (
             <div key={label}>
-              <dt>{label}:</dt>
+              <dt>
+                {label}
+                <span className={compact ? "sr-only" : undefined}>:</span>
+              </dt>
               <dd>{value}</dd>
             </div>
           ))}
@@ -871,20 +825,64 @@ function Profile({
         {!!person.genre_tags?.length && (
           <section className="profile-genres" aria-label="Genres">
             <h2 className="text-sm font-semibold">Genres</h2>
-            <ul className="profile-genre-tags">
-              {person.genre_tags.map((genre) => (
-                <Badge key={genre} variant="secondary" asChild>
-                  <li>{genre}</li>
-                </Badge>
-              ))}
-            </ul>
+            {compact ? (
+              <ArtistGenreTags genres={person.genre_tags} expandable />
+            ) : (
+              <ul className="profile-genre-tags">
+                {person.genre_tags.map((genre) => (
+                  <Badge key={genre} variant="secondary" asChild>
+                    <li>{genre}</li>
+                  </Badge>
+                ))}
+              </ul>
+            )}
           </section>
         )}
       </div>
     );
   return (
     <div className="person-profile">
-      {query.error && !person && (
+      {compact && (
+        <WorkspaceHeader>
+          <header className="artist-toolbar">
+            <ScreenHeading
+              leading={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Back"
+                  onClick={onBack}
+                >
+                  <ArrowLeft />
+                </Button>
+              }
+            >
+              Artists
+            </ScreenHeading>
+            <nav className="profile-jumps" aria-label="Jump to artist section">
+              {profileSections.map(([key, title]) => (
+                <Button
+                  key={key}
+                  variant="ghost"
+                  disabled={!person}
+                  onClick={() => {
+                    // An explicit jump wins over any pending scroll restoration.
+                    restored.current = true;
+                    const trigger = triggers.current.get(key);
+                    if (!expanded.includes(key)) trigger?.click();
+                    trigger?.focus({ preventScroll: true });
+                    trigger?.scrollIntoView({ block: "start" });
+                  }}
+                >
+                  <span className="sr-only">Go to </span>
+                  {key === "recommendations" ? "Tracks" : title}
+                </Button>
+              ))}
+            </nav>
+          </header>
+        </WorkspaceHeader>
+      )}
+      {!compact && query.error && !person && (
         <Button variant="ghost" aria-label="Back" onClick={onBack}>
           <ArrowLeft />
           Back
@@ -899,43 +897,6 @@ function Profile({
           <>
             {query.error && (
               <Failure error={query.error} retry={() => void query.refetch()} />
-            )}
-            {compact && (
-              <div className="artist-toolbar">
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Back"
-                    onClick={onBack}
-                  >
-                    <ArrowLeft />
-                  </Button>
-                  <strong className="truncate">Artists</strong>
-                </div>
-                {
-                  <nav
-                    className="profile-jumps"
-                    aria-label="Jump to artist section"
-                  >
-                    {profileSections.map(([key, title]) => (
-                      <Button
-                        key={key}
-                        variant="secondary"
-                        onClick={() => {
-                          const trigger = triggers.current.get(key);
-                          if (!expanded.includes(key)) trigger?.click();
-                          trigger?.focus({ preventScroll: true });
-                          trigger?.scrollIntoView({ block: "start" });
-                        }}
-                      >
-                        <span className="sr-only">Go to </span>
-                        {key === "recommendations" ? "Tracks" : title}
-                      </Button>
-                    ))}
-                  </nav>
-                }
-              </div>
             )}
             <header
               className={`profile-heading${biography?.biography || person.genre_tags?.length ? "" : " profile-heading-no-bio"}`}
@@ -1187,9 +1148,7 @@ export function People({
                 layout="artist"
                 role="article"
                 key={person.person_id || person.name}
-                artwork={(className) => (
-                  <Portrait person={person} className={className} />
-                )}
+                person={person}
                 identity={
                   <Button
                     variant="link"
@@ -1203,6 +1162,7 @@ export function People({
                 facts={artistFacts(person)}
                 actions={(className) => (
                   <DigToggle
+                    iconOnly
                     className={className}
                     person={person}
                     selection={digSelection}

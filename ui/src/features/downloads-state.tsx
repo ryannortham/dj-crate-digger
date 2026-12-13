@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, json, readStorage, writeStorage, queryClient } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
+import { useMobile } from "@/hooks/use-mobile";
 import { streamDownloads, type DownloadMessage } from "@/lib/download-stream";
 import type { Run, RunStage } from "@/lib/types";
 
@@ -311,12 +312,15 @@ export function DownloadsToast({
   open: () => void;
 }) {
   const { jobs, connection } = useDownloads();
+  const mobile = useMobile();
   const current = useRef<string | null>(null);
   const observed = useRef<Set<string>>(new Set());
   useEffect(() => {
     const active = jobs.filter(activeDownload);
     for (const job of active) observed.current.add(job.id);
-    if (visible) {
+    // The phone tab already shows live progress. Keep tracking these jobs so
+    // the owner still gets the completion or failure notice away from Downloads.
+    if (visible || (mobile && active.length > 0)) {
       if (current.current) toast.close(current.current);
       current.current = null;
       return;
@@ -331,16 +335,21 @@ export function DownloadsToast({
           ? "Reconnecting… Downloads continue."
           : `Downloading tracks · ${complete} complete · ${active.length} pending`
         : errors
-          ? `${complete} downloaded · ${errors} need attention`
-          : `${complete} tracks downloaded`,
+          ? `${complete} downloaded · ${errors} ${errors === 1 ? "needs" : "need"} attention`
+          : `${complete} ${complete === 1 ? "track" : "tracks"} downloaded`,
       type: active.length ? "loading" : errors ? "error" : "success",
       timeout: active.length || errors ? 0 : 5000,
-      actionProps: { children: "View downloads", onClick: open },
+      actionProps: {
+        className: "download-notice-action",
+        children: mobile ? "View" : "View downloads",
+        "aria-label": "View downloads",
+        onClick: open,
+      },
     };
     if (current.current) toast.update(current.current, options);
     else current.current = toast.add(options);
     if (!active.length) observed.current.clear();
-  }, [jobs, connection, visible, open]);
+  }, [jobs, connection, visible, open, mobile]);
   useEffect(
     () => () => {
       if (current.current) toast.close(current.current);

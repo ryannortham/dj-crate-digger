@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { BrandMark } from "@/components/brand-mark";
+import { useMobile } from "@/hooks/use-mobile";
 import { Check, Circle } from "lucide-react";
 
 interface Setup {
@@ -30,7 +32,7 @@ export function SetupChecklist() {
   if (!query.data?.setup?.needed) return null;
   return (
     <section
-      className="mb-8 space-y-4 rounded-lg border p-5"
+      className="setup-checklist mb-8 space-y-4 rounded-lg border p-5"
       aria-label="Getting started"
     >
       <h2 className="text-lg font-semibold">Get ready for your first dig</h2>
@@ -89,11 +91,13 @@ export function SetupPrompt({
   onConnections: () => void;
   onSkip: () => void;
 }) {
+  const mobile = useMobile();
   return (
     <section
-      className="mx-auto max-w-xl space-y-5 py-10"
+      className="setup-prompt mx-auto max-w-xl space-y-5 py-10"
       aria-labelledby="setup-heading"
     >
+      {mobile && <BrandMark className="mx-auto size-12 text-primary" />}
       <h1 id="setup-heading" className="text-2xl font-semibold">
         Welcome to Crate Digger
       </h1>
@@ -101,7 +105,9 @@ export function SetupPrompt({
         Connect your collection and set up track assessments to prepare your
         first dig. You can add listening and downloads whenever you like.
       </p>
-      <Button onClick={onConnections}>Open Connections</Button>
+      <Button variant={mobile ? "primary" : "default"} onClick={onConnections}>
+        Open Connections
+      </Button>
       <Button variant="ghost" className="ml-2" onClick={onSkip}>
         Set up later
       </Button>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { personKey, profileUrl } from "@/lib/digs";
@@ -13,6 +13,33 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+
+// Some phone keyboards shrink only the visual viewport. Let the final match
+// scroll above the keyboard even when the layout viewport stays the same size.
+function useVisibleMatches(showing: boolean) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = list.current;
+    const viewport = window.visualViewport;
+    if (!showing || !element || !viewport) return;
+    const update = () => {
+      const bottom = viewport.offsetTop + viewport.height;
+      element.style.setProperty(
+        "--visible-match-height",
+        `${Math.max(0, bottom - element.getBoundingClientRect().top)}px`,
+      );
+    };
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    return () => {
+      element.style.removeProperty("--visible-match-height");
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+    };
+  }, [showing]);
+  return list;
+}
 
 function matchingArtists(
   stored: Person[],
@@ -89,25 +116,32 @@ export function ArtistSearch({
   placeholder?: string;
   optionLabel?: (person: Person) => string;
   exclude?: string[];
-  inputWrapper?: (input: ReactNode) => ReactNode;
+  inputWrapper?: (input: ReactNode, clear: () => void) => ReactNode;
 }) {
+  const field = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  function clear() {
+    field.current?.focus();
+    onTextChange("");
+    setOpen(false);
+  }
   const search = text.trim();
+  const showing = open && !!search;
+  const list = useVisibleMatches(showing);
   const { matches, fetching, error } = useArtistMatches(search, open, exclude);
   const firstMatch = matches.length ? `0:${matches[0].name}` : "";
   useEffect(() => {
     setActive(firstMatch || `manual:${search}`);
   }, [search, firstMatch]);
+  const included = (person: Person) =>
+    selected.some((item) => personKey(item) === personKey(person));
   const choose = async (person: Person) => {
     if (submitting || disabled) return;
     setSubmitting(true);
     try {
-      const saved = await add(
-        person,
-        selected.some((item) => personKey(item) === personKey(person)),
-      );
+      const saved = await add(person, included(person));
       if (saved) {
         onTextChange("");
         setOpen(false);
@@ -123,7 +157,8 @@ export function ArtistSearch({
   );
   const renderSearchMatches = () => (
     <CommandList
-      hidden={!open || !search}
+      ref={list}
+      hidden={!showing}
       className="dig-matches mt-2 rounded-md bg-popover shadow-md"
       aria-busy={fetching || submitting}
       aria-label="Matching artists"
@@ -154,6 +189,9 @@ export function ArtistSearch({
                 </small>
               )}
             </span>
+            {inputVariant === "plain" && included(person) && (
+              <small className="ml-auto text-muted-foreground">On Deck</small>
+            )}
           </CommandItem>
         ))}
         {manual && (
@@ -196,6 +234,7 @@ export function ArtistSearch({
     >
       {inputWrapper(
         <CommandInput
+          ref={field}
           id={id}
           variant={inputVariant}
           className={
@@ -205,7 +244,7 @@ export function ArtistSearch({
           }
           placeholder={placeholder}
           aria-label={label}
-          aria-expanded={open && !!search}
+          aria-expanded={showing}
           value={text}
           maxLength={200}
           onKeyDown={(event) => {
@@ -222,6 +261,7 @@ export function ArtistSearch({
           }}
           onFocus={() => setOpen(!!text.trim())}
         />,
+        clear,
       )}
       {renderSearchMatches()}
     </Command>

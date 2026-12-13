@@ -265,6 +265,9 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     app_page.get_by_role("button", name="Both", exact=True).click()
     expect(app_page.get_by_role("status", name="Loading artist profile")).to_be_visible()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
+    toolbar = app_page.locator(".workspace-header .artist-toolbar")
+    expect(toolbar.get_by_role("button", name="Go to Tracks")).to_be_disabled()
+    toolbar_box = toolbar.bounding_box()
     assert len(profiles) == 1
     expect(app_page.locator(".profile-heading .profile-hero-image")).to_have_attribute(
         "data-artwork", "missing"
@@ -304,6 +307,8 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     app_page.get_by_role("button", name="Both", exact=True).click()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
     expect(app_page.get_by_role("status", name="Loading artist profile")).to_have_count(0)
+    expect(toolbar.get_by_role("button", name="Go to Tracks")).to_be_enabled()
+    assert toolbar.bounding_box() == pytest.approx(toolbar_box, abs=1)
 
     for section, skeleton_box in skeleton_columns.items():
         loaded_box = app_page.locator(f".profile-heading .profile-{section}").bounding_box()
@@ -324,11 +329,24 @@ def check_artist_card_layout(app_page, cards, width):
         expect(card.get_by_role("meter")).to_have_count(2)
         expect(card.get_by_role("button", name=re.compile("affinity for Both"))).to_have_count(0)
         assert card.locator(".person-portrait").bounding_box()["width"] == 44
-        assert card.locator(".person-name").bounding_box()["height"] >= 44
+        assert card.evaluate("""el => {
+            const name = el.querySelector('.person-name');
+            const hit = getComputedStyle(name, '::after');
+            const box = el.getBoundingClientRect();
+            const target = document.elementFromPoint(box.x + 20, box.y + box.height / 2);
+            return parseFloat(hit.height) >= 44 && name.contains(target);
+        }""")
         assert card.locator("button.person-add").bounding_box()["width"] >= 44
         expect(card.locator(".artist-affinity-track").first).to_be_hidden()
         expect(card.get_by_role("meter").first).to_have_attribute("aria-valuetext", "+0.2")
-        expect(card.locator("button.person-add")).to_have_text("In next dig")
+        toggle = card.locator("button.person-add")
+        expect(toggle).to_have_accessible_name("Remove Both from next dig")
+        expect(toggle).to_have_attribute("aria-pressed", "true")
+        expect(toggle.locator(".lucide-pickaxe")).to_be_visible()
+        assert (
+            abs(toggle.bounding_box()["y"] - card.locator(".person-portrait").bounding_box()["y"])
+            < 1
+        )
         assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
         return
     tags = card.get_by_role("list", name="Genres", exact=True)
@@ -446,7 +464,15 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
                         },
                     }
                     for index, name in enumerate(
-                        ["Both", "Fisher", "Third", "Fourth", "Fifth", "Sixth"], 1
+                        [
+                            "Both",
+                            "Fisher",
+                            "A very long artist collaboration with a second selector",
+                            "Fourth",
+                            "Fifth",
+                            "Sixth",
+                        ],
+                        1,
                     )
                 ],
                 "total": 6,
@@ -459,6 +485,19 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
     check_artist_card_layout(app_page, cards, 2700)
     resize_and_settle(app_page, 390, 620)
     check_artist_card_layout(app_page, cards, 390)
+    for width, height in ((320, 568), (430, 932), (844, 390), (390, 620)):
+        resize_and_settle(app_page, width, height)
+        assert cards.evaluate_all("""rows => rows.every(row => {
+            const bounds = selector => row.querySelector(selector).getBoundingClientRect();
+            const title = bounds('.person-name');
+            const trust = bounds('.person-preference');
+            const portrait = bounds('.person-portrait');
+            const toggle = bounds('.person-add');
+            return title.bottom <= trust.top && trust.bottom <= row.getBoundingClientRect().bottom
+                && title.right <= toggle.left && trust.right <= toggle.left
+                && Math.abs(portrait.y - toggle.y) < 1
+                && row.scrollWidth <= row.clientWidth;
+        })"""), width
     # The same header must stay above the scrollable cards after collapsing to one column.
     main = app_page.locator("main")
     header = app_page.locator(".main-panel .page-header")
@@ -486,7 +525,9 @@ def test_artist_cards_match_history_layout_and_add_to_next_dig(app_page):
     expect(app_page.locator("#heading")).to_have_text("Artists")
     app_page.get_by_role("button", name="New Dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "Fisher"])
-    app_page.get_by_role("button", name="Dislike Fisher", exact=True).click()
+    remove = app_page.get_by_role("button", name="Remove Fisher from this dig", exact=True)
+    expect(remove).to_be_visible()
+    remove.click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both"])
     app_page.get_by_role("button", name="Artists", exact=True).click()
     expect(cards.first.locator("button.person-add")).to_have_attribute("aria-pressed", "true")
@@ -784,20 +825,24 @@ def test_dig_landing_selection_search_and_navigation(app_page):
     expect(app_page.get_by_role("button", name="Move Both up")).to_have_count(0)
     assert not any(path == "/api/runs" and method == "POST" for method, path, _ in data["calls"])
     field = app_page.get_by_role("combobox", name="Add an artist or DJ")
-    expect(app_page.get_by_role("link", name="Both @ Test Venue")).to_be_visible()
+    expect(app_page.locator(".portrait-card-summary")).to_have_text("1 set")
+    app_page.get_by_role("button", name="Options for Both").click()
+    expect(app_page.get_by_role("button", name="Dislike Both")).to_be_visible()
+    expect(app_page.get_by_role("link", name="Both @ Test Venue")).to_have_count(0)
     expect(app_page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     assert not any(
         method == "POST" and path == "/api/digs/prepare" for method, path, _ in data["calls"]
     )
-    app_page.get_by_role("button", name="Add artist", exact=True).click()
+    app_page.get_by_role("button", name="Search artists", exact=True).click()
     field.fill("New Person")
     app_page.get_by_role("option", name="Add “New Person”").click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
     app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="New Dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
+    app_page.get_by_role("button", name="Options for Both").click()
     app_page.get_by_role("button", name="Dislike Both").click()
-    app_page.get_by_role("button", name="Add artist", exact=True).click()
+    app_page.get_by_role("button", name="Search artists", exact=True).click()
     field.fill("Both")
     expect(app_page.get_by_role("option", name="Add Both to this dig")).to_be_visible()
     field.press("ArrowDown")
@@ -825,8 +870,10 @@ def test_dig_landing_selection_search_and_navigation(app_page):
     assert data["prefs"] == {"dj": None, "producer": "less"}
 
 
-def test_dig_shows_local_matches_while_catalogues_load_and_keeps_dropdown_compact(app_page):
-    app_page.set_viewport_size({"width": 390, "height": 900})
+@pytest.mark.parametrize(("width", "motion"), [(320, "reduce"), (390, "no-preference")])
+def test_mobile_dig_search_replaces_the_deck_while_catalogues_load(app_page, width, motion):
+    app_page.emulate_media(reduced_motion=motion)
+    app_page.set_viewport_size({"width": width, "height": 844})
     data = mock_app(app_page)
     held = []
     local = [
@@ -854,21 +901,36 @@ def test_dig_shows_local_matches_while_catalogues_load_and_keeps_dropdown_compac
     tabs = app_page.get_by_role("tablist", name="Dig views", include_hidden=True)
     tabs_top = tabs.bounding_box()["y"]
     field = app_page.get_by_role("combobox", name="Add an artist or DJ")
-    app_page.get_by_role("button", name="Add artist", exact=True).click()
+    trigger = app_page.get_by_role("button", name="Search artists", exact=True)
+    expect(field).to_be_hidden()
+    expect(trigger).to_be_in_viewport(ratio=1)
+    assert min(trigger.bounding_box()[side] for side in ("width", "height")) >= 44
+    trigger.click()
+    expect(field).to_be_focused()
+    expect(tabs).to_be_hidden()
+    field.press("Escape")
+    expect(trigger).to_be_focused()
+    expect(tabs).to_be_visible()
+    assert abs(card.bounding_box()["y"] - card_top) < 1
+    trigger.click()
+    expect(field).to_be_focused()
+    field_top = field.bounding_box()["y"]
+    main = app_page.locator("main").bounding_box()
     with app_page.expect_request(
         lambda request: (
             "/api/people/search?" in request.url and "catalogue=false" not in request.url
         )
     ):
-        field.fill("dom")
+        field.fill("do")
     options = app_page.locator(".dig-matches [role=option] .truncate")
     expect(options).to_have_text(["Dom Trusted", "Dom"])
     expect(app_page.locator(".dig-search-status")).to_have_text("Searching…")
     expect(app_page.get_by_role("option", name="Add Dom to this dig", exact=True)).to_be_enabled()
     bounds = field.bounding_box()
     assert bounds["width"] <= 512
-    assert bounds["x"] + bounds["width"] <= 390
-    assert abs(card.bounding_box()["y"] - card_top) < 1
+    assert bounds["x"] + bounds["width"] <= width
+    expect(card).to_be_hidden()
+    assert abs(bounds["y"] - field_top) < 1
     assert abs(tabs.bounding_box()["y"] - tabs_top) < 1
     held[0].fulfill(
         json={
@@ -889,23 +951,32 @@ def test_dig_shows_local_matches_while_catalogues_load_and_keeps_dropdown_compac
         }
     )
     expect(options).to_have_text(["Dom Trusted", "Dom", "Dom Dolla", "Dom Two", "Dom Three"])
-    assert abs(card.bounding_box()["y"] - card_top) < 1
     menu = app_page.locator(".dig-matches").bounding_box()
     assert menu["y"] >= bounds["y"] + bounds["height"]
-    assert menu["y"] + menu["height"] > card_top
-    assert app_page.evaluate(
-        "([x, y]) => !!document.elementFromPoint(x, y)?.closest('.dig-matches')",
-        [menu["x"] + 24, card_top + 8],
-    )
+    expect(app_page.get_by_role("region", name="Dig summary")).to_be_hidden()
+    assert menu["y"] < main["y"]
+    assert menu["y"] + menu["height"] <= main["y"] + main["height"] + 1
+    assert menu["x"] + menu["width"] <= width
     expect(app_page.locator(".dig-search-status")).to_have_count(0)
     expect(app_page.locator(".dig-matches a, .dig-matches .lucide-plus")).to_have_count(0)
     expect(app_page.locator(".dig-matches")).not_to_contain_text("search is unavailable")
     expect(app_page.locator(".dig-matches")).not_to_contain_text("Use profile")
+    # A phone keyboard can shrink only the visual viewport, leaving the layout unchanged.
+    app_page.evaluate("""() => {
+        Object.defineProperty(visualViewport, "height", {configurable: true, value: 480});
+        visualViewport.dispatchEvent(new Event("resize"));
+    }""")
+    manual = app_page.get_by_role("option", name="Add “do”", exact=True)
+    manual.scroll_into_view_if_needed()
+    expect(manual).to_be_in_viewport(ratio=1)
+    box = manual.bounding_box()
+    assert box["y"] + box["height"] <= 481
+    assert abs(field.bounding_box()["y"] - field_top) < 1
     field.press("Escape")
+    app_page.evaluate("delete visualViewport.height")
     expect(app_page.locator(".dig-matches")).to_be_hidden()
     assert abs(card.bounding_box()["y"] - card_top) < 1
-    app_page.get_by_role("button", name="Add artist", exact=True).click()
-    expect(field).to_have_value("dom")
+    expect(field).to_have_value("do")
     field.press("ArrowDown")
     expect(app_page.locator(".dig-matches")).to_be_visible()
     app_page.get_by_role("option", name="Add Dom Trusted to this dig", exact=True).click()
@@ -913,12 +984,23 @@ def test_dig_shows_local_matches_while_catalogues_load_and_keeps_dropdown_compac
     expect(app_page.locator(".dig-matches")).to_be_hidden()
     expect(app_page.locator(".dig-person-name")).to_have_text(["Both", "Dom Trusted"])
     assert data["dig"].rows[-1]["name"] == "Dom Trusted"
-    app_page.get_by_role("button", name="Add artist", exact=True).click()
     expect(field).to_have_value("")
     field.fill("dom")
     app_page.get_by_role("option", name="Add Dom to this dig", exact=True).click()
     expect(app_page.locator(".dig-person-name")).to_have_text(["Both", "Dom Trusted", "Dom"])
     assert data["dig"].rows[-1]["name"] == "Dom"
+    field.fill("dom")
+    clear = app_page.get_by_role("button", name="Clear search", exact=True)
+    clear.click()
+    expect(field).to_have_value("")
+    expect(field).to_be_focused()
+    expect(clear).to_have_count(0)
+    app_page.get_by_role("button", name="Close search", exact=True).click()
+    expect(trigger).to_be_focused()
+    expect(field).to_be_hidden()
+    expect(tabs).to_be_visible()
+    expect(app_page.locator(".dig-matches")).to_be_hidden()
+    assert abs(card.bounding_box()["y"] - card_top) < 1
 
 
 def paged_history(page, *, checked):
@@ -989,7 +1071,7 @@ def select_second_history_page_artist(page):
     return card, select
 
 
-# Reload the phone dialog before browser Back. Use the warm desktop card for in-app Back.
+# Reload the phone profile before browser Back. Use the warm desktop card for in-app Back.
 @pytest.mark.parametrize(
     ("width", "entrypoint", "cold", "browser_back"),
     [(390, "sidebar", True, True), (1440, "card", False, False)],
@@ -1011,7 +1093,7 @@ def test_history_artist_back_restores_selection_filter_and_scroll(
     else:
         link = page.locator(".dig-history-detail h2").get_by_role("link", name="DJ 044", exact=True)
     link.scroll_into_view_if_needed()
-    scroll_top = page.locator("main").evaluate("e => e.scrollTop")
+    scroll_top = page.evaluate("history.state.digHistory.scrollTop")
     assert scroll_top > 1000
     link.click()
     expect(page.locator("#person-heading")).to_have_text("DJ 044")
@@ -1026,7 +1108,11 @@ def test_history_artist_back_restores_selection_filter_and_scroll(
     expect(
         page.get_by_role("tab", name="History", exact=True, include_hidden=True)
     ).to_have_attribute("aria-selected", "true")
-    expect(page.get_by_role("combobox", name="Search history", include_hidden=True)).to_have_value(
+    if width < 850 and entrypoint == "sidebar":
+        expect(page.get_by_role("region", name="Last dig")).to_be_visible()
+        expect(page.get_by_role("navigation", name="Library")).to_be_visible()
+        page.get_by_role("button", name="Back to history").click()
+    expect(page.get_by_role("combobox", name="Search history")).to_have_value(
         "DJ" if width < 850 else ""
     )
     expect(select).to_have_attribute("aria-pressed", "true")
@@ -1036,9 +1122,6 @@ def test_history_artist_back_restores_selection_filter_and_scroll(
         arg=scroll_top,
     )
     assert abs(page.locator("main").evaluate("e => e.scrollTop") - scroll_top) < 1
-    if width < 850 and entrypoint == "sidebar":
-        expect(page.get_by_role("dialog", name="Last dig")).to_be_visible()
-        page.get_by_role("button", name="Back to history").click()
     expect(select).to_be_focused()
     expect(page.locator('.dig-history-select[aria-pressed="true"]')).to_have_count(1)
     if width > 850:
@@ -1056,16 +1139,30 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     paged_history(page, checked=False)
     page.get_by_role("button", name="New Dig", exact=True).click()
     field = page.get_by_role("combobox", name="Add an artist or DJ")
-    page.get_by_role("button", name="Add artist", exact=True).click()
-    field.fill("Unfinished artist query")
-    field.press("Escape")
     expect(page.locator(".dig-selector")).to_have_count(30)
+    options = page.get_by_role("button", name="Options for Selector 21", exact=True)
+    options.click()
+    expect(options).to_have_attribute("aria-expanded", "true")
     page.wait_for_function("!document.activeViewTransition")
     page.locator(".dig-selector").nth(20).scroll_into_view_if_needed()
     deck_scroll = page.locator("main").evaluate("e => e.scrollTop")
     assert deck_scroll > 500
-    # Activate without Playwright first scrolling the tab bar into view.
-    page.get_by_role("tab", name="History", exact=True).dispatch_event("keydown", {"key": "Enter"})
+    search = page.get_by_role("button", name="Search artists", exact=True)
+    close = page.get_by_role("button", name="Close search", exact=True)
+    search.click()
+    field.fill("Unfinished artist query")
+    expect(options).to_be_hidden()
+    field.press("Escape")
+    close.click()
+    expect(options).to_be_in_viewport()
+    assert abs(page.locator("main").evaluate("e => e.scrollTop") - deck_scroll) < 1
+    tabs = page.get_by_role("tablist", name="Dig views")
+    on_deck = tabs.bounding_box()
+    page.get_by_role("tab", name="History", exact=True).click()
+    expect(page.get_by_role("combobox", name="Search history")).to_be_visible()
+    history = tabs.bounding_box()
+    for axis in ("x", "y"):
+        assert abs(history[axis] - on_deck[axis]) < 1
     _, select = select_second_history_page_artist(page)
     expect(page.get_by_role("button", name="Sets checked", exact=True)).to_have_attribute(
         "aria-expanded", "false"
@@ -1074,17 +1171,17 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     expect(select).to_be_focused()
     history_scroll = page.locator("main").evaluate("e => e.scrollTop")
     assert history_scroll > 1000
-    page.get_by_role("tab", name="On Deck", exact=True).dispatch_event("keydown", {"key": "Enter"})
-    page.get_by_role("button", name="Add artist", exact=True).click()
+    page.get_by_role("tab", name="On Deck", exact=True).click()
+    search.click()
     expect(field).to_have_value("Unfinished artist query")
-    page.get_by_role("button", name="Close", exact=True).click()
-    expect(field).to_be_hidden()
+    close.click()
+    expect(options).to_have_attribute("aria-expanded", "true")
     page.wait_for_function("!document.activeViewTransition")
     page.wait_for_function(
         "expected => Math.abs(document.querySelector('main').scrollTop - expected) < 1",
         arg=deck_scroll,
     )
-    page.get_by_role("tab", name="History", exact=True).dispatch_event("keydown", {"key": "Enter"})
+    page.get_by_role("tab", name="History", exact=True).click()
     expect(page.get_by_role("combobox", name="Search history")).to_have_value("DJ")
     expect(select).to_have_attribute("aria-pressed", "true")
     expect(select).to_be_focused()
@@ -1108,11 +1205,12 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     page.get_by_role("button", name="Back", exact=True).click()
     expect(select).to_have_attribute("aria-pressed", "true")
     page.get_by_role("button", name="Back to history").click()
-    page.get_by_role("tab", name="On Deck", exact=True).dispatch_event("keydown", {"key": "Enter"})
-    page.get_by_role("button", name="Add artist", exact=True).click()
+    expect(select).to_be_focused()
+    page.get_by_role("tab", name="On Deck", exact=True).click()
+    search.click()
     expect(field).to_have_value("Unfinished artist query")
-    page.get_by_role("button", name="Close", exact=True).click()
-    expect(field).to_be_hidden()
+    close.click()
+    expect(options).to_have_attribute("aria-expanded", "true")
     page.wait_for_function("!document.activeViewTransition")
     page.wait_for_function(
         "expected => Math.abs(document.querySelector('main').scrollTop - expected) < 1",
@@ -1519,6 +1617,7 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page)
                 "last_played_track": (
                     {"track_id": 12, "artist": "Both", "title": "Latest collected song"}
                 ),
+                "genre_tags": ["Dance", "Tech House", "Garage", "Bass House", "Drum & Bass"],
                 "liked_tracks": 2,
                 "skipped_tracks": 1,
                 "disliked_tracks": 0,
@@ -1603,6 +1702,37 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page)
     check_profile_layout(app_page, card, facts, links_parent)
     resize_and_settle(app_page, 1280, 1000)
     check_profile_layout(app_page, card, facts, links_parent)
+    resize_and_settle(app_page, 320, 568)
+    review_totals = facts.locator("dl > div:nth-child(-n + 3) dd")
+    assert review_totals.evaluate_all(
+        "items => new Set(items.map(item => item.getBoundingClientRect().y)).size === 1"
+    )
+    genres = card.get_by_role("list", name="Genres")
+    more = genres.get_by_role("button", name=re.compile(r"Show \d+ more genre"))
+    expect(more).to_be_visible()
+    target = more.bounding_box()
+    assert min(target["width"], target["height"]) >= 44
+    measured = card.locator(".person-genre-measure .genre-counter").filter(
+        has_text=more.inner_text()
+    )
+    assert measured.evaluate("el => el.getBoundingClientRect().width") == pytest.approx(
+        target["width"], abs=1
+    )
+    pills = genres.locator('[data-slot="badge"]')
+    assert pills.evaluate_all("""badges => {
+        const first = badges[0].getBoundingClientRect();
+        return badges.every(badge => {
+            const rect = badge.getBoundingClientRect();
+            return Math.abs(first.height - rect.height) < 1 && Math.abs(first.y - rect.y) < 1;
+        });
+    }""")
+    assert genres.evaluate("el => el.scrollWidth <= el.clientWidth")
+    more.click(position={"x": 2, "y": 2})
+    popover = app_page.get_by_role("dialog", name="More genres")
+    expect(popover).to_be_in_viewport(ratio=1)
+    expect(popover).to_contain_text("Drum & Bass")
+    app_page.keyboard.press("Escape")
+    expect(popover).to_be_hidden()
     resize_and_settle(app_page, 390, 1000)
     check_profile_layout(app_page, card, facts, links_parent)
     expect(card.get_by_role("heading", name="Bio", exact=True)).to_be_visible()
@@ -1662,7 +1792,7 @@ def check_profile_layout(app_page, card, facts, links_parent):
     if app_page.viewport_size["width"] == 390:
         toolbar = app_page.locator(".artist-toolbar")
         expect(toolbar.get_by_role("button", name="Back", exact=True)).to_be_visible()
-        expect(toolbar).to_have_css("position", "sticky")
+        expect(toolbar).to_be_in_viewport(ratio=1)
         assert identity["height"] <= 210
     else:
         expect(card.get_by_role("button", name="Back", exact=True)).to_have_css(
@@ -1927,6 +2057,8 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
     artist.click()
     expect(page.locator(".person-profile h1")).to_have_text("Artist 61")
     region = page.get_by_role("region", name="Tracks", exact=True)
+    toolbar = page.locator(".workspace-header .artist-toolbar")
+    toolbar_box = toolbar.bounding_box()
     page.get_by_role("button", name="Go to Tracks").click()
     expect(region.locator(".phone-song")).to_have_count(3)
     region.get_by_role("button", name="Show all 45").click()
@@ -1934,6 +2066,8 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
     expect(region.locator(".phone-song")).to_have_count(40)
     region.locator(".phone-song").last.scroll_into_view_if_needed()
     expect(region.locator(".phone-song")).to_have_count(45)
+    assert toolbar.bounding_box() == pytest.approx(toolbar_box, abs=1)
+    expect(toolbar.get_by_role("button", name="Back", exact=True)).to_be_in_viewport(ratio=1)
     region.get_by_role("button", name="Play Artist song 145", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
     page.get_by_role("button", name="Pause", exact=True).click()
@@ -1965,6 +2099,12 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
         "y => { const e = document.querySelector('main'); return Math.abs(e.scrollTop - Math.min(y, e.scrollHeight - e.clientHeight)) < 2; }",
         arg=departure,
     )
+    artist.click()
+    expect(page.locator(".person-profile h1")).to_have_text("Artist 61")
+    expect(page.locator(".profile-heading")).to_be_in_viewport()
+    page.wait_for_function("document.querySelector('main').scrollTop === 0")
+    page.get_by_role("button", name="Back", exact=True).click()
+    expect(cards).to_have_count(61)
     page.get_by_role("button", name="Toggle artist filters", exact=True).click()
     page.get_by_role("combobox", name="Search artists").fill("Artist 61")
     expect(cards).to_have_count(1)

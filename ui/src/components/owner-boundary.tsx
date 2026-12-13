@@ -208,8 +208,8 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
               <Button
                 disabled={busy}
                 type="submit"
-                variant="ghost"
-                className="h-12 bg-primary text-base font-semibold text-primary-foreground not-disabled:not-aria-disabled:hover:bg-primary/90"
+                variant="primary"
+                className="h-12 text-base"
               >
                 {state.configured ? "Sign in" : "Create owner"}
               </Button>

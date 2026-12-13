@@ -1,37 +1,169 @@
-import { useMobile } from "@/hooks/use-mobile";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  KeyRound,
+  LockKeyhole,
+  MonitorSmartphone,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { authRequest, broadcastLogout, type AuthState } from "@/lib/auth";
 
+function SecurityRow({
+  title,
+  icon: Icon,
+  value,
+  children,
+}: {
+  title: string;
+  icon: LucideIcon;
+  value?: string;
+  children: ReactNode;
+}) {
+  return (
+    <AccordionItem value={title}>
+      <AccordionTrigger
+        className="min-w-0 items-center gap-3 px-1 text-base"
+        aria-label={title}
+      >
+        <span className="flex shrink-0 items-center gap-3">
+          <Icon className="size-5 text-primary" aria-hidden="true" />
+          {title}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-right text-sm font-normal text-muted-foreground">
+          {value}
+        </span>
+      </AccordionTrigger>
+      <AccordionContent className="grid gap-3">{children}</AccordionContent>
+    </AccordionItem>
+  );
+}
+
+function ConfirmAction({
+  trigger,
+  title,
+  description,
+  action,
+  onConfirm,
+  disabled,
+}: {
+  trigger: string;
+  title: string;
+  description: string;
+  action: string;
+  onConfirm: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={disabled}
+          onClick={(event) => {
+            const form = event.currentTarget.form;
+            if (form && !form.reportValidity()) event.preventDefault();
+          }}
+        >
+          {trigger}
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        showCloseButton={false}
+        className="security-confirm max-h-[90dvh] overflow-y-auto sm:max-w-sm"
+      >
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline">Cancel</Button>
+          </DialogClose>
+          <DialogClose asChild>
+            <Button variant="destructive" onClick={onConfirm}>
+              {action}
+            </Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function Security() {
-  const compact = useMobile();
-  const [confirmAll, setConfirmAll] = useState(false);
-  const [username, setUsername] = useState("");
+  const [owner, setOwner] = useState<AuthState>();
+  const [username, setUsername] = useState<string>();
   const [password, setPassword] = useState("");
   const [current, setCurrent] = useState("");
+  const [invalidPassword, setInvalidPassword] = useState(false);
   const [verifiedUntil, setVerifiedUntil] = useState(0);
   const [key, setKey] = useState("");
-  const [legacy, setLegacy] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    void authRequest<AuthState>("state").then((state) => {
-      setUsername(state.username ?? "");
-      setLegacy(!!state.legacy_key_ignored);
-    });
+    void authRequest<AuthState>("state")
+      .then(setOwner)
+      .catch((error: Error) => setMessage(error.message));
   }, []);
+  useEffect(() => {
+    if (!verifiedUntil) return;
+    const timer = setTimeout(() => {
+      setVerifiedUntil(0);
+      setKey("");
+    }, verifiedUntil - Date.now());
+    return () => clearTimeout(timer);
+  }, [verifiedUntil]);
+
+  async function verifyPassword() {
+    try {
+      await authRequest("verify", { password: current });
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        error.message !== "Invalid credentials or setup code"
+      )
+        throw error;
+      setInvalidPassword(true);
+      return false;
+    }
+    setVerifiedUntil(Date.now() + 295_000);
+    setCurrent("");
+    return true;
+  }
+
   async function run(work: () => Promise<void>, verify = true) {
     setBusy(true);
     setMessage("");
     try {
       if (verify && Date.now() >= verifiedUntil) {
-        await authRequest("verify", { password: current });
-        setVerifiedUntil(Date.now() + 295_000);
-        setCurrent("");
+        if (!(await verifyPassword())) return;
       }
       await work();
     } catch (e) {
+      if (verify) {
+        setVerifiedUntil(0);
+        setKey("");
+      }
       setMessage((e as Error).message);
     } finally {
       setBusy(false);
@@ -41,172 +173,211 @@ export function Security() {
     await authRequest(all ? "logout-all" : "logout", {});
     broadcastLogout();
   }
+  function accessKey(action: "rotate" | "reveal") {
+    void run(async () => {
+      const result = await authRequest<{ key: string }>(`key/${action}`, {});
+      setKey(result.key);
+    });
+  }
+  const feedback = message && <p role="status">{message}</p>;
+  const verification = !verifiedUntil && (
+    <Field className="gap-1.5" data-invalid={invalidPassword}>
+      <FieldLabel htmlFor="current-password">Current password</FieldLabel>
+      <Input
+        id="current-password"
+        type="password"
+        autoComplete="current-password"
+        required
+        aria-invalid={invalidPassword}
+        aria-describedby={
+          invalidPassword ? "current-password-error" : undefined
+        }
+        value={current}
+        onChange={(e) => {
+          setCurrent(e.target.value);
+          setInvalidPassword(false);
+        }}
+      />
+      {invalidPassword && (
+        <FieldError id="current-password-error">
+          Your current password is incorrect. Try again.
+        </FieldError>
+      )}
+    </Field>
+  );
   return (
-    <section className="owner-security mx-auto flex w-full max-w-xl flex-col gap-5 p-6">
-      <h2 className="text-xl font-semibold">
-        {compact ? "Account" : "Security"}
-      </h2>
-      <p>
-        One owner account. Confirm your current password for account and API-key
-        changes; verification lasts five minutes.
-      </p>
-      <label>
-        Current password
-        <Input
-          type="password"
-          autoComplete="current-password"
-          value={current}
-          onChange={(e) => setCurrent(e.target.value)}
-        />
-      </label>
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void run(async () => {
-            await authRequest("owner", { username }, "PATCH");
-            setMessage("Username saved.");
-          });
+    <section className="owner-security">
+      <Accordion
+        type="single"
+        collapsible
+        disabled={busy}
+        onValueChange={() => {
+          setMessage("");
+          setKey("");
+          setCurrent("");
+          setInvalidPassword(false);
         }}
       >
-        <label>
-          Username
-          <Input
-            autoComplete="username"
-            required
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-          />
-        </label>
-        <Button disabled={busy}>Save username</Button>
-      </form>
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void run(async () => {
-            await authRequest("owner", { password }, "PATCH");
-            setPassword("");
-            broadcastLogout();
-          });
-        }}
-      >
-        <label>
-          New password
-          <Input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={8}
-            maxLength={1024}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {compact && (
-          <p id="logout-warning" className="text-sm text-muted-foreground">
-            Changing your password signs you out of all browsers.
-          </p>
-        )}
-        <Button
-          disabled={busy}
-          aria-describedby={compact ? "logout-warning" : undefined}
+        <SecurityRow
+          title="Change username"
+          icon={UserRound}
+          value={owner?.username}
         >
-          {compact
-            ? "Change password"
-            : "Change password and log out all browsers"}
-        </Button>
-      </form>
-      <h3 className="font-semibold">Integration API key</h3>
-      {legacy && (
-        <p>
-          The legacy environment or mounted key is ignored after migration.
-          Remove that input from your deployment.
-        </p>
-      )}
-      <p>Regenerating disconnects existing API and MCP clients immediately.</p>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={busy}
-          onClick={() =>
-            void run(async () =>
-              setKey(
-                (await authRequest<{ key: string }>("key/reveal", {})).key,
-              ),
-            )
-          }
-        >
-          Reveal API key
-        </Button>
-        <Button
-          disabled={busy}
-          onClick={() =>
-            void run(async () =>
-              setKey(
-                (await authRequest<{ key: string }>("key/rotate", {})).key,
-              ),
-            )
-          }
-        >
-          Regenerate API key
-        </Button>
-      </div>
-      {key && (
-        <div className="flex flex-col gap-2">
-          <Input aria-label="Integration API key" readOnly value={key} />
-          <Button
-            onClick={() =>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!owner || !username) return;
               void run(async () => {
-                await navigator.clipboard.writeText(key);
-                setMessage("Copied.");
-              })
-            }
+                await authRequest("owner", { username }, "PATCH");
+                setOwner({ ...owner, username });
+                setMessage("Username saved.");
+              });
+            }}
           >
-            Copy API key
-          </Button>
-          <Button onClick={() => setKey("")}>Hide API key</Button>
-        </div>
-      )}
-      {compact && <h3 className="font-semibold">Sessions</h3>}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={busy}
-          onClick={() => void run(() => logout(false), false)}
-        >
-          Log out{compact ? " this browser" : ""}
-        </Button>
-        {!confirmAll ? (
-          <Button
-            disabled={busy}
-            variant="ghost"
-            className="text-muted-foreground"
-            onClick={() => setConfirmAll(true)}
+            <label>
+              New username
+              <Input
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                maxLength={100}
+                value={username ?? owner?.username ?? ""}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+            </label>
+            {verification}
+            <Button
+              variant="primary"
+              disabled={
+                busy || !owner || !username || username === owner.username
+              }
+            >
+              Save username
+            </Button>
+            {feedback}
+          </form>
+        </SecurityRow>
+        <SecurityRow title="Change password" icon={LockKeyhole}>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(async () => {
+                await authRequest("owner", { password }, "PATCH");
+                setPassword("");
+                broadcastLogout();
+              });
+            }}
           >
-            Log out all browsers
-          </Button>
-        ) : (
-          <div role="group" aria-label="Confirm logout" className="grid gap-3">
-            <p>This will end every browser session, including this one.</p>
-            <div className="flex flex-wrap gap-2">
-              <Button
+            {verification}
+            <label>
+              New password
+              <Input
+                type="password"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                maxLength={1024}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+            <p id="logout-warning">
+              Changing your password signs you out of all browsers.
+            </p>
+            <Button
+              variant="primary"
+              disabled={busy}
+              aria-describedby="logout-warning"
+            >
+              Save new password
+            </Button>
+            {feedback}
+          </form>
+        </SecurityRow>
+        <SecurityRow title="Manage API key" icon={KeyRound}>
+          <p>
+            Use this key to connect integrations and MCP clients to Crate
+            Digger.
+          </p>
+          {owner?.legacy_key_ignored && (
+            <p>
+              The legacy environment or mounted key is ignored after migration.
+              Remove that input from your deployment.
+            </p>
+          )}
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              accessKey("reveal");
+            }}
+          >
+            {verification}
+            {key && (
+              <Input aria-label="Integration API key" readOnly value={key} />
+            )}
+            <div className="security-actions">
+              {key ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await navigator.clipboard.writeText(key);
+                        setMessage("Copied.");
+                      })
+                    }
+                  >
+                    Copy API key
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setKey("")}
+                  >
+                    Hide API key
+                  </Button>
+                </>
+              ) : (
+                <Button variant="primary" disabled={busy}>
+                  Reveal API key
+                </Button>
+              )}
+              <ConfirmAction
                 disabled={busy}
-                variant="outline"
-                onClick={() => setConfirmAll(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                disabled={busy}
-                variant="destructive"
-                onClick={() => void run(() => logout(true), false)}
-              >
-                Confirm log out everywhere
-              </Button>
+                trigger="Regenerate API key"
+                title="Regenerate API key?"
+                description="The current key will stop working immediately. Update your API and MCP clients with the new key to reconnect."
+                action="Regenerate"
+                onConfirm={() => accessKey("rotate")}
+              />
             </div>
+            {feedback}
+          </form>
+        </SecurityRow>
+        <SecurityRow title="Log out" icon={MonitorSmartphone}>
+          <div className="security-actions">
+            <Button
+              disabled={busy}
+              onClick={() => void run(() => logout(false), false)}
+            >
+              Log out this browser
+            </Button>
+            <ConfirmAction
+              disabled={busy}
+              trigger="Log out all browsers"
+              title="Log out everywhere?"
+              description="This will end every browser session, including this one."
+              action="Log out everywhere"
+              onConfirm={() => void run(() => logout(true), false)}
+            />
           </div>
-        )}
-      </div>
-      {message && <p role="status">{message}</p>}
+          {feedback}
+        </SecurityRow>
+      </Accordion>
+      {!owner && feedback}
     </section>
   );
 }

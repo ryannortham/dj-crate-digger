@@ -549,7 +549,7 @@ browser profiles require a fresh profile when moving between macOS and Linux.
 
 The web app requires one-owner setup and login. Issue a single-use 15-minute code with
 `crate-digger owner setup-code`, then choose the owner credentials in the browser. Settings →
-Security manages passwords, sessions and the instance API key. API/MCP clients use
+Account & sign-in manages passwords, sessions and the instance API key. API/MCP clients use
 `Authorization: Bearer <key>`; browser cookies never authorise MCP. The first upgrade imports the
 existing integration key once, then a private app-managed file becomes authoritative. See
 [owner login and security](docs/owner-login.md) for recovery, proxy configuration and acceptance.
@@ -588,6 +588,8 @@ For the component gallery, run `npm --prefix ui run dev` and open `/gallery.html
 address Vite prints. Switch viewport width, theme and accent to check the shared track rows,
 player controls, review actions and queue. The gallery uses sample tracks and keeps interactions
 in memory. It runs without the API and is excluded from the production build.
+See [Shared mobile screens](ui/src/components/screen.md) for a tab example, reusable
+controls and checks for consistent spacing and touch targets.
 
 Run `make check` for non-mutating verification: lockfile validation, Ruff lint/security rules
 and formatting, Python type checking with ty, strict TypeScript and type-aware ESLint,
@@ -704,31 +706,39 @@ uses stable coloured initials. Images load directly from `resources.tidal.com`,
 `geo-media.beatport.com`, `i1.sndcdn.com` or `i2.sndcdn.com`; playback uses
 the same-origin `/api/tracks/{id}/playback` relay. API/MCP reads use stored artwork only. Optional enrichment errors report their
 login or failure hints without failing a sync; explicit `links match` reports failures. Artists lists DJs and producers separately, with levels from Block to Favourite and a view of who
-will be searched next. Dig a selector or add a tracklist from Artists. **Settings** groups General, Connections, Grouping and Activity in one tabbed page.
+will be searched next. Dig a selector or add a tracklist from Artists. **Settings** groups General, Connections, Grouping, Account & sign-in and Activity. On phones, choose a section from the list. On desktop, choose a tab.
 General contains Appearance, Discovery controls and a keyboard shortcut list. Appearance offers
 Dark, Light and System themes; System follows the device appearance. Discovery offers sets per
 artist, unfamiliar-artist exploration and track popularity. Popularity can favour less or more
 widely played tracks, with a neutral middle choice. Track age remains an internal setting. Existing custom values remain intact until a choice is selected, with the nearest option highlighted; changing one field leaves every other setting intact. Explicit person preferences still use
 the existing role-scoped adjustments; experimental model-led weighting is not enabled.
-**New Dig** is the landing page and first sidebar item. It prepares sets in the background
+**New Dig** opens on the **On Deck** tab. It prepares sets in the background
 from the collection-backed selector plan, without importing tracks or calling the judge.
-Only selectors with usable new sets appear as automatic suggestions. Each row lists the actual
-prepared set links. Artist search shows database matches first, ordered by selector trust,
-in a floating menu while catalogue suggestions load below them. Up to three external matches
+On phones, each artist card shows the set count or search status. Tap **+N** at the end of
+the genre row to see the remaining genres. Desktop cards link to individual prepared sets.
+Tap the magnifying glass on your phone to search for an artist.
+Artist search shows database matches first, ordered by selector trust, while catalogue
+suggestions load below them. On phones, results temporarily replace the cards and batch
+summary. Use the back arrow to close search and keep your query. Up to three external matches
 appear, prioritising exact names and then close prefix matches. External suggestions matching a stored name are hidden;
 this does not verify or attach their provider profile. Add an artist or DJ by name or catalogue search: their row appears
 immediately and fills in as its background search finishes. Manual empty results stay visible;
 failed searches offer Retry and never count as empty results. Pending digs survive navigation,
 reloads and server restarts.
 Artists already on deck remain selectable; adding one again refreshes their search in place.
-The picker closes only after the artist is saved, then opens On Deck and brings their card into
-view while sets are checked. Failed additions keep the search open for retry.
+Saving an artist dismisses the results and brings their card into view on **On Deck**
+while sets are checked. Failed additions keep the search open for retry.
 
-Remove excludes the selector's sets from this dig and lowers their DJ preference,
-independently of producer/remixer taste.
-**Start dig**, at the bottom right, freezes the ready sets shown when
-clicked, updates ownership, imports those cached sets, assesses their tracks and refreshes
-Listen. Unfinished selectors stay in the draft for later; they do not block the button.
+Use the pickaxe to remove an artist from this dig without changing their preferences or
+search cooldown. **Dislike for future digs** removes the artist and lowers their DJ
+preference while leaving their producer preference unchanged. On phones, tap the three
+dots on the artist's card to find this option.
+
+**Start dig** appears beside the counts above the cards on phones and below the counts
+in the right sidebar on desktop. It stays disabled until sets are ready.
+Starting freezes the current selection of ready sets, updates ownership, imports those
+cached sets, assesses their tracks and refreshes Listen. Unfinished selectors stay in
+the draft for later and do not block the button.
 The current source request finishes before import starts. Starting does not repeat source searches
 or set-page downloads. A failed assessment can retry the imported dig.
 Skipped sets remain prepared for later rather than being marked processed.

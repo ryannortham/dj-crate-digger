@@ -38,7 +38,7 @@ For explicit loopback development only, set `api.development: true` and
 `api.public_origin: http://127.0.0.1:8000`. Vite development uses the same setting with its browser
 port (normally 5173); its API proxy remains on port 8000. Production defaults require HTTPS.
 
-## Sessions and Security
+## Sessions and sign-in
 
 Unremembered sessions expire after 12 hours and use a browser-session cookie. Remember me sets a
 persistent cookie and a fixed 30-day lifetime. Neither lifetime slides. SQLite stores only hashed
@@ -46,9 +46,10 @@ opaque verifiers, so unexpired sessions survive container recreation. Passwords 
 salted Argon2id hashes. Cookie mutations require both an origin match and a CSRF token; login and
 setup first obtain a short-lived signed bootstrap CSRF token from `/api/auth/state`.
 
-Settings → Security contains username and password changes, deliberate API-key reveal/copy/rotation,
-logout and Log out all browsers. Current-password confirmation is reusable for five minutes for
-account changes and key operations. Ordinary settings do not require repeated confirmation.
+In **Settings → Account & sign-in**, choose **Change username**, **Change password**,
+**Manage API key** or **Log out**. Regenerating the API key and logging out all browsers
+require confirmation. Confirm your current password once to edit the account or manage
+the key for five minutes. Ordinary settings do not require repeated confirmation.
 Changing/resetting the password or logging out all browsers revokes all sessions. Logout revokes
 only the current session. The integration key cannot perform owner/security operations, and cookies
 cannot authenticate MCP.
@@ -73,8 +74,8 @@ between processes.
 Rotation writes a private temporary file, flushes it and atomically replaces the authoritative file.
 Failed writes preserve the old active key. Verification reads the managed file, so rotation takes
 effect immediately across workers and after restart, without a grace period. Raw keys are never
-stored in SQLite or returned by ordinary endpoints. Security shows when a legacy input is ignored;
-remove `CRATE_DIGGER_TOKEN` or the obsolete token mount after migration. Other integration secrets
+stored in SQLite or returned by ordinary endpoints. **Account & sign-in** shows when a legacy input is ignored.
+Remove `CRATE_DIGGER_TOKEN` or the obsolete token mount after migration. Other integration secrets
 retain environment-before-file precedence. Fresh installations generate only the app-managed key; legacy key inputs are never regenerated.
 
 ## Integration seams and acceptance handoff
@@ -83,7 +84,8 @@ retain environment-before-file precedence. Fresh installations generate only the
 `create_app(..., enrolment_verifier=...)` callback can authenticate only the exact
 `POST /api/collection-hosts/register` route. The default collection-host verifier checks the
 short-lived enrolment bearer before parsing registration credentials. Registration supports
-idempotent retries of the same attempt; no callback grants access to other paths/methods or Security.
+idempotent retries of the same attempt. No callback grants access to other paths, methods or
+account settings.
 
 Automated tests exercise isolated SQLite setup races, expiry, CSRF/origin rejection, session and key
 persistence, rotation failures, production cookie flags on an HTTP hop, idle-stream termination and

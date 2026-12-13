@@ -102,7 +102,7 @@ def test_discovery_choices_apply_individually_and_survive_reload(library_page):
 
     page.get_by_role("tab", name="General", exact=True).click()
     expect(page.locator("#settings-tabs [role=tab]")).to_have_text(
-        ["General", "Connections", "Grouping", "Security", "Activity"]
+        ["General", "Connections", "Grouping", "Account & sign-in", "Activity"]
     )
     expect(page.get_by_role("tab", name="Taste", exact=True)).to_have_count(0)
     expect(

@@ -4,8 +4,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "./styles.css";
 import "./features/compact-settings.css";
 import "./features/compact-listening.css";
+import "./features/compact-people.css";
 import { useLayoutEffect, useState } from "react";
-import { ListMusic, Volume2, X } from "lucide-react";
+import { ListMusic, Pickaxe, Volume2, X } from "lucide-react";
 import { useMobile } from "@/hooks/use-mobile";
 import { PlaybackProvider } from "@/features/playback";
 import { highlights } from "@/components/highlight-provider";
@@ -17,11 +18,14 @@ import { Sheet, SheetTrigger } from "@/components/ui/sheet";
 import { Slider } from "@/components/ui/slider";
 import { EmptyState } from "@/components/empty-state";
 import { FeedbackActions } from "@/components/feedback-actions";
-import { PlayingArtwork } from "@/components/artwork";
+import { PlayingArtwork, Portrait } from "@/components/artwork";
+import { MediaCard } from "@/components/media-card";
+import { MobileListRow } from "@/components/mobile-list-row";
 import { MiniPlayer } from "@/components/mini-player";
 import { Transport } from "@/components/transport";
 import {
   ScreenHeading,
+  ScreenTabs,
   SearchField,
   SelectionScreen,
 } from "@/components/screen";
@@ -44,6 +48,56 @@ const tracks: Track[] = [
   primary_genre: { id: 1, label: "House", basis: "personal" },
   links: [{ provider: "sample", playback_mode: i === 1 ? "preview" : "full" }],
 }));
+
+function ArtistSamples({ inspect }: { inspect: (track: Track) => void }) {
+  const [included, setIncluded] = useState(true);
+  const track = tracks[1];
+  const person = {
+    name: track.artist,
+    genre_tags: ["House", "Tech House", "UK Garage", "Breaks", "Deep House"],
+  };
+  return (
+    <Tabs defaultValue="deck">
+      <ScreenTabs aria-label="Artist samples">
+        <TabsTrigger value="deck">On Deck</TabsTrigger>
+        <TabsTrigger value="history">History</TabsTrigger>
+        <TabsTrigger value="loading">Loading</TabsTrigger>
+      </ScreenTabs>
+      <TabsContent value="deck">
+        <MediaCard
+          layout="portrait"
+          person={person}
+          summary="2 sets"
+          actions={(className) => (
+            <Button
+              variant="ghost"
+              size="icon"
+              className={className}
+              aria-label={`Include ${person.name} in this dig`}
+              aria-pressed={included}
+              onClick={() => setIncluded(!included)}
+            >
+              <Pickaxe />
+            </Button>
+          )}
+        />
+      </TabsContent>
+      <TabsContent value="history">
+        <MobileListRow
+          variant="portrait"
+          leading={<Portrait person={person} />}
+          onClick={() => inspect(track)}
+        >
+          <strong className="block truncate">{person.name}</strong>
+          <span className="text-muted-foreground">{track.title}</span>
+        </MobileListRow>
+      </TabsContent>
+      <TabsContent value="loading">
+        <MediaCard layout="portrait" loading />
+      </TabsContent>
+    </Tabs>
+  );
+}
 
 function Samples() {
   const mobile = useMobile();
@@ -76,6 +130,10 @@ function Samples() {
     select(track);
     seek(0);
     showQueue(false);
+  }
+  function inspect(track: Track) {
+    choose(track);
+    document.getElementById("gallery-player")?.scrollIntoView();
   }
   const results = tracks.filter((t) =>
     (t.title + " " + t.artist).toLowerCase().includes(query.toLowerCase()),
@@ -119,17 +177,18 @@ function Samples() {
   return (
     <TooltipProvider>
       <div className="mx-auto max-w-7xl space-y-5 p-4">
-        <ScreenHeading>Listening components</ScreenHeading>
+        <ScreenHeading>Library components</ScreenHeading>
         <p className="text-sm text-muted-foreground">
-          Sample tracks and simulated playback. Resize the viewport to check the
-          responsive layout.
+          Sample artists, tracks and simulated playback. Resize the viewport to
+          check the responsive layout.
         </p>
+        {mobile && <ArtistSamples inspect={inspect} />}
         <Tabs defaultValue="tracks" className="gap-4">
-          <TabsList segmented aria-label="List state">
+          <ScreenTabs aria-label="List state">
             <TabsTrigger value="tracks">Tracks</TabsTrigger>
             <TabsTrigger value="loading">Loading</TabsTrigger>
             <TabsTrigger value="empty">Empty</TabsTrigger>
-          </TabsList>
+          </ScreenTabs>
           <TabsContent value="tracks">
             <SearchField>
               <InputGroupInput
@@ -163,12 +222,7 @@ function Samples() {
                       selected={current === track}
                       onPerson={() => {}}
                       onSelect={() => choose(track)}
-                      onDetails={() => {
-                        choose(track);
-                        document
-                          .getElementById("gallery-player")
-                          ?.scrollIntoView();
-                      }}
+                      onDetails={() => inspect(track)}
                       onPlay={() => {
                         choose(track);
                         setPlaying(true);

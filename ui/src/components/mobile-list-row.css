@@ -1,0 +1,62 @@
+@reference "../styles.css";
+
+/* One grid for the button and its non-interactive loading state. */
+.mobile-list-row[data-leading] {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  width: 100%;
+  height: auto;
+  min-height: var(--touch-target);
+  gap: 0;
+  padding: 0;
+  text-align: left;
+  white-space: normal;
+}
+.mobile-list-row > :first-child {
+  width: var(--touch-target);
+  height: var(--touch-target);
+}
+.mobile-row-copy {
+  min-width: 0;
+  padding-inline: var(--item-gap);
+}
+.mobile-row-copy + :not(.mobile-row-chevron) {
+  margin-inline-end: var(--item-gap);
+}
+.mobile-row-chevron {
+  grid-column: -2;
+}
+.mobile-list-row:not([data-leading="cover"]) .mobile-row-chevron {
+  color: var(--muted-foreground);
+}
+
+.mobile-list-row[data-leading="portrait"] {
+  min-height: calc(var(--touch-target) + 2 * var(--item-gap));
+  padding-block: var(--item-inset);
+  font-size: var(--item-subtitle);
+  font-weight: 400;
+}
+.mobile-list-row[data-leading="portrait"] .mobile-row-copy {
+  padding-inline-end: var(--item-inset);
+}
+.mobile-list-row[data-leading="portrait"] strong {
+  font-size: var(--item-title);
+  font-weight: 600;
+}
+
+.mobile-list-row[data-leading="icon"] {
+  min-height: calc(var(--touch-target) + var(--item-gap));
+  padding-inline: --spacing(1);
+  font-size: var(--item-title);
+  border-radius: 0;
+  border-color: var(--hairline);
+}
+.mobile-list-row[data-leading="icon"] > :first-child {
+  width: --spacing(5);
+  height: --spacing(5);
+}
+.mobile-list-row[data-leading="icon"] .mobile-row-copy {
+  padding-inline: --spacing(4);
+}

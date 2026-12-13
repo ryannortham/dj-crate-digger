@@ -1,6 +1,25 @@
 import type { ReactNode } from "react";
 import { LoaderCircle, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+
+export function PlaybackIcon({
+  loading,
+  playing,
+  className,
+}: {
+  loading: boolean;
+  playing: boolean;
+  className?: string;
+}) {
+  const Icon = loading ? LoaderCircle : playing ? Pause : Play;
+  return (
+    <Icon
+      aria-hidden="true"
+      className={cn(className, loading && "motion-safe:animate-spin")}
+    />
+  );
+}
 
 export function Transport({
   queue,
@@ -36,6 +55,7 @@ export function Transport({
         variant="ghost"
         size="icon"
         className="rounded-full bg-muted"
+        aria-busy={loading}
         data-playback-toggle
         aria-keyshortcuts="Space"
         tooltip="Play/pause (Space)"
@@ -43,13 +63,7 @@ export function Transport({
         disabled={loading || !play}
         onClick={play}
       >
-        {loading ? (
-          <LoaderCircle className="animate-spin" />
-        ) : playing ? (
-          <Pause />
-        ) : (
-          <Play />
-        )}
+        <PlaybackIcon loading={loading} playing={playing} />
       </Button>
       <Button
         variant="ghost"

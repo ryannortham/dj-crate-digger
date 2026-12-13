@@ -648,3 +648,60 @@ def test_media_session_controls_native_playback(browser_page):
     page.evaluate("window.mediaActions.previoustrack({action: 'previoustrack'})")
     expect(page.locator("#playing strong")).to_have_text("Discovery 1")
     assert page.evaluate("document.querySelector('audio') === window.originalAudio")
+
+
+def test_mobile_playback_icons_stay_centred_while_loading(browser_page):
+    page = browser_page
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.emulate_media(reduced_motion="no-preference")
+    track = item()
+    open_app(page, queue={"items": [track]})
+    page.route("**/api/tracks/1", lambda route: route.fulfill(json=track))
+    local_audio(page)
+    pending = []
+    page.route("**/api/tracks/1/playback", lambda route: pending.append(route))
+    row = page.locator("#tracks button.track-number")
+    mini = page.locator(".mobile-mini [data-playback-toggle]")
+    full = page.locator("#sheet-embed [data-playback-toggle]")
+
+    def check(button, icon):
+        glyph = button.locator("svg")
+        expect(glyph).to_have_count(1)
+        expect(glyph).to_have_class(re.compile(rf"\blucide-{icon}\b"))
+        expect(glyph).to_have_css("fill", "none")
+        assert button.evaluate("""button => {
+          const box = button.getBoundingClientRect();
+          const icon = button.querySelector('svg').getBoundingClientRect();
+          return [box.left + box.width / 2 - icon.left - icon.width / 2,
+            box.top + box.height / 2 - icon.top - icon.height / 2]
+            .every(delta => Math.abs(delta) < 1)
+        }""")
+
+    check(row, "play")
+    row.click()
+    for button in (row, mini):
+        check(button, "loader-circle")
+        expect(button).to_be_disabled()
+        expect(button).to_have_css("opacity", "1")
+        expect(button.locator("svg")).to_have_css("animation-name", "spin")
+    anchor = mini.bounding_box()
+    page.locator(".mini-identity").click()
+    check(full, "loader-circle")
+    expect(full).to_have_css("opacity", "1")
+    seek = page.locator("#sheet-embed .playback-slider").first
+    seek_box = seek.bounding_box()
+    page.emulate_media(reduced_motion="reduce")
+    expect(full.locator("svg")).to_have_css("animation-name", "none")
+    page.unroute("**/api/tracks/1/playback")
+    local_audio(page)
+    pending[0].fulfill(json={"url": "/api/tracks/1/playback"})
+    check(full, "pause")
+    expect(page.locator("#sheet-embed .duration")).to_have_text("1:15")
+    assert seek.bounding_box() == seek_box
+    page.locator("#close-detail").click()
+    for button in (mini, row):
+        check(button, "pause")
+    mini.click()
+    for button in (mini, row):
+        check(button, "play")
+    assert mini.bounding_box() == anchor

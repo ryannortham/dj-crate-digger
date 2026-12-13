@@ -146,7 +146,7 @@ function ConnectionControl({
           aria-invalid={!!draft.error}
         />
       ) : (
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="connection-input flex min-w-0 items-center gap-2">
           <TextInputGroup>
             <Input
               id={id}
@@ -435,16 +435,12 @@ function ConnectionEditor({
       : connected
         ? "Connected"
         : "Sign in needed";
-  const label = (
-    <>
-      {integration.kind === "downloader" ? (
-        <Download className="size-6" />
-      ) : (
-        <ConnectionLogo name={integration.name} />
-      )}
-      {integration.label}
-    </>
-  );
+  const icon =
+    integration.kind === "downloader" ? (
+      <Download className="size-6" />
+    ) : (
+      <ConnectionLogo name={integration.name} />
+    );
   return (
     <FieldSet className="connection-editor" aria-labelledby={headingId}>
       <div className="flex items-center gap-4">
@@ -470,18 +466,26 @@ function ConnectionEditor({
               className="h-auto w-full justify-start gap-3 px-0 text-left"
               onClick={() => setExpanded(!open)}
             >
-              <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-                <span className="flex items-center gap-3 whitespace-normal font-semibold">
-                  {label}
-                </span>
-                <span className="pl-9 text-sm text-muted-foreground">
-                  {status}
-                </span>
+              {icon}
+              <span className="min-w-0 flex-1 whitespace-normal break-words font-semibold">
+                {integration.label}
               </span>
-              <ChevronDown className={open ? "rotate-180" : undefined} />
+              <span className="text-xs font-normal text-muted-foreground">
+                {status}
+              </span>
+              <ChevronDown
+                className={
+                  open
+                    ? "rotate-180 text-muted-foreground"
+                    : "text-muted-foreground"
+                }
+              />
             </Button>
           ) : (
-            label
+            <>
+              {icon}
+              {integration.label}
+            </>
           )}
         </h3>
       </div>

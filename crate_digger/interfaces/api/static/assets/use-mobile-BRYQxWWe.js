@@ -1,1 +1,0 @@
-import{h as e}from"./auth-gGizZt1x.js";var t=`(max-width: 850px), (max-width: 1100px) and (max-height: 540px) and (pointer: coarse)`,n=()=>e(t);export{n,t};

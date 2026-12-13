@@ -1,4 +1,4 @@
-import { ScreenHeading } from "@/components/screen";
+import { ScreenHeading, ScreenTabs } from "@/components/screen";
 import { BrandMark } from "@/components/brand-mark";
 import { filterControlsDisabled } from "@/lib/filters";
 import { SetupPrompt, useSetup } from "@/components/setup";
@@ -7,6 +7,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -36,9 +37,11 @@ import {
   useHighlight,
 } from "@/components/highlight-provider";
 import { queryClient, readStorage, writeStorage } from "@/lib/api";
+import { saveLibraryLocation } from "@/lib/library-location";
 import { flushDrafts } from "@/lib/autosave";
 import type { Run, Track, View } from "@/lib/types";
 import { mobileQuery, useMobile } from "@/hooks/use-mobile";
+import { useDigVisit } from "@/hooks/use-dig-visit";
 import { usePanelMotion } from "@/hooks/use-panel-motion";
 import { useFilterWorkflow } from "@/hooks/use-filter-workflow";
 import { Button } from "@/components/ui/button";
@@ -107,6 +110,7 @@ function preloadView(view: View) {
   void pageLoaders[view]().catch(() => {});
 }
 import {
+  type DownloadJob,
   DownloadsProvider,
   DownloadsToast,
   useDownloads,
@@ -136,16 +140,12 @@ import { Loading } from "@/components/shared";
 import { ErrorBoundary } from "@/components/error-boundary";
 import {
   CompactSettings,
-  CompactShortcuts,
+  SettingsDisclosure,
   SettingsIndex,
 } from "@/features/compact-settings";
 import { useMedia } from "@/hooks/use-media";
 import { pageState, usePhoneLayer } from "@/hooks/use-phone-navigation";
-import {
-  WorkspaceHeader,
-  WorkspacePanel,
-  MobileSettingsButton,
-} from "@/components/workspace-panel";
+import { WorkspaceHeader, WorkspacePanel } from "@/components/workspace-panel";
 
 const tabletQuery =
   "(min-width: 851px) and (max-width: 1100px) and (pointer: coarse)";
@@ -158,7 +158,7 @@ const settingsViews: View[] = [
 ];
 const viewTitles: Record<View, string> = {
   settings: "Settings",
-  security: "Security",
+  security: "Account & sign-in",
   downloads: "Downloads",
   dig: "New Dig",
   queue: "New",
@@ -224,6 +224,20 @@ function useRoute() {
       if (current.view === view && current.person === person) return;
 
       void flushDrafts();
+      if (view === "settings" && settingsViews.includes(current.view)) {
+        // Both the tab and the section's Back button return to the same index.
+        // A deep-linked section has no index underneath it.
+        if (pageState()?.from === "settings") history.back();
+        else {
+          history.replaceState(
+            { from: pageState()?.from },
+            "",
+            "?view=settings",
+          );
+          commitRoute({ view, person });
+        }
+        return;
+      }
       if (current.view === "dig" || current.view === "downloads")
         lastTabs.current.set(
           current.view,
@@ -255,9 +269,16 @@ function useRoute() {
   }, [navigate]);
   return { ...route, navigate, backFromPerson };
 }
+function downloadIndicator(jobs: DownloadJob[]) {
+  return (
+    jobs.filter(activeDownload).length ||
+    (jobs.some(attentionDownload) ? "!" : undefined)
+  );
+}
 function NavigationButton({
   view,
   label,
+  badge,
   icon: Icon,
   active,
   collapsed,
@@ -266,6 +287,7 @@ function NavigationButton({
 }: {
   view: View;
   label: string;
+  badge?: number | "!";
   icon: typeof Search;
   active: boolean;
   collapsed: boolean;
@@ -276,7 +298,7 @@ function NavigationButton({
     <Button
       id={id}
       data-view={view}
-      aria-label={label}
+      aria-label={badge ? `${label} (${badge})` : label}
       aria-current={active ? "page" : undefined}
       variant={active ? "outline" : "ghost"}
       className={`nav-button ${active ? "active bg-control-selected not-disabled:not-aria-disabled:hover:bg-control-selected-hover dark:bg-control-selected dark:not-disabled:not-aria-disabled:hover:bg-control-selected-hover dark:focus-visible:border-ring" : ""}`}
@@ -284,7 +306,16 @@ function NavigationButton({
       onPointerEnter={() => preloadView(view)}
       onFocus={() => preloadView(view)}
     >
-      <Icon className="size-4" />
+      {badge ? (
+        <span className="relative" aria-hidden="true">
+          <Icon className="size-4" />
+          <span className="nav-status">
+            {typeof badge === "number" && badge > 99 ? "99+" : badge}
+          </span>
+        </span>
+      ) : (
+        <Icon className="size-4" />
+      )}
       <span className="nav-label" aria-hidden="true">
         {label}
       </span>
@@ -390,27 +421,34 @@ function usePlayerVisibility(
         (autoplay > 0 || started || hasSession)));
   return { showPlayer, setStarted, setClosedPlayer };
 }
-function GeneralSettings({ mobile }: { mobile: boolean }) {
+function GeneralSettings() {
+  const { theme } = useTheme();
   return (
-    <div className="space-y-10">
-      {mobile ? (
-        <details className="appearance-choice">
-          <summary className="cursor-pointer py-3 font-semibold">
-            <span className="inline-block size-3 rounded-full bg-primary mr-2" />
-            Appearance{" "}
-            <span className="text-muted-foreground">· Theme and colour</span>
-          </summary>
-          <Appearance />
-        </details>
-      ) : (
+    <div className="general-settings space-y-10">
+      <SettingsDisclosure
+        title="Appearance"
+        className="appearance-choice"
+        detail={
+          <span className="flex items-center gap-2 font-normal text-muted-foreground capitalize">
+            <span className="size-3 rounded-full bg-primary" />
+            {theme ?? "dark"}
+          </span>
+        }
+      >
         <Appearance />
-      )}
+      </SettingsDisclosure>
       <Discovery />
-      <CompactShortcuts>
+      <SettingsDisclosure
+        title="Keyboard shortcuts"
+        className="compact-shortcuts"
+      >
         <Shortcuts />
-      </CompactShortcuts>
+      </SettingsDisclosure>
     </div>
   );
+}
+function hasOwnHeading(view: View, mobile: boolean, person?: number) {
+  return view === "dig" || (view === "people" && !!person && mobile);
 }
 function workspaceView(mobile: boolean, requested: View) {
   return !mobile && requested === "settings" ? "discovery" : requested;
@@ -520,6 +558,7 @@ function Workspace({
     );
   }
   const [digSidebar, setDigSidebar] = useState<HTMLDivElement | null>(null);
+  const digVisit = useDigVisit(view === "dig");
   const [artistFilters] = useArtistFilters();
   const {
     enabled: artistFiltersOpen,
@@ -528,6 +567,12 @@ function Workspace({
   } = useFilterWorkflow(artistFilters);
   const playerFooter = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    // The same scrolling element survives a route change. Clear the outgoing
+    // offset before the new list or profile restores its own saved position.
+    const main = mainRef.current;
+    if (main && mobile && (listening || view === "people")) main.scrollTop = 0;
+  }, [mobile, listening, view, person]);
   const observeMain = useCallback((main: HTMLElement | null) => {
     mainRef.current = main;
     if (!main) return;
@@ -547,14 +592,29 @@ function Workspace({
     if (!main || !mobile || !listening) return;
     const panel = main.closest(".main-panel");
     let last = main.scrollTop;
+    let browsing = false;
+    const begin = () => {
+      browsing = true;
+    };
     const scroll = () => {
       const top = main.scrollTop;
+      if (!browsing) {
+        last = top;
+        return;
+      }
       if (top > 64 && Math.abs(top - last) < 12) return;
       panel?.toggleAttribute("data-browsing", top > 64 && top > last);
       last = top;
     };
+    // Restoring an existing list position should leave search available.
+    main.addEventListener("pointerdown", begin);
+    main.addEventListener("wheel", begin, { passive: true });
+    main.addEventListener("keydown", begin);
     main.addEventListener("scroll", scroll);
     return () => {
+      main.removeEventListener("pointerdown", begin);
+      main.removeEventListener("wheel", begin);
+      main.removeEventListener("keydown", begin);
       main.removeEventListener("scroll", scroll);
       panel?.removeAttribute("data-browsing");
     };
@@ -689,6 +749,9 @@ function Workspace({
   const selectPerson = (id?: number) => {
     if (id === undefined) backFromPerson();
     else {
+      // Fresh profile selections start at the portrait. Reload and Back
+      // bypass this handler and retain the reader's position.
+      if (mobile) saveLibraryLocation(`artist-${id}`, { scrollTop: 0 });
       if (sheet) {
         const detailScroll =
           document.querySelector(
@@ -785,6 +848,7 @@ function Workspace({
     </a>
   );
   const brand = renderBrand();
+  const downloadStatus = downloadIndicator(downloads.jobs);
   const renderNavigation = () => (
     <aside className={`sidebar ${navCollapsed && !mobile ? "collapsed" : ""}`}>
       <div className="sidebar-heading">
@@ -815,12 +879,12 @@ function Workspace({
               id={target === "dig" ? "sync" : undefined}
               view={target}
               label={
-                target === "downloads" &&
-                downloads.jobs.some(
-                  (j) => activeDownload(j) || attentionDownload(j),
-                )
-                  ? `Downloads (${downloads.jobs.filter(activeDownload).length || "!"})`
+                !mobile && target === "downloads" && downloadStatus
+                  ? `Downloads (${downloadStatus})`
                   : label
+              }
+              badge={
+                mobile && target === "downloads" ? downloadStatus : undefined
               }
               icon={Icon}
               active={
@@ -839,21 +903,33 @@ function Workspace({
               }}
             />
           ))}
-      </nav>
-      <div className="sidebar-bottom">
-        {!mobile && (
-          <>
-            <NavigationButton
-              view="discovery"
-              label="Settings"
-              icon={Settings}
-              active={settings}
-              collapsed={navCollapsed}
-              onClick={() => navigate("discovery")}
-            />
-          </>
+        {mobile && (
+          <NavigationButton
+            id="mobile-settings"
+            view="settings"
+            label="Settings"
+            icon={Settings}
+            active={settings}
+            collapsed={false}
+            onClick={() => {
+              if (view === "settings") mainRef.current?.scrollTo(0, 0);
+              else navigate("settings");
+            }}
+          />
         )}
-      </div>
+      </nav>
+      {!mobile && (
+        <div className="sidebar-bottom">
+          <NavigationButton
+            view="discovery"
+            label="Settings"
+            icon={Settings}
+            active={settings}
+            collapsed={navCollapsed}
+            onClick={() => navigate("discovery")}
+          />
+        </div>
+      )}
     </aside>
   );
   const sidebar = renderNavigation();
@@ -951,6 +1027,7 @@ function Workspace({
               />
             ) : view === "dig" ? (
               <Dig
+                visit={digVisit}
                 onPanelHidden={setSidePanelHidden}
                 sidebarTarget={digSidebar}
                 inlineControls={mobile}
@@ -983,7 +1060,7 @@ function Workspace({
                 play={playHistory}
               />
             ) : view === "discovery" ? (
-              <GeneralSettings mobile={mobile} />
+              <GeneralSettings />
             ) : (
               (settingsContent ?? (
                 <Activity onConnections={() => navigate("connections")} />
@@ -1116,16 +1193,8 @@ function Workspace({
     </ErrorBoundary>
   );
   const playerPanel = renderPlayerPanel();
-  const settingsEntry = mobile && (
-    <CompactSettings
-      view={view}
-      navigate={navigate}
-      options={settingsViews.map(
-        (target) => [target, viewTitles[target]] as const,
-      )}
-    />
-  );
   const directory = listening || (view === "people" && !person);
+  const HeaderTabs = settings ? TabsList : ScreenTabs;
   const renderHeader = () => (
     <Collapsible
       asChild
@@ -1136,10 +1205,12 @@ function Workspace({
         className={`page-header ${settings ? "settings-header" : directory ? "listening-header artist-directory-header" : ""}`}
         hidden={!settings && !directory}
       >
-        {view !== "dig" && (
+        {!hasOwnHeading(view, mobile, person) && (
           <ScreenHeading
-            leading={settings && settingsEntry}
-            trailing={directory && <MobileSettingsButton />}
+            leading={
+              mobile &&
+              settings && <CompactSettings view={view} navigate={navigate} />
+            }
           >
             {listening ? "Listen" : viewTitles[view]}
           </ScreenHeading>
@@ -1180,8 +1251,7 @@ function Workspace({
           </>
         )}
         {((settings && !mobile) || listening) && (
-          <TabsList
-            segmented={!settings}
+          <HeaderTabs
             id={settings ? "settings-tabs" : "listening-tabs"}
             aria-label={settings ? "Settings" : "Listening"}
           >
@@ -1205,7 +1275,7 @@ function Workspace({
                 {label}
               </TabsTrigger>
             ))}
-          </TabsList>
+          </HeaderTabs>
         )}
       </header>
     </Collapsible>
@@ -1251,10 +1321,7 @@ function Workspace({
     </main>
   );
   const workspace = (
-    <WorkspacePanel
-      settingsEntry={settingsEntry}
-      openTrack={mobile ? inspectTrack : undefined}
-    >
+    <WorkspacePanel openTrack={mobile ? inspectTrack : undefined}>
       {renderMain()}
     </WorkspacePanel>
   );
@@ -1346,6 +1413,7 @@ function Workspace({
     >
       <ScrollArea
         id="sheet-detail"
+        type="scroll"
         ref={restoreDetails}
         className="min-h-0 flex-1"
         viewportClassName="px-5"

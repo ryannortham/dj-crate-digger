@@ -5,9 +5,10 @@ import type { ComponentProps, ReactNode } from "react";
 import type { Track } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tooltip";
-import { Portrait } from "@/components/artwork";
+import { Cover, Portrait } from "@/components/artwork";
 import { ReviewIcon } from "@/components/feedback-actions";
-import { TrackIdentity } from "@/components/track-title";
+import { MobileListRow } from "@/components/mobile-list-row";
+import { TrackIdentity, TrackTitle } from "@/components/track-title";
 import { TrackGenreLabel } from "@/components/track-genre";
 import { ProviderIcon } from "@/components/provider-icon";
 import { ExternalLink } from "@/components/shared";
@@ -28,6 +29,7 @@ export function LibraryTrackRow({
   selected,
   onSelect,
   onDetails,
+  showVerdict = true,
   onPlay,
   onPerson,
   actions,
@@ -39,6 +41,7 @@ export function LibraryTrackRow({
   selected: boolean;
   onSelect: () => void;
   onDetails?: () => void;
+  showVerdict?: boolean;
   onPlay: (id: number) => void;
   onPerson: (id: number) => void;
   actions: ReactNode;
@@ -208,7 +211,7 @@ export function LibraryTrackRow({
           aria-label={`Track details: ${track.title}`}
           onClick={onDetails}
         >
-          {track.verdict ? (
+          {showVerdict && track.verdict ? (
             <span
               role="img"
               aria-label={
@@ -248,16 +251,16 @@ export function PhoneTrackRow({
   return (
     <div className="phone-song">
       <TrackPlaybackButton track={track} position={0} onPlay={play} />
-      <Button
-        variant="ghost"
+      <MobileListRow
+        variant="cover"
         className="track-select"
         onClick={inspect}
         aria-label={`Track details: ${track.title}`}
+        leading={<Cover track={track} className="row-cover" />}
+        trailing={track.verdict && <ReviewIcon verdict={track.verdict} />}
       >
-        <TrackIdentity track={track} playbackLabel={listeningMode(track)} />
-        {track.verdict && <ReviewIcon verdict={track.verdict} />}
-        <ChevronRight />
-      </Button>
+        <TrackTitle track={track} playbackLabel={listeningMode(track)} />
+      </MobileListRow>
       {children}
     </div>
   );

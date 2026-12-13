@@ -1,10 +1,14 @@
-import {
-  ScreenHeading,
-  SelectionScreen,
-  SearchField,
-} from "@/components/screen";
+import { ScreenHeading, ScreenTabs, SearchField } from "@/components/screen";
+import { FieldActionButton } from "@/components/field-action-button";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import { useMobile } from "@/hooks/use-mobile";
+import type { useDigVisit } from "@/hooks/use-dig-visit";
+import { SetLink } from "@/components/set-link";
 import { PhoneTrackRow } from "@/components/library-track-row";
+import {
+  MobileListRow,
+  MobileListRowSkeleton,
+} from "@/components/mobile-list-row";
 import { useOpenTrack } from "@/components/workspace-panel";
 import {
   pushTab,
@@ -17,12 +21,11 @@ import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { showErrorToast } from "@/components/error-toast";
 import { Badge } from "@/components/ui/badge";
 import "./compact-people.css";
-import {
-  MobileSettingsButton,
-  WorkspaceHeader,
-} from "@/components/workspace-panel";
+import { WorkspaceHeader } from "@/components/workspace-panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  type ComponentProps,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -32,9 +35,13 @@ import {
 import { createPortal } from "react-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
+  ArrowLeft,
+  ArrowUpRight,
+  RotateCw,
+  Search,
+  X,
   CircleAlert,
-  ChevronRight,
-  ChevronDown,
+  Ellipsis,
   ThumbsUp,
   SkipForward,
   ThumbsDown,
@@ -52,6 +59,7 @@ import {
 } from "@/lib/digs";
 import { dateLabel, labels, sourceCheckMessage } from "@/lib/format";
 import type {
+  DigSelector,
   HistoryPerson,
   Page,
   Person,
@@ -69,8 +77,13 @@ import {
 } from "./artist-filters";
 import { useFilterWorkflow } from "@/hooks/use-filter-workflow";
 import { FilterPanel } from "@/components/filters";
-import { Collapsible } from "@/components/ui/collapsible";
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible";
 import { Portrait } from "@/components/artwork";
+import { BrandMark } from "@/components/brand-mark";
 import { DigMural } from "@/components/dig-mural";
 import { Accordion } from "@/components/ui/accordion";
 import { InspectorSection } from "@/components/inspector-section";
@@ -82,13 +95,7 @@ import { Hint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { MediaCard, type CardFact } from "@/components/media-card";
 import { Progress } from "@/components/ui/progress";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { RunProgress, useRuns } from "./runs";
 import {
   DigToggle,
@@ -143,6 +150,237 @@ function PersonLink({
     </a>
   );
 }
+function DigArtistSearch({
+  mobile,
+  open,
+  onOpenChange,
+  ...props
+}: ComponentProps<typeof ArtistSearch> & {
+  mobile: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open) content.current?.querySelector("input")?.focus();
+  }, [open]);
+  function toggle(next: boolean) {
+    onOpenChange(next);
+    if (!next) requestAnimationFrame(() => trigger.current?.focus());
+  }
+  if (!mobile) return <ArtistSearch {...props} />;
+  return (
+    <Collapsible className="dig-search" open={open} onOpenChange={toggle}>
+      <CollapsibleTrigger asChild>
+        <Button
+          ref={trigger}
+          variant="ghost"
+          size="icon"
+          aria-label="Search artists"
+          disabled={props.disabled}
+          className="size-11"
+        >
+          <Search className="size-5" />
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent
+        ref={content}
+        className="compact-dig-actions"
+        onKeyDownCapture={(event) => {
+          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          // The first Escape dismisses the command list, preserving the query.
+          if (
+            !event.currentTarget.querySelector(
+              '[cmdk-input][aria-expanded="true"]',
+            )
+          )
+            toggle(false);
+        }}
+      >
+        <CollapsibleTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Close search"
+            className="size-11"
+          >
+            <ArrowLeft className="size-5" />
+          </Button>
+        </CollapsibleTrigger>
+        <ArtistSearch
+          {...props}
+          inputVariant="plain"
+          placeholder="Add artist"
+          inputWrapper={(input, clear) => (
+            <SearchField>
+              {input}
+              {props.text && (
+                <InputGroupAddon
+                  align="inline-end"
+                  className="self-stretch py-0 pr-0 has-[>button]:mr-0"
+                >
+                  <FieldActionButton
+                    aria-label="Clear search"
+                    disabled={props.disabled}
+                    onKeyDown={(event) => event.stopPropagation()}
+                    onClick={clear}
+                  >
+                    <X />
+                  </FieldActionButton>
+                </InputGroupAddon>
+              )}
+            </SearchField>
+          )}
+        />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function VerificationNotice({
+  data,
+  blocked,
+}: {
+  data: PreparedDig;
+  blocked: DigSelector[];
+}) {
+  const label =
+    data.sources.find((item) => item.name === data.source)?.label ??
+    data.source;
+  const limited = blocked.some((person) =>
+    /due to overuse/i.test(person.error ?? ""),
+  );
+  return (
+    <div className="dig-verification" role="status">
+      <div>
+        <p className="font-semibold">
+          {label}{" "}
+          <span className={data.verification_url ? "sr-only" : undefined}>
+            {limited ? "is limiting requests" : "needs verification"}
+          </span>
+        </p>
+        <p className="text-muted-foreground">
+          {blocked.length === 1
+            ? "1 artist waiting"
+            : `${blocked.length} artists waiting`}
+        </p>
+      </div>
+      {data.verification_url && (
+        <ExternalLink href={data.verification_url}>
+          {limited ? "Restore access" : "Verify access"}{" "}
+          <ArrowUpRight aria-hidden="true" />
+        </ExternalLink>
+      )}
+    </div>
+  );
+}
+
+function DeckStatus({ sets, status }: Pick<DigSelector, "sets" | "status">) {
+  if (status === "failed")
+    return <span role="status">Couldn’t check sets</span>;
+  if (status === "queued" || status === "preparing")
+    return <span>Finding sets…</span>;
+  return <span>{sets.length === 1 ? "1 set" : `${sets.length} sets`}</span>;
+}
+
+function DeckArtist({
+  person,
+  expanded,
+  onExpand,
+  onPerson,
+  frozen,
+  pending,
+  retry,
+  remove,
+}: {
+  person: DigSelector;
+  expanded: boolean;
+  onExpand: (expanded: boolean) => void;
+  onPerson: (id: number) => void;
+  frozen: boolean;
+  pending: boolean;
+  retry: () => void;
+  remove: (action: "remove" | "down") => void;
+}) {
+  const { name, status } = person;
+  const problem = status === "failed" || status === "blocked";
+  return (
+    <Collapsible asChild open={!frozen && expanded} onOpenChange={onExpand}>
+      <MediaCard
+        layout="portrait"
+        role="article"
+        className="dig-selector"
+        data-person-id={person.person_id}
+        person={person}
+        identity={
+          <PersonLink
+            person={person}
+            onPerson={onPerson}
+            className="dig-person-name"
+          />
+        }
+        summary={<DeckStatus sets={person.sets} status={status} />}
+        actions={(tileClass) =>
+          !frozen && (
+            <>
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground"
+                  aria-label={`Options for ${name}`}
+                >
+                  <Ellipsis />
+                </Button>
+              </CollapsibleTrigger>
+              <Button
+                variant="ghost"
+                size="icon"
+                className={`dig-membership-toggle ${tileClass}`}
+                aria-label={`Remove ${name} from this dig`}
+                aria-pressed="true"
+                tooltip="Remove from this dig"
+                disabled={pending}
+                onClick={() => remove("remove")}
+              >
+                <Pickaxe />
+              </Button>
+            </>
+          )
+        }
+        footer={
+          <CollapsibleContent className="deck-sets">
+            {!frozen && (
+              <div className="deck-actions">
+                {problem && (
+                  <Button
+                    variant="ghost"
+                    disabled={pending}
+                    aria-label={`Retry ${name}`}
+                    onClick={retry}
+                  >
+                    <RotateCw /> Retry
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  disabled={pending}
+                  aria-label={`Dislike ${name}`}
+                  onClick={() => remove("down")}
+                >
+                  <ThumbsDown /> Dislike for future digs
+                </Button>
+              </div>
+            )}
+          </CollapsibleContent>
+        }
+      />
+    </Collapsible>
+  );
+}
+
 function HistoryRecommendations({
   tracks,
   play,
@@ -316,36 +554,33 @@ function HistoryEntry({
   if (mobile)
     return (
       <article className="dig-history-person phone-history-row">
-        <button
-          type="button"
+        <MobileListRow
+          variant="portrait"
           className="dig-history-select"
           aria-label={`View last dig for ${person.name}`}
           aria-pressed={selected}
           onClick={onSelect}
+          leading={<Portrait person={person} />}
+          trailing={
+            <time className="whitespace-nowrap text-muted-foreground">
+              {historyDate(person.completed_at ?? person.checked_at)}
+            </time>
+          }
         >
-          <Portrait person={person} />
-          <span className="min-w-0">
-            <strong className="block truncate">{person.name}</strong>
-            <span className="text-sm text-muted-foreground">
-              {person.recommendations == null
-                ? "View last dig"
-                : `${person.recommendations.length} recommended`}
-            </span>
+          <strong className="block truncate">{person.name}</strong>
+          <span className="block text-muted-foreground">
+            {person.recommendations == null
+              ? "View last dig"
+              : `${person.recommendations.length} recommended`}
           </span>
-          <time className="whitespace-nowrap text-sm text-muted-foreground">
-            {historyDate(person.completed_at ?? person.checked_at)}
-          </time>
-          <ChevronRight className="size-4" />
-        </button>
+        </MobileListRow>
       </article>
     );
   return (
     <MediaCard
       layout="history"
       data-selected={selected}
-      artwork={(className) => (
-        <Portrait person={person} className={className} />
-      )}
+      person={person}
       identity={
         <PersonLink
           person={person}
@@ -375,18 +610,46 @@ function HistoryEntry({
     />
   );
 }
-function DigCardsSkeleton({ history = false }: { history?: boolean }) {
+function DigCardsSkeleton({
+  history = false,
+  compact,
+}: {
+  history?: boolean;
+  compact: boolean;
+}) {
+  if (compact && history)
+    return (
+      <div className="dig-history-list">
+        {Array.from({ length: 6 }, (_, index) => (
+          <div key={index} className="phone-history-row">
+            <MobileListRowSkeleton
+              variant="portrait"
+              trailing={<Skeleton className="h-3 w-12" />}
+            />
+          </div>
+        ))}
+      </div>
+    );
   return (
     <div className={history ? "dig-history-list" : "dig-selectors dig-grid"}>
-      {Array.from({ length: 6 }, (_, index) => (
-        <MediaCard
-          key={index}
-          layout={history ? "history" : "deck"}
-          loading
-          facts={history ? historyFacts() : []}
-          supplementary={{ content: null, skeleton: deckSkeleton() }}
-        />
-      ))}
+      {Array.from({ length: 6 }, (_, index) =>
+        compact ? (
+          <MediaCard
+            key={index}
+            layout="portrait"
+            className="dig-selector"
+            loading
+          />
+        ) : (
+          <MediaCard
+            key={index}
+            layout={history ? "history" : "deck"}
+            loading
+            facts={history ? historyFacts() : []}
+            supplementary={{ content: null, skeleton: deckSkeleton() }}
+          />
+        ),
+      )}
     </div>
   );
 }
@@ -446,6 +709,7 @@ function HistoryDetail({
   sections: string[];
   onSectionsChange: (value: string[]) => void;
 }) {
+  const mobile = useMobile();
   return (
     <div className="dig-history-detail">
       <div className="detail-heading">
@@ -455,7 +719,8 @@ function HistoryDetail({
             <PersonLink person={person} onPerson={onPerson} />
           </h2>
           <p className="text-sm text-muted-foreground">
-            Last dig: {historyDate(person.completed_at ?? person.checked_at)}
+            {!mobile && "Last dig: "}
+            {historyDate(person.completed_at ?? person.checked_at)}
           </p>
         </div>
       </div>
@@ -475,6 +740,14 @@ function HistoryDetail({
             <EmptyState compact>
               <p>No new sets checked.</p>
             </EmptyState>
+          ) : mobile ? (
+            <ul className="profile-sets">
+              {person.sets.map((item, index) => (
+                <li key={index}>
+                  <SetLink item={item} />
+                </li>
+              ))}
+            </ul>
           ) : (
             <ul className="dig-found-sets space-y-3">
               {person.sets.map((set, index) => (
@@ -510,6 +783,7 @@ interface HistoryLocation {
   pages: number;
   sections?: string[];
   deckScroll?: number;
+  expandedArtists?: number[];
   artistQuery?: string;
 }
 function historyLocation(): HistoryLocation | null {
@@ -546,19 +820,19 @@ function RecentSearches({
   disabled: boolean;
 }) {
   const digSelection = useDigSelection(source, active);
-  const restored = useRef(
-    returnState?.source === source && returnState.search === search
+  function matchingHistory() {
+    return returnState?.source === source && returnState.search === search
       ? returnState
-      : null,
-  ).current;
+      : null;
+  }
+  const restored = useRef(matchingHistory()).current;
   const [selected, setSelected] = useState<number | string | null>(
     restored?.selected ?? null,
   );
   const [historyLayer, changeLayer] = usePhoneLayer("lastDig");
-  const open = !!historyLayer;
-  function setOpen(next: boolean) {
-    if (inlineControls) changeLayer(next ? "open" : undefined);
-  }
+  const open = inlineControls && !!historyLayer;
+  const listScroll = useRef(restored?.scrollTop ?? 0);
+  const showingDetail = useRef(false);
   const [sections, setSections] = useState(
     restored?.sections ??
       (inlineControls
@@ -600,7 +874,7 @@ function RecentSearches({
   const restoredScroll = useRef(false);
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
   useInfiniteScroll(more, {
-    enabled: active,
+    enabled: active && !open,
     hasNextPage,
     isFetching,
     isError,
@@ -627,9 +901,9 @@ function RecentSearches({
     const person =
       people.find((person) => (person.person_id ?? person.name) === selected) ??
       (pagesReady ? people[0] : undefined);
-    return { restoring, pagesReady, person };
+    return { pagesReady, person };
   }
-  const { restoring, pagesReady, person } = historySelection();
+  const { pagesReady, person } = historySelection();
   useEffect(() => {
     if (active && !pagesReady && hasNextPage && !isFetching && !isError)
       void fetchNextPage();
@@ -640,13 +914,26 @@ function RecentSearches({
     // change the history grid from two columns to one.
     if (!inlineControls && !sidebarTarget) return;
     const main = list.current.closest("main");
+    if (open) {
+      if (!showingDetail.current) {
+        showingDetail.current = true;
+        if (main) main.scrollTop = 0;
+        main
+          ?.querySelector<HTMLElement>(".dig-past")
+          ?.focus({ preventScroll: true });
+      }
+      onStateChange(currentState(person));
+      return;
+    }
+    if (showingDetail.current) {
+      showingDetail.current = false;
+      focused.current = false;
+      restoredScroll.current = false;
+    }
     const finish = () => {
       if (!focused.current) {
         focused.current = true;
-        if (
-          !(inlineControls && open) &&
-          !document.activeElement?.matches("input")
-        ) {
+        if (!document.activeElement?.matches("input")) {
           list.current
             ?.querySelector<HTMLButtonElement>(
               '.dig-history-select[aria-pressed="true"]',
@@ -658,7 +945,7 @@ function RecentSearches({
     };
     if (!restoredScroll.current && main) {
       const frame = requestAnimationFrame(() => {
-        main.scrollTop = restoring ? (restored?.scrollTop ?? 0) : 0;
+        main.scrollTop = listScroll.current;
         restoredScroll.current = true;
         finish();
       });
@@ -684,7 +971,9 @@ function RecentSearches({
       source,
       search,
       selected: person.person_id ?? person.name,
-      scrollTop: list.current?.closest("main")?.scrollTop ?? 0,
+      scrollTop: open
+        ? listScroll.current
+        : (list.current?.closest("main")?.scrollTop ?? 0),
       pages: query.data?.pages.length ?? 1,
       sections,
     };
@@ -723,7 +1012,7 @@ function RecentSearches({
           sidebarTarget &&
           createPortal(<DigSidebarSkeleton history />, sidebarTarget)}
         <Loading text="Loading dig history…">
-          <DigCardsSkeleton history />
+          <DigCardsSkeleton history compact={inlineControls} />
         </Loading>
       </div>
     );
@@ -740,109 +1029,116 @@ function RecentSearches({
   const renderSearchHistory = () => (
     <div className="dig-history">
       <DigSelectionError selection={digSelection} />
-      <div ref={list} className="dig-history-list">
-        {people.map((entry) => (
-          <HistoryEntry
-            key={entry.name}
-            person={entry}
-            selection={digSelection}
-            disabled={disabled}
-            selected={
-              (!inlineControls || selected !== null) &&
-              entry.name === person?.name
-            }
-            onPerson={openPerson}
-            onSelect={() => {
-              restoredScroll.current = true;
-              if (
-                (entry.person_id ?? entry.name) !==
-                (person?.person_id ?? person?.name)
-              )
-                setSections(
-                  inlineControls
-                    ? ["Recommended tracks"]
-                    : ["Sets checked", "Recommended tracks"],
-                );
-              setSelected(entry.person_id ?? entry.name);
-              setOpen(true);
-              onSelect();
-            }}
-          />
-        ))}
-      </div>
-      {inlineControls ? (
-        <Sheet open={open && !!person} onOpenChange={setOpen}>
-          <SheetContent
-            side="bottom"
-            className="dig-history-sheet h-dvh gap-0"
-            showCloseButton={false}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              document
-                .querySelector<HTMLButtonElement>(
-                  '.dig-history-select[aria-pressed="true"]',
+      <div hidden={open}>
+        <div ref={list} className="dig-history-list">
+          {people.map((entry) => (
+            <HistoryEntry
+              key={entry.name}
+              person={entry}
+              selection={digSelection}
+              disabled={disabled}
+              selected={
+                (!inlineControls || selected !== null) &&
+                entry.name === person?.name
+              }
+              onPerson={openPerson}
+              onSelect={() => {
+                restoredScroll.current = true;
+                if (
+                  (entry.person_id ?? entry.name) !==
+                  (person?.person_id ?? person?.name)
                 )
-                ?.focus({ preventScroll: true });
-            }}
-          >
-            <div className="phone-sheet-heading">
-              <Button
-                aria-label="Back to history"
-                variant="ghost"
-                onClick={() => setOpen(false)}
-              >
-                <ChevronDown />
-              </Button>
-              <SheetTitle>Last dig</SheetTitle>
-            </div>
-            <SheetDescription className="sr-only">
-              Sets checked and recommended tracks from this artist’s last
-              completed dig
-            </SheetDescription>
-            <div className="min-h-0 flex-1 overflow-y-auto">{details}</div>
-          </SheetContent>
-        </Sheet>
-      ) : (
-        sidebarTarget && createPortal(details, sidebarTarget)
-      )}
-      {!query.data.pages[0].items.length && (
-        <EmptyState>
-          <p>
-            {search === "[]"
-              ? "Your completed digs will appear here."
-              : "No digs match your filters."}
-          </p>
-        </EmptyState>
-      )}
-      {query.error && (
-        <Failure
-          error={query.error}
-          retry={() =>
-            void (query.isFetchNextPageError
-              ? fetchNextPage()
-              : query.refetch())
-          }
-        />
-      )}
-      {hasNextPage && (
-        <div
-          ref={more}
-          className="py-3"
-          role="status"
-          aria-label="Loading more history"
-        >
-          {query.isFetchingNextPage && !query.error && (
-            <p className="text-sm text-muted-foreground">
-              Loading more history…
-            </p>
-          )}
+                  setSections(
+                    inlineControls
+                      ? ["Recommended tracks"]
+                      : ["Sets checked", "Recommended tracks"],
+                  );
+                setSelected(entry.person_id ?? entry.name);
+                if (inlineControls) {
+                  listScroll.current =
+                    list.current?.closest("main")?.scrollTop ?? 0;
+                  changeLayer("open");
+                }
+                onSelect();
+              }}
+            />
+          ))}
         </div>
-      )}
+        {!query.data.pages[0].items.length && (
+          <EmptyState>
+            <p>
+              {search === "[]"
+                ? "Your completed digs will appear here."
+                : "No digs match your filters."}
+            </p>
+          </EmptyState>
+        )}
+        {query.error && (
+          <Failure
+            error={query.error}
+            retry={() =>
+              void (query.isFetchNextPageError
+                ? fetchNextPage()
+                : query.refetch())
+            }
+          />
+        )}
+        {hasNextPage && (
+          <div
+            ref={more}
+            className="py-3"
+            role="status"
+            aria-label="Loading more history"
+          >
+            {query.isFetchingNextPage && !query.error && (
+              <p className="text-sm text-muted-foreground">
+                Loading more history…
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+      {inlineControls
+        ? open &&
+          person && (
+            <section
+              className="dig-past outline-none"
+              tabIndex={-1}
+              aria-label="Last dig"
+            >
+              {details}
+            </section>
+          )
+        : sidebarTarget && createPortal(details, sidebarTarget)}
     </div>
   );
   return renderSearchHistory();
 }
+function historyDetailOpen(mobile: boolean, tab: string, lastDig?: string) {
+  return mobile && tab === "history" && !!lastDig;
+}
+function previousDigId(run: Run | null, activeDraft: PreparedDig | null) {
+  // A layout change may remount Dig just as the current batch finishes.
+  return !activeDraft && run?.status === "done" ? run.id : null;
+}
+function useDeckPosition(
+  inlineControls: boolean,
+  finished: Run | null,
+  digging: boolean,
+  deckScroll: React.RefObject<number>,
+  selectorList: React.RefObject<HTMLDivElement | null>,
+) {
+  const phase = finished ? "results" : digging ? "running" : "ready";
+  useLayoutEffect(() => {
+    if (!inlineControls || phase === "ready") return;
+    deckScroll.current = 0;
+    const main = selectorList.current?.closest("main");
+    if (main) main.scrollTop = 0;
+  }, [inlineControls, phase, deckScroll, selectorList]);
+}
+
 export function Dig({
+  visit,
   onPanelHidden,
   sidebarTarget,
   inlineControls,
@@ -853,6 +1149,7 @@ export function Dig({
   onHistorySelect,
   onPerson,
 }: {
+  visit: ReturnType<typeof useDigVisit>;
   onPanelHidden: (hidden: boolean) => void;
   sidebarTarget: HTMLElement | null;
   inlineControls: boolean;
@@ -883,25 +1180,21 @@ export function Dig({
   );
   const commitTab = useScreenTransition(tab, setActiveTab);
   const requestedTab = useRef(tab);
-  useTabBack("dig", "next", (value) => {
-    requestedTab.current = value;
-    commitTab(value);
-  });
+  useTabBack("dig", "next", (value) => setTab(value, true));
   useLayoutEffect(() => {
     // The outgoing tab can render again while React prepares an animated transition.
     // Only reset restoration once History has actually committed.
     if (tab !== "next") deckRestored.current = false;
   }, [tab]);
-  function setTab(value: string) {
-    if (value === requestedTab.current) return;
-    requestedTab.current = value;
+  function rememberTabScroll() {
     const main = document
       .querySelector<HTMLElement>('#workspace[data-view="dig"]')
       ?.closest("main");
     if (
       tab === "history" &&
       historyState.current &&
-      main?.querySelector(".dig-history-list")
+      main?.querySelector(".dig-history-list") &&
+      !inHistoryDetail
     ) {
       historyState.current = {
         ...historyState.current,
@@ -910,8 +1203,16 @@ export function Dig({
     } else if (tab === "next") {
       deckScroll.current = main?.scrollTop ?? 0;
     }
-    if (tab === "next" && finished) void nextDig();
+  }
+  function setTab(value: string, restoring = false) {
+    if (value === requestedTab.current) return;
+    requestedTab.current = value;
+    rememberTabScroll();
+    setSearchOpen(false);
+    if (!restoring && !inlineControls && tab === "next" && finished)
+      void nextDig();
     commitTab(value);
+    if (restoring) return;
     const params = new URLSearchParams(location.search);
     if (params.get("view") && params.get("view") !== "dig") return;
     if (value === "history") params.set("tab", value);
@@ -924,8 +1225,18 @@ export function Dig({
     setEnabled: setFiltersOpen,
     appliedFilters,
   } = useFilterWorkflow(historyFilters);
-  const [addingArtist, setAddingArtist] = usePhoneLayer("addArtist");
+  const [lastDig, setLastDig] = usePhoneLayer("lastDig");
+  const inHistoryDetail = historyDetailOpen(inlineControls, tab, lastDig);
   const [artistQuery, setArtistQuery] = useState(defaults.artistQuery);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [expandedArtists, setExpandedArtists] = useState(
+    () => historyState.current?.expandedArtists ?? [],
+  );
+  function expandArtist(id: number, expanded: boolean) {
+    setExpandedArtists((ids) =>
+      expanded ? [...ids, id] : ids.filter((other) => other !== id),
+    );
+  }
   const search = JSON.stringify(appliedFilters);
   const [pending, setPending] = useState<Set<number>>(new Set());
   const [preparing, setPreparing] = useState(false);
@@ -946,30 +1257,41 @@ export function Dig({
   }, []);
   const presets = useRef("");
   const { busy, run, start, restore, error: runError } = useRuns();
-  const initialCompletedRun = useRef(run?.status === "done" ? run.id : null);
-  const [activeDraft, setActiveDraft] = useState<PreparedDig | null>(null);
-  const [finished, setFinished] = useState<Run | null>(null);
+  const {
+    activeDraft,
+    setActiveDraft,
+    finished,
+    setFinished,
+    sections,
+    setSections,
+    clear,
+  } = visit;
+  const initialCompletedRun = useRef(previousDigId(run, activeDraft));
   const finishTransition = useScreenTransition(finished, setFinished);
-  const [sections, setSections] = useState(["Recommended tracks"]);
   const [resetting, setResetting] = useState(false);
   const resetPending = useRef(false);
-  const resetState = useCallback((value: boolean) => {
-    setResetting(value);
-    if (value) {
-      setFinished(null);
-      setActiveDraft(null);
-      setArtistQuery("");
-      setSections(["Recommended tracks"]);
-    }
-  }, []);
+  const resetState = useCallback(
+    (value: boolean) => {
+      setResetting(value);
+      if (value) {
+        clear();
+        setArtistQuery("");
+        setExpandedArtists([]);
+      }
+    },
+    [clear],
+  );
   const resetTransition = useScreenTransition(resetting, resetState);
   useLayoutEffect(() => {
-    if (!resetting) return;
+    // A ready batch can resolve before React ever paints the loading state.
+    // Reset the committed deck as well, before exposing the new controls.
+    if (!resetPending.current || finished) return;
     deckScroll.current = 0;
     const main = tab === "next" ? selectorList.current?.closest("main") : null;
     if (main) main.scrollTop = 0;
     deckRestored.current = !!main;
-  }, [resetting, tab]);
+    if (!resetting) resetPending.current = false;
+  }, [finished, resetting, tab]);
   const foregroundBusy = busy && run?.kind !== "digs-prepare";
   const key = ["dig", source];
   const query = useQuery({
@@ -988,6 +1310,7 @@ export function Dig({
   });
   const data = activeDraft ?? query.data;
   const digging = isDigging(run, data?.source);
+  useDeckPosition(inlineControls, finished, digging, deckScroll, selectorList);
   const {
     source: draftSource,
     exists: draftExists,
@@ -1004,19 +1327,33 @@ export function Dig({
       (!run.params?.source || run.params.source === query.data.source)
     )
       setActiveDraft(query.data);
-  }, [activeDraft, query.data, run]);
+  }, [activeDraft, query.data, run, setActiveDraft]);
   useEffect(() => {
+    if (!activeDraft || finished) return;
+    // Release the snapshot when a rejected start or unsuccessful dig leaves the
+    // runner idle. The live draft still decides whether edits are allowed.
     if (
-      activeDraft &&
+      !busy &&
+      (!run || run.status === "failed" || run.status === "blocked")
+    ) {
+      setActiveDraft(null);
+    } else if (
       run?.status === "done" &&
       ["sync", "digs-start"].includes(run.kind) &&
-      run.id !== initialCompletedRun.current &&
-      !finished
+      run.id !== initialCompletedRun.current
     ) {
       setSections(["Recommended tracks"]);
       finishTransition(run);
     }
-  }, [activeDraft, run, finished, finishTransition]);
+  }, [
+    activeDraft,
+    busy,
+    run,
+    finished,
+    finishTransition,
+    setActiveDraft,
+    setSections,
+  ]);
   function includedSelectors() {
     const selected =
       data?.selectors.filter(
@@ -1043,11 +1380,16 @@ export function Dig({
         ? { ...p, artwork: portraits.data[p.person_id].artwork }
         : p,
     );
-    const frozen =
-      foregroundBusy || !!data?.imported || !!data?.locked || !!activeDraft;
-    return { ready, setCount, people, frozen };
+    const startLocked = foregroundBusy || !!data?.locked || !!activeDraft;
+    // A committed import freezes the selection but can still allow a retry.
+    const frozen = startLocked || !!data?.imported;
+    const blocked = inlineControls
+      ? people.filter((person) => person.status === "blocked")
+      : [];
+    return { ready, setCount, people, blocked, frozen, startLocked };
   }
-  const { ready, setCount, people, frozen } = deckPresentation();
+  const { ready, setCount, people, blocked, frozen, startLocked } =
+    deckPresentation();
   const [historyEmpty, setHistoryEmpty] = useState(false);
   function panelState() {
     const emptyDeck =
@@ -1056,9 +1398,8 @@ export function Dig({
       !preparing &&
       !resetting &&
       !finished &&
-      !activeDraft &&
-      !foregroundBusy &&
-      !data?.locked;
+      !startLocked &&
+      !data?.can_start;
     const hidePanel =
       !query.isPending &&
       (!data?.sources.length || (tab === "history" ? historyEmpty : emptyDeck));
@@ -1245,6 +1586,7 @@ export function Dig({
           ? await removeSelector(data.source, personId)
           : await saveSelectorReview(data.source, personId, action);
       cacheDig(next);
+      expandArtist(personId, false);
       void queryClient.invalidateQueries({ queryKey: ["people"] });
       void queryClient.invalidateQueries({ queryKey: ["plan"] });
       void queryClient.invalidateQueries({ queryKey: ["library"] });
@@ -1382,11 +1724,18 @@ export function Dig({
       });
     }
   }
-  const heading = inlineControls ? (
-    <ScreenHeading trailing={<MobileSettingsButton />}>New Dig</ScreenHeading>
-  ) : (
-    <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>
-  );
+  function renderHeading() {
+    if (!inlineControls)
+      return <h1 id="heading">{tab === "history" ? "History" : "On Deck"}</h1>;
+    return (
+      <ScreenHeading
+        leading={<BrandMark className="brand-logo size-5 text-primary" />}
+      >
+        New Dig
+      </ScreenHeading>
+    );
+  }
+  const heading = renderHeading();
   if (query.isPending)
     return (
       <Loading text="Loading your next dig…">
@@ -1400,36 +1749,47 @@ export function Dig({
           <WorkspaceHeader>
             <header className="dig-page-header">
               {heading}
-              <div className="dig-add">
-                <Skeleton className="h-9 w-full" />
-              </div>
+              {inlineControls && tab === "next" ? (
+                <>
+                  <Skeleton className="dig-search size-11" />
+                  <Skeleton className="dig-batch-summary" />
+                </>
+              ) : (
+                <Skeleton className="dig-add h-9 w-full" />
+              )}
               <div data-slot="tabs-list" className="flex gap-2">
                 <Skeleton className="h-9 w-20" />
                 <Skeleton className="h-9 w-20" />
               </div>
             </header>
           </WorkspaceHeader>
-          <DigCardsSkeleton history={tab === "history"} />
+          <DigCardsSkeleton
+            history={tab === "history"}
+            compact={inlineControls}
+          />
         </div>
       </Loading>
     );
-  function renderUnavailable() {
+  function renderUnavailable(summary?: ReactNode) {
     return (
       <>
         <WorkspaceHeader>
           <header className="dig-page-header">
             {inlineControls ? heading : <h1 id="heading">New Dig</h1>}
+            {inlineControls && !query.error && summary}
           </header>
         </WorkspaceHeader>
         {query.error ? (
           <RetryState retry={() => void query.refetch()} />
         ) : (
-          <EmptyState title="No tracklist sources" />
+          <EmptyState title="No tracklist sources">
+            {inlineControls && <p>Enable a tracklist source to find sets.</p>}
+          </EmptyState>
         )}
       </>
     );
   }
-  if (!data?.sources.length) return renderUnavailable();
+  if (!data) return renderUnavailable();
   async function nextDig() {
     if (resetPending.current) return;
     resetPending.current = true;
@@ -1438,17 +1798,30 @@ export function Dig({
     try {
       await prepare();
     } finally {
-      resetPending.current = false;
       resetTransition(false);
     }
   }
+  const renderNext = () => (
+    <Button
+      className="dig-next"
+      variant={inlineControls ? "primary" : "outline"}
+      disabled={resetting}
+      onClick={() => void nextDig()}
+    >
+      Next Dig
+    </Button>
+  );
+  const nextButton = renderNext();
   function digProgressPanel(data: PreparedDig) {
-    const progress = (run?.status !== "done" || finished || runError) && (
+    const progress = (run?.status !== "done" || activeDraft || runError) && (
       <RunProgress
         digOnly
         openActivity={openActivity}
         snapshot={finished ?? undefined}
       />
+    );
+    const trace = (
+      <InspectorSection title="Dig progress">{progress}</InspectorSection>
     );
     const outcome = finished ? (
       <Accordion
@@ -1457,11 +1830,12 @@ export function Dig({
         onValueChange={setSections}
         className="dig-completion-sections"
       >
-        <InspectorSection title="Dig progress">{progress}</InspectorSection>
+        {!inlineControls && trace}
         <HistoryRecommendations
           tracks={finished.result?.recommendations?.slice(0, 10) ?? null}
           play={play}
         />
+        {inlineControls && trace}
       </Accordion>
     ) : (
       progress
@@ -1470,67 +1844,77 @@ export function Dig({
       <TrackTransition trackId={finished ? finished.id : activeDraft ? -1 : 0}>
         <div className="dig-panel-content">
           {outcome}
-          {finished && (
-            <Button
-              className="dig-next"
-              variant="outline"
-              disabled={resetting}
-              onClick={() => void nextDig()}
-            >
-              Next Dig
-            </Button>
-          )}
+          {finished && !inlineControls && nextButton}
         </div>
       </TrackTransition>
     );
-    const batchCount = `${setCount} ${setCount === 1 ? "set" : "sets"}`;
     const renderStartDig = () => (
       <Button
         variant={inlineControls ? "primary" : "outline"}
-        aria-describedby={
-          inlineControls && !foregroundBusy && !data.locked
-            ? "dig-set-count"
-            : undefined
-        }
+        className={inlineControls ? "dig-start" : undefined}
+        aria-describedby={inlineControls ? "dig-set-count" : undefined}
         disabled={
-          foregroundBusy ||
-          !!data.locked ||
+          startLocked ||
           !!adding ||
           !!pending.size ||
+          !data.sources.length ||
           !data.can_start
         }
         onClick={() => {
+          setSearchOpen(false);
           setActiveDraft(data);
           void start("digs-start", { source: data.source });
         }}
       >
-        {foregroundBusy || data.locked
+        {startLocked
           ? run && !["sync", "digs-start"].includes(run.kind)
             ? "Task in progress…"
             : "Digging…"
           : "Start dig"}
-        {inlineControls && !foregroundBusy && !data.locked && (
-          <span
-            id="dig-set-count"
-            className="font-normal opacity-80"
-            aria-hidden="true"
-          >
-            {batchCount}
-          </span>
-        )}
       </Button>
     );
     const controls = renderStartDig();
     return { controls, panelContent };
   }
   const { controls, panelContent } = digProgressPanel(data);
+  const mural = (
+    <DigMural
+      compact={inlineControls}
+      people={people}
+      seed={`${data.source}:${data.created_at ?? ""}`}
+    />
+  );
+  const counts = (
+    <dl className="dig-run-counts" aria-label="Ready to dig">
+      <div>
+        <dt>{blocked.length ? "Ready" : "Artists"}</dt>
+        <dd>{ready.length}</dd>
+      </div>
+      <div>
+        <dt>Sets</dt>
+        <dd>{setCount}</dd>
+      </div>
+    </dl>
+  );
+  const renderBatchSummary = () => {
+    if (!inlineControls || tab !== "next" || finished || digging || activeDraft)
+      return null;
+    return (
+      <section className="dig-batch-summary" aria-label="Dig summary">
+        {mural}
+        {counts}
+        <span className="sr-only" id="dig-set-count">
+          {setCount} {setCount === 1 ? "set" : "sets"}
+        </span>
+        {controls}
+      </section>
+    );
+  };
+  if (!data.sources.length) return renderUnavailable(renderBatchSummary());
   const renderDigRun = () => (
     <div className="dig-run-panel">
       <header className="detail-heading dig-run-heading">
-        <DigMural
-          people={people}
-          seed={`${data?.source}:${data?.created_at ?? ""}`}
-        />
+        {mural}
         <div className="detail-identity">
           <h2>New Dig</h2>
           {finished && (
@@ -1540,16 +1924,7 @@ export function Dig({
           )}
         </div>
       </header>
-      <dl className="dig-run-counts">
-        <div>
-          <dt>Artists</dt>
-          <dd>{ready.length}</dd>
-        </div>
-        <div>
-          <dt>Sets</dt>
-          <dd>{setCount}</dd>
-        </div>
-      </dl>
+      {counts}
       {!finished && <div className="dig-panel-controls">{controls}</div>}
       {panelContent}
     </div>
@@ -1572,115 +1947,72 @@ export function Dig({
     return (
       <Collapsible asChild open={filtersOpen} onOpenChange={setFiltersOpen}>
         <header
-          className={`dig-page-header ${tab === "history" ? "artist-directory-header" : ""}`}
+          className={`dig-page-header ${tab === "history" && !inHistoryDetail ? "artist-directory-header" : ""}`}
         >
-          {heading}
-          {tab === "history" ? (
-            renderHistorySearch()
-          ) : (
-            <div
-              className={inlineControls ? "compact-dig-actions" : "contents"}
+          {inHistoryDetail ? (
+            <ScreenHeading
+              leading={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Back to history"
+                  onClick={() => setLastDig()}
+                >
+                  <ArrowLeft />
+                </Button>
+              }
             >
-              {inlineControls ? (
-                <>
-                  <Button
-                    variant="secondary"
-                    disabled={frozen}
-                    onClick={() => setAddingArtist("search")}
-                  >
-                    Add artist
-                  </Button>
-                  <Sheet
-                    open={!!addingArtist}
-                    onOpenChange={(open) => {
-                      if (!open) setAddingArtist();
-                    }}
-                  >
-                    <SelectionScreen
-                      title="Add to this dig"
-                      className="artist-search-page px-4"
-                    >
-                      <ArtistSearch
-                        inputVariant="plain"
-                        inputWrapper={(input) => (
-                          <SearchField>{input}</SearchField>
-                        )}
-                        optionLabel={(person) =>
-                          `Add ${person.name} to this dig`
-                        }
-                        selected={selected}
-                        add={async (...args) => {
-                          const saved = await add(...args);
-                          if (saved) setAddingArtist();
-                          return saved;
-                        }}
-                        disabled={frozen}
-                        text={artistQuery}
-                        onTextChange={setArtistQuery}
-                      />
-                    </SelectionScreen>
-                  </Sheet>
-                </>
-              ) : (
-                <ArtistSearch
-                  optionLabel={(person) => `Add ${person.name} to this dig`}
-                  selected={selected}
-                  add={add}
-                  disabled={frozen}
-                  text={artistQuery}
-                  onTextChange={setArtistQuery}
-                />
-              )}{" "}
-              {inlineControls && !finished && !emptyDeck && controls}
-            </div>
+              Last dig
+            </ScreenHeading>
+          ) : (
+            heading
           )}
-          <TabsList segmented aria-label="Dig views">
+          {tab === "history" ? (
+            !inHistoryDetail && renderHistorySearch()
+          ) : inlineControls && finished ? (
+            <div className="compact-dig-actions">
+              <span role="status">Dig complete</span>
+              {nextButton}
+            </div>
+          ) : inlineControls && (digging || activeDraft) ? null : (
+            <DigArtistSearch
+              mobile={inlineControls}
+              open={searchOpen}
+              onOpenChange={setSearchOpen}
+              optionLabel={(person) => `Add ${person.name} to this dig`}
+              selected={selected}
+              add={add}
+              disabled={frozen}
+              text={artistQuery}
+              onTextChange={setArtistQuery}
+            />
+          )}
+          {renderBatchSummary()}
+          <ScreenTabs aria-label="Dig views">
             <TabsTrigger value="next">On Deck</TabsTrigger>
             <TabsTrigger value="history">History</TabsTrigger>
-          </TabsList>
+          </ScreenTabs>
         </header>
       </Collapsible>
     );
   };
-  const blocked = inlineControls
-    ? people.filter((person) => person.status === "blocked")
-    : [];
   const renderOnDeck = () => (
     <TabsContent value="next">
+      {inlineControls && digging && !run?.progress?.stages.length && (
+        <p role="status">Digging…</p>
+      )}
+      {inlineControls && panelContent}
       {prepareError &&
         (emptyDeck ? (
           <RetryState retry={() => void prepare()} />
         ) : (
           <Failure error={prepareError} retry={() => void prepare()} />
         ))}
-      {!!blocked.length && (
-        <Alert variant="destructive" role="status" className="dig-verification">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>
-            {data.sources.find((item) => item.name === data.source)?.label ??
-              data.source}{" "}
-            needs verification
-          </AlertTitle>
-          <AlertDescription>
-            <p>
-              {blocked.length}{" "}
-              {blocked.length === 1 ? "artist is" : "artists are"} waiting.
-              {sourceCheckMessage("blocked", blocked[0].error)}
-            </p>
-            {data.verification_url && (
-              <ExternalLink href={data.verification_url}>
-                Restore access
-              </ExternalLink>
-            )}
-            <Button
-              disabled={frozen || !!adding}
-              variant="outline"
-              onClick={() => void add(blocked[0], true)}
-            >
-              Retry {blocked[0].name}
-            </Button>
-          </AlertDescription>
-        </Alert>
+      {!!blocked.length && <VerificationNotice data={data} blocked={blocked} />}
+      {inlineControls && finished && people.length > 0 && (
+        <h2 className="border-t pt-4 text-base font-semibold">
+          Artists in this dig
+        </h2>
       )}
       <div
         ref={(node) => {
@@ -1697,12 +2029,24 @@ export function Dig({
       >
         {!resetting &&
           people.map((person) => {
-            const action =
-              !person.sets.length && person.status === "empty"
-                ? "remove"
-                : "down";
-            const actionLabel =
-              inlineControls && action === "down" ? "Dislike" : "Remove";
+            const remove = (action: "remove" | "down") =>
+              void leave(person.person_id, () =>
+                updateSelector(person.person_id, action),
+              );
+            if (inlineControls)
+              return (
+                <DeckArtist
+                  key={person.person_id}
+                  person={person}
+                  expanded={expandedArtists.includes(person.person_id)}
+                  onExpand={(open) => expandArtist(person.person_id, open)}
+                  onPerson={onPerson}
+                  frozen={frozen}
+                  pending={pending.has(person.person_id) || !!adding}
+                  retry={() => void add(person, true)}
+                  remove={remove}
+                />
+              );
             const renderSelectorSets = () => (
               <>
                 {["queued", "preparing"].includes(person.status) && (
@@ -1732,43 +2076,39 @@ export function Dig({
                     </ul>
                   </>
                 )}
-                {inlineControls && person.status === "blocked"
-                  ? null
-                  : ["failed", "blocked"].includes(person.status) && (
-                      <Alert
-                        variant="destructive"
-                        role="status"
-                        className="dig-selector-error"
-                      >
-                        <CircleAlert aria-hidden="true" />
-                        <AlertTitle>
-                          {person.status === "blocked"
-                            ? "Source needs verification"
-                            : "Couldn’t check this artist"}
-                        </AlertTitle>
-                        <AlertDescription>
-                          <p>
-                            {sourceCheckMessage(person.status, person.error)}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {person.status === "blocked" &&
-                              data?.verification_url && (
-                                <ExternalLink href={data.verification_url}>
-                                  Restore access
-                                </ExternalLink>
-                              )}
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              disabled={frozen}
-                              onClick={() => void add(person, true)}
-                            >
-                              Retry
-                            </Button>
-                          </div>
-                        </AlertDescription>
-                      </Alert>
-                    )}
+                {["failed", "blocked"].includes(person.status) && (
+                  <Alert
+                    variant="destructive"
+                    role="status"
+                    className="dig-selector-error"
+                  >
+                    <CircleAlert aria-hidden="true" />
+                    <AlertTitle>
+                      {person.status === "blocked"
+                        ? "Source needs verification"
+                        : "Couldn’t check this artist"}
+                    </AlertTitle>
+                    <AlertDescription>
+                      <p>{sourceCheckMessage(person.status, person.error)}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {person.status === "blocked" &&
+                          data?.verification_url && (
+                            <ExternalLink href={data.verification_url}>
+                              Restore access
+                            </ExternalLink>
+                          )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={frozen}
+                          onClick={() => void add(person, true)}
+                        >
+                          Retry
+                        </Button>
+                      </div>
+                    </AlertDescription>
+                  </Alert>
+                )}
                 {!person.sets.length && person.status === "empty" && (
                   <div className="dig-selector-empty">
                     <p>No new sets</p>
@@ -1794,9 +2134,7 @@ export function Dig({
                 role="article"
                 key={person.person_id}
                 data-person-id={person.person_id}
-                artwork={(className) => (
-                  <Portrait person={person} className={className} />
-                )}
+                person={person}
                 identity={
                   <PersonLink
                     person={person}
@@ -1805,41 +2143,46 @@ export function Dig({
                   />
                 }
                 actions={() => (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="dig-membership-toggle"
-                    aria-label={
-                      digging
-                        ? `Digging for ${person.name}`
-                        : `${actionLabel} ${person.name}`
-                    }
-                    aria-busy={digging}
-                    aria-pressed={!pending.has(person.person_id)}
-                    tooltip={
-                      actionLabel === "Dislike"
-                        ? "Dislike and remove from this dig"
-                        : "Remove from next dig"
-                    }
-                    disabled={frozen}
-                    aria-disabled={pending.has(person.person_id)}
-                    onClick={() =>
-                      void leave(person.person_id, () =>
-                        updateSelector(person.person_id, action),
-                      )
-                    }
-                  >
-                    {digging ? (
-                      <LoaderCircle
-                        className="size-4 motion-safe:animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : inlineControls ? (
-                      actionLabel
-                    ) : (
-                      <Pickaxe className="size-4" />
+                  <>
+                    {!frozen && !!person.sets.length && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-muted-foreground"
+                        aria-label={`Dislike ${person.name}`}
+                        tooltip="Dislike for future digs"
+                        disabled={pending.has(person.person_id)}
+                        onClick={() => remove("down")}
+                      >
+                        <ThumbsDown />
+                      </Button>
                     )}
-                  </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="dig-membership-toggle"
+                      aria-label={
+                        digging
+                          ? `Digging for ${person.name}`
+                          : `Remove ${person.name}`
+                      }
+                      aria-busy={digging}
+                      aria-pressed={!pending.has(person.person_id)}
+                      tooltip="Remove from next dig"
+                      disabled={frozen}
+                      aria-disabled={pending.has(person.person_id)}
+                      onClick={() => remove("remove")}
+                    >
+                      {digging ? (
+                        <LoaderCircle
+                          className="size-4 motion-safe:animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Pickaxe className="size-4" />
+                      )}
+                    </Button>
+                  </>
                 )}
                 supplementary={{
                   content: renderSelectorSets(),
@@ -1851,10 +2194,23 @@ export function Dig({
       </div>
       {resetting && (
         <Loading text="Preparing your next dig…">
-          <DigCardsSkeleton />
+          <DigCardsSkeleton compact={inlineControls} />
         </Loading>
       )}
-      {emptyDeck && !prepareError && <EmptyState title="No sets available" />}
+      {emptyDeck && !prepareError && (
+        <EmptyState title="No sets available">
+          {inlineControls && !frozen && !searchOpen && (
+            <Button
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setSearchOpen(true)}
+            >
+              <Search />
+              Add artist
+            </Button>
+          )}
+        </EmptyState>
+      )}
     </TabsContent>
   );
   const renderDigHistory = () => (
@@ -1875,6 +2231,7 @@ export function Dig({
           const saved = {
             ...state,
             deckScroll: deckScroll.current,
+            expandedArtists,
             artistQuery,
           };
           historyState.current = saved;
@@ -1899,18 +2256,18 @@ export function Dig({
           disabled={frozen || resetting}
           value={data.source}
           options={data.sources.map((s) => [s.name, s.label])}
-          onChange={setSource}
+          onChange={(next) => {
+            setExpandedArtists([]);
+            setSource(next);
+          }}
         />
       )}
       {renderOnDeck()}
       {renderDigHistory()}
-      {inlineControls ? (
-        <footer className="dig-footer">{panelContent}</footer>
-      ) : (
+      {!inlineControls &&
         tab === "next" &&
         sidebarTarget &&
-        createPortal(renderDigRun(), sidebarTarget)
-      )}
+        createPortal(renderDigRun(), sidebarTarget)}
     </Tabs>
   );
   return renderDigWorkspace();

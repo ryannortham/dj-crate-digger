@@ -1,7 +1,6 @@
 """Downloads navigation, queue submission and shared traces on desktop and phone."""
 
 import json
-import re
 import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -13,7 +12,7 @@ from auth_helpers import create_owner_app as create_app
 from conftest import add_set, track_id
 from playwright.sync_api import expect
 from test_web_playback import item, local_audio
-from web_helpers import fulfil_web_asset, fulfil_web_response, resize_and_settle
+from web_helpers import PreparedDigDouble, fulfil_web_asset, fulfil_web_response, resize_and_settle
 
 from crate_digger.app.config import AppConfig
 from crate_digger.app.services import Services
@@ -93,27 +92,80 @@ def test_on_deck_history_and_progress_sidebar(download_page):
     resize_and_settle(page, 390, 900)
     page.get_by_role("button", name="Reset", exact=True).click()
     expect(page.locator(".downloads-list .track-row")).to_have_count(1)
-    expect(page.get_by_role("region", name="Downloads overview")).to_contain_text("1 ready")
+    expect(page.get_by_role("region", name="Downloads overview")).to_contain_text("1 track ready")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     services.downloads_add([tid], "initial")
     with services.db.read() as conn:
         job = conn.execute("SELECT id FROM download_jobs").fetchone()[0]
     page.reload()
-    expect(page.get_by_role("region", name="Downloads overview")).to_contain_text("Queued")
+    queued = page.get_by_role("button", name="Liked Song · Queued", exact=True)
+    expect(queued).to_be_in_viewport()
+    expect(queued).to_have_attribute("aria-expanded", "false")
+    queued.press("Enter")
+    cancel = page.get_by_role("button", name="Cancel", exact=True)
+    expect(cancel).to_be_visible()
+    assert cancel.bounding_box()["height"] >= 44
+    queued.press("Enter")
+    expect(queued).to_be_focused()
+    expect(cancel).to_have_count(0)
+    resize_and_settle(page, 320, 568)
+    nav = page.get_by_role("navigation", name="Library")
+    expect(nav.get_by_role("button")).to_have_count(5)
+    active = nav.get_by_role("button", name="Downloads (1)", exact=True)
+    expect(active).to_have_attribute("aria-current", "page")
+    expect(active.locator(".nav-status")).to_have_text("1")
+    assert nav.evaluate("""nav => [...nav.querySelectorAll('button')].every(button => {
+        const box = button.getBoundingClientRect();
+        return box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= innerWidth &&
+            [...button.querySelectorAll('.nav-label, .nav-status, svg')].every(item => {
+                const r = item.getBoundingClientRect();
+                return r.left >= box.left && r.right <= box.right &&
+                    r.top >= box.top && r.bottom <= box.bottom;
+            });
+    })""")
     services.download_coordinator.stage(job, "download")
     page.goto("http://crate.test/?view=people#token=fixture")
-    expect(page.get_by_role("button", name="View downloads", exact=True)).to_be_visible()
-    page.get_by_role("button", name="View downloads", exact=True).click()
+    # The badge keeps the active download reachable without obscuring the phone.
+    notification = page.get_by_role("button", name="View downloads", exact=True)
+    expect(active.locator(".nav-status")).to_have_text("1")
+    expect(notification).to_have_count(0)
+    resize_and_settle(page, 1440, 900)
+    expect(notification).to_be_visible()
+    resize_and_settle(page, 568, 320)
+    expect(notification).to_have_count(0)
+    active.click()
     expect(page.get_by_role("tab", name="Queue", exact=True)).to_be_visible()
+    resize_and_settle(page, 390, 900)
+    progress = page.get_by_role("button", name="Liked Song · In progress", exact=True)
+    expect(progress).to_be_in_viewport()
+    progress.click()
     expect(page.get_by_label("Download stages")).to_be_visible()
     expect(page.get_by_label("Download stages")).to_contain_text("Downloading")
     # Shared run trace must never call the import stage "Importing sets".
     services.download_coordinator.stage(job, "import")
     page.reload()
+    progress.click()
     expect(page.get_by_label("Download stages")).to_contain_text("Importing and tagging")
     assert page.get_by_text("Importing sets", exact=True).count() == 0
+    resize_and_settle(page, 320, 568)
+    nav.get_by_role("button", name="Artists", exact=True).click()
+    search = page.get_by_role("combobox", name="Search artists", exact=True)
+    expect(search).to_be_enabled()
     services.download_coordinator.update(job, status="succeeded")
-    page.reload()
+    expect(notification).to_be_visible()
+    notice = page.locator('[data-slot="toast"]').filter(has=notification)
+    expect(notice).to_contain_text("1 track downloaded")
+    # Base UI hides Close from assistive technology until the toast has focus.
+    expect(notice.locator('[data-slot="toast-close"]')).to_be_visible()
+    assert notice.evaluate("el => el.offsetHeight < 100 && el.scrollWidth <= el.clientWidth")
+    search.focus()
+    expect(notification).to_be_hidden()
+    expect(nav.get_by_role("button", name="Downloads", exact=True)).to_be_visible()
+    search.blur()
+    expect(notification).to_be_visible()
+    notification.click()
+    expect(page.get_by_role("tab", name="Queue", exact=True)).to_be_visible()
+    resize_and_settle(page, 390, 900)
     expect(page.locator(".downloads-list .track-row")).to_have_count(0)
     page.get_by_role("tab", name="History", exact=True).click()
     expect(page.locator(".downloads-list .track-row")).to_have_count(1)
@@ -123,7 +175,9 @@ def test_on_deck_history_and_progress_sidebar(download_page):
     expect(page.locator(".dig-mural")).to_have_count(0)
     status.click()
     expect(status).to_have_attribute("aria-expanded", "true")
-    expect(page.locator(".downloads-list article")).to_contain_text("Complete")
+    expect(page.locator(".downloads-list article")).to_have_accessible_name("Liked Song · Complete")
+    expect(page.get_by_label("Download stages")).to_be_visible()
+    expect(page.locator(".downloads-list article")).not_to_contain_text("Liked Song")
     status.click()
     expect(page.locator(".downloads-list article")).to_have_count(0)
     check_history_filters(page)
@@ -187,6 +241,93 @@ def test_download_toggle_updates_navigation_and_persists(download_page):
         expect(page.get_by_role("button", name="Downloads", exact=True)).to_have_count(0)
         assert not services.config.acquisition.enabled
     expect(page.locator('[data-slot="toast"][data-type="error"]')).to_have_count(0)
+
+
+@pytest.mark.parametrize("width", [320, 390, 430])
+def test_phone_headers_share_segmented_tabs(download_page, width):
+    page, _, _ = download_page
+    PreparedDigDouble(page)
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto("http://crate.test/?view=queue#token=fixture")
+    nav = page.get_by_role("navigation", name="Library")
+    tabs = page.get_by_role("tablist")
+    reference = None
+    for title, first, second in (
+        ("Listen", "New", "Reviewed"),
+        ("New Dig", "On Deck", "History"),
+        ("Downloads", "Queue", "History"),
+    ):
+        if title != "Listen":
+            nav.get_by_role("button", name=title, exact=True).click()
+        expect(page.get_by_role("heading", level=1)).to_have_text(title)
+        expect(tabs.get_by_role("tab", selected=True)).to_have_text(first)
+        if title == "New Dig":
+            expect(page.get_by_role("button", name="Search artists", exact=True)).to_be_visible()
+        page.evaluate("document.fonts.ready")
+        original = tabs.bounding_box()
+        for label in (first, second):
+            if label == second and width == 390:
+                tabs.get_by_role("tab", name=first, exact=True).press("ArrowRight")
+                focused = tabs.get_by_role("tab", name=second, exact=True)
+                expect(focused).to_be_focused()
+                assert focused.evaluate("""tab => {
+                    const swatch = document.createElement("span");
+                    swatch.style.color = "var(--primary)";
+                    tab.append(swatch);
+                    const primary = getComputedStyle(swatch).color;
+                    swatch.remove();
+                    const ring = getComputedStyle(tab, "::before");
+                    return ring.borderColor === primary && ring.boxShadow.includes(primary);
+                }""")
+            elif label == second:
+                tabs.get_by_role("tab", name=label, exact=True).click()
+                page.mouse.move(0, 0)
+            expect(tabs.get_by_role("tab", selected=True)).to_have_text(label)
+            assert tabs.bounding_box() == original
+            metrics = tabs.evaluate("""list => {
+                const header = list.closest("header");
+                const heading = header.querySelector("h1");
+                const search = header.querySelector('button[aria-label="Search artists"]');
+                const buttons = [...list.querySelectorAll('[role="tab"]')];
+                const active = buttons.find(el => el.ariaSelected === "true");
+                const rect = el => el.getBoundingClientRect();
+                const controls = [heading, search, list].filter(el => el?.offsetWidth);
+                const style = getComputedStyle(active);
+                const fill = getComputedStyle(active, "::before");
+                const inset = side => parseFloat(fill[side])
+                    + parseFloat(style.getPropertyValue('border-' + side + '-width'));
+                const outer = rect(list);
+                const hit = rect(active);
+                return {
+                    fits: [...controls, ...buttons].every(el => el.scrollWidth <= el.clientWidth)
+                        && controls.every((el, i) => !i || rect(controls[i-1]).right <= rect(el).left)
+                        && outer.right <= innerWidth,
+                    targets: buttons.map(el => [rect(el).width, rect(el).height]),
+                    insets: [
+                        hit.top - outer.top + inset("top"),
+                        outer.bottom - hit.bottom + inset("bottom"),
+                        active === buttons[0]
+                            ? hit.left - outer.left + inset("left")
+                            : outer.right - hit.right + inset("right"),
+                    ],
+                    top: outer.top,
+                    right: innerWidth - outer.right,
+                    height: outer.height,
+                    titleFont: getComputedStyle(heading).fontSize,
+                    font: style.fontSize,
+                    radius: fill.borderRadius,
+                    group: getComputedStyle(list).backgroundColor,
+                    selected: fill.backgroundColor,
+                };
+            }""")
+            targets = metrics.pop("targets")
+            assert all(min(target) >= 44 for target in targets), (title, label, targets)
+            assert metrics["insets"] == pytest.approx([3, 3, 3], abs=0.5), (title, label, metrics)
+            assert metrics["fits"], (title, label, metrics)
+            assert metrics["group"] != "rgba(0, 0, 0, 0)"
+            assert metrics["selected"] not in ("rgba(0, 0, 0, 0)", metrics["group"])
+            reference = reference or metrics
+            assert metrics == reference, (title, label, metrics)
 
 
 def test_download_tabs_restore_titles_and_shared_motion(download_page):
@@ -391,9 +532,12 @@ def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page):
     check_mural()
     resize_and_settle(page, 390, 900)
     expect(panel.locator(".dig-mural")).to_have_count(0)
-    expect(panel).to_contain_text("5 tracks")
-    expect(panel).to_contain_text("ready")
-    download = panel.get_by_role("button", name=re.compile(r"^Download all (5|ready)$"))
+    expect(panel).to_contain_text("5 tracks ready")
+    download = panel.get_by_role("button", name="Download all", exact=True)
+    assert download.evaluate(
+        "button => Math.abs(button.getBoundingClientRect().right - (innerWidth - 16)) < 1"
+    )
+    expect(page.locator(".downloads-list .row-details").first).to_be_in_viewport()
     expect(download).to_be_in_viewport()
     assert download.bounding_box()["y"] < page.locator(".track-row").first.bounding_box()["y"]
     prompts = []
@@ -562,17 +706,25 @@ def test_download_location_has_one_combined_connection_check(download_check_page
     assert sorted(calls) == ["location", "streamrip"]
     assert list(destination.iterdir()) == []
 
-    def check_alignment():
+    def check_alignment(*, mobile=False):
         expect(field).to_be_visible()
         expect(button).to_be_visible()
         field_box = field.bounding_box()
-        assert button.bounding_box()["x"] >= field_box["x"] + field_box["width"]
+        button_box = button.bounding_box()
+        if mobile:
+            assert button_box["y"] >= field_box["y"] + field_box["height"]
+            assert button_box["height"] >= 44
+            assert field_box["width"] > page.viewport_size["width"] / 2
+        else:
+            assert button_box["x"] >= field_box["x"] + field_box["width"]
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     check_alignment()
     resize_and_settle(page, 390, 1000)
     page.get_by_role("button", name="Downloads settings", exact=True).click()
-    check_alignment()
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    check_alignment(mobile=True)
+    resize_and_settle(page, 320, 568)
+    check_alignment(mobile=True)
     field.fill(str(folder))
     expect(button).to_have_attribute("data-test-status", "idle")
     field.press("Enter")

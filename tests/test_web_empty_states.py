@@ -25,6 +25,10 @@ TRACK_FILTERS = ("Search tracks", "Toggle track filters")
 
 
 def check_layout(page, name, filters):
+    if name in {"deck", "no-source"} and page.viewport_size["width"] == 390:
+        start = page.get_by_role("button", name="Start dig", exact=True)
+        expect(start).to_be_in_viewport(ratio=1)
+        expect(start).to_be_disabled()
     check_watermark(page.locator("main"))
     expect(page.locator("main .empty-state")).to_have_count(1)
     expect(page.locator("#inspector-panel, #resize-detail")).to_have_count(0)

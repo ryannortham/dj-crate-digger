@@ -24,7 +24,13 @@ import {
 } from "@/components/ui/trace";
 import { Failure, Loading } from "@/components/shared";
 import { api } from "@/lib/api";
-import { dateLabel, runTitle, runOutcome, runSummary } from "@/lib/format";
+import {
+  dateLabel,
+  readableMessage,
+  runTitle,
+  runOutcome,
+  runSummary,
+} from "@/lib/format";
 import type { Run } from "@/lib/types";
 import { RunTrace, duration } from "./run-trace";
 import { downloadRun } from "./downloads-state";
@@ -218,6 +224,14 @@ function RecoveryActions({
   );
 }
 
+// The row already names the operation and its status.
+function activityDetail(run: Run, problem: boolean) {
+  if (problem) return readableMessage(run.result?.error || run.error);
+  return run.result?.ranking_skipped || run.result?.crate_skipped
+    ? runOutcome(run)
+    : "";
+}
+
 function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
   const [open, setOpen] = useState(false);
   const { run: live } = useRuns();
@@ -241,6 +255,8 @@ function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
   }
   const { Icon } = statusIcon();
   const status = activityStatus(current, problem, warning, running);
+  const description = activityDetail(current, problem);
+  const summary = runSummary(current);
   const renderSavedProgress = () => (
     <TraceCollapsibleContent className="saved-progress">
       {detail.error && !saved ? (
@@ -303,13 +319,9 @@ function RunRow({ run, onConnections }: { run: Run } & ConnectionNavigation) {
             </Hint>
           </TraceLine>
         </TraceCollapsibleTrigger>
-        {(problem ||
-          current.result?.ranking_skipped ||
-          current.result?.crate_skipped) && (
-          <p className="activity-summary">{runOutcome(current)}</p>
-        )}
-        {runSummary(current) && (
-          <p className="activity-summary">{runSummary(current)}</p>
+        {description && <p className="activity-summary">{description}</p>}
+        {summary && summary !== description && (
+          <p className="activity-summary">{summary}</p>
         )}
         <RecoveryActions run={current} onConnections={onConnections} />
         {renderSavedProgress()}

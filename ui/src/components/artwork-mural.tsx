@@ -18,12 +18,16 @@ function hash(value: string) {
   return (result ^ (result >>> 16)) >>> 0;
 }
 
-export function muralLayout(items: MuralImage[], seed: string) {
+export function muralLayout(
+  items: MuralImage[],
+  seed: string,
+  limit: 4 | 16 = 16,
+) {
   const images = items
     .filter((item) => artworkUrl(item.image?.url))
     .map((item) => ({ ...item, order: hash(`${seed}:${item.id}`) }))
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
-    .slice(0, 16);
+    .slice(0, limit);
   let state = hash(seed);
   const random = () =>
     (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -87,12 +91,14 @@ export function ArtworkMural({
   items,
   seed,
   portraits = false,
+  limit,
 }: {
   items: MuralImage[];
   seed: string;
   portraits?: boolean;
+  limit?: 4 | 16;
 }) {
-  const { images, frame, tiles } = muralLayout(items, seed);
+  const { images, frame, tiles } = muralLayout(items, seed, limit);
   return (
     <div className="hero-cover dig-mural" aria-hidden="true" data-seed={seed}>
       {!!images.length && (

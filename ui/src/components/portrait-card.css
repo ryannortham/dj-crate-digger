@@ -1,0 +1,119 @@
+.media-card.portrait-card {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 0;
+  min-height: 0;
+}
+.portrait-card-row {
+  --portrait-button-inset: calc((var(--touch-target) - 2.25rem) / 2);
+  --portrait-label-line: 1.125rem;
+  display: grid;
+  grid-template-columns: clamp(104px, 31%, 8rem) minmax(0, 1fr);
+  min-height: calc(
+    2 * var(--touch-target) + var(--item-inset) - var(--portrait-button-inset)
+  );
+}
+.portrait-card-identity {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  isolation: isolate;
+}
+.portrait-card-identity .person-card-image {
+  --hero-fade-start: 60%;
+  width: calc(100% + 16px);
+}
+.portrait-card-identity .person-card-image img {
+  object-position: center 20%;
+}
+.portrait-card-identity::before {
+  content: "";
+  position: absolute;
+  inset: 0 -16px 0 0;
+  z-index: -1;
+  background: linear-gradient(transparent 45%, rgb(0 0 0 / 72%));
+  mask-image: linear-gradient(to right, black 65%, transparent);
+}
+.portrait-card-identity
+  .person-card-image[data-artwork="missing"]
+  > span:first-child {
+  display: grid;
+  bottom: 20%;
+  font-size: 1.75rem;
+  opacity: 0.65;
+}
+.portrait-card-identity .portrait-card-name {
+  width: 100%;
+  /* Match the badge's 3px interior inset and the larger name's 1px deeper baseline. */
+  padding: var(--item-inset) 0 calc(var(--item-inset) + 4px) var(--item-inset);
+  color: white;
+  font-size: var(--item-subtitle);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: var(--portrait-label-line);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 85%);
+}
+.portrait-card-identity .portrait-card-name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.portrait-card-details {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: calc(var(--item-inset) - var(--portrait-button-inset))
+    var(--item-inset) 0;
+  color: var(--muted-foreground);
+  font-size: var(--item-subtitle);
+}
+.portrait-card-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--touch-target);
+  margin-right: calc(-1 * var(--portrait-button-inset));
+  line-height: 1.25;
+}
+.portrait-card-summary {
+  margin-right: auto;
+}
+.portrait-card button {
+  min-height: var(--touch-target);
+  min-width: var(--touch-target);
+}
+/* Keep the shared icon button's visible size inside the larger phone target. */
+.portrait-card-tools .portrait-card-action {
+  width: var(--touch-target);
+  height: var(--touch-target);
+  border: var(--portrait-button-inset) solid transparent;
+  border-radius: calc(var(--radius-md) + var(--portrait-button-inset));
+  background-clip: padding-box;
+}
+.portrait-card-details .person-genre-overflow {
+  display: flex;
+  align-items: flex-end;
+  min-height: var(--touch-target);
+  margin-top: auto;
+  padding-bottom: var(--item-inset);
+}
+.portrait-card-details .profile-genre-tags {
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: 4px;
+}
+.portrait-card-details [data-slot="badge"] {
+  font-size: var(--caption);
+  line-height: var(--portrait-label-line);
+}
+.portrait-card-details .profile-genre-tags button {
+  align-items: flex-end;
+  margin-bottom: calc(-1 * var(--item-inset));
+  padding-bottom: var(--item-inset);
+}

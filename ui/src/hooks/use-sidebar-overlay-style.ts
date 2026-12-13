@@ -1,4 +1,5 @@
 import * as React from "react";
+import { mobileQuery } from "./use-mobile";
 
 export function useSidebarOverlayStyle() {
   const [style, setStyle] = React.useState<React.CSSProperties>();
@@ -7,7 +8,7 @@ export function useSidebarOverlayStyle() {
     let sidebar: HTMLElement | null = null;
     let frame = 0;
     const update = () => {
-      if (window.innerWidth <= 850) {
+      if (window.matchMedia?.(mobileQuery).matches) {
         const player = document
           .querySelector<HTMLElement>(".mobile-mini")
           ?.closest("footer");

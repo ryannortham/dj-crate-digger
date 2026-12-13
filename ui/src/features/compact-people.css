@@ -1,29 +1,213 @@
 /* Keep wide cards and inline editing on tablets with room for them. */
 @media (max-width: 850px),
   (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
+  .workspace-header > .dig-page-header:not(.settings-header) {
+    --summary-height: clamp(60px, 16.5vw, 72px);
+  }
   .workspace-header > .dig-page-header:not(.artist-directory-header) {
-    grid-template-rows: 44px 52px;
+    grid-template-rows: var(--touch-target);
+  }
+  .workspace-header > .dig-page-header:has(> .compact-dig-actions) {
+    grid-template-rows: var(--touch-target) auto;
+    row-gap: var(--item-inset);
+  }
+  .dig-page-header .page-heading:has(.brand-logo) {
+    gap: 7px;
+  }
+  .workspace-header > .dig-page-header:has(.dig-batch-summary) {
+    grid-template-rows: var(--touch-target) var(--summary-height);
+    row-gap: var(--item-inset);
+  }
+  .workspace-header > .dig-page-header:has(.dig-search) {
+    grid-template-columns: minmax(0, 1fr) var(--touch-target) auto;
+    column-gap: 4px;
+  }
+  .dig-page-header .dig-search {
+    grid-area: 1 / 2;
+  }
+  .dig-page-header:has(.dig-search) > [data-slot="tabs-list"] {
+    grid-area: 1 / 3;
+  }
+  .dig-page-header .dig-search[data-state="open"] {
+    grid-column: 1 / -1;
+  }
+  .dig-page-header:has(.dig-search) > .page-heading {
+    grid-area: 1 / 1;
+  }
+  .dig-page-header:has(.dig-search[data-state="open"])
+    > :is(.page-heading, [data-slot="tabs-list"]) {
+    visibility: hidden;
+  }
+  .dig-search[data-state="open"] > button {
+    display: none;
+  }
+  @media (max-width: 359px) {
+    .workspace-header > .dig-page-header:has(.dig-search) {
+      column-gap: 0;
+    }
+  }
+  .dig-batch-summary {
+    grid-area: 2 / 1 / 3 / -1;
+    display: grid;
+    grid-template-columns: var(--summary-height) minmax(0, 1fr) auto;
+    align-items: center;
+    height: var(--summary-height);
+  }
+  .dig-batch-summary .dig-mural {
+    height: 100%;
+    aspect-ratio: auto;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+  .dig-batch-summary .dig-run-counts {
+    padding-block: 0;
+  }
+  .dig-batch-summary .dig-run-counts dd {
+    font-size: var(--text-xl);
+  }
+  .dig-batch-summary .dig-run-counts dt {
+    font-size: var(--caption);
+  }
+  .dig-batch-summary .dig-start {
+    min-height: var(--touch-target);
+    width: clamp(94px, 27vw, 112px);
+    height: auto;
+    white-space: normal;
+    padding: 4px 8px;
+    margin-left: 6px;
+  }
+  .dig-batch-summary:not(:has(.dig-mural-grid)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .dig-batch-summary .dig-mural:empty {
+    display: none;
+  }
+  .dig-page-header:has(.dig-matches:not([hidden])) .dig-batch-summary {
+    visibility: hidden;
+  }
+  .workspace-header:has(
+      .dig-page-header,
+      .artist-directory-header,
+      .artist-toolbar
+    )
+    + main {
+    --page-top-inset: 0px;
+  }
+  .compact-dig-actions > .dig-next {
+    width: 6.75rem;
+    padding-inline: 8px;
+  }
+  .dig-tabs {
+    --track-transition-surface: var(--background);
+  }
+  .compact-dig-actions > [role="status"] {
+    align-self: center;
+    font-weight: 600;
+  }
+  .dig-tabs .dig-panel-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dig-tabs .run-progress,
+  .dig-tabs .run-trace {
+    margin-top: 0;
+    background: transparent;
+  }
+  .dig-tabs .run-trace [data-status="running"] [data-slot="trace-title"] {
+    font-weight: 600;
+  }
+  .dig-tabs .dig-selectors {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--item-inset);
+  }
+  .deck-sets:not(:empty) {
+    border-top: 1px solid var(--hairline);
+    padding: 8px 12px;
+  }
+  .deck-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 12px;
+  }
+  .deck-actions .lucide-rotate-cw {
+    color: var(--primary);
+  }
+  @media (max-width: 365px) {
+    .compact-dig-actions > button {
+      padding-inline: 8px;
+      font-size: var(--item-subtitle);
+    }
+  }
+  .compact-dig-actions .search-field input {
+    height: var(--touch-target);
+    border: none;
+    box-shadow: none;
+    background: transparent;
   }
   .workspace-header .compact-dig-actions {
     grid-column: 1 / -1;
     grid-row: 2;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.5rem;
     min-width: 0;
+    justify-content: space-between;
   }
   .compact-dig-actions .dig-add {
+    position: static;
     flex: 1;
     min-width: 0;
+  }
+  .compact-dig-actions .search-field .field-action-button {
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
   }
   .compact-dig-actions .dig-add [cmdk-input] {
     min-height: 44px;
     font-size: 1rem;
   }
+  /* Keep the deck's scroll box intact while matches occupy its space. */
+  .main-panel:has(.compact-dig-actions .dig-matches:not([hidden])) {
+    container-type: size;
+  }
+  .workspace-header:has(.compact-dig-actions .dig-matches:not([hidden]))
+    + main {
+    visibility: hidden;
+  }
   .compact-dig-actions .dig-add .dig-matches {
-    width: calc(100vw - 2 * var(--workspace-gutter));
-    max-height: 42dvh;
-    z-index: 1;
+    inset-inline: calc(var(--workspace-gutter) - var(--item-inset));
+    margin: 0;
+    /* The summary keeps its space while searching so the deck cannot lose its scroll position. */
+    top: calc(100% - var(--summary-height, 0px) - var(--item-inset));
+    height: calc(
+      100cqh - 100% + var(--summary-height, 0px) + var(--item-inset)
+    );
+    max-height: var(--visible-match-height, none);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .compact-dig-actions .dig-matches [cmdk-group] {
+    padding: 0;
+  }
+  .compact-dig-actions .dig-matches [cmdk-item] {
+    min-height: var(--touch-target);
+    padding-inline: var(--item-inset);
+    gap: var(--item-gap);
+    border-radius: var(--radius-lg);
+    font-size: var(--item-title);
+    overflow-wrap: anywhere;
+  }
+  .compact-dig-actions .dig-matches .portrait {
+    width: 44px;
+    height: 44px;
+    flex: none;
+  }
+  .compact-dig-actions .dig-matches [cmdk-item]:not(:has(.portrait)),
+  .compact-dig-actions .dig-search-status {
+    padding-inline-start: calc(var(--item-inset) + 44px + var(--item-gap));
   }
   .compact-dig-actions > button,
   .dig-verification a,
@@ -31,30 +215,60 @@
   .profile-jumps button {
     min-height: 44px;
   }
+  .dig-verification {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-inline: 4px;
+    font-size: var(--item-subtitle);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
   .dig-verification a {
     display: inline-flex;
     align-items: center;
-    text-decoration: underline;
+    gap: 4px;
+    white-space: nowrap;
+    text-decoration: none;
+    font-weight: 600;
   }
-  .dig-footer:has(.dig-panel-content:empty) {
-    display: none;
+  .dig-verification a svg {
+    width: 16px;
+    height: 16px;
+  }
+  .workspace-header > .artist-toolbar {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: var(--touch-target);
+    column-gap: var(--item-inset);
   }
   .profile-jumps {
+    justify-self: end;
     display: flex;
-    gap: 0.375rem;
-    grid-column: 1;
-    grid-row: 2;
-    flex-wrap: wrap;
-  }
-  .profile-heading:has(.profile-jumps) {
-    grid-template-areas: "identity" "links" "details" "metadata" "controls";
-  }
-  .profile-heading-no-bio:has(.profile-jumps) {
-    grid-template-areas: "identity" "links" "metadata" "controls";
+    align-items: center;
+    background: var(--card);
+    border-radius: var(--radius-lg);
   }
   .profile-jumps button {
-    padding-inline: 0.5rem;
-    flex: 1;
+    padding-inline: var(--item-inset);
+    color: var(--primary);
+    font-size: var(--item-subtitle);
+  }
+  @media (max-width: 399px) {
+    .artist-toolbar .page-heading h1 {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .profile-jumps {
+      justify-self: stretch;
+    }
+    .profile-jumps button {
+      flex: 1;
+      padding-inline: 4px;
+    }
   }
   .profile-controls .artist-affinity {
     grid-template-columns: 4.5rem 44px minmax(0, 1fr) 44px;
@@ -114,26 +328,6 @@
     display: inline-flex;
     align-items: center;
   }
-  .dig-selector .dig-sets-label {
-    display: none;
-  }
-  .dig-selector .dig-found-sets {
-    list-style: none;
-    padding: 0;
-  }
-  .dig-selector .dig-prepared-set {
-    padding: 0;
-    border-top: 0;
-  }
-  .dig-selector .dig-set-link {
-    color: var(--muted-foreground);
-    text-decoration: none;
-    line-height: 1.4;
-    font-size: var(--item-subtitle);
-  }
-  .dig-selector .dig-selector-genres {
-    padding-top: 0.25rem;
-  }
   .dig-person-card .person-card-image > span:first-child {
     display: grid;
   }
@@ -141,16 +335,13 @@
     height: 100%;
     width: 100%;
   }
-}
-
-@media (max-width: 600px) {
   .people-grid .person-row .person-card-image {
     position: relative;
-    grid-area: 1 / 1;
+    grid-area: 1 / 1 / 3;
     inset: auto;
     align-self: center;
-    width: 44px;
-    height: 44px;
+    width: var(--touch-target);
+    height: var(--touch-target);
     border-radius: 50%;
     mask-image: none;
     z-index: 0;
@@ -160,25 +351,38 @@
     display: grid;
   }
   .people-directory .people-grid {
-    gap: 0.5rem;
+    gap: 0;
   }
   .people-directory .people-grid .person-row {
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    grid-template-columns: var(--touch-target) minmax(0, 1fr) var(
+        --touch-target
+      );
     grid-template-rows: auto auto;
-    gap: 0.25rem 0.75rem;
+    gap: 0 var(--item-gap);
+    padding: var(--item-gap) 0;
     min-height: 0;
-    padding: 0.75rem;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    border-bottom: 1px solid var(--hairline);
   }
   .people-grid .person-row .person-name {
-    grid-column: 2;
-    min-height: 44px;
+    /* The existing ::after hit area covers the row. Keep the name and both
+       trust values in separate tracks so either can grow at narrow widths. */
+    grid-area: 1 / 2;
+    min-height: 24px;
+    min-width: 0;
+    max-width: 100%;
+    align-self: start;
     line-height: 1.25;
   }
   .people-grid .person-row :is(.person-add, .person-add-skeleton) {
-    grid-column: 3;
+    position: relative;
+    inset: auto;
+    grid-area: 1 / 3 / 3;
     align-self: center;
-    width: 44px;
-    height: 44px;
+    min-width: var(--touch-target);
+    height: var(--touch-target);
   }
   .people-grid .person-row .person-identity,
   .people-grid .person-genres,
@@ -186,63 +390,51 @@
     display: none;
   }
   .people-grid .person-row .person-preference {
-    grid-row: 2;
+    grid-area: 2 / 2;
+    align-self: end;
     z-index: auto;
   }
-  .people-grid .person-preference .artist-affinities button {
-    position: relative;
-    z-index: 2;
+  .artist-toolbar button {
+    min-height: var(--touch-target);
+    min-width: var(--touch-target);
   }
-  .people-grid .person-preference .artist-affinities {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
-  }
-  .people-grid .person-preference .artist-affinity {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 0.375rem;
-    min-height: 24px;
-    font-size: var(--text-xs);
-  }
-  .profile-song-card :is(.row-cover, .media-card-cover-skeleton) {
-    opacity: 0.12;
-  }
-}
-
-@media (max-width: 850px),
-  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
-  .artist-toolbar {
-    position: sticky;
-    z-index: 6;
-    top: calc(-1 * var(--page-top-inset));
-    background: var(--background);
-    padding: 4px 0 8px;
-  }
-  .artist-toolbar .profile-jumps button {
-    background: transparent;
-    border-radius: 0;
-    border-bottom: 1px solid var(--hairline);
-    font-size: var(--item-subtitle);
+  .person-profile .profile-back {
+    display: none;
   }
   .person-profile .profile-facts .profile-person-metadata {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--item-gap);
+    gap: var(--item-inset);
+    font-size: var(--caption);
   }
   .person-profile .profile-person-metadata > div:nth-child(-n + 3) {
     grid-column: auto;
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    font-size: var(--item-subtitle);
+    flex-direction: column-reverse;
+    gap: 0;
   }
-  .person-profile .profile-person-metadata > div:has(time) {
-    grid-template-columns: max-content 1fr;
+  .profile-person-metadata > div:nth-child(-n + 3) dd {
+    font-size: var(--item-title);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .person-profile .profile-person-metadata > div:nth-child(n + 4) {
+    grid-template-columns: auto 1fr;
+  }
+  .person-profile .profile-person-metadata > div:has(time) dt {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .person-profile .profile-heading {
+    min-height: 0;
+    gap: var(--item-gap);
+    padding: var(--item-gap);
+    margin-bottom: var(--item-inset);
   }
   .person-profile
     .profile-heading:has(.profile-hero-image[data-artwork="missing"]) {
     background: none;
     padding: 0;
     border-radius: 0;
-    gap: 16px;
   }
   .person-profile
     .profile-heading:has(.profile-hero-image[data-artwork="missing"])
@@ -250,23 +442,10 @@
     right: 0;
     top: 0;
   }
-  .artist-toolbar button {
-    min-height: 44px;
-    min-width: 44px;
-  }
-  .person-profile:has(.artist-toolbar) .profile-back {
-    display: none;
-  }
-  .profile-sections [data-slot="accordion-trigger"] {
-    scroll-margin-top: 110px;
-  }
-  .person-profile .profile-heading {
-    padding-top: 16px;
-  }
   .person-profile
     .profile-heading:has(.profile-hero-image[data-artwork="missing"])
     .profile-portrait {
-    min-height: 48px;
+    min-height: var(--touch-target);
     padding-right: 118px;
     justify-content: center;
   }
@@ -274,11 +453,89 @@
     display: none;
   }
   .person-profile .profile-portrait {
-    min-height: 160px;
-    max-height: 210px;
+    min-height: 132px;
+  }
+  .person-profile .profile-dig-toggle {
+    top: var(--item-gap);
+    right: var(--item-gap);
+    background: var(--card);
+  }
+  .person-profile .profile-dig-toggle[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--primary) 16%, var(--card));
+  }
+  .mobile-body .person-profile .profile-dig-toggle[aria-pressed="false"] {
+    background: var(--card);
+  }
+  .person-profile .profile-portrait .profile-hero-image {
+    height: 168px;
+    mask-image: linear-gradient(to bottom, black 15%, transparent 100%);
   }
   .profile-portrait .profile-hero-image img {
     object-position: center 30%;
+  }
+  .person-profile .profile-links {
+    margin-bottom: 0;
+    gap: 0;
+  }
+  .person-profile :is(.profile-details, .profile-facts, .profile-controls) {
+    gap: var(--item-inset);
+  }
+  .person-profile .profile-biography p {
+    line-height: 1.45;
+    -webkit-line-clamp: 2;
+  }
+  .person-profile .profile-genres .profile-genre-tags {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .person-profile .profile-rows {
+    padding: 0;
+    gap: 0;
+  }
+  .person-profile .profile-section + .profile-section {
+    margin-top: var(--item-inset);
+  }
+  .profile-rows .phone-track-dates.profile-track-facts {
+    gap: 2px var(--item-inset);
+    font-size: var(--caption);
+  }
+  .profile-song-metadata {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px var(--item-inset);
+    flex-basis: 100%;
+  }
+  .profile-song-metadata .profile-genre-tags li {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .profile-section-tracklists .profile-item-card {
+    background: none;
+    border-radius: 0;
+    padding: 0;
+  }
+  :is(.profile-section-tracklists, .profile-sets) .appearance {
+    padding: 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+  :is(.profile-section-tracklists, .profile-sets) .appearance-event {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: var(--touch-target);
+    padding-block: var(--item-gap);
+    font-size: var(--item-subtitle);
+    font-weight: 500;
+    text-decoration: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :is(.profile-section-tracklists, .profile-sets) .appearance-event small {
+    font-size: var(--caption);
+    font-weight: 400;
   }
   .mobile-body .dig-membership-toggle,
   .mobile-body .person-profile .profile-dig-toggle.dig-membership-toggle,
@@ -294,22 +551,11 @@
     background: transparent;
     border: 1px solid var(--border);
   }
-  .people-directory .people-grid .person-row {
-    grid-template-columns: 44px minmax(0, 1fr) auto;
-    gap: 0 8px;
-    padding: 10px 0;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-    border-bottom: 1px solid var(--hairline);
-  }
-  .people-grid .person-row .person-preference {
-    grid-column: 2/-1;
-  }
   .people-grid .person-row .artist-affinities {
     display: flex;
     justify-content: start;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 0 var(--item-gap);
   }
   .people-grid .artist-affinity-meter > * {
     display: none;
@@ -326,33 +572,59 @@
   .people-grid .person-preference .artist-affinity {
     display: flex;
     gap: 4px;
-    font-size: 12px;
+    min-height: 20px;
+    font-size: var(--caption);
   }
-  .dig-history-sheet .dig-history-detail .detail-heading {
+  @media (max-width: 374px) {
+    .people-directory .people-grid .person-row {
+      column-gap: var(--item-inset);
+    }
+    .people-grid .person-row .artist-affinities {
+      flex-direction: column;
+      align-items: start;
+    }
+    .people-grid .person-preference .artist-affinity {
+      min-height: 18px;
+    }
+  }
+  .dig-past .dig-history-detail {
+    --sidebar-inset: 0px;
+  }
+  .dig-past .dig-history-detail .detail-heading {
     display: block;
     min-height: 0;
     height: auto;
     aspect-ratio: auto;
     padding: 0;
   }
-  .dig-history-sheet .detail-heading .hero-cover,
-  .dig-history-sheet .detail-heading::after {
+  .dig-past .detail-heading .hero-cover,
+  .dig-past .detail-heading::after {
     display: none;
   }
-  .dig-history-sheet .detail-heading .detail-identity {
+  .dig-past .detail-heading .detail-identity {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--item-gap);
     position: static;
-    padding: 12px 16px;
+    padding: 0;
     color: var(--foreground);
   }
-  .dig-history-sheet .dig-history-content {
+  .dig-past .detail-heading .detail-identity p {
+    white-space: nowrap;
+  }
+  .dig-past .dig-history-content {
     display: flex;
     flex-direction: column;
   }
-  .dig-history-sheet .checked-sets {
+  .dig-past .checked-sets {
     order: 2;
   }
-  .dig-history-sheet .dig-set-link {
+  .dig-past .dig-set-link {
     text-decoration: none;
+  }
+  .dig-tabs .dig-history-list {
+    gap: 0;
   }
   .dig-history-list .phone-history-row {
     background: transparent;
@@ -362,58 +634,58 @@
     min-height: 0;
     display: block;
   }
-  .phone-history-row .dig-history-select {
-    position: relative;
-    width: 100%;
-    min-height: 72px;
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto 16px;
-    align-items: center;
-    gap: 10px;
-    text-align: left;
-    padding: 8px 0;
-  }
-  .phone-history-row .portrait {
-    width: 44px;
-    height: 44px;
-  }
-  .artist-search-page .search-field {
-    margin-bottom: var(--item-gap);
-  }
-  .artist-search-page .search-field input {
-    height: var(--touch-target);
-    border: none;
-    font-size: var(--item-title);
-    box-shadow: none;
-    background: transparent;
-  }
-  .artist-search-page .dig-add {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .artist-search-page .dig-add .dig-matches {
-    position: static;
-    max-height: none;
-    flex: 1;
-    overflow-y: auto;
-    background: transparent;
-    box-shadow: none;
-  }
-  .artist-search-page .dig-matches [cmdk-item] {
-    min-height: 52px;
-  }
-  .artist-search-page .dig-matches [cmdk-item][data-value^="manual:"] {
-    position: sticky;
-    bottom: 0;
-    background: var(--background);
-    color: var(--primary);
-  }
-  .compact-dig-actions {
-    justify-content: space-between;
-  }
   .dig-verification {
     margin-bottom: 12px;
+  }
+  @media (min-width: 560px) and (max-height: 540px) {
+    .workspace-header > .dig-page-header:not(.settings-header) {
+      --summary-height: 56px;
+    }
+    .workspace-header > .dig-page-header:has(> .compact-dig-actions) {
+      --dig-heading-width: 9rem;
+      --dig-header-gap: 12px;
+      grid-template-columns: var(--dig-heading-width) minmax(0, 1fr) auto;
+      grid-template-rows: auto auto;
+      gap: 0 var(--dig-header-gap);
+      align-items: start;
+    }
+    .dig-verification {
+      margin-bottom: 4px;
+    }
+    .dig-verification > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 12px;
+    }
+    @media (max-height: 360px) {
+      .workspace-header > .dig-page-header:not(.settings-header) {
+        --summary-height: 50px;
+      }
+    }
+    .dig-batch-summary .dig-run-counts > div {
+      flex-direction: row;
+      align-items: baseline;
+      justify-content: center;
+      gap: 8px;
+    }
+    .dig-batch-summary .dig-run-counts dd {
+      font-size: 20px;
+    }
+    .dig-page-header > .compact-dig-actions {
+      grid-area: 1 / 2;
+    }
+    .dig-page-header:has(> .compact-dig-actions) > [data-slot="tabs-list"] {
+      grid-column: 3;
+    }
+    @media (max-width: 659px) {
+      .workspace-header > .dig-page-header:not(.settings-header) {
+        --dig-heading-width: 7rem;
+        --dig-header-gap: 8px;
+      }
+      .compact-dig-actions > button {
+        padding-inline: 8px;
+        font-size: var(--item-subtitle);
+      }
+    }
   }
 }

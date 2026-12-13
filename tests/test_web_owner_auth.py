@@ -50,31 +50,63 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         expect(page.get_by_label("Password", exact=True)).to_have_attribute("type", "text")
         page.get_by_role("checkbox", name="Stay signed in", exact=True).check()
         page.get_by_role("button", name="Create owner").click()
-        expect(page.get_by_role("heading", name="Account", exact=True, level=2)).to_be_visible()
+        expect(
+            page.get_by_role("heading", name="Account & sign-in", exact=True, level=1)
+        ).to_be_visible()
         cookie = next(c for c in context.cookies() if c["name"] == "crate-digger-session")
         assert cookie["httpOnly"] and cookie["secure"] and cookie["sameSite"] == "Lax"
         assert cookie["expires"] > 0
-        page.get_by_label("Current password").fill(PASSWORD)
+        expect(page.get_by_label("Current password")).to_have_count(0)
+        page.get_by_role("button", name="Manage API key", exact=True).click()
+        current = page.get_by_label("Current password", exact=True)
+        current.fill("incorrect-password")
         page.get_by_role("button", name="Reveal API key").click()
-        expect(page.get_by_label("Integration API key", exact=True)).to_have_value("fixture")
-        page.get_by_role("button", name="Regenerate API key").click()
-        expect(page.get_by_label("Integration API key", exact=True)).not_to_have_value("fixture")
+        expect(current).to_have_accessible_description(
+            "Your current password is incorrect. Try again."
+        )
+        expect(page.get_by_role("textbox", name="Integration API key", exact=True)).to_have_count(0)
+        current.fill(PASSWORD)
+        expect(current).to_have_attribute("aria-invalid", "false")
+        page.get_by_role("button", name="Reveal API key").click()
+        expect(page.get_by_role("textbox", name="Integration API key", exact=True)).to_have_value(
+            "fixture"
+        )
+        rotate = page.get_by_role("button", name="Regenerate API key", exact=True)
+        rotate.click()
+        confirm_key = page.get_by_role("dialog", name="Regenerate API key?")
+        expect(confirm_key.get_by_role("button", name="Cancel")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(rotate).to_be_focused()
+        expect(page.get_by_role("textbox", name="Integration API key", exact=True)).to_have_value(
+            "fixture"
+        )
+        rotate.click()
+        confirm_key.get_by_role("button", name="Regenerate", exact=True).click()
+        expect(
+            page.get_by_role("textbox", name="Integration API key", exact=True)
+        ).not_to_have_value("fixture")
         second = context.new_page()
         second.set_viewport_size({"width": 1280, "height": 844})
         second.goto("https://crate.test/?view=security")
-        expect(second.get_by_role("heading", name="Security", exact=True, level=2)).to_be_visible()
+        expect(
+            second.get_by_role("heading", name="Account & sign-in", exact=True, level=1)
+        ).to_be_visible()
+        page.get_by_role("button", name="Log out", exact=True).click()
+        expect(page.get_by_role("textbox", name="Integration API key", exact=True)).to_have_count(0)
         page.get_by_role("button", name="Log out all browsers", exact=True).click()
-        confirmation = page.get_by_role("group", name="Confirm logout")
+        confirmation = page.get_by_role("dialog", name="Log out everywhere?")
         expect(confirmation).to_contain_text("every browser session")
         confirmation.get_by_role("button", name="Cancel").click()
         expect(confirmation).to_have_count(0)
-        expect(second.get_by_role("heading", name="Security", exact=True, level=2)).to_be_visible()
+        expect(
+            second.get_by_role("heading", name="Account & sign-in", exact=True, level=1)
+        ).to_be_visible()
         page.get_by_role("button", name="Log out this browser", exact=True).click()
         for tab in (page, second):
             expect(tab.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
-            expect(tab.get_by_role("heading", name="Security", exact=True, level=1)).to_have_count(
-                0
-            )
+            expect(
+                tab.get_by_role("heading", name="Account & sign-in", exact=True, level=1)
+            ).to_have_count(0)
         page.get_by_label("Username", exact=True).fill("owner")
         password = page.get_by_label("Password", exact=True)
         expect(password).to_have_attribute("type", "password")
@@ -96,7 +128,30 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         expect(password).to_have_attribute("type", "password")
         expect(password).to_have_attribute("autocomplete", "current-password")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        expect(page.get_by_role("heading", name="Account", exact=True, level=2)).to_be_visible()
+        expect(
+            page.get_by_role("heading", name="Account & sign-in", exact=True, level=1)
+        ).to_be_visible()
         cookie = next(c for c in context.cookies() if c["name"] == "crate-digger-session")
         assert cookie["expires"] == -1
+
+        # Account edits share the short verification window. Saving a username
+        # keeps the session, whereas a new password signs both tabs out.
+        page.get_by_role("button", name="Change username", exact=True).click()
+        page.get_by_label("New username", exact=True).fill("second-name")
+        page.get_by_label("Current password", exact=True).fill(PASSWORD)
+        page.get_by_role("button", name="Save username", exact=True).click()
+        expect(page.get_by_text("Username saved.", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="Change username", exact=True)).to_contain_text(
+            "second-name"
+        )
+        second.reload()
+        expect(second.get_by_role("button", name="Change username", exact=True)).to_contain_text(
+            "second-name"
+        )
+        page.get_by_role("button", name="Change password", exact=True).click()
+        expect(page.get_by_label("Current password", exact=True)).to_have_count(0)
+        page.get_by_label("New password", exact=True).fill(PASSWORD + "-updated")
+        page.get_by_role("button", name="Save new password", exact=True).click()
+        for tab in (page, second):
+            expect(tab.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
         context.close()

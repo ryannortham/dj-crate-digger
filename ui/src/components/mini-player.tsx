@@ -39,7 +39,6 @@ export function MiniPlayer({
           id="playing"
         />
       </Button>
-      {children}
       {onDismiss && !state?.playing && !state?.loading && (
         <Button
           variant="ghost"
@@ -51,6 +50,7 @@ export function MiniPlayer({
           <X />
         </Button>
       )}
+      {children}
       {state && state.duration > 0 && (
         <progress
           className="mini-progress"

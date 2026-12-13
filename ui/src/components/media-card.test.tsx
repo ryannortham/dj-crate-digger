@@ -1,8 +1,11 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { MediaCard } from "./media-card";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 it("keeps configured fact groups and control regions when loading changes", () => {
   const props = {
@@ -85,4 +88,68 @@ it("renders compact cards as list items and omits absent controls", () => {
   ).not.toBeNull();
   expect(container.querySelector(".dig-track-result")).toBeNull();
   expect(container.querySelector(".track-title, .row-cover")).toBeNull();
+});
+
+it.each(["2 sets", undefined])(
+  "reserves a separate portrait summary slot for %s",
+  (summary) => {
+    const { getByRole } = render(
+      <MediaCard
+        layout="portrait"
+        summary={summary}
+        actions={(className) => (
+          <button className={className} type="button">
+            Select
+          </button>
+        )}
+      />,
+    );
+    const slot = getByRole("button").previousElementSibling;
+    expect(slot).toHaveClass("portrait-card-summary");
+    expect(slot?.textContent).toBe(summary ?? "");
+  },
+);
+
+it("keeps the portrait layout while replacing placeholders with interactive content", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const props = {
+    layout: "portrait" as const,
+    person: { name: "Walker & Royce" },
+    identity: <a href="/artists/1">Walker &amp; Royce</a>,
+    summary: <span>2 sets</span>,
+    actions: vi.fn((className: string) => (
+      <button className={className} type="button">
+        Select
+      </button>
+    )),
+    footer: <button type="button">Retry</button>,
+  };
+  const view = render(<MediaCard {...props} loading />);
+  const identity = view.container.querySelector(".portrait-card-identity");
+  const tools = view.container.querySelector(".portrait-card-tools");
+  expect(identity?.querySelector(".person-card-image")).toHaveAttribute(
+    "data-slot",
+    "skeleton",
+  );
+  expect(tools?.querySelector(".portrait-card-action")).toHaveAttribute(
+    "data-slot",
+    "skeleton",
+  );
+  expect(props.actions).not.toHaveBeenCalled();
+  expect(view.container.querySelector("button, a")).toBeNull();
+  expect(view.queryByText("2 sets")).toBeNull();
+  view.rerender(<MediaCard {...props} />);
+  expect(identity).toContainElement(
+    view.getByRole("link", { name: "Walker & Royce" }),
+  );
+  expect(tools).toContainElement(view.getByRole("button", { name: "Select" }));
+  expect(tools).toContainElement(view.getByText("2 sets"));
+  expect(view.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  expect(view.container.querySelector("[data-slot='skeleton']")).toBeNull();
 });

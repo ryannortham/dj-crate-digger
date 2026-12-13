@@ -1,6 +1,6 @@
-import { ScreenHeading } from "@/components/screen";
+import { ScreenHeading, ScreenTabs } from "@/components/screen";
 import { pushTab, useTabBack } from "@/hooks/use-phone-navigation";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { filterControlsDisabled } from "@/lib/filters";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -30,12 +30,9 @@ import {
 import { api } from "@/lib/api";
 import type { Track } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Collapsible } from "@/components/ui/collapsible";
-import {
-  MobileSettingsButton,
-  WorkspaceHeader,
-} from "@/components/workspace-panel";
+import { WorkspaceHeader } from "@/components/workspace-panel";
 import {
   LibraryTrackRow,
   LibraryTrackHeading,
@@ -272,7 +269,7 @@ export function Downloads({
           return;
         const result = await submitDownloads(selected);
         const job = result.items.find((item) => item.job)?.job;
-        if (job) setChosen(job.id);
+        if (job && !mobile) setChosen(job.id);
       }
     } catch (error) {
       showErrorToast(error as Error, { title: "Couldn’t queue downloads" });
@@ -327,7 +324,7 @@ export function Downloads({
           onOpenChange={workflow.setEnabled}
         >
           <header className="page-header listening-header artist-directory-header">
-            <ScreenHeading trailing={<MobileSettingsButton />}>
+            <ScreenHeading>
               {mobile ? "Downloads" : tab === "history" ? "History" : "Queue"}
             </ScreenHeading>
             <TrackFilterSearch
@@ -347,7 +344,7 @@ export function Downloads({
                 onChange={setFilters}
               />
             </FilterPanel>
-            <TabsList segmented aria-label="Downloads" id="downloads-tabs">
+            <ScreenTabs aria-label="Downloads" id="downloads-tabs">
               <TabsTrigger
                 value="on-deck"
                 onMouseDown={() => {
@@ -384,7 +381,7 @@ export function Downloads({
               >
                 History
               </TabsTrigger>
-            </TabsList>
+            </ScreenTabs>
           </header>
         </Collapsible>
       </WorkspaceHeader>
@@ -406,9 +403,11 @@ export function Downloads({
               const track = tracks[index];
               const readyTrack = item as ReadyTrack;
               const { live } = rowState(history, readyTrack, jobs);
-              const expanded = !!history && history.id === chosen;
-              const toggleHistory = () => {
-                if (history) setChosen(expanded ? null : history.id);
+              const expanded = mobile && !!live && live.id === chosen;
+              const selectTrack = () => {
+                setHighlighted(track.track_id);
+                select(track, tracks);
+                if (!mobile && live) setChosen(live.id);
               };
               return (
                 <Fragment key={history?.id ?? track.track_id}>
@@ -416,11 +415,9 @@ export function Downloads({
                     track={track}
                     index={index}
                     selected={highlighted === track.track_id}
-                    onSelect={() => {
-                      setHighlighted(track.track_id);
-                      select(track, tracks);
-                      if (!mobile && live) setChosen(live.id);
-                    }}
+                    onSelect={selectTrack}
+                    onDetails={mobile && !live ? selectTrack : undefined}
+                    showVerdict={false}
                     onPlay={() => {
                       setHighlighted(track.track_id);
                       play(track, tracks);
@@ -436,29 +433,27 @@ export function Downloads({
                       </div>
                     }
                     actions={
-                      inlineHistory && history ? (
+                      mobile && live ? (
                         <Button
                           variant="ghost"
                           className="download-status"
+                          data-attention={attentionDownload(live)}
                           aria-expanded={expanded}
-                          aria-label={`${track.title} · ${statusLabels[history.status]}`}
-                          onClick={toggleHistory}
+                          aria-label={`${track.title} · ${statusLabels[live.status]}`}
+                          onClick={() => setChosen(expanded ? null : live.id)}
                         >
-                          {statusLabels[history.status]}
+                          {transferProgress(live) ?? statusLabels[live.status]}
                           <ChevronDown
                             className={expanded ? "rotate-180" : undefined}
                           />
                         </Button>
-                      ) : mobile && live ? (
-                        <span className="download-status">
-                          {statusLabels[live.status]}
-                        </span>
                       ) : null
                     }
                   />
-                  {inlineHistory && history && expanded && (
+                  {expanded && (
                     <DownloadDetails
-                      job={history}
+                      inline
+                      job={live}
                       action={action}
                       onConnections={onConnections}
                     />
@@ -511,6 +506,14 @@ const statusLabels = {
   cancelled: "Cancelled",
   succeeded: "Complete",
 };
+
+function transferProgress(job: DownloadJob) {
+  const transfer = job.detail.transfer;
+  if (job.status !== "running" || job.stage !== "download" || !transfer) return;
+  return transfer.total_bytes
+    ? `${Math.min(100, Math.round((transfer.bytes / transfer.total_bytes) * 100))}%`
+    : `${(transfer.bytes / 1_000_000).toFixed(1)} MB`;
+}
 type JobActions = {
   onConnections: () => void;
   action: (job: DownloadJob, kind: "retry" | "cancel") => Promise<void>;
@@ -525,6 +528,13 @@ type QueueControlProps = {
   submitting: boolean;
   download: () => void;
 };
+
+function queueSummary(total: number, ready: number, complete: boolean) {
+  const count = `${total} ${total === 1 ? "track" : "tracks"}`;
+  if (!complete) return count;
+  if (ready === total) return `${count} ready`;
+  return `${ready} of ${total} ready`;
+}
 
 function QueueControls({
   mobile,
@@ -543,12 +553,7 @@ function QueueControls({
           <Skeleton aria-label="Loading track count" className="h-5 w-20" />
         ) : (
           <span className="text-sm text-muted-foreground">
-            {total} {total === 1 ? "track" : "tracks"}
-            {!unavailable && (
-              <span className="block text-foreground">
-                {ready} ready{!complete && " so far"}
-              </span>
-            )}
+            {queueSummary(total, ready, complete && !unavailable)}
           </span>
         ))}
       <Button
@@ -562,20 +567,42 @@ function QueueControls({
         }
         onClick={download}
       >
+        {mobile && <Download />}
         {submitting
           ? "Queuing…"
           : total > 500
             ? "Download next 500"
             : mobile
-              ? complete
-                ? ready === 1
-                  ? "Download 1 track"
-                  : "Download all " + ready
-                : "Download all ready"
+              ? complete && ready === total && ready > 1
+                ? "Download all"
+                : "Download"
               : "Download tracks"}
       </Button>
     </div>
   );
+}
+
+function remainingProgress(
+  shown: DownloadJob[],
+  tracks: Track[],
+  mobile: boolean,
+  tab: string,
+) {
+  // On phones each visible row owns its trace. Keep other jobs reachable
+  // when the user filters the list, switches tabs or has more pages to load.
+  const inlineJobs = new Set(
+    mobile && tab !== "history"
+      ? tracks.map(
+          (track) => rowState(null, track as ReadyTrack, shown).live?.id,
+        )
+      : [],
+  );
+  const remaining = shown.filter((job) => !inlineJobs.has(job.id));
+  return {
+    remaining,
+    progressCount: mobile && remaining.length ? remaining.length : undefined,
+    collapsed: mobile && tab === "history" && !remaining.length,
+  };
 }
 
 function DownloadProgress({
@@ -614,7 +641,13 @@ function DownloadProgress({
   const title = tab === "history" ? "History" : "Queue";
   const activeCount = shown.filter(activeDownload).length;
   const complete = tracks.length >= total;
-  if (mobile && tab === "history" && !activeCount && !submitting) return null;
+  const { remaining, progressCount, collapsed } = remainingProgress(
+    shown,
+    tracks,
+    mobile,
+    tab,
+  );
+  if (collapsed && !submitting) return null;
   return (
     <section className="dig-run-panel" aria-label="Downloads overview">
       {!mobile && (
@@ -687,20 +720,21 @@ function DownloadProgress({
             Connection settings
           </Button>
         )}
-        {(submitting || shown.length > 0) && (
+        {shown.length > 0 && connection !== "live" && (
+          <p role="status">Reconnecting… Downloads continue.</p>
+        )}
+        {(submitting || remaining.length > 0) && (
           <Accordion
+            key={mobile ? "phone" : "sidebar"}
             type="multiple"
-            defaultValue={["Download progress"]}
+            defaultValue={mobile ? [] : ["Download progress"]}
             className="dig-completion-sections"
           >
-            <InspectorSection title="Download progress">
-              {shown.length > 0 && connection !== "live" && (
-                <p role="status">Reconnecting… Downloads continue.</p>
-              )}
+            <InspectorSection title="Download progress" count={progressCount}>
               {!shown.length && (
                 <p className="text-muted-foreground">Queuing downloads…</p>
               )}
-              {shown.map((job) => (
+              {remaining.map((job) => (
                 <DownloadDetails
                   key={job.id}
                   job={job}
@@ -726,7 +760,10 @@ function rowState(
     jobs.find(
       (job) => job.track_id === track.track_id && activeDownload(job),
     ) ??
-    track.download;
+    track.download ??
+    jobs.find(
+      (job) => job.track_id === track.track_id && attentionDownload(job),
+    );
   return { live };
 }
 
@@ -751,44 +788,53 @@ function DownloadDetails({
   job,
   action,
   onConnections,
-}: JobActions & { job: DownloadJob }) {
+  inline = false,
+}: JobActions & { job: DownloadJob; inline?: boolean }) {
+  const transfer = transferProgress(job);
   return (
-    <article className="space-y-3 border-b pb-4">
-      <h3 className="font-medium">
-        {job.artist ? `${job.artist} — ${job.title}` : `Track ${job.track_id}`}
-      </h3>
-      <p className="text-sm text-muted-foreground">
-        {statusLabels[job.status]}{" "}
-      </p>
-      {job.status !== "queued" && <RunTrace run={downloadRun(job)} />}
-      {!!job.detail.transfer && job.status === "running" && (
-        <p className="text-sm">
-          {job.detail.transfer.total_bytes
-            ? `${Math.min(100, Math.round((job.detail.transfer.bytes / job.detail.transfer.total_bytes) * 100))}% received`
-            : `${(job.detail.transfer.bytes / 1_000_000).toFixed(1)} MB received`}
-        </p>
+    <article
+      className="space-y-3 border-b pb-4"
+      aria-label={
+        inline ? `${job.title} · ${statusLabels[job.status]}` : undefined
+      }
+    >
+      {!inline && (
+        <>
+          <h3 className="font-medium">
+            {job.artist
+              ? `${job.artist} — ${job.title}`
+              : `Track ${job.track_id}`}
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            {statusLabels[job.status]}{" "}
+          </p>
+        </>
       )}
-      <div className="flex gap-2">
-        {job.status === "blocked" && (
-          <Button variant="ghost" size="sm" onClick={onConnections}>
-            Connection settings
-          </Button>
-        )}
-        {attentionDownload(job) && (
-          <Button size="sm" onClick={() => void action(job, "retry")}>
-            Retry
-          </Button>
-        )}
-        {["queued", "running", "blocked"].includes(job.status) && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void action(job, "cancel")}
-          >
-            Cancel
-          </Button>
-        )}
-      </div>
+      {job.status !== "queued" && <RunTrace run={downloadRun(job)} />}
+      {!inline && transfer && <p className="text-sm">{transfer} received</p>}
+      {(attentionDownload(job) || activeDownload(job)) && (
+        <div className="flex flex-wrap gap-2">
+          {job.status === "blocked" && (
+            <Button variant="ghost" size="sm" onClick={onConnections}>
+              Connection settings
+            </Button>
+          )}
+          {attentionDownload(job) && (
+            <Button size="sm" onClick={() => void action(job, "retry")}>
+              Retry
+            </Button>
+          )}
+          {["queued", "running", "blocked"].includes(job.status) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void action(job, "cancel")}
+            >
+              Cancel
+            </Button>
+          )}
+        </div>
+      )}
     </article>
   );
 }

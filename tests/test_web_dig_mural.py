@@ -138,7 +138,11 @@ def test_dig_mural_matches_history_and_survives_edits_navigation_and_resize(brow
     page.reload()
     expect(mural).not_to_have_attribute("data-seed", seed)
     page.set_viewport_size({"width": 390, "height": 844})
-    expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_visible()
+    summary = page.get_by_role("region", name="Dig summary")
+    expect(summary.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
+    expect(summary.locator(".dig-mural")).to_be_in_viewport(ratio=1)
+    expect(summary.locator(".dig-mural [data-artwork=ready]")).to_have_count(4)
+    expect(summary.locator("dd")).to_have_text(["13", "13"])
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not [path for method, path in calls if method == "POST" and path != "/api/runs"]
     assert errors == []
