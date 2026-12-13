@@ -1,11 +1,12 @@
-import { useMedia } from "@/hooks/use-media";
+import { useMobile } from "@/hooks/use-mobile";
 import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { authRequest, broadcastLogout, type AuthState } from "@/lib/auth";
 
 export function Security() {
-  const compact = useMedia("(max-width: 600px)");
+  const compact = useMobile();
+  const [confirmAll, setConfirmAll] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [current, setCurrent] = useState("");
@@ -172,14 +173,38 @@ export function Security() {
           disabled={busy}
           onClick={() => void run(() => logout(false), false)}
         >
-          Log out
+          Log out{compact ? " this browser" : ""}
         </Button>
-        <Button
-          disabled={busy}
-          onClick={() => void run(() => logout(true), false)}
-        >
-          Log out all browsers
-        </Button>
+        {!confirmAll ? (
+          <Button
+            disabled={busy}
+            variant="ghost"
+            className="text-muted-foreground"
+            onClick={() => setConfirmAll(true)}
+          >
+            Log out all browsers
+          </Button>
+        ) : (
+          <div role="group" aria-label="Confirm logout" className="grid gap-3">
+            <p>This will end every browser session, including this one.</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={busy}
+                variant="outline"
+                onClick={() => setConfirmAll(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                disabled={busy}
+                variant="destructive"
+                onClick={() => void run(() => logout(true), false)}
+              >
+                Confirm log out everywhere
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
       {message && <p role="status">{message}</p>}
     </section>

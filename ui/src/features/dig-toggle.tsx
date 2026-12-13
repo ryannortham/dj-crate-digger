@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Pickaxe } from "lucide-react";
+import { useMobile } from "@/hooks/use-mobile";
+import { Pickaxe, Check, Plus } from "lucide-react";
 import { api, json, queryClient, readStorage, writeStorage } from "@/lib/api";
 import {
   cacheDig,
@@ -141,6 +142,7 @@ export function DigToggle({
   className?: string;
   disabled?: boolean;
 }) {
+  const compact = useMobile();
   const { dig, digLocked, pendingDig, onDeck, toggleDig } = selection;
   return (
     <Button
@@ -160,7 +162,21 @@ export function DigToggle({
       tooltip={onDeck(person) ? "Remove from next dig" : "Add to next dig"}
       onClick={() => void toggleDig(person)}
     >
-      <Pickaxe className="size-4" />
+      {compact ? (
+        onDeck(person) ? (
+          <>
+            <Check />
+            In next dig
+          </>
+        ) : (
+          <>
+            <Plus />
+            Add to dig
+          </>
+        )
+      ) : (
+        <Pickaxe className="size-4" />
+      )}
     </Button>
   );
 }

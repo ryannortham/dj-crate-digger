@@ -143,6 +143,14 @@ export function ArtistSearch({
               {person.provider_label && (
                 <small className="block text-muted-foreground">
                   {person.provider_label}
+                  {matches.some(
+                    (other) =>
+                      other !== person &&
+                      other.name === person.name &&
+                      other.provider === person.provider,
+                  ) && person.external_id
+                    ? " · ID " + person.external_id
+                    : ""}
                 </small>
               )}
             </span>

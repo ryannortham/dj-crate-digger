@@ -33,6 +33,14 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
                 content_type="image/svg+xml",
             )
 
+    if width <= 850:
+        from test_web_playback import local_audio
+
+        expect(page.locator(".mini-identity")).to_have_count(0)
+        local_audio(page)
+        page.route("**/api/tracks/1", lambda route: route.fulfill(json=item))
+        page.add_init_script("""sessionStorage.setItem("crate-digger-playback",
+            JSON.stringify({trackId:1, time:0, playing:false}))""")
     page.route("https://resources.tidal.com/**", image_route)
     page.reload()
     expect(page.locator(".track-row .row-cover")).to_have_attribute("data-artwork", "ready")
@@ -99,7 +107,10 @@ def test_artwork_bounds_player_selection_and_mobile_sheet(browser_page, width, t
     expect(page.locator("#detail-heading h2")).to_be_visible()
     expect(page.locator("#detail-heading p")).to_be_visible()
     expect(frame.get_by_role("button", name="Play", exact=True)).to_be_visible()
-    assert page.locator("audio").get_attribute("src") is None
+    if width <= 850:
+        assert page.locator("audio").evaluate("audio => audio.paused")
+    else:
+        assert page.locator("audio").get_attribute("src") is None
     assert page.locator("audio").evaluate("audio => audio.volume") == 1
     if width > 850:
         expect(page.get_by_role("slider", name="Volume", exact=True)).to_have_attribute(

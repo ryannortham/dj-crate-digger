@@ -39,12 +39,8 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
     chip.press("Escape")
     resize_and_settle(page, 390, 950)
     expect(page.locator(".mobile-body")).to_be_visible()
-    expect(chip).to_be_visible()
-    assert chip.bounding_box()["height"] < 32
-    chip.hover()
-    expect(page.get_by_role("tooltip")).to_have_text(label)
-    chip.press("Escape")
-    chip.click()
+    expect(search).to_have_value(value.strip())
+    page.get_by_role("button", name="Clear search", exact=True).click()
     expect(chip).to_have_count(0)
     # The breakpoint replaces the search input. Wait for the desktop list before typing.
     resize_and_settle(page, 1440, 950)
@@ -84,9 +80,36 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
     page.reload()
     expect(page.get_by_role("button", name="Remove Alpha filter", exact=True)).to_be_visible()
     expect(rows).to_have_count(1)
-    page.get_by_role("button", name="Toggle track filters", exact=True).click()
+    expect(page.get_by_text("1 track", exact=True)).to_be_visible()
+    toggle = page.get_by_role("button", name="Toggle track filters", exact=True)
+    toggle.click()
+    expect(toggle).to_have_text("1")
+    expect(rows).to_have_count(1)
+    search.press_sequentially("Second")
+    expect(search).to_have_value("Second")
+    search.press("Enter")
+    expect(search).to_have_value("Second")
+    page.get_by_role("button", name="Clear other filters").click()
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("Second")
+    expect(search).to_have_value("Second")
+    page.get_by_role("button", name="Clear search", exact=True).click()
     expect(rows).to_have_count(2)
-    page.get_by_role("button", name="Toggle track filters", exact=True).click()
+    search.fill("Alpha")
+    suggestion = page.get_by_role("option", name="Alpha", exact=True)
+    expect(suggestion).to_be_visible()
+    tabs = page.get_by_role("tablist", name="Listening").bounding_box()
+    assert tabs["y"] + tabs["height"] <= search.bounding_box()["y"]
+    assert (
+        suggestion.bounding_box()["y"] + suggestion.bounding_box()["height"]
+        <= rows.first.bounding_box()["y"]
+    )
+    rows.first.locator(".track-select").click()
+    expect(page.get_by_role("dialog", name="Track details")).to_be_visible()
+    page.go_back()
+    expect(rows.first).to_be_visible()
+    search.focus()
+    suggestion.click()
     expect(rows).to_have_count(1)
     page.evaluate("window.filterAudio = document.querySelector('audio')")
     with services.db.read() as conn:
@@ -101,7 +124,7 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
         page.get_by_role("option", name="Liked", exact=True).locator(".lucide-thumbs-up")
     ).to_be_visible()
     expect(
-        page.get_by_role("option", name="Skipped", exact=True).locator(".lucide-skip-forward")
+        page.get_by_role("option", name="Passed", exact=True).locator(".lucide-circle-minus")
     ).to_be_visible()
     expect(
         page.get_by_role("option", name="Disliked", exact=True).locator(".lucide-thumbs-down")
@@ -110,11 +133,11 @@ def test_track_filters_match_roles_preserve_playback_and_scope_status_to_reviewe
     expect(rows).to_have_count(1)
     expect(rows).to_contain_text("First")
     page.get_by_role("button", name="Filter review", exact=True).click()
-    page.get_by_role("option", name="Skipped", exact=True).click()
+    page.get_by_role("option", name="Passed", exact=True).click()
     expect(rows).to_have_count(2)
     expect(
-        page.get_by_role("button", name="Remove Skipped filter", exact=True).locator(
-            ".lucide-skip-forward"
+        page.get_by_role("button", name="Remove Passed filter", exact=True).locator(
+            ".lucide-circle-minus"
         )
     ).to_be_visible()
     assert page.evaluate("document.querySelector('audio') === window.filterAudio")

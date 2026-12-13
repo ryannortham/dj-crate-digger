@@ -163,7 +163,7 @@ def test_provider_sign_ins_do_not_disable_other_connections(browser_page, tmp_pa
         lambda route: route.fulfill(body="Sign in", content_type="text/html"),
     )
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Connections", exact=True).click()
+    page.get_by_role("button", name="Connections", exact=True).click()
     tidal = page.get_by_role("group", name="Tidal", exact=True)
     soundcloud = page.get_by_role("group", name="SoundCloud", exact=True)
     for card, name in [(tidal, "Tidal"), (soundcloud, "SoundCloud")]:
@@ -214,7 +214,9 @@ def test_provider_sign_ins_do_not_disable_other_connections(browser_page, tmp_pa
 
 def open_connections(page):
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Connections", exact=True).click()
+    page.get_by_role(
+        "button" if page.viewport_size["width"] <= 850 else "tab", name="Connections", exact=True
+    ).click()
     expect(page.locator(".connection-editor")).to_have_count(4)
     expect(page.locator('[data-slot="accordion-trigger"]')).to_have_count(0)
     expect(page.get_by_role("heading", name="Tracklist discovery", exact=True)).to_have_count(0)
@@ -394,6 +396,7 @@ def test_folder_picker_browses_cancels_and_saves_only_selection(browser_page):
     expect(page.get_by_role("tooltip", name="Browse Folders", exact=True)).to_be_visible()
     assert writes == []
     page.set_viewport_size({"width": 390, "height": 1000})
+    page.get_by_role("button", name="rekordbox settings", exact=True).click()
     trigger.click()
     dialog.get_by_role("button", name="Open New library", exact=True).click()
     expect(dialog.get_by_text("No subfolders.", exact=True)).to_be_visible()
@@ -440,8 +443,10 @@ def test_long_connections_scroll_only_inside_workspace(browser_page):
             ]
         },
     )
-    expect(page.locator(".player-slot")).to_have_attribute("data-open", "true")
+    expect(page.locator(".player-slot")).to_have_attribute("data-open", "false")
     open_connections(page)
+    for button in page.locator(".connection-editor h3 button[aria-expanded]").all():
+        button.click()
     geometry = """() => {
         const rect = selector => {
             const r = document.querySelector(selector).getBoundingClientRect();

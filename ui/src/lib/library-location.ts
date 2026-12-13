@@ -8,8 +8,6 @@ export interface LibraryLocation {
   count?: number;
   sections?: string[];
   showAll?: boolean;
-  sheetOpen?: boolean;
-  inspectSelection?: boolean;
 }
 export function readLibraryLocation(view: string): LibraryLocation {
   try {

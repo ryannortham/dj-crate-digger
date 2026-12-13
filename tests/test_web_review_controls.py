@@ -152,6 +152,13 @@ def open_review_page(browser, *, phone=False, people=False, auth_on_track=None):
     page.emulate_media(reduced_motion="reduce")
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto("http://crate.test/?view=queue#token=fixture-only")
+    if phone:
+        from test_web_playback import local_audio
+
+        local_audio(page)
+        expect(page.locator(".mini-identity")).to_have_count(0)
+        page.get_by_role("button", name="Play Track 1", exact=True).click()
+        page.get_by_role("button", name="Pause", exact=True).click()
     expect(page.locator("#playing strong")).to_have_text("Track 1")
     return page, verdicts, reviews, provider_requests, errors
 
@@ -239,14 +246,13 @@ def swipe(page, start, end):
 
 def test_phone_reviews_are_explicit_and_can_be_cleared(web_browser):
     page, verdicts, reviews, _, errors = open_review_page(web_browser, phone=True)
-    page.locator(".track-select").first.click()
     expect(page.locator("#inspector")).to_be_hidden()
     page.locator(".mini-identity").click()
     swipe(page, [80, 220], [260, 230])
     swipe(page, [280, 220], [90, 230])
     assert reviews == []
-    action = page.get_by_role("button", name="Skip Track 1", exact=True)
-    expect(action.locator(".lucide-skip-forward")).to_be_visible()
+    action = page.get_by_role("button", name="Pass Track 1", exact=True)
+    expect(action.locator(".lucide-circle-minus")).to_be_visible()
     action.click()
     expect(action).to_have_attribute("aria-pressed", "true")
     assert verdicts[1] == "dismiss"
@@ -312,7 +318,6 @@ def test_phone_inspector_contains_focus_and_restores_row_after_escape(web_browse
     expect(page.locator("#inspector")).to_be_hidden()
     expect(first).to_be_focused()
     page.locator('[data-track-id="1"]').click()
-    page.locator(".mini-identity").click()
     expect(page.locator("#inspector")).to_have_attribute("aria-modal", "true")
     assert page.locator("[data-aria-hidden=true]").count() > 0
     page.set_viewport_size({"width": 1440, "height": 1000})
@@ -339,13 +344,13 @@ def test_inspector_profile_back_returns_to_recommendations(web_browser):
     expect(page.locator("#playing strong")).to_have_text("Track 1")
     page.get_by_role("button", name="Back", exact=True).click()
     expect(page).to_have_url("http://crate.test/?view=queue")
+    expect(page.get_by_role("link", name="Selector", exact=True)).to_be_visible()
     page.go_forward()
     expect(page.locator(".person-profile h1")).to_have_text("Selector")
     page.reload()
     expect(page.locator(".person-profile h1")).to_have_text("Selector")
     page.get_by_role("button", name="Back", exact=True).click()
     expect(page).to_have_url("http://crate.test/?view=queue")
-    page.locator(".row-details").first.click()
     expect(page.locator("#detail-heading h2")).to_have_text("Track 1")
     expect(page.get_by_role("link", name="Selector", exact=True)).to_be_visible()
     assert errors == []
@@ -353,7 +358,7 @@ def test_inspector_profile_back_returns_to_recommendations(web_browser):
 
 def test_expired_owner_session_hides_phone_inspector_and_offers_login(web_browser):
     page, _, _, _, errors = open_review_page(web_browser, phone=True, auth_on_track=2)
-    page.locator('[data-track-id="1"]').click()
+    page.locator('[data-track-id="1"]').focus()
     page.keyboard.press("ArrowDown")
     expect(page.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
     expect(page.locator("#inspector")).to_have_count(0)

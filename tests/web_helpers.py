@@ -172,7 +172,12 @@ def choose(control, value):
 
 def open_grouping(page, *sections):
     """Open the combined settings tab and expand only the requested lists."""
-    page.get_by_role("tab", name="Grouping", exact=True).click()
+    if page.viewport_size["width"] > 850:
+        page.get_by_role("tab", name="Grouping", exact=True).click()
+    elif "view=grouping" not in page.url:
+        if "view=settings" not in page.url:
+            page.get_by_role("button", name="Back to settings").click()
+        page.get_by_role("button", name="Grouping", exact=True).click()
     for title in sections:
         trigger = page.get_by_role("button", name=title, exact=True)
         if trigger.get_attribute("aria-expanded") != "true":

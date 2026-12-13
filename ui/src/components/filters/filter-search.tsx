@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Funnel } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useMobile } from "@/hooks/use-mobile";
+import { Funnel, X } from "lucide-react";
 import {
   FILTER_OPTION_LIMIT,
   type FilterGroup,
@@ -21,6 +22,25 @@ import {
 import { FilterOptionContent } from "./filter-option-content";
 import { FilterStatus } from "./filter-status";
 
+function useSearchText<Kind extends string>(
+  allowContains: boolean,
+  panelId: string,
+  filters: FilterValue<Kind | "contains">[],
+  search: string,
+) {
+  const mobile = useMobile();
+  const live = mobile && allowContains && panelId !== "activity-filter-bar";
+  const textFilter = live
+    ? filters.find((filter) => filter.kind === "contains")
+    : undefined;
+  // Store keystrokes synchronously. Query notifications can arrive later than
+  // the next input event. Return to the applied value when editing ends.
+  const [draft, setDraft] = useState<string>();
+  const input = live ? (draft ?? textFilter?.value ?? "") : search;
+  const term = input.trim();
+  const otherFilters = filters.filter((filter) => filter !== textFilter);
+  return { live, mobile, otherFilters, input, term, setDraft };
+}
 /** Controlled suggestions: callers supply data and decide when/where filters take effect. */
 export function FilterSearch<Kind extends string>({
   label,
@@ -71,7 +91,37 @@ export function FilterSearch<Kind extends string>({
   extraSuggestions?: ReactNode;
   disabled?: boolean;
 }) {
-  const term = search.trim();
+  const { live, mobile, otherFilters, input, term, setDraft } = useSearchText(
+    allowContains,
+    panelId,
+    filters,
+    search,
+  );
+  const root = useRef<HTMLDivElement>(null);
+  // Inline suggestions change the list position. Wait for the actual tap
+  // before collapsing them so that blur cannot move a row out from under it.
+  useEffect(() => {
+    if (!live || !open) return;
+    const dismiss = (event: MouseEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target))
+        onOpenChange(false);
+    };
+    document.addEventListener("click", dismiss);
+    return () => document.removeEventListener("click", dismiss);
+  }, [live, open, onOpenChange]);
+  function edit(value: string) {
+    setNavigated(false);
+    onSearchChange(value);
+    if (live) {
+      setDraft(value || undefined);
+      onChange(
+        value.trim()
+          ? [...otherFilters, { ...containsFilter(value), value }]
+          : otherFilters,
+      );
+    }
+    onOpenChange(!!value.trim());
+  }
   const contains = containsFilter(term);
   const matches = groups.map((group) => ({
     ...group,
@@ -88,29 +138,104 @@ export function FilterSearch<Kind extends string>({
   const displayGroups = showGroupHeadings
     ? matches
     : [{ label: "", options: matches.flatMap((group) => group.options) }];
-  const firstMatch =
-    allowContains && !filters.some((filter) => sameFilter(filter, contains))
-      ? `contains:${term}`
-      : first
-        ? `${first.kind}:${first.value}`
-        : "";
+  function initialMatch() {
+    const firstMatch =
+      !live &&
+      allowContains &&
+      !filters.some((filter) => sameFilter(filter, contains))
+        ? `contains:${term}`
+        : first
+          ? `${first.kind}:${first.value}`
+          : "";
+    return firstMatch;
+  }
+  const firstMatch = initialMatch();
   const [active, setActive] = useState("");
+  const [navigated, setNavigated] = useState(false);
   useEffect(() => setActive(firstMatch), [firstMatch, term]);
   function choose(filter: FilterValue<Kind | "contains">) {
-    onChange(addFilter(filters, filter));
+    setDraft(undefined);
+    onChange(addFilter(live ? otherFilters : filters, filter));
     onSearchChange("");
     onOpenChange(false);
     onSelect?.(filter);
   }
+  const suggestions = () => (
+    <CommandList
+      hidden={!open || !term || (live && !first && !extraSuggestions)}
+      className={
+        live
+          ? "phone-suggestions"
+          : "filter-suggestions mt-2 rounded-md bg-popover shadow-md"
+      }
+      label={suggestionsLabel}
+      aria-busy={loading}
+    >
+      {!live && allowContains && term && (
+        <CommandGroup>
+          <CommandItem
+            value={`contains:${term}`}
+            disabled={
+              disabled || filters.some((filter) => sameFilter(filter, contains))
+            }
+            onSelect={() => choose(contains)}
+          >
+            Contains “{term}”
+          </CommandItem>
+        </CommandGroup>
+      )}
+      <FilterStatus
+        loading={loading}
+        error={error}
+        retry={retry}
+        empty={!allowContains && !first}
+      />
+      {displayGroups
+        .filter((group) => group.options.length)
+        .map((group) => (
+          <CommandGroup key={group.label} heading={group.label || undefined}>
+            {group.options.map((option) => (
+              <CommandItem
+                key={`${option.filter.kind}:${option.filter.value}`}
+                value={`${option.filter.kind}:${option.filter.value}`}
+                disabled={disabled}
+                aria-label={option.filter.label}
+                onSelect={() => choose(option.filter)}
+              >
+                <FilterOptionContent option={option} />
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        ))}
+      {extraSuggestions}
+    </CommandList>
+  );
   return (
     <Command
+      ref={root}
       className="relative h-auto overflow-visible bg-transparent"
       shouldFilter={false}
       value={active}
       onValueChange={setActive}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget))
+        if (!live && !event.currentTarget.contains(event.relatedTarget))
           onOpenChange(false);
+      }}
+      onKeyDownCapture={(event) => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp")
+          setNavigated(true);
+        if (
+          live &&
+          event.key === "Enter" &&
+          !event.nativeEvent.isComposing &&
+          !navigated &&
+          event.target instanceof HTMLInputElement
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          onOpenChange(false);
+          event.target.blur();
+        }
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape") onOpenChange(false);
@@ -126,15 +251,15 @@ export function FilterSearch<Kind extends string>({
           className="flex-1 rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
           aria-label={label}
           placeholder={placeholder}
-          aria-expanded={open && !!term}
-          value={search}
+          aria-expanded={
+            open && !!term && (!live || !!first || !!extraSuggestions)
+          }
+          value={input}
           maxLength={200}
           disabled={disabled}
           readOnly={disabled}
-          onValueChange={(value) => {
-            onSearchChange(value);
-            onOpenChange(!!value.trim());
-          }}
+          onValueChange={edit}
+          onBlur={() => setDraft(undefined)}
           onFocus={() => onOpenChange(!!term)}
           onKeyDown={(event) => {
             if (
@@ -150,6 +275,14 @@ export function FilterSearch<Kind extends string>({
           align="inline-end"
           className="self-stretch py-0 pr-0 has-[>button]:mr-0"
         >
+          {live && input && (
+            <FieldActionButton
+              aria-label="Clear search"
+              onClick={() => edit("")}
+            >
+              <X />
+            </FieldActionButton>
+          )}
           <FieldActionButton
             disabled={disabled}
             aria-label={toggleLabel}
@@ -163,54 +296,13 @@ export function FilterSearch<Kind extends string>({
             }}
           >
             <Funnel className="size-4" />
+            {mobile && otherFilters.length > 0 && (
+              <span className="filter-count">{otherFilters.length}</span>
+            )}
           </FieldActionButton>
         </InputGroupAddon>
       </InputGroup>
-      <CommandList
-        hidden={!open || !term}
-        className="filter-suggestions mt-2 rounded-md bg-popover shadow-md"
-        label={suggestionsLabel}
-        aria-busy={loading}
-      >
-        {allowContains && term && (
-          <CommandGroup>
-            <CommandItem
-              value={`contains:${term}`}
-              disabled={
-                disabled ||
-                filters.some((filter) => sameFilter(filter, contains))
-              }
-              onSelect={() => choose(contains)}
-            >
-              Contains “{term}”
-            </CommandItem>
-          </CommandGroup>
-        )}
-        <FilterStatus
-          loading={loading}
-          error={error}
-          retry={retry}
-          empty={!allowContains && !first}
-        />
-        {displayGroups
-          .filter((group) => group.options.length)
-          .map((group) => (
-            <CommandGroup key={group.label} heading={group.label || undefined}>
-              {group.options.map((option) => (
-                <CommandItem
-                  key={`${option.filter.kind}:${option.filter.value}`}
-                  value={`${option.filter.kind}:${option.filter.value}`}
-                  disabled={disabled}
-                  aria-label={option.filter.label}
-                  onSelect={() => choose(option.filter)}
-                >
-                  <FilterOptionContent option={option} />
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ))}
-        {extraSuggestions}
-      </CommandList>
+      {suggestions()}
     </Command>
   );
 }

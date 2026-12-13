@@ -112,7 +112,7 @@ def test_screen_and_tab_motion_uses_shared_tokens_without_moving_shell(browser_p
 @pytest.mark.parametrize(
     ("width", "reduced", "navigation", "group", "destination", "origin"),
     [
-        (390, False, "Settings", "Settings", "Activity", "General"),
+        (1440, False, "Settings", "Settings", "Activity", "General"),
         (390, True, "New Dig", "Dig views", "History", "On Deck"),
     ],
 )

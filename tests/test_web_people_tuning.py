@@ -215,7 +215,12 @@ def mock_app(page):
         record=lambda method, path, body: data["calls"].append((method, path, body)),
     )
     page.goto("http://crate.test/?view=queue#token=fixture-only")
-    expect(page.locator("#playing strong")).to_have_text("Discovery")
+    title = (
+        ".track-select .track-title strong"
+        if page.viewport_size["width"] <= 850
+        else "#playing strong"
+    )
+    expect(page.locator(title).first).to_have_text("Discovery")
     return data
 
 
@@ -261,7 +266,10 @@ def test_artist_skeletons_follow_directory_and_profile_layouts(app_page):
     expect(app_page.get_by_role("status", name="Loading artist profile")).to_be_visible()
     expect(app_page.locator(".person-profile h1")).to_have_text("Both")
     assert len(profiles) == 1
-    expect(app_page.locator(".profile-heading .profile-hero-image")).to_be_visible()
+    expect(app_page.locator(".profile-heading .profile-hero-image")).to_have_attribute(
+        "data-artwork", "missing"
+    )
+    expect(app_page.locator(".profile-heading .profile-hero-image")).to_be_hidden()
     expect(app_page.locator(".profile-loading .profile-details")).to_be_visible()
     profile_identity = app_page.locator(".profile-loading .profile-hero-identity")
     profile_links = profile_identity.locator(".profile-links")
@@ -318,7 +326,9 @@ def check_artist_card_layout(app_page, cards, width):
         assert card.locator(".person-portrait").bounding_box()["width"] == 44
         assert card.locator(".person-name").bounding_box()["height"] >= 44
         assert card.locator("button.person-add").bounding_box()["width"] >= 44
-        assert card.locator(".artist-affinity-track").first.bounding_box()["width"] >= 50
+        expect(card.locator(".artist-affinity-track").first).to_be_hidden()
+        expect(card.get_by_role("meter").first).to_have_attribute("aria-valuetext", "+0.2")
+        expect(card.locator("button.person-add")).to_have_text("In next dig")
         assert card.evaluate("el => el.scrollWidth <= el.clientWidth")
         return
     tags = card.get_by_role("list", name="Genres", exact=True)
@@ -635,11 +645,10 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     expect(toggle).to_have_attribute("aria-expanded", "false")
     expect(page.get_by_role("group", name="Artist filters", exact=True)).to_have_count(0)
     directory_search.fill("Artist 61")
-    expect(cards).to_have_count(12)
+    expect(cards).to_have_count(1)
     suggestion = page.get_by_role("option", name="Artist 61", exact=True)
     expect(suggestion.locator(".portrait")).to_be_visible()
-    directory_search.press("ArrowDown")
-    directory_search.press("Enter")
+    suggestion.click()
     expect(directory_search).to_have_value("")
     expect(cards).to_have_count(1)
     expect(cards.first).to_contain_text("Artist 61")
@@ -651,8 +660,8 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     reset_box = filter_bar.get_by_role("button", name="Reset", exact=True).bounding_box()
     bar_box = filter_bar.bounding_box()
     assert abs(reset_box["x"] + reset_box["width"] - bar_box["x"] - bar_box["width"]) <= 1
-    first_filter = filter_bar.get_by_role("button", name="Filter artists", exact=True)
-    assert first_filter.bounding_box()["x"] == bar_box["x"]
+    expect(filter_bar.get_by_role("button", name="Filter artists", exact=True)).to_have_count(0)
+    assert page.get_by_role("button", name="Remove Artist 61 filter").bounding_box()["height"] >= 44
     page.mouse.move(0, 0)
     expect(toggle).to_have_css("background-color", active_background)
     expect(toggle).to_have_css("color", active_colour)
@@ -663,7 +672,9 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     expect(directory_search).to_have_value("")
     page.get_by_role("button", name="Remove Artist 6 filter", exact=True).click()
     page.get_by_role("button", name="Remove Artist 61 filter", exact=True).click()
-    expect(cards).to_have_count(12)
+    # Returning to the unfiltered directory can reuse more than the first cached page.
+    expect(cards.nth(11)).to_be_visible()
+    expect(cards.first).to_contain_text("Artist 1")
     toggle.click()
     expect(toggle).to_have_attribute("aria-expanded", "false")
     page.mouse.move(0, 0)
@@ -671,8 +682,7 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     directory_search.fill("house")
     genre_suggestion = page.get_by_role("option", name="Deep House", exact=True)
     expect(genre_suggestion.locator('[data-slot="badge"]')).to_have_text("Deep House")
-    directory_search.press("ArrowDown")
-    directory_search.press("Enter")
+    genre_suggestion.click()
     expect(directory_search).to_have_value("")
     expect(toggle).to_have_attribute("aria-expanded", "true")
     expect(page.get_by_role("button", name="Remove Deep House filter", exact=True)).to_be_visible()
@@ -692,32 +702,13 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     expect(toggle).to_have_attribute("aria-expanded", "false")
     toggle.click()
     expect(toggle).to_have_attribute("aria-expanded", "true")
-    page.get_by_role("button", name="Filter artists", exact=True).click()
-    search = page.get_by_role("combobox", name="Search artist filters")
-    expect(page.get_by_role("option")).to_have_count(0)
-    expect(page.get_by_text("Loading artists…", exact=True)).not_to_be_visible()
-    search.fill("   ")
-    expect(page.get_by_role("option")).to_have_count(0)
-    search.fill("Artist 61")
-    artist_option = page.get_by_role("option", name="Artist 61", exact=True)
-    expect(artist_option.locator(".portrait")).to_be_visible()
-    expect(page.get_by_role("option", name="Artist 1", exact=True)).to_have_count(0)
-    assert artist_option.bounding_box()["height"] >= 50
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    search.fill("")
-    expect(page.get_by_role("option")).to_have_count(0)
-    search.fill("  ARTIST 61  ")
-    # The modal sheet hides the directory from assistive technology, but
-    # typing a draft must leave the underlying result set unchanged.
-    expect(cards).to_have_count(12)
-    expect(cards.first).to_contain_text("Artist 1")
-    expect(page.get_by_role("option", name="Contains “ARTIST 61”", exact=True)).to_be_visible()
-    page.get_by_role("option", name="Artist 61", exact=True).click()
+    expect(page.get_by_role("button", name="Filter artists", exact=True)).to_have_count(0)
+    directory_search.fill("Artist 61")
+    expect(page.get_by_role("dialog")).to_have_count(0)
     expect(cards).to_have_count(1)
+    page.get_by_role("option", name="Artist 61", exact=True).click()
     expect(cards.first).to_contain_text("Artist 61")
-    expect(page.get_by_role("button", name="Remove Artist 61 filter", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Filter artists", exact=True).click()
-    page.get_by_role("combobox", name="Search artist filters").fill("Artist 2")
+    directory_search.fill("Artist 2")
     page.get_by_role("option", name="Artist 2", exact=True).click()
     expect(cards).to_have_count(2)
     artist_badge = page.get_by_role("button", name="Remove Artist 2 filter", exact=True)
@@ -735,10 +726,8 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     expect(genre_badge.locator(".portrait")).to_have_count(0)
     expect(cards).to_have_count(1)
     directory_search.fill("unmatched artist")
-    expect(
-        page.get_by_role("option", name="Contains “unmatched artist”", exact=True)
-    ).to_be_visible()
-    expect(cards).to_have_count(1)
+    expect(page.get_by_role("option", name="Contains “unmatched artist”")).to_have_count(0)
+    expect(cards).to_have_count(0)
     directory_search.press("Escape")
     expect(
         page.get_by_role("listbox", name="Matching artists and genres", exact=True)
@@ -748,7 +737,8 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     expect(cards.first).to_contain_text("Artist 61")
     toggle.click()
     expect(page.get_by_role("group", name="Artist filters", exact=True)).to_have_count(0)
-    expect(cards).to_have_count(12)
+    expect(cards).to_have_count(1)
+    expect(toggle).to_have_text("3")
     toggle.focus()
     toggle.press("Enter")
     expect(page.get_by_role("button", name="Remove Deep House filter")).to_be_visible()
@@ -778,7 +768,7 @@ def test_artist_and_genre_chips_filter_full_directory(app_page):
     expect(toggle).to_have_attribute("aria-expanded", "false")
     page.reload()
     expect(toggle).to_have_attribute("aria-expanded", "true")
-    expect(page.get_by_role("button", name="Remove Contains: HOUSE filter")).to_be_visible()
+    expect(directory_search).to_have_value("HOUSE")
 
 
 def test_dig_landing_selection_search_and_navigation(app_page):
@@ -799,13 +789,15 @@ def test_dig_landing_selection_search_and_navigation(app_page):
     assert not any(
         method == "POST" and path == "/api/digs/prepare" for method, path, _ in data["calls"]
     )
+    app_page.get_by_role("button", name="Add artist", exact=True).click()
     field.fill("New Person")
     app_page.get_by_role("option", name="Add “New Person”").click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
     app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="New Dig", exact=True).click()
     expect(app_page.locator(".dig-grid .dig-person-name")).to_have_text(["Both", "New Person"])
-    app_page.get_by_role("button", name="Remove Both").click()
+    app_page.get_by_role("button", name="Dislike Both").click()
+    app_page.get_by_role("button", name="Add artist", exact=True).click()
     field.fill("Both")
     expect(app_page.get_by_role("option", name="Add Both to this dig")).to_be_visible()
     field.press("ArrowDown")
@@ -859,9 +851,10 @@ def test_dig_shows_local_matches_while_catalogues_load_and_keeps_dropdown_compac
     card = app_page.locator(".dig-selector").first
     expect(card.locator(".dig-person-name")).to_have_text("Both")
     card_top = card.bounding_box()["y"]
-    tabs = app_page.get_by_role("tablist", name="Dig views")
+    tabs = app_page.get_by_role("tablist", name="Dig views", include_hidden=True)
     tabs_top = tabs.bounding_box()["y"]
     field = app_page.get_by_role("combobox", name="Add an artist or DJ")
+    app_page.get_by_role("button", name="Add artist", exact=True).click()
     with app_page.expect_request(
         lambda request: (
             "/api/people/search?" in request.url and "catalogue=false" not in request.url
@@ -911,14 +904,17 @@ def test_dig_shows_local_matches_while_catalogues_load_and_keeps_dropdown_compac
     field.press("Escape")
     expect(app_page.locator(".dig-matches")).to_be_hidden()
     assert abs(card.bounding_box()["y"] - card_top) < 1
+    app_page.get_by_role("button", name="Add artist", exact=True).click()
+    expect(field).to_have_value("dom")
     field.press("ArrowDown")
     expect(app_page.locator(".dig-matches")).to_be_visible()
-    field.press("ArrowUp")
-    field.press("Enter")
-    expect(field).to_have_value("")
+    app_page.get_by_role("option", name="Add Dom Trusted to this dig", exact=True).click()
+    expect(app_page.get_by_role("dialog")).to_be_hidden()
     expect(app_page.locator(".dig-matches")).to_be_hidden()
     expect(app_page.locator(".dig-person-name")).to_have_text(["Both", "Dom Trusted"])
     assert data["dig"].rows[-1]["name"] == "Dom Trusted"
+    app_page.get_by_role("button", name="Add artist", exact=True).click()
+    expect(field).to_have_value("")
     field.fill("dom")
     app_page.get_by_role("option", name="Add Dom to this dig", exact=True).click()
     expect(app_page.locator(".dig-person-name")).to_have_text(["Both", "Dom Trusted", "Dom"])
@@ -971,14 +967,19 @@ def select_second_history_page_artist(page):
         )
     ):
         page.get_by_role("combobox", name="Search history").fill("DJ")
-        page.get_by_role("option", name="Contains “DJ”", exact=True).click()
+        if page.viewport_size["width"] > 850:
+            page.get_by_role("option", name="Contains “DJ”", exact=True).click()
+        else:
+            page.get_by_role("combobox", name="Search history").press("Enter")
     cards = page.locator(".dig-history-person")
     expect(cards).to_have_count(30)
     page.wait_for_function("!document.activeViewTransition")
     cards.last.scroll_into_view_if_needed()
     expect(cards).to_have_count(60)
     card = cards.filter(
-        has=page.get_by_role("link", name="DJ 044", exact=True, include_hidden=True)
+        has=page.get_by_role(
+            "button", name="View last dig for DJ 044", exact=True, include_hidden=True
+        )
     )
     select = card.get_by_role(
         "button", name="View last dig for DJ 044", exact=True, include_hidden=True
@@ -1026,7 +1027,7 @@ def test_history_artist_back_restores_selection_filter_and_scroll(
         page.get_by_role("tab", name="History", exact=True, include_hidden=True)
     ).to_have_attribute("aria-selected", "true")
     expect(page.get_by_role("combobox", name="Search history", include_hidden=True)).to_have_value(
-        ""
+        "DJ" if width < 850 else ""
     )
     expect(select).to_have_attribute("aria-pressed", "true")
     page.wait_for_function("!document.activeViewTransition")
@@ -1055,6 +1056,7 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     paged_history(page, checked=False)
     page.get_by_role("button", name="New Dig", exact=True).click()
     field = page.get_by_role("combobox", name="Add an artist or DJ")
+    page.get_by_role("button", name="Add artist", exact=True).click()
     field.fill("Unfinished artist query")
     field.press("Escape")
     expect(page.locator(".dig-selector")).to_have_count(30)
@@ -1065,7 +1067,6 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     # Activate without Playwright first scrolling the tab bar into view.
     page.get_by_role("tab", name="History", exact=True).dispatch_event("keydown", {"key": "Enter"})
     _, select = select_second_history_page_artist(page)
-    page.get_by_role("button", name="Sets checked", exact=True).click()
     expect(page.get_by_role("button", name="Sets checked", exact=True)).to_have_attribute(
         "aria-expanded", "false"
     )
@@ -1074,14 +1075,17 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     history_scroll = page.locator("main").evaluate("e => e.scrollTop")
     assert history_scroll > 1000
     page.get_by_role("tab", name="On Deck", exact=True).dispatch_event("keydown", {"key": "Enter"})
+    page.get_by_role("button", name="Add artist", exact=True).click()
     expect(field).to_have_value("Unfinished artist query")
+    page.get_by_role("button", name="Close", exact=True).click()
+    expect(field).to_be_hidden()
     page.wait_for_function("!document.activeViewTransition")
     page.wait_for_function(
         "expected => Math.abs(document.querySelector('main').scrollTop - expected) < 1",
         arg=deck_scroll,
     )
     page.get_by_role("tab", name="History", exact=True).dispatch_event("keydown", {"key": "Enter"})
-    expect(page.get_by_role("combobox", name="Search history")).to_have_value("")
+    expect(page.get_by_role("combobox", name="Search history")).to_have_value("DJ")
     expect(select).to_have_attribute("aria-pressed", "true")
     expect(select).to_be_focused()
     # Finish the snapshot animation before Playwright scrolls the card for its next click.
@@ -1105,7 +1109,10 @@ def test_dig_tabs_restore_independent_scroll_search_selection_and_sections(app_p
     expect(select).to_have_attribute("aria-pressed", "true")
     page.get_by_role("button", name="Back to history").click()
     page.get_by_role("tab", name="On Deck", exact=True).dispatch_event("keydown", {"key": "Enter"})
+    page.get_by_role("button", name="Add artist", exact=True).click()
     expect(field).to_have_value("Unfinished artist query")
+    page.get_by_role("button", name="Close", exact=True).click()
+    expect(field).to_be_hidden()
     page.wait_for_function("!document.activeViewTransition")
     page.wait_for_function(
         "expected => Math.abs(document.querySelector('main').scrollTop - expected) < 1",
@@ -1201,7 +1208,7 @@ def test_artist_collection_lookup_updates_covers_and_plays_in_shared_player(app_
     app_page.get_by_role("button", name="Artists", exact=True).click()
     app_page.get_by_role("button", name="Both", exact=True).click()
     collection = app_page.get_by_role("region", name="Collection", exact=True)
-    cards = collection.locator(".profile-collection")
+    cards = collection.locator(".phone-song")
     expect(cards).to_have_count(3)
     expect(cards.first.locator(".row-cover")).to_have_attribute("data-artwork", "loading")
     expect(collection.get_by_role("button", name="Play Collection song 501")).to_have_count(0)
@@ -1210,8 +1217,9 @@ def test_artist_collection_lookup_updates_covers_and_plays_in_shared_player(app_
     expect(play).to_be_visible()
     expect(cards.first.locator(".row-cover")).to_have_attribute("data-artwork", "ready")
     expect(cards.nth(2).locator(".row-cover")).to_have_attribute("data-artwork", "missing")
-    expect(cards.nth(2).get_by_role("button")).to_have_count(0)
-    expect(cards.first).to_contain_text("Plays:3")
+    expect(cards.nth(2).get_by_role("button", name=re.compile("^Play "))).to_have_count(0)
+    expect(cards.nth(2).get_by_role("button", name=re.compile("^Track details"))).to_be_visible()
+    expect(cards.first).to_contain_text("Plays 3")
     expect(cards.first).to_contain_text("House")
     assert not calls
     play.click()
@@ -1567,7 +1575,7 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page)
     expect(facts.locator(".profile-person-metadata dd").nth(1)).to_have_text("1")
     expect(facts.locator(".profile-person-metadata dd").nth(2)).to_have_text("0")
     expect(facts.locator(".profile-person-metadata dt")).to_have_text(
-        ["Liked:", "Skipped:", "Disliked:", "Cooldown until:"]
+        ["Liked:", "Passed:", "Disliked:", "Cooldown until:"]
     )
     expect(card).not_to_contain_text("Last Played:")
     expect(card).not_to_contain_text("Latest collected song")
@@ -1580,7 +1588,7 @@ def test_profile_biography_uses_plain_text_and_shared_read_more_dialog(app_page)
     ).to_have_text("Collection6")
     expect(
         app_page.locator(".profile-section-recommendations").get_by_role("button").first
-    ).to_have_text("Listen3")
+    ).to_have_text("Tracks3")
     expect(
         app_page.locator(".profile-section-tracklists").get_by_role("button").first
     ).to_have_text("Sets4")
@@ -1651,9 +1659,15 @@ def check_profile_layout(app_page, card, facts, links_parent):
     image_box = card.locator(".profile-hero-image").bounding_box()
     assert image_box["width"] <= card_box["width"]
     expect(card.locator(".profile-hero-image")).not_to_have_css("mask-image", "none")
-    expect(card.get_by_role("button", name="Back", exact=True)).to_have_css(
-        "background-color", "rgba(0, 0, 0, 0.5)"
-    )
+    if app_page.viewport_size["width"] == 390:
+        toolbar = app_page.locator(".artist-toolbar")
+        expect(toolbar.get_by_role("button", name="Back", exact=True)).to_be_visible()
+        expect(toolbar).to_have_css("position", "sticky")
+        assert identity["height"] <= 210
+    else:
+        expect(card.get_by_role("button", name="Back", exact=True)).to_have_css(
+            "background-color", "rgba(0, 0, 0, 0.5)"
+        )
     assert card.locator(".artist-affinity-track").first.bounding_box()["width"] >= 100
 
 
@@ -1880,9 +1894,9 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
     page.route("**/api/people?*", directory)
     page.route(re.compile(r".*/api/people/\d+(?:\?.*)?$"), profile)
     page.route("**/api/tracks/145", lambda r: r.fulfill(json={**songs[-1], "appearances": []}))
-    page.route(
-        "**/api/tracks/145/playback*", lambda r: r.fulfill(status=404, json={"detail": "No audio"})
-    )
+    from test_web_playback import local_audio
+
+    local_audio(page)
     page.get_by_role("button", name="Artists", exact=True).click()
     cards = page.locator(".person-row")
     expect(cards).to_have_count(12)
@@ -1912,15 +1926,18 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
     )
     artist.click()
     expect(page.locator(".person-profile h1")).to_have_text("Artist 61")
-    region = page.get_by_role("region", name="Listen", exact=True)
-    page.get_by_role("button", name="Go to Listen").click()
-    expect(region.locator(".profile-track")).to_have_count(3)
+    region = page.get_by_role("region", name="Tracks", exact=True)
+    page.get_by_role("button", name="Go to Tracks").click()
+    expect(region.locator(".phone-song")).to_have_count(3)
     region.get_by_role("button", name="Show all 45").click()
-    region.locator(".profile-track").last.scroll_into_view_if_needed()
-    expect(region.locator(".profile-track")).to_have_count(40)
-    region.locator(".profile-track").last.scroll_into_view_if_needed()
-    expect(region.locator(".profile-track")).to_have_count(45)
+    region.locator(".phone-song").last.scroll_into_view_if_needed()
+    expect(region.locator(".phone-song")).to_have_count(40)
+    region.locator(".phone-song").last.scroll_into_view_if_needed()
+    expect(region.locator(".phone-song")).to_have_count(45)
     region.get_by_role("button", name="Play Artist song 145", exact=True).click()
+    page.wait_for_function("!document.querySelector('audio').paused")
+    page.get_by_role("button", name="Pause", exact=True).click()
+    expect(page.locator("#playing strong")).to_have_text("Artist song 145")
     page.locator(".person-profile").get_by_role("button", name=re.compile(r"^Collection")).click()
     page.evaluate(
         "() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => {})))"
@@ -1929,7 +1946,7 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
     profile_position = page.locator("main").evaluate("e => e.scrollTop")
     page.reload()
     expect(page.locator(".person-profile h1")).to_have_text("Artist 61")
-    expect(region.locator(".profile-track")).to_have_count(45)
+    expect(region.locator(".phone-song")).to_have_count(45)
     page.wait_for_function(
         "y => Math.abs(document.querySelector('.profile-section-recommendations .profile-rows').scrollTop - y) < 2",
         arg=section_position,
@@ -1949,15 +1966,13 @@ def test_artists_restore_directory_profile_and_sidebar_after_refresh(app_page):
         arg=departure,
     )
     page.get_by_role("button", name="Toggle artist filters", exact=True).click()
-    page.get_by_role("button", name="Filter artists", exact=True).click()
-    page.get_by_role("combobox", name="Search artist filters").fill("Artist 61")
-    page.get_by_role("option", name="Contains “Artist 61”", exact=True).click()
+    page.get_by_role("combobox", name="Search artists").fill("Artist 61")
     expect(cards).to_have_count(1)
     page.reload()
     expect(page.get_by_role("button", name="Toggle artist filters", exact=True)).to_have_attribute(
         "aria-expanded", "true"
     )
-    expect(page.get_by_role("button", name="Remove Contains: Artist 61 filter")).to_be_visible()
+    expect(page.get_by_role("combobox", name="Search artists")).to_have_value("Artist 61")
     expect(cards).to_have_count(1)
 
 
@@ -1966,6 +1981,8 @@ def test_general_appearance_follows_system_and_preserves_choice(app_page):
     app_page.emulate_media(color_scheme="light")
     data = mock_app(app_page)
     app_page.get_by_role("button", name="Settings", exact=True).click()
+    app_page.get_by_role("button", name="General", exact=True).click()
+    app_page.locator(".appearance-choice summary").click()
     appearance = app_page.get_by_role("radiogroup", name="Appearance", exact=True)
     expect(app_page.locator('[data-slot="button-group"]')).to_have_count(3)
     expect(
@@ -2044,6 +2061,7 @@ def test_general_appearance_follows_system_and_preserves_choice(app_page):
     app_page.emulate_media(color_scheme="dark")
     expect(app_page.locator("html")).to_have_class("dark")
     app_page.reload()
+    app_page.locator(".appearance-choice summary").click()
     expect(highlights.get_by_role("radio", name="Amber", exact=True)).to_be_checked()
     amber = highlights.get_by_role("radio", name="Amber", exact=True)
     amber.focus()

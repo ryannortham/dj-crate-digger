@@ -138,7 +138,10 @@ it.each([
       verification_url: "https://example.test/unblock",
     };
     const { fetch } = mount(state);
-    const status = await screen.findByText(message);
+    const status = await screen.findByText(
+      (_, element) =>
+        element?.tagName === "P" && !!element.textContent?.includes(message),
+    );
     expect(status.parentElement).not.toHaveAttribute("title");
     expect(
       screen.getByRole("link", { name: "Restore access" }),
@@ -148,7 +151,9 @@ it.each([
     ).toBeNull();
     fireEvent.mouseOver(status);
     expect(screen.queryByRole("tooltip")).toBeNull();
-    const retry = screen.getByRole("button", { name: "Retry" });
+    const retry = screen.getByRole("button", {
+      name: "Retry Blocked selector",
+    });
     expect(retry).toBeEnabled();
     fireEvent.click(retry);
     await waitFor(() =>
@@ -161,7 +166,7 @@ it.each([
   },
 );
 
-it("groups verification by source and keeps each blocked artist retryable", async () => {
+it("groups verification by source and retries one lookup before requesting more", async () => {
   const state = {
     ...draft([
       selector(1, "A", "blocked"),
@@ -171,20 +176,20 @@ it("groups verification by source and keeps each blocked artist retryable", asyn
     verification_url: "https://example.test/unblock",
   };
   const { fetch } = mount(state);
-  await screen.findByText("Source needs verification");
+  await screen.findByText("Test source needs verification");
   expect(screen.getAllByRole("link", { name: "Restore access" })).toHaveLength(
     1,
   );
-  expect(screen.getAllByText("Verification required")).toHaveLength(2);
+  expect(screen.getByText(/2 artists are waiting/)).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Start dig" }),
   ).toHaveAccessibleDescription("1 set");
-  fireEvent.click(screen.getAllByRole("button", { name: "Retry" })[1]);
+  fireEvent.click(screen.getByRole("button", { name: "Retry A" }));
   await waitFor(() =>
     expect(
       fetch.mock.calls.find(([url]) => url === "/api/digs/selectors")?.[1]
         ?.body,
-    ).toContain('"name":"B"'),
+    ).toContain('"name":"A"'),
   );
 });
 
@@ -266,7 +271,7 @@ it("reconciles a lost negative review response without offering a second verdict
     }
     return undefined;
   });
-  const remove = await screen.findByRole("button", { name: "Remove Odd Mob" });
+  const remove = await screen.findByRole("button", { name: "Dislike Odd Mob" });
   expect(
     within(remove.closest(".review-actions") as HTMLElement).getAllByRole(
       "button",
@@ -372,11 +377,9 @@ it("polls only the current batch and fills vacancies without remounting ready ca
   expect(spinners()).toHaveLength(2);
   expect(spinners()[0]).toBeVisible();
   expect(screen.queryByText(/No sets available/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Add artist" })).toBeEnabled();
   expect(
-    screen.getByRole("combobox", { name: "Add an artist or DJ" }),
-  ).toBeEnabled();
-  expect(
-    screen.getByRole("button", { name: "Remove Second selector" }),
+    screen.getByRole("button", { name: "Dislike Second selector" }),
   ).toBeEnabled();
   expect(start()).toBeDisabled();
 
@@ -446,10 +449,8 @@ it("keeps a pending manual selector outside the automatic batch and shows its ta
   ).toBeNull();
   expect(screen.queryByText("Finding sets…")).toBeNull();
   expect(screen.getByRole("button", { name: "Start dig" })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "Remove Ready" })).toBeEnabled();
-  expect(
-    screen.getByRole("combobox", { name: "Add an artist or DJ" }),
-  ).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Dislike Ready" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Add artist" })).toBeEnabled();
 
   Object.assign(manual, selector(2, "New selector", "ready", true));
   state.pending = state.busy = false;

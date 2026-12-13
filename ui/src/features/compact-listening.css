@@ -1,4 +1,5 @@
-@media (max-width: 850px) {
+@media (max-width: 850px),
+  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
   #tracks {
     padding-block-start: 8px;
   }
@@ -348,23 +349,12 @@
   }
 
   .downloads-list .track-entry {
-    grid-template-columns: 44px minmax(0, 1fr);
-    gap: 4px;
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
   }
-
-  .downloads-list .track-number {
-    height: 44px;
-    width: 44px;
-  }
-
-  .downloads-list button.track-number .track-position {
+  .downloads-list .track-entry > :is(span.track-number, .track-providers) {
     display: none;
   }
-
-  .downloads-list .track-number .track-play {
-    opacity: 1;
-  }
-
   .downloads-list > article {
     padding: 12px;
     margin-bottom: 8px;
@@ -382,5 +372,440 @@
   .downloads-list .track-facts,
   .downloads-list .track-genre {
     display: none;
+  }
+}
+
+/* The play target is the cover. Text and chevron always open the track. */
+@media (max-width: 850px),
+  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
+  .phone-song {
+    position: relative;
+    min-width: 0;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .phone-song .track-select {
+    display: flex;
+    gap: 12px;
+    padding: 0;
+    width: 100%;
+    height: auto;
+    min-height: 44px;
+    text-align: left;
+    justify-content: start;
+  }
+  .phone-song .track-title {
+    flex: 1;
+    min-width: 0;
+  }
+  .phone-song .track-title strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .phone-song .row-cover {
+    width: 44px;
+    height: 44px;
+    flex: none;
+  }
+  .phone-track-dates {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    margin-left: 56px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .phone-song > span.track-number {
+    display: none;
+  }
+  .phone-song > button.track-number {
+    top: 8px;
+  }
+  :is(#tracks .track-entry, .phone-song, .downloads-list .track-entry):has(
+      button.track-number
+    )
+    .row-cover
+    > span:first-child {
+    visibility: hidden;
+  }
+  #tracks .track-entry {
+    position: relative;
+  }
+  :is(#tracks .track-entry, .phone-song, .downloads-list .track-entry)
+    > button.track-number {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    inset-inline-start: 0;
+    width: 44px;
+    height: 44px;
+    z-index: 2;
+    border-radius: 7px;
+    background: rgb(0 0 0 / 36%);
+  }
+  :is(#tracks, .phone-song, .downloads-list)
+    button.track-number
+    .track-position {
+    display: none;
+  }
+  :is(#tracks, .phone-song, .downloads-list) button.track-number .track-play {
+    fill: white;
+    opacity: 1;
+    color: white;
+    filter: drop-shadow(0 1px 3px #000);
+  }
+  :is(#tracks, .phone-song, .downloads-list)
+    button.track-number[data-playing="true"] {
+    outline: 2px solid var(--primary);
+  }
+  #tracks .track-row.selected {
+    background: transparent;
+  }
+  :is(#tracks, .downloads-list) .track-row:has(button[data-current="true"]) {
+    background: var(--secondary);
+  }
+  #tracks .row-details {
+    gap: 4px;
+    padding: 0;
+  }
+  #tracks .row-details [role="img"] {
+    pointer-events: none;
+  }
+  #tracks .row-details:has([role="img"]) {
+    width: 50px;
+  }
+  #tracks .row-details > svg {
+    width: 14px;
+  }
+  .mobile-mini .player-provider-link {
+    display: none;
+  }
+  .mobile-mini {
+    gap: 4px;
+  }
+  .mobile-body .nav-button {
+    border: 0;
+    background: transparent;
+  }
+  .mobile-body .nav-button[aria-current="page"],
+  .mobile-body .nav-button.active {
+    color: var(--primary);
+  }
+  .mobile-body .sidebar nav {
+    gap: 0;
+  }
+  .mobile-body .sidebar .nav-button {
+    min-width: 0;
+    padding-inline: 2px;
+  }
+  .mobile-body .filter-panel-content button[data-kind] {
+    min-height: 44px;
+    padding-inline: 10px;
+    gap: 8px;
+  }
+  .mobile-body .filter-panel-content button[data-search] {
+    display: none;
+  }
+  .mobile-body .filter-panel-content .border-dashed {
+    border-style: solid;
+  }
+  .filter-count {
+    position: absolute;
+    right: 3px;
+    top: 1px;
+    font-size: 11px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border-radius: 99px;
+    padding: 1px 4px;
+  }
+  .filter-sheet [cmdk-item] [data-slot="badge"] {
+    background: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .filter-sheet [cmdk-item][data-selected="true"]:not(:focus-visible) {
+    background: transparent;
+  }
+  .filter-sheet [cmdk-item][data-disabled="true"] {
+    opacity: 1;
+    color: var(--primary);
+  }
+  .filter-sheet [cmdk-input]:not(:focus) {
+    box-shadow: none;
+  }
+  .filter-sheet [cmdk-list] {
+    max-height: 55dvh;
+  }
+  .mobile-body .workspace-header > header.settings-header {
+    display: flex;
+    align-items: center;
+    min-height: 54px;
+    padding-block: 4px;
+  }
+  .settings-index button {
+    justify-content: flex-start;
+  }
+  .appearance-choice summary::marker {
+    color: var(--primary);
+  }
+  .appearance-choice[open] summary {
+    margin-bottom: 16px;
+  }
+  .appearance-choice h2 {
+    display: none;
+  }
+  [data-mobile-header]
+    > :is([data-slot="sheet-title"], [data-slot="sheet-header"]) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 55px;
+    min-height: 56px;
+    text-align: center;
+  }
+  [data-mobile-header] > button[data-slot="sheet-close"] {
+    top: 6px;
+    left: 12px;
+    right: auto;
+    color: var(--foreground);
+  }
+  .phone-sheet-heading > button {
+    grid-area: 1 / 1;
+  }
+  .phone-sheet-heading > h2 {
+    grid-area: 1 / 2;
+  }
+  .phone-sheet-heading,
+  [data-mobile-header] [data-slot="sheet-title"],
+  [data-mobile-header] [data-slot="sheet-header"],
+  .now-playing-sheet .inspector-bar {
+    touch-action: none;
+  }
+  #inspector[data-expanded="true"] #sheet-embed .playing-art {
+    height: 64px;
+    position: relative;
+  }
+  #inspector[data-expanded="true"] #sheet-embed .hero-cover {
+    width: 64px;
+    height: 64px;
+  }
+  #inspector[data-expanded="true"] .playing-art-mark {
+    width: 36px;
+    height: 36px;
+  }
+  #sheet-embed > .review-actions {
+    width: 100%;
+    margin-top: 6px;
+  }
+  #sheet-embed > button {
+    margin-top: 10px;
+  }
+  #inspector[data-expanded="true"] #sheet-embed {
+    min-height: 0;
+  }
+  #inspector[data-expanded="true"] #sheet-embed #detail-heading {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-rows: auto;
+    gap: 12px;
+    align-items: center;
+  }
+  #inspector[data-expanded="true"] #detail-heading .playing-art {
+    width: 64px;
+    min-height: 64px;
+  }
+  #inspector[data-expanded="true"] #detail-heading .detail-identity {
+    grid-area: 1 / 2;
+  }
+  #inspector[data-expanded="true"] #detail-heading h2 button {
+    font-size: 1.15rem;
+  }
+  #inspector[data-expanded="true"] #sheet-embed .player-sheet {
+    gap: 6px;
+  }
+  #inspector[data-expanded="true"]
+    #sheet-embed
+    .transport
+    [data-playback-toggle] {
+    width: 46px;
+    height: 46px;
+  }
+  #inspector[data-expanded="true"] #sheet-embed .player-centre {
+    position: relative;
+  }
+  #inspector[data-expanded="true"] #sheet-embed .detail-providers {
+    gap: 0;
+  }
+  #sheet-detail .fact-section ul {
+    list-style: none;
+    padding: 0;
+  }
+  #sheet-detail .appearance-event {
+    display: block;
+    text-decoration: none;
+    line-height: 1.45;
+    color: var(--foreground);
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  #sheet-detail .appearance-event small {
+    margin-top: 3px;
+  }
+  #sheet-detail .related-track .track-title strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #sheet-detail .related-track .row-cover {
+    opacity: 0.12;
+  }
+  .phone-sheet-heading {
+    display: grid;
+    align-items: center;
+    text-align: center;
+    grid-template-columns: 44px 1fr 44px;
+    padding: 6px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .phone-sheet-heading button,
+  [data-slot="sheet-close"] {
+    width: 44px;
+    height: 44px;
+  }
+  .play-queue-drawer button[aria-label="Close play queue"] {
+    width: 44px;
+    height: 44px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) and (max-width: 1100px) {
+  .mobile-body .sidebar {
+    padding-block: 0;
+  }
+  .mobile-body .sidebar .nav-button {
+    flex-direction: row;
+    gap: 8px;
+    height: 44px;
+  }
+  #inspector[data-inspecting="false"] #sheet-embed {
+    display: grid;
+    grid-template-columns: 40% minmax(0, 1fr);
+    align-items: center;
+    gap: 20px;
+  }
+  #sheet-embed #detail-heading {
+    gap: 4px;
+  }
+  #sheet-embed .playing-art {
+    max-height: 110px;
+    min-height: 80px;
+  }
+  #sheet-embed .player-sheet {
+    gap: 6px;
+  }
+  #sheet-embed .transport [data-playback-toggle] {
+    width: 46px;
+    height: 46px;
+  }
+  #inspector #sheet-detail > [data-slot="scroll-area-viewport"] {
+    padding-inline: 24px;
+  }
+  .now-playing-sheet .inspector-bar {
+    padding-block: 0;
+  }
+}
+
+@media (max-width: 672px) {
+  .mobile-body
+    .main-panel[data-browsing]
+    .workspace-header
+    > header:has(#listening-tabs):not(:focus-within):not(
+      :has([aria-expanded="true"])
+    ) {
+    grid-template-rows: 44px 0 auto;
+  }
+  .mobile-body
+    .main-panel[data-browsing]
+    header:has(#listening-tabs):not(:focus-within):not(
+      :has([aria-expanded="true"])
+    )
+    > .library-search-controls {
+    display: none;
+  }
+}
+@media (max-width: 850px) and (min-height: 600px) {
+  #inspector[data-expanded="true"][data-inspecting="false"] #sheet-embed {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--background);
+    padding-bottom: 6px;
+  }
+}
+
+/* Keep live matches in reach without placing a menu over the first track. */
+.mobile-body
+  .workspace-header
+  > header:is(
+    .artist-directory-header,
+    .dig-page-header,
+    :has(#listening-tabs, #downloads-tabs)
+  ):has(.phone-suggestions:not([hidden])) {
+  grid-template-rows: 44px minmax(52px, auto) auto;
+}
+.mobile-body .library-search-controls .phone-suggestions {
+  margin-top: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.mobile-body .phone-suggestions :is([cmdk-list-sizer], [cmdk-group-items]) {
+  display: flex;
+  gap: 6px;
+  width: max-content;
+}
+.mobile-body .phone-suggestions [cmdk-group] {
+  padding: 0;
+}
+.mobile-body .phone-suggestions [cmdk-group-heading] {
+  display: none;
+}
+.mobile-body .phone-suggestions [cmdk-item] {
+  border-radius: var(--radius);
+  background: var(--card);
+  white-space: nowrap;
+}
+@container library-layout (min-width: 42.01rem) {
+  .mobile-body
+    .workspace-header
+    > header:has(#listening-tabs, #downloads-tabs) {
+    grid-template-areas: "heading search tabs" "filters filters filters";
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: start;
+  }
+  .mobile-body
+    .workspace-header
+    > header:has(#listening-tabs, #downloads-tabs):has(
+      .phone-suggestions:not([hidden])
+    ) {
+    grid-template-rows: auto auto;
+  }
+  .mobile-body
+    .listening-header:has(#listening-tabs, #downloads-tabs)
+    > .page-heading {
+    grid-area: heading;
+  }
+  .mobile-body
+    .listening-header:has(#listening-tabs, #downloads-tabs)
+    > .library-search-controls {
+    grid-area: search;
+  }
+  .mobile-body
+    .listening-header:has(#listening-tabs, #downloads-tabs)
+    > .filter-panel {
+    grid-area: filters;
+  }
+  .mobile-body .workspace-header :is(#listening-tabs, #downloads-tabs) {
+    grid-area: tabs;
   }
 }

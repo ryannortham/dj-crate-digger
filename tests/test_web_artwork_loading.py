@@ -246,8 +246,8 @@ def test_background_artwork_arrives_during_review_and_after_pagination(browser_p
     expect(page.locator(".dj-profile .artwork-spinner")).to_have_count(50)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     expect(page.locator(".dj-profile img")).to_have_count(0)
-    page.locator(".mini-identity").click()
-    page.locator("#detail-actions").get_by_role("button", name="Like Song 1", exact=True).click()
+    page.locator(".row-details").first.click()
+    page.locator("#sheet-embed").get_by_role("button", name="Like Song 1", exact=True).click()
     page.locator("#close-detail").click()
     expect(page.locator(".track-row .review-up").first).to_have_attribute("aria-pressed", "true")
     state["photos"] = True

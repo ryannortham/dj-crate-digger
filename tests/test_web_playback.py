@@ -350,6 +350,8 @@ def test_volume_and_mute_are_restored_after_reload(browser_page):
     page.set_viewport_size({"width": 390, "height": 900})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     local_audio(page)
+    page.get_by_role("button", name="Play Discovery 1", exact=True).click()
+    page.get_by_role("button", name="Pause", exact=True).click()
     page.locator(".mini-identity").click()
     control = page.get_by_role("group", name="Volume control")
     expect(control.get_by_role("slider", name="Volume", exact=True)).to_have_count(0)
@@ -438,7 +440,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     assert page.locator("audio").evaluate("node => node.paused")
     assert calls.preparations.count("/api/tracks/1/playback") == 1
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="General", exact=True).click()
+    page.get_by_role("button", name="General", exact=True).click()
     expect(page.locator(".audio-player")).to_be_visible()
     footer = page.locator(".player").bounding_box()
     workspace = page.locator("main").bounding_box()
@@ -453,9 +455,7 @@ def test_native_playback_seek_pause_and_layout_continuity(browser_page):
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Previous track", exact=True)).to_be_disabled()
     page.locator("#close-detail").click()
-    expect(page.get_by_role("tab", name="General", exact=True)).to_have_attribute(
-        "aria-selected", "true"
-    )
+    expect(page.get_by_role("heading", name="General", exact=True)).to_be_visible()
     page.get_by_role("button", name="Listen", exact=True).click()
     expect(page.locator(".track-row.selected")).to_contain_text("Discovery 1")
 

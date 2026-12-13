@@ -1,3 +1,4 @@
+import { useMobile } from "@/hooks/use-mobile";
 import { useFilterSearch } from "@/hooks/use-filter-search";
 import { ReviewIcon } from "@/components/feedback-actions";
 import {
@@ -37,10 +38,15 @@ const statuses: TrackFilter[] = [
   { kind: "verdicts", value: "dismiss", label: "Skipped" },
   { kind: "verdicts", value: "down", label: "Disliked" },
 ];
-const statusOptions = statuses.map((filter) => ({
-  filter,
-  icon: <ReviewIcon verdict={filter.value} />,
-}));
+function statusOptions(mobile: boolean) {
+  return statuses.map((filter) => ({
+    filter:
+      mobile && filter.value === "dismiss"
+        ? { ...filter, label: "Passed" }
+        : filter,
+    icon: <ReviewIcon verdict={filter.value} />,
+  }));
+}
 function parse(value: unknown): TrackFilter[] {
   return parseFilters(value, (filter) => {
     const { kind, value } = filter;
@@ -116,6 +122,7 @@ function useOptions(tab: Tab, enabled: boolean) {
 function groupsFor(
   options: ReturnType<typeof useOptions>["data"],
   tab: Tab,
+  mobile: boolean,
 ): FilterGroup<TrackFilterKind>[] {
   return [
     {
@@ -148,7 +155,7 @@ function groupsFor(
           {
             kind: "verdicts" as const,
             label: "Review statuses",
-            options: statusOptions,
+            options: statusOptions(mobile),
           },
         ]
       : []),
@@ -173,7 +180,7 @@ export function TrackFilterSearch({
   const [open, setOpen] = useState(false);
   const options = useOptions(tab, open && !!search.trim());
   const groups = useArtistFilterGroups(
-    groupsFor(options.data, tab),
+    groupsFor(options.data, tab, useMobile()),
     search,
     filters,
     open,
@@ -206,6 +213,7 @@ export function TrackFilterSearch({
   );
 }
 export function TrackFilters({
+  total,
   tab,
   filters,
   onChange,
@@ -215,10 +223,12 @@ export function TrackFilters({
   filters: TrackFilter[];
   onChange: (filters: TrackFilter[]) => void;
   disabled?: boolean;
+  total?: number;
 }) {
   const [requested, setRequested] = useState(false);
   const options = useOptions(tab, requested);
-  const groups = groupsFor(options.data, tab);
+  const mobile = useMobile();
+  const groups = groupsFor(options.data, tab, mobile);
   const portraits = useArtistPortraits(
     filters
       .filter((filter) => filter.kind === "artists")
@@ -264,10 +274,18 @@ export function TrackFilters({
         <FilterChoicePicker<TrackFilterKind>
           label="Review"
           pluralLabel="Review"
-          options={statusOptions}
+          options={statusOptions(mobile)}
           filters={filters}
           onAdd={(filter) => onChange(addFilter(filters, filter))}
         />
+      )}
+      {mobile && filters.length > 0 && total !== undefined && (
+        <span
+          role="status"
+          className="self-center text-sm text-muted-foreground"
+        >
+          {total} {total === 1 ? "track" : "tracks"}
+        </span>
       )}
     </FilterBar>
   );

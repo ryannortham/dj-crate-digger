@@ -48,7 +48,7 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(songs, browser
         expect(page.locator(".track-row")).to_have_count(6)
         row = page.locator(f'.track-row:has([data-track-id="{tid}"])')
         row.locator(".row-details").click()
-        up = page.locator("#detail .review-up")
+        up = page.locator("#sheet-embed .review-up")
         up.click()
         expect(up).to_have_attribute("aria-pressed", "true")
         expect(up).to_be_enabled()
@@ -57,7 +57,7 @@ def test_song_reviews_and_bars_rerank_without_assessment_requests(songs, browser
         expect(up).to_have_attribute("aria-pressed", "false")
         expect(up).to_be_enabled()
         assert app.tracks_show(sibling)["score"] == baseline
-        down = page.locator("#detail .review-down")
+        down = page.locator("#sheet-embed .review-down")
         down.click()
         expect(down).to_have_attribute("aria-pressed", "true")
         expect(down).to_be_enabled()

@@ -42,6 +42,14 @@ export function FilterBar<Kind extends string>({
           >
             <button
               type="button"
+              data-kind={filter.kind}
+              data-search={
+                (filter.kind === "contains" &&
+                  filters.findIndex((item) => item.kind === "contains") ===
+                    index &&
+                  label !== "Activity filters") ||
+                undefined
+              }
               className="min-w-0 max-w-full text-left hover:bg-secondary-hover"
               aria-label={`Remove ${filter.label} filter`}
               onClick={() => onChange(filters.filter((_, i) => i !== index))}

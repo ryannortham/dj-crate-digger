@@ -2058,7 +2058,8 @@ main:has(#workspace[data-view="dig"]) {
     overflow-wrap: anywhere;
   }
 }
-@media (max-width: 850px) {
+@media (max-width: 850px),
+  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
   :is(.dig-history-person, .dig-history-person-skeleton) .dig-history-metadata {
     grid-template-columns: repeat(2, minmax(0, max-content) minmax(3ch, 1fr));
     gap: 0 --spacing(3);
@@ -2403,7 +2404,7 @@ main:has(#workspace[data-view="dig"]) {
     grid-row: 2;
   }
 }
-@media (min-width: 851px) {
+@media (min-width: 851px) and ((min-height: 541px) or (min-width: 1101px) or (not (pointer: coarse))) {
   :root {
     --bar-background: var(--shell-background);
   }
@@ -2458,7 +2459,8 @@ main:has(#workspace[data-view="dig"]) {
     grid-column: 1 / -1;
   }
 }
-@media (max-width: 850px) {
+@media (max-width: 850px),
+  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
   :root {
     --workspace-gutter: --spacing(4);
     --track-row-inset: 0px;
@@ -3819,7 +3821,8 @@ button.profile-track-select::after {
   width: 100%;
 }
 
-@media (max-width: 850px) {
+@media (max-width: 850px),
+  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
   .player-tools .volume-control {
     width: 36px;
     grid-template-columns: 36px;
@@ -4141,7 +4144,8 @@ button.profile-track-select::after {
 .row-details {
   display: none;
 }
-@media (max-width: 850px) {
+@media (max-width: 850px),
+  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
   #tracks :is(.track-row, .track-row-skeleton) {
     grid-template-columns: minmax(0, 1fr) 44px;
   }
@@ -4230,7 +4234,8 @@ button.profile-track-select::after {
   }
 }
 
-@media (max-width: 850px) {
+@media (max-width: 850px),
+  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
   .mobile-now-playing .player-tools > #detail-actions {
     width: auto;
   }
@@ -4264,7 +4269,8 @@ button.profile-track-select::after {
   accent-color: var(--primary);
 }
 
-@media (max-width: 850px) {
+@media (max-width: 850px),
+  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
   .row-listening-mode {
     display: inline;
     font-size: 0.75rem;
@@ -4276,7 +4282,8 @@ button.profile-track-select::after {
 }
 
 /* Compact shells keep one heading, with per-view actions in the same row. */
-@media (max-width: 850px) {
+@media (max-width: 850px),
+  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
   .mobile-body {
     padding-top: env(safe-area-inset-top);
   }
@@ -4373,7 +4380,7 @@ button.profile-track-select::after {
     line-height: 1.2;
   }
 }
-@media (min-width: 851px) and (max-width: 1100px) and (pointer: coarse) {
+@media (min-width: 851px) and (max-width: 1100px) and (min-height: 541px) and (pointer: coarse) {
   .sidebar.collapsed {
     --sidebar-inset: 10px;
   }
@@ -4418,18 +4425,4 @@ button.profile-track-select::after {
 .mobile-tabs > div {
   overflow: clip;
   min-height: 0;
-}
-@media (max-width: 600px) {
-  .mobile-tabs {
-    transition: grid-template-rows var(--motion-panel) var(--ease-standard);
-  }
-  .mobile-body[data-tabs-hidden] .mobile-tabs {
-    grid-template-rows: 0fr;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mobile-tabs {
-    transition: none;
-  }
 }

@@ -1,8 +1,8 @@
-.settings-tab-icon {
+.connection-test-label {
   display: none;
 }
-
-@media (max-width: 850px) {
+@media (max-width: 850px),
+  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
   .owner-security label {
     display: grid;
     gap: 6px;
@@ -43,43 +43,14 @@
   }
 }
 
-@media (max-width: 600px) {
-  .workspace-header > header.settings-header {
-    grid-template-rows: 44px 50px;
-    row-gap: 4px;
-    padding-block: 4px 8px;
+@media (max-width: 850px),
+  (max-width: 1100px) and (max-height: 540px) and (pointer: coarse) {
+  .connection-editor button[data-test-status] {
+    width: auto;
+    padding: 0 12px;
   }
-  .settings-header .page-heading {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-  .settings-header h1 {
-    font-size: 1.25rem;
-  }
-  #settings-tabs {
-    height: 50px;
-  }
-  #settings-tabs .settings-tab-icon {
-    display: block;
-  }
-  #settings-tabs .settings-tab-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  #settings-tabs [aria-selected="true"] {
-    color: var(--primary);
-  }
-  .settings-index {
-    padding-bottom: max(16px, env(safe-area-inset-bottom));
-  }
-  .settings-index [data-slot="sheet-close"] {
-    height: 44px;
-    width: 44px;
-    top: 6px;
+  .connection-test-label {
+    display: inline;
   }
   .compact-shortcuts h2 {
     display: none;

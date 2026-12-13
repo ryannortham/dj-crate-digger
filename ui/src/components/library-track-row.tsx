@@ -215,7 +215,7 @@ export function LibraryTrackRow({
             <span
               role="img"
               aria-label={
-                { up: "Liked", down: "Disliked", dismiss: "Skipped" }[
+                { up: "Liked", down: "Disliked", dismiss: "Passed" }[
                   track.verdict
                 ]
               }
@@ -223,9 +223,8 @@ export function LibraryTrackRow({
             >
               <ReviewIcon verdict={track.verdict} />
             </span>
-          ) : (
-            <ChevronRight />
-          )}
+          ) : null}
+          <ChevronRight />
         </Button>
       )}
       {renderSelectorFacts()}
@@ -233,6 +232,40 @@ export function LibraryTrackRow({
       {renderLatestSets()}
       {secondary}
       {actions}
+    </div>
+  );
+}
+
+/** Shared phone interaction for tracks outside the main list. */
+export function PhoneTrackRow({
+  track,
+  play,
+  inspect,
+  children,
+}: {
+  track: Track;
+  play: () => void;
+  inspect: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="phone-song">
+      <TrackPlaybackButton track={track} position={0} onPlay={play} />
+      <Button
+        variant="ghost"
+        className="track-select"
+        onClick={inspect}
+        aria-label={`Track details: ${track.title}`}
+      >
+        <Cover track={track} className="row-cover" />
+        <TrackTitle
+          track={track}
+          playbackLabel={!isPlayable(track) ? "No playback" : undefined}
+        />
+        {track.verdict && <ReviewIcon verdict={track.verdict} />}
+        <ChevronRight />
+      </Button>
+      {children}
     </div>
   );
 }

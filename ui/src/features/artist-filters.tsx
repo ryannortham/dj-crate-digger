@@ -1,3 +1,4 @@
+import { useMobile } from "@/hooks/use-mobile";
 import { useFilterSearch } from "@/hooks/use-filter-search";
 import { useState } from "react";
 import {
@@ -131,6 +132,7 @@ export function ArtistDirectorySearch({
   onToggleFilters: () => void;
   onOpenFilters: () => void;
 }) {
+  const mobile = useMobile();
   const [search, setSearch] = useFilterSearch(scope);
   const [open, setOpen] = useState(false);
   const [chips, setChips] = useArtistFilters(scope);
@@ -138,7 +140,7 @@ export function ArtistDirectorySearch({
     scope,
     source,
     chips,
-    filtersOpen,
+    mobile || filtersOpen,
   );
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
@@ -228,7 +230,7 @@ export function ArtistDirectorySearch({
             ? "Toggle artist filters"
             : "Toggle history filters"
         }
-        disabled={saving || controlsDisabled}
+        disabled={saving || (controlsDisabled && !(mobile && chips.length))}
         extraSuggestions={
           scope === "artists" ? (
             <>
@@ -283,6 +285,7 @@ export function ArtistFilters({
   scope?: string;
   source?: string;
 }) {
+  const mobile = useMobile();
   const [chips, setChips] = useArtistFilters(scope);
   const controlsDisabled = useArtistFiltersDisabled(scope, source, chips);
   const portraits = useArtistPortraits(
@@ -308,11 +311,13 @@ export function ArtistFilters({
         artistPortrait(filter, portraits.data?.people, true)
       }
     >
-      <ArtistGenreFilterPicker<FilterKind>
-        label="Artist"
-        options={artistOptions(options.data?.filter_options)}
-        {...pickerProps}
-      />
+      {!mobile && (
+        <ArtistGenreFilterPicker<FilterKind>
+          label="Artist"
+          options={artistOptions(options.data?.filter_options)}
+          {...pickerProps}
+        />
+      )}
       <ArtistGenreFilterPicker<FilterKind>
         label="Genre"
         showOnEmpty

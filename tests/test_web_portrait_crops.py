@@ -1,10 +1,10 @@
-"""Phone portraits stay clear of text while albums retain their artwork fade."""
+"""Phone portraits and album thumbnails stay clear of text across all lists."""
 
 from playwright.sync_api import expect
 from test_web_people_tuning import mock_app
 
 
-def test_phone_artist_and_dig_thumbnails_and_album_fade(browser_page):
+def test_phone_artist_and_dig_thumbnails_and_album_art(browser_page):
     width = 390
     page = browser_page
     page.set_viewport_size({"width": width, "height": 1000})
@@ -72,7 +72,7 @@ def test_phone_artist_and_dig_thumbnails_and_album_fade(browser_page):
         ),
     )
 
-    def shape(image, *, thumbnail=False):
+    def check_thumbnail(image):
         expect(image).to_have_attribute("data-artwork", "ready")
         expect(image).to_be_visible()
         result = image.evaluate("""image => ({
@@ -80,24 +80,16 @@ def test_phone_artist_and_dig_thumbnails_and_album_fade(browser_page):
             mask: getComputedStyle(image).maskImage,
             filter: getComputedStyle(image).filter,
         })""")
-        assert 0 < result["width"] <= 220
-        if thumbnail:
-            assert result["width"] == 44
-            assert result["mask"] == "none"
-        else:
-            assert "140px" in result["mask"]
-            assert result["mask"].count("linear-gradient") == 2
-        assert result["filter"] == "none"
-        return result
+        assert result == {"width": 44, "mask": "none", "filter": "none"}
 
     page.get_by_role("button", name="Artists", exact=True).click()
-    shape(page.locator(".person-row .artwork.person-card-image").first, thumbnail=True)
+    check_thumbnail(page.locator(".person-row .artwork.person-card-image").first)
     page.get_by_role("button", name="Both", exact=True).click()
-    reference = shape(page.locator(".profile-recommendation .row-cover").first)
-    assert shape(page.locator(".profile-collection .row-cover").first)["mask"] == reference["mask"]
+    for section in ("recommendations", "collection"):
+        check_thumbnail(page.locator(f".profile-section-{section} .phone-song .row-cover").first)
     page.get_by_role("button", name="New Dig", exact=True).click()
-    shape(page.locator(".dig-selector .person-card-image").first, thumbnail=True)
+    check_thumbnail(page.locator(".dig-selector .person-card-image").first)
     page.get_by_role("tab", name="History", exact=True).click()
-    shape(page.locator(".dig-history-person .person-card-image").first, thumbnail=True)
+    check_thumbnail(page.locator(".dig-history-person .portrait").first)
     page.get_by_role("button", name="View last dig for Both", exact=True).click()
-    assert shape(page.locator(".dig-track .row-cover").first)["mask"] == reference["mask"]
+    check_thumbnail(page.locator(".dig-track .row-cover").first)

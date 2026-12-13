@@ -1,69 +1,75 @@
-import { useEffect, useRef } from "react";
-import { useMedia } from "./use-media";
+import { useEffect, useSyncExternalStore } from "react";
+import { mobileQuery } from "./use-mobile";
 
-/** Follow deliberate scrolling in the page, never a sheet, search list or restored position. */
-export function usePhoneNavigation(view: string, person?: number) {
-  const phone = useMedia("(max-width: 600px)");
-  const body = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const shell = body.current;
-    if (!shell || !phone) return;
-    let previousTop = shell.querySelector("main")?.scrollTop ?? 0;
-    let anchor = previousTop;
-    let hidden = false;
-    let lastInput = -Infinity;
-    function show() {
-      hidden = false;
-      shell?.removeAttribute("data-tabs-hidden");
+type PageState = {
+  from?: string;
+  detailScroll?: number;
+  landing?: string;
+  layers?: Record<string, string>;
+  topLayer?: string;
+};
+export function pageState() {
+  return history.state as PageState | null;
+}
+const changed = "phone-navigation";
+function subscribe(listener: () => void) {
+  window.addEventListener("popstate", listener);
+  window.addEventListener(changed, listener);
+  return () => {
+    window.removeEventListener("popstate", listener);
+    window.removeEventListener(changed, listener);
+  };
+}
+
+// Entries inherit the underlying page and any parent layer. Browser Back,
+// gesture dismissal and explicit close therefore restore the same state.
+export function usePhoneLayer(key: string) {
+  const value = useSyncExternalStore(
+    subscribe,
+    () => pageState()?.layers?.[key],
+  );
+  function set(next?: string) {
+    const state = pageState();
+    if (!next) {
+      if (state?.topLayer === key) history.back();
+      return;
     }
-    function start(event: Event) {
-      const page =
-        event.target instanceof Element && event.target.closest("main");
-      if (!page || !shell?.contains(page)) return;
-      const now = performance.now();
-      // Chromium can apply a wheel delta before delivering the passive listener.
-      if (now - lastInput > 350) anchor = previousTop;
-      lastInput = now;
-    }
-    function scroll(event: Event) {
-      const page = event.target;
-      if (!(page instanceof HTMLElement) || page.tagName !== "MAIN") return;
-      const top = Math.max(0, page.scrollTop);
-      previousTop = top;
-      if (top === 0) show();
-      if (performance.now() - lastInput > 750) return;
-      if (hidden) {
-        anchor = Math.max(anchor, top);
-        if (anchor - top >= 12) {
-          show();
-          anchor = top;
-        }
-      } else {
-        anchor = Math.min(anchor, top);
-        // Leave short pages alone and avoid moving the last row under the finger.
-        if (
-          top - anchor >= 32 &&
-          page.scrollHeight - page.clientHeight - top > 72
-        ) {
-          hidden = true;
-          shell?.setAttribute("data-tabs-hidden", "");
-          anchor = top;
-        }
-      }
-    }
-    const options = { passive: true, capture: true };
-    const tabs = shell.querySelector(".sidebar");
-    shell.addEventListener("wheel", start, options);
-    shell.addEventListener("touchmove", start, options);
-    shell.addEventListener("scroll", scroll, options);
-    tabs?.addEventListener("focusin", show);
-    return () => {
-      show();
-      shell.removeEventListener("wheel", start, true);
-      shell.removeEventListener("touchmove", start, true);
-      shell.removeEventListener("scroll", scroll, true);
-      tabs?.removeEventListener("focusin", show);
+    const entry = {
+      ...state,
+      layers: { ...state?.layers, [key]: next },
+      topLayer: key,
+      ...(key === "track" ? { detailScroll: 0 } : {}),
     };
-  }, [phone, view, person]);
-  return body;
+    if (state?.topLayer === key) history.replaceState(entry, "");
+    else history.pushState(entry, "");
+    window.dispatchEvent(new Event(changed));
+  }
+  return [value, set] as const;
+}
+
+export function pushTab(params: URLSearchParams) {
+  const url = "?" + params.toString();
+  if (window.matchMedia?.(mobileQuery).matches)
+    history.pushState(
+      { ...pageState(), layers: undefined, topLayer: undefined },
+      "",
+      url,
+    );
+  else history.replaceState(history.state, "", url);
+}
+
+export function useTabBack(
+  view: string,
+  initial: string,
+  change: (value: string) => void,
+) {
+  useEffect(() => {
+    function restore() {
+      const params = new URLSearchParams(location.search);
+      if ((params.get("view") ?? pageState()?.landing) === view)
+        change(params.get("tab") === "history" ? "history" : initial);
+    }
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [view, initial, change]);
 }

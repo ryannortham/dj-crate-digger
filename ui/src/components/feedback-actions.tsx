@@ -1,10 +1,11 @@
-import { ThumbsDown, SkipForward, ThumbsUp } from "lucide-react";
+import { useMobile } from "@/hooks/use-mobile";
+import { ThumbsDown, CircleMinus, SkipForward, ThumbsUp } from "lucide-react";
 import type { Verdict } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
 const choices = [
   ["down", "Dislike", ThumbsDown],
-  ["dismiss", "Skip", SkipForward],
+  ["dismiss", "Pass", CircleMinus],
   ["up", "Like", ThumbsUp],
 ] as const;
 
@@ -15,7 +16,11 @@ export function ReviewIcon({
   verdict: string;
   className?: string;
 }) {
-  const Icon = choices.find(([value]) => value === verdict)?.[2];
+  const mobile = useMobile();
+  const Icon =
+    !mobile && verdict === "dismiss"
+      ? SkipForward
+      : choices.find(([value]) => value === verdict)?.[2];
   return Icon ? <Icon className={className} aria-hidden="true" /> : null;
 }
 
@@ -36,6 +41,7 @@ export function FeedbackActions({
   orientation?: "horizontal" | "vertical";
   onReview: (verdict: Verdict) => void;
 }) {
+  const mobile = useMobile();
   return (
     <div
       className={`review-actions flex shrink-0 gap-1 ${orientation === "vertical" ? "flex-col" : ""}`}
@@ -48,27 +54,40 @@ export function FeedbackActions({
               ["up", "dismiss", "down"].indexOf(b[0])
             : 0,
         )
-        .map(([value, label, Icon]) => (
-          <Button
-            key={value}
-            variant={verdict === value ? "outline" : "ghost"}
-            size="icon"
-            className={`review-${value} size-9 data-[selected=true]:text-primary`}
-            data-selected={verdict === value}
-            aria-label={`${label} ${name}`}
-            aria-pressed={verdict === value}
-            tooltip={verdict === value ? `Undo ${label.toLowerCase()}` : label}
-            disabled={disabled}
-            aria-disabled={pending}
-            onClick={(event) => {
-              event.stopPropagation();
-              onReview(value);
-            }}
-          >
-            <Icon className="size-4" />
-            {labelled && <span>{label}</span>}
-          </Button>
-        ))}
+        .map(([value, title, Symbol]) => {
+          const label = !mobile && value === "dismiss" ? "Skip" : title;
+          const Icon = !mobile && value === "dismiss" ? SkipForward : Symbol;
+          return (
+            <Button
+              key={value}
+              variant={verdict === value ? "outline" : "ghost"}
+              size="icon"
+              className={`review-${value} size-9 data-[selected=true]:text-primary`}
+              data-selected={verdict === value}
+              aria-label={`${label} ${name}`}
+              aria-pressed={verdict === value}
+              tooltip={
+                mobile && verdict === value
+                  ? `Undo ${label.toLowerCase()}`
+                  : label
+              }
+              disabled={disabled}
+              aria-disabled={pending}
+              onClick={(event) => {
+                event.stopPropagation();
+                onReview(value);
+              }}
+            >
+              <Icon className="size-4" />
+              {labelled && (
+                <span>
+                  {verdict === value ? "Undo " : ""}
+                  {label}
+                </span>
+              )}
+            </Button>
+          );
+        })}
     </div>
   );
 }

@@ -10,7 +10,7 @@ def test_grouping_sections_start_collapsed_and_preserve_drafts(library_page):
     page.set_viewport_size({"width": 390, "height": 1000})
     page.emulate_media(reduced_motion="no-preference")
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Grouping", exact=True).click()
+    page.get_by_role("button", name="Grouping", exact=True).click()
     expect(page.locator("#heading")).to_have_text("Grouping")
     expect(page.get_by_role("tab", name="Artists", exact=True)).to_have_count(0)
     expect(page.get_by_role("tab", name="Genres", exact=True)).to_have_count(0)

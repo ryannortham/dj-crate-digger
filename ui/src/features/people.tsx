@@ -1,3 +1,5 @@
+import { PhoneTrackRow } from "@/components/library-track-row";
+import { useOpenTrack } from "@/components/workspace-panel";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import { useAlignedMediaCards } from "@/hooks/use-aligned-media-cards";
@@ -346,20 +348,23 @@ function ProfileSkeleton({
         <div className="profile-facts" aria-hidden="true">
           <Skeleton className="my-1 h-3 w-16" />
           <dl className="profile-metadata profile-person-metadata">
-            {["Liked:", "Skipped:", "Disliked:", "Cooldown until:"].map(
-              (label) => (
-                <div key={label}>
-                  <dt>
-                    <Skeleton className="my-1 h-3 w-full">
-                      <span className="invisible">{label}</span>
-                    </Skeleton>
-                  </dt>
-                  <dd>
-                    <Skeleton className="my-1 h-3 w-8" />
-                  </dd>
-                </div>
-              ),
-            )}
+            {[
+              "Liked:",
+              compact ? "Passed:" : "Skipped:",
+              "Disliked:",
+              "Cooldown until:",
+            ].map((label) => (
+              <div key={label}>
+                <dt>
+                  <Skeleton className="my-1 h-3 w-full">
+                    <span className="invisible">{label}</span>
+                  </Skeleton>
+                </dt>
+                <dd>
+                  <Skeleton className="my-1 h-3 w-8" />
+                </dd>
+              </div>
+            ))}
           </dl>
           <div className="profile-genres">
             <Skeleton className="my-1 h-3 w-16" />
@@ -452,6 +457,7 @@ function ProfileRows({
         : undefined,
   });
   const compact = useMobile();
+  const inspect = useOpenTrack();
   const locationKey = `artist-${id}-${section}`;
   const [showAll, setShowAll] = useState(
     () => readLibraryLocation(locationKey).showAll ?? false,
@@ -550,35 +556,60 @@ function ProfileRows({
         </Card>
       ));
   } else {
-    rows = tracks.map((item) => (
-      <MediaCard
-        key={item.track_id}
-        layout={section === "recommendations" ? "recommendation" : "collection"}
-        {...profileTrackFacts(section, item)}
-        identity={
-          <TrackPlaybackButton
-            track={item}
-            position={0}
-            artwork
-            showTooltip={false}
-            onPlay={() => play(item, tracks)}
-          >
-            <TrackTitle track={item} />
-          </TrackPlaybackButton>
-        }
-        actions={() =>
-          section === "recommendations" && (
-            <ReviewActions track={item} library={library} />
-          )
-        }
-        footer={
-          section === "recommendations" &&
-          item.verdict && (
-            <span className="sr-only">{labels[item.verdict]}</span>
-          )
-        }
-      />
-    ));
+    rows = tracks.map((item) =>
+      compact && inspect ? (
+        <PhoneTrackRow
+          key={item.track_id}
+          track={item}
+          play={() => play(item, tracks)}
+          inspect={() => inspect(item, tracks)}
+        >
+          <div className="phone-track-dates">
+            {Object.values(profileTrackFacts(section, item))
+              .flat()
+              .map(
+                (fact) =>
+                  fact.value != null &&
+                  fact.value !== "" && (
+                    <span key={fact.label}>
+                      {fact.label} {fact.value}
+                    </span>
+                  ),
+              )}
+          </div>
+        </PhoneTrackRow>
+      ) : (
+        <MediaCard
+          key={item.track_id}
+          layout={
+            section === "recommendations" ? "recommendation" : "collection"
+          }
+          {...profileTrackFacts(section, item)}
+          identity={
+            <TrackPlaybackButton
+              track={item}
+              position={0}
+              artwork
+              showTooltip={false}
+              onPlay={() => play(item, tracks)}
+            >
+              <TrackTitle track={item} />
+            </TrackPlaybackButton>
+          }
+          actions={() =>
+            section === "recommendations" && (
+              <ReviewActions track={item} library={library} />
+            )
+          }
+          footer={
+            section === "recommendations" &&
+            item.verdict && (
+              <span className="sr-only">{labels[item.verdict]}</span>
+            )
+          }
+        />
+      ),
+    );
   }
   return (
     <div
@@ -587,7 +618,11 @@ function ProfileRows({
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard access to tooltip text or a scrollable region.
       tabIndex={total ? 0 : undefined}
       role="region"
-      aria-label={profileSections.find(([key]) => key === section)?.[1]}
+      aria-label={
+        compact && section === "recommendations"
+          ? "Tracks"
+          : profileSections.find(([key]) => key === section)?.[1]
+      }
     >
       {!total && (
         <EmptyState compact>
@@ -772,7 +807,7 @@ function Profile({
         <dl className="profile-metadata profile-person-metadata">
           {[
             ["Liked", person.liked_tracks ?? 0],
-            ["Skipped", person.skipped_tracks ?? 0],
+            [compact ? "Passed" : "Skipped", person.skipped_tracks ?? 0],
             ["Disliked", person.disliked_tracks ?? 0],
           ].map(([label, value]) => (
             <div key={label}>
@@ -878,6 +913,43 @@ function Profile({
             {query.error && (
               <Failure error={query.error} retry={() => void query.refetch()} />
             )}
+            {compact && (
+              <div className="artist-toolbar">
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Back"
+                    onClick={onBack}
+                  >
+                    <ArrowLeft />
+                  </Button>
+                  <strong className="truncate">{person.name}</strong>
+                </div>
+                {
+                  <nav
+                    className="profile-jumps"
+                    aria-label="Jump to artist section"
+                  >
+                    {profileSections.map(([key, title]) => (
+                      <Button
+                        key={key}
+                        variant="secondary"
+                        onClick={() => {
+                          const trigger = triggers.current.get(key);
+                          if (!expanded.includes(key)) trigger?.click();
+                          trigger?.focus({ preventScroll: true });
+                          trigger?.scrollIntoView({ block: "start" });
+                        }}
+                      >
+                        <span className="sr-only">Go to </span>
+                        {key === "recommendations" ? "Tracks" : title}
+                      </Button>
+                    ))}
+                  </nav>
+                }
+              </div>
+            )}
             <header
               className={`profile-heading${biography?.biography || person.genre_tags?.length ? "" : " profile-heading-no-bio"}`}
             >
@@ -910,28 +982,6 @@ function Profile({
                   </h1>
                 </div>
               </div>
-              {compact && (
-                <nav
-                  className="profile-jumps"
-                  aria-label="Jump to artist section"
-                >
-                  {profileSections.map(([key, title]) => (
-                    <Button
-                      key={key}
-                      variant="secondary"
-                      onClick={() => {
-                        const trigger = triggers.current.get(key);
-                        if (!expanded.includes(key)) trigger?.click();
-                        trigger?.focus({ preventScroll: true });
-                        trigger?.scrollIntoView({ block: "start" });
-                      }}
-                    >
-                      <span className="sr-only">Go to </span>
-                      {title}
-                    </Button>
-                  ))}
-                </nav>
-              )}
               {renderProfileDetails()}
               {renderProfileFacts()}
               <div className="profile-controls">
@@ -964,7 +1014,9 @@ function Profile({
                     className="px-1 text-base font-semibold"
                   >
                     <span className="flex items-baseline gap-3">
-                      {title}
+                      {compact && section === "recommendations"
+                        ? "Tracks"
+                        : title}
                       <span className="text-sm font-normal text-muted-foreground">
                         {person[section].total}
                       </span>

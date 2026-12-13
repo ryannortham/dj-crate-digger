@@ -28,8 +28,11 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(
     row_height = row.bounding_box()["height"]
     identity_x = row.locator(".track-select-skeleton").bounding_box()["x"]
     identity = page.locator(".mini-text" if width == 390 else ".player .playing")
-    player_x = identity.bounding_box()["x"]
-    player_height = page.locator(".player").bounding_box()["height"]
+    if width == 390:
+        expect(page.locator(".player-slot")).to_have_attribute("data-open", "false")
+    else:
+        player_x = identity.bounding_box()["x"]
+        player_height = page.locator(".player").bounding_box()["height"]
     player_controls = {
         selector: page.locator(f".player {selector}").bounding_box()
         for selector in (
@@ -66,15 +69,20 @@ def test_track_loading_columns_and_player_identity_match_loaded_content(
             }
         )
     expect(loading).to_have_count(0)
-    expect(page.locator("#playing strong")).to_have_text("Discovery")
+    expect(page.locator(".track-title strong").first).to_have_text("Discovery")
     for control in filters:
         expect(control).to_be_enabled()
     loaded = page.locator(".track-row").first
     assert loaded.evaluate("el => getComputedStyle(el).gridTemplateColumns") == columns
     assert abs(loaded.bounding_box()["height"] - row_height) < 1
     assert abs(loaded.locator(".track-select").bounding_box()["x"] - identity_x) < 1
-    assert abs(identity.bounding_box()["x"] - player_x) < 1
-    assert abs(page.locator(".player").bounding_box()["height"] - player_height) < 1
+    if width == 390:
+        expect(page.locator(".mini-text")).to_have_count(0)
+        expect(page.locator(".player-slot")).to_have_attribute("data-open", "false")
+    else:
+        expect(page.locator("#playing strong")).to_have_text("Discovery")
+        assert abs(identity.bounding_box()["x"] - player_x) < 1
+        assert abs(page.locator(".player").bounding_box()["height"] - player_height) < 1
     for selector, before in player_controls.items():
         if not playable and selector in {".transport", ".playback-progress"}:
             continue

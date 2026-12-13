@@ -152,7 +152,8 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page)
     page.get_by_role("button", name="Remove genre Dancefloor", exact=True).click()
     expect(page.get_by_role("alertdialog")).to_have_count(0)
     expect(page.get_by_text("Dancefloor removed", exact=True)).to_be_visible()
-    page.get_by_role("tab", name="General", exact=True).click()
+    page.get_by_role("button", name="Back to settings").click()
+    page.get_by_role("button", name="General", exact=True).click()
     page.get_by_role("button", name="Undo", exact=True).click()
     open_grouping(page, "Merge genres")
     expect(
@@ -185,7 +186,7 @@ def test_personal_genres_drafts_relationships_and_cached_track_tag(library_page)
     services.tracks_genre(tid, data["buckets"][0]["id"])
     page.goto("http://crate.test/?view=queue#token=fixture")
     page.locator(".track-row").first.click()
-    expect(page.locator(".track-primary-genre [data-slot=badge]")).to_have_text("Dancefloor")
+    expect(page.get_by_role("button", name="Edit genre: Dancefloor")).to_have_text("Dancefloor")
     with services.db.read() as conn:
         assert conn.execute("SELECT count(*) FROM genre_answers").fetchone()[0] == 0
 
@@ -207,20 +208,20 @@ def test_sidebar_genre_replacement_round_trip(library_page):
     before = services.queue_list(100, offline=True)
     page.reload()
     page.locator(f'[data-track-id="{tid}"]').click()
-    badge = page.locator("#detail").get_by_role("combobox", name="Edit genre: House")
+    badge = page.locator("#sheet-embed").get_by_role("button", name="Edit genre: House")
     expect(badge).to_be_visible()
     expect(page.locator(".track-row").get_by_role("combobox")).to_have_count(0)
     badge.click()
-    expect(page.get_by_role("listbox", name="Approved genres")).to_be_visible()
-    expect(
-        page.get_by_role("option", name="Techno", exact=True).locator("[data-slot=badge]")
-    ).to_have_text("Techno")
-    expect(page.get_by_role("option", name="House", exact=True)).to_have_attribute(
-        "aria-selected", "true"
+    picker = page.get_by_role("dialog", name="Track genre")
+    expect(picker.get_by_role("button", name="House", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
     )
-    page.get_by_role("option", name="Techno", exact=True).click()
+    picker.get_by_role("textbox", name="Search genres").fill("Tech")
+    expect(picker.get_by_role("button", name="House", exact=True)).to_have_count(0)
+    picker.get_by_role("button", name="Techno", exact=True).click()
+    expect(picker).not_to_be_visible()
     expect(
-        page.locator("#detail").get_by_role("combobox", name="Edit genre: Techno")
+        page.locator("#sheet-embed").get_by_role("button", name="Edit genre: Techno")
     ).to_be_enabled()
     expect(
         page.locator(".track-row")
@@ -229,7 +230,7 @@ def test_sidebar_genre_replacement_round_trip(library_page):
     ).to_have_text("Techno")
     page.reload()
     expect(
-        page.locator("#detail").get_by_role("combobox", name="Edit genre: Techno")
+        page.locator("#sheet-embed").get_by_role("button", name="Edit genre: Techno")
     ).to_be_visible()
     after = services.queue_list(100, offline=True)
     assert [(t["track_id"], t["score"]) for t in before["items"]] == [
@@ -248,8 +249,9 @@ def test_sidebar_genre_replacement_round_trip(library_page):
     page.get_by_role("option", name="Techno", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(1)
     page.locator(f'[data-track-id="{tid}"]').click()
-    page.locator("#detail").get_by_role("combobox", name="Edit genre: Techno").click()
-    page.get_by_role("option", name="House", exact=True).click()
+    page.locator("#sheet-embed").get_by_role("button", name="Edit genre: Techno").click()
+    picker.get_by_role("button", name="House", exact=True).click()
+    expect(picker).not_to_be_visible()
     page.get_by_role("button", name="Close", exact=True).click()
     expect(page.locator(".track-row")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

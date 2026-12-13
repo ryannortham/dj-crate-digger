@@ -147,9 +147,7 @@ def test_search_match_is_saved_displayed_and_played_end_to_end(browser_page, tmp
         assert parsing_count == 1
         page.set_viewport_size({"width": 390, "height": 900})
         page.reload()
-        expect(
-            page.locator(".profile-recommendation").filter(has_text="That's Just Jazz!")
-        ).to_be_visible()
+        expect(page.locator(".phone-song").filter(has_text="That's Just Jazz!")).to_be_visible()
         assert (
             sum(request.url.host == "api-v2.soundcloud.com" for request in upstream) == search_count
         )

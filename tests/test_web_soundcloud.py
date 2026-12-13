@@ -101,7 +101,7 @@ def test_soundcloud_plays_seeks_pauses_and_switches_using_the_same_audio_element
     local_audio(page)
     calls = local_hls(page, native=True)
     page.evaluate("window.savedAudio = document.querySelector('audio')")
-    page.get_by_role("button", name="Play", exact=True).click()
+    page.get_by_role("button", name=f"Play {track['title']}", exact=True).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0.1")
     expect(page.get_by_role("button", name="Pause", exact=True)).to_be_visible()
     expect(page.locator("#playing")).not_to_contain_text("uploaded by")
@@ -184,7 +184,7 @@ def test_soundcloud_stream_failure_uses_error_toast_and_can_retry(browser_page):
     open_app(page, queue={"items": [track]})
     page.route("**/api/tracks/1", lambda route: route.fulfill(json=track))
     calls = local_hls(page)
-    page.get_by_role("button", name="Play", exact=True).click()
+    page.get_by_role("button", name=f"Play {track['title']}", exact=True).click()
     page.wait_for_function("document.querySelector('audio').currentTime > 0.1")
     height = page.locator(".player").bounding_box()["height"]
     page.locator("audio").evaluate("audio => audio.dispatchEvent(new Event('error'))")

@@ -1,6 +1,6 @@
 import { FolderPicker } from "@/components/folder-picker";
 import { CollectionHosts } from "@/features/collection-hosts";
-import { SetupChecklist } from "@/components/setup";
+import { SetupChecklist, useSetup } from "@/components/setup";
 import { ConnectionLogo } from "@/components/connection-logo";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -40,7 +40,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { SettingChoices } from "@/components/setting-choices";
 import { Choice, Failure, Loading, SaveFeedback } from "@/components/shared";
-import { useMedia } from "@/hooks/use-media";
+import { useMobile } from "@/hooks/use-mobile";
 import { useRuns } from "./runs";
 
 const keyOf = (item: Integration) => `${item.kind}/${item.name}`;
@@ -111,7 +111,9 @@ function ConnectionControl({
       {toggle ? (
         <Switch
           id={id}
-          aria-label={header ? `Enable ${integration.label}` : undefined}
+          aria-label={
+            field.key === "enabled" ? `Enable ${integration.label}` : undefined
+          }
           checked={!!draft.value}
           onCheckedChange={(value) => edit(value, true)}
           disabled={disabled}
@@ -395,6 +397,7 @@ function ConnectionTestButton({
       ) : (
         <Plug className="size-4" />
       )}
+      <span className="connection-test-label">Test connection</span>
     </Button>
   );
 }
@@ -411,11 +414,17 @@ function ConnectionEditor({
   headingId: string;
   children: ReactNode;
 }) {
-  const compact = useMedia("(max-width: 600px)");
-  // Keep first-run collection and judge fields in reach of checklist anchors.
-  const [expanded, setExpanded] = useState(
-    ["collection", "judge"].includes(integration.kind),
-  );
+  const compact = useMobile();
+  const setup = useSetup(false);
+  const [expanded, setExpanded] = useState<boolean>();
+  const open =
+    expanded ??
+    !!setup.data?.setup?.steps.some(
+      (step) =>
+        !step.configured &&
+        step.kind === integration.kind &&
+        step.name === integration.name,
+    );
   const connected = integration.connection?.connected;
   const status = !integration.enabled
     ? "Off"
@@ -437,7 +446,7 @@ function ConnectionEditor({
   return (
     <FieldSet className="connection-editor" aria-labelledby={headingId}>
       <div className="flex items-center gap-4">
-        {enabled && (
+        {enabled && !compact && (
           <ConnectionControl
             integration={integration}
             field={enabled}
@@ -454,10 +463,10 @@ function ConnectionEditor({
             <Button
               variant="ghost"
               aria-label={`${integration.label} settings`}
-              aria-expanded={expanded}
+              aria-expanded={open}
               aria-controls={`${headingId}-fields`}
               className="h-auto w-full justify-start gap-3 px-0 text-left"
-              onClick={() => setExpanded(!expanded)}
+              onClick={() => setExpanded(!open)}
             >
               <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
                 <span className="flex items-center gap-3 whitespace-normal font-semibold">
@@ -467,14 +476,21 @@ function ConnectionEditor({
                   {status}
                 </span>
               </span>
-              <ChevronDown className={expanded ? "rotate-180" : undefined} />
+              <ChevronDown className={open ? "rotate-180" : undefined} />
             </Button>
           ) : (
             label
           )}
         </h3>
       </div>
-      <FieldGroup id={`${headingId}-fields`} hidden={compact && !expanded}>
+      <FieldGroup id={`${headingId}-fields`} hidden={compact && !open}>
+        {enabled && compact && (
+          <ConnectionControl
+            integration={integration}
+            field={enabled}
+            invalidate={invalidate}
+          />
+        )}
         {children}
       </FieldGroup>
     </FieldSet>
@@ -505,8 +521,11 @@ function ConnectionForm({
         field.key !== "enabled" &&
         (integration.kind !== "judge" || field.type === "password"),
     ) || [];
+  const compact = useMobile();
   const inlineTest =
-    ["collection", "judge"].includes(integration.kind) && fields.length === 1;
+    !compact &&
+    ["collection", "judge"].includes(integration.kind) &&
+    fields.length === 1;
   const testButton = (
     <ConnectionTestButton
       integration={integration}

@@ -1,6 +1,7 @@
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { providerLabel } from "@/lib/providers";
 import { BrandMark } from "@/components/brand-mark";
+import { useMobile } from "@/hooks/use-mobile";
 import { EmptyState, RetryState } from "@/components/empty-state";
 import {
   LibraryTrackRow,
@@ -209,6 +210,7 @@ function usePlaybackTracks(
   };
 }
 export function useLibrary(view: View) {
+  const mobile = useMobile();
   const [savedPlayback] = useState(readPlaybackSession);
   const restoredTrack = useQuery({
     queryKey: ["track", savedPlayback?.trackId ?? null],
@@ -544,6 +546,10 @@ export function useLibrary(view: View) {
   const suspendFilters = workflow.setEnabled;
   useEffect(() => {
     if (!reveal || view !== reveal.view) return;
+    if (mobile && search) {
+      setReveal(null);
+      return;
+    }
     suspendFilters(false);
     if (search || query.isFetching || !query.data) return;
     const row = document.querySelector(
@@ -569,10 +575,12 @@ export function useLibrary(view: View) {
     append,
     load,
     suspendFilters,
+    mobile,
   ]);
   const appending =
     append.scope === scope && (append.loading || !!append.error);
   return {
+    hasSession: !!savedPlayback,
     contextView: listening ? listView : view,
     listView,
     search,
@@ -599,6 +607,11 @@ export function useLibrary(view: View) {
     review,
     pending,
     uncertain,
+    inspectHistory: (track: Track, items: Track[]) => {
+      setHistory(items);
+      setSelection(track);
+      saveLibraryLocation(view, { selected: track, sections: undefined });
+    },
     playHistory: (track: Track, items: Track[]) => {
       setHistory(items);
       setSelection(track);
@@ -714,11 +727,12 @@ export function TrackList({
 }: {
   library: LibraryState;
   reviewed: boolean;
-  onOpen: (track: Track, details?: boolean) => void;
+  onOpen: (track: Track) => void;
   onStartDig: () => void;
   onPlay: (id: number) => void;
   onPerson: (id: number) => void;
 }) {
+  const mobile = useMobile();
   const root = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLDivElement>(null);
   const { hasMore, loading, error, load } = library;
@@ -807,6 +821,21 @@ export function TrackList({
       ) : !library.tracks.length && library.search ? (
         <EmptyState>
           <p>No tracks match your search.</p>
+          {mobile &&
+            library.filters.some((filter) => filter.kind !== "contains") && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  library.setFilters(
+                    library.filters.filter(
+                      (filter) => filter.kind === "contains",
+                    ),
+                  )
+                }
+              >
+                Clear other filters
+              </Button>
+            )}
         </EmptyState>
       ) : !library.tracks.length ? (
         <EmptyState title={reviewed ? undefined : "No new tracks"}>
@@ -833,7 +862,7 @@ export function TrackList({
               }}
               onDetails={() => {
                 library.select(track.track_id);
-                onOpen(track, true);
+                onOpen(track);
               }}
               onPlay={onPlay}
               onPerson={onPerson}

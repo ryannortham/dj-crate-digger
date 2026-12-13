@@ -24,6 +24,7 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { api, readStorage, writeStorage } from "@/lib/api";
 import type { Link, Track } from "@/lib/types";
@@ -670,6 +671,7 @@ const PlaybackContext = createContext<
 >(null);
 const PlayingProviderContext = createContext<string | undefined>(undefined);
 const RowPlaybackContext = createContext<{
+  showCurrent: boolean;
   trackId: number | undefined;
   playing: boolean;
   loading: boolean;
@@ -726,6 +728,7 @@ export function TrackPlaybackButton({
       aria-label={`${playing ? "Pause" : "Play"} ${track.title}`}
       disabled={current && playback.loading}
       data-playing={playing}
+      data-current={(current && playback.showCurrent) || undefined}
       onClick={() => {
         if (playing) void playback.play();
         else onPlay(track.track_id);
@@ -752,6 +755,8 @@ export function TrackPlaybackButton({
 // Children belong to the workspace; audio events only update this provider and
 // the controls consuming it, without rendering the library on every time update.
 export function PlaybackProvider({
+  onStarted,
+  showCurrent = false,
   track,
   autoplay,
   onEnded,
@@ -762,6 +767,8 @@ export function PlaybackProvider({
 }: {
   track: Track | null;
   autoplay: number;
+  onStarted?: () => void;
+  showCurrent?: boolean;
   onEnded?: () => void;
   nextTrack?: Track;
   onPrevious?: (track: Track) => void;
@@ -793,12 +800,14 @@ export function PlaybackProvider({
   });
   const rowPlayback = useMemo(
     () => ({
+      showCurrent,
       trackId: playback.trackId,
       playing: playback.state.playing,
       loading: playback.state.loading,
       play: playback.play,
     }),
     [
+      showCurrent,
       playback.trackId,
       playback.state.playing,
       playback.state.loading,
@@ -815,6 +824,7 @@ export function PlaybackProvider({
         onDurationChange={playback.sync}
         onLoadedMetadata={playback.loadedMetadata}
         onPlay={() => {
+          onStarted?.();
           playback.played();
           playback.sync();
         }}
@@ -1080,6 +1090,7 @@ export function Player({
   compact = false,
   mini = false,
   onQueueSelect,
+  onDismiss,
   onTrack,
   onPerson,
 }: {
@@ -1087,6 +1098,7 @@ export function Player({
   navigate: (direction: -1 | 1) => void;
   compact?: boolean;
   mini?: boolean;
+  onDismiss?: () => void;
   onQueueSelect?: (track: Track) => void;
   onTrack?: (track: Track) => void;
   onPerson?: (id: number) => void;
@@ -1197,6 +1209,17 @@ export function Player({
       </button>
       {preferred && <PlayerProviderLink link={preferred} />}
       {renderTransport()}
+      {onDismiss && !playback?.state.playing && !playback?.state.loading && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-11"
+          aria-label="Dismiss player"
+          onClick={onDismiss}
+        >
+          <X />
+        </Button>
+      )}
       {playback && playback.state.duration > 0 && (
         <progress
           className="mini-progress"

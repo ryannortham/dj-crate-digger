@@ -23,7 +23,10 @@ vi.mock("./runs", () => ({
   }),
 }));
 vi.mock("./collection-hosts", () => ({ CollectionHosts: () => null }));
-vi.mock("@/components/setup", () => ({ SetupChecklist: () => null }));
+vi.mock("@/components/setup", () => ({
+  SetupChecklist: () => null,
+  useSetup: () => ({ data: { setup: { needed: false, steps: [] } } }),
+}));
 vi.mock("@/components/ui/toast", () => ({
   toast: { add: vi.fn(), close: vi.fn() },
 }));

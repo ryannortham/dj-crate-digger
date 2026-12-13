@@ -1,4 +1,6 @@
-import { useMedia } from "@/hooks/use-media";
+import { useMobile } from "@/hooks/use-mobile";
+import { usePhoneLayer } from "@/hooks/use-phone-navigation";
+import { useEffect } from "react";
 import {
   Sheet,
   SheetContent,
@@ -73,11 +75,21 @@ export function FilterPicker<Kind extends string>({
   const matches = showMatches ? matchingOptions(options, term) : [];
   function choose(filter: FilterValue<Kind | "contains">) {
     onAdd(filter);
-    onSearchChange("");
-    onOpenChange(false);
+    changeOpen(false);
   }
-  const compact = useMedia("(max-width: 600px)");
+  const compact = useMobile();
+  const [picker, setPicker] = usePhoneLayer("filter");
+  useEffect(() => {
+    if (compact && open !== (picker === label)) {
+      onOpenChange(picker === label);
+      onSearchChange("");
+    }
+  }, [open, picker, compact, label, onOpenChange, onSearchChange]);
   function changeOpen(next: boolean) {
+    if (compact) {
+      setPicker(next ? label : undefined);
+      return;
+    }
     onOpenChange(next);
     if (!next) onSearchChange("");
   }
@@ -160,20 +172,32 @@ export function FilterPicker<Kind extends string>({
       <Sheet open={open} onOpenChange={changeOpen}>
         <SheetTrigger asChild>{trigger}</SheetTrigger>
         <SheetContent
+          mobileHeader
           side="bottom"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement)
+              .querySelector<HTMLElement>("[data-slot=sheet-title]")
+              ?.focus();
+          }}
           aria-describedby={undefined}
           className="filter-sheet gap-0 rounded-t-2xl"
-          onKeyDownCapture={(event) => {
-            // Dismiss even when a focused listbox consumes Escape.
-            if (event.key === "Escape" && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              changeOpen(false);
-            }
+          onEscapeKeyDown={(event) => {
+            if (event.isComposing) event.preventDefault();
           }}
         >
           <SheetHeader>
-            <SheetTitle>{pluralLabel}</SheetTitle>
+            <SheetTitle tabIndex={-1}>{pluralLabel}</SheetTitle>
           </SheetHeader>
+          <div className="px-4 text-sm text-muted-foreground">
+            {matches.length} options ·{" "}
+            {
+              options.filter((option) =>
+                filters.some((filter) => sameFilter(filter, option.filter)),
+              ).length
+            }{" "}
+            selected
+          </div>
           {choices}
         </SheetContent>
       </Sheet>

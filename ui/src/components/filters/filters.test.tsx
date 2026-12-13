@@ -2,6 +2,7 @@ import { ArtistGenreFilterPicker } from "./artist-filters";
 import { FilterOptionContent } from "./filter-option-content";
 import { useState } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -315,7 +316,7 @@ it("preserves picker metadata and explicit visibility after renaming its label",
 
 it("uses a dismissible picker sheet on a phone and keeps applied chips outside it", async () => {
   vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query.includes("600px"),
+    matches: query.includes("850px"),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   }));
@@ -324,11 +325,20 @@ it("uses a dismissible picker sheet on a phone and keeps applied chips outside i
   const trigger = screen.getByRole("button", { name: "Filter formats" });
   fireEvent.click(trigger);
   const sheet = await screen.findByRole("dialog", { name: "Formats" });
-  fireEvent.click(within(sheet).getByRole("option", { name: "Vinyl" }));
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  async function dismiss(control: HTMLElement) {
+    await act(async () => {
+      const closed = new Promise<void>((resolve) => {
+        window.addEventListener("popstate", () => resolve(), { once: true });
+      });
+      fireEvent.click(control);
+      await closed;
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  }
+  await dismiss(within(sheet).getByRole("option", { name: "Vinyl" }));
   expect(screen.getByTestId("phone-applied")).toHaveTextContent("Vinyl");
   fireEvent.click(trigger);
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await dismiss(screen.getByRole("button", { name: "Close" }));
   expect(
     screen.getByRole("button", { name: "Remove Vinyl filter" }),
   ).toBeVisible();

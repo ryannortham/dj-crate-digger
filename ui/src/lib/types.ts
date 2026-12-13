@@ -1,6 +1,7 @@
 export type Verdict = "up" | "down" | "dismiss";
 export type Role = "dj" | "producer" | "remixer";
 export type View =
+  | "settings"
   | "security"
   | "downloads"
   | "dig"

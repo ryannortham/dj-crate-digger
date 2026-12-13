@@ -71,10 +71,11 @@ def test_prepared_fallback_updates_brand_without_a_source_selector(browser_page)
     page.reload()
     expect(page.locator(".row-cover img")).to_be_visible()
 
-    page.locator(".mini-identity").click()
+    expect(page.locator(".mini-identity")).to_have_count(0)
+    page.locator(".track-select").first.click()
     calls = local_audio(page, "beatport")
     assert not calls
-    page.get_by_role("button", name="Play", exact=True).click()
+    page.get_by_role("button", name="Play this track", exact=True).click()
     page.wait_for_function("!document.querySelector('audio').paused")
     expect(page.locator(".audio-player")).not_to_contain_text("Beatport preview")
     expect(page.locator('#player-link [data-provider-logo="beatport"]')).to_be_visible()
@@ -220,7 +221,7 @@ def test_settings_capabilities_controls_reconciliation_and_disable(browser_page,
 
     page.route("**/api/integrations/provider/beatport", save)
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Connections", exact=True).click()
+    page.get_by_role("button", name="Connections", exact=True).click()
 
     card = page.get_by_role("group", name="Beatport", exact=True)
     card.get_by_role("button", name="Beatport settings", exact=True).click()

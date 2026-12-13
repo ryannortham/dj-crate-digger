@@ -50,6 +50,20 @@ export function SetupChecklist() {
               <a
                 className="underline underline-offset-4"
                 href={`#connection-heading-${step.kind}-${step.name}`}
+                onClick={(event) => {
+                  if (event.ctrlKey || event.metaKey) return;
+                  const heading = document.getElementById(
+                    event.currentTarget.hash.slice(1),
+                  );
+                  const button =
+                    heading?.querySelector<HTMLButtonElement>("button");
+                  if (!button) return;
+                  event.preventDefault();
+                  if (button.getAttribute("aria-expanded") === "false")
+                    button.click();
+                  button.focus({ preventScroll: true });
+                  heading?.scrollIntoView({ block: "start" });
+                }}
               >
                 {step.label}
               </a>

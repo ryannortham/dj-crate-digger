@@ -1,6 +1,7 @@
 """Downloads navigation, queue submission and shared traces on desktop and phone."""
 
 import json
+import re
 import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -388,17 +389,31 @@ def test_download_sidebar_matches_dig_and_queues_unloaded_pages(download_page):
     expect(panel.locator(".dig-mural")).to_have_count(0)
     expect(panel).to_contain_text("5 tracks")
     expect(panel).to_contain_text("ready")
-    download = panel.get_by_role("button", name="Download tracks", exact=True)
+    download = panel.get_by_role("button", name=re.compile(r"^Download all (5|ready)$"))
     expect(download).to_be_in_viewport()
     assert download.bounding_box()["y"] < page.locator(".track-row").first.bounding_box()["y"]
+    prompts = []
+
+    def respond(dialog):
+        prompts.append(dialog.message)
+        if len(prompts) == 1:
+            dialog.dismiss()
+        else:
+            dialog.accept()
+
+    page.on("dialog", respond)
     download.click()
-    expect(panel.get_by_role("button", name="Download tracks", exact=True)).to_be_enabled()
+    expect(download).to_be_enabled()
+    assert prompts == ["Download all 5 ready tracks?"]
+    assert not submitted
+    download.click()
+    expect(download).to_be_enabled()
     assert submitted == [[1, 2, 3, 4, 5]]
     page.get_by_role("tab", name="History", exact=True).click()
     expect(page.get_by_text("Your download history will appear here.")).to_be_visible()
     expect(panel).to_have_count(0)
     page.get_by_role("tab", name="Queue", exact=True).click()
-    expect(panel.get_by_role("button", name="Download tracks", exact=True)).to_be_enabled()
+    expect(download).to_be_enabled()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -437,17 +452,14 @@ def test_download_lists_automatically_load_all_pages(download_page):
     expect(rows).to_have_count(50)
     tabs = page.locator(".mobile-tabs")
     main = page.locator("main")
-    original_height = main.bounding_box()["height"]
+    baseline = tabs.bounding_box()
     main.hover()
     page.mouse.wheel(0, 160)
-    expect(tabs).to_have_css("height", "0px")
-    assert main.bounding_box()["height"] > original_height
+    page.wait_for_function("document.querySelector('main').scrollTop > 0")
+    expect(tabs).to_be_in_viewport(ratio=1)
+    assert tabs.bounding_box() == baseline
     page.mouse.wheel(0, -50)
-    expect(tabs).to_be_visible()
-    page.mouse.wheel(0, 160)
-    expect(tabs).to_have_css("height", "0px")
-    page.get_by_role("button", name="Listen", exact=True).focus()
-    expect(tabs).to_be_visible()
+    expect(tabs).to_be_in_viewport(ratio=1)
     for offset, count in [(50, 100), (100, 105)]:
         with page.expect_request(
             lambda request, offset=offset: (

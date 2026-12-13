@@ -1,3 +1,4 @@
+import { pushTab, useTabBack } from "@/hooks/use-phone-navigation";
 import { ChevronDown } from "lucide-react";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { filterControlsDisabled } from "@/lib/filters";
@@ -118,7 +119,7 @@ function useProgressJobs(
     return [chosenJob, ...pending];
   return pending;
 }
-function useDownloadView(tab: string) {
+function useDownloadView(tab: string, mobile: boolean) {
   const [queueFilters, setQueueFilters] = useDownloadFilters();
   const [historyFilters, setHistoryFilters] = useDownloadFilters(true);
   const queueWorkflow = useFilterWorkflow(queueFilters);
@@ -140,7 +141,7 @@ function useDownloadView(tab: string) {
   const controlsDisabled = filterControlsDisabled(
     query.data?.pages[0]?.total,
     filters,
-    query.isPending,
+    query.isPending && !(mobile && filters.length),
   );
   return {
     filters,
@@ -193,11 +194,15 @@ export function Downloads({
     filterTab,
     tabQuery,
     controlsDisabled,
-  } = useDownloadView(tab);
+  } = useDownloadView(tab, mobile);
   const sentinel = useRef<HTMLDivElement>(null);
   const { jobs, connection } = useDownloads();
   const queryClient = useQueryClient();
   const requestedTab = useRef(tab);
+  useTabBack("downloads", "on-deck", (value) => {
+    requestedTab.current = value;
+    commitTab(value);
+  });
   async function changeTab(value: string) {
     requestedTab.current = value;
     if (value === tab) return;
@@ -210,7 +215,7 @@ export function Downloads({
     commitTab(value);
     const params = new URLSearchParams(location.search);
     params.set("tab", value === "history" ? "history" : "queue");
-    history.replaceState(history.state, "", `?${params}${location.hash}`);
+    pushTab(params);
   }
   const { hasNextPage, isFetching, isError, fetchNextPage } = query;
   const data = flattenPages(query.data);
@@ -254,6 +259,17 @@ export function Downloads({
         if (!page.items.length || offset >= page.total) break;
       }
       if (selected.length) {
+        if (
+          mobile &&
+          selected.length > 1 &&
+          !window.confirm(
+            [
+              "Download all " + selected.length + " ready tracks?",
+              ...filters.map((filter) => filter.label),
+            ].join("\n"),
+          )
+        )
+          return;
         const result = await submitDownloads(selected);
         const job = result.items.find((item) => item.job)?.job;
         if (job) setChosen(job.id);
@@ -404,10 +420,9 @@ export function Downloads({
                     index={index}
                     selected={highlighted === track.track_id}
                     onSelect={() => {
-                      if (inlineHistory) return toggleHistory();
                       setHighlighted(track.track_id);
                       select(track, tracks);
-                      if (live) setChosen(live.id);
+                      if (!mobile && live) setChosen(live.id);
                     }}
                     onPlay={() => {
                       setHighlighted(track.track_id);
@@ -565,7 +580,13 @@ function QueueControls({
           ? "Queuing…"
           : total > 500
             ? "Download next 500"
-            : "Download tracks"}
+            : mobile
+              ? complete
+                ? ready === 1
+                  ? "Download 1 track"
+                  : "Download all " + ready
+                : "Download all ready"
+              : "Download tracks"}
       </Button>
     </div>
   );

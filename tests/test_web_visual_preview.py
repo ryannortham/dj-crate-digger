@@ -138,6 +138,8 @@ def test_touch_workspace_rotation(web_browser, preview_origin):
     page.get_by_role("button", name="Artists", exact=True).tap()
     page.get_by_role("button", name="Listen", exact=True).tap()
     expect(search).to_have_value("unfinished")
+    page.get_by_role("button", name="Clear search", exact=True).tap()
+    expect(page.locator(".track-row")).to_have_count(3)
 
     # A desktop percentage can make the inspector too small on a fresh tablet mount.
     page.set_viewport_size({"width": 1920, "height": 1080})

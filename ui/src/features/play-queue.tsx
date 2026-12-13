@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { usePhoneLayer } from "@/hooks/use-phone-navigation";
+import { useMobile } from "@/hooks/use-mobile";
 import { Drawer } from "@base-ui/react/drawer";
-import { ListMusic, X } from "lucide-react";
+import { ChevronDown, ListMusic, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Cover } from "@/components/artwork";
 import type { Track } from "@/lib/types";
@@ -22,7 +24,10 @@ export function PlayQueue({
   onSelect?: (track: Track) => void;
 }) {
   const sidebarStyle = useSidebarOverlayStyle();
-  const [open, setOpen] = useState(false);
+  const mobile = useMobile();
+  const [queue, changeQueue] = usePhoneLayer("queue");
+  const [desktopOpen, setDesktopOpen] = useState(false);
+  const open = mobile ? !!queue : desktopOpen;
   const [sheetContainer, setSheetContainer] = useState<HTMLElement | null>(
     null,
   );
@@ -83,9 +88,10 @@ export function PlayQueue({
               '[data-slot="sheet-content"]',
             ) ?? null,
           );
-        setOpen(next);
+        if (mobile) changeQueue(next ? "open" : undefined);
+        else setDesktopOpen(next);
       }}
-      swipeDirection="right"
+      swipeDirection={mobile ? "down" : "right"}
       modal="trap-focus"
     >
       <Drawer.Trigger
@@ -118,7 +124,13 @@ export function PlayQueue({
             initialFocus={() => popup.current}
             finalFocus={trigger}
           >
-            <div className="flex items-center justify-between px-5 py-4">
+            <div
+              className={
+                mobile
+                  ? "phone-sheet-heading"
+                  : "flex items-center justify-between px-5 py-4"
+              }
+            >
               <Drawer.Title className="text-lg font-semibold">
                 Play queue
               </Drawer.Title>
@@ -131,7 +143,7 @@ export function PlayQueue({
                   />
                 }
               >
-                <X />
+                {mobile ? <ChevronDown /> : <X />}
               </Drawer.Close>
             </div>
             <Drawer.Description className="sr-only">

@@ -70,6 +70,8 @@ def test_play_queue_preserves_player_shortcuts(browser_page):
     open_app(page, queue={"items": [item(), item(2)]})
     page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
     local_audio(page)
+    page.get_by_role("button", name="Play Discovery 1", exact=True).click()
+    page.get_by_role("button", name="Pause", exact=True).click()
     page.locator(".mini-identity").click()
     page.get_by_role("button", name="Play queue", exact=True).click()
     drawer = page.get_by_role("dialog", name="Play queue", exact=True)
@@ -102,3 +104,37 @@ def test_play_queue_preserves_player_shortcuts(browser_page):
     assert review.value.post_data_json == {"verdict": "up"}
     page.keyboard.press("Escape")
     expect(drawer).not_to_be_visible()
+
+
+def test_phone_back_closes_queue_before_player_and_rotation_keeps_audio(web_browser):
+    page = web_browser.new_page(
+        viewport={"width": 430, "height": 932},
+        has_touch=True,
+        is_mobile=True,
+        reduced_motion="reduce",
+    )
+    open_app(page, queue={"items": [item(), item(2)]})
+    page.route("**/api/tracks/2", lambda route: route.fulfill(json=item(2)))
+    local_audio(page)
+    page.get_by_role("button", name="Play Discovery 1", exact=True).tap()
+    page.get_by_role("button", name="Pause", exact=True).tap()
+    page.locator(".mini-identity").tap()
+    player = page.get_by_role("dialog", name="Now playing", exact=True)
+    audio = page.locator("audio").element_handle()
+    for width, height in [(932, 430), (430, 932)]:
+        page.set_viewport_size({"width": width, "height": height})
+        expect(player).to_be_visible()
+        expect(page.locator("#nav")).to_have_count(0)
+        assert audio.evaluate("node => node === document.querySelector('audio') && node.paused")
+    page.get_by_role("button", name="Play queue", exact=True).tap()
+    drawer = page.get_by_role("dialog", name="Play queue", exact=True)
+    expect(drawer).to_be_visible()
+    page.go_back()
+    expect(drawer).to_be_hidden()
+    expect(player).to_be_visible()
+    page.go_back()
+    expect(player).to_be_hidden()
+    expect(page.locator(".mobile-mini")).to_be_visible()
+    page.get_by_role("button", name="Dismiss player").tap()
+    expect(page.locator(".mobile-mini")).to_have_count(0)
+    expect(page.locator("#tracks")).to_be_visible()

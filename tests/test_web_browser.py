@@ -143,7 +143,12 @@ def open_app(page, *, queue=None, **options):
         page.goto(url)
     items = (queue or {}).get("items", [{"title": "Discovery"}])
     if items:
-        expect(page.locator("#playing strong")).to_have_text(items[0]["title"])
+        title = (
+            ".track-select .track-title strong"
+            if page.viewport_size["width"] <= 850
+            else "#playing strong"
+        )
+        expect(page.locator(title).first).to_have_text(items[0]["title"])
     return calls
 
 
@@ -464,7 +469,8 @@ def test_recommendations_load_on_scroll_and_retry_without_losing_tracks(
     page.locator('[data-slot="toast"][data-type="error"] [data-slot="toast-action"]').click()
     expect(page.locator(".track-row")).to_have_count(100)
     assert page.locator("main").evaluate("element => element.scrollTop") > 0
-    expect(page.locator("#playing strong")).to_have_text("Track 1")
+    expect(page.locator(".track-row.selected")).to_contain_text("Track 1")
+    expect(page.locator(".mini-identity")).to_have_count(0)
     page.locator("main").evaluate("element => element.scrollTop = element.scrollHeight")
     expect(page.locator(".track-row")).to_have_count(120)
     assert page.locator(".track-select").evaluate_all(
@@ -551,13 +557,16 @@ def test_recommendation_location_survives_refresh(browser_page, view, width):
     else:
         expect(page.locator("#inspector h2")).to_have_text("Track 65")
     page.get_by_role("combobox", name="Search tracks", exact=True).fill("Track")
-    page.get_by_role("option", name="Contains “Track”", exact=True).click()
+    if width >= 850:
+        page.get_by_role("option", name="Contains “Track”", exact=True).click()
     page.wait_for_function(
         "view => JSON.parse(sessionStorage.getItem(`crate-digger-library-${view}`)).search === 'contains=Track'",
         arg=view,
     )
     page.reload()
-    expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_have_value("")
+    expect(page.get_by_role("combobox", name="Search tracks", exact=True)).to_have_value(
+        "Track" if width < 850 else ""
+    )
 
 
 def test_app_crash_has_branded_recovery_and_bounded_diagnostics(browser_page):

@@ -3,7 +3,7 @@
 import { Button } from "@/components/ui/button";
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { XIcon } from "lucide-react";
+import { ChevronDown, XIcon } from "lucide-react";
 import { Dialog as SheetPrimitive } from "radix-ui";
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
@@ -49,16 +49,43 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  mobileHeader = false,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
+  mobileHeader?: boolean;
 }) {
+  const start = React.useRef<number | null>(null);
   return (
     <SheetPortal>
       <SheetOverlay />
       <SheetPrimitive.Content
         data-slot="sheet-content"
+        data-mobile-header={mobileHeader || undefined}
+        onTouchStart={(event) => {
+          const el = event.target as HTMLElement;
+          start.current =
+            side === "bottom" &&
+            el.closest(
+              "[data-slot=sheet-title], [data-slot=sheet-header], .phone-sheet-heading, .inspector-bar",
+            )
+              ? event.changedTouches[0].clientY
+              : null;
+        }}
+        onTouchEnd={(event) => {
+          if (
+            start.current !== null &&
+            event.changedTouches[0].clientY - start.current > 72
+          ) {
+            event.currentTarget
+              .querySelector<HTMLButtonElement>(
+                ":scope > [data-slot=sheet-close], :scope > .phone-sheet-heading button, :scope > .inspector-bar button",
+              )
+              ?.click();
+          }
+          start.current = null;
+        }}
         className={cn(
           "fixed z-50 flex flex-col gap-4 bg-background shadow-lg transition data-[state=closed]:animate-out data-[state=open]:animate-in",
           side === "right" &&
@@ -83,7 +110,7 @@ function SheetContent({
               className="absolute top-3 right-3 text-muted-foreground"
               aria-label="Close"
             >
-              <XIcon />
+              {mobileHeader ? <ChevronDown /> : <XIcon />}
             </Button>
           </SheetPrimitive.Close>
         )}

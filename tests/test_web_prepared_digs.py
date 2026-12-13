@@ -48,7 +48,12 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     expect(cards).to_have_count(30)
     expect(page.get_by_role("button", name="Show more", exact=True)).to_have_count(0)
     toggle = cards.first.locator(".dig-history-select")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
     toggle.click()
+    expect(page.get_by_role("button", name="Sets checked", exact=True)).to_have_attribute(
+        "aria-expanded", "false"
+    )
+    page.get_by_role("button", name="Sets checked", exact=True).click()
     expect(page.get_by_role("link", name="Set 1", exact=True)).to_be_visible()
     assert reads == [("", 0)]
     page.get_by_role("button", name="Back to history").click()
@@ -69,6 +74,7 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     selected = page.get_by_role("button", name="View last dig for DJ 065", exact=True)
     selected.click()
     panel = page.locator(".dig-history-sheet")
+    panel.get_by_role("button", name="Sets checked", exact=True).click()
     expect(panel.get_by_role("link", name="Set 65", exact=True)).to_be_visible()
     panel.get_by_role("button", name="Sets checked", exact=True).click()
     page.get_by_role("button", name="Back to history").click()
@@ -91,7 +97,7 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
     )
     page.get_by_role("button", name="Back to history").click()
     page.get_by_role("combobox", name="Search history").fill("DJ 06")
-    page.get_by_role("option", name="Contains “DJ 06”", exact=True).click()
+    page.get_by_role("combobox", name="Search history").press("Enter")
     expect(cards).to_have_count(10)
     assert all("DJ 06" in name for name in cards.locator("strong").all_text_contents())
     assert reads[-1] == ("DJ 06", 0)
@@ -100,7 +106,7 @@ def test_history_paginates_on_scroll_and_keeps_rows_when_the_next_page_fails(bro
         "JSON.parse(history.state?.digHistory?.search || '[]')[0]?.value === 'DJ 06'"
     )
     page.reload()
-    expect(page.get_by_role("combobox", name="Search history")).to_have_value("")
+    expect(page.get_by_role("combobox", name="Search history")).to_have_value("DJ 06")
     expect(cards).to_have_count(10)
 
 
@@ -120,10 +126,10 @@ def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page):
     expect(cards).to_have_count(3)
     first = cards.first.bounding_box()
     next_y = cards.nth(1).bounding_box()["y"]
-    toggle = page.get_by_role("button", name="Remove Selector 1", exact=True)
+    toggle = page.get_by_role("button", name="Dislike Selector 1", exact=True)
     expect(toggle).to_have_attribute("aria-pressed", "true")
     expect(toggle).to_have_class(re.compile("dig-membership-toggle"))
-    expect(toggle.locator("svg")).to_have_class(re.compile("lucide-pickaxe"))
+    expect(toggle).to_have_text("Dislike")
     toggle.evaluate("e => e.click()")
     page.wait_for_function("document.getAnimations().some(a => a.id === 'dig-card-remove')")
     state = page.evaluate("""() => {
@@ -150,7 +156,7 @@ def test_removing_cards_collapses_the_gap_and_preserves_feedback(browser_page):
     assert draft.rows[0]["verdict"] == "down"
     assert not draft.rows[0]["removed"]
     expect(page.get_by_role("button", name="Undo", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Remove Selector 2", exact=True).click()
+    page.get_by_role("button", name="Dislike Selector 2", exact=True).click()
     expect(cards).to_have_count(1)
     assert draft.rows[1]["verdict"] == "down"
 
@@ -274,7 +280,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page):
     expect(page.get_by_role("button", name="Start dig", exact=True)).to_be_enabled()
     preparations = calls.count(("POST", "/api/digs/prepare"))
     toggle = page.locator(".dig-selector .dig-membership-toggle")
-    expect(toggle.locator(".lucide-pickaxe")).to_be_visible()
+    expect(toggle).to_have_text("Dislike")
     page.get_by_role("button", name="Start dig", exact=True).click()
     expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
     expect(toggle).to_have_accessible_name("Digging for Odd Mob")
@@ -296,7 +302,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page):
         expect(page.get_by_role("button", name="Digging…", exact=True)).to_be_disabled()
     expect(page.get_by_role("button", name="View activity", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Settings", exact=True).click()
-    page.get_by_role("tab", name="Activity", exact=True).click()
+    page.get_by_role("button", name="Activity", exact=True).click()
     page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator("#run")).to_be_visible()
     expect(page.locator("#run")).to_contain_text("Assessing new tracks")
@@ -317,7 +323,7 @@ def test_active_dig_restores_progress_after_navigation_and_reload(browser_page):
     expect(toast).to_contain_text("Dig complete.")
     page.get_by_role("button", name="New Dig", exact=True).click()
     expect(page.locator("#heading")).to_have_text("New Dig")
-    expect(toggle.locator(".lucide-pickaxe")).to_be_visible()
+    expect(toggle).to_have_text("Dislike")
     expect(toggle).to_have_attribute("aria-busy", "false")
     result = page.locator("main #run")
     expect(page.locator("#inspector #run")).to_have_count(0)

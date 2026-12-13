@@ -63,7 +63,13 @@ def test_owner_setup_login_security_and_cross_tab_logout(tmp_path, web_browser):
         second.set_viewport_size({"width": 1280, "height": 844})
         second.goto("https://crate.test/?view=security")
         expect(second.get_by_role("heading", name="Security", exact=True, level=2)).to_be_visible()
-        page.get_by_role("button", name="Log out", exact=True).click()
+        page.get_by_role("button", name="Log out all browsers", exact=True).click()
+        confirmation = page.get_by_role("group", name="Confirm logout")
+        expect(confirmation).to_contain_text("every browser session")
+        confirmation.get_by_role("button", name="Cancel").click()
+        expect(confirmation).to_have_count(0)
+        expect(second.get_by_role("heading", name="Security", exact=True, level=2)).to_be_visible()
+        page.get_by_role("button", name="Log out this browser", exact=True).click()
         for tab in (page, second):
             expect(tab.get_by_role("heading", name="Sign in", exact=True)).to_be_visible()
             expect(tab.get_by_role("heading", name="Security", exact=True, level=1)).to_have_count(
