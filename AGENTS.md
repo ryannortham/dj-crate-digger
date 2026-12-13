@@ -21,7 +21,7 @@ retired. The native installation keeps its configuration and data under
 `~/Library/Application Support/Crate Digger`, outside the checkout; the git-ignored
 `config.yaml` links to that configuration. `.local/` is for disposable development state.
 Preserve the external state when replacing or removing checkouts. The remote is the private
-GitHub repository `ryannortham/dj-crate-digger`; push only when the owner asks.
+GitHub repository `ryannortham/dj-crate-digger`.
 
 ## Commands
 
