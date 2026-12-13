@@ -158,7 +158,7 @@ def _assert_deck_artist_alignment(row, *, wrapped):
             endGap: right - pills.at(-1).right,
         };
     }""")
-    assert (geometry["lines"] > 1) == wrapped
+    assert geometry["lines"] == (2 if wrapped else 1)
     assert len(geometry["baselines"]) > 1
     assert min(geometry["insets"]) > 0 and geometry["endGap"] >= -0.5
     for key in ("insets", "iconInsets", "baselines"):
@@ -176,7 +176,9 @@ def test_blocked_deck_groups_verification_and_keeps_artist_actions_available(bro
         [
             {
                 "person_id": i,
-                "name": "Walker & Royce" if i == 3 else f"Artist {i}",
+                # Each word fits the narrowest portrait. Together they exceed
+                # the widest one even with narrower system fonts.
+                "name": "Warehouse Collective" if i == 3 else f"Artist {i}",
                 "status": "failed" if i == 1 else "blocked",
                 "sets": [],
                 "genre_tags": genres[:1] if i == 3 else genres,
